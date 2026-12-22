@@ -310,6 +310,25 @@ def test_the_synchronous_setting_is_applied_when_a_catalog_opens(path, monkeypat
             assert cat.one("PRAGMA synchronous") == {"synchronous": pragma}
 
 
+def test_a_new_catalog_applies_the_synchronous_setting_before_it_writes(path, monkeypatch):
+    """Turning WAL on writes the file. With the setting applied after it, that write was
+    flushed to disk whatever SYNCHRONOUS said: most of what a new catalog cost the tests."""
+    ran: list[str] = []
+
+    class Recorded(sqlite3.Connection):
+        def execute(self, sql, *args):
+            ran.append(sql)
+            return super().execute(sql, *args)
+
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: connect(*a, factory=Recorded, **k))
+
+    with Probe(path):
+        pass
+
+    assert ran.index("PRAGMA synchronous = OFF") < ran.index("PRAGMA journal_mode = WAL")
+
+
 def test_outside_the_tests_a_catalog_flushes_every_commit(path):
     """The root conftest.py turns fsync off for the tests; toft itself keeps FULL."""
     script = (

@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import zlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -159,15 +159,36 @@ def read_durations(root: Path) -> dict[str, float]:
     return {str(f): float(s) for f, s in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
+def file_sizes(root: Path, testpaths: Iterable[str]) -> dict[str, int]:
+    """The size in bytes of each test file under `testpaths`, by its path from `root`."""
+    return {
+        path.relative_to(root).as_posix(): path.stat().st_size
+        for top in testpaths
+        for path in sorted((root / top).rglob("test_*.py"))
+    }
+
+
+def with_new(stored: Mapping[str, float], sizes: Mapping[str, int]) -> dict[str, float]:
+    """The time of each file in `sizes`: its stored one or, for a new file, an estimate from
+    its size, at the pace of the files that have a time. It is rough (an integration test's
+    file counts too, and never runs in a part), but it deals new files out with the others;
+    a hash of their paths piled them into a few parts. Every part of a run sees the same
+    files, so each works out the same times."""
+    timed = {f: s for f, s in stored.items() if f in sizes}
+    seconds, size = sum(timed.values()), sum(sizes[f] for f in timed)
+    pace = seconds / size if seconds and size else 1.0
+    return {f: timed[f] if f in timed else sizes[f] * pace for f in sizes}
+
+
 # The part of a file whose tests are dealt one by one over every part.
 SPREAD = 0
 
 
 def deal(seconds: Mapping[str, float], count: int) -> dict[str, int]:
-    """The part, 1 to `count`, of each file with a stored time, so the parts take about as
-    long: the longest file first, each to the part with the least time so far. A file longer
-    than a part's share (the total over `count`) is SPREAD instead, since no part holding it
-    whole could take less, and every part starts with its share of those files."""
+    """The part, 1 to `count`, of each file, so the parts take about as long: the longest file
+    first, each to the part with the least time so far. A file longer than a part's share (the
+    total over `count`) is SPREAD instead, since no part holding it whole could take less, and
+    every part starts with its share of those files."""
     share = sum(seconds.values()) / count
     spread = {f for f, s in seconds.items() if count > 1 and s > share}
     parts = dict.fromkeys(spread, SPREAD)
@@ -184,8 +205,8 @@ def _hashed(text: str, count: int) -> int:
 
 
 def part_of(file: str, dealt: Mapping[str, int], count: int) -> int:
-    """A file's part (or SPREAD): dealt by its stored time or, for a file without one (a new
-    file), picked by a hash of its path, which every part computes the same."""
+    """A file's part (or SPREAD): the one it was dealt to or, for a file outside `testpaths`,
+    picked by a hash of its path, which every part computes the same."""
     return dealt[file] if file in dealt else _hashed(file, count)
 
 
@@ -233,9 +254,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 def pytest_configure(config: pytest.Config) -> None:
     if (part := config.getoption("part")) is not None:
         index, count = part
-        root = config.rootpath  # a deleted file's stored time must not weigh on its old part
-        stored = {f: s for f, s in read_durations(root).items() if (root / f).is_file()}
-        config.stash[_SPLIT] = (index, count, deal(stored, count))
+        root = config.rootpath
+        sizes = file_sizes(root, config.getini("testpaths") or ["."])
+        times = with_new(read_durations(root), sizes)
+        config.stash[_SPLIT] = (index, count, deal(times, count))
     # Under xdist only the controller records: it receives every worker's reports.
     if config.getoption("store_durations") and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_DurationRecorder(config.rootpath), "toft-durations")

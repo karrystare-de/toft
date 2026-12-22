@@ -282,8 +282,9 @@ class Catalog:
             con.execute("PRAGMA query_only = ON")
             self._refuse_outdated(con)
             return
-        self._use_wal(con)
+        # Before the first write, which turns WAL on: that one is flushed by this setting too.
         con.execute(f"PRAGMA synchronous = {SYNCHRONOUS}")
+        self._use_wal(con)
         if self.SECURE_DELETE:
             con.execute("PRAGMA secure_delete = ON")
         self._migrate(con)
