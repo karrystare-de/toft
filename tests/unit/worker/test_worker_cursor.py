@@ -289,6 +289,26 @@ def test_a_worker_started_by_hand_ends_only_itself(worker, drip, wait_s, process
     assert watch.gone_within(wait_s)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX: Windows ends it with its job object")
+def test_the_stdin_watch_sees_main_s_end_close_and_takes_a_request_for_none(wait_s):
+    """What the worker watches stdin with (`_pipe_hangup`) says when main's end of the pipe
+    is closed, nothing read: a request main sends is no hang-up (a cursor reads it itself),
+    and one left unread hides none. macOS's poll() says nothing of a pipe polled for no
+    event, so there a cursor's worker outlived main until its source gave up."""
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as channel_in:
+        with worker_main._pipe_hangup(channel_in.fileno()) as hung_up:
+            try:
+                os.write(write, b"a request")  # main is still there
+                assert not hung_up(0.2)
+            finally:
+                os.close(write)
+            deadline = time.monotonic() + wait_s
+            while not hung_up(0.2):
+                assert time.monotonic() < deadline, "main's end closed, and the watch never saw it"
+        assert channel_in.read() == b"a request"  # the watch read nothing
+
+
 def test_a_worker_killed_mid_batch_is_runtime_crashed_and_gone(worker, drip, wait_s):
     ticket = drip(at=4, then="wait")  # the second batch's look-ahead waits
     worker.channel.send_ticket(ticket)
