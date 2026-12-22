@@ -3312,8 +3312,8 @@ and the end-to-end secret path are Task 17b.
   over 2560 bytes as UTF-16 (Credential Manager's limit, 1280 characters) is refused before
   it is kept, `SECRET_TOO_LONG`, also when keyring's `ChainerBackend` passes calls on to it;
   a secret is never split across entries. A private key is a secret like any other, kept as its
-  file's text with its passphrase, if any, on the line after: an ed25519 one fits, an RSA one
-  does not *(ticket 75)*. A secret that is not text (a lone surrogate, from
+  file's text with its passphrase, if any, on the line after: an Ed25519 one fits, most RSA ones
+  do not *(ticket 75)*. A secret that is not text (a lone surrogate, from
   a broken paste or bytes that are not UTF-8) is refused on every backend, `SECRET_NOT_TEXT`:
   Credential Manager would keep it but never give it back, and keyring re-reads the
   tenant's entry on every later write. If an export's stage can't be removed after a failed

@@ -124,8 +124,8 @@ keyring's tool.
   the secret is stored as UTF-16: 1,280 characters, fewer when some take two code units
   (emoji). A longer secret is refused with `SECRET_TOO_LONG` before anything is kept (also
   when a second keyring backend is installed and keyring chains them); toft never splits a
-  secret across entries. An ed25519 private key fits (some 400 characters); an RSA one does
-  not (some 2,600 at 3,072 bits), so make a new pair with `ssh-keygen -t ed25519`.
+  secret across entries. An Ed25519 private key fits (some 400 characters); most RSA ones do
+  not (some 2,600 at 3,072 bits).
 - A private key is a secret like any other, kept as the text of its file. In a terminal,
   `--secret -` takes one pasted whole and then asks for its passphrase; a pipe takes its file
   (`cat id_ed25519 | toft vault edit bank --secret -`), with the passphrase, if it has one, on

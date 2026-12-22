@@ -6,7 +6,6 @@ a call was refused for leaving out (its `ask_after`: a file's format); and a sec
 
 from __future__ import annotations
 
-import getpass
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -16,10 +15,10 @@ from toft.cli.flags import flag
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, cli_mismatch
-from toft.core.terminal import is_terminal
+from toft.core.private_keys import begins, ends, ends_private_key
+from toft.core.terminal import hidden_lines, is_terminal
 from toft.dispatch import OPERATION_NAMES
 
-KEY_BEGIN, KEY_END = "-----BEGIN ", "-----END "  # a private key's first and last line
 MAX_KEY_LINES = 400  # an RSA key of 16,384 bits has some 200
 MAX_KEY_BYTES = 64 * 1024
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
@@ -107,12 +106,14 @@ def _hidden(label: str) -> str:
     """A secret typed hidden. A private key pasted there is many lines: they are read to its
     last, so none is left for the shell to run and remember, then its passphrase is asked
     for and kept on the line after."""
-    lines = [getpass.getpass(label)]
-    if not lines[0].startswith(KEY_BEGIN):
-        return lines[0]
-    while not lines[-1].startswith(KEY_END) and len(lines) < MAX_KEY_LINES:
-        lines.append(getpass.getpass(""))
-    lines.append(getpass.getpass("the key's passphrase [Enter for none]: "))
+    with hidden_lines() as read:
+        lines = [read(label)]
+        if not begins(lines[0]):
+            return lines[0]
+        while not ends(lines[-1]) and len(lines) < MAX_KEY_LINES:
+            lines.append(read(""))
+        if ends_private_key(lines[-1]):
+            lines.append(read("the key's passphrase [Enter for none]: "))
     return "\n".join(lines).rstrip("\r\n")
 
 
@@ -169,19 +170,22 @@ def read_secrets(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]
 
 
 def _stdin_secret(f: FieldInfo) -> str:
-    """One line of stdin, or all of it when that line begins a private key. It is read as
-    UTF-8, whatever the console's code page: Windows reads a pipe in the locale's (cp1252),
-    which would change every other character of a secret. A UTF-8 BOM is dropped; bytes that
-    are no UTF-8 are STDIN_NOT_UTF8, never shown. A key's lines end in `\\n`, however they
-    were saved; more after one than any key has is SECRET_NOT_READ."""
+    """One line of stdin, or all of it when a private key begins there (after a blank line or
+    a comment too). It is read as UTF-8, whatever the console's code page: Windows reads a pipe
+    in the locale's (cp1252), which would change every other character of a secret. A UTF-8 BOM
+    is dropped; bytes that are no UTF-8 are STDIN_NOT_UTF8, never shown. A key's lines end in
+    `\\n`, however they were saved; more after one than any key has is SECRET_NOT_READ."""
     buffer = getattr(sys.stdin, "buffer", None)
     if buffer is None:  # a text stream with no bytes under it (io.StringIO)
         return sys.stdin.readline()
     try:
         line = buffer.readline().decode("utf-8-sig")
-        if not line.startswith(KEY_BEGIN):
+        if not begins(line) and line.strip() and not line.startswith("#"):
             return line
-        rest = buffer.read(MAX_KEY_BYTES + 1)
+        rest = buffer.read(MAX_KEY_BYTES + 1)  # a comment above a key, or a password like one
+        text = line + rest.decode()
+        if not any(begins(each) for each in text.splitlines()):
+            return line
         if len(rest) > MAX_KEY_BYTES:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -189,7 +193,7 @@ def _stdin_secret(f: FieldInfo) -> str:
                 f"`{flag(f)}`: stdin began with a private key and did not end with it",
                 "Pipe in the key's file alone (its passphrase, if it has one, on a line after it).",
             )
-        return (line + rest.decode()).replace("\r\n", "\n")
+        return text.replace("\r\n", "\n")
     except UnicodeDecodeError:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,

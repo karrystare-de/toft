@@ -62,15 +62,16 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
 
   From then on each call compares the key before it sends a login. Another key is
   `HOST_KEY_CHANGED`: ask before you change the setting. A server has one key of each kind
-  (ed25519, ECDSA, RSA), and the error says which kind it presents. No setting turns this off,
+  (Ed25519, ECDSA, RSA), and the error says which kind it presents. No setting turns this off,
   and no key is ever trusted by itself. toft doesn't read `~/.ssh`: not its known hosts, its keys
   or its settings, nor an ssh agent.
-- **The secret** is a password or a private key, told by its first line. `--secret -` takes a key
-  whole: pasted in a terminal, or piped in (`cat id_ed25519 | toft vault edit bank --secret -`).
-  A passphrase is asked for in a terminal, and is the line after the key in a pipe. The key is
-  read from memory and never written to a file. OpenSSH's format works, for ed25519, ECDSA and
-  RSA; PuTTYgen exports a `.ppk` to it. Windows' keychain has room for an ed25519 key and not for
-  an RSA one.
+- **The secret** is a password or a private key, told by the key's `-----BEGIN` line, whatever is
+  above it. `--secret -` takes a key whole: pasted in a terminal, or piped in
+  (`cat id_ed25519 | toft vault edit bank --secret -`). A passphrase is asked for in a terminal,
+  and is the line after the key in a pipe. The key is read from memory and never written to a
+  file. OpenSSH's format works, for Ed25519, ECDSA and RSA; PuTTYgen exports a `.ppk` to it. A
+  `.ppk`, a public key or part of a key is `KEY_UNREADABLE`: none is ever sent as a password.
+  On Windows, Credential Manager has room for an Ed25519 key and not for most RSA ones.
 - **List.** `toft transfer list bank out` shows a folder's files, with their size and time (UTC),
   and its folders; `--name 'orders_*.csv'` keeps the ones that match. `*`, `?` and `[...]` are
   wildcards, and case counts. The first 1,000 are shown, and `matched` counts them all.

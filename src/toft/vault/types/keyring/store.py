@@ -7,6 +7,7 @@ from types import ModuleType
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.private_keys import begins
 
 # Windows' Credential Manager keeps a secret of at most CRED_MAX_CREDENTIAL_BLOB_SIZE bytes
 # (5 * 512), and keyring writes it as UTF-16: 1280 characters, fewer with wide ones
@@ -115,15 +116,16 @@ def _check_fits(backend: Any, value: str) -> None:
         return
     size = len(value.encode("utf-16-le", "surrogatepass"))  # a lone surrogate is one unit
     if size > WINDOWS_MAX_BYTES:
+        is_key = any(map(begins, value.splitlines()))
+        fits = " Most RSA private keys are longer, and an Ed25519 one (some 400 characters) fits."
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SECRET_TOO_LONG",
             f"the secret is {size} bytes as UTF-16, and Windows keeps {WINDOWS_MAX_BYTES} at "
             "most in one keyring entry",
             "Windows Credential Manager keeps a secret of up to 1280 characters (fewer when "
-            "some take two UTF-16 code units, as emoji do): give a shorter one. An ed25519 "
-            "private key fits (some 400 characters) and an RSA one does not: make one with "
-            "ssh-keygen -t ed25519, and have the server's owner add its .pub file.",
+            "some take two UTF-16 code units, as emoji do): give a shorter one."
+            + (fits if is_key else ""),
         )
 
 

@@ -134,7 +134,7 @@ def failed(
                 "LOGIN_WAY_REFUSED",
                 f"profile {profile!r}: {address} takes no login of this kind",
                 "A server may take only a private key, or only a password. Give the other as the "
-                f"secret: {secret} (a private key is told by its first line).",
+                f"secret: {secret}.",
             )
         case Trouble.SECOND_STEP:
             return HandlerError(

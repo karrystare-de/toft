@@ -1,8 +1,6 @@
-"""A profile's secret as what it logs in with: a password, or a private key told by its own
-first line (light: no driver). A key is read from this text alone: no key file, no `~/.ssh` and
-no ssh agent is ever looked at, and none is written.
-
-A key's passphrase, when it has one, is the line after the key's last: one secret holds both.
+"""A profile's secret as what it logs in with: a password, or a private key, which
+`toft.core.private_keys` tells apart (light: no driver). A key is read from this text alone: no
+key file, no `~/.ssh` and no ssh agent is ever looked at, and none is written.
 """
 
 from __future__ import annotations
@@ -10,11 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.private_keys import NotAPrivateKey, key_in
 from toft.core.shell import word
-
-KEY_BEGIN, KEY_END = "-----BEGIN ", "-----END "
-PUTTY = "PuTTY-User-Key-File-"
-PRIVATE = "PRIVATE KEY-----"
 
 
 @dataclass(frozen=True)
@@ -35,23 +30,13 @@ Credential = Password | PrivateKey
 
 def credential_of(profile: str, secret: str) -> Credential:
     """The secret of `profile` as a password, or as a private key and its passphrase.
-    KEY_UNREADABLE for text that begins as a key and is none toft can log in with: it is
-    never sent as a password."""
-    text = secret.strip()
-    if text.startswith(PUTTY):
-        raise key_unreadable(profile, "is a key in PuTTY's own format")
-    if not text.startswith(KEY_BEGIN):
-        return Password(secret)
-    lines = text.splitlines()
-    if not lines[0].rstrip().endswith(PRIVATE):
-        raise key_unreadable(profile, "is a certificate or a public key, not a private one")
-    end = next((n for n, line in enumerate(lines) if line.startswith(KEY_END)), None)
-    if end is None:
-        raise key_unreadable(profile, "is a private key cut off before its last line")
-    after = "\n".join(lines[end + 1 :]).strip("\n")
-    if "\n" in after:
-        raise key_unreadable(profile, "has more than a passphrase after its private key")
-    return PrivateKey("\n".join(lines[: end + 1]) + "\n", after or None)
+    KEY_UNREADABLE for one that holds a key, or part of one, and none toft can log in with:
+    it is never sent as a password."""
+    try:
+        key = key_in(secret)
+    except NotAPrivateKey as exc:
+        raise key_unreadable(profile, str(exc)) from None
+    return Password(secret) if key is None else PrivateKey(key.text, key.passphrase)
 
 
 def key_unreadable(profile: str, what: str) -> HandlerError:

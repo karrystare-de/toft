@@ -189,6 +189,44 @@ def test_a_private_key_with_and_without_a_passphrase(s, root, made):
         assert len(server.logins) == logins
 
 
+def test_no_part_of_a_key_reaches_a_server_that_takes_any_password(s, root, tmp_path):
+    """What the server received is what is asked here, not how the call ended."""
+
+    class Lenient(str):
+        __eq__ = lambda self, other: True  # noqa: E731
+        __hash__ = str.__hash__
+
+    key = ed25519.Ed25519PrivateKey.generate()
+    how = ser.BestAvailableEncryption(b"ends in a space ")
+    locked, plain = (
+        key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.OpenSSH, each).decode()
+        for each in (how, ser.NoEncryption())
+    )
+    pkcs8 = key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption())
+    line = key.public_key().public_bytes(ser.Encoding.OpenSSH, ser.PublicFormat.OpenSSH).decode()
+    takes = {
+        "bom": "\ufeff" + plain,
+        "comment": "# my key\n" + plain,
+        "quoted": f'"{plain.strip()}"',
+        "phrase": f"{locked}ends in a space ",
+    }
+    refused = {
+        "bag": "Bag Attributes\n    localKeyID: 01\nKey Attributes: <none>\n" + pkcs8.decode(),
+        "line": f"{line} ann@pc",
+        "headless": plain.partition("\n")[2],
+        "one-line": plain.replace("\n", " "),
+        "putty": "\ufeffPuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\nAAAA\n",
+    }
+    with sftp_server(serves(root, password=Lenient(), keys=[_public(key)])) as server:
+        for name, secret in takes.items():
+            add(s, server, name, secret=secret)
+            assert ok(s.dispatch("vault.test", name=name)).report["login"] == "private key"
+        for name, secret in refused.items():
+            add(s, server, name, secret=secret)
+            failed(s.dispatch("vault.test", name=name), "KEY_UNREADABLE")
+        assert server.logins == [("publickey", "ssh-ed25519")] * len(takes)
+
+
 # -- logins -----------------------------------------------------------------------------------
 
 

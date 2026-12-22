@@ -205,6 +205,17 @@ def test_a_secret_windows_cannot_hold_is_refused_before_it_is_kept(win_keyring):
     assert sorted(win_keyring.entries.values()) == ["x" * 1280, "\U0001f511" * 640]
 
 
+def test_only_a_private_key_too_long_for_windows_is_told_which_kind_fits(win_keyring):
+    key = "-----BEGIN RSA PRIVATE KEY-----\n" + "A" * 2_500 + "\n-----END RSA PRIVATE KEY-----\n"
+    with session(secrets=KeyringStore()) as s:
+        for secret, is_key in (("x" * 1281, False), (key, True), ("# mine\n" + key, True)):
+            res = s.dispatch("vault.add", name="erp", platform="echo", secret=secret)
+            hint = failed(res, "SECRET_TOO_LONG").hint
+            assert ("Ed25519" in hint and "RSA" in hint) == is_key, hint
+            assert "key" not in hint or is_key
+    assert win_keyring.entries == {}
+
+
 @pytest.mark.parametrize("op", ["add", "edit"])
 def test_a_secret_that_is_not_text_is_refused_before_it_is_kept(win_keyring, op):
     """A secret read with surrogateescape (bytes that aren't UTF-8 on Linux) or a broken
