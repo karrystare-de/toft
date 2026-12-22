@@ -408,10 +408,17 @@ class _Facades:
 
 
 class Call(Protocol):
-    """A call of a session at one level: `call(operation, value, params, from_cli=...)`."""
+    """A call of a session at one level: `call(operation, value, params, from_cli=...)`;
+    `quiet` leaves recording off (`Session.read`)."""
 
     def __call__(
-        self, operation: str, value: Any, params: dict[str, Any], *, from_cli: bool = False
+        self,
+        operation: str,
+        value: Any,
+        params: dict[str, Any],
+        *,
+        from_cli: bool = False,
+        quiet: bool = False,
     ) -> ExecutionResult: ...
 
 
@@ -437,6 +444,10 @@ class Personal(_Facades):
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:
         return self._personal_call(operation, value, params, from_cli=from_cli)
+
+    def read(self, operation: str, /, *, from_cli: bool = False, **params: Any) -> ExecutionResult:
+        """`Session.read` at personal."""
+        return self._personal_call(operation, None, params, from_cli=from_cli, quiet=True)
 
     def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
         return self._session.next_batch(cursor_id, size)
@@ -610,6 +621,13 @@ class Session(_Facades):
     ) -> ExecutionResult:
         return self._call(operation, value, params, from_cli=from_cli, personal=False)
 
+    def read(self, operation: str, /, *, from_cli: bool = False, **params: Any) -> ExecutionResult:
+        """Run `operation`, a read, with recording off (`Dispatcher.read`): the console's own
+        page loads and polls, so run history holds the owner's work. Any other call goes
+        through `dispatch`: NOT_A_READ for one that is not S0 in main; and an S0 operation
+        that ends something (`sessions.finish`) is no read either, so dispatch it."""
+        return self._call(operation, None, params, from_cli=from_cli, personal=False, quiet=True)
+
     def _call(
         self,
         operation: str,
@@ -618,6 +636,7 @@ class Session(_Facades):
         *,
         from_cli: bool = False,
         personal: bool,
+        quiet: bool = False,
     ) -> ExecutionResult:
         """Run a call of the session at its own level, or at personal's: its shortcut words
         resolved at that level first, the first call fixes the tenant (and a current
@@ -645,7 +664,10 @@ class Session(_Facades):
             if other is not None and other is not dispatcher:  # its dropped cursors close too
                 other.close_released()
             self._collect(dispatcher)  # personal's jobs are collected by personal's
-            result = dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
+            if quiet:
+                result = dispatcher.read(operation, from_cli=from_cli, **params)
+            else:
+                result = dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
         finally:
             self._ended(dispatcher)
         if warning is not None:

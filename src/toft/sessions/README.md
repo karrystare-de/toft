@@ -60,7 +60,9 @@ A facade method (`s.sessions.list()`) has a real keyword-only signature and retu
 (a list of records) or an `Item` (one), which show as tables in a notebook and turn into
 Arrow; a failure raises `OperationError` with its code, message and hint (see
 [the api README](../api/README.md)). `s.run("sessions.list")` does the same by name, and
-`s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising. The
+`s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising, and
+`s.read("sessions.list")` does it with recording off, for a read that is no work of yours (the
+console's page loads and polls: S0 in main only, else `NOT_A_READ`). The
 tenant commands have no facade: they run only without a tenant, from a terminal
 (`toft tenant list`).
 

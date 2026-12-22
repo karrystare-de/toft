@@ -269,6 +269,12 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   recorded like any call, then goes to the executor instead of to its handler. The one
   module whose spec sets `executor` provides it, built on the first runtime call and closed
   with the Dispatcher. With none, the call is `NO_EXECUTOR`.
+- **Reads with recording off.** `read(operation, **params)` runs an S0 operation that runs in
+  main and records nothing, the reads it makes included; a child that changes something or
+  starts a job is still recorded, as a top-level run. It is for a caller's own reads that are
+  no work of the owner's: the console's page loads and polls (`Session.read`). Anything else
+  is `NOT_A_READ`. Some S0 operations end something that is gone (`sessions.finish`): no read,
+  so `dispatch` them.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
   Anything else is `NOT_CHILD_ONLY`; a child-only operation whose handler does not set

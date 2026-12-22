@@ -490,3 +490,15 @@ def test_the_sessions_running_jobs_are_read_without_recording_a_run(s):
     assert s.dispatch("probe.ok").ok
     assert toft.current().jobs == () and s.current().jobs == ()
     assert [r["operation"] for r in runs(s, all=True)] == ["probe.ok"]
+
+
+# -- reads with recording off (the console's own) -----------------------------------------------
+
+
+def test_a_read_with_recording_off_adds_nothing_to_run_history(s):
+    assert ok(s.read("probe.parent")) == {}  # its reading children neither
+    assert ok(s.read("sessions.list"))["sessions"]
+    assert runs(s, all=True) == []
+    ok(s.dispatch("sessions.list"))
+    assert [r["operation"] for r in runs(s, all=True)] == ["sessions.list"]
+    assert ok(s.read("runs.show", run_id="@last-run"))["operation"] == "sessions.list"
