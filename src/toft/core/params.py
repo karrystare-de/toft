@@ -30,6 +30,7 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name, redact
 from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 
@@ -535,8 +536,8 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
     to `hidden`), else with each value under a secret's name hidden the same way, and each
     text kept through `scrub`. A config is walked as a mapping of its fields."""
-    if isinstance(value, OutsidePath):
-        value = value.given  # as the caller gave it: run history keeps text
+    if isinstance(value, OutsidePath):  # as the caller gave it, the user's name left out
+        value = home_hidden(value.given)
     if isinstance(value, Config):
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):

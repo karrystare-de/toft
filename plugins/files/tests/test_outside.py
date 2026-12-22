@@ -12,7 +12,7 @@ import pytest
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 
-from .files_helpers import error, explain, ok, put, put_parquet
+from .files_helpers import as_json, error, explain, ok, put, put_parquet
 
 
 def temp_files(name: str) -> list[Path]:
@@ -196,3 +196,22 @@ def test_an_outside_file_that_cannot_be_read_says_why(s, tmp_path, monkeypatch, 
     assert e.code == code
     assert "Excel" in e.hint if code == "RESOURCE_BUSY" else "readable to you" in e.hint
     assert temp_files("held.csv") == []
+
+
+def test_an_outside_file_under_the_home_folder_leaves_the_user_s_name_out(
+    s, tmp_path, monkeypatch
+):
+    """Run history keeps `outside` as it was given, with the home folder as `~`: the
+    read's run and the copy_in child's both."""
+    home = tmp_path / "Users" / "ann"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    source = home / "Downloads" / "orders.csv"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"id\n1\n")
+    res = ok(s.dispatch("files.fetch_all", outside=str(source)))
+    history = as_json(s.dispatch("runs.list", all=True, limit=200))
+    shown = [as_json(ok(s.dispatch("runs.show", run_id=c["run_id"]))) for c in copies(s)]
+    assert "ann" not in as_json(res) and "ann" not in history and "ann" not in "".join(shown)
+    (read,) = ok(s.dispatch("runs.list", operation="files.fetch_all", all=True)).report["runs"]
+    params = ok(s.dispatch("runs.show", run_id=read["run_id"])).report["params"]
+    assert params["outside"] == str(Path("~") / "Downloads" / "orders.csv")

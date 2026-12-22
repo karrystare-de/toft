@@ -293,6 +293,26 @@ def test_xml_types_name_arrow_types():
     assert e.code == "INVALID_PARAMS" and "empty column" in e.message
 
 
+@pytest.mark.parametrize("block", [CsvOptions, ExcelOptions, JsonOptions])
+def test_every_reader_block_takes_types_naming_arrow_types(block):
+    assert block(types={"amount": "decimal128(18, 2)"}).types == {"amount": "decimal128(18, 2)"}
+    assert block().types == {}
+    e = refused(lambda: block(types={"id": "int46"}))
+    assert e.code == "INVALID_PARAMS" and "`id`" in e.message and "int64" in e.hint
+    e = refused(lambda: block(types={"": "string"}))
+    assert e.code == "INVALID_PARAMS" and "empty column" in e.message
+
+
+def test_json_flatten_and_sample_rows():
+    assert (JsonOptions().flatten, JsonOptions().sample_rows) == ("dotted", 10_000)
+    assert JsonOptions(flatten="struct", sample_rows=1).flatten == "struct"
+    e = refused(lambda: JsonOptions.from_dict({"flatten": "deep"}))
+    assert e.code == "INVALID_CONFIG" and "flatten" in e.message
+    for rows in (0, -1):
+        e = refused(lambda rows=rows: JsonOptions(sample_rows=rows))
+        assert e.code == "INVALID_CONFIG" and "sample_rows" in e.message and "10_000" in e.hint
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

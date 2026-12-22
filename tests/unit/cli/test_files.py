@@ -116,7 +116,12 @@ def test_a_dir_name_with_no_folder_or_no_name_is_invalid_args(run, bad):
 
 def test_the_json_block_is_json_opts_and_json_stays_the_global_flag(run):
     row = given(run, "landing", "in/a.json", "--json-opts", '{"records": "data.items"}')
-    assert json.loads(row["options"])["records"] == "data.items"
+    assert json.loads(row["options"]) == {
+        "records": "data.items",
+        "flatten": "dotted",
+        "types": {},
+        "sample_rows": 10_000,
+    }
 
 
 def test_an_option_block_takes_json_and_a_list_for_a_tuple(run):

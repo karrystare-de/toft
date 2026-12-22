@@ -40,7 +40,7 @@ was built (Task 23b)", "Settled in the final review (PR 7a1)", "Reading a file
 - [x] `outside="C:/exports/orders.csv"` is copied into the call's temp scope before the worker
   starts (never on explain or a dry run), rated `internal`, and warns `READ_FROM_OUTSIDE` (hint:
   copy it in once with `toft storage copy-in`). Another tenant's folder is `OTHER_TENANT_PATH`,
-  this tenant's scopes `INVALID_PARAMS`, toft's own state `TOFT_STATE_PATH` and a folder
+  anywhere else in `TOFT_HOME` (this tenant's scopes, its state) `INSIDE_TOFT_HOME`, a folder
   `OUTSIDE_NOT_A_FILE`.
 - [x] CSV is decoded strictly (`ENCODING_MISMATCH` with the byte's offset and an encoding to
   try), an open quote at the end is `CSV_UNTERMINATED_QUOTE`, and every column is typed from all
