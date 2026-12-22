@@ -83,6 +83,7 @@ _BLOCK_FORMATS: dict[str, tuple[str, ...]] = {  # option block -> the formats it
     "xml": ("xml",),
 }
 _BLOCK_OF = {f: block for block, formats in _BLOCK_FORMATS.items() for f in formats}
+_NOT_UTF8 = re.compile("[\udc80-\udcff]")
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 _WILDCARDS = frozenset("*?[")
 # a source's name and its parts, as `check_name_template` stands in for them while planning
@@ -846,13 +847,21 @@ class DownloadTarget(Protocol):
 # -- names and templates ----------------------------------------------------------------------
 
 
+def bytes_written_out(name: str, mark: str) -> str:
+    """`name` with each byte that is no UTF-8 text (a lone surrogate, as Python's
+    `surrogateescape` keeps one) as `mark` and its two digits, so that two such names differ."""
+    return _NOT_UTF8.sub(lambda byte: f"{mark}{ord(byte[0]) - 0xDC00:02x}", name)
+
+
 def safe_name(raw: str) -> str:
     """A file name safe to make anywhere, from a name that came from a source (a remote
     file's, an attachment's): its last segment, with the characters Windows forbids replaced
-    by `_` and a trailing dot or space dropped (Windows drops them). INVALID_NAME for a name
+    by `_`, a byte that is no UTF-8 written out (`caf_xe9.csv`), and a trailing dot or space
+    dropped (Windows drops them). INVALID_NAME for a name
     that is empty, a Windows device name or longer than 255 bytes. Never for a caller's own
     name: `check_name_template` refuses one that is not plain."""
-    name = FORBIDDEN.sub("_", re.split(r"[\\/]", raw)[-1]).rstrip(" .")
+    name = bytes_written_out(re.split(r"[\\/]", raw)[-1], "_x")
+    name = FORBIDDEN.sub("_", name).rstrip(" .")
     why = name_problem(name)
     if why is None:
         return name

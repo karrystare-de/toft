@@ -49,7 +49,6 @@ WRITE_FILE = "storage.write_file"
 # the call's temp scope in a plan that has none (explain): never a scope's name
 NO_CALL_SCOPE = "(the call's temp scope)"
 _FROM_SOURCE = re.compile(r"\{(?:name|stem|ext)\}")
-_NOT_UTF8 = re.compile("[\udc80-\udcff]")  # a byte no UTF-8 text has, as surrogateescape keeps it
 SHOWN_FILES = 20  # how many names a refusal lists before "N more", and a call's failures
 SHOWN_ROWS = 1_000  # how many of the files `skip` kept a report shows: they count to no limit
 
@@ -78,7 +77,7 @@ def shown(name: str) -> str:
     """What a source calls a file, as a report or a message shows it. A byte that is no UTF-8
     is written out (`caf\\xe9.csv`), so two such names are told apart; `?` stands for a character
     that would move a terminal's cursor or change how the rest reads."""
-    name = _NOT_UTF8.sub(lambda byte: f"\\x{ord(byte[0]) - 0xDC00:02x}", name)
+    name = files.bytes_written_out(name, "\\x")
     return "".join(c if c.isprintable() else "?" for c in name)
 
 
@@ -93,7 +92,7 @@ def source_name(params: files.DownloadTarget, raw: str) -> str:
     file's name is INVALID_NAME, or `file` where the call names the file itself: the source's
     is then only told."""
     try:
-        return files.safe_name(_NOT_UTF8.sub(lambda b: f"_x{ord(b[0]) - 0xDC00:02x}", raw))
+        return files.safe_name(raw)
     except HandlerError as exc:
         if fixed_name(params):
             return "file"
