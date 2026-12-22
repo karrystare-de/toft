@@ -35,7 +35,7 @@ import re
 import warnings
 import zipfile
 import zlib
-from collections.abc import Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -285,6 +285,7 @@ class _Sheet:
         self._stream: Any = None
         self._rows: Generator[tuple[Any, ...]] = (row for row in ())  # openpyxl's, in blocks
         self.bad_dates: list[str] = []  # cells holding a date serial out of range
+        self._taken = 0  # the rows taken from openpyxl, the header's first
 
     @property
     def where(self) -> str:
@@ -328,14 +329,11 @@ class _Sheet:
     def _open(self) -> None:
         import openpyxl
 
-        try:
-            # a file object: openpyxl would refuse a path whose extension it does not know
-            with self._quiet():
-                self._book = openpyxl.load_workbook(
-                    self._file, read_only=True, data_only=True, keep_vba=False, keep_links=False
-                )
-        except _failures() as exc:
-            raise self._failure(exc) from None
+        # a file object: openpyxl would refuse a path whose extension it does not know
+        with self._library(lambda: self.item.label), self._quiet():
+            self._book = openpyxl.load_workbook(
+                self._file, read_only=True, data_only=True, keep_vba=False, keep_links=False
+            )
         sheet = self._pick(self._book.worksheets)
         self.title = sheet.title
         unsaved, merged = self._scan(sheet._worksheet_path)
@@ -475,16 +473,33 @@ class _Sheet:
                 yield number, row
 
     def _blocks(self) -> Generator[tuple[Any, ...]]:
-        """openpyxl's rows, taken BLOCK at a time under one catch of its warnings."""
+        """openpyxl's rows, taken BLOCK at a time under one catch of its warnings. A row
+        openpyxl fails on is EXCEL_UNREADABLE naming it."""
         while True:
-            with self._quiet():
-                try:
-                    block = list(itertools.islice(self._stream, BLOCK))
-                except _failures() as exc:
-                    raise self._failure(exc) from None
+            block: list[tuple[Any, ...]] = []
+            with self._quiet(), self._library(self._next_row):
+                for row in itertools.islice(self._stream, BLOCK):
+                    block.append(row)
+                    self._taken += 1
             if not block:
                 return
             yield from block
+
+    def _next_row(self) -> str:
+        """The row openpyxl gives next, from the header's: the one it failed on."""
+        return f"{self.where}, row {self.header_row + self._taken}"
+
+    @contextlib.contextmanager
+    def _library(self, where: Callable[[], str]) -> Iterator[None]:
+        """A call into openpyxl, the reader's boundary with it: whatever it raises on a
+        damaged workbook (IndexError for a shared string past the table, TypeError for an
+        unknown style) is reported, as `_failure`, naming `where()` (the file, or the row it
+        failed on). openpyxl raises no error of toft's, so nothing of the reader's own is
+        caught here."""
+        try:
+            yield
+        except Exception as exc:
+            raise self._failure(exc, where()) from None
 
     @contextlib.contextmanager
     def _quiet(self) -> Iterator[None]:
@@ -499,9 +514,10 @@ class _Sheet:
             if found := _DATE_SERIAL.match(str(warning.message)):
                 self.bad_dates.append(found[1])
 
-    def _failure(self, exc: BaseException) -> HandlerError:
+    def _failure(self, exc: BaseException, where: str | None = None) -> HandlerError:
         """XML_UNSAFE when defusedxml refused a part of the workbook (openpyxl wraps it),
-        else EXCEL_UNREADABLE naming the exception's type only."""
+        else EXCEL_UNREADABLE naming `where` (the file by default) and the exception's type
+        only."""
         from defusedxml import DefusedXmlException
 
         seen: BaseException | None = exc
@@ -511,7 +527,7 @@ class _Sheet:
             if isinstance(seen, DefusedXmlException):
                 return unsafe_xml(self.item.label, RESAVE)
             seen = seen.__cause__ or seen.__context__
-        return unreadable(CODE, self.item.label, exc)
+        return unreadable(CODE, where or self.item.label, exc)
 
 
 def _failures() -> tuple[type[BaseException], ...]:

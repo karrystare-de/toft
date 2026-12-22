@@ -360,3 +360,28 @@ def test_openpyxl_s_warnings_never_show_a_value(s, capfd):
     (out_of_range,) = [w for w in res.warnings if w.code == "EXCEL_DATE_OUT_OF_RANGE"]
     assert "d.xlsx, sheet Data" in out_of_range.message and "B3" in out_of_range.message
     never_shown(s, res, "987654321987")
+
+
+def test_a_shared_string_index_past_the_table_names_the_sheet_and_row(s):
+    """openpyxl indexes the shared strings with the cell's number: one past the table raised
+    IndexError, reported as a bug in toft. Any failure of openpyxl is EXCEL_UNREADABLE."""
+    rows = [["id", "name"], [1, "hunter2"], [2, "b"], [3, "c"]]
+    path = book(s, "ss.xlsx", rows)
+    member = "xl/worksheets/sheet1.xml"
+    cell = '<c r="B4" t="inlineStr"><is><t>c</t></is></c>'
+    rewrite(path, member, lambda text: text.replace(cell, '<c r="B4" t="s"><v>99</v></c>'))
+    res = fetch(s, "ss.xlsx")
+    e = error(res)
+    assert e.code == "EXCEL_UNREADABLE" and "(IndexError)" in e.message
+    assert "ss.xlsx, sheet Data, row 4" in e.message
+    never_shown(s, res, "hunter2")
+
+
+def test_junk_in_the_styles_is_unreadable(s):
+    path = book(s, "st.xlsx", [["id"], [1]])
+    junk = '<extLst><ext uri="1">hunter2</ext><ext>2</ext></extLst></styleSheet>'
+    rewrite(path, "xl/styles.xml", lambda text: text.replace("</styleSheet>", junk))
+    res = fetch(s, "st.xlsx")
+    e = error(res)
+    assert e.code == "EXCEL_UNREADABLE" and "st.xlsx" in e.message and "(TypeError)" in e.message
+    never_shown(s, res, "hunter2")
