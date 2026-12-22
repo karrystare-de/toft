@@ -19,6 +19,7 @@ _spec = importlib.util.spec_from_file_location("root_conftest", ROOT / "conftest
 root_conftest = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(root_conftest)
 deal, part_of, part_of_test = root_conftest.deal, root_conftest.part_of, root_conftest.part_of_test
+with_new = root_conftest.with_new
 SPREAD = root_conftest.SPREAD
 
 
@@ -28,6 +29,10 @@ def _repo_test_files() -> list[str]:
         for top in ("tests", "plugins")
         for path in (ROOT / top).rglob("test_*.py")
     )
+
+
+def _sizes() -> dict[str, int]:
+    return root_conftest.test_file_sizes(ROOT, ["tests", "plugins"])
 
 
 def _stored() -> dict[str, float]:
@@ -50,19 +55,17 @@ def test_the_stored_times_name_test_files_by_their_path_from_the_root():
     assert all("\\" not in f and s >= 0.0 for f, s in stored.items())
 
 
-@pytest.mark.parametrize("count", [1, 2, 3, 4, 5, 6])
+@pytest.mark.parametrize("count", range(1, 11))
 def test_every_test_file_of_the_repo_gets_one_part_and_every_part_gets_files(count):
-    dealt = deal(_stored(), count)
-    parts = [part_of(f, dealt, count) for f in _repo_test_files()]
+    dealt = deal(with_new(_stored(), _sizes()), count)
+    assert sorted(dealt) == _repo_test_files()
+    parts = list(dealt.values())
     assert all(1 <= part <= count or part == SPREAD for part in parts)
     assert set(range(1, count + 1)) <= set(parts)
 
 
 def test_the_deal_is_the_same_every_time():
-    stored = _stored()
-    first = {f: part_of(f, deal(stored, 3), 3) for f in _repo_test_files()}
-    again = {f: part_of(f, deal(dict(stored), 3), 3) for f in _repo_test_files()}
-    assert first == again
+    assert deal(with_new(_stored(), _sizes()), 3) == deal(with_new(_stored(), _sizes()), 3)
 
 
 def test_the_deal_does_not_depend_on_the_order_times_are_stored_in():
@@ -70,16 +73,41 @@ def test_the_deal_does_not_depend_on_the_order_times_are_stored_in():
     assert deal(dict(reversed(stored.items())), 3) == deal(stored, 3)
 
 
-def test_a_new_test_file_lands_in_the_same_one_part_whatever_else_is_stored():
+def test_a_new_files_time_is_estimated_from_its_size():
+    """At the pace of the files that have a time: here 6 s over 300 bytes."""
+    stored = {"a": 4.0, "b": 2.0}
+    sizes = {"a": 100, "b": 200, "new": 50}
+    assert with_new(stored, sizes) == {"a": 4.0, "b": 2.0, "new": 1.0}
+
+
+def test_a_deleted_files_time_weighs_on_no_part():
+    assert with_new({"a": 4.0, "gone": 9.0}, {"a": 100, "new": 100}) == {"a": 4.0, "new": 4.0}
+
+
+@pytest.mark.parametrize("stored", [{}, {"a": 0.0}], ids=["none stored", "none took time"])
+def test_without_any_time_to_go_by_the_sizes_alone_deal_the_files(stored):
+    times = with_new(stored, {"a": 0, "new": 30, "newer": 10})
+    assert times["new"] == 3 * times["newer"] > 0
+
+
+def test_new_files_go_to_the_lightest_parts():
+    """Dealt with the others, however many land at once: a hash of their paths put 6 of 17
+    into one part of six."""
+    stored = {f"old{i}": 10.0 for i in range(9)}
+    sizes = dict.fromkeys(stored, 100) | {f"new{i}": 100 for i in range(9)}
+    parts = list(deal(with_new(stored, sizes), 6).values())
+    assert [parts.count(i) for i in range(1, 7)] == [3] * 6
+
+
+def test_a_file_the_deal_does_not_know_lands_in_the_same_one_part_whatever_else_is_stored():
     stored = _stored()
     dealt, fewer = deal(stored, 3), deal(dict(list(stored.items())[1:]), 3)
     assert NEW not in stored
     assert part_of(NEW, dealt, 3) == part_of(NEW, fewer, 3) == part_of(NEW, {}, 3) in {1, 2, 3}
 
 
-def test_new_files_spread_over_the_parts():
-    """A file without a stored time is placed by a hash of its path, so new files do not all
-    pile into one part."""
+def test_files_the_deal_does_not_know_spread_over_the_parts():
+    """One outside `testpaths`, named on the command line, is placed by a hash of its path."""
     new = [f"tests/unit/brand_new/test_new_{i}.py" for i in range(30)]
     assert {part_of(f, {}, 3) for f in new} == {1, 2, 3}
 
@@ -171,6 +199,20 @@ def test_the_files_without_a_stored_time_still_run(pytester):
     assert new <= {test.split("::")[0] for part in ran for test in part}
 
 
+def test_new_files_are_dealt_by_their_size_in_a_run(pytester):
+    """The old file is 3.5 times as big as each new one and took 30 s, so they are estimated
+    at 8.6 s each: it fills one part, and the four of them the other."""
+    pytester.makeconftest((ROOT / "conftest.py").read_text(encoding="utf-8"))
+    new = [f"test_new_{i}" for i in range(4)]
+    pytester.makepyfile(**dict.fromkeys(new, TWO_TESTS))
+    pytester.makepyfile(test_old=TWO_TESTS + "# " + "x" * (len(TWO_TESTS) * 5 // 2))
+    durations = pytester.mkdir("tests") / "durations.json"
+    durations.write_text(json.dumps({"test_old.py": 30.0}), encoding="utf-8")
+    parts = [_collected(pytester, "--part", f"{i}/2") for i in (1, 2)]
+    files = [sorted({test.split("::")[0] for test in part}) for part in parts]
+    assert files == [["test_old.py"], [f"{f}.py" for f in new]]
+
+
 def test_a_long_files_tests_are_shared_by_the_parts_exactly_once(pytester):
     _suite(pytester)
     many = "\n\n".join(f"def test_{i}():\n    pass\n" for i in range(30))
@@ -198,7 +240,9 @@ def test_a_part_keeps_whole_files(pytester):
 def test_a_part_does_not_import_another_parts_files(pytester):
     _suite(pytester)
     pytester.makepyfile(test_boom="raise RuntimeError('imported')\n")
-    boom = part_of("test_boom.py", {}, 3)
+    sizes = {f.name: f.stat().st_size for f in pytester.path.glob("test_*.py")}
+    stored = root_conftest.read_durations(pytester.path)
+    boom = deal(with_new(stored, sizes), 3)["test_boom.py"]
     for index in {1, 2, 3} - {boom}:
         assert len(_collected(pytester, "--part", f"{index}/3")) > 0  # no collection error
     result = _run(pytester, "--collect-only", "-q", "--part", f"{boom}/3")
