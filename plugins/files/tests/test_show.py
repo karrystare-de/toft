@@ -442,6 +442,58 @@ def test_a_preview_of_long_rows_stops_early(s, monkeypatch):
     assert res.report["rows"] == 20 and res.report["preview_rows"] == res.value.num_rows == 3
 
 
+def no_preview(res) -> str:
+    """The message of the warning in place of a preview, whose hint says how to read it."""
+    assert res.value is None and "preview_rows" not in res.report
+    (w,) = res.warnings
+    assert w.code == "NO_PREVIEW"
+    assert w.hint == f"Read it with toft files fetch-many raw {res.report['path']}"
+    return w.message
+
+
+def test_a_large_json_document_is_never_opened(s):
+    """A JSON document is held whole and grows about thirty times once parsed (119 MiB took
+    3.5 GiB): past 16 MiB show gives its kind and size, and says how to read it."""
+    path = put(s, "big.json", b"[" + b" " * 17 * 2**20)  # no JSON at all: nobody looked
+    res = ok(show(s, "big.json"))
+    assert no_preview(res) == (
+        "big.json: show looks inside a JSON document of 16.0 MiB at most, and it holds 17.0 MiB"
+    )
+    assert res.report["kind"] == "json" and res.report["bytes"] == path.stat().st_size
+    put(s, "just.json", b'[{"id": 1}]' + b" " * (2**24 - 11))
+    assert ok(show(s, "just.json")).value.to_pylist() == [{"id": 1}]
+
+
+@pytest.mark.parametrize("kind", ["jsonl", "csv"])
+def test_a_row_longer_than_a_preview_is_not_shown(s, kind):
+    """One row of 16 MiB is as much as twenty: the bound holds for the first one too."""
+    long = "x" * 2**24
+    text = {"jsonl": f'{{"a": "{long}"}}\n{{"a": "b"}}\n', "csv": f"a\n{long}\nb\n"}
+    put(s, f"one.{kind}", text[kind])
+    assert no_preview(ok(show(s, f"one.{kind}"))) == (
+        f"one.{kind}: its first row holds more than 16.0 MiB, the most a preview holds"
+    )
+
+
+def test_the_rows_before_a_long_one_are_shown(s, monkeypatch):
+    long = "x" * 2**24
+    put(s, "few.jsonl", '{"a": "b"}\n' * 3 + f'{{"a": "{long}"}}\n')
+    res = ok(show(s, "few.jsonl"))
+    assert res.value.to_pylist() == [{"a": "b"}] * 3 and res.report["preview_rows"] == 3
+    monkeypatch.setattr(showing, "PREVIEW_BYTES", 2**20)
+    put(s, "few.csv", "a\n" + "b\n" * 3 + long[: 2 * 2**20] + "\n")
+    res = ok(show(s, "few.csv"))
+    assert res.value.to_pylist() == [{"a": "b"}] * 3 and not res.warnings
+
+
+def test_a_long_first_row_of_parquet_leaves_its_columns(s):
+    """The footer still gives the columns and how many rows there are."""
+    put_parquet(s, "one.parquet", pa.table({"a": [os.urandom(2**23 + 1).hex(), "b"]}))
+    res = ok(show(s, "one.parquet"))
+    assert "its first row holds more than 16.0 MiB" in no_preview(res)
+    assert res.report["rows"] == 2 and res.report["columns"] == [{"name": "a", "type": "string"}]
+
+
 def test_a_hard_linked_file_is_refused(s, tmp_path):
     """Its other name may be in another tenant's folder: refused as a read refuses it."""
     path = put(s, "a.csv", CSV)

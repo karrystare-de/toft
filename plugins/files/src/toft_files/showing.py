@@ -9,6 +9,10 @@ lines; a zip or tar archive's members. Excel and XML files are not opened: a wor
 belongs to the runtime, and an XML read must be told its records. A file another program holds
 open, or one the user may not read, fails as a read does; one whose content the look can't
 read gives a warning instead of a preview, as its kind and size are still known.
+
+It runs in main, so what it holds is bounded by PREVIEW_BYTES: a JSON document, which is parsed
+whole, is looked inside only up to that size; of JSON Lines no more is read; and a preview
+holds no more, so a file whose first row alone is larger has none (NO_PREVIEW).
 """
 
 from __future__ import annotations
@@ -19,11 +23,12 @@ from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass, field
 from itertools import islice
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
+from toft.core.sizes import human_size
 from toft.dispatch import CsvOptions, Handler, JsonOptions, Outcome, Request, Returns
 from toft.dispatch.files import format_of
 from toft_files import archives, listing, sources
@@ -37,7 +42,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 PREVIEW_ROWS = 20  # rows, or a text file's lines
-PREVIEW_BYTES = 16 * 2**20  # what a preview holds before it stops short of PREVIEW_ROWS
+PREVIEW_BYTES = 16 * 2**20  # what a preview holds, or a JSON file may to be parsed for one
 MEMBERS_SHOWN = 1_000  # an archive's members listed; `members_total` counts them all
 PEEK_BYTES = 64 * 1024  # what tells text from binary, and holds a text file's first lines
 UNOPENED = ("xlsx", "xml")
@@ -105,9 +110,19 @@ def look(item: Input, *, scope: str, config: FilesConfig) -> Look:
     """A look at `item`, a file in `scope`."""
     kind = kind_by_name(item.label)
     fetch = f"toft files fetch-many {word(scope)} {word(item.label)}"
+
+    def unseen(kind: str, why: str, report: dict[str, Any] | None = None) -> Look:
+        warning = Issue("NO_PREVIEW", f"{item.label}: {why}", f"Read it with {fetch}")
+        return Look(kind, report or {}, warnings=(warning,))
+
+    most = human_size(PREVIEW_BYTES)
     if kind in UNOPENED:
-        shut = f"{item.label}: show does not open {kind} files"
-        return Look(kind, warnings=(Issue("NO_PREVIEW", shut, f"Read it with {fetch}"),))
+        return unseen(kind, f"show does not open {kind} files")
+    if kind == "json" and item.bytes > PREVIEW_BYTES:
+        held = human_size(item.bytes)
+        return unseen(
+            kind, f"show looks inside a JSON document of {most} at most, and it holds {held}"
+        )
     try:
         if kind is None:
             return _sniffed(item)
@@ -116,6 +131,9 @@ def look(item: Input, *, scope: str, config: FilesConfig) -> Look:
         if kind in ("zip", "tar"):
             return _archive(item, kind)
         return _rows(item, kind, config, fetch)
+    except _RowTooLong as exc:
+        why = f"its first row holds more than {most}, the most a preview holds"
+        return unseen(str(kind), why, exc.report)
     except HandlerError as exc:
         if exc.category is not ErrorCategory.INVALID_INPUT:
             raise  # held open, or not readable to the user: as a read says it
@@ -123,15 +141,28 @@ def look(item: Input, *, scope: str, config: FilesConfig) -> Look:
         return Look(kind or "binary", warnings=(Issue(exc.code, exc.message, exc.hint),))
 
 
-def _first(batches: Iterable[pa.RecordBatch]) -> list[pa.RecordBatch]:
+class _RowTooLong(Exception):
+    """A file's first row is larger than a preview; what the report says of it still."""
+
+    def __init__(self, report: dict[str, Any] | None = None) -> None:
+        super().__init__()
+        self.report = report
+
+
+def _first(
+    batches: Iterable[pa.RecordBatch], report: dict[str, Any] | None = None
+) -> list[pa.RecordBatch]:
     """The batches holding the first PREVIEW_ROWS rows (at least one batch, if any was given),
-    or fewer once they hold PREVIEW_BYTES: a row can be as large as its writer likes."""
+    or fewer once the next row would make them more than PREVIEW_BYTES: a row can be as large
+    as its writer likes. _RowTooLong, with `report`, when the first one is."""
     taken: list[pa.RecordBatch] = []
     rows, room = PREVIEW_ROWS, PREVIEW_BYTES
     for batch in batches:
         whole = part = batch.slice(0, rows)
-        while part.num_rows > 1 and part.nbytes > room:
+        while part.num_rows and part.nbytes > room:
             part = part.slice(0, part.num_rows - 1)
+        if whole.num_rows and not part.num_rows and rows == PREVIEW_ROWS:
+            raise _RowTooLong(report)
         taken.append(part)
         rows -= part.num_rows
         room -= part.nbytes
@@ -149,6 +180,8 @@ def _rows(item: Input, kind: str, config: FilesConfig, fetch: str) -> Look:
     import pyarrow as pa
 
     met: list[Issue] = []
+    if kind == "jsonl":
+        item = _FirstLines(item.path, item.label, item.bytes)
     with closing(reader(kind)((item,), OPTIONS[kind](), config, met.append)) as tagged:
         try:
             batches = _first(batch for _, batch in tagged)
@@ -162,6 +195,20 @@ def _rows(item: Input, kind: str, config: FilesConfig, fetch: str) -> Look:
     return Look(kind, report, preview, tuple(met))
 
 
+class _FirstLines(Input):
+    """A JSON Lines file whose whole lines within its first PREVIEW_BYTES are all there is: a
+    line is read whole, and its reader takes the types from thousands of them."""
+
+    def open(self) -> IO[bytes]:
+        with super().open() as file:
+            head = file.read(PREVIEW_BYTES + 1)
+        if len(head) > PREVIEW_BYTES:
+            head = head[: head.rfind(b"\n") + 1]
+            if not head:
+                raise _RowTooLong
+        return io.BytesIO(head)
+
+
 def _parquet(item: Input) -> Look:
     """Parquet's columns and row count from its footer, and its first rows."""
     import pyarrow as pa
@@ -169,9 +216,9 @@ def _parquet(item: Input) -> Look:
     from toft_files.types.parquet.reader import footer_and_rows
 
     with footer_and_rows(item, PREVIEW_ROWS) as (schema, rows, batches):
-        preview = pa.Table.from_batches(_first(batches), schema=schema)
-    report = {"columns": _columns(schema), "rows": rows, "preview_rows": preview.num_rows}
-    return Look("parquet", report, preview)
+        report = {"columns": _columns(schema), "rows": rows}
+        preview = pa.Table.from_batches(_first(batches, report), schema=schema)
+    return Look("parquet", {**report, "preview_rows": preview.num_rows}, preview)
 
 
 def _archive(item: Input, kind: str) -> Look:

@@ -55,10 +55,11 @@ with `--json`. In a notebook the result shows both, and `.to_arrow()` gives the 
 | CSV, JSON, JSON Lines, Parquet | the `columns` and the first 20 rows, read with the default options (`rows` too, for Parquet) |
 | text (no known extension, and UTF-8) | the first 20 lines |
 | an archive | its first 1,000 files, `members_total` counting them all |
-| Excel, XML, binary | none; `NO_PREVIEW` says how to read the first two |
+| Excel, XML, binary, a JSON document over 16 MiB | none; `NO_PREVIEW` says how to read all but a binary file |
 
-- A preview holds 16 MiB at most; very long rows stop it early. A CSV is typed from all of
-  its values, so its preview reads the whole file.
+- A preview holds 16 MiB at most: a very long row stops it early, and a file whose first row
+  is longer has none (`NO_PREVIEW`). A CSV is typed from all of its values, so its preview
+  reads the whole file; a JSON Lines file is typed from the lines of its first 16 MiB.
 - What can't be read (a broken file, a CSV with another delimiter) is a warning with the
   reader's code; the kind, size and level are still reported.
 - Run history keeps the kind, size, level and counts, never a row or a member's name.

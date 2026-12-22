@@ -4553,7 +4553,11 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     round 1): one whose bytes can't be read (an I/O error) is `binary` with a
     `FILE_UNREADABLE` warning; held open or not readable it still fails.
   - A CSV is typed from all of its values, so its preview reads the whole file. A preview
-    holds 16 MiB at most (ticket 36): longer rows stop it early.
+    holds 16 MiB at most (ticket 36, `PREVIEW_BYTES`): a longer row stops it early, and a
+    file whose first row is longer has none, with `NO_PREVIEW` (Parquet still gives its
+    columns and rows). Show runs in main, so the same bound is on what JSON it parses: a
+    document over 16 MiB (one of 16 MiB took a few seconds and 0.9 GiB) is not opened
+    (`NO_PREVIEW`), and of JSON Lines only the whole lines in the first 16 MiB are read.
 - **The CLI splits `DIR/NAME`** for any params with `scope`, `dir` and `name` (G21), so
   `toft files show raw 2026/a.csv` works.
 - **No `storage.write_parquet`.** Its name answers "storage.write_parquet moved: use
