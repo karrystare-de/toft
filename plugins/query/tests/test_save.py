@@ -187,6 +187,46 @@ def test_a_text_with_a_credential_in_it_is_refused_and_never_repeated(s):
     assert files() == {} and names(s.dispatch("query.list")) == []
 
 
+@pytest.mark.parametrize(
+    "engine, sql",
+    [
+        ("oracle", f"CREATE USER app IDENTIFIED BY {MARKER}"),
+        ("oracle", f'ALTER USER app\n  identified by "{MARKER}!"'),
+        ("oracle", f"CREATE DATABASE LINK x CONNECT TO app IDENTIFIED BY {MARKER} USING 'db2'"),
+        ("oracle", f"SELECT 1 FROM dual -- alter user app identified by {MARKER}"),
+        ("postgres", f"ALTER ROLE app WITH PASSWORD '{MARKER}'"),
+        ("oracle", f"SELECT pkg.copy('app/{MARKER}@db2') FROM dual"),
+        ("oracle", f"SELECT pkg.copy(q'[app/{MARKER}@db2:1521/shop]') FROM dual"),
+        ("oracle", f"/* sqlplus -s app/{MARKER}@db2 */ SELECT 1 FROM dual"),
+        ("oracle", f"-- app/{MARKER}@db2.corp.com:1521/shop\nSELECT 1 FROM dual"),
+        ("postgres", f"SELECT * FROM dblink('password={MARKER}', $$SELECT 1$$) AS t(a int)"),
+        ("postgres", f"SELECT * FROM dblink($$PASSWORD={MARKER} port=5432$$, 'SELECT 1')"),
+        ("sqlite", f"SELECT 'db_pwd={MARKER};timeout=3'"),
+    ],
+)
+def test_a_password_is_refused_where_sql_can_hold_one(s, engine, sql):
+    e = refused(s.dispatch("query.save", name="orders", sql=sql, engine=engine), "SECRET_IN_TEXT")
+    assert MARKER not in e.message + (e.hint or "")
+    assert files() == {} and names(s.dispatch("query.list")) == []
+
+
+@pytest.mark.parametrize(
+    "engine, sql",
+    [
+        ("oracle", "SELECT sql_text FROM v$sql WHERE sql_text LIKE '%IDENTIFIED BY %'"),
+        ("oracle", "SELECT 1 FROM dual -- rows identified by customer, sales/bi@corp.com knows"),
+        ("oracle", "SELECT 'customers identified by region' FROM dual WHERE password = 'x'"),
+        ("oracle", "SELECT 'ALTER USER ' || u || ' IDENTIFIED BY ' || :pw FROM dual"),
+        ("sqlite", "SELECT a/b, 'https://corp.com/a/b@2x', 'orders/2026/q3@v2' FROM t"),
+        ("sqlite", "SELECT * FROM logs WHERE line LIKE '%password=%' OR line = 'password=' || :p"),
+        ("sqlite", "SELECT 'password=***', 'app/***@db2', 'password=:pw', 'app/&pw@db2'"),
+        ("postgres", "SELECT password, 'x' AS pwd FROM users WHERE password IS NULL"),
+    ],
+)
+def test_a_text_that_only_speaks_of_passwords_is_saved(s, engine, sql):
+    assert save(s, sql=sql, engine=engine)["rev"] == 1
+
+
 def test_only_this_module_writes_the_sql_files(s):
     made = save(s)
     path = f"{made['id']}/1.sql"

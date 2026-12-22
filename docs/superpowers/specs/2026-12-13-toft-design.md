@@ -5177,7 +5177,9 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     tenant, in main, and no other. A job's plan is refused every one (`PERSONAL_NOT_COPIED`).
 - **What a save refuses:** a name that breaks the row name rule (`BAD_QUERY_NAME`), too long a
   text (`QUERY_TOO_LARGE`), another engine than the query's (`ENGINE_MISMATCH`), SQL whose
-  binds can't be read (`SQL_UNREADABLE`), and SQL that holds a credential (`SECRET_IN_TEXT`).
+  binds can't be read (`SQL_UNREADABLE`), and SQL that holds a credential for certain
+  (`SECRET_IN_TEXT`): what `holds_unmistakable_credential` finds, and where SQL holds a password
+  (`IDENTIFIED BY`, `PASSWORD '...'`, `user/password@host` and `password=...` in a string).
   It does not screen for one SELECT: db does at each run, and only its answer counts.
 - **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in

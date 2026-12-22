@@ -23,13 +23,13 @@ from typing import cast
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL, PREFIX, LevelName, level_catalog, level_name, refuse_change
-from toft.core.redact import holds_unmistakable_credential
 from toft.core.scoped_paths import OutsidePath
 from toft.core.sql_text import bind_names
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
+from toft_query.credentials import holds_credential
 from toft_query.files import SqlFiles
 from toft_query.saving import Saved, Saving
 
@@ -240,7 +240,7 @@ def kept_text(sql: str, engine: str, most: int) -> bytes:
     """`sql` as a revision keeps it, in UTF-8, once nothing refuses it: its size, a blank text
     or one that is no Unicode, a credential in it, binds that can't be read."""
     text = _utf8(sql, most)
-    _refuse_credential(sql)
+    _refuse_credential(sql, engine)
     bind_names(sql, engine)
     return text
 
@@ -314,9 +314,9 @@ def _no_text(what: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`sql` {what}", hint)
 
 
-def _refuse_credential(sql: str) -> None:
+def _refuse_credential(sql: str, engine: str) -> None:
     """SECRET_IN_TEXT: a saved query is kept in the clear, listed and shown."""
-    if holds_unmistakable_credential(sql):
+    if holds_credential(sql, engine):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SECRET_IN_TEXT",

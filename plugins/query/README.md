@@ -93,9 +93,16 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 - **What a save refuses:** SQL whose binds can't be read (`SQL_UNREADABLE`: an unended quote or
   comment, or a bind that no call can give a value: one with no name, `?`, `:1` or `%s`, or
   with another than letters, digits and `_`, `%(order-id)s`; a modulo in PostgreSQL's SQL has a
-  space after its `%`: `a % s`), and SQL that holds a password or a token
-  (`SECRET_IN_TEXT`: a query runs with a profile, and a value it needs is a bind). It does not
-  ask whether the SQL is one SELECT: db does, at each run.
+  space after its `%`: `a % s`), and SQL that holds a password or a token for certain
+  (`SECRET_IN_TEXT`). It does not ask whether the SQL is one SELECT: db does, at each run.
+- **A saved query is kept in the clear**, so keep no secret in one: it runs with a profile, and a
+  value it needs is a bind. A save catches a URL with a login, a connection string with a
+  password, a token known by its shape (GitHub's, Slack's, an AWS key id, a JWT, `sk-...`), a
+  private key, what follows `IDENTIFIED BY` or PostgreSQL's `PASSWORD`, and in a string
+  `user/password@host` or `password=...` (in a comment the first, with a port, a service or
+  `sqlplus` beside it). It does not catch what only you know to be one: a password compared to a
+  column (`WHERE pin = '1234'`), in JSON, in a sentence (`-- the password is ...`), or cut in
+  two (`'app/' || 'hunter2'`).
 - **Binds** are what the SQL declares, as its engine reads it, outside strings, comments and
   quoted names: `:region` on Oracle (in any case, `: region` too) and SQLite, `%(region)s` on PostgreSQL.
   `day::date`, `'12:30:00'` and `JSON_OBJECT('id':id)` declare none. A fetch gives a value for
