@@ -152,6 +152,8 @@ class OracleServer:
                 raise error
         if sql.strip() == "SELECT 1 FROM dual":
             return [(1,)]
+        if sql == "SET TRANSACTION READ ONLY":
+            return []
         if "SESSION_USER" in sql:
             return [(self.user, self.schema)]
         if "CURRENT_SCHEMA" in sql:
@@ -194,11 +196,15 @@ class OracleConnection:
         self.closed = False
         self.calls: list[tuple[str, list[Any]]] = []
         self.cursors: list[OracleCursor] = []  # every cursor opened, to check each closed
+        self.rollbacks = 0
 
     def cursor(self) -> OracleCursor:
         cur = OracleCursor(self)
         self.cursors.append(cur)
         return cur
+
+    def rollback(self) -> None:
+        self.rollbacks += 1
 
     def close(self) -> None:
         self.closed = True
@@ -373,6 +379,8 @@ class PgServer:
         schema = params.get("schema")
         if sql.strip() == "SELECT 1":
             return [(1,)]
+        if sql.startswith("SELECT r.rolsuper FROM pg_roles"):
+            return [(self.superuser,)]
         if "current_setting('server_version')" in sql:
             flags = (self.superuser, self.createdb, False, False, False)
             return [(self.version, self.user, self.schema, *flags, self.create_in_schema)]
@@ -546,9 +554,10 @@ class PgConnection:
         self.read_only = value
 
     @contextlib.contextmanager
-    def transaction(self) -> Iterator[None]:
+    def transaction(self, force_rollback: bool = False) -> Iterator[None]:
         """As psycopg's on an autocommit connection: BEGIN (READ ONLY when `read_only`),
-        COMMIT when the block ends, ROLLBACK when it raises (a closed generator too)."""
+        COMMIT when the block ends (ROLLBACK with `force_rollback`), ROLLBACK when it raises
+        (a closed generator too)."""
         self.transactions.append("BEGIN READ ONLY" if self.read_only else "BEGIN")
         self.in_transaction = True
         try:
@@ -557,7 +566,7 @@ class PgConnection:
             self.transactions.append("ROLLBACK")
             raise
         else:
-            self.transactions.append("COMMIT")
+            self.transactions.append("ROLLBACK" if force_rollback else "COMMIT")
         finally:
             self.in_transaction = False
 

@@ -6,9 +6,18 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import download_command
 from toft.core.shell import word
+from toft.core.sql import READ_ONLY_SQL
+
+# READ_ONLY_SQL's one hint, whichever refused the SQL: the text screen in main, or a server
+ONE_QUERY = (
+    "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with "
+    "no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. "
+    "Change data with the database's own tools."
+)
 
 
 class Refusal(StrEnum):
@@ -22,11 +31,17 @@ class Refusal(StrEnum):
     PERMISSION = "permission"  # the login may not read what was asked
     TIMEOUT = "timeout"  # a call took longer than its timeout, or was cancelled
     READ_ONLY = "read only"  # the caller's SQL tried to write where the session refuses it
+    CHANGED = "changed"  # a table's definition changed as the read-only transaction began
     OTHER = "other"
 
 
 def _said(code: str | None) -> str:
     return f" ({code})" if code else ""
+
+
+def read_only_sql(why: str) -> HandlerError:
+    """READ_ONLY_SQL: the caller's SQL is not a plain query, as `why` says (words only)."""
+    return HandlerError(ErrorCategory.INVALID_INPUT, READ_ONLY_SQL, why, ONE_QUERY)
 
 
 def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerError:
@@ -93,12 +108,14 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
             "--postgres statement_timeout_ms=N) or in the profile's connector values.",
         )
     if kind is Refusal.READ_ONLY:
+        return read_only_sql(f"the database of profile {profile!r} refused the query: {said}")
+    if kind is Refusal.CHANGED:
         return HandlerError(
-            ErrorCategory.PERMISSION,
-            "READ_ONLY_SQL",
-            f"the database of profile {profile!r} refused the query: {said}",
-            "A fetch or a download runs one query and only reads, in a read-only "
-            "transaction: pass one SELECT, and change data with the database's own tools.",
+            ErrorCategory.EXTERNAL,
+            "TABLE_JUST_CHANGED",
+            f"the database of profile {profile!r} could not read a table: {said}",
+            "A table the query reads was created or altered moments ago, and a read-only "
+            "transaction reads none changed since it began: run it again in a few seconds.",
         )
     return HandlerError(
         ErrorCategory.EXTERNAL,
@@ -108,6 +125,26 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
         if code
         else "Run it again; if it fails again, ask the database's administrator what the "
         "server logged then.",
+    )
+
+
+def superuser_login(profile: str) -> HandlerError:
+    """SUPERUSER_LOGIN: profile `profile` logs in to PostgreSQL as a superuser, which may
+    write past a read-only transaction (COPY ... TO PROGRAM, lo_export, dblink)."""
+    issue = superuser_warning(profile)
+    return HandlerError(ErrorCategory.PERMISSION, issue.code, issue.message, issue.hint)
+
+
+def superuser_warning(profile: str) -> Issue:
+    """SUPERUSER_LOGIN as `db.probe` warns of it: the fetches and downloads refuse it."""
+    return Issue(
+        "SUPERUSER_LOGIN",
+        f"the login of profile {profile!r} is a PostgreSQL superuser, which may write past a "
+        "read-only transaction: a fetch or a download refuses to run a query with it",
+        "Give the profile a login that may only read: CREATE ROLE toft_reader LOGIN PASSWORD "
+        "'...'; GRANT pg_read_all_data TO toft_reader; (or GRANT SELECT on each table), then "
+        f"toft vault edit {word(profile)} --settings user=toft_reader --secret - (the db "
+        "plugin's README: a login that may only read).",
     )
 
 

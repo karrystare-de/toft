@@ -3,15 +3,16 @@
 It reads the `ALL_*` dictionary views, so a login sees what it owns or was granted, and
 DBMS_METADATA for DDL (another schema's DDL needs SELECT_CATALOG_ROLE). Nothing here writes.
 
-The caller's query (`query`) can't write. Main has refused SQL that is no query, and a WITH
-that declares PL/SQL (`toft_db.queries`); a cursor runs one statement, so no `;`-joined or
-PL/SQL block follows; and Oracle refuses any change a function makes from inside a query
-(ORA-14551 for DML, ORA-14552 for DDL or a commit). What none of these stops is a function
-the login may call that writes in a transaction of its own (PRAGMA AUTONOMOUS_TRANSACTION),
-or a SELECT ... FOR UPDATE that locks rows until the call ends: only a login whose grants are
-READ, not SELECT, stops those. No `SET TRANSACTION READ ONLY` is added: it stops neither,
-and it refuses to read a table changed in the last few seconds (ORA-01466), as a table an
-ETL job has just truncated is.
+The caller's query (`query`) runs in `SET TRANSACTION READ ONLY`, which refuses DML and
+SELECT ... FOR UPDATE (ORA-01456), and ends in a rollback. Main has screened the text
+(`toft_db.queries`): it refused SQL that is no query, PL/SQL declared in it (WITH FUNCTION at
+any depth, the WITH_PLSQL hint) and NEXTVAL. A cursor runs one statement, so no `;`-joined
+or PL/SQL block follows; Oracle refuses a change a function makes from inside a query
+(ORA-14551 for DML, ORA-14552 for DDL or a commit). What none of these stops is a stored
+function the login may call that writes in a transaction of its own (PRAGMA
+AUTONOMOUS_TRANSACTION): only a login granted READ on what it reads, and EXECUTE on nothing
+that writes, stops that. A read-only transaction can't read a table created or altered in
+the last few seconds (ORA-01466): that is TABLE_JUST_CHANGED, and a second try reads it.
 
 Each column's Arrow type comes from the cursor's description before a row is fetched: NUMBER(p,s)
 is a decimal, NUMBER(p) up to 18 digits an int64, a NUMBER with no scale a decimal at
@@ -36,7 +37,7 @@ from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import ORACLE, OracleConfig
 from toft_db.engines import Access, Column, DbObject, Login, config_of
-from toft_db.errors import Refusal, driver_missing, refused
+from toft_db.errors import Refusal, driver_missing, read_only_sql, refused
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -72,6 +73,8 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "DPY-4024": (Refusal.TIMEOUT, "the call took longer than call_timeout_ms"),
     "ORA-01013": (Refusal.TIMEOUT, "the call was cancelled"),
     "ORA-01456": (Refusal.READ_ONLY, "it tried to write in a read-only transaction"),
+    "ORA-01466": (Refusal.CHANGED, "a table's definition changed after the transaction began"),
+    "ORA-41900": (Refusal.PERMISSION, "the login lacks the READ privilege on an object"),
     "ORA-14551": (Refusal.READ_ONLY, "a function it called tried to change data in a query"),
     "ORA-14552": (Refusal.READ_ONLY, "a function it called tried DDL or a commit in a query"),
 }
@@ -214,13 +217,15 @@ class OracleDatabase:
         self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
     ) -> Iterator[pa.RecordBatch]:
         oracledb = _driver()
+        with self._conn.cursor() as begin:  # the transaction's first statement
+            begin.execute("SET TRANSACTION READ ONLY")
         cur = self._conn.cursor()
         try:
             cur.arraysize = self._config.arraysize
             cur.prefetchrows = self._config.prefetchrows
             cur.execute(sql, dict(binds), fetch_lobs=self._config.fetch_lobs, fetch_decimals=True)
             if cur.description is None:  # it ran, and gave no rows: no query
-                raise _not_a_query()
+                raise read_only_sql("the SQL gave no rows: it is not a query")
             scale = self._config.number_scale
             columns = [_column(oracledb, d, scale, warnings) for d in cur.description]
             arrow.schema_of(columns)  # DUPLICATE_COLUMNS before a row is read
@@ -230,9 +235,11 @@ class OracleDatabase:
                 sent = True
             if not sent:
                 yield arrow.empty_batch(columns)
-        finally:  # closing the cursor ends the query on the server
+        finally:  # closing the cursor ends the query; the rollback, its transaction
             with contextlib.suppress(oracledb.Error):
                 cur.close()
+            with contextlib.suppress(oracledb.Error):
+                self._conn.rollback()
 
     def ddl(self, obj: DbObject) -> str:
         with self._conn.cursor() as cur:
@@ -311,15 +318,6 @@ def _offset_dropped(name: str) -> Issue:
         "TZ_OFFSET_DROPPED",
         f"{name}: a TIMESTAMP WITH TIME ZONE is read without its offset",
         f"Select SYS_EXTRACT_UTC({name}) to read the instant in UTC.",
-    )
-
-
-def _not_a_query() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "READ_ONLY_SQL",
-        "the SQL gave no rows: it is not a query",
-        "A fetch or a download runs one query: SELECT ... or WITH ... SELECT ....",
     )
 
 

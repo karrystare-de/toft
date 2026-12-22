@@ -87,6 +87,16 @@ def test_a_postgres_probe_says_what_the_login_may_do(s, shop, postgres):
     assert all(c.closed for c in postgres.connections)
 
 
+def test_a_postgres_probe_of_a_superuser_warns_that_fetches_refuse_it(s, shop, postgres):
+    res = ok(s.dispatch("db.probe", profile=shop))
+    assert not res.warnings
+    postgres.superuser = True
+    res = ok(s.dispatch("db.probe", profile=shop))
+    assert "SUPERUSER" in res.report["privileges"]
+    (warning,) = res.warnings
+    assert warning.code == "SUPERUSER_LOGIN" and "pg_read_all_data" in warning.hint
+
+
 def test_an_sqlite_probe_opens_its_file_read_only(s, local, app_db):
     before = sorted(p.name for p in app_db.parent.iterdir())
     report = ok(s.dispatch("db.probe", profile=local)).report

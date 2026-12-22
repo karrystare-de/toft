@@ -5,6 +5,8 @@ fake drivers."""
 
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
@@ -13,7 +15,9 @@ import pyarrow as pa
 import pytest
 
 from toft.contracts import Status
+from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
+from toft.runs.catalog import RunCatalog
 
 from .conftest import failed, ok
 from .fakes import ORACLE_TYPES, PgColumn, Result
@@ -85,9 +89,10 @@ def test_fetch_all_on_oracle_reads_arraysize_rows_at_a_time_as_decimals(s, erp, 
     assert ran.binds == {"region": "EU"} and ran.fetches == [10, 10, 10, 10]
     assert ran.options == {"fetch_lobs": False, "fetch_decimals": True}
     sent = [c["sql"] for c in oracle.cursors]
-    assert sent == [ORA_ORDERS]  # the query alone: no statement before or after it
-    assert oracle.cursors[0]["arraysize"] == 10
-    assert ran.closed and not ran.cancelled and oracle.connections[0].closed
+    assert sent == ["SET TRANSACTION READ ONLY", ORA_ORDERS]  # the query in its transaction
+    assert oracle.cursors[1]["arraysize"] == 10
+    (conn,) = oracle.connections
+    assert ran.closed and not ran.cancelled and conn.rollbacks == 1 and conn.closed
     assert res.report["profile"] == erp and res.report["platform"] == "oracle"
     assert scope_files() == before  # the rows are the result: no file in any scope
 
@@ -114,7 +119,8 @@ def test_fetch_all_on_postgres_declares_a_server_cursor_in_a_read_only_transacti
     assert {114, 199, 2950, 1186} <= set(loaders)  # json, json[], uuid, interval: as text
     assert not {16, 23, 25, 1700} & set(loaders)  # each has an Arrow type of its own
     (conn,) = postgres.connections
-    assert conn.transactions == ["BEGIN READ ONLY", "COMMIT"] and conn.closed
+    # rolled back, never committed: a pg_notify() the query sent is never delivered
+    assert conn.transactions == ["BEGIN READ ONLY", "ROLLBACK"] and conn.closed
     declared = [q for q, _ in conn.queries if q.startswith("DECLARE ")]
     assert len(declared) == 1 and declared[0].endswith(f"CURSOR FOR {PG_ORDERS}")
     assert ran.closed and not ran.cancelled
@@ -244,12 +250,140 @@ def test_sql_that_is_no_query_is_read_only_sql_while_planning(
     assert not oracle.connections and not postgres.connections  # refused before connecting
 
 
-def test_an_oracle_with_that_declares_plsql_is_refused(s, erp, oracle):
-    sql = "WITH FUNCTION f RETURN NUMBER IS BEGIN DELETE FROM t; RETURN 1; END; SELECT f FROM dual"
-    failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
-    ok_with = "WITH function AS (SELECT 1 AS x FROM dual) SELECT x FROM function"
-    oracle.queries[ok_with] = Result([("X", NUMBER, 2, None, 1, 0, False)], [(Decimal(1),)])
-    assert ok(s.dispatch("db.fetch_all", profile=erp, sql=ok_with)).value.num_rows == 1
+# the reviewer's query: nested inline PL/SQL, which committed a row with no grant needed
+NESTED_PLSQL = (
+    "SELECT /*+ WITH_PLSQL */ * FROM (WITH FUNCTION g RETURN NUMBER IS PRAGMA "
+    "AUTONOMOUS_TRANSACTION; BEGIN INSERT INTO t71 VALUES (96,'nested with fn'); COMMIT; "
+    "RETURN 1; END; SELECT g() AS x FROM dual)"
+)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        NESTED_PLSQL,
+        "WITH FUNCTION f RETURN NUMBER IS BEGIN DELETE FROM t; RETURN 1; END; SELECT f FROM dual",
+        "SELECT * FROM (WITH PROCEDURE p IS BEGIN NULL; END; SELECT 1 FROM dual)",
+        "SELECT /*+ WITH_PLSQL */ 1 FROM dual",  # the hint alone
+        "SELECT 1 FROM dual -- with function f return number\n",  # a comment is read too
+        "SELECT s71.NEXTVAL FROM dual",  # it advances the sequence, whatever the grants
+        'SELECT s71."NEXTVAL" FROM dual',
+        "SELECT 'it''s' AS a, s71.nextval FROM dual",  # after a quote that holds a quote
+        "SELECT q'[it's]' AS a, s71.NEXTVAL FROM dual",  # after a q-quote
+        "SELECT 'x",  # a quote that never ends hides what follows
+        "SELECT 1 FROM dual /* a comment that never ends",
+        'SELECT "x FROM dual',
+    ],
+)
+def test_oracle_sql_that_declares_plsql_or_advances_a_sequence_is_refused_in_main(
+    s, erp, oracle, sql
+):
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
+    assert "nested with fn" not in e.message and "t71" not in e.message  # words, no text
+    assert not oracle.connections  # refused while planning
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "WITH function AS (SELECT 1 AS x FROM dual) SELECT x FROM function",  # a CTE's name
+        "SELECT 'WITH FUNCTION f /* -- */' AS x FROM dual",
+        "SELECT q'[it's WITH FUNCTION, NEXTVAL]' AS x FROM dual",
+        "SELECT q'{a}' || Nq'<b>' || 'NEXTVAL' AS x FROM dual",
+        'SELECT "WITH_PLSQL", "nextval" FROM t',  # quoted names of columns
+        "SELECT s71.CURRVAL FROM dual",  # reads, never advances
+    ],
+)
+def test_oracle_words_in_quotes_or_names_are_not_refused(s, erp, oracle, sql):
+    oracle.queries[sql] = Result([("X", NUMBER, 2, None, 1, 0, False)], [(Decimal(1),)])
+    assert ok(s.dispatch("db.fetch_all", profile=erp, sql=sql)).value.num_rows == 1
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])
+def test_a_postgres_superuser_login_is_refused_before_the_query(s, shop, postgres, verb):
+    """A superuser may write past a read-only transaction (COPY ... TO PROGRAM, lo_export)."""
+    postgres.superuser = True
+    postgres.queries[PG_ORDERS] = pg_orders(3)
+    e = failed(s.dispatch(f"db.{verb}", profile=shop, sql=PG_ORDERS, binds={"region": "EU"}),
+               "SUPERUSER_LOGIN")  # fmt: skip
+    assert e.category is ErrorCategory.PERMISSION and "shop" in e.message
+    assert "pg_read_all_data" in e.hint and "toft vault edit shop" in e.hint
+    assert not postgres.ran and all(c.closed for c in postgres.connections)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT nextval('order_seq')",  # PostgreSQL refuses it too (25006): refused in main
+        "SELECT $$ x $$, nextval('order_seq')",
+        "SELECT 1 /* /* nested */ still a comment",
+        "SELECT $tag$ x $$",
+    ],
+)
+def test_postgres_nextval_and_what_never_ends_are_refused_in_main(s, shop, postgres, sql):
+    failed(s.dispatch("db.fetch_all", profile=shop, sql=sql), "READ_ONLY_SQL")
+    assert not postgres.connections
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT E'it\\'s' AS a, $$ ; DELETE $$ AS b, $q$ x $q$ AS c",
+        "SELECT 'a;b' AS a /* /* nested */ still a comment */",
+    ],
+)
+def test_postgres_quotes_and_nested_comments_are_read_as_postgresql_reads_them(
+    s, shop, postgres, sql
+):
+    postgres.queries[sql] = Result([PgColumn("a", 25)], [("x",)])
+    assert ok(s.dispatch("db.fetch_all", profile=shop, sql=sql)).value.num_rows == 1
+
+
+def test_an_oracle_query_runs_in_a_read_only_transaction_that_refuses_for_update(s, erp, oracle):
+    from .fakes import OracleDatabaseError
+
+    sql = "SELECT id FROM orders FOR UPDATE"
+    oracle.queries[sql] = ora_orders(1)
+    oracle.fail[sql] = OracleDatabaseError("ORA-01456: may not perform insert/delete/update")
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
+    assert "ORA-01456" in e.message
+
+
+def test_a_table_changed_seconds_ago_says_to_run_it_again(s, erp, oracle):
+    """A read-only transaction can't read a table whose DDL ran in the last seconds."""
+    from .fakes import OracleDatabaseError
+
+    oracle.queries[ORA_ORDERS] = ora_orders(1)
+    oracle.fail[ORA_ORDERS] = OracleDatabaseError("ORA-01466: unable to read data - table")
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=ORA_ORDERS), "TABLE_JUST_CHANGED")
+    assert "ORA-01466" in e.message and "again" in e.hint
+
+
+def test_every_read_only_sql_has_one_category_and_one_hint(
+    s, erp, shop, local, oracle, postgres, orders_db
+):
+    """Refused in main, or by each server: one code, one category, one hint."""
+    from toft.core.sql import READ_ONLY_SQL
+
+    from .fakes import OracleDatabaseError, PgError
+
+    writes, pg_writes = "SELECT writes() FROM dual", "SELECT writes()"
+    oracle.queries[writes] = Result([("X", NUMBER, 2, None, 1, 0, False)], [])
+    oracle.fail[writes] = OracleDatabaseError("ORA-14551: cannot perform a DML operation")
+    postgres.queries[pg_writes] = Result([PgColumn("x", 23)], [])
+    postgres.fail[pg_writes] = PgError("cannot execute INSERT in a read-only transaction", "25006")
+    errors = [
+        failed(s.dispatch("db.fetch_all", profile=profile, sql=sql), READ_ONLY_SQL)
+        for profile, sql in (
+            (erp, "DELETE FROM t"), (erp, NESTED_PLSQL), (erp, writes), (shop, pg_writes),
+            (local, "SELECT load_extension('x')"),
+            (local, "SELECT 1; DELETE FROM orders"),
+        )
+    ]  # fmt: skip
+    # a child's error (SQLite's) names the child run after its hint
+    hints = {(e.category, re.sub(r" \(child run \w+\)$", "", e.hint)) for e in errors}
+    assert hints == {(errors[0].category, errors[0].hint)}
+    assert errors[0].category is ErrorCategory.INVALID_INPUT
 
 
 def test_an_oracle_write_by_a_function_the_query_calls_is_read_only_sql(s, erp, oracle):
@@ -291,16 +425,22 @@ def test_sqlite_runs_one_statement_that_only_reads(s, local, orders_db, sql):
 
 
 @pytest.mark.parametrize(
-    ("binds", "word"),
+    ("binds", "said", "kept_out"),
     [
-        ({"when": "2026-12-22", "at": object()}, "at"),
-        ({"bad name": 1}, "bad name"),
+        ({"when": "2026-12-22", "at": object()}, "bind `at`", None),
+        ({"region": "EU", "Tr0ub4dor&3 x": 1}, "bind 2", "Tr0ub4dor"),  # a value, maybe
+        ({"ghp_abcdefghijklmnopqrstuvwxyz0123456789": [1]}, "bind 1", "ghp_"),  # a token's shape
     ],
 )
-def test_binds_that_are_no_json_values_or_names_are_invalid_params(s, erp, binds, word):
-    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=ORA_ORDERS, binds=binds),
-               "INVALID_PARAMS")  # fmt: skip
-    assert word in e.message
+def test_binds_that_are_no_json_values_or_names_are_invalid_params(s, erp, binds, said, kept_out):
+    """A bind whose name could be a value is named by its place, as run history names it."""
+    res = s.dispatch("db.fetch_all", profile=erp, sql=ORA_ORDERS, binds=binds)
+    e = failed(res, "INVALID_PARAMS")
+    assert said in e.message
+    if kept_out is not None:
+        assert kept_out not in e.message + e.hint
+        with RunCatalog.for_tenant(s.context) as runs:
+            assert kept_out not in json.dumps(runs.query("SELECT * FROM runs"), default=str)
 
 
 def test_two_columns_of_one_name_are_duplicate_columns(s, local, app_db):

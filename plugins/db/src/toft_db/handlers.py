@@ -58,7 +58,7 @@ from toft_db.params import (
     Verb,
 )
 from toft_db.platforms import SERVERS, Platform, layered, platform_of
-from toft_db.queries import check_binds, refuse_writes
+from toft_db.queries import screen_sql, validate_binds
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -218,7 +218,8 @@ class Sqlite(Handler):
 def answer(verb: Verb, db: Database, platform: str, p: Any) -> Outcome:
     """The outcome of `verb` on the open database `db`."""
     if verb == "probe":
-        return Outcome(report=reports.probe_report(platform, db.access()))
+        access = db.access()
+        return Outcome(report=reports.probe_report(platform, access), warnings=access.warnings)
     if verb == "list":
         report = reports.list_report(db, p.profile, p.schema, p.pattern)
         return Outcome(report=report, metrics={"objects": len(report["objects"])})
@@ -269,8 +270,8 @@ class DbFetch(FetchHandler):
     @classmethod
     def plan(cls, params: SourceParams, planner: Planner) -> None:
         platform, checked = planned_profile(params, planner)
-        refuse_writes(params.sql, platform.name)
-        check_binds(params.binds)
+        screen_sql(params.sql, platform.name)
+        validate_binds(params.binds, sql=params.sql, platform=platform.name)
         if not platform.server:
             planner.child(FILE_OPERATION, **file_call("fetch", params, checked))
 
@@ -279,8 +280,8 @@ class DbFetch(FetchHandler):
         platform, resolved = resolved_profile(context, params.profile)
         self._source = {"profile": params.profile, "platform": platform.name}
         self._level = level_of(resolved)
-        refuse_writes(params.sql, platform.name)
-        check_binds(params.binds)
+        screen_sql(params.sql, platform.name)
+        validate_binds(params.binds, sql=params.sql, platform=platform.name)
         yield from query_rows(context, params, platform, resolved, self._warnings)
 
     def source_report(self) -> Mapping[str, Any]:
@@ -355,8 +356,8 @@ class Download(Handler):
         platform, checked = planned_profile(params, planner)
         downloads.check(params, run_id=planner.run_id, now=planner.planned_at)
         if params.sql is not None:
-            refuse_writes(params.sql, platform.name)
-        check_binds(params.binds)
+            screen_sql(params.sql, platform.name)
+        validate_binds(params.binds, sql=params.sql, platform=platform.name)
         level = level_of(planner.ask(RESOLVE, name=params.profile))
         folder = planner.download_targets(params, classification=level)
         _refuse_existing(params, planner, folder)

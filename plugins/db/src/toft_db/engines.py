@@ -97,6 +97,7 @@ class Access:
     may: tuple[str, ...]
     roles: tuple[str, ...] = ()
     privileges: tuple[str, ...] = ()
+    warnings: tuple[Issue, ...] = ()  # what the login is that other calls refuse
 
 
 class Database(Protocol):

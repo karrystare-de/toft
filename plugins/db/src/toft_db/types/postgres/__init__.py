@@ -39,7 +39,13 @@ from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import POSTGRES, PostgresConfig
 from toft_db.engines import Access, Column, DbObject, Login, config_of
-from toft_db.errors import Refusal, driver_missing, refused
+from toft_db.errors import (
+    Refusal,
+    driver_missing,
+    refused,
+    superuser_login,
+    superuser_warning,
+)
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -91,6 +97,8 @@ _CLIENT_WORDS = tuple(
         ),
     )
 )
+# whether the login is a superuser, which a read-only transaction does not hold back
+_SUPERUSER = "SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = session_user"
 _USER_SCHEMAS = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'"
 _RELATIONS = {"r": "table", "p": "table", "v": "view", "m": "materialized view", "S": "sequence"}
 _ROUTINES = {"f": "function", "p": "procedure"}
@@ -132,7 +140,7 @@ def opened(login: Login) -> Iterator[PostgresDatabase]:
     except psycopg.Error as exc:
         raise _refused(login.profile, exc) from None
     try:
-        yield PostgresDatabase(conn, config)
+        yield PostgresDatabase(conn, config, login.profile)
     except psycopg.Error as exc:
         raise _refused(login.profile, exc) from None
     finally:
@@ -143,9 +151,10 @@ def opened(login: Login) -> Iterator[PostgresDatabase]:
 class PostgresDatabase:
     """An open PostgreSQL connection, as the db operations ask of it."""
 
-    def __init__(self, conn: Any, config: PostgresConfig) -> None:
+    def __init__(self, conn: Any, config: PostgresConfig, profile: str) -> None:
         self._conn = conn
         self._config = config
+        self._profile = profile
 
     def _rows(self, sql: str, params: dict[str, Any] | None = None) -> list[tuple[Any, ...]]:
         # a cursor of its own, closed however the query ends: connection.execute hands its
@@ -176,7 +185,8 @@ class PostgresDatabase:
         if "pg_read_all_data" in roles:
             may.append("read any table")
         privileges = tuple(flag for flag, _ in held)
-        return Access(server, user, schema, tuple(may), roles, privileges)
+        warned = (superuser_warning(self._profile),) if "SUPERUSER" in privileges else ()
+        return Access(server, user, schema, tuple(may), roles, privileges, warned)
 
     def fold(self, name: str) -> str:
         return name.lower()
@@ -184,9 +194,16 @@ class PostgresDatabase:
     def query(
         self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
     ) -> Iterator[pa.RecordBatch]:
+        ((superuser,),) = self._rows(_SUPERUSER)
+        if superuser:
+            raise superuser_login(self._profile)
         conn = self._conn
         conn.set_read_only(True)  # the transaction psycopg begins is BEGIN READ ONLY
-        with conn.transaction(), conn.cursor(name=f"toft_{uuid.uuid4().hex}") as cur:
+        # rolled back however it ends: what the query sent (pg_notify) is never delivered
+        with (
+            conn.transaction(force_rollback=True),
+            conn.cursor(name=f"toft_{uuid.uuid4().hex}") as cur,
+        ):
             _as_text(cur)
             cur.itersize = self._config.itersize
             cur.execute(sql, dict(binds) or None)  # DECLARE ... CURSOR FOR, one statement
@@ -199,7 +216,7 @@ class PostgresDatabase:
                 sent = True
             if not sent:
                 yield arrow.empty_batch(columns)
-        # closing it early leaves the block: psycopg closes the cursor and rolls back
+        # closing it early leaves the block too: psycopg closes the cursor and rolls back
 
     def default_schema(self) -> str:
         ((schema,),) = self._rows("SELECT current_schema()")

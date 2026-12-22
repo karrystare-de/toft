@@ -24,7 +24,7 @@ from toft.testing import MemorySecrets, add_profile, inline_session, plan_of
 from toft.vault.configs import VaultConfig
 
 from .conftest import SECRET, failed, ok
-from .fakes import ORACLE_TYPES, Result
+from .fakes import ORACLE_TYPES, PgColumn, Result
 
 NUMBER, VARCHAR = ORACLE_TYPES["DB_TYPE_NUMBER"], ORACLE_TYPES["DB_TYPE_VARCHAR"]
 ORDERS = "SELECT id, note FROM orders"
@@ -137,6 +137,16 @@ def test_rows_are_read_only_as_a_fetch_is(s, erp, oracle, out):
     e = failed(download(s, profile=erp, sql="DELETE FROM orders", to_scope=out, to_name="o.csv",
                         format="csv"), "READ_ONLY_SQL")  # fmt: skip
     assert not oracle.connections and e.hint
+
+
+def test_rows_from_a_postgres_superuser_login_are_refused_and_nothing_is_staged(
+    s, shop, postgres, out
+):
+    postgres.superuser = True
+    postgres.queries["SELECT 1 AS x"] = Result([PgColumn("x", 23)], [(1,)])
+    failed(download(s, profile=shop, sql="SELECT 1 AS x", to_scope=out, to_name="x.csv",
+                    format="csv"), "SUPERUSER_LOGIN")  # fmt: skip
+    assert not postgres.ran and not list(exports().rglob("*"))
 
 
 # -- DDL -------------------------------------------------------------------------------------
