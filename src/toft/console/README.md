@@ -13,7 +13,7 @@ Node.
 ```sh
 toft console                    # opens the browser; Ctrl-C stops it
 toft --tenant acme console      # opens at a tenant
-toft console --no-browser       # prints the link instead
+toft console --no-browser       # prints a link instead
 cd ~/work
 /path/to/toft/run.sh acme       # the same, with this folder as TOFT_HOME (run.bat on Windows)
 ```
@@ -63,8 +63,20 @@ that finishes the level's expired sessions.
 ## Who can use it
 
 It listens on `127.0.0.1` only, on a port the system picks. Each start makes a token of 256 random
-bits. The link the browser is opened with carries it, once: the answer puts it in a cookie
-(`HttpOnly`, `SameSite=Strict`) and leads to an address without it.
+bits, which a browser holds in a cookie (`HttpOnly`, `SameSite=Strict`).
+
+A browser gets that cookie from the link it is opened with. The link has a token of its own, and
+**works once**: then it is worth nothing, also in the browser's history, and another takes its
+place. The terminal shows each fresh link, for another browser, or for the same one when it was
+closed and dropped its cookie. A browser that has the cookie is let in by a used link too.
+
+```text
+The console runs at http://127.0.0.1:53124/. It is open in your browser. Ctrl-C stops it.
+For another browser, or for this one once you closed it, open this link. It works once:
+  http://127.0.0.1:53124/?token=...
+A browser came in by that link. A fresh one, for another browser or this one once closed:
+  http://127.0.0.1:53124/?token=...
+```
 
 Before anything reads a request further, a file's too, it is refused unless:
 
@@ -72,7 +84,7 @@ Before anything reads a request further, a file's too, it is refused unless:
   here (DNS rebinding), is another host;
 - its `Origin`, if it has one, and its `Sec-Fetch-Site` are the console's own. A change must have
   an `Origin`;
-- it carries the token in the cookie, and nowhere else.
+- it carries the cookie, or opens a link that was not used. A token anywhere else is refused.
 
 The page itself may run only the console's own files (`Content-Security-Policy`), and no other page
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
@@ -80,10 +92,11 @@ as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202
 
 **What this does not stop:**
 
-- *Whoever has the link.* It works for as long as the console runs, in any browser of this
-  machine. It is printed only when the browser was not opened, or to a terminal.
-- *Another program of yours.* It can read the browser's cookies, the command line the browser was
-  started with (which has the link), or toft's catalogs themselves.
+- *Whoever opens the link before you do*, in any browser of this machine. Yours then says
+  `NO_TOKEN`: if a link you never opened was used, stop the console. A link is printed only to a
+  terminal, or when the browser was not opened.
+- *Another program of yours.* It can read the browser's cookies, or toft's catalogs themselves.
+  The command line the browser was started with has the link, until the browser has used it.
 - *Another program that listens on `127.0.0.1`.* Cookies ignore ports, so the browser sends it the
   console's cookie if you open its page. Its page cannot ask the console anything, but the program
   has seen the token. Two consoles do not mix: the cookie's name has the port.
@@ -167,7 +180,7 @@ It is for the console's own page, which is built with it, and changes with it.
 
 | Code | What to do |
 | --- | --- |
-| `NO_TOKEN` | The page is of a console that stopped, or the cookie is gone. Open the link of the one that runs, or start it again. |
+| `NO_TOKEN` | The link was used before, or the browser was closed and its cookie is gone. Open the newest link in the terminal the console runs in, or start it again. |
 | `NOT_THIS_ADDRESS`, `ANOTHER_SITE` | Use the address the console printed, not `localhost`. |
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `LEVEL_BUSY` | A call of the level still runs. Try again when it ended. |
@@ -183,7 +196,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | --- | --- |
 | `command.py` | `toft console`: opening the browser, stopping on a signal. |
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
-| `guard.py` | Which requests are answered, and the token. |
+| `guard.py` | Which requests are answered, the link and the cookie. |
 | `levels.py` | A session and a thread for each level. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path. |

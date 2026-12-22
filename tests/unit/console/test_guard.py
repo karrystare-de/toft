@@ -32,23 +32,62 @@ def refused_change(browser: Browser, **changed) -> bool:
 # -- the link and the cookie ----------------------------------------------------------------------
 
 
+def token_of(link: str) -> str:
+    return link.partition("token=")[2]
+
+
 def test_the_link_sets_a_cookie_and_goes_to_an_address_without_the_token(start):
     up = start(enter=False)
-    token = up.console.link.partition("token=")[2]
+    token = token_of(up.console.link)
     assert len(token) >= 43  # 32 random bytes
     reply = up.browser.enter()
     assert reply.status == 303 and reply.headers["Location"] == "/"
-    name, *flags = reply.headers["Set-Cookie"].split("; ")
-    assert name == f"toft_console_{up.console.port}={token}"
+    cookie, *flags = reply.headers["Set-Cookie"].split("; ")
+    name, _, value = cookie.partition("=")
+    assert name == f"toft_console_{up.console.port}" and len(value) >= 43
+    assert value != token  # what the browser's history keeps is not what lets it in
     assert {f.lower() for f in flags} == {"httponly", "samesite=strict", "path=/"}
-    assert token not in reply.text
+    assert token not in reply.text and value not in reply.text
     assert up.browser.get("/").status == 200
+
+
+def test_the_link_works_once_and_another_takes_its_place(start):
+    """A browser keeps it in its history, its favicons and its session files."""
+    up = start(enter=False)
+    used = up.console.link
+    path = used.removeprefix(up.console.origin)
+    assert up.browser.enter().status == 303
+    for _ in range(2):
+        reply = up.browser.get(path, cookie=None)
+        assert reply.status == 403 and reply.headers["Set-Cookie"] is None
+        assert "terminal" in reply.text and "fresh" in reply.text  # where to find one that works
+    stolen = up.browser.cookie.partition("=")[0] + "=" + token_of(used)
+    assert up.browser.get("/", cookie=stolen).status == 403  # nor is it the cookie
+    fresh = up.console.link
+    assert fresh != used
+    another = Browser(up.console)
+    assert another.enter().status == 303 and another.get("/").status == 200
+    assert up.console.link not in (used, fresh)
+    assert up.browser.get("/").status == 200  # the first is still in
+
+
+def test_a_browser_that_is_in_opens_any_link_and_uses_up_one_that_worked(start):
+    up = start(enter=False)
+    path = up.console.link.removeprefix(up.console.origin)
+    up.browser.enter()
+    reply = up.browser.get(path)  # from its history, or the terminal's older line
+    assert reply.status == 303 and reply.headers["Location"] == "/"
+    fresh = up.console.link
+    assert up.browser.get(fresh.removeprefix(up.console.origin)).status == 303
+    assert up.console.link != fresh  # it is in the history now
+    assert Browser(up.console).get(fresh.removeprefix(up.console.origin)).status == 403
 
 
 def test_each_console_has_a_token_and_a_cookie_of_its_own(start):
     """Cookies ignore ports: the browser sends each console the other's cookie too."""
     one, other = start(), start()
-    assert one.console.link.partition("token=")[2] != other.console.link.partition("token=")[2]
+    assert one.browser.cookie.partition("=")[2] != other.browser.cookie.partition("=")[2]
+    assert token_of(one.console.link) != token_of(other.console.link)
     both = f"{other.browser.cookie}; {one.browser.cookie}"
     assert one.browser.get("/", cookie=both).status == 200
     assert other.browser.get("/", cookie=both).status == 200
@@ -74,10 +113,20 @@ def test_a_wrong_token_in_the_link_is_refused(start):
         assert reply.status == 403 and reply.headers["Set-Cookie"] is None
 
 
-def test_the_token_is_taken_from_the_link_only(start):
+def secret(up, which: str) -> str:
+    """What lets a browser in: the cookie's value, or the token of the link not used yet."""
+    cookie = up.browser.cookie.partition("=")[2]
+    return cookie if which == "cookie" else token_of(up.console.link)
+
+
+SECRETS = pytest.mark.parametrize("which", ["cookie", "link"])
+
+
+@SECRETS
+def test_a_token_is_taken_from_its_own_place_only(start, which):
     """In any other place it would be kept: in an address, a run's params, an answer."""
     up = start()
-    token = up.console.link.partition("token=")[2]
+    token = secret(up, which)
     for target in (f"{RUNS}?find={token}", f"/{token}", f"/l/acme?token={token}",
                    f"/?token={token}&x=1", f"{RUNS}?token={token}",
                    f"{RUNS}?find=%{ord(token[0]):x}{token[1:]}"):  # fmt: skip
@@ -88,11 +137,12 @@ def test_the_token_is_taken_from_the_link_only(start):
     assert up.calls == []
 
 
-def test_a_token_a_body_spells_in_another_way_is_refused_too(start):
+@SECRETS
+def test_a_token_a_body_spells_in_another_way_is_refused_too(start, which):
     """JSON can write any letter as its number: the field would hold the token all the same."""
     route = Route("POST", "notes", lambda asked: asked.do("notes.add", **asked.given), ("text",))
     up = start({"notes.add": {}}, routes=(route,))
-    token = up.console.link.partition("token=")[2]
+    token = secret(up, which)
     escaped = f"\\u{ord(token[0]):04x}{token[1:]}"
     for value in (f'"{escaped}"', f'["see {escaped}"]', f'{{"{escaped}": 1}}'):
         reply = up.browser.ask("POST", "/api/levels/acme/notes", f'{{"text": {value}}}'.encode())
@@ -102,14 +152,15 @@ def test_a_token_a_body_spells_in_another_way_is_refused_too(start):
     assert up.browser.post("/api/levels/acme/notes", {"text": "hello"}).status == 200
 
 
-def test_an_answer_never_holds_the_token(start):
+@SECRETS
+def test_an_answer_never_holds_a_token(start, which):
     """Were the owner to paste the link somewhere a run keeps, a page would show it."""
-    link = []
-    up = start({"runs.list": lambda s, **p: {"runs": [{"about": link[0], link[0]: 1}]}})
-    link.append(up.console.link)
+    kept = []
+    up = start({"runs.list": lambda s, **p: {"runs": [{"about": kept[0], kept[0]: 1}]}})
+    kept.append(f"see {secret(up, which)}")
     reply = up.browser.get(RUNS)
     assert reply.status == 200 and "<redacted>" in reply.text
-    assert link[0].partition("token=")[2] not in reply.text
+    assert secret(up, which) not in reply.text
 
 
 # -- the address ----------------------------------------------------------------------------------
@@ -371,5 +422,5 @@ def test_what_goes_wrong_inside_says_its_kind_only_and_nothing_is_logged(start, 
     up.browser.get("/", host="evil.example")
     _raw(up.browser, b"nonsense hunter2\r\n\r\n")
     out, err = capfd.readouterr()
-    token = up.console.link.partition("token=")[2]
-    assert "hunter2" not in out + err + caplog.text and token not in out + err + caplog.text
+    for said in ("hunter2", secret(up, "link"), secret(up, "cookie")):
+        assert said not in out + err + caplog.text

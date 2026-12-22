@@ -73,6 +73,10 @@ class Limits:
     close_s: float = 10.0  # for the calls that run when the console stops
 
 
+def _nothing() -> None:
+    pass
+
+
 class Console:
     """A console, listening from the moment it is made. `serve` answers until `stop` (or
     until it is interrupted), then closes every level's session."""
@@ -92,6 +96,7 @@ class Console:
         self.address: tuple[str, int] = self._socket.getsockname()
         self.guard = Guard(self.address[1])
         self.levels = Levels(open_session, open_commands, busy_s=limits.busy_s)
+        self.link_used: Callable[[], None] = _nothing
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stopped = asyncio.Event()
 
@@ -109,11 +114,16 @@ class Console:
 
     @property
     def link(self) -> str:
-        """What the browser is opened with; it carries the token."""
+        """What a browser is opened with. It works once: then this is another."""
         return self.guard.link
 
-    async def serve(self, ready: Callable[[], None] = lambda: None) -> None:
-        """Answer requests until `stop`, then close; `ready` is called once it answers."""
+    async def serve(
+        self, ready: Callable[[], None] = _nothing, link_used: Callable[[], None] = _nothing
+    ) -> None:
+        """Answer requests until `stop`, then close. `ready` is called once it answers, and
+        `link_used` each time a browser came in by its link, so that the fresh one can be
+        shown; neither may wait for anything."""
+        self.link_used = link_used
         self._loop = asyncio.get_running_loop()
         application = Application(
             [(r".*", _Handler, {"console": self})],
@@ -265,8 +275,10 @@ class _Handler(RequestHandler):
         refusal = guard.refusal(request.method, request.uri, request.headers)
         if refusal is not None:
             await self._refuse(refusal)
-        elif guard.enters(request.method, request.uri):
-            self.set_header("Set-Cookie", guard.set_cookie)
+        elif guard.is_link(request.method, request.uri):
+            if guard.use(request.uri):
+                self.set_header("Set-Cookie", guard.set_cookie)
+                self.console.link_used()
             self.set_header("Location", "/")
             self.set_status(303)
             await self._send(b"", "text/plain")
@@ -374,7 +386,7 @@ class _Handler(RequestHandler):
             read = json.dumps(found)  # as it was read: a letter may be sent as its number
         except (ValueError, RecursionError):
             raise NOT_JSON from None
-        if not isinstance(found, dict) or self.console.guard.token in read:
+        if not isinstance(found, dict) or self.console.guard.holds_token(read):
             raise NOT_JSON  # the token would be kept with the run
         return found
 
@@ -395,8 +407,7 @@ class _Handler(RequestHandler):
     async def _json(self, status: int, body: Mapping[str, Any]) -> None:
         self.set_status(status)
         text = json.dumps(_readable(body), allow_nan=False)  # ASCII: a lone surrogate too
-        token = self.console.guard.token
-        await self._send(text.replace(token, "<redacted>").encode("ascii"), "application/json")
+        await self._send(self.console.guard.redacted(text).encode("ascii"), "application/json")
 
     async def _send(self, body: bytes, kind: str) -> None:
         """Answer, and wait until the client has read it, only so long: what it leaves unread

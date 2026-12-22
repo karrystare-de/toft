@@ -5,6 +5,7 @@ a stand-in here, and the root conftest refuses the real one."""
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import signal
@@ -15,9 +16,10 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TextIO
 
 import pytest
 
@@ -124,9 +126,10 @@ def test_it_opens_the_browser_at_its_link_and_ctrl_c_closes_its_sessions(visit, 
 
 
 def test_the_link_is_not_printed_where_it_would_be_kept(visit, capsys):
-    """Standard output here is no terminal but a file, and the browser has the link."""
-    seen = visit()
-    assert seen.opened[0].partition("token=")[2] not in capsys.readouterr().out
+    """Standard output here is no terminal but a file, and the browser has the link. Nor is a
+    fresh one, once that was used."""
+    visit(ask=lambda browser: browser.get("/").status)
+    assert "token=" not in capsys.readouterr().out
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGTERM to catch")
@@ -219,24 +222,74 @@ def test_its_help_says_what_it_does_and_how_to_stop_it(capsys):
 # -- a console of its own --------------------------------------------------------------------------
 
 
+@contextlib.contextmanager
+def _in_time(process: subprocess.Popen[str]) -> Iterator[TextIO]:
+    """What a console prints, read; it is ended when that takes too long, so a test that waits
+    for a line that never comes fails."""
+    late = threading.Timer(START_S, process.kill)
+    late.start()
+    try:
+        assert process.stdout is not None
+        yield process.stdout
+    finally:
+        late.cancel()
+
+
 def _link(process: subprocess.Popen[str]) -> str:
-    """The link a console started with --no-browser prints."""
-    assert process.stdout is not None
-    for line in process.stdout:
-        if found := re.search(r"http://127\.0\.0\.1:\d+/\?token=[\w-]+", line):
-            return found[0]
+    """The next link a console prints."""
+    with _in_time(process) as printed:
+        for line in printed:
+            if found := re.search(r"http://127\.0\.0\.1:\d+/\?token=[\w-]+", line):
+                return found[0]
     raise AssertionError(f"no link: exit {process.wait(START_S)}")
+
+
+def test_each_link_works_once_and_a_fresh_one_is_printed_when_it_was_used(launch, tmp_path):
+    """So the owner is never locked out: by a browser that closed, or in another one."""
+    code = "import sys; from toft.cli import main; sys.exit(main())"
+    process = launch([sys.executable, "-c", code, "console", "--no-browser"], tmp_path)
+    links = [_link(process)]
+    for _ in range(2):
+        browser = Browser(_At.of(links[-1]))
+        assert browser.enter().status == 303 and browser.get("/").status == 200
+        links.append(_link(process))
+    assert len(set(links)) == 3
+    assert [Browser(_At.of(link)).enter().status for link in links] == [403, 403, 303]
+    _stop(process)
+
+
+def test_with_json_each_link_is_a_json_object(launch, tmp_path):
+    code = "import sys; from toft.cli import main; sys.exit(main())"
+    argv = [sys.executable, "-c", code, "console", "--no-browser", "--json"]
+    process = launch(argv, tmp_path)
+    first = _json(process)
+    assert first["opened"] is False and first["link"].startswith(first["address"])
+    Browser(_At.of(first["link"])).enter()
+    fresh = _json(process)
+    assert fresh["address"] == first["address"] and fresh["link"] != first["link"]
+    assert _stop(process) == ""
+
+
+def _json(process: subprocess.Popen[str]) -> dict[str, object]:
+    """The next JSON object a console prints."""
+    text = ""
+    with _in_time(process) as printed:
+        for line in printed:
+            text += line
+            with contextlib.suppress(ValueError):
+                return json.loads(text)
+    raise AssertionError(f"no JSON: {text}")
 
 
 def _stop(process: subprocess.Popen[str]) -> str:
     """Ctrl-C as the terminal sends it (Ctrl-Break on Windows, which a test can send to one
     process group), and what the console still prints."""
-    assert process.stdout is not None
     if sys.platform == "win32":
         process.send_signal(signal.CTRL_BREAK_EVENT)
     else:
         os.killpg(process.pid, signal.SIGINT)
-    return process.stdout.read()
+    with _in_time(process) as printed:
+        return printed.read()
 
 
 @pytest.fixture

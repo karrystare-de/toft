@@ -5966,11 +5966,13 @@ CLI stays for small lookups, record changes and triggers.
 ### Security
 
 - It listens on `127.0.0.1` only, on a port chosen at start.
-- **A token made at each start,** passed once in the URL it opens and kept in a cookie for the
-  session *(call)*. Every request needs it.
+- **A token made at each start,** kept in a cookie for the session *(call)*. Every request needs
+  it. The URL the console opens carries another token, which works once: it is swapped for the
+  cookie, so what the browser's history keeps is worth nothing. A fresh URL shows in the terminal
+  each time one was used, so another browser, or one that was closed, can come in *(ticket 46)*.
 - **Host and Origin validation** refuses any request whose `Host` is not the console's own address,
-  or whose `Origin` is another site. What the token does not stop (whoever has the link, the
-  owner's other programs) is in the console's README.
+  or whose `Origin` is another site. What this does not stop (whoever opens the URL
+  first, the owner's other programs) is in the console's README.
 - **It never shows a secret.** Profiles show names, platforms and settings only.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard

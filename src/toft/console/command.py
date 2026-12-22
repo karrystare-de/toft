@@ -13,6 +13,7 @@ import webbrowser
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from queue import SimpleQueue
 from typing import TYPE_CHECKING, Any
 
 from toft.cli.flags import add_globals
@@ -30,13 +31,17 @@ COMMAND = "console"
 HELP = "start the console, toft's web app, and open it in your browser"
 DESCRIPTION = """\
 Start the console, toft's web app, and open it in your browser. It answers on 127.0.0.1 only, on
-a port the system picks, and only the browser that opened its link, which holds a token made at
-each start. --tenant picks the level it opens at; the switcher in its page has every other.
+a port the system picks, and only a browser that was let in by its link. Each link works once,
+and the terminal shows a fresh one when it was used. --tenant picks the level it opens at; the switcher in its page has every other.
 Ctrl-C stops it and closes its sessions; jobs it started go on. More: src/toft/console/README.md.
 """
-OPENED = "It is open in your browser."
-NOT_OPENED = "Open this link in your browser. Whoever has it can use the console while it runs:"
-STOPS = "Ctrl-C stops it."
+OPENED = "It is open in your browser. Ctrl-C stops it."
+IF_CLOSED = (
+    "For another browser, or for this one once you closed it, open this link. It works once:"
+)
+NOT_OPENED = "Ctrl-C stops it."
+OPEN = "Open this link in your browser. It works once, and lets in whoever opens it first:"
+USED = "A browser came in by that link. A fresh one, for another browser or this one once closed:"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -54,12 +59,18 @@ def run(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
     except HandlerError as exc:
         return render(failed_result(COMMAND, exc), as_json=args.json)
 
-    def say_where() -> None:
-        # a browser that runs in the terminal returns when it is closed: never waited for
-        threading.Thread(target=_open, args=(console, args), daemon=True).start()
+    used: SimpleQueue[bool] = SimpleQueue()  # True: a link was used; False: it stopped
 
-    with _stopped_by_signals(console) as terminated:
-        asyncio.run(console.serve(say_where))
+    def say_where() -> None:
+        # a browser that runs in the terminal returns when it is closed, and a terminal may be
+        # held (Ctrl-S): the server waits for neither
+        threading.Thread(target=_open, args=(console, args, used), daemon=True).start()
+
+    try:
+        with _stopped_by_signals(console) as terminated:
+            asyncio.run(console.serve(say_where, link_used=lambda: used.put(True)))
+    finally:
+        used.put(False)
     if not args.json:
         print("The console stopped, and its sessions are closed.")
     return EXIT_TERMINATED if terminated else 0
@@ -106,23 +117,28 @@ def _console(args: argparse.Namespace) -> Console:
     )
 
 
-def _open(console: Console, args: argparse.Namespace) -> None:
-    """Open the browser, and say where the console is: with its link, which holds the token,
-    only when the browser does not have it, or a terminal shows it to the owner alone."""
+def _open(console: Console, args: argparse.Namespace, used: SimpleQueue[bool]) -> None:
+    """Open the browser, say where the console is, and give a fresh link each time one was
+    used. A link lets its first browser in, so it is printed only when the browser did not get
+    it, or to a terminal, which shows it to the owner alone."""
     opened = not args.no_browser and _browser_opens(console.link)
     shown = not opened or sys.stdout.isatty()
+    link = console.link  # a fresh one, when the browser was quick
+    where: dict[str, Any] = {"address": f"{console.origin}/"}
     if args.json:
-        where: dict[str, Any] = {"address": f"{console.origin}/", "opened": opened}
-        print(json_text(where | ({"link": console.link} if shown else {})), flush=True)
-        return
-    lines = [f"The console runs at {console.origin}/. {OPENED if opened else STOPS}"]
-    if opened:
-        lines.append(f"{STOPS}{' Closed its page? Open this link:' if shown else ''}")
+        print(
+            json_text({**where, "opened": opened, **({"link": link} if shown else {})}), flush=True
+        )
     else:
-        lines.append(NOT_OPENED)
-    if shown:
-        lines.append(f"  {console.link}")
-    print("\n".join(lines), flush=True)
+        lines = [f"The console runs at {where['address']}. {OPENED if opened else NOT_OPENED}"]
+        if shown:
+            lines += [IF_CLOSED if opened else OPEN, f"  {link}"]
+        print("\n".join(lines), flush=True)
+    while shown and used.get():
+        if link == console.link:
+            continue  # it was printed already
+        link = console.link
+        print(json_text({**where, "link": link}) if args.json else f"{USED}\n  {link}", flush=True)
 
 
 def _browser_opens(link: str) -> bool:
