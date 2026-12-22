@@ -239,20 +239,13 @@ def relative(params: SourceParams) -> str:
     return path_in_folder(params.dir.strip("/"), str(params.name))
 
 
-def _place_level(params: SourceParams, answer: Mapping[str, Any]) -> Classification:
-    """A file's level is `level`, of everything under its path; a pattern's is the level of
-    the scope holding its folder (`scope_level`), since it reads that folder's files only
-    (and so is a file's whose name holds a pattern's character: that scope holds it)."""
-    return answer["scope_level"] if patterned(params.name) else answer["level"]
-
-
 def level(params: SourceParams, ask: Ask) -> Classification:
     """The level of the rows: the file's place, or `internal` for a file from outside
     toft; never laxer than the level the calling operation passed (`classification`)."""
     if params.outside is not None:
         return strictest(Classification.INTERNAL, params.classification)
     answer = ask("storage.path", scope=params.scope, relative=_where(params))
-    return strictest(_place_level(params, answer), params.classification)
+    return strictest(answer["level"], params.classification)
 
 
 def origin(params: SourceParams, ask: Ask) -> str:
@@ -274,22 +267,17 @@ def in_scope(params: SourceParams, locator: Locator) -> Found:
     return Found((item,), params.source_format(), level_)
 
 
-READ_LAKE = (
-    "its files are the versions of its tables, deleted rows included until they are vacuumed",
-    "Read the table instead: toft dataset fetch-all ALIAS.TABLE (toft dataset tables lists them).",
-)
-
-
-def refuse_lake(answer: Mapping[str, Any], why: tuple[str, str] = READ_LAKE) -> None:
+def refuse_lake(answer: Mapping[str, Any]) -> None:
     """LAKE_FILES_REFUSED when `storage.path`'s `answer` is in a lake: its files are its
-    tables' versions. `why` is the message's reason and the hint."""
+    tables' versions."""
     if answer["kind"] == "lake":
-        reason, hint = why
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "LAKE_FILES_REFUSED",
-            f"{answer['scope']} is a lake: {reason}",
-            hint,
+            f"{answer['scope']} is a lake: its files are the versions of its tables, deleted "
+            "rows included until they are vacuumed",
+            "Read the table instead: toft dataset fetch-all ALIAS.TABLE (toft dataset tables "
+            "lists them).",
         )
 
 
@@ -297,7 +285,7 @@ def _one(params: SourceParams, found: Place) -> tuple[Input, Classification]:
     path, label = _file(params, found), relative(params)
     if not path.is_file():
         raise _missing(params, path, label)
-    level_ = strictest(_place_level(params, found.answer), params.classification)
+    level_ = strictest(found.answer["level"], params.classification)
     return Input.of(path, label), level_
 
 
@@ -313,7 +301,7 @@ def _pattern(params: SourceParams, found: Place) -> Found:
         Input.listed(e, path_in_folder(params.dir.strip("/"), e.name), found)
         for e, found in entries
     )
-    level_ = strictest(_place_level(params, found.answer), params.classification)
+    level_ = strictest(found.answer["level"], params.classification)
     if not links:
         return Found(inputs, fmt, level_, pattern=True)
     skipped = Issue(

@@ -98,8 +98,7 @@ toft files fetch-all landing 'in/orders_*.csv' --add-file-column _file
   share no column are named without any (their names may be a first row of values), and for
   CSV the hint gives one cause: files with no header row, read them with
   `--csv '{"header": false}'`.
-- The rows take the level of the scope that holds the folder (`storage.path`'s
-  `scope_level`).
+- The rows take the level of the scope that holds the folder (`storage.path`'s `level`).
 - Each file is checked as it is read: a hard-linked one is `HARD_LINKED_FILE`, naming it.
 - No match is `FILE_NOT_FOUND`, with close names from the folder; for a name holding `[`
   the hint adds that `[` starts a pattern and `[[]` matches a literal `[`. The plan lists the
