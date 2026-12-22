@@ -246,7 +246,7 @@ def test_unknown_key_suggests_close_name(s):
     two(s, orders(), orders())
     e = error(reconcile(s, keys=["idd"]))
     assert e.code == "UNKNOWN_COLUMNS" and "idd" in e.message
-    assert "`id` for `idd`" in e.hint
+    assert "`idd`: Did you mean `id`?" in e.hint
     ok(write(s, "sales.c", pa.table({"id": [1], "extra": [1]})))
     ok(write(s, "sales.d", pa.table({"id": [1]})))
     lacking = reconcile(s, left="sales.c", right="sales.d", group_by=["id"], measures=["extra"])
@@ -408,7 +408,8 @@ def test_an_unknown_exclude_is_ignored_with_a_warning(s):
     two(s, orders(), orders())
     res = ok(reconcile(s, exclude=["nte", "id"]))  # `nte` is nowhere, `id` is the key
     (w,) = res.warnings
-    assert w.code == "EXCLUDE_NOT_FOUND" and "nte" in w.message and "`note` for `nte`" in w.hint
+    assert w.code == "EXCLUDE_NOT_FOUND" and "nte" in w.message
+    assert "`nte`: Did you mean `note`?" in w.hint
     assert not ok(reconcile(s, exclude=["note"])).warnings
 
 

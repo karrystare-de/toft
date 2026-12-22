@@ -18,6 +18,7 @@ import re
 from collections.abc import Collection
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.sql import ident, literal
 
 # name -> (min args, max args); None means any number (at least min)
 FUNCTIONS: dict[str, tuple[int, int | None]] = {
@@ -216,14 +217,14 @@ def _sql(node: ast.AST, columns: frozenset[str]) -> str:
         if node.value is None:
             return "NULL"
         if isinstance(node.value, str):
-            return "'" + node.value.replace("'", "''") + "'"
+            return literal(node.value)
         return repr(node.value)
     if isinstance(node, ast.UnaryOp):
         return "-" + repr(node.operand.value)
     if isinstance(node, ast.Name):
         if node.id not in columns:
             raise _unknown_column(node.id, columns)
-        return '"' + node.id.replace('"', '""') + '"'
+        return ident(node.id)
     name, args = node.func.id, node.args
     if name == "cast":
         return f"CAST({_sql(args[0], columns)} AS {args[1].value.upper()})"

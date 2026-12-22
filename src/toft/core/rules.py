@@ -13,7 +13,6 @@ call it, so a rule gives the same SQL and the same verdict in both.
 
 from __future__ import annotations
 
-import difflib
 import json
 import math
 import re
@@ -34,6 +33,7 @@ from toft.core.sql import (
     SQL_ERROR,
     SQL_TEXT_ERRORS,
     Statements,
+    ident,
     single_select,
     sql_error,
 )
@@ -640,10 +640,9 @@ def _driver_error(
 def _text_error_hint(line: str, kind: str, columns: Mapping[str, str]) -> str:
     found = _NOT_FOUND.search(line)
     if found and columns:
-        close = difflib.get_close_matches(found.group(1), columns, n=3)
-        if close:
-            return f"Did you mean {', '.join(close)}?"
-        return f"The table's columns are {', '.join(columns)}."
+        return did_you_mean(found.group(1), columns) or (
+            f"The table's columns are {', '.join(columns)}."
+        )
     base = _RULE_HINTS.get(kind, f"Compare the {kind} rule's fields with the table's columns.")
     return f"{base} The message says what the database could not read."
 
@@ -660,4 +659,4 @@ def _invalid(message: str, hint: str) -> HandlerError:
 def _ident(name: Any) -> str:
     if not isinstance(name, str) or not name:
         raise _invalid("a name in a rule must be text", "Write column names in quotes.")
-    return '"' + name.replace('"', '""') + '"'
+    return ident(name)

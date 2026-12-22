@@ -16,7 +16,6 @@ sample rows) survive in the report; so is a reconcile that finds differences.
 
 from __future__ import annotations
 
-import difflib
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -25,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import Issue, Status
 from toft.core import rules as core_rules
 from toft.core.classification import Classification, strictest
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request
 from toft.dispatch.values import temp_scope
@@ -277,8 +276,8 @@ def _near_files(path: ScopedPath) -> str:
         names = [p.name for p in path.parent.iterdir() if p.is_file()]
     except (OSError, HandlerError):  # the folder is gone or refused: nothing to suggest
         return ""
-    near = difflib.get_close_matches(path.name, names, n=1)
-    return f"Did you mean `{near[0]}`? " if near else ""
+    near = did_you_mean(path.name, names)
+    return f"{near} " if near else ""
 
 
 def _too_large(shown: str) -> HandlerError:

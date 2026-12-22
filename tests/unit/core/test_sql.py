@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql import sandbox_statements, single_select, sql_error
+from toft.core.sql import ident, literal, sandbox_statements, single_select, sql_error
 
 from .conftest import (
     BinderException,
@@ -312,3 +312,9 @@ def test_sandbox_statements_quote_a_path_with_a_quote():
 
 def test_no_allowed_folder_is_an_empty_list(tmp_path):
     assert "SET allowed_directories = []" in sandbox_statements([], tmp_path)
+
+
+def test_ident_and_literal_quote_a_name_and_text_doubling_their_quote():
+    """The one quoting of each: dsl, the rule engine and dataset's DuckDB all use them."""
+    assert ident('my "col"') == '"my ""col"""'
+    assert literal("O'Brien's") == "'O''Brien''s'"

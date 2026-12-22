@@ -21,7 +21,6 @@ of the user's can clash with them.
 
 from __future__ import annotations
 
-import difflib
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -29,9 +28,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql import sql_error
-from toft_dataset.types.duckdb.sqltext import ident, lit
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.sql import ident, literal, sql_error
 
 LEFT, RIGHT = "__left", "__right"
 _NUMERIC = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|U\w*INT|DECIMAL\((\d+),(\d+)\))$")
@@ -146,9 +144,13 @@ def _plan(
     )
 
 
+def _near(missing: Sequence[str], shared: Sequence[str]) -> str:
+    """`idd`: Did you mean `id`? for each missing name close to a shared one."""
+    return "".join(f"`{c}`: {near} " for c in missing if (near := did_you_mean(c, shared)))
+
+
 def _unknown(missing: Sequence[str], shared: Sequence[str]) -> HandlerError:
-    near = [f"`{n[0]}` for `{c}`" for c in missing if (n := difflib.get_close_matches(c, shared))]
-    did = f"Did you mean {', '.join(near)}? " if near else ""
+    did = _near(missing, shared)
     listed = ", ".join(shared[:_LISTED]) + (", ..." if len(shared) > _LISTED else "")
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
@@ -205,12 +207,7 @@ def _unknown_excludes(exclude: Sequence[str], plan: Plan) -> list[Issue]:
     missing = [c for c in dict.fromkeys(exclude) if c.lower() not in shared]
     if not missing:
         return []
-    near = [
-        f"`{n[0]}` for `{c}`"
-        for c in missing
-        if (n := difflib.get_close_matches(c.lower(), shared))
-    ]
-    did = f"Did you mean {', '.join(near)}? " if near else ""
+    did = _near([c.lower() for c in missing], shared)
     return [
         Issue(
             "EXCLUDE_NOT_FOUND",
@@ -254,7 +251,7 @@ def _mismatches(
     """The value mismatches (ordered first) then the keys one side lacks: the first `sample`
     of them, and the number of value mismatches (every one, not only the first few)."""
     tests = [
-        f"SELECT 0 AS o, k, {lit(c)} AS col, CAST(l.{ident('c_' + c)} AS VARCHAR) AS lv, "
+        f"SELECT 0 AS o, k, {literal(c)} AS col, CAST(l.{ident('c_' + c)} AS VARCHAR) AS lv, "
         f"CAST(r.{ident('c_' + c)} AS VARCHAR) AS rv FROM {_CL} l JOIN {_CR} r USING (k) "
         f"WHERE l.h <> r.h AND l.{ident('c_' + c)} IS DISTINCT FROM r.{ident('c_' + c)}"
         for c in plan.exact
@@ -263,10 +260,10 @@ def _mismatches(
     for c in plan.floats:
         lf, rf = f"l.{ident('f_' + c)}", f"r.{ident('f_' + c)}"
         tests.append(
-            f"SELECT 0 AS o, k, {lit(c)} AS col, CAST({lf} AS VARCHAR) AS lv, "
+            f"SELECT 0 AS o, k, {literal(c)} AS col, CAST({lf} AS VARCHAR) AS lv, "
             f"CAST({rf} AS VARCHAR) AS rv FROM {_CL} l JOIN {_CR} r USING (k) "
             f"WHERE ({lf} IS NULL) <> ({rf} IS NULL) "
-            f"OR ({lf} IS DISTINCT FROM {rf} AND abs({lf} - {rf}) > {float(tolerance)!r})"
+            f"OR ({lf} IS DISTINCT FROM {rf} AND abs({lf} - {rf}) > $tolerance)"
         )
     tests += [
         f"SELECT 1 AS o, k, '{_ROW}' AS col, 'present' AS lv, CAST(NULL AS VARCHAR) AS rv "
@@ -274,7 +271,8 @@ def _mismatches(
         f"SELECT 2 AS o, k, '{_ROW}' AS col, CAST(NULL AS VARCHAR) AS lv, 'present' AS rv "
         f"FROM {_CR} ANTI JOIN {_CL} USING (k)",
     ]
-    con.execute(f"CREATE TEMP TABLE {_CM} AS {' UNION ALL '.join(tests)}")
+    made = f"CREATE TEMP TABLE {_CM} AS {' UNION ALL '.join(tests)}"
+    con.execute(made, {"tolerance": tolerance} if plan.floats else {})  # bound, never spliced
     count = _one(con, f"SELECT count(*) FROM {_CM} WHERE o = 0")
     rows = con.execute(
         f"SELECT k, col, lv, rv FROM {_CM} ORDER BY o, k, col LIMIT {sample}"
@@ -304,7 +302,7 @@ def _groups(
             f"coalesce(l.{ident('g_' + g)}, r.{ident('g_' + g)})" for g in plan.group_by
         )
         parts.append(
-            f"SELECT {lit(measure)} AS measure, to_json([{dims}]) AS grp, "
+            f"SELECT {literal(measure)} AS measure, to_json([{dims}]) AS grp, "
             f"CAST(l.total AS VARCHAR) AS lv, CAST(r.total AS VARCHAR) AS rv, "
             f"CAST(coalesce(l.total, 0) - coalesce(r.total, 0) AS VARCHAR) AS diff "
             f"FROM ({left}) l FULL JOIN ({right}) r ON {join} "

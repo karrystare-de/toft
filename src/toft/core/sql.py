@@ -1,4 +1,5 @@
-"""What every DuckDB caller shares: one SELECT only, errors safe to keep, and the sandbox.
+"""What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, and
+quoting (`ident` for a name, `literal` for text).
 
 The `sql` rule (`toft.core.rules`) and dataset's DuckDB use it; dataset's `fetch_*(sql=...)`
 and the pipeline's `sql` step will too. Core imports no driver: `single_select` takes the
@@ -213,9 +214,19 @@ def _stream_kind(exc: BaseException) -> str | None:
     return f"{found.group(1)} Error" if found else None
 
 
+def ident(name: str) -> str:
+    """A quoted SQL identifier (a column, a view): a `"` in it is doubled."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+def literal(text: str) -> str:
+    """A quoted SQL string literal: a `'` in it is doubled."""
+    return "'" + text.replace("'", "''") + "'"
+
+
 def _quoted(path: Path) -> str:
-    """A path as an SQL string literal: a `'` in it is doubled."""
-    return "'" + str(path).replace("'", "''") + "'"
+    """A path as an SQL string literal."""
+    return literal(str(path))
 
 
 def _words(text: str) -> str:
