@@ -240,7 +240,7 @@ def rules_in_file(ask: refs.Locator, scope: str, path: str) -> list[dict[str, An
 
 
 def _rules_text(path: ScopedPath, shown: str) -> str:
-    """The file's text: RULES_TOO_LARGE past 1 MiB (the size is checked before reading, and
+    """The file's text: RULES_TOO_LARGE past 1 MiB (refused by its size before it is read, and
     the read is capped in case the file grows), RULES_UNREADABLE for what cannot be read."""
     try:
         if not path.is_file():
@@ -266,7 +266,7 @@ def _rules_text(path: ScopedPath, shown: str) -> str:
             "RULES_UNREADABLE",
             f"the rules file {shown} cannot be read",
             _near_files(path)
-            + "Check the scope and the path (toft storage show SCOPE), and that it is a file.",
+            + "See the scope's files with toft storage show SCOPE: the path must name a file.",
         ) from None
 
 

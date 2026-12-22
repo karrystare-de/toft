@@ -332,7 +332,7 @@ def _validate_columns(who: str, rule: Mapping[str, Any]) -> None:
 
 def _validate_expect(who: str, rule: Mapping[str, Any]) -> None:
     _text(who, rule, "expr")
-    try:  # syntax only: column names are checked when the rule compiles
+    try:  # syntax only: column names are matched to the table's when the rule compiles
         dsl.parse_predicate(rule["expr"])
     except dsl.ExpressionError as exc:
         raise dsl.ExpressionError(f"{who}: {exc.message}", exc.hint or "") from None
@@ -373,7 +373,7 @@ def compile_rule(
     views: Mapping[str, str] = {},
 ) -> Query:
     """The query for one validated rule over `view` (a view name, quoted here). `columns`
-    is the view's name -> type, which an `expect` rule is checked against; `views` maps a
+    is the view's name -> type, the names an `expect` rule may use; `views` maps a
     `relationship` rule's `to` to the name of the view that holds that table."""
     kind = RuleType(rule["type"])
     src = _ident(view)

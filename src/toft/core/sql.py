@@ -177,7 +177,7 @@ def sql_error(exc: BaseException) -> HandlerError:
         SQL_ERROR,
         f"the query failed ({_stream_kind(exc) or kind}); DuckDB's message is not kept, as it "
         "can hold row values",
-        "Check the query's casts, conversions and functions against the columns' types, and "
+        "Compare the query's casts, conversions and functions with the columns' types, and "
         "narrow it to the rows that fail. If the runtime ran out of memory or disk, read fewer "
         "rows or columns, or free disk space for the runtime's temp folder.",
     )

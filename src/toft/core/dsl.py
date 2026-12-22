@@ -5,8 +5,8 @@ a call to one of ``FUNCTIONS`` (positional arguments only), a name (a column), a
 literal (string, number, ``None``, or a negative number). Nothing is evaluated: there is no
 ``eval``, no attribute access, no subscripts and no operators. A valid expression compiles
 to DuckDB SQL (``to_sql``). ``predicate_to_sql`` adds comparisons, ``and``, ``or`` and
-``not`` on top, for rules that select rows. ``parse`` checks the syntax only; the column
-names are checked when the expression compiles, against the columns the caller has.
+``not`` on top, for rules that select rows. ``parse`` reads the syntax only; the column
+names are matched to the columns the caller has when the expression compiles.
 """
 
 from __future__ import annotations
@@ -57,9 +57,9 @@ class ExpressionError(HandlerError):
 
 
 def parse(expr: str) -> ast.expr:
-    """Check the syntax of `expr` against the language; return its tree. Column names are
-    not checked here (`to_sql` does)."""
-    return _check_tree(_tree(expr))
+    """The tree of `expr`, refused unless its syntax is the language's. Column names are
+    matched later (`to_sql`)."""
+    return _accept_tree(_tree(expr))
 
 
 def to_sql(expr: str, columns: Collection[str]) -> str:
@@ -68,9 +68,9 @@ def to_sql(expr: str, columns: Collection[str]) -> str:
 
 
 def parse_predicate(expr: str) -> ast.expr:
-    """Check the syntax of a boolean `expr`: comparisons joined by `and`, `or` and `not`,
-    over operands that `parse` accepts. Column names are not checked here."""
-    return _check_predicate(_tree(expr))
+    """The tree of a boolean `expr`, refused unless it is comparisons joined by `and`, `or`
+    and `not`, over operands that `parse` accepts. Column names are matched later."""
+    return _accept_predicate(_tree(expr))
 
 
 def predicate_to_sql(expr: str, columns: Collection[str]) -> str:
@@ -101,22 +101,22 @@ def predicate_to_sql(expr: str, columns: Collection[str]) -> str:
     return walk(parse_predicate(expr))
 
 
-def _check_predicate(node: ast.expr) -> ast.expr:
+def _accept_predicate(node: ast.expr) -> ast.expr:
     if isinstance(node, ast.BoolOp):
         for value in node.values:
-            _check_predicate(value)
+            _accept_predicate(value)
     elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        _check_predicate(node.operand)
+        _accept_predicate(node.operand)
     elif isinstance(node, ast.Compare):
         if len(node.ops) != 1 or type(node.ops[0]) not in _OPS:
             raise ExpressionError(
                 "only one comparison at a time is allowed in the expression",
                 "Compare with == != < <= > >=, and join comparisons with and, or, not.",
             )
-        _check(node.left)
-        _check(node.comparators[0])
+        _accept(node.left)
+        _accept(node.comparators[0])
     else:
-        _check(node)
+        _accept(node)
     return node
 
 
@@ -127,16 +127,17 @@ def _tree(expr: object) -> ast.expr:
         return ast.parse(expr.strip(), mode="eval").body
     except SyntaxError as exc:
         raise ExpressionError(
-            f"the expression is not valid: {exc.msg}", "Check brackets and quotes. " + _SHAPE_HINT
+            f"the expression is not valid: {exc.msg}",
+            "Close every bracket and quote. " + _SHAPE_HINT,
         ) from exc
 
 
-def _check_tree(node: ast.expr) -> ast.expr:
-    _check(node)
+def _accept_tree(node: ast.expr) -> ast.expr:
+    _accept(node)
     return node
 
 
-def _check(node: ast.AST) -> None:
+def _accept(node: ast.AST) -> None:
     if isinstance(node, ast.Constant):
         if not isinstance(node.value, str | int | float | type(None)) or isinstance(
             node.value, bool
@@ -157,13 +158,13 @@ def _check(node: ast.AST) -> None:
             )
         return
     if isinstance(node, ast.Call):
-        _check_call(node)
+        _accept_call(node)
         return
     raise ExpressionError(f"{type(node).__name__} is not allowed in the expression", _SHAPE_HINT)
 
 
 def _finite(value: object) -> None:
-    # repr(inf) is `inf`, which SQL would read as a column name and skip the column check
+    # repr(inf) is `inf`, which SQL would read as a column name no column list ever matched
     if isinstance(value, float) and not math.isfinite(value):
         raise ExpressionError(
             "a number in the expression is too large to use",
@@ -171,7 +172,7 @@ def _finite(value: object) -> None:
         )
 
 
-def _check_call(node: ast.Call) -> None:
+def _accept_call(node: ast.Call) -> None:
     if not isinstance(node.func, ast.Name) or node.func.id not in FUNCTIONS:
         name = node.func.id if isinstance(node.func, ast.Name) else "this call"
         close = difflib.get_close_matches(name, FUNCTIONS, n=3)
@@ -201,7 +202,7 @@ def _check_call(node: ast.Call) -> None:
             "parse_date: the format must be a string literal", "Write parse_date(col, '%Y%m%d')."
         )
     for arg in node.args:
-        _check(arg)
+        _accept(arg)
 
 
 def _is_none(node: ast.AST) -> bool:
