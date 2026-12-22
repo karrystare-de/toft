@@ -8,7 +8,7 @@ job with one connection, binds never leave the ticket, and every file lands thro
 **Blocked by:** 31 Lake tables, read and written in main, 70 db: engines, connector schema, probe,
 list, show
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "db (`toft-db`)", "The fetch verbs work like a DB-API cursor", "Cursors
 (`fetch_many`)", "Shared params and planning (no copies)", "Writing files (`FileTarget`)",
