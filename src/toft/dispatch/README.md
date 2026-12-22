@@ -1035,6 +1035,13 @@ each file the bytes the call has left. One that fails does not stop the others (
 `files.onto_disk`), the call's bytes spent, or a code the module names (`last`: the connection
 is gone).
 
+A source that may call two files the same (mail: two messages that each hold an `invoice.pdf`)
+gives `take` a `label`, what each file is part of. It goes into the file's name before the
+extension (`invoice_LABEL.pdf`), in every call and not only in one that matches both: `skip` knows
+a file by its name. `told` is then what a person reads as its source (the message's subject and the
+file's name), and `lost` the errors of what the source could not list, which fail the call as a
+file's do.
+
 A dry run's report has `would_write`, one row a file with the same `source`, `to_scope`,
 `to_dir` and `to_name` (`downloads.would_write(request, sources)`). A server may name its file
 only when it answers:

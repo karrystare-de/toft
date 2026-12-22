@@ -69,13 +69,27 @@ class There:
 
     name: str
     size: int | None = 10
+    of: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
 class GetAllParams(DownloadInto):
     profile: str = "crm"
     calls_them: tuple[str, ...] = field(default=(), metadata={"help": "The source's names."})
+    of: tuple[str, ...] = field(default=(), metadata={"help": "What each is part of."})
+    lost: tuple[str, ...] = field(default=(), metadata={"help": "Codes of what can't be listed."})
     fails: Mapping[str, str] = field(default_factory=dict, metadata={"help": "A name, a code."})
+
+    def each(self) -> list[tuple[str, str]]:
+        return list(zip(self.calls_them, self.of or ("",) * len(self.calls_them), strict=True))
+
+
+def _of(file: There) -> str:
+    return file.of
+
+
+def _told(file: There) -> str:
+    return f"{file.name} of {file.of}" if file.of else file.name
 
 
 class GetAll(Handler):
@@ -113,7 +127,9 @@ class GetAll(Handler):
             GetAll.got.append(file.name)
             return sink.write(b"0123456789")
 
-        done.take([There(n, None if n == "odd" else 10) for n in p.calls_them], read)
+        there = [There(n, None if n == "odd" else 10, of) for n, of in p.each()]
+        lost = [HandlerError(ErrorCategory.EXTERNAL, c, "can't be listed", "-") for c in p.lost]
+        done.take(there, read, label=_of, told=_told, lost=lost)
         return done.outcome({"profile": "crm"}, LEVEL)
 
 
@@ -337,3 +353,35 @@ def test_a_source_s_name_is_shown_with_nothing_that_moves_a_cursor():
     assert shown("a\x1b[2J\u202eb\r\n.csv") == "a?[2J?b??.csv"
     assert shown("đơn hàng 1.csv") == "đơn hàng 1.csv"
     assert shown("caf\udce9.csv") == "caf\\xe9.csv" and shown("\ud800") == "?"
+
+
+# -- one name, two files ---------------------------------------------------------------------------
+
+
+def test_files_of_one_name_are_told_apart_by_what_they_are_part_of(s):
+    """As two messages that each hold an `invoice.pdf`: `skip` takes neither for the other."""
+    res = get_all(s, "a.csv", of=("m1",))
+    assert written(res) == [("a_m1.csv", "a.csv of m1")]
+    res = get_all(s, "a.csv", "a.csv", "b", of=("m1", "m2", "m2"), if_exists="skip")
+    assert [f["to_name"] for f in res.report["files"]] == ["a_m1.csv", "a_m2.csv", "b_m2"]
+    assert [f["action"] for f in res.report["files"]] == ["skipped", "written", "written"]
+    assert res.report["files"][0]["source"] == "a.csv of m1"
+    assert written(get_all(s, "a.csv", of=("m1",), to_name="{stem}-x{ext}", to_dir="in")) == [
+        ("a_m1-x.csv", "a.csv of m1")
+    ]
+
+
+def test_a_label_makes_no_unusable_name_usable(s):
+    res = get_all(s, "ok.csv", "CON.csv", "", "x" * 254, of=("m1",) * 4)
+    assert codes(res) == ["INVALID_NAME"] * 3 and GetAll.got == ["ok.csv"]
+    assert "`CON.csv of m1`" in res.errors[0].message
+
+
+def test_what_can_t_be_listed_fails_beside_the_files_that_come(s):
+    res = get_all(s, "a", lost=("DENIED",))
+    assert res.status is Status.PARTIAL and codes(res) == ["DENIED"] and GetAll.got == ["a"]
+    assert res.report["matched"] == 1
+    res = get_all(s, "b", lost=("DENIED",), fails={"b": "BAD"})
+    assert res.status is Status.FAILED and codes(res) == ["DENIED", "BAD"]
+    res = get_all(s, lost=("DENIED",))
+    assert res.status is Status.FAILED and codes(res) == ["DENIED"]
