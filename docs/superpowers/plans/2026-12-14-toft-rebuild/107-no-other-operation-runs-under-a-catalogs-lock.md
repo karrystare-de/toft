@@ -10,7 +10,7 @@ revision.
 
 **Blocked by:** 83 Pipeline: the runner
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Pipeline (`toft-pipeline`)" ("The artifact first, then the revision", which changes),
 "Catalogs"
