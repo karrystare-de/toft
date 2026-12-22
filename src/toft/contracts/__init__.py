@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from toft.contracts._wire import refuse_not_json
+from toft.contracts._wire import canonical, json_value, refuse_not_json
 from toft.contracts.cursor import BatchMessage, BatchRequest
 from toft.contracts.envelope import RUNTIME_RESULT_SCHEMA_VERSION, Effect, RuntimeResult
 from toft.contracts.issue import Issue
@@ -37,6 +37,8 @@ __all__ = [
     "RuntimeResult",
     "Status",
     "Ticket",
+    "canonical",
+    "json_value",
     "not_json",
     "refuse_not_json",
 ]

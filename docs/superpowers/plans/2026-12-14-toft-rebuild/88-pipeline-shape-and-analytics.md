@@ -36,3 +36,10 @@ step and a direct function, compiled to DuckDB SQL.
       window function is refused when the pipeline is saved (`INVALID_PIPELINE`).
 - [ ] The plugin's README lists these steps with an example each, and this ticket's status in
       the plan is updated.
+
+## Comments
+
+- 2026-12-22, from ticket 81's review: the aggregates and window functions are not in the
+  row language (`toft.core.dsl`), so don't name `agg` and `outputs` in the op's
+  `expressions`: validation compiles those args with `to_sql` and would refuse every one.
+  This ticket compiles them itself, when the pipeline is saved too.
