@@ -12,13 +12,12 @@ with a HandlerError whose message names the file, the column and the row, never 
 
 from __future__ import annotations
 
-import difflib
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, Protocol
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import held_open
 from toft.dispatch.files import TYPE_NAMES
 from toft_files.sources import Input
@@ -93,7 +92,7 @@ def _check_names(
                 ErrorCategory.INVALID_INPUT,
                 "COLUMN_NOT_FOUND",
                 f"{label} has no column `{name}`",
-                near_column(name, names) + f"The file has {_columns(len(names))}.",
+                near_name(name, names) + f"The file has {_columns(len(names))}.",
             )
     if file_column is not None and file_column in (columns if columns is not None else names):
         raise HandlerError(
@@ -124,12 +123,13 @@ def column_names(header: Sequence[str | None] | None, count: int) -> tuple[list[
     return names, renamed
 
 
-def near_column(name: str, names: Sequence[str]) -> str:
-    """The hint's "Did you mean `amount`? " for a close name, else nothing. Only a close name
-    is ever given: a file with no header row read with one takes its first row for the names, so
-    the whole list could be values (card numbers)."""
-    near = difflib.get_close_matches(name, names, n=1)
-    return f"Did you mean `{near[0]}`? " if near else ""
+def near_name(name: str, names: Iterable[str]) -> str:
+    """The hint's "Did you mean `amount`? " (`did_you_mean`, with the space before the hint's
+    next sentence), else "". Only a close name is ever given: a file with no header row read
+    with one takes its first row for the column names, so they could be values (card
+    numbers)."""
+    near = did_you_mean(name, names)
+    return f"{near} " if near else ""
 
 
 def _columns(count: int) -> str:
@@ -319,10 +319,10 @@ def cast_failed(code: str, label: str, field: pa.Field, what: str, block: str) -
 
 def no_typed_column(label: str, name: str, names: Sequence[str], block: str) -> HandlerError:
     """COLUMN_NOT_FOUND for a column `types` names that the file has not, with the close one
-    (`near_column`) and how many columns the file has."""
+    (`near_name`) and how many columns the file has."""
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "COLUMN_NOT_FOUND",
         f"{label} has no column `{name}`, which {block} types names",
-        near_column(name, names) + f"The file has {_columns(len(names))}.",
+        near_name(name, names) + f"The file has {_columns(len(names))}.",
     )

@@ -165,7 +165,8 @@ def test_xml_records_not_found_suggests_names(s):
     res = fetch(s, "o.xml", **xml(records="orders/ordr"))
     e = error(res)
     assert e.code == "RECORD_PATH_NOT_FOUND" and "o.xml" in e.message
-    assert "Did you mean `orders/order`?" in e.hint and "`orders/order` (2)" in e.hint
+    assert e.hint.startswith("Did you mean `orders/order`? Elements that repeat: ")
+    assert "`orders/order` (2)" in e.hint
     never_shown(s, res, "hunter2", "shop")
     # a bare name is the root's: the hint points at any depth
     e = error(fetch(s, "o.xml", **xml(records="order")))

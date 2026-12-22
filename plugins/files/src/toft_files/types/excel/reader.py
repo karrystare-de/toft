@@ -29,7 +29,6 @@ never cast. Messages name the file, the sheet, the row and the column, never a v
 from __future__ import annotations
 
 import contextlib
-import difflib
 import itertools
 import re
 import warnings
@@ -52,6 +51,7 @@ from toft_files.reading import (
     cast_text,
     chunks,
     column_names,
+    near_name,
     no_typed_column,
     same_columns,
     unreadable,
@@ -392,9 +392,8 @@ class _Sheet:
             folded = [t.casefold() for t in titles]
             if wanted.casefold() in folded:
                 return sheets[folded.index(wanted.casefold())]
-            near = difflib.get_close_matches(wanted, titles, n=1)
             message = f"{self.item.label} has no sheet {wanted!r}"
-            hint = (f"Did you mean `{near[0]}`? " if near else "") + listing
+            hint = near_name(wanted, titles) + listing
         elif sheets:
             message = f"{self.item.label} has no sheet {wanted}: its sheets are numbered 0 to "
             message += str(len(sheets) - 1)

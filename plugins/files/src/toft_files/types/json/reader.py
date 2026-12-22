@@ -26,7 +26,6 @@ level). Messages name the file, the line or record and the column, never a value
 from __future__ import annotations
 
 import codecs
-import difflib
 import itertools
 import json
 import re
@@ -46,7 +45,7 @@ from toft_files.reading import (
     Tagged,
     Warn,
     chunks,
-    near_column,
+    near_name,
     same_columns,
     unreadable,
 )
@@ -315,7 +314,7 @@ class _Plan:
                 raise _bad(
                     "COLUMN_NOT_FOUND",
                     f"{label} has no column `{name}`, which json types names",
-                    near_column(name, names)
+                    near_name(name, names)
                     + f"The first {self.options.sample_rows:_} records have {len(names)} "
                     "keys (a key first seen later needs a larger sample_rows).",
                 )
@@ -492,11 +491,10 @@ def _drift(label: str, record: _Record, field: pa.Field | None) -> HandlerError:
 def _no_path(item: Input, path: list[str], depth: int, document: Any) -> HandlerError:
     where = ".".join(path[:depth]) or "the top"
     keys = list(document) if isinstance(document, dict) else []
-    near = difflib.get_close_matches(path[depth], keys, n=1)
     return _bad(
         "RECORD_PATH_NOT_FOUND",
         f"{item.label}: no `{path[depth]}` at {where} (records={'.'.join(path)!r})",
-        (f"Did you mean `{near[0]}`? " if near else "")
+        near_name(path[depth], keys)
         + (
             f"Keys at {where}: {', '.join(f'`{k}`' for k in keys[:20])}."
             if keys

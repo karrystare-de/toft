@@ -73,7 +73,7 @@ def test_types_option_and_duplicate_keys(s):
     put(s, "x.jsonl", '{"id": "hunter2", "other": 1}\n')
     res = fetch(s, "x.jsonl", json={"types": {"idd": "string"}})
     e = error(res)
-    assert e.code == "COLUMN_NOT_FOUND" and "`id`" in e.hint
+    assert e.code == "COLUMN_NOT_FOUND" and e.hint.startswith("Did you mean `id`? The first ")
     never_shown(s, res, "hunter2")
 
 
@@ -82,6 +82,8 @@ def test_record_path_errors(s):
     res = fetch(s, "p.json", json={"records": "data.items"})
     e = error(res)
     assert e.code == "RECORD_PATH_NOT_FOUND" and "`rows`" in e.hint
+    e = error(fetch(s, "p.json", json={"records": "data.row"}))
+    assert e.hint == "Did you mean `rows`? Keys at data: `rows`, `token`."
     never_shown(s, res, "hunter2")
     res = ok(fetch(s, "p.json", json={"records": "data.rows"}))
     assert res.value.num_rows == 0

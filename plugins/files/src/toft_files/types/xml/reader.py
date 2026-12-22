@@ -34,7 +34,6 @@ name the file, the record and the column, never a value.
 from __future__ import annotations
 
 import contextlib
-import difflib
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -53,6 +52,7 @@ from toft_files.reading import (
     cast_failed,
     cast_text,
     chunks,
+    near_name,
     no_typed_column,
     same_columns,
     unreadable,
@@ -389,8 +389,7 @@ def _not_found(item: Input, path: _Path, scan: _Scan) -> HandlerError:
         near = f"Did you mean `{exact[0]}` (or `//{path.last}`, at any depth)? "
     else:
         anywhere = [f"//{p.rsplit('/', 1)[-1]}" for p in seen]
-        close = difflib.get_close_matches(path.text, list(dict.fromkeys(seen + anywhere)), n=1)
-        near = f"Did you mean `{close[0]}`? " if close else ""
+        near = near_name(path.text, dict.fromkeys(seen + anywhere))
     repeating = [p for p in seen if scan.paths[p] > 1]
     if repeating:
         listing = "Elements that repeat: " + ", ".join(

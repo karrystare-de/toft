@@ -187,7 +187,7 @@ def test_excel_sheet_not_found_suggests_names(s):
     res = fetch(s, "b.xlsx", excel={"sheet": "Reprt"})
     e = error(res)
     assert e.code == "SHEET_NOT_FOUND" and "b.xlsx" in e.message
-    assert "Did you mean `Report`?" in e.hint and "Data, Report" in e.hint
+    assert e.hint == "Did you mean `Report`? Its sheets: Data, Report."
     never_shown(s, res, "hunter2")
     e = error(fetch(s, "b.xlsx", excel={"sheet": 2}))
     assert e.code == "SHEET_NOT_FOUND" and "0 to 1" in e.message and "Data, Report" in e.hint
