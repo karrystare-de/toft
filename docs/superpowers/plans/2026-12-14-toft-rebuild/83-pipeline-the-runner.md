@@ -8,7 +8,7 @@ nothing, and a failed run keeps nothing: its step files go with the temp scope.
 
 **Blocked by:** 82 Pipeline: the catalog
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Execution", "Locality (decided by the owner)", "Classification, sources and
 limits", "Running a pipeline: `pipeline.run`", "Contracts", "Temp scopes"
