@@ -391,6 +391,13 @@ def test_expect_compares_with_none_as_null_not_as_equality(t):
     ok(check(t, rules=[{"type": "expect", "expr": "note == None or id > 0"}]))
 
 
+def test_expect_takes_in_and_the_language_s_functions_as_the_readme_says(t):
+    ok(check(t, rules=[{"type": "expect", "expr": "id in (1, 2) and between(id, 0, 100)"}]))
+    bad = check(t, rules=[{"type": "expect", "expr": "note in ('a', 'b') or length(note) > 9"}])
+    (v,) = verdicts(bad)  # c fails both tests; the null note's test is null, which fails too
+    assert bad.status is Status.FAILED and v["violations"] == 2
+
+
 def test_a_failed_row_count_message_shows_the_rows_against_the_bound(t):
     res = check(t, rules=[{"type": "row_count", "min": 5}])
     (e,) = res.errors
