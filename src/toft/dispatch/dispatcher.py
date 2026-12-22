@@ -122,6 +122,7 @@ from toft.dispatch.handler import (
     moved_hint,
     value_required_error,
 )
+from toft.dispatch.handoff import HandOff, handed_on, refuse_hand_off
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
 from toft.dispatch.runlog import Capture, RunLog, capturing
@@ -615,6 +616,16 @@ class Dispatcher:
             raw=raw,
             quiet=quiet,
         )
+        if isinstance(off := result.value, HandOff):  # its cursor is a call of its own
+            opened = self._dispatch(
+                off.operation,
+                None,
+                caller=None,
+                parent_run_id=None,
+                from_cli=False,
+                raw=dict(off.params),
+            )
+            result = handed_on(result, opened)
         if top:  # what was released while it ran goes now, not at the next call
             self.close_released()
         return result
@@ -867,6 +878,8 @@ class Dispatcher:
             outcome = self._run(cls, request, notes)
             if not isinstance(outcome, Outcome):
                 raise TypeError("on_handle must return an Outcome")
+            if isinstance(outcome.value, HandOff):  # before its run ends: its bug, its failure
+                refuse_hand_off(cls, self.handler_for(outcome.value.operation))
             result = _result(run_id, operation, outcome)  # refuses a status it does not know
         except HandlerError as exc:
             result = _failed(run_id, operation, exc)
@@ -903,6 +916,8 @@ class Dispatcher:
             raise
         if not isinstance(outcome.value, SourceCursor):  # it failed before its source opened
             notes.extend(_shut_down(handler))
+            if isinstance(outcome.value, HandOff):  # the call it hands off to has the cursor
+                return outcome
             return _cursor_outcome(outcome, request.run_id)
         held = HeldCursor(request.run_id, outcome, shut_down=lambda: _shut_down(handler))
         try:

@@ -12,6 +12,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
+| `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
@@ -200,6 +201,7 @@ says how to fix it:
 | Code | When |
 |---|---|
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
+| `INVALID_HAND_OFF` | An outcome's value is a `HandOff`, and its operation or the one it names returns no cursor, or hands off too. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
@@ -828,6 +830,21 @@ Only a top-level call opens a cursor: a child's `fetch_many` is `CURSOR_IN_CHILD
 nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there). The one
 exception is a runtime call that is a `fetch_many` itself and gives its child's cursor as its
 own: a shortcut, below. Main steps and closes that one as it does any other.
+
+**A cursor handed off.** A `fetch_many` that runs in main and only finds out what to fetch (a
+saved query's) can't open the cursor as its child. It gives the call that opens it as its
+outcome's value, and its own run ends:
+
+```python
+return Outcome(report={"query": "orders"}, value=HandOff("db.fetch_many", {"profile": "erp", ...}))
+```
+
+The Dispatcher then makes that call as a top-level one. Its result is what the caller gets,
+with the first call's warnings and what its report adds, so the cursor's id is the opened
+call's run, stepped and closed as any other. Run history has two runs: the first with its own
+params and `history_keys`, never the params it handed over, and the cursor's. Only a
+`fetch_many` hands off, only to one that opens its cursor (`INVALID_HAND_OFF`), and a child
+call of one is still `CURSOR_IN_CHILD`.
 
 Where the cursor lives is the executor's business (`Executor.next_batch`, `Executor.close_cursor`): the inline executor keeps its `TicketRun`
 in this process, and a runtime's worker keeps it there. Inside the runtime each step runs in
