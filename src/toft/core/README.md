@@ -475,6 +475,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 - **Keep a transaction short, and call no operation inside it.** Others wait until it ends. A
   child call inside it writes to catalogs of its own, run history's at least, and flushes each
   write to disk, so on a slow disk a few of them hold the others up for longer than 5 seconds.
+  So a handler that calls one there is refused, `DISPATCH_IN_TRANSACTION`: call it first, and
+  take the lock for your own rows. The refusal knows the calling thread's transactions
+  (`held_catalog`), not one that is open on another thread.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`

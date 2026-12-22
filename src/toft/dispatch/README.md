@@ -336,6 +336,10 @@ calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
 Dispatcher gave a handler or its executor, so no caller can be forged; any other is
 `NOT_A_HANDLER_CONTEXT`. Call `context.dispatch`, not `dispatch_child`.
 
+A child call made inside a catalog's `transaction()` is `DISPATCH_IN_TRANSACTION`, a bug in the
+handler: it names both operations and the catalog. It is raised with `check=False` too, so the
+handler can't take it for a failed child. Call the operation before the transaction or after it.
+
 A thread a handler starts has none of its call's context, so the Dispatcher keeps each
 module's calls in progress: a child dispatched from such a thread hangs under its module's
 latest call, and what the thread writes while the child runs goes to that call's log. Two

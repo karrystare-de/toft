@@ -85,6 +85,10 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   `toft.init(query=QueriesConfig(max_text_bytes=5_000_000))`). A query is written for one engine:
   saving it for another is `ENGINE_MISMATCH`, so give that text another name. Run history
   keeps the revision's number and sha256, never the text or the description.
+- **A first save that fails,** or whose process dies halfway, can leave the query's name with no
+  revision. The error and `list` say so, and saving that name again completes it. To drop it
+  instead, archive it: `toft artifacts set_status ID archived`. When only the description of a
+  query that was there can't be changed, the text is saved, with a `DESCRIPTION_NOT_KEPT` warning.
 - **`diff`** gives a unified diff, which `patch` takes. Lines that differ only in ending with
   `\r\n` or `\n` look the same in a terminal, so a `LINE_ENDINGS` warning names them. Two long
   texts of the same few lines over and over are not compared pair by pair: `coarse` is true
