@@ -9,7 +9,7 @@ catalog and the `lake_table` artifacts, offline in main, and repairs what it can
 
 **Blocked by:** 33 Rules, stats, check and reconcile
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Contracts", "Config, catalog and lakes", "In main", "Settled when it was built
 (Task 21a)", "Settled when it was built (Task 21b)", "Doctor"
