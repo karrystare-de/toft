@@ -281,9 +281,17 @@ toft --tenant acme artifacts undo 01K...
 It takes back that change and no other. Tags added since stay, and a dropped link comes back as
 it was, with its id. A description, stage or status that was changed again since is
 `CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. The
-catalog keeps what the last 100 changes of a level replaced, each until it is undone; run history
-never holds it. What a module changed for a call of its own (a trashed scope's artifact is
+catalog keeps what the last 100 changes of a level replaced, each until it is undone and for an
+hour at most; run history never holds it. What a module changed for a call of its own (a trashed scope's artifact is
 archived) is taken back by that module (`storage restore`), so it is not kept.
+
+**A password typed into a description** is refused when it looks like one (`password=...`,
+SECRET_IN_TEXT). One that does not is on disk like any text. Describe it again without it: the old
+text goes from the row and the search index at once (`secure_delete`), and from what Undo keeps
+after the hour, at the next use of the level's artifacts, also one that only reads. An archived
+tenant is not written, so its last hour's changes wait until it is active again. The catalog's
+`-wal` file may hold old pages until the last session of the level closes. Copies elsewhere (a
+backup, the text in your shell's history) are not toft's to clean: change the password.
 
 ## Views, pins and recent artifacts
 
@@ -352,7 +360,7 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `SECRET_IN_TEXT` | A name, description, tag or view that looks like it holds a secret. |
 | `SELF_LINK`, `SUPERSEDES_CYCLE` | A link to itself; a supersedes chain that would loop. |
 | `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
-| `CHANGE_NOT_FOUND`, `CHANGED_SINCE` | `undo` of a run whose change is not kept (it changed nothing, was undone, or is older than the last 100), or of one a later change went over. |
+| `CHANGE_NOT_FOUND`, `CHANGED_SINCE` | `undo` of a run whose change is not kept (it changed nothing, was undone, older than an hour or than the last 100), or of one a later change went over. |
 | `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |

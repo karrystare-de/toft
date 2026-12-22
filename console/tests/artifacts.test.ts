@@ -206,6 +206,7 @@ describe('saved views', () => {
     expect(kept.get('q3')).toMatchObject({ pinned: true })
     await page.press('Alt+Z')
     expect(kept.get('q3')).toMatchObject({ pinned: false })
+    await later(500) // two in one go are one
     await page.press('Alt+R')
     expect([kept.size, chips(page)]).toEqual([0, []])
     await page.press('Alt+Z')
@@ -218,6 +219,17 @@ describe('saved views', () => {
     await page.click(page.button('Delete it'))
     expect(chips(page)).toEqual([])
     expect(focused()).toContain('Save current view')
+  })
+  it.each([['Alt+I', 'pin'], ['Alt+R', 'delete']])('changes once for two quick presses, and keeps its Undo (%s)', async (keys, what) => {
+    const { answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
+    const page = await list('?text=q3', answers)
+    void page.press(keys)
+    await page.press(keys)
+    await later(60)
+    await page.press(keys)
+    expect(page.of(`/views/${what}`, 'POST')).toHaveLength(1)
+    expect(page.of('/views/unpin', 'POST')).toHaveLength(0)
+    expect(page.the('.notice', '').textContent).toContain('Undo')
   })
   it('Undo of one saved again gives the one before', async () => {
     const { kept, answers } = keeping(view('mine', { filter: { type: 'lake' }, pinned: true }))

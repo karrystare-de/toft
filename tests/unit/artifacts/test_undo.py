@@ -3,17 +3,24 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 
-from toft.artifacts.catalog import CHANGES_KEPT, ArtifactCatalog
+from toft.artifacts.catalog import CHANGES_KEPT, UNDO_FOR, ArtifactCatalog
+from toft.cli.main import main
+from toft.core.ages import stamp
 from toft.core.tenant import TenantContext, toft_home
 from toft.session import Session
 
 from .conftest import MARKER, as_, catalog_bytes, err, ok, reg
 
 KEPT = ("tags", "description", "stage", "status", "superseded_by")
+
+
+def catalog() -> ArtifactCatalog:
+    return ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme"))
 
 
 def state(s: Session, aid: str) -> dict[str, Any]:
@@ -153,6 +160,48 @@ def test_the_last_ones_are_kept_and_go_with_their_artifact(s, a, home):
     err(s.dispatch("artifacts.undo", run_id=last.run_id), "CHANGE_NOT_FOUND")
 
 
+def aged(by: timedelta) -> None:
+    """Every kept change as if it was made `by` earlier."""
+    with catalog() as cat:
+        for row in cat.query("SELECT run_id, made_at FROM changes"):
+            then = stamp(datetime.fromisoformat(row["made_at"]) - by)
+            cat.execute("UPDATE changes SET made_at = ? WHERE run_id = ?", (then, row["run_id"]))
+
+
+def test_what_it_replaced_is_kept_for_as_long_as_it_can_be_undone(s, a, home):
+    ok(s.dispatch("artifacts.describe", id=a, text=f"typed by mistake: {MARKER}"))
+    made = s.dispatch("artifacts.describe", id=a, text="what it is for")
+    aged(UNDO_FOR - timedelta(minutes=1))
+    ok(s.dispatch("artifacts.undo", run_id=made.run_id))
+    made = s.dispatch("artifacts.describe", id=a, text="what it is for")
+    aged(UNDO_FOR)
+    e = err(s.dispatch("artifacts.undo", run_id=made.run_id), "CHANGE_NOT_FOUND")
+    assert "hour" in e.hint
+
+
+def test_a_password_typed_in_a_description_is_in_no_file_once_it_can_not_be_undone(s, a, home):
+    """Not in the change that corrected it, in the search index, or in a free page."""
+    typed = "plumorchard9931"
+    ok(s.dispatch("artifacts.describe", id=a, text=f"{typed} " * 40))
+    ok(s.dispatch("artifacts.describe", id=a, text="what it is for"))
+    assert typed.encode() in catalog_bytes(home)
+    aged(UNDO_FOR)
+    ok(s.dispatch("artifacts.find"))  # any use of the level's artifacts, also one that reads
+    assert ok(s.dispatch("artifacts.search", text=typed))["artifacts"] == []
+    assert typed[:6].encode() not in catalog_bytes(home)
+
+
+def test_an_archived_tenant_is_left_as_it_is(home):
+    with Session("acme") as s:
+        ok(s.dispatch("artifacts.describe", id=reg(s, "a"), text="now"))
+    aged(UNDO_FOR)
+    assert main(["tenant", "archive", "acme"]) == 0
+    with Session("acme") as s:
+        ok(s.dispatch("artifacts.find"))
+    with catalog() as cat:
+        assert len(cat.query("SELECT * FROM changes")) == 1
+
+
 def test_it_is_a_change_of_its_own_level(home):
     with Session("acme") as s, Session("beta") as other:
         aid = reg(s, "a")
@@ -167,7 +216,7 @@ def test_it_is_a_change_of_its_own_level(home):
 def test_no_secret_is_kept_with_a_change(s, a, home):
     err(s.dispatch("artifacts.describe", id=a, text=f"password={MARKER}1X"), "SECRET_IN_TEXT")
     assert MARKER.encode() not in catalog_bytes(home)
-    with ArtifactCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
-        assert [c["operation"] for c in catalog.query("SELECT operation FROM changes")] == [
+    with catalog() as cat:
+        assert [c["operation"] for c in cat.query("SELECT operation FROM changes")] == [
             "artifacts.set_stage"
         ]

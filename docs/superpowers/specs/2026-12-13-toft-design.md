@@ -1422,7 +1422,8 @@ after it.
     (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
     `views` and `doctor`.
   - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
-    and under its run's id, the last 100 of a level. `artifacts.undo` puts it back in one
+    and under its run's id, the last 100 of a level and for an hour: what was replaced may be
+    a secret typed by mistake, so the catalog overwrites what it drops. `artifacts.undo` puts it back in one
     transaction, and is `CHANGED_SINCE` once a later change set the same thing: it takes back
     one change, never two.
 - **Types registered by modules:**

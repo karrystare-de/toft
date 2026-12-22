@@ -14,7 +14,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, fields
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
 
 from toft.artifacts.fields import has_tags
@@ -43,6 +43,7 @@ LINK_TYPES: tuple[str, ...] = get_args(LinkType)
 OWNER = "owner"  # a link's `written_by` when the owner wrote it, not a module
 MAIN = "main"  # `made_in` for what was made in main, not in a project
 CHANGES_KEPT = 100  # the owner's last changes a level keeps, to undo
+UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a secret by mistake
 
 # The search index (migration 2; migration 3 made it quick for the start of a word) is an FTS5
 # table of each artifact's name, description, tags (as text: `a, b/c`, JSON's escapes read) and
@@ -97,8 +98,10 @@ _TABLE, _FILL = _index_table()
 # with an index of its own for the first one to three letters of each word: search as you type
 # asks for words that start so
 _QUICK_TABLE, _ = _index_table(", prefix = '1 2 3'")
+# a text that was replaced leaves the index at once, not when FTS5 merges its parts some day
+_SAFE_DELETE = f"INSERT INTO {SEARCH} ({SEARCH}, rank) VALUES ('secure-delete', 1)"
 # The search index and what keeps it in step, filled from the rows: what `rebuild_index` makes.
-SEARCH_INDEX = (_QUICK_TABLE, *_KEPT_IN_STEP, _FILL)
+SEARCH_INDEX = (_QUICK_TABLE, _SAFE_DELETE, *_KEPT_IN_STEP, _FILL)
 INDEX_BROKEN = INDEX_STALE  # the search index is out of step, damaged or gone
 # how a person rebuilds the index of their level, and of personal from a tenant
 REPAIR = "toft artifacts doctor --repair"
@@ -178,6 +181,7 @@ MIGRATIONS = (
     f"""
     DROP TABLE {SEARCH};
     {_QUICK_TABLE};
+    {_SAFE_DELETE};
     {_FILL};
     CREATE INDEX artifacts_told_apart ON artifacts (type, kind, stage, status, tags);
     CREATE INDEX artifacts_newest ON artifacts (updated_at, id);
@@ -483,6 +487,7 @@ class ArtifactCatalog(IndexedCatalog):
     NAME = "artifacts"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
+    SECURE_DELETE = True  # a description that was replaced is gone from the file too
     # what the call replaces, while one keeps it (`artifacts.undo`): every write below adds to it
     journal: Journal | None = None
 
@@ -738,6 +743,13 @@ class ArtifactCatalog(IndexedCatalog):
             "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # ids are in time's order
             (CHANGES_KEPT,),
         )
+
+    def forget_changes(self) -> None:
+        """Drop the changes that can't be undone any more: what they replaced is kept for nothing
+        else. It waits for no writer when there are none, as a read does this too."""
+        old = (stamp(datetime.now(UTC) - UNDO_FOR),)
+        if self.one("SELECT 1 FROM changes WHERE made_at <= ? LIMIT 1", old):
+            self.execute("DELETE FROM changes WHERE made_at <= ?", old)
 
     def kept_change(self, run_id: str) -> ChangeRow | None:
         return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)

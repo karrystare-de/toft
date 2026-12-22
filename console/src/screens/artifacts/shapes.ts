@@ -88,5 +88,3 @@ export interface ArtifactPage {
   superseded_by: { id: string; name: string | null; type: string | null } | null
   links: Link[]
 }
-/** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
-export interface Changed { undo?: string | null; name?: string }

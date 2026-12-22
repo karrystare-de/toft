@@ -56,8 +56,9 @@ as open until they expire, or until **Finish now**.
   deletes or replaces something says so and asks first, naming what it is about; a change of the
   form takes the question back. **Dry run** says what it would do. The call goes on when you leave
   the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
-  its own words, which may name a flag: the flag is beside its field. An answer shows up to 200 rows of each table, and none over 512 KiB. An operation that
-  takes rows or gives them (`dataset.fetch_all`) is for a notebook, and is not offered.
+  its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
+  rows of each table, and none over 512 KiB. An operation that takes rows or gives them
+  (`dataset.fetch_all`) is for a notebook, and is not offered.
 - **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a
   tenant. Filter by type, kind, stage, level, status, tag, date, text or a broken link, pick the
   columns, sort by one, and **save the view** by a name; a pinned view is in Ctrl+K too. Five views
@@ -66,7 +67,10 @@ as open until they expire, or until **Finish now**.
   saved view means the same tomorrow. A list stops at 1,000.
 - **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,
   describe it, move its stage, archive or supersede it, link or unlink it: each is a run, and
-  **Undo** takes back that one change, or says that it was changed again since.
+  **Undo** takes back that one change, or says that it was changed again since. It is on the notice
+  for 6 seconds, and `toft artifacts undo RUN_ID` does it for an hour. Until then what the change
+  replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
+  "Undo" in [artifacts](../artifacts/README.md)).
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -182,16 +186,16 @@ def tag(asked: Action) -> Report:
     return asked.do("artifacts.tag", id=asked.path["id"], **asked.given)
 
 
-def untag(asked: Action) -> Report:
-    return asked.do("artifacts.untag", id=asked.path["id"], **asked.given)
-
-
 ROUTES = (
     Route("GET", "lakes", find, takes=("text",)),
     Route("POST", "lakes/{id}/tag", tag, takes=("tags",)),
-    Route("POST", "lakes/{id}/untag", untag, takes=("tags",)),
 )
 ```
+
+The first route that fits an address answers it: `lakes/counts` goes before `lakes/{id}`, or it is
+the lake named `counts`. A change of an artifact needs no route that takes it back: its report's
+`undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
+(`screens/artifacts.py`), as `useChanges` does.
 
 A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
 of a level that has none.

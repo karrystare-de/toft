@@ -36,6 +36,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
+| `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime`. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers. |
@@ -50,9 +51,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    ```vue
    <script setup lang="ts">
    import { shallowRef } from 'vue'
-   import { get, inLevel, post } from '../../api'
+   import { get, inLevel } from '../../api'
+   import { useChanges } from '../../changes'
    import KeyButton from '../../components/KeyButton.vue'
-   import { attempt, changed } from '../../notices'
    import { usePoll } from '../../poll'
    import { visible } from '../../text'
    import { useKept } from '../../visits'
@@ -65,18 +66,16 @@ Its server part comes first: "Add a screen" in the server's README. Then:
      got: (answer) => { found.value = answer.lakes },
      every: () => 5000, // null: only when something changes
    })
-   async function star(id: string): Promise<void> {
-     const ask = (what: string) => post(inLevel(props.level, 'lakes', id, what), { tags: ['star'] })
-     if (await attempt(() => ask('tag'))) changed('Tagged it star.', () => ask('untag'))
-     await now()
-   }
+   // a run, then a notice whose Undo takes back that run (`artifacts.undo`), and `now()`
+   const { change, making } = useChanges(() => props.level, now)
+   const star = (id: string) => change(['lakes', id, 'tag'], { tags: ['star'] }, 'Tagged it star.')
    </script>
 
    <template>
      <section class="page">
        <h1>Lakes</h1>
        <div v-for="one in found" :key="one.id">
-         {{ visible(one.name) }} <KeyButton alike small @press="star(one.id)">Star</KeyButton>
+         {{ visible(one.name) }} <KeyButton alike small :unavailable="making" @press="star(one.id)">Star</KeyButton>
        </div>
      </section>
    </template>

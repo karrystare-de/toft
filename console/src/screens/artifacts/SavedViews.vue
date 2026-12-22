@@ -1,9 +1,10 @@
 <script setup lang="ts">
-// The views of the level over its list, the ready-made ones and those saved: apply one, save what the list shows now, pin one for
-// Ctrl+K, or delete it.
+// The views of the level over its list, the ready-made ones and those saved: apply one, save what
+// the list shows now, pin one for Ctrl+K, or delete it.
 import { computed, nextTick, ref, shallowRef, toRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { Failure, get, inLevel, post } from '../../api'
+import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { pageIn } from '../../levels'
@@ -45,6 +46,7 @@ const undoing = (name: string, left: View | undefined, back: () => Promise<unkno
   await now()
 }
 
+const { alone, making } = useOneAtATime()
 const naming = ref(false)
 const saveButton = useTemplateRef('saveButton')
 async function done(): Promise<void> {
@@ -76,6 +78,8 @@ async function togglePin(view: View): Promise<void> {
     undoing(view.name, { ...view, pinned: !view.pinned }, () => change(view.pinned ? 'pin' : 'unpin', { name: view.name })))
   await now()
 }
+const pinned = (view: View) => alone(() => togglePin(view))
+const deleted = (view: View) => alone(() => remove(view))
 </script>
 
 <template>
@@ -88,11 +92,11 @@ async function togglePin(view: View): Promise<void> {
       <span class="chip-name">{{ visible(view.name) }}</span><span v-if="view.pinned" class="hidden">pinned</span>
       <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>
-    <NameForm v-if="naming" label="The view’s name" act="Save view" @save="saveNow" @cancel="done" />
+    <NameForm v-if="naming" label="The view’s name" act="Save view" @save="(name) => alone(() => saveNow(name))" @cancel="done" />
     <KeyButton v-else ref="saveButton" keys="Alt+E" look="chip" @press="naming = true"><ShapeIcon shape="plus" />Save current view</KeyButton>
     <template v-if="open && !naming">
-      <KeyButton keys="Alt+I" look="chip" @press="togglePin(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
-      <KeyButton keys="Alt+R" look="chip" @press="remove(open)">Delete it</KeyButton>
+      <KeyButton keys="Alt+I" look="chip" :unavailable="making" @press="pinned(open)">{{ open.pinned ? 'Unpin' : 'Pin' }} {{ visible(open.name) }}</KeyButton>
+      <KeyButton keys="Alt+R" look="chip" :unavailable="making" @press="deleted(open)">Delete it</KeyButton>
     </template>
   </div>
 </template>

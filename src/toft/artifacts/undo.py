@@ -59,8 +59,8 @@ class Undo(ArtifactsHandler):
                     ErrorCategory.NOT_FOUND,
                     "CHANGE_NOT_FOUND",
                     "no change to undo by that run here",
-                    f"The last {CHANGES_KEPT} changes made to artifacts can be undone, each once. "
-                    "See the artifact's runs: toft runs list --artifact ID",
+                    f"The last {CHANGES_KEPT} changes made to artifacts can be undone, each once "
+                    "and for an hour. See the artifact's runs: toft runs list --artifact ID",
                 )
             take_back(cat, kept)
             cat.drop_change(kept.run_id)

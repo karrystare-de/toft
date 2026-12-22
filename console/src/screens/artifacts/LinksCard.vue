@@ -8,7 +8,7 @@ import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import LinkForm from './LinkForm.vue'
 import type { Artifact, Link } from './shapes'
-import type { Change } from './changes'
+import type { Change } from '../../changes'
 
 const props = defineProps<{
   level: string; artifact: Artifact; links: Link[]; types: string[]; fixed: string | null

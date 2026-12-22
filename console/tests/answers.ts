@@ -1,8 +1,9 @@
 // The server's own answers of real runs and artifacts (answers.json:
 // tests/unit/console/test_answers.py writes them, and fails when they differ), held to the page's
 // types.
+import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
-import type { ArtifactCount, ArtifactPage, Changed, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
+import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Log, Run, RunPage, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'

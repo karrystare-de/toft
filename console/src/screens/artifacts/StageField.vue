@@ -4,7 +4,7 @@
 import { computed, ref, watch } from 'vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StagePill from '../../components/StagePill.vue'
-import type { Change } from './changes'
+import type { Change } from '../../changes'
 import type { Artifact } from './shapes'
 
 const props = defineProps<{ artifact: Artifact; stages: string[]; fixed: string | null; change: Change; making: string | null }>()
