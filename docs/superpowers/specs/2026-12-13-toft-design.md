@@ -476,10 +476,10 @@ console/                the console's front end (Vue 3, TypeScript, Vite), built
   18a)"); `FIRST_PARTY` names those plugins (`dataset`, `files`).
 - **Main's dependencies.** The base dependencies are `pyarrow` and `tzdata` (Windows only).
   The `main` extra adds what main itself uses (duckdb, keyring, requests, cryptography,
-  defusedxml, deltalake for dataset (ADR 0004), openpyxl for `files.write`, the console's
-  server, the first-party plugins), and `notebook` adds JupyterLab. Runtimes install
+  defusedxml, deltalake and duckdb for dataset (ADR 0004), openpyxl for `files.write`, the
+  console's server, the first-party plugins), and `notebook` adds JupyterLab. Runtimes install
   `toft` with no extras, plus the features a call needs. Drivers live in plugin extras, never
-  in main's, except deltalake (ADR 0004); openpyxl is a file library, not a driver.
+  in main's, except deltalake and duckdb (ADR 0004); openpyxl is a file library, not a driver.
 - **The managing modules stay in `src/toft/`:** tenants, storage, notebook, runs, artifacts,
   vault, runtimes and sessions.
 - **These are plugins:** db (with the oracle, postgres and sqlite engines), dataset, query,
@@ -3654,6 +3654,11 @@ access off alone locks only the folders and itself, and `TimeZone` or extension 
 could be set again. Each active lake's tables are views `"<alias>"."<table>"` (see "Settled
 when it was built (Task 19)").
 
+**Run history keeps the query *(owner, 2026-12-22)*.** A fetch's `sql` is recorded as typed,
+through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
+in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it, and DuckDB's
+parser and binder errors keep their words, which can repeat part of the query.
+
 ### Settled when it was built (Task 18a)
 
 The plugin, its packaging and `dataset.write`, with reads, `show` and `history`. Task 18b
@@ -3893,7 +3898,7 @@ explain in `inline_session`.
 
 ### Settled when it was built (Task 19)
 
-SQL over lake tables: `dataset.fetch_*(sql=...)`, with the SQL check in core.
+SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in core.
 
 - **Params.** The fetch verbs read `table=None` (positional, as before) or `sql=None`:
   exactly one, else `TABLE_OR_SQL` while planning (with neither, or both); a blank `sql` is
@@ -3911,7 +3916,7 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the SQL check in core.
   each lake's table folders and registers each table as a view `"<alias>"."<table>"`
   (identifiers quoted, a `"` doubled) over the table's latest Arrow dataset, read by
   deltalake (`types/delta`): DuckDB's own file system never touches a lake.
-- **The statement check runs where the read runs,** on that connection
+- **The statement test runs where the read runs,** on that connection
   (`toft.core.sql.single_select`): in main for a read from main, in the runtime for a
   job's step. (This changes what was built, where a refused statement cost a runtime
   start.)

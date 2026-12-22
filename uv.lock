@@ -1515,6 +1515,7 @@ dependencies = [
 main = [
     { name = "cryptography" },
     { name = "deltalake" },
+    { name = "duckdb" },
     { name = "keyring" },
     { name = "toft-dataset" },
     { name = "toft-db" },
@@ -1541,6 +1542,7 @@ dev = [
 requires-dist = [
     { name = "cryptography", marker = "extra == 'main'", specifier = ">=44,<47" },
     { name = "deltalake", marker = "extra == 'main'", specifier = ">=1.7,<2" },
+    { name = "duckdb", marker = "extra == 'main'", specifier = ">=2.0,<3" },
     { name = "ipykernel", marker = "extra == 'notebook'", specifier = ">=6.29,<8" },
     { name = "jupyterlab", marker = "extra == 'notebook'", specifier = ">=4.4,<5" },
     { name = "keyring", marker = "extra == 'main'", specifier = ">=25.6,<26" },

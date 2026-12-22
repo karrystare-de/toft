@@ -87,7 +87,9 @@ class Params:
     it every word after `--`, options too) and was (a flag the field replaced, or that people
     expect, and what to type now: `{"--overwrite": "--if-exists overwrite"}`, which the CLI
     names when it is given) and ask_after (the codes of the refusals the field answers when it
-    is left out: a terminal shows the refusal, then asks for the field once).
+    is left out: a terminal shows the refusal, then asks for the field once). ask_unless names
+    the fields that stand in for an `ask` field: it is not asked when one of them is given (a
+    lake table, when an SQL query is).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -120,6 +122,7 @@ class FieldInfo:
     confirm: bool
     positional: bool
     params_of: str | None = None
+    ask_unless: tuple[str, ...] = ()  # an `ask` field is not asked when one of these is given
     # a positional list of the words an operation passes on to a tool, kept as given: the
     # CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`)
     rest: bool = False
@@ -154,6 +157,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 confirm=bool(f.metadata.get("confirm")),
                 positional=bool(f.metadata.get("positional")),
                 params_of=f.metadata.get("params_of"),
+                ask_unless=tuple(f.metadata.get("ask_unless", ())),
                 rest=bool(f.metadata.get("rest")),
                 was=tuple(f.metadata.get("was", {}).items()),
                 ask_after=tuple(f.metadata.get("ask_after", ())),

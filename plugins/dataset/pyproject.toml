@@ -17,12 +17,12 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Dataset"
-summary = "Lake tables: write, read, list, show, drop and restore Delta tables in lake scopes."
+summary = "Lake tables: write, read, query, list, show, drop and restore Delta tables in lake scopes."
 module = "dataset"
 tags = ["lake", "delta", "tables"]
 
 [tool.toft.features]
-run = "installs pyarrow, deltalake and duckdb: read and write lake tables"
+run = "installs pyarrow, deltalake and duckdb: read, write and query lake tables"
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

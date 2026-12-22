@@ -473,6 +473,11 @@ class FetchHandler(Handler):
         what was skipped and the error's type, never its message: it can hold values."""
         return ()
 
+    def refuse_write(self, params: Params, write: Mapping[str, Any]) -> None:
+        """Optional: refuse `to=`'s write (`write`: its params, the rows' planned level in
+        them) before any row is read, when the source can tell it would be refused (a lake
+        source knows the lakes' levels): raise its HandlerError. The write checks again."""
+
     def source_classification(self, params: Params) -> Classification | None:
         """Optional: the level of the data the source gives (the scope's or the lake's, the
         profile's), set on what fetch_one and fetch_all return (`Outcome.classification`) and
@@ -776,8 +781,9 @@ class FetchAll(_Verb):
 
     def _write(self, params: Any, reader: BatchReader) -> Outcome:
         """Every row to the lake table `to`, through the `dataset.write` child the plan
-        declared, with the same params (`lake_write_params`), so it is the one granted. The
-        rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
+        declared, with the same params (`lake_write_params`), so it is the one granted. A
+        write the source can tell is refused (`refuse_write`) is refused before a row is read.
+        The rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
         and the level the source reports, the rest as the write reads them. A level stricter
         than the planned one is CLASSIFICATION_NOT_PLANNED, and a first batch with no
         columns writes nothing (NO_RECORDS), both before the write is dispatched. A source
@@ -788,6 +794,8 @@ class FetchAll(_Verb):
         ask = Asking(self.context)
         planned = self.planned_classification(params, ask)
         origin = self.classification_origin(params, ask)
+        write = lake_write_params(params, planned, origin)
+        self.refuse_write(params, write)  # known now: a refused write reads nothing
         batches = reader.batches()
         first = next(batches, None)
         level = self.source_classification(params)
@@ -800,7 +808,6 @@ class FetchAll(_Verb):
         rows = pa.RecordBatchReader.from_batches(
             reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
         )
-        write = lake_write_params(params, planned, origin)
         try:
             done = self.context.dispatch(LAKE_WRITE, rows, **write)
         except HandlerError:

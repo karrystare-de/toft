@@ -36,9 +36,11 @@ def ask_for_more() -> bool:
 
 
 def ask_missing(raw: dict[str, Any], fields: list[FieldInfo], finder: NameFinder) -> None:
-    """Ask for each required field not given, and each optional one marked `ask`."""
+    """Ask for each required field not given, and each optional one marked `ask` unless a
+    field that stands in for it (`ask_unless`) is given."""
     for f in fields:
-        if (f.required or f.ask) and f.name not in raw:
+        stood_in = any(name in raw for name in f.ask_unless)
+        if (f.required or (f.ask and not stood_in)) and f.name not in raw:
             answer = _prompt(f, finder, raw)
             if answer is not None:
                 raw[f.name] = answer

@@ -18,7 +18,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
 from toft_dataset.refs import DELTA_LOG, Located, table_not_found
-from toft_dataset.types import needs
+from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, needs
 from toft_dataset.types.delta.columns import Fit, fits
 
 if TYPE_CHECKING:
@@ -49,13 +49,7 @@ class Writable:
 
 
 def deltalake() -> Any:
-    with needs(
-        "deltalake",
-        "lake tables cannot be read or written",
-        "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-        "uv sync --all-packages --all-extras); a runtime with the `dataset` feature "
-        "(toft runtimes install RUNTIME dataset).",
-    ):
+    with needs("deltalake", "lake tables cannot be read or written", IN_MAIN_OR_A_RUNTIME):
         import deltalake
     return deltalake
 

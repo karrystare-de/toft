@@ -70,9 +70,10 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
     plugin, so a cap would only block the plugin's own next release
     (`tests/unit/core/test_dependencies.py` refuses one);
   - a driver main itself runs the plugin with goes in the `main` extra by its own name, and
-    only with an ADR that says why (deltalake: ADR 0004). Its other drivers stay in the
-    plugin's `run` extra, which a runtime gets with the plugin's feature. A package both
-    name (pyarrow, deltalake) takes the same bound in both, which the same test checks;
+    only with an ADR that says why (deltalake and duckdb: ADR 0004). Its other drivers stay
+    in the plugin's `run` extra, which a runtime gets with the plugin's feature. A package
+    both name (pyarrow, deltalake, duckdb) takes the same bound in both, which the same test
+    checks;
   - run `uv lock`, commit `uv.lock`, then `uv run python scripts/gen_plugin_readmes.py`;
   - main without the plugin is `NOT_INSTALLED` (hint `uv sync --extra main`), and CI's
     `light main` job, which installs every workspace package with no extras, imports it

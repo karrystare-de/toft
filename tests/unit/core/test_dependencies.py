@@ -209,12 +209,16 @@ def test_main_and_its_first_party_plugins_bound_each_package_alike():
     assert differing_bounds(main, plugins) == []
 
 
-def test_main_writes_lakes_itself_so_its_main_extra_has_deltalake():
-    """ADR 0004: main runs dataset's writes, so deltalake is in main's `main` extra by its own
-    name; the plugin's other drivers stay in its `run` extra."""
+def test_main_reads_writes_and_queries_lakes_itself_so_its_main_extra_has_their_drivers():
+    """ADR 0004: main runs dataset's reads, writes and SQL fetches, so deltalake and duckdb
+    are in main's `main` extra by their own names (each bounded as the plugin's `run` extra
+    bounds it: the test above); the plugin is named bare, so its other drivers stay in its
+    `run` extra. DuckDB 1.1 has no allowed_directories, and DuckDB 1 no to_arrow_reader."""
     main = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    named = {Requirement(r).name for r in main["project"]["optional-dependencies"]["main"]}
-    assert {"deltalake", "toft-dataset"} <= named
+    named = {r.name: r for r in map(Requirement, main["project"]["optional-dependencies"]["main"])}
+    assert {"deltalake", "duckdb", "toft-dataset"} <= set(named)
+    assert named["toft-dataset"].extras == set()
+    assert str(named["duckdb"].specifier) == "<3,>=2.0"
 
 
 def plugin_bounds(plugins: Mapping[str, dict], locked: Mapping[str, str]) -> list[str]:
