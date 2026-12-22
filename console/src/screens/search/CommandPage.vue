@@ -164,7 +164,9 @@ const { failure: lost } = usePoll<Started | null>({
   key: () => call.value,
   own: 'all',
 })
-const TIERS: Record<string, string> = { S0: 'only reads', S1: 'changes something', S2: 'may lose something' }
+const DOES: Record<string, string> = {
+  reads: 'only reads', keeps: 'changes none of your data', changes: 'changes something', loses: 'may lose something: it asks first',
+}
 </script>
 
 <template>
@@ -176,7 +178,7 @@ const TIERS: Record<string, string> = { S0: 'only reads', S1: 'changes something
     <ErrorBox v-if="failure" :issue="failure" />
     <template v-if="form">
       <div class="row">
-        <span class="pill" :class="form.tier === 'S2' ? 'is-failed' : 'is-quiet'">{{ TIERS[form.tier] ?? form.tier }}</span>
+        <span class="pill" :class="form.does === 'loses' ? 'is-failed' : 'is-quiet'">{{ DOES[form.does] ?? '' }}</span>
         <span class="muted">{{ form.in === 'runtime' ? 'Starts a job in a runtime' : 'Runs in main' }}, in {{ visible(labelOf(level)) }}.</span>
       </div>
       <p>{{ visible(form.help) }}</p>

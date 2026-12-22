@@ -30,6 +30,11 @@ describe('a run form', () => {
     expect(fields[0]).toBe('scope') // what is required comes first
     expect(page.the('.param', '--kind').querySelector('option')?.textContent).toContain('(default)')
   })
+  it('says what the operation does, also of an S0 one that stops something', async () => {
+    const page = await show('storage.create', { [at('storage.create')]: { ...formOf('storage.create'), tier: 'S0', does: 'loses' } })
+    expect(page.text).toContain('may lose something')
+    expect(page.text).not.toContain('only reads')
+  })
   it('sends what was given and nothing else, so that every other param has its default', async () => {
     const page = await show('storage.create')
     await page.fill('scope', 'raw/orders')

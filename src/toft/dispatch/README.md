@@ -292,8 +292,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `tests/unit/test_reads_only.py`, which runs each one and compares the whole home.
 - **`asks_first`** says in a sentence what a call deletes, stops or replaces that no other call
   simply puts back (`toft storage gc`). The console asks with it before it runs one. A field one of
-  whose values does so says it for that value (`asks_first` in its metadata). Every S1 and S2
-  operation says it or is listed in `tests/unit/test_asks_first.py` with why it needn't.
+  whose values does so says it for that value (`asks_first` in its metadata). Every
+  operation but a `reads_only` one says it, S0 too, or is listed in
+  `tests/unit/test_asks_first.py` with why it needn't.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
   Anything else is `NOT_CHILD_ONLY`; a child-only operation whose handler does not set

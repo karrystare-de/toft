@@ -26,6 +26,8 @@ export interface Form {
   help: string
   about: string
   tier: string
+  /** What it does to what is there: `reads`, `keeps`, `changes` or `loses`. */
+  does: string
   in: string
   dry_run: boolean
   fields: Field[]

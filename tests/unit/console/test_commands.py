@@ -223,6 +223,23 @@ def test_a_start_without_its_params_and_its_key_is_refused(start, body):
 
 
 @pytest.mark.parametrize(
+    ("operation", "does"),
+    [
+        ("runs.list", "reads"),
+        ("storage.open", "keeps"),  # S0: it starts VS Code
+        ("artifacts.views", "changes"),  # S0
+        ("artifacts.doctor", "changes"),
+        ("storage.create", "changes"),
+        ("notebook.stop", "loses"),  # S0, and the kernels' memory is gone
+        ("dataset.annotate", "loses"),
+        ("storage.command", "loses"),
+    ],
+)
+def test_a_form_says_what_the_operation_does_not_its_tier(start, operation, does):
+    assert start().browser.get(f"{ACME}commands/{operation}").json()["does"] == does
+
+
+@pytest.mark.parametrize(
     ("operation", "params", "says"),
     [
         ("storage.gc", {}, ["deleted for good"]),
@@ -231,6 +248,8 @@ def test_a_start_without_its_params_and_its_key_is_refused(start, body):
         ("files.pack", {"scope": "a", "names": ["b"], "to_scope": "c", "if_exists": "overwrite"},
          ["is replaced"]),
         ("artifacts.views", {"action": "delete", "name": "v"}, ["saved view is deleted"]),
+        ("artifacts.views", {"action": "save", "name": "v"}, ["is replaced"]),
+        ("dataset.annotate", {"table": "a.b", "note": ""}, ["is replaced"]),
         ("vault.archive", {"name": "erp"}, ["its secret is deleted"]),
     ],
 )  # fmt: skip

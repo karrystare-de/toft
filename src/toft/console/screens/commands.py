@@ -21,7 +21,7 @@ from toft.core.config import type_text
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, problems_in
 from toft.core.redact import redact
-from toft.dispatch import OPERATION_NAMES, OperationInfo, Returns
+from toft.dispatch import OPERATION_NAMES, Handler, OperationInfo, Returns
 from toft.modules import MODULES
 
 NAMES_SHOWN = 50  # names in one answer
@@ -29,7 +29,6 @@ ROWS_SHOWN = 200  # rows of each table of a report
 REPORT_MAX = 512 * 1024  # characters of a report a page takes
 ONCE_MAX = 64
 ARTIFACT = "artifact"  # the `complete` of a field that takes an artifact
-UNDOING_S2 = "It can't be undone."  # for an S2 operation that says no more
 
 
 # -- which operations a page runs ------------------------------------------------------------------
@@ -88,16 +87,30 @@ def form(asked: Asked) -> Report:
         "help": info.help,
         "about": _about(info.name),
         "tier": info.safety_tier,
+        "does": _does(info),
         "in": info.runs_in,
         "dry_run": info.dry_run,
         "fields": [field_of(f) for f in describe(info.params_cls)],
     }
 
 
+def _handler(operation: str) -> type[Handler]:
+    return next(h for m in MODULES for h in m.handlers if h.name == operation)
+
+
+def _does(info: OperationInfo) -> str:
+    """What the operation does to what is there, for a person to know before they fill it in. Its
+    tier alone doesn't say: `notebook.stop` is S0, and what the kernels hold is gone."""
+    if info.asks_first:
+        return "loses"  # it asks before each call
+    if info.safety_tier != "S0" or any(f.asks_first for f in describe(info.params_cls)):
+        return "changes"
+    return "reads" if _handler(info.name).reads_only else "keeps"
+
+
 def _about(operation: str) -> str:
     """What `toft GROUP VERB --help` says after its first line; "" when that is all."""
-    handler = next(h for m in MODULES for h in m.handlers if h.name == operation)
-    _, _, more = (handler.__doc__ or "").strip().partition("\n")
+    _, _, more = (_handler(operation).__doc__ or "").strip().partition("\n")
     return "\n".join(line.strip() for line in more.strip().splitlines())
 
 
@@ -218,14 +231,13 @@ def asks_of(info: OperationInfo, given: Mapping[str, Any]) -> list[str]:
     params = parse(info.params_cls, given, from_cli=True)
     if getattr(params, "dry_run", False):
         return []
-    own = info.asks_first or (UNDOING_S2 if info.safety_tier == "S2" else None)
     of_fields = [
         text
         for f in describe(info.params_cls)
         for value, text in f.asks_first
         if getattr(params, f.name) == value
     ]
-    return [*([own] if own else []), *of_fields]
+    return [*([info.asks_first] if info.asks_first else []), *of_fields]
 
 
 def started(asked: Asked) -> Report:

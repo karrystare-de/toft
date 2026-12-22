@@ -50,8 +50,8 @@ as open until they expire, or until **Finish now**.
   best 200 matches, and its filters count those.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
   names. A wrong or missing value is said on its field with its fix, and nothing starts until
-  every value is valid. What deletes or replaces something says so and asks first; **Dry run**
-  says what it would do. The call goes on when you leave the page: its run, or its job, is in Runs
+  every value is valid. What deletes or replaces something says so and asks first, naming what it is
+  about; a change of the form takes the question back. **Dry run** says what it would do. The call goes on when you leave the page: its run, or its job, is in Runs
   and jobs. An answer shows up to 200 rows of each table, and none over 512 KiB. An operation that
   takes rows or gives them (`dataset.fetch_all`) is for a notebook, and is not offered.
 - **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a

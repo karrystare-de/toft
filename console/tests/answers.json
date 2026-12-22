@@ -1283,6 +1283,7 @@
       "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
       "about": "A project gets the connected project template and a first git commit.",
       "tier": "S1",
+      "does": "changes",
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1396,6 +1397,7 @@
       "help": "Move a scope, or a file or folder in one, to the trash.",
       "about": "",
       "tier": "S1",
+      "does": "loses",
       "in": "main",
       "dry_run": true,
       "fields": [
@@ -1455,6 +1457,7 @@
       "help": "Export the active profiles, with their secrets, to a new file encrypted with a passphrase.",
       "about": "",
       "tier": "S1",
+      "does": "changes",
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1496,6 +1499,7 @@
       "help": "Show what a call would need and be allowed, by name, without running it.",
       "about": "Names the features, the runtime it would use, what it would install, and the profiles,\nscopes and operations it would be granted. Never values; nothing is made or fetched.",
       "tier": "S0",
+      "does": "keeps",
       "in": "main",
       "dry_run": false,
       "fields": [

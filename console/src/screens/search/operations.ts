@@ -4,7 +4,7 @@ import { get, inLevel } from '../../api'
 export interface Operation {
   name: string
   help: string
-  /** S0 reads, S1 changes something, S2 may lose something. */
+  /** Its safety tier: S0 runs in an archived level too. */
   tier: string
   /** Where it runs: `main`, or `runtime` for a job. */
   in: string

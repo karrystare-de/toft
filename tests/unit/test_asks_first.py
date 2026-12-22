@@ -1,6 +1,7 @@
 """What an operation says before it deletes, stops or replaces something (`Handler.asks_first`, a
-field's `asks_first`): the console asks with it. Each operation that changes something says it,
-or is here with why it needn't."""
+field's `asks_first`): the console asks with it. Each operation that may change something, an S0
+one included (`Handler.reads_only` alone promises that it doesn't), says it, or is here with why
+it needn't: a new one fails until it is."""
 
 from __future__ import annotations
 
@@ -10,12 +11,15 @@ from toft.core.params import describe
 from toft.modules import MODULES
 from toft.session import operations
 
-# what a person may call that changes something and asks nothing first, by why
+# what a person may call that asks nothing first, by why
 UNDONE = "artifacts.undo takes it back"
 MAKES = "it makes something new, and refuses to replace what is there unless a field says so"
 PUT_BACK = "the same operation, or its opposite, puts it back"
 KEPT_IN_GIT = "it changes the project's own files, which git keeps"
 OWN_TASK = "it runs what the project's owner wrote, in the project's folder"
+FINDS = "it reads, and says what it found"  # S0, and not in main or not sure enough: no reads_only
+FETCHES = "its answer is rows"
+ENDS_GONE = "it ends only what a process that is gone left open"
 NEEDS_NO_QUESTION = {
     "artifacts.describe": UNDONE,
     "artifacts.link": UNDONE,
@@ -26,7 +30,6 @@ NEEDS_NO_QUESTION = {
     "artifacts.undo": PUT_BACK,
     "artifacts.unlink": UNDONE,
     "artifacts.untag": UNDONE,
-    "dataset.annotate": MAKES,
     "dataset.restore": MAKES,
     "dataset.write": "it needs rows, so a form never runs it; a version of the table is kept",
     "db.download": MAKES,
@@ -44,7 +47,7 @@ NEEDS_NO_QUESTION = {
     "runtimes.uninstall": PUT_BACK,
     "storage.add": KEPT_IN_GIT,
     "storage.approve_secrets": "it has a question of its own: confirm",
-    "storage.build": MAKES,
+    "storage.build": "it makes dist/ again, which is made of the project's own files",
     "storage.copy_in": MAKES,
     "storage.create": MAKES,
     "storage.debug": OWN_TASK,
@@ -71,13 +74,61 @@ NEEDS_NO_QUESTION = {
     "vault.export": MAKES,
     "vault.import": MAKES,
 }
+NEEDS_NO_QUESTION |= dict.fromkeys(
+    [
+        "dataset.check", "dataset.history", "dataset.reconcile", "dataset.show", "dataset.stats",
+        "dataset.tables", "db.list", "db.probe", "db.show", "files.show", "httpapi.probe",
+        "lookups.get", "lookups.list", "lookups.search", "notebook.doctor", "notebook.list",
+        "runtimes.doctor", "runtimes.explain", "runtimes.list", "runtimes.plugins",
+        "runtimes.show", "storage.doctor", "storage.list", "storage.outdated",
+        "storage.project_status", "storage.search", "storage.show", "storage.trash_list",
+        "tenant.list", "tenant.show", "transfer.list", "transfer.probe", "vault.doctor",
+        "vault.list", "vault.show", "vault.test",
+    ],
+    FINDS,
+)  # fmt: skip
+NEEDS_NO_QUESTION |= {
+    f"{plugin}.fetch_{how}": FETCHES
+    for plugin in ("dataset", "db", "files", "httpapi", "transfer")
+    for how in ("all", "many", "one")
+}
+NEEDS_NO_QUESTION |= {
+    "artifacts.doctor": "only its repair changes something, and that asks",
+    "artifacts.views": "only save and delete lose something, and they ask",
+    "dataset.doctor": "only its repair changes something, and that asks",
+    "lookups.doctor": "its repair makes the search index again from the lookups",
+    "sessions.doctor": ENDS_GONE,
+    "sessions.finish": ENDS_GONE,
+    "storage.lint": OWN_TASK,
+    "storage.open": "it opens the project in VS Code",
+    "storage.path": "it gives a path, and at most makes the folder it is in",
+    "storage.test": OWN_TASK,
+}
 SAYS = {o.name for o in operations() if o.asks_first}
-CHANGES = {o.name for o in operations() if o.safety_tier != "S0" and not (o.hidden or o.child_only)}
+READ_ONLY = {h.name for m in MODULES for h in m.handlers if h.reads_only}
+CALLED = {o.name for o in operations() if not (o.hidden or o.child_only)}
 
 
-def test_each_operation_that_changes_something_says_what_is_lost_or_why_nothing_is():
+def test_each_operation_says_what_is_lost_or_is_here_with_why_nothing_is():
     assert SAYS & NEEDS_NO_QUESTION.keys() == set()
-    assert NEEDS_NO_QUESTION.keys() == CHANGES - SAYS
+    assert NEEDS_NO_QUESTION.keys() == CALLED - READ_ONLY - SAYS
+
+
+@pytest.mark.parametrize(
+    ("operation", "field", "value"),
+    [
+        ("artifacts.doctor", "repair", True),  # it deletes links
+        ("artifacts.views", "action", "delete"),
+        ("artifacts.views", "action", "save"),  # over a view of that name
+        ("dataset.annotate", None, None),
+        ("dataset.doctor", "repair", True),  # it deletes notes and contracts
+    ],
+)
+def test_what_replaces_or_deletes_without_a_copy_says_so(operation, field, value):
+    handler = next(h for m in MODULES for h in m.handlers if h.name == operation)
+    said = {f.name: dict(f.asks_first) for f in describe(handler.params_cls)}
+    text = handler.asks_first if field is None else said[field].get(value)
+    assert text is not None and "keeps no copy" in text
 
 
 def test_each_s2_operation_says_it():
