@@ -27,5 +27,23 @@ None yet.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- (none yet)
+**So far.** The plugin is installed with main and registered in every session, with its
+config and no operations yet: saving, showing and running pipelines come with the tickets
+that build them (tickets 81 to 85).
+
+**Config.** `PipelineConfig(dry_run_rows=1000)`: the most rows a dry run reads from each
+source when it is given no `rows` of its own. Below 1 is `INVALID_CONFIG`.
+
+**Expressions.** A step's values and conditions (`map`, `filter`) are written in toft's
+expression language, the same one a check's `expect` rule uses: columns, literals,
+`:variables`, comparisons, `in`, `and`, `or`, `not` and a wide list of functions (strings,
+numbers, dates, conditions, hashing, JSON, lists). It is compiled to DuckDB SQL and never
+run as Python, and a variable's value is bound as a DuckDB parameter, never written into the
+SQL. The core README's [Expressions](../../src/toft/core/README.md#expressions) lists every
+function and says how variables work.
+
+**The feature.** A runtime gets pyarrow and duckdb through the dataset feature
+(`toft-dataset[run]`), so each driver's bounds are written once, in the dataset plugin; with
+them come deltalake and the dataset plugin, which a pipeline's lake reads and writes need in
+its runtime anyway. defusedxml is for the XML steps.
 <!-- notes: end -->
