@@ -41,6 +41,9 @@ from toft.core.sql import (
 INVALID_RULES = "INVALID_RULES"
 MESSAGE_CHARS = 300
 DATA = "data"  # the view a `sql` rule reads
+# what a rule holds of the data (values, bounds, an expression, SQL): a params field of
+# rules keeps how many in run history, never the values (`bound_keys`)
+BOUND_KEYS = ("values", "min", "max", "expr", "sql")
 
 
 class RuleType(StrEnum):

@@ -583,6 +583,29 @@ def test_a_failed_check_keeps_no_value_in_run_history(t):
     assert runs.report["runs"] and SENTINEL not in as_json(runs)
 
 
+def test_run_history_keeps_each_rule_s_kind_column_and_level_not_what_it_binds(t):
+    """Every bind value is dropped (the design): a rule's values, bounds, expression and SQL
+    are kept as how many, never as given."""
+    rules = [
+        {"type": "accepted_values", "column": "note", "values": [SENTINEL, "b", "c"]},
+        {"type": "range", "column": "note", "min": SENTINEL, "level": "warn"},
+        {"type": "expect", "expr": f"note != '{SENTINEL}'"},
+        {"type": "sql", "sql": f"SELECT * FROM data WHERE note = '{SENTINEL}'"},
+        {"type": "not_null", "column": "id", "name": "ids"},
+    ]
+    res = check(t, rules=rules)
+    shown = ok(t.dispatch("runs.show", run_id=res.run_id))
+    assert SENTINEL not in as_json(shown)
+    kept = shown.report["params"]["rules"]
+    assert [dict(r) for r in kept] == [
+        {"type": "accepted_values", "column": "note", "values": "<3 values>"},
+        {"type": "range", "column": "note", "min": "<1 value>", "level": "warn"},
+        {"type": "expect", "expr": "<1 value>"},
+        {"type": "sql", "sql": "<1 value>"},
+        {"type": "not_null", "column": "id", "name": "ids"},
+    ]
+
+
 # -- the facade ------------------------------------------------------------------------------
 
 

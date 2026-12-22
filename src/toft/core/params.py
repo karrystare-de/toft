@@ -76,12 +76,15 @@ class Params:
     it out), confirm (a terminal asks for the value twice and compares, as for a passphrase
     whose typo can't be undone), names_only (a mapping whose names run history keeps, never
     its values, and only what looks like a name: a profile's settings, which a person types
-    and may put a secret in by mistake), params_of (the field holds the params of the operation
-    another field names), outside (an `OutsidePath` field's `Outside`: a folder or a file,
-    written or only read), rest (a positional list of the words an operation passes on to
-    a tool, kept as given: the CLI gives it every word after `--`, options too) and was (a
-    flag the field replaced, or that people expect, and what to type now:
-    `{"--overwrite": "--if-exists overwrite"}`, which the CLI names when it is given).
+    and may put a secret in by mistake), bound_keys (keys, at any depth of the field's
+    mappings, whose values are bound into a query: run history keeps how many items each
+    holds, `<3 values>`, and every other key as given: a quality rule's values and bounds),
+    params_of (the field holds the params of the operation another field names), outside (an
+    `OutsidePath` field's `Outside`: a folder or a file, written or only read), rest (a
+    positional list of the words an operation passes on to a tool, kept as given: the CLI gives
+    it every word after `--`, options too) and was (a flag the field replaced, or that people
+    expect, and what to type now: `{"--overwrite": "--if-exists overwrite"}`, which the CLI
+    names when it is given).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -530,10 +533,30 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
             kept[f.name] = f"<{count} not recorded>"
         elif f.metadata.get("names_only") and isinstance(value, Mapping):
             kept[f.name] = sorted(_name_only(k) for k in value)
+        elif f.metadata.get("bound_keys"):
+            counted = _bound_counted(value, frozenset(f.metadata["bound_keys"]))
+            kept[f.name] = _walk(counted, False, hidden, scrub)
         else:
             secret = bool(f.metadata.get("secret")) or f.name in _BIND_FIELDS
             kept[f.name] = _walk(value, secret, hidden, scrub)
     return kept, hidden
+
+
+def _bound_counted(value: Any, keys: frozenset[str]) -> Any:
+    """`value` with what each key in `keys` holds, in any mapping in it, as how many items
+    (`<3 values>`; a value that is no list is one)."""
+    if isinstance(value, Mapping):
+        return {k: _count(v) if k in keys else _bound_counted(v, keys) for k, v in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_bound_counted(v, keys) for v in value)
+    if isinstance(value, list):
+        return [_bound_counted(v, keys) for v in value]
+    return value
+
+
+def _count(value: Any) -> str:
+    n = len(value) if isinstance(value, list | tuple | set | frozenset | Mapping) else 1
+    return f"<{n} value{'s' * (n != 1)}>"
 
 
 # what a names_only field keeps of a key: a name as a setting or a config field is one

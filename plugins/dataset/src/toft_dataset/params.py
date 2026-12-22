@@ -9,6 +9,7 @@ from typing import Any
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.rules import BOUND_KEYS
 from toft.dispatch.fetch import LAKE_TABLE, WriteMode
 
 _TABLE = "A lake table: alias.table (e.g. sales.orders)"
@@ -152,7 +153,8 @@ class CheckParams(Params):
         default=None,
         metadata={
             "help": 'The rules, as a JSON list (e.g. \'[{"type": "not_null", "column": "id"}]\'). '
-            "Not with rules_file."
+            "Not with rules_file.",
+            "bound_keys": BOUND_KEYS,  # run history keeps each rule's kind, never its values
         },
     )
     rules_scope: str | None = field(
