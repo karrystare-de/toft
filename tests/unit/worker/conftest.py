@@ -66,9 +66,14 @@ class Worker:
             env=clean_variables(temp, (PLUGINS, *also)),
             cwd=tmp_path,
         )
-        self._timer = threading.Timer(TIMEOUT_S, self.process.kill)
+        self.timed_out = False  # the timer killed it: no test may count that as its end
+        self._timer = threading.Timer(TIMEOUT_S, self._time_out)
         self._timer.start()
         self.channel = WorkerChannel(self.process, runtime=runtime)
+
+    def _time_out(self) -> None:
+        self.timed_out = True
+        self.process.kill()
 
     def run(self, ticket: Ticket) -> RuntimeResult:
         self.channel.send_ticket(ticket)
