@@ -15,6 +15,10 @@ sessions that ended with nothing left, and `temp/inline/`, where earlier version
 call's files. No session's lock covers what no row owns, so one sweep at a time removes it,
 holding `temp/leftovers.lock`: two that empty one folder at once each fail on what the other
 holds or has just removed (on Windows), and would warn of a leftover that goes all the same.
+A sweep that leaves them to another leaves `temp/backlog` as it was too.
+
+A lock that can't be opened (a folder in its place, a read-only file) is a warning that names
+it (TEMP_LOCK_FAILED): what it guards stays, and the sweep goes on with the rest.
 
 Every sweep keeps the temp scopes of the jobs still running (`keep`: the sessions catalog
 lists them), whatever session made them: a job outlives the kernel that started it.
@@ -34,7 +38,6 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
-from toft.core.locks import drop
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders, temp_locks, tree
@@ -92,13 +95,17 @@ def sweep(
     closing, but those in `keep` (running jobs'); then remove what no row owns. Not closing,
     it stops after OPEN_BUDGET_S."""
     swept = Swept(deadline=tree.Deadline.within(None if closing else OPEN_BUDGET_S, clock))
+    finished = True
     try:
         owners = _sweep_rows(tenant, session, closing, swept, keep)
-        _remove_free_locks(tenant, owners | {session})
-        swept.issues += _remove_leftovers(tenant, swept.deadline)
+        _remove_free_locks(tenant, owners | {session}, swept)
+        finished = _remove_leftovers(tenant, _leftovers(tenant, swept), swept)
     except tree.OutOfTime:
         swept.backlog = True
-    swept.issues += _note_backlog(tenant, swept.backlog)
+    if finished:
+        swept.issues += _note_backlog(tenant, swept.backlog)
+    else:  # what an earlier sweep's note tells of may still be there
+        swept.backlog = os.path.lexists(tenant.temp / BACKLOG)
     return swept
 
 
@@ -149,17 +156,32 @@ def _sweep_rows(
     return set(groups)
 
 
+def _while_free(
+    swept: Swept, tenant: TenantContext, path: Path, work: Callable[[], object]
+) -> bool:
+    """`temp_locks.while_free`, but a lock that can't be opened is a warning of `swept`."""
+    try:
+        return temp_locks.while_free(tenant, path, work)
+    except HandlerError as exc:
+        if exc.code != "TEMP_LOCK_FAILED":
+            raise
+        swept.issues.append(Issue.from_error(exc))
+        return False
+
+
 def _sweep_other(
     cat: StorageCatalog, tenant: TenantContext, owner: str, rows: list[TempRow], swept: Swept
 ) -> None:
     """Discard another session's temp scopes when it is gone, holding its lock meanwhile."""
+    if not SESSION.fullmatch(owner):  # its row names no session: nobody comes back for it
+        swept.discard(cat, tenant, rows)
+        return
 
     def gone() -> None:
-        if SESSION.fullmatch(owner):  # else its row names no session at all
-            swept.sessions_gone += 1
+        swept.sessions_gone += 1
         swept.discard(cat, tenant, rows)
 
-    temp_locks.while_gone(tenant, owner, gone)
+    _while_free(swept, tenant, temp_locks.lock_path(tenant, owner), gone)
 
 
 def finish(tenant: TenantContext, owner: str, keep: frozenset[str] = frozenset()) -> Swept:
@@ -176,18 +198,15 @@ def finish(tenant: TenantContext, owner: str, keep: frozenset[str] = frozenset()
     return swept
 
 
-def _remove_free_locks(tenant: TenantContext, known: set[str]) -> None:
+def _remove_free_locks(tenant: TenantContext, known: set[str], swept: Swept) -> None:
     """The lock files of sessions that ended with no temp scope left, removed when free."""
     folder = temp_folders.folder(tenant, SESSIONS)
     if folder is None:
         return
     for found in sorted(Path(folder.os_path_to_read()).glob("*.lock")):
         path = tenant.temp / SESSIONS / found.name
-        if path.stem in known or not SESSION.fullmatch(path.stem) or temp_locks.held_here(path):
-            continue
-        handle = temp_locks.take_free(tenant, path)
-        if handle is not None:
-            drop(handle, path)
+        if path.stem not in known and SESSION.fullmatch(path.stem):
+            _while_free(swept, tenant, path, lambda: None)
 
 
 @dataclass(frozen=True)
@@ -199,11 +218,9 @@ class _Leftover:
     where: str
 
 
-def _remove_leftovers(tenant: TenantContext, deadline: tree.Deadline) -> list[Issue]:
-    """Remove what no row owns: anything in `temp/scopes/` that no temp scope's row names,
-    anything in `temp/projects/` that no project's row names, and `temp/inline/`. While
-    another sweep removes leftovers they are that one's, and so is what it says of them."""
-    issues: list[Issue] = []
+def _leftovers(tenant: TenantContext, swept: Swept) -> list[_Leftover]:
+    """What no row owns: anything in `temp/scopes/` that no temp scope's row names, anything
+    in `temp/projects/` that no project's row names, and `temp/inline/`."""
     found: list[_Leftover] = []
     for name, owners in ((SCOPES, _temp_scopes), (PROJECTS, _projects)):
         try:
@@ -212,25 +229,28 @@ def _remove_leftovers(tenant: TenantContext, deadline: tree.Deadline) -> list[Is
             link = temp_folders.link_on_the_way(tenant, name)
             message = f"nothing in temp/{name} was removed ({exc.code}): {exc.message}"
             hint = exc.hint if link is None else temp_folders.remove_link(link)
-            issues.append(Issue(NOT_REMOVED, message, hint))
+            swept.issues.append(Issue(NOT_REMOVED, message, hint))
             continue
         if root is not None:
             found += _unowned(tenant, root, name, owners)
     top = temp_folders.folder(tenant)
     if top is not None and os.path.lexists(tenant.temp / INLINE):
         found.append(_Leftover(top, INLINE, INLINE))
-    if not found:
-        return issues
-    path = tenant.temp / LEFTOVERS_LOCK
-    handle = temp_locks.take_free(tenant, path)
-    if handle is None:
-        return issues
-    try:
+    return found
+
+
+def _remove_leftovers(tenant: TenantContext, found: list[_Leftover], swept: Swept) -> bool:
+    """Remove what was `found`. False when it is left there: while another sweep removes
+    leftovers they are that one's, and so is what it says of them."""
+
+    def remove() -> None:
         for leftover in found:
-            issues += _removed_or_issue(leftover, deadline)
-    finally:
-        drop(handle, path)
-    return issues
+            try:
+                tree.remove_tree(leftover.holder, leftover.name, swept.deadline)
+            except (OSError, HandlerError) as exc:
+                swept.issues.append(leftover_not_removed(leftover.where, problem_of(exc)))
+
+    return not found or _while_free(swept, tenant, tenant.temp / LEFTOVERS_LOCK, remove)
 
 
 def _unowned(
@@ -267,11 +287,3 @@ def _projects(tenant: TenantContext) -> list[str]:
         return []
     with catalog as cat, cat.transaction():
         return [row.id for row in cat.scopes(kind="project")]
-
-
-def _removed_or_issue(leftover: _Leftover, deadline: tree.Deadline) -> list[Issue]:
-    try:
-        tree.remove_tree(leftover.holder, leftover.name, deadline)
-    except (OSError, HandlerError) as exc:
-        return [leftover_not_removed(leftover.where, problem_of(exc))]
-    return []

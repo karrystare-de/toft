@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -155,7 +156,7 @@ def test_of_many_sessions_at_once_one_has_it(home):
     got: dict[str, list[str]] = {f.name: [] for f in folders}
 
     def take_all(d: Dispatcher) -> None:
-        start.wait()
+        start.wait(60)
         for folder in folders:
             res = take_over(d, folder)
             if res.ok:
@@ -163,12 +164,10 @@ def test_of_many_sessions_at_once_one_has_it(home):
             else:
                 err(res, "SESSION_LIVE")
 
-    threads = [threading.Thread(target=take_all, args=(d,)) for d in sessions]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(60)
+    with ThreadPoolExecutor(len(sessions)) as threads:
+        done = [threads.submit(take_all, d) for d in sessions]
     try:
+        assert [d.exception() for d in done] == [None] * len(sessions)
         assert {name: [owner] for name, owner in owners(home).items()} == got
     finally:
         for d in sessions:

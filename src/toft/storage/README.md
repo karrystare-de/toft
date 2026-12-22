@@ -581,7 +581,8 @@ name (a link as a link); anything in `temp/projects/` that names no project (one
 could not remove, or a crash left); and the `temp/inline/` folder of earlier versions. No
 session's lock covers these, so one sweep at a time removes them (it holds
 `temp/leftovers.lock`): another that runs at once leaves them to it, and never warns of a
-folder the first one is removing.
+folder the first one is removing. A lock file that can't be opened (a folder in its place, a
+read-only file) stops no sweep: what it guards stays, and a warning names the file.
 
 Every sweep skips the temp scope of a job the `sessions` catalog lists as running, whichever
 session made it: a job outlives the kernel that started it, and works in its temp scope to
@@ -591,7 +592,8 @@ job takes its scope over, moves its files and discards it.
 The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
 deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
 as they were, for the next sweep (its report says `backlog`), and `temp/backlog` notes when
-until a sweep finishes. The sweep when a session closes has no limit.
+until a sweep finishes (one that leaves leftovers to another leaves the note too). The sweep
+when a session closes has no limit.
 
 Everything is deleted through scoped paths, so a link or junction is removed as itself and
 what it leads to is never touched; a folder swapped for a link while it is emptied is
@@ -1118,7 +1120,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `JOB_NOT_ENDED` | `temp_take_over` of a temp scope of no job that ended and waits to be finished in this tenant and environment. |
 | `NOT_FOR_CALLER` | `temp_take_over` by any module but runtimes. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
-| `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
+| `TEMP_NOT_CREATED` | The temp scope's folder could not be made. |
+| `TEMP_LOCK_FAILED` | A lock file in `temp/` could not be opened; the message names it (a session's, `temp/sessions/<session>.lock`, or `temp/leftovers.lock`). A session that can't take its own does not open; a sweep warns, leaves what the lock guards, and goes on. |
 | `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
 | `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
 | `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |

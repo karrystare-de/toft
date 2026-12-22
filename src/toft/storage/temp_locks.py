@@ -140,11 +140,16 @@ def while_gone(tenant: TenantContext, owner: str | None, work: Callable[[], obje
     if owner is None or not SESSION.fullmatch(owner):
         work()
         return True
-    path = lock_path(tenant, owner)
+    return while_free(tenant, lock_path(tenant, owner), work)
+
+
+def while_free(tenant: TenantContext, path: Path, work: Callable[[], object]) -> bool:
+    """Run `work` holding the lock on `path` in `temp/`, then let go of it and remove its
+    file; False, and nothing run, when this process or another holds it."""
     if held_here(path):
         return False
     handle = take_free(tenant, path)
-    if handle is None:  # open in another process
+    if handle is None:  # another process has it
         return False
     try:
         work()
@@ -187,7 +192,8 @@ def _take(tenant: TenantContext, path: Path, session: str) -> IO[bytes]:
 
 def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
     """The lock on `path` in `temp/` (a session's, or `temp/leftovers.lock`), or None when
-    someone holds it. Release it with `toft.core.locks.drop`."""
+    someone holds it. Release it with `toft.core.locks.drop`. TEMP_LOCK_FAILED, naming the
+    file, when it can't be opened: a full disk, a folder in its place, a read-only file."""
     try:
         temp_folders.made(tenant, SESSIONS)
         # the temp scopes' folder too, as the session starts: a call's temp scope made and
@@ -197,10 +203,11 @@ def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
             temp_folders.made(tenant, SCOPES)
         return try_lock(path)
     except OSError as exc:
+        name = f"temp/{path.relative_to(tenant.temp).as_posix()}"
         raise HandlerError(
             ErrorCategory.RESOURCE,
             "TEMP_LOCK_FAILED",
-            f"the session's lock could not be opened ({type(exc).__name__})",
-            f"Check free disk space and the permissions of {tenant.temp}, then run the "
-            "command again.",
+            f"the lock {name} could not be opened ({type(exc).__name__})",
+            f"Remove {name} if it is a folder or a read-only file: toft makes it again. Else "
+            f"check free disk space and the permissions of {tenant.temp}. Then try again.",
         ) from None
