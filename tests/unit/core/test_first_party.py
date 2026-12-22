@@ -1,5 +1,6 @@
 """Every first-party plugin is installed the same way (plugins/README.md): main's `main`
-extra names it bare with a lower bound only, uv takes it from the workspace, it is never a
+extra names it with a lower bound only, bare unless main runs its operations itself (then
+with its `run` feature, as a runtime has it), uv takes it from the workspace, it is never a
 base dependency, `toft.modules.FIRST_PARTY` lists it, its light part needs toft alone, its
 base feature is its `run` extra and each feature it declares is an extra, and main without
 it says how to install it (NOT_INSTALLED)."""
@@ -24,6 +25,9 @@ def project(folder: Path) -> dict:
 
 
 MAIN = project(ROOT)
+# the plugins whose operations main runs itself, with their drivers: main installs their base
+# feature (`run`) as a runtime does, so a driver's bound is the plugin's alone
+RUN_IN_MAIN = {"dataset"}  # lake reads, writes and queries (ADR 0004)
 
 
 def test_first_party_is_every_workspace_plugin_main_installs():
@@ -39,14 +43,15 @@ def test_first_party_is_every_workspace_plugin_main_installs():
 
 
 @pytest.mark.parametrize("name", modules.FIRST_PARTY)
-def test_main_s_main_extra_names_the_plugin_bare_with_a_lower_bound(name):
+def test_main_s_main_extra_names_the_plugin_with_a_lower_bound_and_the_feature_it_runs(name):
     dist = f"toft-{name}"
     (named,) = [
         r
         for r in map(Requirement, MAIN["project"]["optional-dependencies"]["main"])
         if r.name == dist
     ]
-    assert not named.extras and named.marker is None
+    assert named.extras == ({"run"} if name in RUN_IN_MAIN else set())
+    assert named.marker is None
     assert [s.operator for s in named.specifier] == [">="]  # a cap would block its next release
     assert dist not in [Requirement(r).name for r in MAIN["project"]["dependencies"]]
 

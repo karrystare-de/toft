@@ -1493,7 +1493,7 @@ main = [
     { name = "cryptography" },
     { name = "deltalake" },
     { name = "keyring" },
-    { name = "toft-dataset" },
+    { name = "toft-dataset", extra = ["run"] },
     { name = "toft-db" },
     { name = "toft-lookups" },
 ]
@@ -1520,7 +1520,7 @@ requires-dist = [
     { name = "jupyterlab", marker = "extra == 'notebook'", specifier = ">=4.4,<5" },
     { name = "keyring", marker = "extra == 'main'", specifier = ">=25.6,<26" },
     { name = "pyarrow", specifier = ">=17,<27" },
-    { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
+    { name = "toft-dataset", extras = ["run"], marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-db", marker = "extra == 'main'", editable = "plugins/db" },
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },

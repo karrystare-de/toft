@@ -127,6 +127,24 @@ def test_fetch_all_to_writes_a_table_from_the_cli(tenant, run):
     assert ok(tenant.dispatch("dataset.fetch_all", table="sales.orders")).value.num_rows == 4
 
 
+def test_fetch_all_sql_queries_the_lakes_from_the_cli(tenant, run):
+    ok(write(tenant, "sales.orders", orders(3)))
+    code, out, _ = run("--json", "dataset", "fetch-all", "--sql", "select * from sales.orders")
+    assert code == 0, out
+    got = json.loads(out)
+    assert got["report"] == {"versions": {"sales.orders": 0}, "strictest_lake": "sales"}
+    assert [row["id"] for row in got["value"]] == [0, 1, 2]
+    code, out, _ = run("dataset", "fetch-all", "--sql", "select id from sales.orders where id = 2")
+    assert code == 0 and "2" in out, out
+    code, out, _ = run("--json", "dataset", "fetch-all", "--sql", "drop view sales.orders")
+    (problem,) = json.loads(out)["errors"]
+    assert code != 0 and problem["code"] == "READ_ONLY_SQL"
+    code, out, _ = run("--json", "dataset", "fetch-all")  # neither a table nor a query
+    (problem,) = json.loads(out)["errors"]
+    assert code != 0 and problem["code"] == "TABLE_OR_SQL"
+    assert "--sql 'SELECT * FROM sales.orders'" in problem["hint"]
+
+
 # -- stats, check and reconcile --------------------------------------------------------------
 
 

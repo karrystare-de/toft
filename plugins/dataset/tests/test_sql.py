@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import sys
+import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -747,3 +748,28 @@ def test_a_jobs_query_into_a_laxer_lake_is_refused_before_it_starts(job, plan_on
     assert "lake crm, the strictest lake the query can see" in e.hint
     assert "AssertionError" not in e.message
     assert lake_table_artifacts(job) == ["crm.customer", "sales.orders"]
+
+
+def test_main_and_the_plugin_need_duckdb_2():
+    """DuckDB 1.1 has no allowed_directories setting, so every query would fail, and DuckDB
+    1 has no to_arrow_reader: the plugin's feature starts at 2.0, and main's `main` extra
+    gets duckdb through that feature (its SQL fetches run in main), so the bound is in one
+    place."""
+    import duckdb
+    from packaging.requirements import Requirement
+
+    def extra(toml: Path, name: str) -> list[Requirement]:
+        meta = tomllib.loads(toml.read_text(encoding="utf-8"))
+        return [Requirement(r) for r in meta["project"]["optional-dependencies"][name]]
+
+    plugin, root = Path(__file__).parents[1], Path(__file__).parents[3]
+    (wanted,) = [r for r in extra(plugin / "pyproject.toml", "run") if r.name == "duckdb"]
+    assert str(wanted.specifier) == "<3,>=2.0"
+    main = extra(root / "pyproject.toml", "main")
+    assert "duckdb" not in [r.name for r in main]  # no second bound
+    (dataset,) = [r for r in main if r.name == "toft-dataset"]
+    assert dataset.extras == {"run"}
+    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
+    (toft,) = [p for p in lock["package"] if p["name"] == "toft"]
+    assert {"name": "toft-dataset", "extra": ["run"]} in toft["optional-dependencies"]["main"]
+    assert duckdb.__version__.split(".")[0] == "2"
