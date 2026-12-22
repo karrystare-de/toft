@@ -3,11 +3,14 @@ matches, the limit check, and a search index found out of step and made again.""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from toft.core.errors import HandlerError
 from toft.core.search import (
     AROUND_CHARS,
+    HIGHLIGHT,
     INDEX_STALE,
     MATCH_CHARS,
     IndexedCatalog,
@@ -16,6 +19,7 @@ from toft.core.search import (
     check_limit,
     fts_query,
     phrase,
+    snippet_of,
 )
 
 
@@ -130,3 +134,47 @@ def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
         catalog.execute("DELETE FROM notes_search")
     with Notes(path, read_only=True) as catalog:
         assert "holds other text than the notes" in (catalog.index_problem() or "")
+
+
+# -- snippet_of --------------------------------------------------------------------------------
+
+
+def test_a_snippet_marks_the_words_a_text_holds_where_most_of_them_are_near():
+    sql = (
+        "SELECT id, region -- all\nFROM orders\n" + "-- filler\n" * 50 + "WHERE region = :r AND day"
+    )
+    assert snippet_of("one two three", ["two"]) == "one **two** three"
+    found = snippet_of(sql, ["region", "day", "WHERE"])
+    assert found is not None
+    assert "**WHERE** **region** = :r AND **day**" in found and "SELECT" not in found
+    assert snippet_of(sql, ["nothing"]) is None and snippet_of("", ["x"]) is None
+
+
+@pytest.mark.parametrize(
+    "word, marked",
+    [
+        ("ORDERS_daily", "**orders_daily**"),  # one word typed, two the tokenizer reads
+        ("order", None),  # a whole word only
+        ("don", None),
+        ("hang", "**hàng**"),  # as the index: any case, any accent
+        ("HÀNG", "**hàng**"),
+        ("count(*)", "**COUNT**"),
+        ("*", None),
+        ('"', None),
+        ("a.b", "**a . b**"),
+    ],
+)
+def test_a_snippet_finds_a_word_as_the_index_reads_it(word, marked):
+    text = "SELECT COUNT(*), a . b FROM orders_daily -- Đơn hàng"
+    found = snippet_of(text, [word])
+    assert found is None if marked is None else marked in found
+    if found is not None:
+        assert found.replace(HIGHLIGHT, "") == text
+
+
+def test_a_snippet_of_a_text_full_of_the_word_is_short_and_quick():
+    start = time.perf_counter()
+    for text in ("a " * 500_000, "x" * 1_000_000, "a" + " " * 999_998 + "b", "é" * 1_000_000):
+        found = snippet_of(text, ["a", "a b", "é"])
+        assert found is None or len(found) < 600
+    assert time.perf_counter() - start < 10  # FTS5's own snippet: minutes

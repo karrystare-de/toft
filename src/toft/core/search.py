@@ -1,16 +1,19 @@
-"""Search over a catalog: the FTS5 query a person's words make (`fts_query`), the mark around
-each matched word of a snippet (`HIGHLIGHT`), a snippet cut to a few words around its matches
-(`bounded_snippet`), the limit a search or a list takes (`check_limit`), and a catalog's
-search index, which a doctor checks and makes again (`SearchIndex`, `IndexedCatalog`). The
-artifacts module and the lookups plugin search their search indexes with these.
+"""Search over a catalog: the words a person typed (`search_words`), the FTS5 query they make
+(`fts_query`), the mark around each matched word of a snippet (`HIGHLIGHT`), a snippet cut to
+a few words around its matches (`bounded_snippet`; `snippet_of` for a long text), the limit a
+search or a list takes (`check_limit`), and a catalog's search index, which a doctor checks and
+makes again (`SearchIndex`, `IndexedCatalog`). The artifacts module and the lookups and query
+plugins search with these.
 
 `fts_query` is ported from debox dc3289409f21, `debox.state.sqlite.fts_query`."""
 
 from __future__ import annotations
 
+import itertools
+import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -24,6 +27,11 @@ INDEX_STALE = "SEARCH_INDEX_STALE"  # a search index out of step, damaged or gon
 MATCH_CHARS = 40
 AROUND_CHARS = 60
 CUT = "…"
+NEAR_CHARS = 120  # `snippet_of` shows the matches this near to the first one it shows
+_MOST_MATCHES = 1000  # and looks for the best place among this many
+_LONGEST = 200  # a longer word is not looked for
+_WORD = re.compile(r"[^\W_]+")  # as unicode61 reads a word: `_` parts two
+_SPACES = re.compile(r"\s+")
 
 
 def phrase(word: str) -> str:
@@ -31,13 +39,10 @@ def phrase(word: str) -> str:
     return '"' + word.replace('"', '""') + '"'
 
 
-def fts_query(text: str, example: str, term: Callable[[str], str] = phrase) -> str:
-    """`text` as an FTS5 query that holds no syntax: each word a quoted phrase (`term`, which
-    a catalog may widen: artifacts also match a name casefolded), so `ORA-01031`, `NEAR`,
-    `-x`, `a*`, `name:x` and a lone `"` are plain words, and FTS5 needs every word to match.
-    A character that shows nothing (a control character) separates words, as the tokenizer
-    would; the text is read in NFC. INVALID_PARAMS, whose hint is `example` (a search that
-    runs), when no word is left."""
+def search_words(text: str, example: str) -> list[str]:
+    """The words of what a person typed to search for, read in NFC. A character that shows
+    nothing (a control character) separates words, as FTS5's tokenizer would. INVALID_PARAMS,
+    whose hint is `example` (a search that runs), when there is none."""
     shown = "".join(c if c.isprintable() else " " for c in unicodedata.normalize("NFC", text))
     words = shown.split()
     if not words:
@@ -47,7 +52,15 @@ def fts_query(text: str, example: str, term: Callable[[str], str] = phrase) -> s
             "there is no text to search for",
             f"Pass the words: {example}",
         )
-    return " AND ".join(term(word) for word in words)
+    return words
+
+
+def fts_query(text: str, example: str, term: Callable[[str], str] = phrase) -> str:
+    """`text` as an FTS5 query that holds no syntax: each of its words (`search_words`) a quoted
+    phrase (`term`, which a catalog may widen: artifacts also match a name casefolded), so
+    `ORA-01031`, `NEAR`, `-x`, `a*`, `name:x` and a lone `"` are plain words, and FTS5 needs
+    every word to match."""
+    return " AND ".join(term(word) for word in search_words(text, example))
 
 
 def bounded_snippet(text: str) -> str:
@@ -57,6 +70,64 @@ def bounded_snippet(text: str) -> str:
     parts = " ".join(text.split()).split(HIGHLIGHT)
     if len(parts) % 2 == 0:  # a mark with no end: the text itself holds one
         parts.append("")
+    return _bounded(parts)
+
+
+def snippet_of(text: str, words: Iterable[str]) -> str | None:
+    """`text` around those of `words` it holds, each marked, cut as `bounded_snippet` cuts: from
+    the first match that has the most other words near it. None when it holds none. A word is
+    read as FTS5's unicode61 tokenizer reads it, in any case and with any accent, and matches
+    whole words only (`orders_daily` is two in a row).
+
+    For a text of any length: FTS5's own `snippet()` takes a time that grows with the square of
+    the matches in one row (40,000 of them: 7 s)."""
+    wanted = [_WORD.findall(_folded(word)) for word in words if len(word) <= _LONGEST]
+    terms = [r"[\W_]++".join(word) for word in wanted if word]  # words hold no syntax
+    if not terms:
+        return None
+    pattern = re.compile(rf"(?<![^\W_])(?:{'|'.join(f'({term})' for term in terms)})(?![^\W_])")
+    found = [
+        (m.start(), m.end(), m.lastindex)
+        for m in itertools.islice(pattern.finditer(_folded(text)), _MOST_MATCHES)
+    ]
+    if not found:
+        return None
+
+    def near(i: int) -> list[tuple[int, int, int | None]]:
+        end = found[i][0] + NEAR_CHARS
+        return list(itertools.takewhile(lambda m: m[1] <= end or m == found[i], found[i:]))
+
+    best = max(range(len(found)), key=lambda i: len({term for *_, term in near(i)}))
+    at = max(found[best][0] - 2 * AROUND_CHARS, 0)
+    parts: list[str] = []
+    for start, stop, _ in near(best):
+        parts += [text[at:start], text[start:stop]]
+        at = stop
+    parts.append(text[at : at + 2 * AROUND_CHARS])
+    return _bounded([_one_line(part) for part in parts])
+
+
+def _folded(text: str) -> str:
+    """`text` in lower case with no accents, each character still in its own place."""
+    return text.translate(_Folded())
+
+
+class _Folded(dict[int, int]):
+    """A character's code -> that of its lower-case letter without its accents."""
+
+    def __missing__(self, code: int) -> int:
+        plain = unicodedata.normalize("NFD", chr(code))[0].lower()
+        self[code] = folded = ord(plain) if len(plain) == 1 else code
+        return folded
+
+
+def _one_line(part: str) -> str:
+    """Its white space as single spaces, those at its ends too: they part it from a match."""
+    return _SPACES.sub(" ", part)
+
+
+def _bounded(parts: Sequence[str]) -> str:
+    """The text between the matches and each match, in turn, every one cut to its bound."""
     last = len(parts) - 1
     kept = []
     for i, part in enumerate(parts):
