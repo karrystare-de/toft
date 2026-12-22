@@ -15,9 +15,9 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
-| `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), `DownloadInto`, the params they share, `fixed_name` / `source_name` / `would_write` for a file whose name only the job learns, and `kept_file`, how a reader finds the file a shortcut kept. |
+| `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), `DownloadInto`, the params they share, `fixed_name` / `source_name` / `would_download` for a file whose name only the job learns, `Delivery.already_there` for the files only the job learns of, `Downloading`, which brings them one after another within the call's limits, `shown`, how a source's name is told, and `kept_file`, how a reader finds the file a shortcut kept. |
 | `shortcuts.py` | A fetch that reads one remote file: `RemoteFile`, what a module gives to name its download, and the two child calls made of it. See "Shortcuts: a fetch that downloads its file". |
-| `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`, `port_setting`, `no_secret`), which name the setting and never its value. |
+| `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: `Profile`, the module's own reading of it (`planned_profile` in the plan, `job_profile` in the job), its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`, `port_setting`, `no_secret`), which name the setting and never its value. |
 | `readers.py` | What readers of every format share: `MAX_DEPTH` (how deep data may nest), `INT64` (the whole numbers a column holds) and `near_name` (a close name for a hint). |
 | `jsonrows.py` | JSON records as Arrow rows, for a file (files) and an answer (httpapi) alike: `JsonRows` (flattening, types, exact numbers), `too_deep`, and `Limits` for how wide records may be. |
 | `jsonvalues.py` | JSON values as Arrow arrays, each unchanged or refused (`Unfit`): pyarrow alone reads 10.75 into a column of whole numbers as 10. |
@@ -589,6 +589,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
+| `PLATFORM_REMOVED` | The profile is on `local`, a platform toft's predecessor had, and no plugin provides it: local files come in with `toft storage copy-in`. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
@@ -952,9 +953,10 @@ after it. Outside a planned call they are `NOT_PLANNED`.
 
 **Names from a source** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
 keeps the last segment and replaces what Windows forbids with `_` (`../../etc/passwd` gives
-`passwd`, `a:b.csv` gives `a_b.csv`); an empty, reserved (`CON.txt`) or over 255-byte name is
-`INVALID_NAME`. `planned_name` runs it on the source's name, and fills `to_name`'s `{name}`,
-`{stem}` and `{ext}` from the safe one. **The caller's own `to_name` is never rewritten**:
+`passwd`, `a:b.csv` gives `a_b.csv`; a byte that is no UTF-8 is written out: `caf_xe9.csv`); an
+empty, reserved (`CON.txt`) or over 255-byte name is `INVALID_NAME`. `planned_name` runs it on
+the source's name, and fills `to_name`'s `{name}`, `{stem}` and `{ext}` from the safe one.
+**The caller's own `to_name` is never rewritten**:
 `check_name_template` (run by `download_targets` while planning) refuses one that holds a
 folder (`sub/a.csv`: `INVALID_PARAMS`, put it in `to_dir`) or that Windows would refuse or
 change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a hint.
@@ -1002,19 +1004,35 @@ In the runtime a download makes one `Delivery(context, request, classification=l
 `storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
 classification=..., allow_classification=..., source_name=<the remote name>)`: only `path`,
 `staged` and `source_name` may differ from the grant, so no write can leave the folder or
-change the rule. Two files of one call that land on one name (a fixed `to_name` for two
-sources, or `Report.csv` and `report.csv` on Windows and macOS) follow the planned
-`if_exists`: `fail` is `FILE_EXISTS` for the second, `overwrite` lets the later win, `skip`
-keeps the first. Main applies the writes, and the call's report gets `files`, one row per
-file, its `source` the write's `source_name` (where the file came from, `b:c.csv`, not the
-name it was staged under; `None` when the write named none):
+change the rule. `delivery.already_there(names, sources)`, called before the first byte, does
+in the job what the plan does for names it knows (`download_targets(sources=...)`): two files of
+one call that would land on one name (a fixed `to_name` for two sources, or `Report.csv` and
+`report.csv` on Windows and macOS) are `INVALID_PARAMS`, whatever `if_exists` says, since one
+would be lost; under `fail` the files already in the scope are `FILE_EXISTS`, listed together;
+under `skip` it returns them, and the job downloads only the rest. `names` are safe ones
+(`delivery.named(raw)`), `sources` what the source calls them. Main applies the writes, and the
+call's report gets `files`, one row per file, its `source` the write's `source_name` (where the
+file came from, `b:c.csv`, not the name it was staged under; `None` when the write named none):
 
 ```json
 {"source": "a.csv", "to_scope": "landing", "to_dir": "orders/2026-12-07",
  "to_name": "a.csv", "size": 1024, "sha256": "…", "action": "written"}
 ```
 
-`action` is `written`, `overwritten` or `skipped`.
+`action` is `written`, `overwritten` or `skipped`: only main knows, since the write is its. The
+files the job left as they were come first, `skipped` with `sha256` `None` (nobody read them):
+`delivery.kept()` is those rows, for the job's own report. A source's name is text from outside:
+`downloads.shown(raw)` is how a row or a message says it, `?` for what would move a terminal's
+cursor and `caf\xe9.csv` for a byte that is no UTF-8.
+
+**Many files.** `Downloading` brings a list the job made (a remote folder's files a pattern
+matches) one after another through one `Delivery`: `take(files, read)`, then `outcome(report,
+level)`. It refuses before the first byte what it can (`already_there`; more than the config's
+`max_files`, `TOO_MANY_FILES`; more than its `max_download_bytes`, `TOO_MUCH_DATA`), and gives
+each file the bytes the call has left. One that fails does not stop the others (the call is then
+`PARTIAL`), unless it is the only one or no other can come after it: a full disk (`DISK_FULL`,
+`files.onto_disk`), the call's bytes spent, or a code the module names (`last`: the connection
+is gone).
 
 A dry run's report has `would_write`, one row a file with the same `source`, `to_scope`,
 `to_dir` and `to_name` (`downloads.would_write(request, sources)`). A server may name its file
@@ -1022,10 +1040,11 @@ only when it answers:
 - the plan gives `download_targets(sources=("file",) if fixed_name(params) else ())`: where
   `to_name` holds none of the source's `{name}`, `{stem}` and `{ext}`, a file already there is
   refused before anything is read;
-- the job calls `source_name(params, raw)`, which makes the server's name safe, or refuses it
-  (`INVALID_NAME`) before the file is read;
-- a dry run gives `would_write(request, [None])`: its `source` is `None`, and `to_name` too
-  unless the call fixes it.
+- the job calls `delivery.named(raw)`, which makes the server's name safe, or refuses it
+  (`INVALID_NAME`), then `already_there`, both before the file is read;
+- a dry run gives `would_download(request, [None], "the API")`: `would_write`, whose `source` is
+  `None`, and `to_name` too unless the call fixes it, and a `note` that nothing was asked, so a
+  file that isn't there fails only when the call runs.
 
 **On the command line** a file can be one `DIR/NAME` argument, split at its last `/` when
 `--dir` is not given: `toft files fetch-all landing 2026/12/orders.csv` reads `orders.csv`

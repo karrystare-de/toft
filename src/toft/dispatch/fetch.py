@@ -475,11 +475,12 @@ class FetchHandler(Handler):
             )
         return self._request
 
-    @abstractmethod
     def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         """Yield the source's rows as record batches with one schema; with no rows, one
         empty batch with the schema. Release what you open in a `finally`: closing the
-        generator is how a verb cancels the source. The call is `self.request`."""
+        generator is how a verb cancels the source. The call is `self.request`. Only a source
+        whose `remote_file` names a file for every call leaves it out."""
+        raise NotImplementedError(f"{type(self).__name__} reads rows only through remote_file()")
 
     def source_report(self) -> Mapping[str, Any]:
         """Optional: what the call's report says about the source, asked once it is closed."""
@@ -561,7 +562,12 @@ class FetchHandler(Handler):
 
     @classmethod
     def verbs(cls) -> tuple[type[Handler], type[Handler], type[Handler]]:
-        """`<module>.fetch_one`, `fetch_many` and `fetch_all`, built from this source."""
+        """`<module>.fetch_one`, `fetch_many` and `fetch_all`, built from this source, which
+        reads rows itself (`batches`) or names a remote file (`remote_file`): TypeError for one
+        that does neither."""
+        own, base = (cls.batches, cls.remote_file.__func__), FetchHandler
+        if own == (base.batches, base.remote_file.__func__):
+            raise TypeError(f"{cls.__name__} has neither batches() nor remote_file()")
         return (_verb(cls, FetchOne), _verb(cls, FetchMany), _verb(cls, FetchAll))
 
 

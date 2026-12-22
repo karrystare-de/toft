@@ -53,6 +53,7 @@ from toft.storage.envdef import (
     drift,
     drift_report,
     features_of,
+    locks_for_this_system,
     merge_packages,
     pin_at,
     pinned,
@@ -341,10 +342,11 @@ class EnvOps:
         )
         ck = buildable(checkout())  # before uv removes anything
         fewer = any(p in kept and kept[p] != set(x) for p, x in have.items())
-        rebuilt = bool(fewer or drift(old, ck))
+        rebuilt = bool(fewer or drift(old, ck) or not locks_for_this_system(rt.files / PYPROJECT))
         if rebuilt:
-            # fewer extras, or a project uv remove would keep from another checkout (its
-            # paths and pins): write the project from runtime.toml and sync
+            # fewer extras, or a project uv remove would keep from another checkout (its paths
+            # and pins) or from before Python or the system was updated: write the project from
+            # runtime.toml and sync
             self.rebuild(rt, store, d)
         else:
             env_uv = self.uv(rt, store)

@@ -9,7 +9,7 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.config import ConnectorConfig, ModuleConfig
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import (
     Dispatcher,
@@ -145,6 +145,15 @@ def test_an_unowned_platform_names_the_owned_ones():
     with pytest.raises(HandlerError) as e:
         platform_owner([], "oracle", "erp")
     assert e.value.code == "PROFILE_PLATFORM_UNOWNED" and "Platforms here" not in e.value.hint
+
+
+def test_the_old_local_platform_says_where_local_files_go_unless_a_plugin_provides_it():
+    with dispatcher() as d, pytest.raises(HandlerError) as e:
+        platform_owner(d.modules(), "local", "drop")
+    assert (e.value.code, e.value.category) == ("PLATFORM_REMOVED", ErrorCategory.UNSUPPORTED)
+    assert "'drop'" in e.value.message and "toft storage copy-in SCOPE PATH" in e.value.hint
+    disk = ModuleSpec("disk", ModuleConfig, (), connector_configs={"local": ConnectorConfig})
+    assert platform_owner([disk], "local", "drop") is disk
 
 
 @dataclass(frozen=True, kw_only=True)

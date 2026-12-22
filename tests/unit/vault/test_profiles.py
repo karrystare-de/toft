@@ -197,6 +197,11 @@ def test_an_unowned_platform_names_the_owned_ones(s):
     assert ok(s.dispatch("vault.list"))["profiles"] == []
 
 
+def test_a_local_profile_is_refused_with_where_local_files_go(s):
+    e = failed(s.dispatch("vault.add", name="drop", platform="local"), "PLATFORM_REMOVED")
+    assert "toft storage copy-in SCOPE PATH" in e.hint
+
+
 def test_edit_merges_settings_and_changes_the_secret():
     secrets = MemorySecrets()
     with session(secrets=secrets) as s:

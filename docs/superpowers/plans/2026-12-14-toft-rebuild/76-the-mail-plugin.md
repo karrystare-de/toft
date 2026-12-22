@@ -42,3 +42,21 @@ verb"
 - [ ] No password, client secret or token appears in a report, error, run history, log or
       temp file; unit tests use fakes and no network.
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, from ticket 75 (the transfer plugin), whose `engines.py` and `handlers.py` are the
+  closest example. What `mail` needs of a download is in `toft.dispatch` already; use it, don't
+  copy it:
+  - `profiles`: `Profile` (its settings, its connector config and its level), `planned_profile`
+    (reads it while planning), `job_profile` and `job_secret` (in the job);
+  - `downloads`: `Delivery` and `Downloading` (one file after another: what it may refuse before
+    the first byte, the caps over all of them, one that fails, what `skip` keeps, the report),
+    `would_download` for a dry run, and `shown` and `listed` for a name in a message;
+  - `files.onto_disk`, which keeps nothing of a file that fails and says `DISK_FULL`.
+- `already_there` knows a file by the name its source gives it, and nothing else. A server's
+  folder holds a name once; a mailbox doesn't: two messages can each hold `invoice.pdf`. As they
+  are, a call that matches both is refused (two files of one name), and `if_exists="skip"` takes
+  the second for the first, already there, and never brings it. So an attachment needs a name of
+  its own before it gets there: a label of its message, or its position. `sources=` then carries
+  what a person reads, such as the subject and the name.

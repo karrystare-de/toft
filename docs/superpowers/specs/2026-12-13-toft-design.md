@@ -1554,7 +1554,8 @@ plugin's light part, and goes through the normal gates.
   - `NOT_JSON`: an `ask` answer holds a value JSON cannot carry. The message names its type,
     never the value;
   - `PROFILE_PLATFORM_UNOWNED`: the profile's platform is not in any plugin's
-    `connector_configs`. It is raised before the secret is fetched;
+    `connector_configs` (`PLATFORM_REMOVED` for the old `local`). It is raised before the
+    secret is fetched;
   - `PLAN_CYCLE`: `child` calls loop back to an operation already being planned;
   - `NOT_A_MAIN_OPERATION`: `ask` or `defer` was given an operation that runs in a runtime
     (a runtime could never be granted it: use `child`);
@@ -1673,9 +1674,11 @@ A runtime scope holds:
   - Python `3.12`, and the toft source it was built from (the checkout), and each plugin's
     `pyproject.toml` hash (`plugin_hashes`);
 - a generated `pyproject.toml` (`package = false`) and `uv.lock`. It locks for this system
-  only (`[tool.uv] environments`: main's `sys_platform`, `platform_machine` and
-  `implementation_name`), because the store holds only this system's wheels: a package only
-  another system needs (`tzdata ; sys_platform == 'win32'` on Linux) is never fetched;
+  only (`[tool.uv] environments`: every variable a package's marker may ask, as main's Python
+  answers it), because the store holds only this system's wheels: a package only another
+  system or Python needs (`ptyprocess ; os_name != 'nt'` on Windows) is never fetched, and uv
+  would look for it wherever a variable is left open. When Python or the system is updated,
+  the next change to the runtime writes the project and its lock again;
 - `.venv/`.
 
 `runtime.toml` is the whole definition: reset deletes everything else and rebuilds from it.
@@ -2980,8 +2983,14 @@ in `toft.dispatch` hold them *(call on the names)*.
   `Content-Disposition` header keeps only its last segment. Characters Windows forbids are
   replaced. A name that is empty, reserved (`con`, `nul`, ...) or too long is refused with
   `INVALID_NAME`. Storage checks again that the final path stays inside `to_dir`.
-- **Two files that land on one name** (`Report.csv` and `report.csv` on Windows) are handled by
-  `if_exists`, like any file that already exists.
+- **Two files of one call that land on one name** (`Report.csv` and `report.csv` on Windows) are
+  refused before the first is read (`INVALID_PARAMS`), whatever `if_exists` says: `overwrite`
+  would lose one of them, and say nothing *(ticket 75)*. When only the job learns which files
+  there are (a pattern over a remote folder), the job refuses them, and there too `fail` lists
+  the files already there before anything is downloaded, and `skip` downloads only the rest
+  (`Delivery.already_there`). The hint gives `to_name`'s `{name}` or `{stem}`, unless those are
+  the same for both (`a:1.csv` and `a_1.csv`): then a call for one with a `to_name` of its own,
+  and another for the rest.
 - **Every write goes through storage.** The processor writes into the call's temp scope.
   After the call, storage moves each file into place through a deferred `storage.write_file`
   with a folder grant (`path_under=to_dir`), one write per file. Temp scopes and `files/`
@@ -2995,7 +3004,10 @@ in `toft.dispatch` hold them *(call on the names)*.
   Main adds them to the report of every call that wrote files through storage, a `download`
   included, as `files`: rows of `source`, `to_scope`, `to_dir`, `to_name`, `size`, `sha256`
   and `action`, built by `download_report` from the `storage.write_file` effect reports when
-  it applies them.
+  it applies them. A download says nothing of how many files it wrote: a write can still be
+  refused, and only main knows. The files a job left as they were (`skip`) are rows too,
+  `skipped`, with the size and no SHA-256, since a nightly call would else read every file it
+  has: the first 1,000 of them, and `LIST_SHORTENED` for more.
 
 #### Format options *(call)*
 
@@ -3162,9 +3174,11 @@ also be called on its own.
   children, and `toft.dispatch.downloads.Delivery` is how a `download` writes, into a scope or
   for a shortcut. A module names its download (`FetchHandler.remote_file`). `downloads` also
   holds what every `download` shares when only the job learns what the source calls its file:
-  its params (`DownloadInto`), `fixed_name`, `source_name` and a dry run's `would_write`; and
-  `toft.dispatch.profiles` the refusals of a profile's settings (`port_setting`, `no_secret`,
-  ...). The limits
+  its params (`DownloadInto`), `fixed_name`, `source_name`, how a message shows a source's name
+  (`shown`) and a dry run's answer (`would_download`); a list of files brought one after another
+  within the call's limits (`Downloading` *(ticket 75)*); and
+  `toft.dispatch.profiles` a module's reading of its profile (`Profile`, `planned_profile`,
+  `job_profile`) and the refusals of its settings (`port_setting`, `no_secret`, ...). The limits
   (`max_rows`, `fetch_size`) are the calling module's, never files', and without the files
   plugin the call is `NEEDS_FILES`.
 - **A shortcut takes the read options** of `FileSource` (`format`, `columns`, `csv`, `excel`,
@@ -3313,7 +3327,9 @@ and the end-to-end secret path are Task 17b.
   boundary around a driver. On Windows' backend (`WinVaultKeyring`, by class name) a secret
   over 2560 bytes as UTF-16 (Credential Manager's limit, 1280 characters) is refused before
   it is kept, `SECRET_TOO_LONG`, also when keyring's `ChainerBackend` passes calls on to it;
-  a secret is never split across entries. A secret that is not text (a lone surrogate, from
+  a secret is never split across entries. A private key is a secret like any other, kept as its
+  file's text with its passphrase, if any, on the line after: an Ed25519 one fits, most RSA ones
+  do not *(ticket 75)*. A secret that is not text (a lone surrogate, from
   a broken paste or bytes that are not UTF-8) is refused on every backend, `SECRET_NOT_TEXT`:
   Credential Manager would keep it but never give it back, and keyring re-reads the
   tenant's entry on every later write. If an export's stage can't be removed after a failed
@@ -3428,7 +3444,8 @@ person using it.
   secret and `ask`: a terminal asks for it (Enter for none), and an encrypted file without
   one is `PASSPHRASE_REQUIRED`. Every entry is checked before any is written, with
   `vault.add`'s rules (name, tag, settings, classification, the platform's owners and
-  `connector_schema`); `local` is `PLATFORM_REMOVED` (hint `toft storage copy-in`). A
+  `connector_schema`); `local` is `PLATFORM_REMOVED` (hint `toft storage copy-in`), there and
+  wherever a profile's platform is looked up *(ticket 75)*. A
   refused entry is a warning with its code and fix, listed in `refused`, and the call is
   PARTIAL; the rest import. A name an active profile has is a conflict: without
   `on_conflict` the call writes nothing and fails `PROFILE_EXISTS`, listing the names (hint
@@ -4682,8 +4699,8 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     columns and rows). Show runs in main, so the same bound is on what JSON it parses: a
     document over 16 MiB (one of 16 MiB took a few seconds and 0.9 GiB) is not opened
     (`NO_PREVIEW`), and of JSON Lines only the whole lines in the first 16 MiB are read.
-- **The CLI splits `DIR/NAME`** for any params with `scope`, `dir` and `name` (G21), so
-  `toft files show raw 2026/a.csv` works.
+- **The CLI splits `DIR/NAME`** for any params with `scope` (or, for a file on a server,
+  `profile`), `dir` and `name` (G21), so `toft files show raw 2026/a.csv` works.
 - **No `storage.write_parquet`.** Its name answers "storage.write_parquet moved: use
   files.write" in the Dispatcher, the CLI and the facade (ticket 36; debox kept a table,
   `MOVED_OPERATIONS`). Storage has one writer, `WriteFile`.
@@ -4950,8 +4967,8 @@ did about a scope or a lake inside a folder is gone.
     MiB of CSV (3:1) packs in 3.28 s against 3.12 s, random bytes 1.23 s against 1.21 s,
     and zeros 0.28 s (read once to measure, then stored) against 0.25 s deflated.
 - **Shared.** Both stage in a temp scope as `files.write` does (`dispatch.calls.own_temp`:
-  made, and discarded with a warning when storage can't). `writing.disk_full` and
-  `reading.BROKEN_HINT` are shared; `sources.refuse_lake` is public for pack, and unpack's
+  made, and discarded with a warning when storage can't). `toft.dispatch.files.disk_full`
+  (a download's too) and `reading.BROKEN_HINT` are shared; `sources.refuse_lake` is public for pack, and unpack's
   target refusal is it too, with its own reason and hint.
 
 ### db (`toft-db`)
@@ -5200,13 +5217,48 @@ Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
 - **Feature.** `transfer[sftp]` (paramiko) covers the `sftp` platform.
 - **The `local` platform is gone *(call)*.** Outside files have one route, `storage.copy_in`,
   which reads local folders and network shares and already checks the path.
-- **Connector configs** as on main (`SftpConfig`, ...).
+  `vault add` refuses one. A profile can still be on it, left by someone's own plugin that owned
+  the platform, so a call that names one is `PLATFORM_REMOVED` too *(ticket 75)*.
+- **Connector config:** `SftpConfig`, whose one knob is `timeout_s` *(ticket 75)*.
+- **Profile settings** *(ticket 75)*: `host`, `user`, `port` (22), `fingerprint` and `base_dir`.
+- **The server's key is pinned in the profile** *(ticket 75)*. `fingerprint` holds it as
+  ssh-keygen writes it (`SHA256:...`): the old `host_key_sha256`, by a name the vault takes for
+  no secret. It is compared before any login is sent. A profile with none is
+  `HOST_KEY_UNKNOWN`, and `toft vault test` then shows the key the server presents, for the owner
+  to compare with what its administrator says and to keep with `toft vault edit`. So it does for
+  a `fingerprint` no key can have, which every other call refuses; another key is
+  `HOST_KEY_CHANGED`. Nothing is trusted on first use, a runtime never asks, and no setting turns
+  it off. The owner's `~/.ssh` (known hosts, keys, config) and ssh agent are never read.
+- **The secret is a password or a private key** *(ticket 75)*, told by its `-----BEGIN` line,
+  with the key's passphrase on the line after its last. The old `password_env` and key-file settings are
+  not ported: a key is read from memory, and never from or to a file.
+- **A server is untrusted** *(ticket 75)*. The names in a folder, the time its listing takes, the
+  files and the bytes of a download are capped. A size is the open file's own, and one that comes
+  short or grows is `SIZE_MISMATCH`. Links, devices and pipes are never read. An error never
+  repeats the server's words, and a name is shown with `?` for a control character. paramiko's
+  own time limits don't hold against a server that drips, so each step of it runs in a helper
+  thread with a limit. Nor does it doubt a number it is told: a packet above 256 KiB (OpenSSH's
+  own limit), a login's questions, a folder's names and a file's attributes are refused by the
+  number the server claims, before the key is compared or after. Measured
+  on a packet that claims 300 MB and on 2^32-1 questions: 43 and 44 MiB at the peak, where
+  paramiko alone took all it was given (1.2 GiB, and 100 MiB more each second).
+- **A name on a server is bytes** *(ticket 75)*. One that is no UTF-8 text is a file like the
+  others, not an error for its whole folder: the byte is `\xe9` in a report, in `dir` and in
+  `name`, and `_xe9` in the name of the file here. It is a lone surrogate inside the plugin,
+  never in a param, a report or a catalog. A wildcard in `name` is always one, as in `files`: a
+  file called `*.csv` can't hide the others, and is `[*].csv`.
 - **Operations:**
   - `connector_schema` (main);
-  - `probe(profile)` (runtime), the old `test`;
-  - `list(profile, dir="", name=None)` (runtime, S0). `name` may be a pattern;
+  - `probe(profile)` (runtime), the old `test`: it compares the key, logs in and opens the
+    folder the profile starts in;
+  - `list(profile, dir="", name=None)` (runtime, S0). `name` may be a pattern. It shows the first
+    1,000 names, and counts them all;
   - `download(profile, dir="", name, +FileTarget)` (runtime, S1), the old `fetch`. `name` may
-    be a pattern, and `to_name` defaults to each remote file's own name;
+    be a pattern, and `to_name` defaults to each remote file's own name. What can be known of
+    all the files is refused before the first byte (`FILE_EXISTS`, two of one name, a cap). One
+    that then fails does not stop the others, and the call is partial; a lost connection does.
+    A dry run asks the server nothing, so it can't say what a pattern matches, and its report
+    says that a file that isn't there would fail *(ticket 75)*;
   - `fetch_*(profile, dir="", name, format=None, ...)` (runtime, S0): the shortcut for one
     remote file, with `FileSource`'s read options.
 

@@ -595,6 +595,8 @@ def test_if_exists_is_the_rule_storage_write_file_has():
         ("é", "é"),  # no normalization: storage spells it
         ("x" * 255, "x" * 255),
         ("é" * 127, "é" * 127),  # 254 bytes
+        ("caf\udce9.csv", "caf_xe9.csv"),  # a byte that is no UTF-8 (surrogateescape)
+        ("\ud800.csv", "_.csv"),  # half of a character
     ],
 )
 def test_a_name_from_outside_keeps_its_last_segment_with_forbidden_characters_replaced(

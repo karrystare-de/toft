@@ -28,15 +28,17 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
+import errno
 import re
 import string
 import sys
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
+from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, get_args
 
 from toft.core.classification import Classification
 from toft.core.config import Config, field_default
@@ -81,6 +83,7 @@ _BLOCK_FORMATS: dict[str, tuple[str, ...]] = {  # option block -> the formats it
     "xml": ("xml",),
 }
 _BLOCK_OF = {f: block for block, formats in _BLOCK_FORMATS.items() for f in formats}
+_NOT_UTF8 = re.compile("[\udc80-\udcff]")
 _PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 _WILDCARDS = frozenset("*?[")
 # a source's name and its parts, as `check_name_template` stands in for them while planning
@@ -668,6 +671,11 @@ class ReadOptions(Params):
         return _as_block(getattr(self, block), _BLOCK_CLASSES[block])
 
 
+def is_pattern(name: str) -> bool:
+    """Whether a file's name, in a scope or on a server, is a pattern: it has `*`, `?` or `[`."""
+    return not _WILDCARDS.isdisjoint(name)
+
+
 @dataclass(frozen=True, kw_only=True)
 class _FilePlace(Params):
     """Where `FileSource`'s file is: apart from its class, so that these fields come before
@@ -713,7 +721,7 @@ class FileSource(ReadOptions, _FilePlace):
 
     def is_pattern(self) -> bool:
         """Whether `name` is a pattern (`*`, `?` or `[`): a folder's files whose names match."""
-        return self.name is not None and not _WILDCARDS.isdisjoint(self.name)
+        return self.name is not None and is_pattern(self.name)
 
     def source_format(self) -> FileFormat:
         """The format: `format`, or else the file name's extension (FORMAT_REQUIRED without
@@ -839,13 +847,21 @@ class DownloadTarget(Protocol):
 # -- names and templates ----------------------------------------------------------------------
 
 
+def bytes_written_out(name: str, mark: str) -> str:
+    """`name` with each byte that is no UTF-8 text (a lone surrogate, as Python's
+    `surrogateescape` keeps one) as `mark` and its two digits, so that two such names differ."""
+    return _NOT_UTF8.sub(lambda byte: f"{mark}{ord(byte[0]) - 0xDC00:02x}", name)
+
+
 def safe_name(raw: str) -> str:
     """A file name safe to make anywhere, from a name that came from a source (a remote
     file's, an attachment's): its last segment, with the characters Windows forbids replaced
-    by `_` and a trailing dot or space dropped (Windows drops them). INVALID_NAME for a name
+    by `_`, a byte that is no UTF-8 written out (`caf_xe9.csv`), and a trailing dot or space
+    dropped (Windows drops them). INVALID_NAME for a name
     that is empty, a Windows device name or longer than 255 bytes. Never for a caller's own
     name: `check_name_template` refuses one that is not plain."""
-    name = FORBIDDEN.sub("_", re.split(r"[\\/]", raw)[-1]).rstrip(" .")
+    name = bytes_written_out(re.split(r"[\\/]", raw)[-1], "_x")
+    name = FORBIDDEN.sub("_", name).rstrip(" .")
     why = name_problem(name)
     if why is None:
         return name
@@ -1009,6 +1025,29 @@ def staging_file(request: Request, name: str) -> ScopedPath:
     return temp_scope(_temp_of(request), writable=True) / safe_name(name)
 
 
+@contextmanager
+def onto_disk(staged: ScopedPath, name: str | None = None) -> Iterator[IO[bytes]]:
+    """`staged`, a file in the call's temp scope, open to write; a full disk is DISK_FULL,
+    naming the file (`name`: what the caller calls it, when that is not its own)."""
+    try:
+        with staged.open("wb") as sink:
+            yield sink
+    except OSError as exc:
+        if exc.errno != errno.ENOSPC:
+            raise
+        raise disk_full(staged.name if name is None else name) from None
+
+
+def disk_full(name: str) -> HandlerError:
+    """DISK_FULL: the disk filled up while a call made `name` in its temp scope."""
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "DISK_FULL",
+        f"the disk filled up while writing {name}, which was not kept",
+        "Free space on the disk that holds TOFT_HOME, then try again.",
+    )
+
+
 def _temp_of(request: Request) -> str:
     """The folder of the call's temp scope; NOT_PLANNED when it has none."""
     planned = _planned(request)
@@ -1112,19 +1151,27 @@ def download_report(
                 "This is a toft bug: storage.write_file's report carries scope, rel_path, "
                 "size, sha256 and action. Report it with the run id.",
             )
-        folder, name = split_dir_name(str(report["rel_path"]))
         rows.append(
-            {
-                "source": params.get("source_name"),
-                "to_scope": report["scope"],
-                "to_dir": folder,
-                "to_name": name,
-                "size": report["size"],
-                "sha256": report["sha256"],
-                "action": report["action"],
-            }
+            download_row(
+                params.get("source_name"),
+                report["scope"],
+                str(report["rel_path"]),
+                size=report["size"],
+                sha256=report["sha256"],
+                action=report["action"],
+            )
         )
     return rows
+
+
+def download_row(
+    source: str | None, scope: str, path: str, *, size: int, sha256: str | None, action: str
+) -> dict[str, Any]:
+    """A file's row in a download's report: where it came from and what is at `path` in
+    `scope` now (`sha256` None: nobody read it)."""
+    folder, name = split_dir_name(path)
+    return {"source": source, "to_scope": scope, "to_dir": folder, "to_name": name,
+            "size": size, "sha256": sha256, "action": action}  # fmt: skip
 
 
 __all__ = [
@@ -1147,6 +1194,7 @@ __all__ = [
     "fill_dir_template",
     "fill_name_template",
     "format_of",
+    "is_pattern",
     "options_for_writing",
     "own_name",
     "path_in_folder",
