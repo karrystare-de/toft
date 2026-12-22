@@ -14,9 +14,11 @@ from toft.artifacts import fields
 from toft.artifacts.base import ID, WARNINGS, Report
 from toft.artifacts.catalog import LinkRow
 from toft.artifacts.filters import FilterParams, Narrow, known_types
-from toft.artifacts.levels import PREFIX, Found, Levels, as_seen, is_run
+from toft.artifacts.levels import Found, Levels, as_seen, is_run
 from toft.artifacts.reads import DEPTH_MAX, Read, check_depth, link_ref, links_of
 from toft.contracts import Issue
+from toft.core.personal import PREFIX
+from toft.core.search import check_limit
 from toft.dispatch import Request
 
 
@@ -73,7 +75,7 @@ class Graph(Read):
     }
 
     def run(self, levels: Levels, p: GraphParams, r: Request) -> Report:
-        fields.check_limit(p.limit)
+        check_limit(p.limit)
         if p.id is None and p.depth != 1:
             raise fields.invalid(
                 "a depth goes with an artifact, and none is given",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 import pytest
@@ -173,6 +174,20 @@ def test_a_list_example_is_offered_only_where_a_list_is_taken():
     assert e.hint == "Set `names` to a value of type frozenset[str]."
     e = refused(lambda: Shapes(one=["a", "b"]))
     assert e.hint == 'Set `one` to a list or tuple of 1 value (str), e.g. `one=["id"]`.'
+
+
+@dataclass(frozen=True, kw_only=True)
+class OneOrMany(Config):
+    value: str | int | None | Sequence[str] = None
+
+
+def test_a_field_that_takes_a_scalar_too_gets_the_list_example_only_for_a_list():
+    """A value of no type the field takes (a date) was not meant as a list, when the field
+    takes text or a number too: its hint names the field's type, never a list's shape."""
+    e = refused(lambda: OneOrMany(value=date(2026, 12, 22)))
+    assert e.hint == "Set `value` to a value of type str | int | None | Sequence[str]."
+    e = refused(lambda: OneOrMany(value=["a", 1]))  # a list with a wrong item: a list was meant
+    assert e.hint == 'Set `value` to a list or tuple of str, e.g. `value=["id"]`.'
 
 
 @dataclass(frozen=True, kw_only=True)

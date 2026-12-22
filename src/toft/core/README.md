@@ -9,18 +9,19 @@ tenant a call runs in:
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory`, `did_you_mean` and `with_names`. |
 | `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
-| `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out. |
+| `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out; `holds_credential`: whether text holds what `redact` hides, for what refuses it. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
-| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `is_reserved`, `slug`. |
+| `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug`. |
 | `sizes.py` | `human_size` (`3.4 GiB`) and `Progress`, a long copy's progress lines. |
 | `ages.py` | `parse_age`: `90s`, `30m`, `1h` or `2d` as a `timedelta`; `parse_moment`: an age back from now, or an ISO time; `stamp`: a moment as UTC ISO text to the millisecond, so stamps compare as text. |
-| `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps. |
+| `catalog.py` | `Catalog`: a module's own SQLite file, migrated in numbered steps; `for_tenant` gives a tenant's, `existing` gives it only when the file is there (a read makes nothing). |
+| `search.py` | Search over a catalog's search index: `fts_query` (a person's words as an FTS5 query with no syntax), `HIGHLIGHT` (the mark around a snippet's matched word), `bounded_snippet` (a few words around each match), `check_limit` (a search's or a list's `limit`), and `IndexedCatalog`, a catalog with a search index (`SearchIndex`) that tells a doctor what is wrong with it (`index_problem`), makes it again (`rebuild_index`), and turns a damaged or missing one into `SEARCH_INDEX_STALE` with the repair command. |
 | `tenant.py` | `toft_home`, `TenantContext`, the tenant list (`TenantCatalog`), `resolve_tenant`, `locked_out`, and `default_environment` (`TOFT_ENVIRONMENT`). |
 | `paths.py` | `TOFT_HOME`'s layout names, `locate` (where a path lies under `TOFT_HOME`, by file identity), `refuse_other_tenant`, `make_private_folder`, `same_name_key` (one key for one name: NFC, then casefolded on Windows and macOS), and `path_too_long` / `held_open` for Windows' errors. |
 | `scoped_paths.py` | The three kinds of path a handler holds (`ScopedPath`, `OutsidePath`, `ReadOnlyPath`) and `relative_parts`. |
 | `packages.py` | `check_packages`: the rule for a plain package a person names (a requirement from the index: no path, URL, option or toft itself, refused by position, never by value), and `normal`, a package name's comparable form. |
-| `personal.py` | `PERSONAL`, the personal level's name, and `personal_read_only`, the error a tenant session gets for changing it. |
+| `personal.py` | `PERSONAL`, the personal level's name; `PREFIX` (`personal:`), `personal_part` and `from_tenant`, how a call from a tenant names one of personal's things; `personal_read_only` and `refuse_change`, the error a tenant session gets for changing one; and `personal_catalog`, personal's catalog opened read-only from a tenant, `CATALOG_OUTDATED` with the command that brings it up to date when it is older than this toft. |
 | `processes.py` | A process named once only (`ProcessIdentity`: its pid and start time, and on Windows its job object's name), so any process tells whether it still runs (`alive`, never fooled by a reused pid) and ends it with what it started (`end`): a job's worker, which outlives the kernel that started it. |
 | `jupyter.py` | A tenant's JupyterLab servers (`Servers`: start, find, wait for, stop, the page that opens one logged in), named by the caller (`Names`: its runtime folder, failure codes, list command and contents manager) and run through `Processes` (`LOCAL`, or a fake). A server reads no Jupyter config but toft's (`jupyter_variables`, its temporary files in its runtime folder too), its guarding settings and server extensions are pinned on its command line (`PINNED`, `EXTENSIONS`, the terminal's only when the caller turns it on), its kernels start from toft's spec (`kernel_spec`), `within_root` tells a contents manager what lies in its root, `kernel_variables` is what its kernels get, and `find_code` / `launch` run VS Code's `code` command. The notebook module runs both through it. |
 | `checkout.py` | toft's own checkout, when main is installed from one (`checkout`), its `uv.lock` (`lock`), its plugins' and kits' `pyproject.toml` read for a module (`described`: each folder's `[project]` and `[tool.<table>]` tables, or why they can't be read), and a feature's parts (`split_feature`, `feature_text`: `db[oracle]`). |
@@ -119,7 +120,9 @@ A value nests at most `MAX_NESTING` (100) lists, tuples, sets, mappings or confi
 inside another. A deeper one, or one that holds itself, is `INVALID_PARAMS` (`` `data`: lists
 or mappings nested deeper than 100``), checked level by level before anything walks the
 value: finding its secrets and what run history keeps recurse, and Python stops at about 1000
-frames. CLI JSON too deep for Python to read is refused with the same words.
+frames. CLI JSON too deep for Python to read is refused with the same words. An operation
+that reads a value out of a param's text (JSON given as text: lookups' `--json-value`) checks
+it with `nested_too_deep` and refuses it with `too_deep(params_cls, field)`, in the same words.
 
 A field's choices are a `Literal` or a `StrEnum` (`Classification`, from
 `toft.core.classification`), optional or not (`Literal["a", "b"] | None`): the CLI lists and
@@ -164,7 +167,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 |---|---|
 | `help` | The field's help, for `--help`, the facade's docstring and the console's forms. |
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
-| `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`), never the items. None stays None. |
+| `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`; a number is one), never the items. None stays None. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
 | `complete` | What the shell completes for it: `profile`, `scope` or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |

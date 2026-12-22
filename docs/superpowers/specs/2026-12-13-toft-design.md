@@ -803,8 +803,8 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     to write is still refused *(ticket 18 review)*. The console shows personal items read-only inside a tenant, and a tenant's
     graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
-    pipeline, a preset, a template, a kit), the tenant first takes a copy ("Use here"),
-    linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
+    pipeline, a preset, a template, a kit, a lookup *(owner, 2026-12-22)*), the tenant first
+    takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
     items, so editing personal never changes a tenant's results, and no ticket carries
     personal's paths.
   - **Names *(owner)*.** A plain name always means the tenant's own item; a personal one
@@ -1510,6 +1510,12 @@ plugin's light part, and goes through the normal gates.
   `planner.profile` automatically, and the plugin's base `run` feature is always added. A
   `dry_run=True` call is planned with no write answers and no deferred writes, so it cannot
   write by construction.
+- **An asked plugin is a feature.** The worker loads every module the ticket names (its
+  operation, children, answers and deferred writes), so each plugin an answer or a deferred
+  grant names joins the plan's features as its base feature: `ask lookups.get(name)` alone
+  adds `lookups`. A module with no `toft-<name>` distribution (a managing one) comes with
+  toft and adds none, the rule the ticket's `plugin_versions` uses. Explain names them as the
+  call would; a dry run, which defers nothing, adds none for its writes *(ticket 73)*.
 - **Explain mode.** `Planner.for_explain` plans like a dry run: a write ask is refused, no
   grant is deferred, and no secret is fetched. `profile` still resolves the profile.
 - **Planner errors.** Each one has a hint that says how to fix it:
@@ -2815,7 +2821,7 @@ to select which package to install")*.
 | mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
-| lookups | none | none | set, get, list, remove, search (grows into Dictionaries, later phase) | LookupCatalog | none |
+| lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | none | none | documents, templates, versions, search, library, context, doctor | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
@@ -4800,9 +4806,37 @@ Ported from `git show dc3289409f21:src/debox/queries/`.
 
 Ported from `git show dc3289409f21:src/debox/registry/lookups.py`. Small named reference
 values.
-- **Everything runs in main.** `LookupCatalog`.
-- **Operations:** `set`, `get`, `list`, `remove` and `search`. Planners read values with
-  `ask lookups.get(name)`.
+- **Everything runs in main.** `LookupCatalog`, with its search index of each lookup's name,
+  description, tags and value.
+- **Operations:** `set`, `get`, `list`, `remove`, `search`, `copy` and `doctor`. Planners read values
+  with `ask lookups.get(name)`, which alone makes `lookups` a feature of the job (see
+  "Planning a call: features"). History, diff, export and import are not ported *(ticket 73)*.
+- **A value is JSON, at most 1 MiB** *(ticket 73)*. The param is `data` (`value` is
+  dispatch's own keyword). A value JSON cannot hold is `INVALID_VALUE`. The Dispatcher's
+  check of `data`'s declared type refuses a date, a set or bytes as the whole value, since a
+  params field is never `Any`, and one nested deeper than core's `MAX_NESTING` (100), as
+  `INVALID_PARAMS` with the JSON types or the limit in the hint (settled in review); JSON
+  text given with `--json-value` is refused in the same words once read. A word on the CLI is text (`007`
+  stays `007`). Run history keeps a value's size, never the value.
+- **No credential in a lookup** *(ticket 73)*. A key that names or holds a secret, and a text
+  that holds a credential (a URL with a login, a connection string, a token), is
+  `SECRET_IN_SETTINGS`, by the vault's rule (`holds_credential`, `is_secret_name`).
+- **Names are catalog rows, not files** *(ticket 73)*: the row name rule
+  (`validate_row_name`), the segment's pattern without Windows' file rules.
+- **Levels** as artifacts' *(ticket 73)*: from a tenant, `personal:NAME` reads personal's,
+  read-only, by hand; list and search give personal's after the tenant's and leave an
+  outdated personal out with a `CATALOG_OUTDATED` warning.
+- **Copy to use** *(owner, 2026-12-22)*: a tenant's runs and jobs use only its own lookups.
+  `get personal:NAME` with a caller (a plan's `ask`, another operation's call) is
+  `PERSONAL_NOT_COPIED`, whose hint is `toft lookups copy personal:NAME`. `lookups.copy`
+  (S1, main) copies the value, tags and description into the tenant, keeping
+  `derived_from: personal:NAME` in the row (a lookup is no artifact, so there is no link);
+  copying again refreshes the copy, and a lookup of that name that is no copy is never
+  overwritten (`LOOKUP_EXISTS`, `--to` names the copy). `list` and `search` never give a value; a
+  search's snippet is a few words around the match, and a lookup named by the words ranks
+  first.
+- **Doctor** *(ticket 73)*: `SEARCH_INDEX_STALE` (`--repair` makes the index again from the
+  rows) and, from a tenant, `CATALOG_OUTDATED` for personal's.
 
 ### httpapi (`toft-httpapi`)
 

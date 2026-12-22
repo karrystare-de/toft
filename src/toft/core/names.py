@@ -1,6 +1,8 @@
 """Shared name rules: a scope segment (and so a runtime's name) follows one, a tenant's name
 (and so an environment's) the other, which takes no dot. Both refuse a Windows reserved name.
-A file or folder name follows Windows' rule (`name_problem`, `WINDOWS_NAME_RULE`)."""
+A catalog row's name (a lookup's) follows the segment's pattern alone, as it is no file
+(`validate_row_name`). A file or folder name follows Windows' rule (`name_problem`,
+`WINDOWS_NAME_RULE`)."""
 
 from __future__ import annotations
 
@@ -12,6 +14,10 @@ SEGMENT_RULE = "^[a-z0-9][a-z0-9_.-]{0,99}$"
 SEGMENT = re.compile(SEGMENT_RULE)
 TENANT_NAME_RULE = "^[a-z0-9][a-z0-9_-]{0,99}$"
 TENANT_NAME = re.compile(TENANT_NAME_RULE)
+# A catalog row's name (a lookup's) is no file: the segment's pattern, with none of Windows'
+# file rules, so `aux.codes` and `x.` are names.
+ROW_NAME_RULE = SEGMENT_RULE
+ROW_NAME = re.compile(ROW_NAME_RULE)
 
 # Device names Windows refuses as file or folder names, in any case and with any extension
 # (the one list every name rule uses). COM and LPT take 0-9 and the superscripts 1-3
@@ -56,6 +62,10 @@ SEGMENT_HINT = _hint(
     SEGMENT_RULE, "lower-case letters, digits, `_`, `.` and `-`", ", don't end in a dot"
 )
 TENANT_NAME_HINT = _hint(TENANT_NAME_RULE, "lower-case letters, digits, `_` and `-`")
+ROW_NAME_HINT = (
+    f"Names match {ROW_NAME_RULE} (lower-case letters, digits, `_`, `.` and `-`, starting "
+    "with a letter or digit, at most 100 characters)."
+)
 
 
 def is_reserved(segment: str) -> bool:
@@ -113,6 +123,17 @@ def validate_tenant_name(name: str, what: str = "tenant name") -> str:
     if why is None:
         return name
     raise _invalid(what, why, TENANT_NAME_HINT)
+
+
+def validate_row_name(name: str, what: str) -> str:
+    """`name` when it follows the row name rule, a catalog row's (a lookup's): the pattern
+    alone, since the name is no file; else INVALID_NAME, whose hint states the rule. As for a
+    segment, the name is not repeated."""
+    if not isinstance(name, str):
+        raise _invalid(what, "is not text", ROW_NAME_HINT)
+    if not ROW_NAME.fullmatch(name):
+        raise _invalid(what, "breaks the name rule", ROW_NAME_HINT)
+    return name
 
 
 def _broken(name: object, pattern: re.Pattern[str]) -> str | None:

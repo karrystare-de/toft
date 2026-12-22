@@ -185,3 +185,11 @@ def test_main_and_its_first_party_plugins_bound_each_package_alike():
     }
     assert "dataset" in plugins  # deltalake and pyarrow: main's and the dataset feature's
     assert differing_bounds(main, plugins) == []
+
+
+def test_main_writes_lakes_itself_so_its_main_extra_has_deltalake():
+    """ADR 0004: main runs dataset's writes, so deltalake is in main's `main` extra by its own
+    name; the plugin's other drivers stay in its `run` extra."""
+    main = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    named = {Requirement(r).name for r in main["project"]["optional-dependencies"]["main"]}
+    assert {"deltalake", "toft-dataset"} <= named

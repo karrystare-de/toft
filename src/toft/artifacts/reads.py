@@ -16,9 +16,11 @@ from toft.artifacts.catalog import (
     LinkRow,
     Stage,
 )
-from toft.artifacts.levels import PREFIX, RUN, UNREAD, Found, Levels, as_seen, is_run
+from toft.artifacts.levels import RUN, UNREAD, Found, Levels, as_seen, is_run
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.personal import PREFIX
+from toft.core.search import check_limit
 from toft.dispatch import Request
 
 RECENT_RUNS = 500  # `recent` reads this many of the latest runs
@@ -175,7 +177,7 @@ class Find(Read):
     params_cls = FindParams
 
     def run(self, levels: Levels, p: FindParams, r: Request) -> Report:
-        fields.check_limit(p.limit)
+        check_limit(p.limit)
         if p.exact and p.name is None:
             raise fields.invalid(
                 "--exact matches --name whole, and no name is given",
@@ -216,7 +218,7 @@ class Recent(Read):
     recorded = False  # resolving @last must never become the last run itself
 
     def run(self, levels: Levels, p: RecentParams, r: Request) -> Report:
-        fields.check_limit(p.limit)
+        check_limit(p.limit)
         types = self.types(p)
         seen: dict[str, str] = {}  # artifact id -> the newest run that touched it
         for run in self.latest_runs():

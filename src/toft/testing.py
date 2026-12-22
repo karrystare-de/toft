@@ -12,7 +12,8 @@ operation keeps to its ticket when it asks through its own context.
 
 Its vault keeps secrets in a `MemorySecrets`, never the OS keyring; `add_profile` adds a
 profile through `vault.add`, as a person would. `folder_link` and `remove_folder_link` make
-and remove a link to a folder, as a test of a planted link needs, on every system.
+and remove a link to a folder, as a test of a planted link needs, on every system. `run_cli`
+runs the CLI in the test's process, as a terminal or not.
 """
 
 from __future__ import annotations
@@ -101,6 +102,22 @@ class MemorySecrets:
 
     def unusable(self) -> str | None:
         return None  # memory always keeps
+
+
+def run_cli(
+    argv: Sequence[str], capsys: Any, monkeypatch: Any, *, tty: bool | None = None
+) -> tuple[int, str, str]:
+    """`toft ARGV...` run in this process: its exit code, stdout and stderr (pytest's `capsys`
+    reads them). With `tty`, stdin and stdout are a terminal or not for it; it is set at each
+    call, as pytest swaps its own stdout in after the fixtures. None leaves them as they are."""
+    from toft.cli import main  # the CLI imports every module's: only a CLI test needs it
+
+    if tty is not None:
+        monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
+        monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
+    code = main(list(argv))
+    out, err = capsys.readouterr()
+    return code, out, err
 
 
 class InlineExplain(Explain):
