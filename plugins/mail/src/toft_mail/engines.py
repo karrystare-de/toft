@@ -8,9 +8,10 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from toft.core.errors import HandlerError
 from toft.core.shell import word
 from toft.dispatch import HandlerContext, profiles
-from toft.dispatch.http import Connection, HttpClient, Key, NoToken, TokenAccess, Transport
+from toft.dispatch.http import Access, Key, NoToken, TokenAccess, Transport, job_client
 from toft.dispatch.profiles import Profile, level_of, no_secret
 from toft_mail import errors
 from toft_mail.configs import EWS, OWA, EwsConfig, MailConfig, OwaConfig
@@ -71,26 +72,21 @@ def _graph(
     config: MailConfig,
 ) -> GraphMailbox:
     transport = open_transport()
-    connection = Connection(
-        errors=errors.GraphErrors(profile.name, settings),
-        transport=transport,
-        timeout_s=profile.config.timeout_s,
-    )
-    key = Key(
-        profile=profile.name,
-        secret=secret,
-        connection=connection,
-        mark_secret=context.mark_secret,
-    )
 
-    def refused(answer: NoToken) -> Exception:
+    def refused(answer: NoToken) -> HandlerError:
         return errors.token_refused(profile.name, settings.login, answer)
 
-    client = HttpClient(
-        settings.graph,
-        connection,
-        TokenAccess(settings.tokens, _token_form(settings, secret), key, refused),
-        retries=profile.config.retries,
+    def access(key: Key) -> Access:
+        return TokenAccess(settings.tokens, _token_form(settings, key.secret), key, refused)
+
+    client = job_client(
+        profile,
+        secret,
+        context,
+        site=settings.graph,
+        errors=errors.GraphErrors(profile.name, settings),
+        transport=transport,
+        access=access,
         headers=(IMMUTABLE_IDS,),
     )
     return GraphMailbox(

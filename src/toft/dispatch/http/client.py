@@ -20,13 +20,19 @@ from __future__ import annotations
 import itertools
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import quote, urljoin, urlsplit
 
-from toft.dispatch.http.access import Access
+from toft.dispatch.http.access import Access, Key
 from toft.dispatch.http.bodies import Body
 from toft.dispatch.http.connection import MAX_WAIT_S, Again, Connection
+from toft.dispatch.http.errors import HttpErrors
 from toft.dispatch.http.sites import PORTS, URL_CHARS, Site, encoded_query
-from toft.dispatch.http.transport import USER_AGENT, Answer, Sent
+from toft.dispatch.http.transport import USER_AGENT, Answer, Sent, Transport
+
+if TYPE_CHECKING:
+    from toft.dispatch.handler import HandlerContext
+    from toft.dispatch.profiles import Profile
 
 JSON_TYPE = "application/json"
 REDIRECTS = frozenset({301, 302, 303, 307, 308})
@@ -171,6 +177,42 @@ class HttpClient:
             body=call.body,
         )
         return self._connection.send(sent, place)
+
+
+class Patience(Protocol):
+    """What a platform's connector config says of its server: how long a job waits for each part
+    of an answer, and how often it asks again."""
+
+    @property
+    def timeout_s(self) -> float: ...
+
+    @property
+    def retries(self) -> int: ...
+
+
+def job_client(
+    profile: Profile[Any, Patience],
+    secret: str,
+    context: HandlerContext,
+    *,
+    site: Site,
+    errors: HttpErrors,
+    transport: Transport,
+    access: Callable[[Key], Access],
+    headers: Sequence[tuple[str, str]] = (),
+) -> HttpClient:
+    """The client of the job in `context`, on `profile`, whose requests go to `site` through
+    `transport`. `access` makes what the profile logs in with of its `secret` ("" for none)."""
+    connection = Connection(errors=errors, transport=transport, timeout_s=profile.config.timeout_s)
+    key = Key(
+        profile=profile.name,
+        secret=secret,
+        connection=connection,
+        mark_secret=context.mark_secret,
+    )
+    return HttpClient(
+        site, connection, access(key), retries=profile.config.retries, headers=headers
+    )
 
 
 def _ascii(link: str) -> str:

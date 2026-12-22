@@ -10,7 +10,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
 from toft.dispatch import HandlerContext
-from toft.dispatch.http import Connection, HttpClient, Key, Transport
+from toft.dispatch.http import HttpClient, Transport, job_client
 from toft.dispatch.profiles import Profile, job_secret, level_of
 from toft_httpapi import settings as profile_settings
 from toft_httpapi.configs import HTTP, HttpConfig
@@ -29,26 +29,17 @@ def open_transport() -> Transport:
 
 def open_client(profile: HttpProfile, context: HandlerContext) -> HttpClient:
     """The client of a job's profile, with its secret (answered from the ticket)."""
-    secret = None
-    if profile.settings.logs_in:
-        secret = job_secret(profile.name, context)
-    connection = Connection(
+    settings = profile.settings
+    secret = job_secret(profile.name, context) if settings.logs_in else None
+    return job_client(
+        profile,
+        secret or "",
+        context,
+        site=settings.site,
         errors=ApiErrors(profile.name),
         transport=open_transport(),
-        timeout_s=profile.config.timeout_s,
-    )
-    key = Key(
-        profile=profile.name,
-        secret=secret or "",
-        connection=connection,
-        mark_secret=context.mark_secret,
-    )
-    return HttpClient(
-        profile.settings.site,
-        connection,
-        profile.settings.login.access(key),
-        retries=profile.config.retries,
-        headers=profile.settings.headers,
+        access=settings.login.access,
+        headers=settings.headers,
     )
 
 

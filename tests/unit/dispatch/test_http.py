@@ -5,25 +5,32 @@ the real transport there too (`test_transport.py`)."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
+from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.http import (
     Call,
-    Connection,
     Failure,
     HttpClient,
     HttpErrors,
-    Key,
     NoToken,
     Site,
     TokenAccess,
+    job_client,
 )
+from toft.dispatch.profiles import Profile
 from toft.testing import FakeAnswer, FakeServer, http_answer, http_broken
 
 SITE = Site("https", "box.test", 443, "/v1")
 LOGIN = Site("https", "login.test", 443, "/token")
 SECRET = "s3cr3t-of-a-test"
+README = Path(__file__).parents[3] / "plugins" / "README.md"
+marked: list[str] = []  # what a client says is a secret
 
 
 class BoxErrors(HttpErrors):
@@ -41,16 +48,29 @@ def server() -> FakeServer:
     return FakeServer()
 
 
+def profile(settings: object = None, retries: int = 0) -> Profile:
+    config = SimpleNamespace(timeout_s=5, retries=retries)
+    return Profile("b", settings, config, Classification.INTERNAL)
+
+
 def client(server: FakeServer, seen: list[NoToken] | None = None, **more) -> HttpClient:
     def refused(answer: NoToken) -> HandlerError:
         if seen is not None:
             seen.append(answer)
         return HandlerError(ErrorCategory.PERMISSION, "NO_TOKEN", answer.why, "-")
 
-    connection = Connection(errors=BoxErrors("b"), transport=server, timeout_s=5)
-    key = Key(profile="b", secret=SECRET, connection=connection, mark_secret=lambda text: None)
-    access = TokenAccess(LOGIN, [("grant_type", "x"), ("password", SECRET)], key, refused)
-    return HttpClient(SITE, connection, access, **more)
+    return job_client(
+        profile(),
+        SECRET,
+        SimpleNamespace(mark_secret=marked.append),
+        site=SITE,
+        errors=BoxErrors("b"),
+        transport=server,
+        access=lambda key: TokenAccess(
+            LOGIN, [("grant_type", "x"), ("password", key.secret)], key, refused
+        ),
+        **more,
+    )
 
 
 def get(c: HttpClient, limit: int = 1000) -> bytes:
@@ -151,3 +171,28 @@ def test_what_goes_wrong_with_a_token_request_is_said_of_the_sign_in_server(serv
     assert caught.value.code == code and "its token request" in caught.value.message
     assert "the box" not in said.lower() and "box_url" not in said
     assert "files (filter)" not in said, "less of a token can't be asked for"
+
+
+def test_a_token_is_a_secret_of_the_job(server):
+    marked.clear()
+    server.on("/token", http_answer({"access_token": "t1"}))
+    server.on("/v1/files", http_answer(b"ok"))
+    get(client(server))
+    assert marked == ["t1"]
+
+
+def test_the_readme_s_example_works(server):
+    part = README.read_text("utf-8").partition("\n## HTTP\n")[2].partition("\n## ")[0]
+    (code,) = re.findall(r"```python\n(.*?)```", part, re.S)
+    names: dict = {}
+    exec(code, names)
+    box = profile({"box_url": "https://box.test/v1"}, retries=1)
+    context = SimpleNamespace(mark_secret=marked.append)
+    server.on("/v1/files", http_answer(b"", 503), http_answer(b"a.csv b.csv"))
+    assert names["list_files"](box, SECRET, context, server) == ["a.csv", "b.csv"]
+    assert server.headers()["authorization"] == f"Bearer {SECRET}" and server.pauses == [1]
+    assert server.query() == [("sort", "name")]
+    server.on("/v1/files", http_answer(b"", 404))
+    with pytest.raises(HandlerError) as caught:
+        names["list_files"](box, SECRET, context, server)
+    assert caught.value.code == "BOX_FAILED" and "status 404" in caught.value.message
