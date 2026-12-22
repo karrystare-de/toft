@@ -6,8 +6,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from toft.core.classification import Classification
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
+from toft.dispatch.files import CsvOptions, FileTarget, ParquetOptions
 from toft_db.platforms import PLATFORMS
 
 PROFILE = {
@@ -20,7 +22,16 @@ _CALL_HELP = (
     "{example}; ignored for a profile on another platform."
 )
 
-Verb = Literal["probe", "list", "show"]
+Verb = Literal["probe", "list", "show", "fetch"]
+DownloadFormat = Literal["parquet", "csv", "sql"]
+SQL_HELP = (
+    "The query: one SELECT (or WITH ... SELECT); its values go in binds, as :name (Oracle, "
+    "SQLite) or %(name)s (PostgreSQL)."
+)
+BINDS_HELP = (
+    "The query's bind values by name, e.g. region=EU: text, numbers, true/false or null. "
+    "They reach only the database: run history, logs and errors never keep them."
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -76,6 +87,63 @@ class ShowParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class SourceParams(Params):
+    """What the fetch verbs read: a query on a profile's database, and its binds."""
+
+    profile: str = field(metadata=PROFILE)
+    sql: str = field(metadata={"help": SQL_HELP, "positional": True})
+    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})
+    oracle: Mapping[str, Any] = _call_values("oracle")
+    postgres: Mapping[str, Any] = _call_values("postgres")
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadParams(FileTarget):
+    """`db.download`'s: the rows of a query, or the DDL of objects, as files in a scope."""
+
+    profile: str = field(metadata=PROFILE)
+    sql: str | None = field(
+        default=None,
+        metadata={"help": "The query whose rows to write (parquet or csv). " + SQL_HELP},
+    )
+    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})
+    objects: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "The objects whose DDL to write (format sql), each NAME or SCHEMA.NAME: one "
+            "file each, {object}.sql (the object as named here) unless to_name says otherwise."
+        },
+    )
+    format: DownloadFormat = field(
+        default="parquet",
+        metadata={"help": "parquet or csv for the rows of sql; sql for the DDL of objects."},
+    )
+    csv: CsvOptions | dict[str, Any] = field(
+        default_factory=dict,
+        metadata={"help": 'CSV options, as JSON, e.g. {"delimiter": ";"} (default: none).'},
+    )
+    parquet: ParquetOptions | dict[str, Any] = field(
+        default_factory=dict,
+        metadata={"help": 'Parquet options, as JSON, e.g. {"compression": "snappy"}.'},
+    )
+    to_name: str | None = field(
+        default=None,
+        metadata={
+            "help": "The file name: needed for the rows of sql (e.g. orders_{date}.parquet); "
+            "for objects, default {object}.sql. May use {date}, {time} and {run_id}, and for "
+            "objects {name}, {stem} and {ext}.",
+            "ask": True,
+        },
+    )
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={"help": "Let the scope take files up to this level, for this call."},
+    )
+    oracle: Mapping[str, Any] = _call_values("oracle")
+    postgres: Mapping[str, Any] = _call_values("postgres")
+
+
+@dataclass(frozen=True, kw_only=True)
 class FileParams(Params):
     """`db.sqlite`'s: a database file and what to do with it (one of the public verbs)."""
 
@@ -86,7 +154,9 @@ class FileParams(Params):
         # beside it (types/sqlite)
         metadata={"help": "The SQLite database file.", "outside": Outside()}
     )
-    verb: Verb = field(metadata={"help": "What to do: probe, list or show."})
+    verb: Verb = field(metadata={"help": "What to do: probe, list, show or fetch."})
     schema: str | None = field(default=None, metadata={"help": "As db.list's."})
     pattern: str | None = field(default=None, metadata={"help": "As db.list's."})
     object: str | None = field(default=None, metadata={"help": "As db.show's."})
+    sql: str | None = field(default=None, metadata={"help": "As db.fetch_all's."})
+    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})

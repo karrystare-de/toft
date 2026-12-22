@@ -21,6 +21,7 @@ class Refusal(StrEnum):
     KERBEROS = "kerberos"  # the server asked for a Kerberos (GSSAPI, SSPI) login
     PERMISSION = "permission"  # the login may not read what was asked
     TIMEOUT = "timeout"  # a call took longer than its timeout, or was cancelled
+    READ_ONLY = "read only"  # the caller's SQL tried to write where the session refuses it
     OTHER = "other"
 
 
@@ -90,6 +91,14 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
             f"a call of profile {profile!r} took too long, or was cancelled: {said}",
             "Run it again; raise the timeout for this call (--oracle call_timeout_ms=N or "
             "--postgres statement_timeout_ms=N) or in the profile's connector values.",
+        )
+    if kind is Refusal.READ_ONLY:
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "READ_ONLY_SQL",
+            f"the database of profile {profile!r} refused the query: {said}",
+            "A fetch or a download runs one query and only reads, in a read-only "
+            "transaction: pass one SELECT, and change data with the database's own tools.",
         )
     return HandlerError(
         ErrorCategory.EXTERNAL,

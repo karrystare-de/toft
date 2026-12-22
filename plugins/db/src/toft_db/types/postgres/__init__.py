@@ -3,22 +3,46 @@
 It reads `pg_catalog`, which lists every object of the database whatever the login may
 read, and builds DDL from it (PostgreSQL has no GET_DDL): a table's columns, constraints
 and indexes, a view's query, a sequence's options, a function's own definition. Each session
-is opened read-only (`default_transaction_read_only=on`): nothing here writes. Ported from
-debox (dc3289409f21, src/debox/modules/database/types/postgres/): the settings, the error
-codes (errors.py) and the catalog queries (catalog.py).
+is opened read-only (`default_transaction_read_only=on`): nothing here writes.
+
+The caller's query (`query`) needs more, as any statement can turn that setting off (`SET
+default_transaction_read_only = off`, `BEGIN READ WRITE`). It runs only as the query of a
+server-side cursor, `DECLARE <name> CURSOR FOR <sql>`, inside `BEGIN READ ONLY`, which
+psycopg sends by the extended query protocol. So the server itself refuses a write: DECLARE
+takes one SELECT or VALUES, never SET, RESET, BEGIN, COMMIT or a WITH that changes data; the
+extended protocol runs one statement, so nothing `;`-joined follows it; and the read-only
+transaction refuses a write by any function the query calls, and `transaction_read_only`
+can't be turned off once it runs. What none of these stops is a call that writes through
+another connection (dblink) or an admin function the login is allowed: only a role that may
+only read stops those. The cursor fetches `itersize` rows at a time.
+
+Each column's Arrow type comes from its type's oid before a row is read: integers keep their
+width, numeric(p,s) is a decimal and numeric with no scale a decimal at `number_scale`
+places (UNCONSTRAINED_NUMBER), timestamptz is UTC, date, time, bool and bytea map directly,
+and every other type (json, uuid, arrays, enums, ...) is read as PostgreSQL's own text of it.
+
+Ported from debox (dc3289409f21, src/debox/modules/database/types/postgres/): the settings,
+the error codes (errors.py), the catalog queries (catalog.py) and the type policy of extracts
+(extract.py).
 """
 
 from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Iterator
-from typing import Any
+import uuid
+from collections.abc import Iterator, Mapping
+from typing import TYPE_CHECKING, Any
 
+from toft.contracts import Issue
+from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import POSTGRES, PostgresConfig
 from toft_db.engines import Access, Column, DbObject, Login, config_of
 from toft_db.errors import Refusal, driver_missing, refused
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 # SQLSTATE -> what kind of refusal it is, and the engine's words for it
 _CODES: dict[str, tuple[Refusal, str]] = {
@@ -30,7 +54,11 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "3D000": (Refusal.SETTINGS, "the database does not exist"),
     "57014": (Refusal.TIMEOUT, "the statement took longer than statement_timeout_ms"),
     "08006": (Refusal.NETWORK, "the connection to the server was lost"),
+    "25006": (Refusal.READ_ONLY, "it tried to write in a read-only transaction"),
 }
+# the builtin types' oids read as an Arrow type of their own; every other is read as text
+_NUMERIC = 1700
+_TEXT_OIDS = frozenset({18, 19, 25, 1042, 1043})  # char, name, text, bpchar, varchar
 # A failure to connect has no SQLSTATE on psycopg's error: libpq's words say which it is.
 # The server's refusals carry its SQLSTATE in their words, so it is named; they come first,
 # as one may name SSL (`no pg_hba.conf entry ..., SSL off`).
@@ -103,7 +131,7 @@ def opened(login: Login) -> Iterator[PostgresDatabase]:
     except psycopg.Error as exc:
         raise _refused(login.profile, exc) from None
     try:
-        yield PostgresDatabase(conn)
+        yield PostgresDatabase(conn, config)
     except psycopg.Error as exc:
         raise _refused(login.profile, exc) from None
     finally:
@@ -114,8 +142,9 @@ def opened(login: Login) -> Iterator[PostgresDatabase]:
 class PostgresDatabase:
     """An open PostgreSQL connection, as the db operations ask of it."""
 
-    def __init__(self, conn: Any) -> None:
+    def __init__(self, conn: Any, config: PostgresConfig) -> None:
         self._conn = conn
+        self._config = config
 
     def _rows(self, sql: str, params: dict[str, Any] | None = None) -> list[tuple[Any, ...]]:
         # a cursor of its own, closed however the query ends: connection.execute hands its
@@ -150,6 +179,26 @@ class PostgresDatabase:
 
     def fold(self, name: str) -> str:
         return name.lower()
+
+    def query(
+        self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
+    ) -> Iterator[pa.RecordBatch]:
+        conn = self._conn
+        conn.set_read_only(True)  # the transaction psycopg begins is BEGIN READ ONLY
+        with conn.transaction(), conn.cursor(name=f"toft_{uuid.uuid4().hex}") as cur:
+            _as_text(cur)
+            cur.itersize = self._config.itersize
+            cur.execute(sql, dict(binds) or None)  # DECLARE ... CURSOR FOR, one statement
+            scale = self._config.number_scale
+            columns = [_column(d, scale, warnings) for d in cur.description or ()]
+            arrow.schema_of(columns)  # DUPLICATE_COLUMNS before a row is read
+            sent = False
+            while fetched := cur.fetchmany(self._config.itersize):
+                yield arrow.batch_of(fetched, columns)
+                sent = True
+            if not sent:
+                yield arrow.empty_batch(columns)
+        # closing it early leaves the block: psycopg closes the cursor and rolls back
 
     def default_schema(self) -> str:
         ((schema,),) = self._rows("SELECT current_schema()")
@@ -274,6 +323,55 @@ class PostgresDatabase:
             },
         )
         return "".join(_ended(text) for (text,) in texts)  # every overload
+
+
+def _arrow_types() -> dict[int, Any]:
+    import pyarrow as pa
+
+    return {
+        16: pa.bool_(),
+        17: pa.large_binary(),
+        20: pa.int64(),
+        21: pa.int16(),
+        23: pa.int32(),
+        26: pa.int64(),  # oid
+        700: pa.float32(),
+        701: pa.float64(),
+        1082: pa.date32(),
+        1083: pa.time64("us"),
+        1114: pa.timestamp("us"),
+        1184: pa.timestamp("us", tz="UTC"),
+    }
+
+
+def _column(d: Any, scale: int, warnings: list[Issue]) -> arrow.Column:
+    """The Arrow column of a server cursor's described column `d` (name, type oid, numeric
+    precision and scale)."""
+    import pyarrow as pa
+
+    if d.type_code == _NUMERIC:
+        if d.precision is None:
+            warnings.append(arrow.unconstrained(d.name, scale))
+            return arrow.Column(d.name, pa.decimal128(38, scale))
+        declared = d.scale or 0
+        if d.precision > 38:
+            return arrow.Column(d.name, pa.decimal256(d.precision, declared))
+        return arrow.Column(d.name, pa.decimal128(d.precision, declared))
+    return arrow.Column(d.name, _arrow_types().get(d.type_code, pa.large_string()))
+
+
+def _as_text(cur: Any) -> None:
+    """Load every builtin type that has no Arrow type of its own as PostgreSQL's text of it
+    (json, uuid, interval, arrays), not as the Python object psycopg would make; a type
+    psycopg does not know (an enum, a domain) is text already."""
+    from psycopg.postgres import types
+    from psycopg.types.string import TextLoader
+
+    own = {*_arrow_types(), _NUMERIC, *_TEXT_OIDS}
+    for info in types:
+        for oid in (info.oid, info.array_oid):
+            if oid and oid not in own:
+                cur.adapters.register_loader(oid, TextLoader)
 
 
 def _ended(text: str) -> str:

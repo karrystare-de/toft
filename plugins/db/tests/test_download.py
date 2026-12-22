@@ -1,0 +1,285 @@
+"""db.download: the rows of a query (parquet or csv, into `to_name`) or the DDL of objects (one
+`{object}.sql` each), staged in the call's temp scope and moved into place by a deferred
+storage.write_file under the folder download_targets granted; and fetch_all(to=), which
+plans dataset.write with the profile's level. Run inline with fake drivers."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import sqlite3
+from decimal import Decimal
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.csv as pacsv
+import pyarrow.parquet as pq
+import pytest
+
+import toft_db
+from toft.contracts import Status
+from toft.core.tenant import toft_home
+from toft.session import TenantCommands
+from toft.testing import MemorySecrets, add_profile, inline_session, plan_of
+from toft.vault.configs import VaultConfig
+
+from .conftest import SECRET, failed, ok
+from .fakes import ORACLE_TYPES, Result
+
+NUMBER, VARCHAR = ORACLE_TYPES["DB_TYPE_NUMBER"], ORACLE_TYPES["DB_TYPE_VARCHAR"]
+ORDERS = "SELECT id, note FROM orders"
+
+
+def ora_orders(n: int) -> Result:
+    description = [("ID", NUMBER, 11, None, 10, 0, False), ("NOTE", VARCHAR, 40, 40, 0, 0, True)]
+    return Result(description, [(Decimal(i), f"note {i}") for i in range(n)])
+
+
+def exports() -> Path:
+    return toft_home() / "tenants" / "t" / "files" / "exports"
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@pytest.fixture
+def out(s) -> str:
+    """Scope `exports`, a folder, internal."""
+    ok(s.dispatch("storage.create", scope="exports", classification="internal"))
+    return "exports"
+
+
+@pytest.fixture
+def orders_db(app_db) -> Path:
+    with sqlite3.connect(app_db) as conn:
+        conn.executemany(
+            "INSERT INTO orders (id, amount, note) VALUES (?, ?, ?)",
+            [(i, i + 0.5, f"note {i}") for i in range(5)],
+        )
+    conn.close()
+    return app_db
+
+
+def download(s, **params):
+    return s.dispatch("db.download", **params)
+
+
+# -- rows ------------------------------------------------------------------------------------
+
+
+def test_the_rows_of_a_query_are_written_as_parquet_through_storage(s, erp, oracle, out):
+    oracle.queries[ORDERS] = ora_orders(7)
+    res = ok(download(s, profile=erp, sql=ORDERS, to_scope=out, to_dir="db",
+                      to_name="orders_{date}.parquet", oracle={"arraysize": 3}))  # fmt: skip
+    (row,) = res.report["files"]
+    written = exports() / "db" / row["to_name"]
+    data = written.read_bytes()
+    assert row == {
+        "source": "query", "to_scope": "exports", "to_dir": "db", "to_name": row["to_name"],
+        "size": len(data), "sha256": sha(data), "action": "written",
+    }  # fmt: skip
+    assert row["to_name"].startswith("orders_2") and row["to_name"].endswith(".parquet")
+    table = pq.read_table(written)
+    assert table.column("ID").to_pylist() == list(range(7)) and res.report["rows"] == 7
+    assert pq.ParquetFile(written).metadata.row_group(0).column(0).compression == "ZSTD"
+    assert oracle.ran[0].fetches == [3, 3, 3, 3]  # read as it was written: 3, 3, 1, none
+    assert res.classification == "internal"
+
+
+def test_the_rows_of_an_sqlite_query_are_written_as_csv_with_its_options(s, local, orders_db, out):
+    res = ok(
+        download(
+            s, profile=local, sql="SELECT id, note FROM orders ORDER BY id", format="csv",
+            csv={"delimiter": ";", "encoding": "cp1252"}, to_scope=out, to_name="orders.csv",
+        )
+    )  # fmt: skip
+    (row,) = res.report["files"]
+    assert (row["to_dir"], row["to_name"], row["action"]) == ("", "orders.csv", "written")
+    data = (exports() / "orders.csv").read_bytes()
+    read = pacsv.read_csv(io.BytesIO(data), parse_options=pacsv.ParseOptions(delimiter=";"))
+    assert read.column("id").to_pylist() == list(range(5))
+    assert data.decode("cp1252").splitlines()[0] == '"id";"note"'
+
+
+def test_rows_with_no_to_name_are_invalid_params_off_a_terminal(s, erp, oracle, out):
+    e = failed(download(s, profile=erp, sql=ORDERS, to_scope=out), "INVALID_PARAMS")
+    assert "to_name" in e.message and "--to-name" in e.hint
+    assert not oracle.connections
+
+
+def test_a_rows_to_name_cannot_name_a_source_it_does_not_have(s, erp, oracle, out):
+    res = download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="{stem}.parquet")
+    assert not res.ok and "{stem}" in res.errors[0].message + res.errors[0].hint
+
+
+@pytest.mark.parametrize(
+    ("params", "word"),
+    [
+        ({"format": "sql"}, "format"),
+        ({"objects": ("orders",)}, "one source"),
+        ({"format": "csv", "csv": {"skip_rows": 2}}, "skip_rows"),
+        ({"format": "csv", "csv": {"quote": "'"}}, "quote"),
+        ({"parquet": {"compression": "lzma"}}, "compression"),
+        ({"format": "csv", "parquet": {"compression": "gzip"}}, "parquet"),
+    ],
+)
+def test_params_that_cannot_hold_are_invalid_params_while_planning(
+    s, erp, oracle, out, params, word
+):
+    e = failed(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="o.x", **params),
+               "INVALID_PARAMS")  # fmt: skip
+    assert word in e.message + e.hint
+    assert not oracle.connections
+
+
+def test_rows_are_read_only_as_a_fetch_is(s, erp, oracle, out):
+    e = failed(download(s, profile=erp, sql="DELETE FROM orders", to_scope=out, to_name="o.csv",
+                        format="csv"), "READ_ONLY_SQL")  # fmt: skip
+    assert not oracle.connections and e.hint
+
+
+# -- DDL -------------------------------------------------------------------------------------
+
+
+def test_format_sql_writes_one_file_per_object_named_as_the_caller_named_it(s, shop, postgres, out):
+    res = ok(download(s, profile=shop, objects=("orders", 'sales."Leads"'), format="sql",
+                      to_scope=out, to_dir="ddl"))  # fmt: skip
+    rows = res.report["files"]
+    assert [(r["source"], r["to_name"]) for r in rows] == [
+        ("orders", "orders.sql"),
+        ("sales.Leads", "sales.Leads.sql"),
+    ]
+    text = (exports() / "ddl" / "orders.sql").read_text(encoding="utf-8")
+    assert "CREATE TABLE" in text and "orders" in text
+    assert len(postgres.connections) == 1  # one connection for every object
+
+
+def test_format_sql_of_an_sqlite_file_reads_each_object_through_its_child(s, local, app_db, out):
+    res = ok(download(s, profile=local, objects=("orders", "big"), format="sql", to_scope=out,
+                      to_name="{stem}_ddl{ext}"))  # fmt: skip
+    assert [r["to_name"] for r in res.report["files"]] == ["orders_ddl.sql", "big_ddl.sql"]
+    assert "CREATE VIEW big" in (exports() / "big_ddl.sql").read_text(encoding="utf-8")
+
+
+def test_one_fixed_to_name_for_several_objects_is_invalid_params(s, shop, postgres, out):
+    e = failed(download(s, profile=shop, objects=("orders", "order_totals"), format="sql",
+                        to_scope=out, to_name="all.sql"), "INVALID_PARAMS")  # fmt: skip
+    assert "{stem}" in e.hint
+
+
+# -- if_exists and dry_run -----------------------------------------------------------------
+
+
+def test_if_exists_fail_lists_every_file_there_while_planning(s, shop, postgres, out):
+    objects = ("orders", "order_totals", "order_seq")
+    ok(download(s, profile=shop, objects=objects[:2], format="sql", to_scope=out))
+    connected = len(postgres.connections)
+    e = failed(download(s, profile=shop, objects=objects, format="sql", to_scope=out),
+               "FILE_EXISTS")  # fmt: skip
+    assert "orders.sql" in e.message and "order_totals.sql" in e.message
+    assert "order_seq" not in e.message and "overwrite" in e.hint and "skip" in e.hint
+    assert len(postgres.connections) == connected  # refused before a runtime started
+    assert not (exports() / "order_seq.sql").exists()
+
+
+def test_if_exists_overwrite_replaces_and_skip_keeps_and_reports_skipped(s, erp, oracle, out):
+    oracle.queries[ORDERS] = ora_orders(2)
+    first = {"profile": erp, "sql": ORDERS, "to_scope": out, "to_name": "o.parquet"}
+    ok(download(s, **first))
+    oracle.queries[ORDERS] = ora_orders(5)
+    over = ok(download(s, **first, if_exists="overwrite"))
+    assert over.report["files"][0]["action"] == "overwritten"
+    assert pq.read_table(exports() / "o.parquet").num_rows == 5
+    oracle.queries[ORDERS] = ora_orders(9)
+    skipped = ok(download(s, **first, if_exists="skip"))
+    assert skipped.report["files"][0]["action"] == "skipped"
+    assert pq.read_table(exports() / "o.parquet").num_rows == 5
+
+
+def test_a_dry_run_lists_what_would_be_written_and_writes_nothing(s, shop, postgres, out):
+    res = ok(download(s, profile=shop, objects=("orders",), format="sql", to_scope=out,
+                      to_dir="ddl/{date}", dry_run=True))  # fmt: skip
+    (would,) = res.report["would_write"]
+    assert would["source"] == "orders" and would["to_name"] == "orders.sql"
+    assert would["to_dir"].startswith("ddl/2") and would["to_scope"] == "exports"
+    assert "files" not in res.report and not (exports() / "ddl").exists()
+    assert not postgres.connections  # nothing is read
+
+
+def test_a_download_into_a_scope_below_the_profiles_level_is_classification_blocked(s, oracle):
+    add_profile(s, "hr", "oracle", secret=SECRET, classification="confidential",
+                settings={"dsn": "db1:1521/ORCL", "user": "scott"})  # fmt: skip
+    ok(s.dispatch("storage.create", scope="open", classification="internal"))
+    oracle.queries[ORDERS] = ora_orders(1)
+    params = {"profile": "hr", "sql": ORDERS, "to_scope": "open", "to_name": "o.parquet"}
+    blocked = download(s, **params)  # storage's gate, as main moves the file into place
+    assert blocked.status is Status.PARTIAL and "files" not in blocked.report
+    (e,) = blocked.errors
+    assert e.code == "CLASSIFICATION_BLOCKED" and "--allow-classification" in e.hint
+    assert not (toft_home() / "tenants" / "t" / "files" / "open" / "o.parquet").exists()
+    res = ok(download(s, **params, allow_classification="confidential"))
+    assert res.report["files"][0]["action"] == "written"
+
+
+def test_the_staged_file_is_gone_once_the_call_ends(s, erp, oracle, out):
+    oracle.queries[ORDERS] = ora_orders(3)
+    ok(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="o.parquet"))
+    assert list(toft_home().rglob("download-*")) == []  # staged, then moved or dropped
+
+
+# -- fetch_all(to=) --------------------------------------------------------------------------
+
+
+def test_fetch_all_to_plans_a_dataset_write_with_the_profiles_level(s, oracle):
+    add_profile(s, "hr", "oracle", secret=SECRET, classification="confidential",
+                settings={"dsn": "db1:1521/ORCL", "user": "scott"})  # fmt: skip
+    ok(s.dispatch("storage.create", scope="work/sales", kind="lake", classification="restricted"))
+    plan = plan_of(s, "db.fetch_all", profile="hr", sql=ORDERS, to="sales.orders")
+    (child,) = [c for c in plan.children if c.operation == "dataset.write"]
+    assert child.params["classification"] == "confidential" and child.params["table"] == (
+        "sales.orders"
+    )
+    oracle.queries[ORDERS] = ora_orders(4)
+    res = ok(s.dispatch("db.fetch_all", profile="hr", sql=ORDERS, to="sales.orders"))
+    assert res.value is None and res.report["written"]["rows"] == 4  # the write's report
+    assert ok(s.dispatch("dataset.fetch_all", table="sales.orders")).value.num_rows == 4
+
+
+def test_fetch_all_to_a_lake_below_the_profiles_level_is_classification_blocked(s, oracle):
+    add_profile(s, "hr", "oracle", secret=SECRET, classification="confidential",
+                settings={"dsn": "db1:1521/ORCL", "user": "scott"})  # fmt: skip
+    ok(s.dispatch("storage.create", scope="work/sales", kind="lake", classification="internal"))
+    oracle.queries[ORDERS] = ora_orders(4)
+    e = failed(s.dispatch("db.fetch_all", profile="hr", sql=ORDERS, to="sales.orders"),
+               "CLASSIFICATION_BLOCKED")  # fmt: skip
+    assert "--allow-classification" in e.hint
+    assert not oracle.connections  # refused while planning
+
+
+def test_fetch_all_to_on_an_archived_tenant_is_refused_while_planning(oracle):
+    store = MemorySecrets()  # the two sessions share the profile's secret
+    with inline_session(
+        "old", modules=(toft_db.MODULE,), vault=VaultConfig(secret_store=store)
+    ) as s:
+        add_profile(s, "erp", "oracle", secret=SECRET,
+                    settings={"dsn": "db1:1521/ORCL", "user": "scott"})  # fmt: skip
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+    TenantCommands().dispatch("tenant.archive", name="old").raise_for_error()
+    oracle.queries[ORDERS] = ora_orders(4)
+    with inline_session(
+        "old", modules=(toft_db.MODULE,), vault=VaultConfig(secret_store=store)
+    ) as s:
+        e = failed(s.dispatch("db.fetch_all", profile="erp", sql=ORDERS, to="sales.orders"),
+                   "TENANT_ARCHIVED")  # fmt: skip
+        assert not oracle.connections  # before any runtime started
+        assert ok(s.dispatch("db.fetch_all", profile="erp", sql=ORDERS)).value.num_rows == 4
+    assert e.hint
+
+
+def test_a_download_has_no_status_but_its_own(s, erp, oracle, out):
+    """A sanity check of the shape: one run, success, rows counted in its metrics."""
+    oracle.queries[ORDERS] = ora_orders(2)
+    res = download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="o.parquet")
+    assert res.status is Status.SUCCESS and res.metrics["rows"] == 2
+    assert isinstance(pq.read_table(exports() / "o.parquet"), pa.Table)

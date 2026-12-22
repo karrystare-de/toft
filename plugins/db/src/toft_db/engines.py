@@ -6,6 +6,10 @@ its file) and gives a `Database`, which answers the few questions `probe`, `list
 ask; `opened` closes the connection however the block ends. One connection per call: the
 worker exits afterwards.
 
+`query` runs the caller's own SQL for the fetch verbs and `download`: read-only, on the
+driver's own cursor, a fetch of `arraysize` (Oracle) or `itersize` (PostgreSQL) rows at a
+time. Closing the iterator it gives ends the query on the server.
+
 An engine raises only `HandlerError`s, made by `toft_db.errors`: a driver's own message can
 hold the dsn, the user or a bound value, so no message of a driver ever reaches a result.
 """
@@ -13,15 +17,18 @@ hold the dsn, the user or a bound value, so no message of a driver ever reaches 
 from __future__ import annotations
 
 import importlib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from toft.contracts import Issue
 from toft.core.config import ConnectorConfig
 from toft.core.errors import ErrorCategory, HandlerError
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from toft_db.platforms import Platform
 
 
@@ -125,8 +132,22 @@ class Database(Protocol):
         ...
 
 
+class ServerDatabase(Database, Protocol):
+    """An open server database: a Database that runs the caller's queries too (an SQLite
+    file's are `types.sqlite.SqliteRows`, made by the child `db.sqlite`)."""
+
+    def query(
+        self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
+    ) -> Iterator[pa.RecordBatch]:
+        """The rows of the caller's query `sql` with `binds`, read-only, as record batches of
+        one schema (with no rows, one empty batch with the columns); what it meets on the way
+        (a number read at a scale it did not declare) is added to `warnings`. Closing the
+        iterator ends the query."""
+        ...
+
+
 class Engine(Protocol):
-    def opened(self, login: Login) -> AbstractContextManager[Database]: ...
+    def opened(self, login: Login) -> AbstractContextManager[ServerDatabase]: ...
 
 
 def engine(platform: Platform) -> Engine:

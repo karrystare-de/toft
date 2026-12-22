@@ -2,22 +2,39 @@
 
 It reads the `ALL_*` dictionary views, so a login sees what it owns or was granted, and
 DBMS_METADATA for DDL (another schema's DDL needs SELECT_CATALOG_ROLE). Nothing here writes.
+
+The caller's query (`query`) runs in a read-only transaction (`SET TRANSACTION READ ONLY`,
+its first statement), so the transaction refuses every write in it (ORA-01456); main has
+already refused SQL that is no query, and a WITH that declares PL/SQL (`toft_db.queries`).
+What neither stops is a function the login may call that writes in a transaction of its own
+(PRAGMA AUTONOMOUS_TRANSACTION): only a login whose role may only read stops that. Each
+column's Arrow type comes from the cursor's description before a row is fetched: NUMBER(p,s)
+is a decimal, NUMBER(p) up to 18 digits an int64, a NUMBER with no scale a decimal at
+`number_scale` places (UNCONSTRAINED_NUMBER), DATE and TIMESTAMP timestamps, text and LOBs
+text or bytes; numbers are fetched as decimals, so none is rounded through a float.
+
 Ported from debox (dc3289409f21, src/debox/modules/database/types/oracle/): the error codes
 (errors.py), the type spelling (catalog.py), the identity and privileges (connection_test.py,
-permissions.py) and DBMS_METADATA's types (ddl.py).
+permissions.py), DBMS_METADATA's types (ddl.py) and the type policy of extracts (extract.py).
 """
 
 from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Iterator
-from typing import Any
+from collections.abc import Iterator, Mapping
+from typing import TYPE_CHECKING, Any
 
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import ORACLE, OracleConfig
 from toft_db.engines import Access, Column, DbObject, Login, config_of
 from toft_db.errors import Refusal, driver_missing, refused
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 _CODE = re.compile(r"\b(ORA|DPY|TNS)-(\d+)")
 # a database's code -> what kind of refusal it is, and the engine's words for it
@@ -49,7 +66,11 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "DPY-4011": (Refusal.NETWORK, "the database or the network closed the connection"),
     "DPY-4024": (Refusal.TIMEOUT, "the call took longer than call_timeout_ms"),
     "ORA-01013": (Refusal.TIMEOUT, "the call was cancelled"),
+    "ORA-01456": (Refusal.READ_ONLY, "it tried to write in a read-only transaction"),
 }
+# Oracle describes CAST(x AS NUMBER) and FLOAT with scale -127, and an expression such as
+# SUM(x) with no precision or scale at all: both have no declared scale
+_NO_SCALE = -127
 # ALL_OBJECTS types `db.list` gives, and the DBMS_METADATA type of each (a package's or a
 # type's spec: GET_DDL('PACKAGE') would add the body, which only its owner may see)
 _TYPES = {
@@ -182,6 +203,32 @@ class OracleDatabase:
                  nullable, default) in rows
         ]  # fmt: skip
 
+    def query(
+        self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
+    ) -> Iterator[pa.RecordBatch]:
+        oracledb = _driver()
+        with self._conn.cursor() as cur:  # the transaction's first statement
+            cur.execute("SET TRANSACTION READ ONLY")
+        cur = self._conn.cursor()
+        try:
+            cur.arraysize = self._config.arraysize
+            cur.prefetchrows = self._config.prefetchrows
+            cur.execute(sql, dict(binds), fetch_lobs=self._config.fetch_lobs, fetch_decimals=True)
+            if cur.description is None:  # it ran, in the read-only transaction: no rows
+                raise _not_a_query()
+            scale = self._config.number_scale
+            columns = [_column(oracledb, d, scale, warnings) for d in cur.description]
+            arrow.schema_of(columns)  # DUPLICATE_COLUMNS before a row is read
+            sent = False
+            while fetched := cur.fetchmany(self._config.arraysize):
+                yield arrow.batch_of(fetched, columns)
+                sent = True
+            if not sent:
+                yield arrow.empty_batch(columns)
+        finally:  # closing the cursor ends the query on the server
+            with contextlib.suppress(oracledb.Error):
+                cur.close()
+
     def ddl(self, obj: DbObject) -> str:
         with self._conn.cursor() as cur:
             # -1 is DBMS_METADATA.SESSION_TRANSFORM: end each statement with its terminator
@@ -193,6 +240,82 @@ class OracleDatabase:
             (text,) = cur.fetchone()
         text = text.read() if hasattr(text, "read") else text  # a CLOB, unless fetched as text
         return str(text).strip() + "\n"
+
+
+def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.Column:
+    """The Arrow column of the cursor's description `d` (name, type, display size, internal
+    size, precision, scale, null_ok). COLUMN_TYPE_UNSUPPORTED for a type with no Arrow form
+    here (an INTERVAL, an object type, XMLTYPE): cast it in the query."""
+    import pyarrow as pa
+
+    name, kind, precision, declared = d[0], d[1], d[4], d[5]
+    if kind is oracledb.DB_TYPE_NUMBER:
+        if declared is None or declared == _NO_SCALE:
+            warnings.append(arrow.unconstrained(name, scale))
+            return arrow.Column(name, pa.decimal128(38, scale))
+        precision = precision or 38
+        if declared < 0:  # NUMBER(p,-s): whole numbers, rounded to 10^s
+            return arrow.Column(name, pa.decimal128(min(38, precision - declared), 0))
+        if declared == 0 and precision <= 18:
+            return arrow.Column(name, pa.int64(), arrow.as_int)
+        return arrow.Column(name, pa.decimal128(precision, declared))
+    simple = {
+        oracledb.DB_TYPE_BINARY_DOUBLE: pa.float64(),
+        oracledb.DB_TYPE_BINARY_FLOAT: pa.float32(),
+        oracledb.DB_TYPE_DATE: pa.timestamp("s"),
+        oracledb.DB_TYPE_BOOLEAN: pa.bool_(),
+        oracledb.DB_TYPE_ROWID: pa.large_string(),
+    }
+    if kind in simple:
+        return arrow.Column(name, simple[kind])
+    if kind in (oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ):
+        return arrow.Column(name, pa.timestamp(_unit(declared)))
+    if kind is oracledb.DB_TYPE_TIMESTAMP_TZ:  # the driver gives it without its offset
+        warnings.append(_offset_dropped(name))
+        return arrow.Column(name, pa.timestamp(_unit(declared)))
+    texts = (oracledb.DB_TYPE_VARCHAR, oracledb.DB_TYPE_NVARCHAR, oracledb.DB_TYPE_CHAR,
+             oracledb.DB_TYPE_NCHAR, oracledb.DB_TYPE_LONG)  # fmt: skip
+    if kind in texts:
+        return arrow.Column(name, pa.large_string())
+    if kind in (oracledb.DB_TYPE_CLOB, oracledb.DB_TYPE_NCLOB):
+        return arrow.Column(name, pa.large_string(), arrow.read_lob)
+    if kind in (oracledb.DB_TYPE_RAW, oracledb.DB_TYPE_LONG_RAW):
+        return arrow.Column(name, pa.large_binary())
+    if kind is oracledb.DB_TYPE_BLOB:
+        return arrow.Column(name, pa.large_binary(), arrow.read_lob)
+    raise HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "COLUMN_TYPE_UNSUPPORTED",
+        f"column {name!r} is {getattr(kind, 'name', 'a type')}, which db does not read",
+        "Cast it in the query to text or a number (TO_CHAR(x), CAST(x AS NUMBER)), or leave "
+        "it out.",
+    )
+
+
+def _unit(digits: int | None) -> str:
+    """The timestamp unit that keeps `digits` fractional digits of a second."""
+    if digits is None:
+        return "us"
+    if digits == 0:
+        return "s"
+    return "ms" if digits <= 3 else "us" if digits <= 6 else "ns"
+
+
+def _offset_dropped(name: str) -> Issue:
+    return Issue(
+        "TZ_OFFSET_DROPPED",
+        f"{name}: a TIMESTAMP WITH TIME ZONE is read without its offset",
+        f"Select SYS_EXTRACT_UTC({name}) to read the instant in UTC.",
+    )
+
+
+def _not_a_query() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "READ_ONLY_SQL",
+        "the SQL gave no rows: it is not a query",
+        "A fetch or a download runs one query: SELECT ... or WITH ... SELECT ....",
+    )
 
 
 def native_type(

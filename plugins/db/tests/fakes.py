@@ -7,14 +7,67 @@ engines write them, and records what it was asked: every login's params, each cu
 `arraysize` and `prefetchrows`, the connection's `call_timeout`, and that each connection
 and each cursor was closed.
 `fail` makes each query holding its words raise the error given, with any text a test
-plants in it (a password, a dsn), as a real driver's message may hold one."""
+plants in it (a password, a dsn), as a real driver's message may hold one.
+
+A caller's query (`db.fetch_*`, `db.download`) is answered from `queries`: its exact text
+maps to a `Result`, the columns as the driver describes them and the rows. The fakes record
+each query's binds and how it was fetched (`fetches`: the size of each fetchmany), and
+whether its cursor was closed before its rows ran out."""
 
 from __future__ import annotations
 
+import contextlib
 import types
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+
+@dataclass
+class Result:
+    """A query's answer: its columns as the driver describes them, and its rows."""
+
+    description: list[Any]
+    rows: list[tuple[Any, ...]]
+
+
+@dataclass
+class Ran:
+    """One run of a caller's query: its binds, each fetchmany's size, and whether its cursor
+    was closed, and closed with rows left (the query cut short: cancelled)."""
+
+    sql: str
+    binds: Mapping[str, Any]
+    fetches: list[int] = field(default_factory=list)
+    closed: bool = False
+    rows_left: int = 0
+    options: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def cancelled(self) -> bool:
+        return self.closed and self.rows_left > 0
+
+
+class DbType:
+    """One of oracledb's DB_TYPE_* constants."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __repr__(self) -> str:
+        return f"<DbType {self.name}>"
+
+
+ORACLE_TYPES = {
+    name: DbType(name)
+    for name in (
+        "DB_TYPE_NUMBER", "DB_TYPE_BINARY_DOUBLE", "DB_TYPE_BINARY_FLOAT", "DB_TYPE_DATE",
+        "DB_TYPE_BOOLEAN", "DB_TYPE_ROWID", "DB_TYPE_TIMESTAMP", "DB_TYPE_TIMESTAMP_LTZ",
+        "DB_TYPE_TIMESTAMP_TZ", "DB_TYPE_VARCHAR", "DB_TYPE_NVARCHAR", "DB_TYPE_CHAR",
+        "DB_TYPE_NCHAR", "DB_TYPE_LONG", "DB_TYPE_CLOB", "DB_TYPE_NCLOB", "DB_TYPE_RAW",
+        "DB_TYPE_LONG_RAW", "DB_TYPE_BLOB", "DB_TYPE_INTERVAL_DS", "DB_TYPE_OBJECT",
+    )
+}  # fmt: skip
 
 # -- Oracle ---------------------------------------------------------------------------------
 
@@ -70,9 +123,13 @@ class OracleServer:
     cursors: list[dict[str, Any]] = field(default_factory=list)  # each execute's settings
     connections: list[OracleConnection] = field(default_factory=list)
     login_error: Exception | None = None
+    queries: dict[str, Result] = field(default_factory=dict)  # a caller's query -> its rows
+    ran: list[Ran] = field(default_factory=list)
 
     def module(self) -> types.ModuleType:
         fake = types.ModuleType("oracledb")
+        for name, kind in ORACLE_TYPES.items():
+            setattr(fake, name, kind)
         fake.Error = OracleError  # type: ignore[attr-defined]
         fake.DatabaseError = OracleDatabaseError  # type: ignore[attr-defined]
         fake.connect = self.connect  # type: ignore[attr-defined]
@@ -95,6 +152,8 @@ class OracleServer:
                 raise error
         if sql.strip() == "SELECT 1 FROM dual":
             return [(1,)]
+        if sql == "SET TRANSACTION READ ONLY":
+            return []
         if "SESSION_USER" in sql:
             return [(self.user, self.schema)]
         if "CURRENT_SCHEMA" in sql:
@@ -153,7 +212,9 @@ class OracleCursor:
         self.arraysize = 100
         self.prefetchrows = 2
         self.closed = False
+        self.description: list[Any] | None = None
         self._rows: list[tuple[Any, ...]] = []
+        self._ran: Ran | None = None
 
     def __enter__(self) -> OracleCursor:
         return self
@@ -163,12 +224,15 @@ class OracleCursor:
 
     def close(self) -> None:
         self.closed = True
+        if self._ran is not None:
+            self._ran.closed, self._ran.rows_left = True, len(self._rows)
 
     def callproc(self, name: str, args: list[Any]) -> None:
         self.conn.calls.append((name, args))
 
-    def execute(self, sql: str, binds: Mapping[str, Any] | None = None) -> None:
-        self.conn.server.cursors.append(
+    def execute(self, sql: str, binds: Mapping[str, Any] | None = None, **options: Any) -> None:
+        server = self.conn.server
+        server.cursors.append(
             {
                 "arraysize": self.arraysize,
                 "prefetchrows": self.prefetchrows,
@@ -176,7 +240,25 @@ class OracleCursor:
                 "sql": sql,
             }
         )
-        self._rows = self.conn.server.answer(sql, binds or {})
+        if sql in server.queries:
+            for words, error in server.fail.items():
+                if words in sql:
+                    raise error
+            result = server.queries[sql]
+            self._ran = Ran(sql, dict(binds or {}), options=options)
+            server.ran.append(self._ran)
+            self.description, self._rows = list(result.description), list(result.rows)
+            return
+        self._rows = server.answer(sql, binds or {})
+
+    def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
+        assert self._ran is not None, "fetchmany before a query"
+        self._ran.fetches.append(size)
+        for words, error in self.conn.server.fail.items():
+            if words == f"fetch:{self._ran.sql}":
+                raise error
+        taken, self._rows = self._rows[:size], self._rows[size:]
+        return taken
 
     def fetchall(self) -> list[tuple[Any, ...]]:
         return self._rows
@@ -245,6 +327,8 @@ class PgServer:
     logins: list[dict[str, Any]] = field(default_factory=list)
     connections: list[PgConnection] = field(default_factory=list)
     login_error: Exception | None = None
+    queries: dict[str, Result] = field(default_factory=dict)  # a caller's query -> its rows
+    ran: list[Ran] = field(default_factory=list)
 
     def module(self) -> types.ModuleType:
         fake = types.ModuleType("psycopg")
@@ -252,6 +336,24 @@ class PgServer:
         fake.OperationalError = PgOperationalError  # type: ignore[attr-defined]
         fake.connect = self.connect  # type: ignore[attr-defined]
         return fake
+
+    def modules(self) -> dict[str, types.ModuleType]:
+        """psycopg and the submodules the engine reads its types from."""
+        postgres = types.ModuleType("psycopg.postgres")
+        postgres.types = PG_TYPES  # type: ignore[attr-defined]
+        string = types.ModuleType("psycopg.types.string")
+        string.TextLoader = TextLoader  # type: ignore[attr-defined]
+        package = types.ModuleType("psycopg.types")
+        package.string = string  # type: ignore[attr-defined]
+        main = self.module()
+        main.postgres = postgres  # type: ignore[attr-defined]
+        main.types = package  # type: ignore[attr-defined]
+        return {
+            "psycopg": main,
+            "psycopg.postgres": postgres,
+            "psycopg.types": package,
+            "psycopg.types.string": string,
+        }
 
     def connect(self, **params: Any) -> PgConnection:
         self.logins.append(params)
@@ -312,6 +414,94 @@ class PgServer:
         raise AssertionError(f"the fake PostgreSQL does not know this query: {sql}")
 
 
+@dataclass(frozen=True)
+class PgType:
+    """One of psycopg.postgres.types: a builtin type's oid and its array's."""
+
+    name: str
+    oid: int
+    array_oid: int
+
+
+PG_TYPES = [
+    PgType("bool", 16, 1000), PgType("int4", 23, 1007), PgType("numeric", 1700, 1231),
+    PgType("text", 25, 1009), PgType("json", 114, 199), PgType("uuid", 2950, 2951),
+    PgType("interval", 1186, 1187),
+]  # fmt: skip
+
+
+class TextLoader:
+    """psycopg.types.string.TextLoader: a value loaded as its text."""
+
+
+@dataclass(frozen=True)
+class PgColumn:
+    """A column as psycopg describes it (cursor.description)."""
+
+    name: str
+    type_code: int
+    precision: int | None = None
+    scale: int | None = None
+
+
+class PgAdapters:
+    def __init__(self) -> None:
+        self.loaders: dict[int, type] = {}
+
+    def register_loader(self, oid: int, loader: type) -> None:
+        self.loaders[oid] = loader
+
+
+class PgServerCursor:
+    """A named cursor: psycopg declares it (DECLARE name CURSOR FOR sql) when executed, and
+    closes it (CLOSE name) when closed. Like PostgreSQL, it runs one query only, and only in a
+    transaction."""
+
+    def __init__(self, conn: PgConnection, name: str) -> None:
+        self.conn = conn
+        self.name = name
+        self.itersize = 100
+        self.adapters = PgAdapters()
+        self.description: list[PgColumn] | None = None
+        self.closed = False
+        self._rows: list[tuple[Any, ...]] = []
+        self._ran: Ran | None = None
+
+    def __enter__(self) -> PgServerCursor:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def execute(self, sql: str, params: Mapping[str, Any] | None = None) -> PgServerCursor:
+        conn, server = self.conn, self.conn.server
+        assert conn.in_transaction, "a server cursor is declared in a transaction"
+        conn.queries.append((f"DECLARE {self.name} CURSOR FOR {sql}", params))
+        for words, error in server.fail.items():
+            if words in sql:
+                raise error
+        result = server.queries[sql]
+        self._ran = Ran(sql, dict(params or {}), options={
+            "read_only": conn.transactions[-1] == "BEGIN READ ONLY",
+            "loaders": dict(self.adapters.loaders),
+            "itersize": self.itersize,
+        })  # fmt: skip
+        server.ran.append(self._ran)
+        self.description, self._rows = list(result.description), list(result.rows)
+        return self
+
+    def fetchmany(self, size: int) -> list[tuple[Any, ...]]:
+        assert self._ran is not None, "fetchmany before a query"
+        self._ran.fetches.append(size)
+        taken, self._rows = self._rows[:size], self._rows[size:]
+        return taken
+
+    def close(self) -> None:
+        self.closed = True
+        if self._ran is not None:
+            self._ran.closed, self._ran.rows_left = True, len(self._rows)
+
+
 class PgCursor:
     def __init__(self, conn: PgConnection) -> None:
         self.conn = conn
@@ -344,12 +534,34 @@ class PgConnection:
         self.server = server
         self.closed = False
         self.queries: list[tuple[str, Mapping[str, Any] | None]] = []
-        self.cursors: list[PgCursor] = []  # every cursor opened, to check each closed
+        self.cursors: list[Any] = []  # every cursor opened, to check each closed
+        self.read_only = False
+        self.in_transaction = False
+        self.transactions: list[str] = []  # BEGIN ..., then COMMIT or ROLLBACK
 
-    def cursor(self) -> PgCursor:
-        cur = PgCursor(self)
+    def cursor(self, name: str | None = None) -> Any:
+        cur = PgCursor(self) if name is None else PgServerCursor(self, name)
         self.cursors.append(cur)
         return cur
+
+    def set_read_only(self, value: bool) -> None:
+        self.read_only = value
+
+    @contextlib.contextmanager
+    def transaction(self) -> Iterator[None]:
+        """As psycopg's on an autocommit connection: BEGIN (READ ONLY when `read_only`),
+        COMMIT when the block ends, ROLLBACK when it raises (a closed generator too)."""
+        self.transactions.append("BEGIN READ ONLY" if self.read_only else "BEGIN")
+        self.in_transaction = True
+        try:
+            yield
+        except BaseException:
+            self.transactions.append("ROLLBACK")
+            raise
+        else:
+            self.transactions.append("COMMIT")
+        finally:
+            self.in_transaction = False
 
     def execute(self, sql: str, params: Mapping[str, Any] | None = None) -> PgCursor:
         """As psycopg's: a cursor of its own, executed and handed back open, even when its

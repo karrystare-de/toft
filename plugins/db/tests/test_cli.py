@@ -32,7 +32,17 @@ def complete(cli, *words: str) -> list[str]:
 def test_profile_names_complete_with_last(cli, profiles):
     for op in ("probe", "list", "show"):
         assert complete(cli, "db", op, "") == ["erp", "local", "@last"], op
-    assert complete(cli, "db", "") == ["list", "probe", "show"]  # sqlite, connector_schema: hidden
+    for op in ("fetch-one", "fetch-many", "fetch-all", "download"):
+        assert complete(cli, "db", op, "") == ["erp", "local", "@last"], op
+    assert complete(cli, "db", "") == [
+        "download",
+        "fetch_all",
+        "fetch_many",
+        "fetch_one",
+        "list",
+        "probe",
+        "show",
+    ]  # fmt: skip  (sqlite, connector_schema: hidden)
 
 
 def test_last_is_the_profile_added_or_changed_last(cli, profiles):

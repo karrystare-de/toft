@@ -1,0 +1,336 @@
+"""db.fetch_one, fetch_many and fetch_all: one query, read-only, on the driver's own cursor
+(Oracle's arraysize, a PostgreSQL server-side cursor's itersize, an SQLite file opened by the
+child db.sqlite), its rows as Arrow of types decided before a row is read. Run inline with
+fake drivers."""
+
+from __future__ import annotations
+
+import sqlite3
+from decimal import Decimal
+from pathlib import Path
+
+import pyarrow as pa
+import pytest
+
+from toft.contracts import Status
+from toft.core.tenant import toft_home
+
+from .conftest import failed, ok
+from .fakes import ORACLE_TYPES, PgColumn, Result
+
+NUMBER, VARCHAR = ORACLE_TYPES["DB_TYPE_NUMBER"], ORACLE_TYPES["DB_TYPE_VARCHAR"]
+ORA_ORDERS = "SELECT id, amount, note FROM orders WHERE region = :region"
+PG_ORDERS = "SELECT id, amount, doc FROM orders WHERE region = %(region)s"
+LOCAL_ORDERS = "SELECT id, amount, note FROM orders WHERE amount > :least ORDER BY id"
+
+
+def ora_orders(n: int) -> Result:
+    """`n` orders as Oracle describes and fetches them: NUMBER(10), NUMBER(10,2) as decimals
+    (fetch_decimals), and text."""
+    description = [
+        ("ID", NUMBER, 11, None, 10, 0, False),
+        ("AMOUNT", NUMBER, 13, None, 10, 2, True),
+        ("NOTE", VARCHAR, 40, 40, None, None, True),
+    ]
+    return Result(description, [(Decimal(i), Decimal(f"{i}.50"), f"n{i}") for i in range(n)])
+
+
+def pg_orders(n: int) -> Result:
+    """`n` orders as psycopg describes them: int4, numeric(10,2) and json (read as text)."""
+    description = [PgColumn("id", 23), PgColumn("amount", 1700, 10, 2), PgColumn("doc", 114)]
+    rows = [(i, Decimal(f"{i}.50"), f'{{"i": {i}}}') for i in range(n)]
+    return Result(description, rows)
+
+
+def scope_files() -> list[Path]:
+    """Every file in every tenant's scopes: its files and its temp folders."""
+    return sorted(
+        p
+        for p in toft_home().glob("tenants/*/*/**/*")
+        if p.is_file() and p.relative_to(toft_home()).parts[2] in ("files", "temp")
+    )
+
+
+@pytest.fixture
+def orders_db(app_db) -> Path:
+    """The SQLite file with 25 orders."""
+    with sqlite3.connect(app_db) as conn:
+        conn.executemany(
+            "INSERT INTO orders (id, amount, note) VALUES (?, ?, ?)",
+            [(i, i + 0.5, None if i % 2 else f"n{i}") for i in range(25)],
+        )
+    conn.close()
+    return app_db
+
+
+# -- fetch_all -------------------------------------------------------------------------------
+
+
+def test_fetch_all_on_oracle_reads_arraysize_rows_at_a_time_in_a_read_only_transaction(
+    s, erp, oracle
+):
+    oracle.queries[ORA_ORDERS] = ora_orders(25)
+    before = scope_files()
+    res = ok(
+        s.dispatch(
+            "db.fetch_all", profile=erp, sql=ORA_ORDERS, binds={"region": "EU"},
+            oracle={"arraysize": 10},
+        )
+    )  # fmt: skip
+    table = res.value
+    assert isinstance(table, pa.Table) and table.num_rows == 25 and res.metrics["rows"] == 25
+    assert table.schema == pa.schema(
+        [("ID", pa.int64()), ("AMOUNT", pa.decimal128(10, 2)), ("NOTE", pa.large_string())]
+    )
+    assert table.column("AMOUNT")[3].as_py() == Decimal("3.50")
+    (ran,) = oracle.ran
+    assert ran.binds == {"region": "EU"} and ran.fetches == [10, 10, 10, 10]
+    assert ran.options == {"fetch_lobs": False, "fetch_decimals": True}
+    sent = [c["sql"] for c in oracle.cursors]
+    assert sent == ["SET TRANSACTION READ ONLY", ORA_ORDERS]  # the transaction's first
+    assert oracle.cursors[1]["arraysize"] == 10
+    assert ran.closed and not ran.cancelled and oracle.connections[0].closed
+    assert res.report["profile"] == erp and res.report["platform"] == "oracle"
+    assert scope_files() == before  # the rows are the result: no file in any scope
+
+
+def test_fetch_all_on_postgres_declares_a_server_cursor_in_a_read_only_transaction(
+    s, shop, postgres
+):
+    postgres.queries[PG_ORDERS] = pg_orders(7)
+    res = ok(
+        s.dispatch(
+            "db.fetch_all", profile=shop, sql=PG_ORDERS, binds={"region": "EU"},
+            postgres={"itersize": 3},
+        )
+    )  # fmt: skip
+    table = res.value
+    assert table.schema == pa.schema(
+        [("id", pa.int32()), ("amount", pa.decimal128(10, 2)), ("doc", pa.large_string())]
+    )
+    assert table.column("doc")[2].as_py() == '{"i": 2}'
+    (ran,) = postgres.ran
+    assert ran.binds == {"region": "EU"} and ran.fetches == [3, 3, 3, 3]
+    assert ran.options["read_only"] and ran.options["itersize"] == 3
+    loaders = ran.options["loaders"]
+    assert {114, 199, 2950, 1186} <= set(loaders)  # json, json[], uuid, interval: as text
+    assert not {16, 23, 25, 1700} & set(loaders)  # each has an Arrow type of its own
+    (conn,) = postgres.connections
+    assert conn.transactions == ["BEGIN READ ONLY", "COMMIT"] and conn.closed
+    declared = [q for q, _ in conn.queries if q.startswith("DECLARE ")]
+    assert len(declared) == 1 and declared[0].endswith(f"CURSOR FOR {PG_ORDERS}")
+    assert ran.closed and not ran.cancelled
+
+
+def test_fetch_all_on_sqlite_reads_the_file_through_its_child_and_types_the_columns(
+    s, local, orders_db
+):
+    res = ok(s.dispatch("db.fetch_all", profile=local, sql=LOCAL_ORDERS, binds={"least": 20}))
+    table = res.value
+    assert table.schema == pa.schema(
+        [("id", pa.int64()), ("amount", pa.float64()), ("note", pa.large_string())]
+    )
+    assert table.column("id").to_pylist() == [20, 21, 22, 23, 24]
+    assert table.column("note").to_pylist() == ["n20", None, "n22", None, "n24"]
+    assert res.report["platform"] == "sqlite"
+
+
+def test_a_query_that_finds_no_rows_is_an_empty_table_with_its_columns(s, erp, oracle):
+    oracle.queries[ORA_ORDERS] = ora_orders(0)
+    res = ok(s.dispatch("db.fetch_all", profile=erp, sql=ORA_ORDERS, binds={"region": "XX"}))
+    assert res.value.num_rows == 0 and res.value.column_names == ["ID", "AMOUNT", "NOTE"]
+
+
+def test_fetch_all_past_max_rows_is_truncated_and_cancels_the_query(s, erp, oracle):
+    oracle.queries[ORA_ORDERS] = ora_orders(25)
+    res = s.dispatch(
+        "db.fetch_all", profile=erp, sql=ORA_ORDERS, binds={"region": "EU"}, max_rows=5,
+        oracle={"arraysize": 10},
+    )  # fmt: skip
+    assert res.status is Status.PARTIAL and res.value.num_rows == 5
+    (warning,) = res.warnings
+    assert warning.code == "TRUNCATED"
+    assert "db.fetch_many" in warning.hint and "to=" in warning.hint
+    (ran,) = oracle.ran
+    assert ran.cancelled and ran.fetches == [10]  # closed with rows left: one fetch only
+
+
+# -- fetch_one -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("platform", ["oracle", "postgres"])
+def test_fetch_one_is_the_first_row_and_cancels_the_query(s, erp, shop, oracle, postgres, platform):
+    server, profile, sql, made = {
+        "oracle": (oracle, erp, ORA_ORDERS, ora_orders),
+        "postgres": (postgres, shop, PG_ORDERS, pg_orders),
+    }[platform]
+    server.queries[sql] = made(25)
+    knobs = {platform: {"arraysize" if platform == "oracle" else "itersize": 10}}
+    res = ok(s.dispatch("db.fetch_one", profile=profile, sql=sql, binds={"region": "EU"}, **knobs))
+    assert res.value.num_rows == 1 and res.value.column(0).to_pylist() == [0]
+    (ran,) = server.ran
+    assert ran.cancelled and len(ran.fetches) == 1
+    if platform == "postgres":
+        assert postgres.connections[0].transactions == ["BEGIN READ ONLY", "ROLLBACK"]
+
+
+def test_fetch_one_of_no_rows_is_an_empty_table_with_the_columns(s, local, app_db):
+    res = ok(s.dispatch("db.fetch_one", profile=local, sql="SELECT id, note FROM orders"))
+    assert res.value.num_rows == 0 and res.value.column_names == ["id", "note"]
+
+
+# -- fetch_many ------------------------------------------------------------------------------
+
+
+def test_fetch_many_keeps_one_connection_and_each_step_reads_the_next_rows(s, erp, oracle):
+    oracle.queries[ORA_ORDERS] = ora_orders(25)
+    cur = ok(
+        s.dispatch(
+            "db.fetch_many", profile=erp, sql=ORA_ORDERS, binds={"region": "EU"}, size=4,
+            oracle={"arraysize": 4},
+        )
+    )  # fmt: skip
+    assert cur.value.column("ID").to_pylist() == [0, 1, 2, 3]
+    assert ok(s.next_batch(cur.run_id, 4)).value.column("ID").to_pylist() == [4, 5, 6, 7]
+    assert ok(s.next_batch(cur.run_id, 4)).value.column("ID").to_pylist() == [8, 9, 10, 11]
+    assert len(oracle.connections) == 1 and not oracle.connections[0].closed
+    (ran,) = oracle.ran
+    assert not ran.closed
+    ok(s.close_cursor(cur.run_id))
+    assert ran.cancelled and oracle.connections[0].closed  # close() ended the query
+
+
+def test_closing_a_postgres_cursor_closes_it_and_rolls_its_transaction_back(s, shop, postgres):
+    postgres.queries[PG_ORDERS] = pg_orders(25)
+    cur = s.db.fetch_many(
+        profile=shop, sql=PG_ORDERS, binds={"region": "EU"}, size=5, postgres={"itersize": 5}
+    )
+    assert cur.fetch_many().column("id").to_pylist() == [5, 6, 7, 8, 9]
+    cur.close()
+    (conn,) = postgres.connections
+    assert postgres.ran[0].cancelled and conn.transactions[-1] == "ROLLBACK" and conn.closed
+
+
+def test_a_sqlite_cursor_reads_on_and_closes_the_file(s, local, orders_db):
+    cur = s.db.fetch_many(profile=local, sql="SELECT id FROM orders ORDER BY id", size=10)
+    assert cur.to_arrow().column("id").to_pylist() == list(range(10))
+    assert cur.fetch_many(10).column("id").to_pylist() == list(range(10, 20))
+    assert cur.fetch_all().column("id").to_pylist() == list(range(20, 25))
+    assert cur.done
+
+
+# -- what a fetch refuses ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO orders VALUES (1)",
+        "SET default_transaction_read_only = off",
+        "BEGIN READ WRITE",
+        "  -- a comment first\n  DELETE FROM orders",
+        "/* a /* nested */ comment */ UPDATE orders SET note = 'x'",
+        "CALL refresh()",
+        "",
+    ],
+)
+@pytest.mark.parametrize("platform", ["oracle", "postgres", "sqlite"])
+def test_sql_that_is_no_query_is_read_only_sql_while_planning(
+    s, erp, shop, local, oracle, postgres, platform, sql
+):
+    profile = {"oracle": erp, "postgres": shop, "sqlite": local}[platform]
+    if platform == "oracle" and sql.startswith("/*"):
+        sql = "/* a comment */ UPDATE orders SET note = 'x'"  # Oracle's comments don't nest
+    e = failed(s.dispatch("db.fetch_all", profile=profile, sql=sql), "READ_ONLY_SQL")
+    assert "one query" in e.hint.lower() or "SELECT" in e.hint
+    assert not oracle.connections and not postgres.connections  # refused before connecting
+
+
+def test_an_oracle_with_that_declares_plsql_is_refused(s, erp, oracle):
+    sql = "WITH FUNCTION f RETURN NUMBER IS BEGIN DELETE FROM t; RETURN 1; END; SELECT f FROM dual"
+    failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
+    ok_with = "WITH function AS (SELECT 1 AS x FROM dual) SELECT x FROM function"
+    oracle.queries[ok_with] = Result([("X", NUMBER, 2, None, 1, 0, False)], [(Decimal(1),)])
+    assert ok(s.dispatch("db.fetch_all", profile=erp, sql=ok_with)).value.num_rows == 1
+
+
+def test_an_oracle_write_inside_the_read_only_transaction_is_read_only_sql(s, erp, oracle):
+    """A function the query calls writes: the read-only transaction refuses it (ORA-01456)."""
+    from .fakes import OracleDatabaseError
+
+    sql = "SELECT writes_a_row() FROM dual"
+    oracle.queries[sql] = Result([("X", NUMBER, 2, None, 1, 0, False)], [])
+    oracle.fail[sql] = OracleDatabaseError("ORA-01456: may not perform insert/delete/update")
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
+    assert "ORA-01456" in e.message and "may not perform" not in e.message
+
+
+def test_a_postgres_write_inside_the_read_only_transaction_is_read_only_sql(s, shop, postgres):
+    """psycopg sends the query as DECLARE ... CURSOR FOR, in BEGIN READ ONLY: the server
+    refuses a data-modifying WITH there, and any write a function makes (25006)."""
+    from .fakes import PgError
+
+    sql = "WITH gone AS (DELETE FROM orders RETURNING id) SELECT id FROM gone"
+    postgres.queries[sql] = Result([PgColumn("id", 23)], [])
+    postgres.fail[sql] = PgError("cannot execute DELETE in a read-only transaction", "25006")
+    e = failed(s.dispatch("db.fetch_all", profile=shop, sql=sql), "READ_ONLY_SQL")
+    assert "25006" in e.message and "DELETE" not in e.message
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 1; DELETE FROM orders",  # a second statement: sqlite3 runs one at a time
+        "SELECT * FROM pragma_compile_options",  # a pragma the authorizer does not allow
+        "SELECT load_extension('evil')",  # extensions are never enabled
+    ],
+)
+def test_sqlite_runs_one_statement_that_only_reads(s, local, orders_db, sql):
+    before = orders_db.read_bytes()
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "READ_ONLY_SQL")
+    assert "refused the query" in e.message
+    assert orders_db.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("binds", "word"),
+    [
+        ({"when": "2026-12-22", "at": object()}, "at"),
+        ({"bad name": 1}, "bad name"),
+    ],
+)
+def test_binds_that_are_no_json_values_or_names_are_invalid_params(s, erp, binds, word):
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=ORA_ORDERS, binds=binds),
+               "INVALID_PARAMS")  # fmt: skip
+    assert word in e.message
+
+
+def test_two_columns_of_one_name_are_duplicate_columns(s, local, app_db):
+    sql = "SELECT id, id FROM orders"
+    e = failed(s.dispatch("db.fetch_all", profile=local, sql=sql), "DUPLICATE_COLUMNS")
+    assert "AS" in e.hint
+
+
+def test_a_number_with_no_scale_warns_and_reads_at_number_scale(s, erp, oracle):
+    sql = "SELECT SUM(amount) AS total FROM orders"
+    oracle.queries[sql] = Result([("TOTAL", NUMBER, 40, None, None, None, True)],
+                                 [(Decimal("12.125"),)])  # fmt: skip
+    res = ok(s.dispatch("db.fetch_all", profile=erp, sql=sql, oracle={"number_scale": 3}))
+    assert res.value.schema.field("TOTAL").type == pa.decimal128(38, 3)
+    assert [w.code for w in res.warnings] == ["UNCONSTRAINED_NUMBER"]
+
+
+def test_a_value_that_does_not_fit_names_its_column_never_the_value(s, erp, oracle):
+    sql = "SELECT amount FROM orders"
+    oracle.queries[sql] = Result([("AMOUNT", NUMBER, 13, None, 10, 2, True)],
+                                 [(Decimal("1.987654321"),)])  # fmt: skip
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "VALUE_DOES_NOT_FIT")
+    assert "AMOUNT" in e.message and "987654321" not in e.message + e.hint
+
+
+def test_a_column_type_db_does_not_read_is_column_type_unsupported(s, erp, oracle):
+    sql = "SELECT span FROM orders"
+    interval = ORACLE_TYPES["DB_TYPE_INTERVAL_DS"]
+    oracle.queries[sql] = Result([("SPAN", interval, 20, None, 2, 6, True)], [])
+    e = failed(s.dispatch("db.fetch_all", profile=erp, sql=sql), "COLUMN_TYPE_UNSUPPORTED")
+    assert "SPAN" in e.message and "Cast" in e.hint
