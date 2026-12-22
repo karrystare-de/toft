@@ -10,6 +10,7 @@ import errno
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from packaging.markers import Marker
+from packaging.markers import Marker, default_environment
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
@@ -537,14 +538,13 @@ def test_a_broken_runtime_toml_is_bad_runtime_toml(d, uv, root, text):
     assert "toft runtimes" in e.hint
 
 
-def test_the_system_a_runtime_locks_for_leaves_no_other_python_to_solve_for():
-    """cffi, which paramiko, oracledb and exchangelib bring, is `platform_python_implementation
-    != 'PyPy'`. Unless the system's marker settles that too, uv solves for a PyPy as well once
-    cffi is in the lock, finds no wheel for it, and the next feature is ENV_CONFLICT."""
-    system = envdef.this_system()
-    assert Marker(system).evaluate()
-    pypy = {"platform_python_implementation": "PyPy"}
-    assert not Marker(system).evaluate(pypy)
+# python_version is the start of python_full_version, and uv reads it as one
+@pytest.mark.parametrize("variable", sorted(set(default_environment()) - {"python_version"}))
+def test_a_runtime_locks_for_this_python_and_system_whatever_a_marker_asks(variable):
+    """What the system's marker leaves open uv solves for as well, and the store has nothing
+    for it (tests/integration/test_env_ops.py shows it with the real uv)."""
+    system = Marker(envdef.this_system())
+    assert system.evaluate() and not system.evaluate({variable: "0"})
 
 
 def test_env_add_writes_the_project_from_the_checkout(d, uv, root):
@@ -1150,6 +1150,22 @@ def test_env_remove_rebuilds_a_stale_runtime(d, uv, root, how):
     now = runtime_def(root)
     assert now.source == str(CHECKOUT) and now.packages == ()
     assert now.plugin_hashes["echo"] == wheels.sha256_file(CHECKOUT / ECHO_TOML)
+
+
+def test_env_remove_rebuilds_a_runtime_from_before_a_system_update(d, uv, root):
+    """uv refuses to run in a project locked for another system, and a new release of this
+    one, or a new Python 3.12, is one: the project is written again instead."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"], packages=["requests"]))
+    project = root / "pyproject.toml"
+    text = project.read_text(encoding="utf-8")
+    release = f"platform_release == {platform.release()!r}"
+    assert release in text
+    project.write_text(text.replace(release, "platform_release == 'older'"), encoding="utf-8")
+    got = ok(rt(d, "env_remove", scope=DEV, packages=["requests"]))
+    assert got["rebuilt"] is True and uv.cmds()[-1] == "sync"
+    tool = tomllib.loads(project.read_text(encoding="utf-8"))["tool"]["uv"]
+    assert tool["environments"] == [envdef.this_system()]
 
 
 @pytest.mark.parametrize("how", ["source", "plugin_hashes"])

@@ -1674,9 +1674,11 @@ A runtime scope holds:
   - Python `3.12`, and the toft source it was built from (the checkout), and each plugin's
     `pyproject.toml` hash (`plugin_hashes`);
 - a generated `pyproject.toml` (`package = false`) and `uv.lock`. It locks for this system
-  only (`[tool.uv] environments`: main's `sys_platform`, `platform_machine` and
-  `implementation_name`), because the store holds only this system's wheels: a package only
-  another system needs (`tzdata ; sys_platform == 'win32'` on Linux) is never fetched;
+  only (`[tool.uv] environments`: every variable a package's marker may ask, as main's Python
+  answers it), because the store holds only this system's wheels: a package only another
+  system or Python needs (`ptyprocess ; os_name != 'nt'` on Windows) is never fetched, and uv
+  would look for it wherever a variable is left open. When Python or the system is updated,
+  the next change to the runtime writes the project and its lock again;
 - `.venv/`.
 
 `runtime.toml` is the whole definition: reset deletes everything else and rebuilds from it.
