@@ -34,6 +34,7 @@ class Policy:
     questions: tuple[str, ...] = ()  # keyboard-interactive: each its own round
     partial: bool = False  # the first step is taken, and another wanted
     drops_login: bool = False
+    drops_at_once: bool = False  # as soon as its key is proven
     subsystem: tuple[type, tuple[Any, ...]] | None = None
 
 
@@ -277,6 +278,8 @@ def sftp_server(policy: Policy, host_key: Any = None) -> Iterator[Running]:
                     transport.set_subsystem_handler("sftp", handler, *more)
                 with contextlib.suppress(paramiko.SSHException, EOFError, OSError):
                     transport.start_server(server=_Logins(running, transport))
+                    if policy.drops_at_once:
+                        transport.close()
 
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()

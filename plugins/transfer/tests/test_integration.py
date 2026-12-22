@@ -220,6 +220,14 @@ def test_how_a_login_ends(s, root, policy, code):
             ("interactive", PASSWORD), ("interactive", "")])  # fmt: skip
 
 
+def test_a_server_that_hangs_up_once_its_key_is_known(s):
+    """Wherever the end meets the call: in the handshake, at the key or at the login."""
+    with sftp_server(Policy(drops_at_once=True)) as server:
+        add(s, server)
+        for _ in range(10):
+            failed(s.dispatch("vault.test", name="bank"), "SFTP_BROKEN")
+
+
 def test_a_user_with_no_sftp(s):
     with sftp_server(Policy()) as server:
         add(s, server)

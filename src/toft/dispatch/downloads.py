@@ -44,7 +44,7 @@ WRITE_FILE = "storage.write_file"
 # the call's temp scope in a plan that has none (explain): never a scope's name
 NO_CALL_SCOPE = "(the call's temp scope)"
 _FROM_SOURCE = re.compile(r"\{(?:name|stem|ext)\}")
-SHOWN_FILES = 20  # how many names MULTIPLE_FILES lists before "N more"
+SHOWN_FILES = 20  # how many names a refusal lists before "N more"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -124,13 +124,16 @@ def refuse_shared_names(names: Sequence[str], sources: Sequence[str] | None = No
 
 
 def refuse_existing(scope: str, there: Sequence[str]) -> None:
-    """FILE_EXISTS listing `there`, the paths of a call's files already in `scope`."""
+    """FILE_EXISTS listing `there`, the paths of a call's files already in `scope` (the first
+    SHOWN_FILES of them, and how many more)."""
     if not there:
         return
+    rest = len(there) - SHOWN_FILES
+    listed = ", ".join(there[:SHOWN_FILES]) + (f" and {rest} more" if rest > 0 else "")
     raise HandlerError(
         ErrorCategory.CONFLICT,
         "FILE_EXISTS",
-        f"{len(there)} file(s) of this call already exist in scope {scope!r}: {', '.join(there)}",
+        f"{len(there)} file(s) of this call already exist in scope {scope!r}: {listed}",
         "Pass --if-exists overwrite (if_exists='overwrite') to replace them, --if-exists "
         "skip to keep them, or give to_dir or to_name another name.",
     )

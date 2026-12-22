@@ -71,6 +71,7 @@ def test_a_key_that_changed_is_refused_before_the_login(s, server, bank):
         ("login", Trouble.SECOND_STEP, "LOGIN_NEEDS_MORE", "second"),
         ("sftp", Trouble.NO_SFTP, "SFTP_NOT_OFFERED", "SFTP"),
         ("folder", Trouble.MISSING, "REMOTE_NOT_FOUND", "base_dir"),
+        ("folder", Trouble.TOO_LONG, "SFTP_TIMEOUT", "max_list_s"),
         ("folder", Trouble.DENIED, "REMOTE_DENIED", "ann"),
     ],
 )

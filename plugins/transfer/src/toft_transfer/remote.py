@@ -4,6 +4,7 @@ much of it comes each have a limit or are compared, and a link is never followed
 
 from __future__ import annotations
 
+import contextlib
 import errno
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -47,14 +48,11 @@ class Remote:
     def home(self) -> str:
         """The folder `dir` starts from, as the server names it; it is opened too, so one
         that is gone or closed to this login is refused."""
-        path = folder_path(self._base_dir, "")
-        with self._step("the folder it starts in (base_dir)"):
-            try:
-                self._sftp.folder(path, 1, self._limits.max_list_s)
-            except ServerFailed as exc:
-                if exc.trouble is not Trouble.TOO_MANY:  # that it has names is all we ask
-                    raise
-            return self._sftp.real_path(path)
+        start = "the folder it starts in (base_dir)"
+        with contextlib.suppress(ServerFailed):  # TOO_MANY: that it has names is all we ask
+            self._listed("", 1, start)
+        with self._step(start):
+            return self._sftp.real_path(folder_path(self._base_dir, ""))
 
     def listing(self, folder: str, name: str | None) -> tuple[Found, list[Entry]]:
         """The folder's names, or those `name` is or matches; and all it holds."""
@@ -114,15 +112,24 @@ class Remote:
             return size
 
     def _names(self, folder: str) -> list[Entry]:
-        limits, path = self._limits, folder_path(self._base_dir, folder)
+        most = self._limits.max_names
         try:
-            return self._sftp.folder(path, limits.max_names, limits.max_list_s)
+            return self._listed(folder, most, errors.place(folder))
+        except ServerFailed:
+            raise errors.too_many_names(self.profile, folder, most) from None
+
+    def _listed(self, folder: str, most: int, place: str) -> list[Entry]:
+        """The folder's names, or the ServerFailed for more than `most`: any other failure is
+        the error the call ends with, at `place`."""
+        path, seconds = folder_path(self._base_dir, folder), self._limits.max_list_s
+        try:
+            return self._sftp.folder(path, most, seconds)
         except ServerFailed as exc:
             if exc.trouble is Trouble.TOO_MANY:
-                raise errors.too_many_names(self.profile, folder, limits.max_names) from None
+                raise
             if exc.trouble is Trouble.TOO_LONG:
-                raise errors.list_too_long(self.profile, folder, limits.max_list_s) from None
-            raise self._told(exc, errors.place(folder)) from None
+                raise errors.list_too_long(self.profile, folder, seconds) from None
+            raise self._told(exc, place) from None
 
     def _near(self, folder: str) -> list[Entry] | None:
         """The folder's names for a hint; None for one that can't be listed, or not soon."""

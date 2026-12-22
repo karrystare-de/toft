@@ -13,8 +13,9 @@ from toft import modules
 from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
+from toft.core.errors import HandlerError
 from toft.core.tenant import toft_home
-from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request, files
+from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request, downloads, files
 from toft.dispatch.downloads import Delivery, DownloadInto, fixed_name, source_name, would_write
 from toft.session import Session
 from toft.testing import inline_session, plan_of
@@ -207,3 +208,10 @@ def test_two_files_of_one_name_are_refused_before_the_first_is_read(s, monkeypat
 @pytest.mark.skipif(files.NAMES_FOLD_CASE, reason="here the two names are one file")
 def test_names_that_differ_in_case_are_two_files_where_the_file_system_keeps_them_apart(s):
     assert len(written(get_all(s, "Day.csv", "day.CSV"))) == 2
+
+
+def test_a_long_list_of_files_already_there_is_cut_and_counted():
+    there = [f"in/{n:04}.csv" for n in range(1500)]
+    with pytest.raises(HandlerError, match=r"1500 file\(s\).*in/0000\.csv.* and \d+ more") as e:
+        downloads.refuse_existing("raw", there)
+    assert e.value.code == "FILE_EXISTS" and len(e.value.message) < 1000

@@ -60,7 +60,9 @@ class ParamikoSsh:
     def connect(self, host: str, port: int) -> _Connection:
         steps = _Steps(self._timeout_s)
         try:
-            return _Connection(steps, _reached(steps, host, port, self._timeout_s))
+            transport = _reached(steps, host, port, self._timeout_s)
+            key = steps.take(transport.get_remote_server_key)  # none once the server is gone
+            return _Connection(steps, transport, HostKey(key.get_name(), key.asbytes()))
         except BaseException:
             steps.end()
             raise
@@ -124,10 +126,8 @@ class _Steps:
 class _Connection:
     """`toft_transfer.server.Connection`: a transport whose server proved its key."""
 
-    def __init__(self, steps: _Steps, transport: paramiko.Transport) -> None:
-        self._steps, self._transport = steps, transport
-        key = transport.get_remote_server_key()
-        self._host_key = HostKey(key.get_name(), key.asbytes())
+    def __init__(self, steps: _Steps, transport: paramiko.Transport, host_key: HostKey) -> None:
+        self._steps, self._transport, self._host_key = steps, transport, host_key
 
     @property
     def host_key(self) -> HostKey:
