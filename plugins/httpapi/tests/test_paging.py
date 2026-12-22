@@ -194,6 +194,7 @@ def test_the_profile_s_page_size_is_asked_for(s, server):
     [
         "//evil.test/base/o",
         "http://api.test/base/o?page=2",  # from https to http
+        "http://api.test:443/base/o",  # on the port https has too
         "https://api.test:8443/base/o",
         "https://api.test@evil.test/o",
         "https://user@api.test/o",  # our host, with a name to log in as
