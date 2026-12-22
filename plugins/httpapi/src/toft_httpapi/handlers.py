@@ -39,7 +39,7 @@ from toft_httpapi.engines import RESOLVE, Profile, job_profile, open_client, pla
 from toft_httpapi.names import disposition_name
 from toft_httpapi.paging import Page, Pages, page_query
 from toft_httpapi.params import DownloadParams, ProbeParams, SourceParams
-from toft_httpapi.templates import LOOKUP_GET, Filled, fill
+from toft_httpapi.templates import LOOKUP_GET, Filled, fill, refuse_secret
 from toft_httpapi.transport import Answer
 
 if TYPE_CHECKING:
@@ -393,15 +393,9 @@ def _planned_request(
             "`repeat_post` is given, and the method is GET",
             "Remove it: a GET is always safe to send again.",
         )
-    filled = page_query(fill(params, ask), paging, profile.config)
-    settings = profile.settings
-    if settings.login == "api_key_query" and any(
-        n == settings.login_param for n, _ in filled.query
-    ):
-        raise errors.invalid(
-            "params gives the parameter the profile sends its key as",
-            "Leave it out: the profile's secret is sent as that parameter with every request.",
-        )
+    filled = fill(params, ask)
+    refuse_secret(profile.name, params.params, filled)
+    page_query(filled, paging, profile.config)
 
 
 def _label(profile: Profile) -> str:

@@ -5,11 +5,10 @@ runtime is chosen, and again in the job. A refusal names the setting, never its 
 
 - `base_url`: `https://HOST[:PORT][/PATH]`, the part every call's `path` is added to. No login,
   query or fragment in it.
-- `login`: how the profile's secret is sent. `bearer` (Authorization: Bearer), `basic` (with
-  `user`), `api_key_header` (in the header `login_header`, X-API-Key by default),
-  `api_key_query` (in the address, as the parameter `login_param`, api_key by default),
-  `oauth_client` (the client secret of `client_id`, sent to `login_url` for a token; `scope`
-  if it takes one), or `none` (the default).
+- `login`: how the profile's secret is sent, never in the address *(owner)*. `bearer`
+  (Authorization: Bearer), `basic` (with `user`), `api_key_header` (in the header
+  `login_header`, X-API-Key by default), `oauth_client` (the client secret of `client_id`, sent
+  to `login_url` for a token; `scope` if it takes one), or `none` (the default).
 - `header_NAME`: one more header for each request, its `_` sent as `-` (`header_x_tenant=7`
   is `x-tenant: 7`). None is a secret: the vault refuses a setting named like one.
 
@@ -32,14 +31,13 @@ from toft.core.shell import word
 from toft.dispatch.profiles import known_settings, settings_invalid, text_setting
 from toft_httpapi.configs import HTTP
 
-LOGINS = ("none", "bearer", "basic", "api_key_header", "api_key_query", "oauth_client")
+LOGINS = ("none", "bearer", "basic", "api_key_header", "oauth_client")
 PORTS = {"http": 80, "https": 443}
 _KEYS = (
     "base_url",
     "login",
     "user",
     "login_header",
-    "login_param",
     "login_url",
     "client_id",
     "scope",
@@ -51,7 +49,6 @@ _USED = {
     "bearer": (),
     "basic": ("user",),
     "api_key_header": ("login_header",),
-    "api_key_query": ("login_param",),
     "oauth_client": ("login_url", "client_id", "scope"),
 }
 _HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,252})|\[[0-9A-Fa-f:.]{2,45}\]")
@@ -120,7 +117,6 @@ class HttpSettings:
     headers: tuple[tuple[str, str], ...]
     user: str | None = None
     login_header: str = "X-API-Key"
-    login_param: str = "api_key"
     login_site: Site | None = None  # oauth_client's login_url; its path is the whole path
     client_id: str | None = None
     scope: str | None = None
@@ -152,7 +148,7 @@ def http_settings(profile: str, settings: Mapping[str, Any]) -> HttpSettings:
         listed = ", ".join(LOGINS)
         raise settings_invalid(profile, f"its `login` setting is none of {listed}", "--settings "
                                "login=bearer")  # fmt: skip
-    for key in ("user", "login_header", "login_param", "login_url", "client_id", "scope"):
+    for key in ("user", "login_header", "login_url", "client_id", "scope"):
         if settings.get(key) is not None and key not in _USED[login]:
             raise settings_invalid(
                 profile,
@@ -175,9 +171,6 @@ def http_settings(profile: str, settings: Mapping[str, Any]) -> HttpSettings:
                 "--settings login_header=X-API-Key",
             )  # fmt: skip
         more["login_header"] = name
-    if login == "api_key_query" and settings.get("login_param") is not None:
-        fix = "--settings login_param=api_key"
-        more["login_param"] = text_setting(profile, settings, "login_param", fix)
     if login == "oauth_client":
         fix = "--settings login_url=https://HOST/oauth/token"
         more["login_site"] = parse_site(profile, settings, "login_url", fix)
@@ -207,7 +200,7 @@ def refuse_unused_secret(profile: str, settings: Mapping[str, Any], has_secret: 
         raise settings_invalid(
             profile,
             "it has a secret, and no `login` setting says how the API takes it (bearer, basic, "
-            "api_key_header, api_key_query, oauth_client; none: do not send it)",
+            "api_key_header, oauth_client; none: do not send it)",
             "--settings login=bearer",
         )
 

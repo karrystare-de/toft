@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from urllib.parse import quote, quote_plus, unquote_plus, urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
@@ -54,7 +54,7 @@ _ONE_LINE = re.compile(r"[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?")
 @dataclass(frozen=True, kw_only=True)
 class Call:
     """One request of a call: what follows the profile's host (`target`: the path and the
-    query, encoded, without the profile's key), and whether it may be sent again."""
+    query, encoded), and whether it may be sent again."""
 
     method: str
     target: str = field(repr=False)
@@ -342,7 +342,7 @@ class HttpClient:
         sent = Sent(
             method=call.method,
             site=self.settings.site,
-            target=self._with_key(target),
+            target=target,
             headers=tuple(headers.values()),
             body=call.body,
         )
@@ -366,15 +366,6 @@ class HttpClient:
                 self._token = self._new_token()
             return (("Authorization", f"Bearer {self._token}"),)
         return ()
-
-    def _with_key(self, target: str) -> str:
-        """`target` with the profile's key as its parameter, in place of any it has."""
-        if self.settings.login != "api_key_query":
-            return target
-        name = self.settings.login_param
-        path, _, query = target.partition("?")
-        kept = [p for p in query.split("&") if p and unquote_plus(p.partition("=")[0]) != name]
-        return f"{path}?{'&'.join([*kept, f'{quote_plus(name)}={quote_plus(self._secret or "")}'])}"
 
     def _header_secret(self) -> str:
         """The secret as a header carries it: one line of plain characters."""

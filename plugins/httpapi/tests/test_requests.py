@@ -194,6 +194,47 @@ def test_a_hole_that_may_be_a_value_is_not_named(s, server, crm):
     assert "ghp_" not in f"{error.message}{error.hint}"
 
 
+SECRET_NAMES = ["api_key", "token", "access_token", "Password", "sig", "auth"]
+
+
+@pytest.mark.parametrize("value", ["x", "{{b}}", ["x"]])
+def test_a_secret_is_not_taken_as_a_param(s, server, crm, value):
+    """An address is kept by the logs of every server and proxy on its way."""
+    call = {"profile": crm, "path": "o", "binds": {"b": "x"} if value == "{{b}}" else {}}
+    for name in SECRET_NAMES:
+        params = {"a": 1, name: value}
+        error = failed(s.dispatch("httpapi.fetch_all", params=params, **call), "SECRET_IN_ADDRESS")
+        assert f"`{name}`" in error.message and server.sent == []
+        assert "toft vault edit crm --settings login=api_key_header --secret -" in error.hint
+        res = s.dispatch("httpapi.download", params=params, to_scope="pub", **call)
+        failed(res, "SECRET_IN_ADDRESS")
+
+
+def test_a_value_that_can_only_be_a_secret_is_not_taken_in_an_address(s, server, crm):
+    token = "ghp_" + "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hI6"
+    for call in (
+        {"path": "o", "params": {"q": token}},
+        {"path": "o", "params": {"q": "{{b}}"}, "binds": {"b": token}},
+        {"path": f"o/{token}"},
+        {"path": "o/{{b}}", "binds": {"b": token}},
+    ):
+        error = failed(s.dispatch("httpapi.fetch_all", profile=crm, **call), "SECRET_IN_ADDRESS")
+        assert token not in f"{error.message} {error.hint}" and server.sent == []
+
+
+@pytest.mark.parametrize("name", ["pageToken", "page_token", "nextPageToken", "next_token",
+                                  "continuation-token", "sync_token", "key", "tokens"])  # fmt: skip
+def test_a_param_that_says_where_a_page_begins_is_no_secret(s, server, crm, name):
+    server.on("/base/o", answer([{"id": 1}]))
+    ok(s.dispatch("httpapi.fetch_all", profile=crm, path="o", params={name: "x"}))
+    # and `paginate` may send its cursor as any name an API gives it
+    by_token = {"style": "cursor", "path": "next", "param": "token"}
+    options = {"paginate": by_token, "json": {"records": "d"}}
+    server.on("/base/o", answer({"d": [{"id": 1}], "next": "n"}), answer({"d": []}))
+    ok(s.dispatch("httpapi.fetch_all", profile=crm, path="o", **options))
+    assert server.query() == [("token", "n")]
+
+
 def test_a_name_that_may_be_a_value_is_told_by_its_place(s, server, crm):
     error = failed(
         s.dispatch("httpapi.fetch_all", profile=crm, path="/o", params={"a": 1, "4417 1234": {}}),

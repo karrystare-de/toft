@@ -13,11 +13,12 @@ from email.utils import format_datetime
 import pytest
 
 import toft_httpapi
+from toft.core.redact import forms
 from toft.testing import inline_session
 from toft_httpapi.configs import HttpApiConfig
 from toft_httpapi.transport import Failure
 
-from .conftest import SECRET, add_http, failed, ok
+from .conftest import LOGINS, SECRET, add_http, failed, ok
 from .fakes import FakeAnswer, answer, broken
 
 ROW = [{"id": 1}]
@@ -56,13 +57,17 @@ def test_a_header_logs_in(s, server, settings, header, value):
     assert SECRET not in server.sent[0].target
 
 
-def test_a_key_in_the_query_is_sent_on_every_page_and_never_doubled(s, server):
-    add_http(s, "api", secret=SECRET, login="api_key_query", login_param="key")
-    server.on("/base/o", answer(ROW, link='</base/o?key=old&page=2>; rel="next"'), answer(ROW))
-    ok(fetch(s, "api", params={"a": 1}, paginate={"style": "link_header"}))
-    assert server.query(0) == [("a", "1"), ("key", SECRET)]
-    assert server.query(1) == [("page", "2"), ("key", SECRET)]
-    failed(fetch(s, "api", params={"key": "x"}), "INVALID_PARAMS")
+def test_a_secret_is_never_sent_in_the_address(s, server):
+    """Owner, 2026-12-22: in headers only, so there is no login that puts it there."""
+    for name in LOGINS:
+        add_http(s, name, secret=SECRET, **LOGINS[name])
+        server.on("/base/o", answer(ROW))
+        server.on("/token", answer({"access_token": "t"}))
+        ok(fetch(s, name))
+        assert not any(form in target for target in server.targets for form in forms(SECRET))
+    s.dispatch("vault.edit", name="bearer", settings={"login": "api_key_query"}).raise_for_error()
+    error = failed(fetch(s, "bearer"), "SETTINGS_INVALID")
+    assert "api_key_header" in error.message and "api_key_query" not in error.message
 
 
 def oauth(s) -> None:

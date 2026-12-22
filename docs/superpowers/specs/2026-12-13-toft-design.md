@@ -4981,7 +4981,7 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
 - **Connector config.** `HttpConfig(timeout_s=30, retries=2, page_size=None)`. The module's own
   config caps what a server can send: `max_pages`, `max_page_bytes` and `max_download_bytes`.
 - **Profile settings** *(ticket 74)*: `base_url`; `login` (`none`, `bearer`, `basic`,
-  `api_key_header`, `api_key_query` or `oauth_client`) with that login's own settings; and one
+  `api_key_header` or `oauth_client`) with that login's own settings; and one
   `header_NAME` for each header more. They are flat, and named so, by the vault's rules: a
   setting is one value, and none is named like a secret (the old `auth`, `token_url` and
   `headers` were).
@@ -5015,6 +5015,11 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
   with, if any, which carries https unread and sees all of plain http: a secret sent over plain
   http is a `SECRET_NOT_ENCRYPTED` warning that says so. An address on the computer itself is
   never asked through a proxy.
+- **A secret goes in headers only, and is never part of an address** *(owner, 2026-12-22)*. The
+  logs of servers and proxies keep addresses. (`oauth_client`'s client secret goes in the body
+  of its token request, and the token in a header.) An API that takes its key only there isn't
+  supported. A param named like a secret, or a path or param that holds what can only be one, is
+  refused while planning (`SECRET_IN_ADDRESS`), and the hint names `login=api_key_header`.
 - **TLS is always verified** *(ticket 74)*. The old `verify_tls` is not ported: a company's own
   authority is added to the computer's trusted certificates, or named in `SSL_CERT_FILE`.
 - **A server's answer is untrusted** *(ticket 74)*. Its size, as sent and unpacked, its pages,

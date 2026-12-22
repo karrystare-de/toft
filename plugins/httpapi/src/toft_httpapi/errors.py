@@ -1,7 +1,7 @@
 """The httpapi module's errors (light: no request is sent). Each names the profile, the place
 (`page 3`, `the file`) and the status, in Python's own words for it, never the server's: its
 reason, its body, and where a redirect or a next page led are the server's text, and the
-address can hold a key. Each hint says how to fix it."""
+address can hold a bind's value. Each hint says how to fix it."""
 
 from __future__ import annotations
 

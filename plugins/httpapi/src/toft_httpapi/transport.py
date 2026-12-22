@@ -17,8 +17,8 @@ from toft_httpapi.settings import Site
 
 @dataclass(frozen=True, kw_only=True)
 class Sent:
-    """One request as it goes out. `target` is what follows the host, encoded: it can hold
-    the profile's key, and `headers` its token, so neither is ever shown."""
+    """One request as it goes out. `target` is what follows the host, encoded: it can hold a
+    bind's value, and `headers` the secret, so neither is ever shown."""
 
     method: str
     site: Site
@@ -70,7 +70,7 @@ class Failure(StrEnum):
 
 class TransportFailed(Exception):
     """An exchange that failed: `kind`, and the error's type in Python's words, never its
-    message (it can hold the address, and so a key)."""
+    message (it can hold the address, and so a bind's value)."""
 
     def __init__(self, kind: Failure, error: str) -> None:
         super().__init__(kind.value)

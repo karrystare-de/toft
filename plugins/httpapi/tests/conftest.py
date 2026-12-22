@@ -21,6 +21,13 @@ from .fakes import FakeServer
 
 SECRET = "tok-7f3a+mark/er=="  # a profile's secret: no output may hold it, in any of its forms
 BASE = "https://api.test/base"
+# every way of logging in with a secret, each a profile's settings
+LOGINS = {
+    "bearer": {"login": "bearer"},
+    "basic": {"login": "basic", "user": "ann"},
+    "header": {"login": "api_key_header"},
+    "oauth": {"login": "oauth_client", "client_id": "c", "login_url": "https://api.test/token"},
+}
 
 type Run = Callable[..., tuple[int, str, str]]
 

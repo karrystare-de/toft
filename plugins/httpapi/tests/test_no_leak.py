@@ -17,7 +17,7 @@ from toft.runs.catalog import RunCatalog
 from toft.testing import inline_session
 from toft_httpapi.transport import Failure
 
-from .conftest import SECRET, add_http
+from .conftest import LOGINS, SECRET, add_http
 from .fakes import FakeAnswer, answer, broken
 
 TOKEN = "issued-91c4-token"  # what the API's login gave
@@ -46,13 +46,6 @@ def found(text: str) -> list[str]:
 
 
 CALL = {"path": "/o/{{b}}", "params": {"q": PARAM, "b": "{{b}}"}, "binds": {"b": BOUND}}
-LOGINS = {
-    "bearer": {"login": "bearer"},
-    "basic": {"login": "basic", "user": "ann"},
-    "header": {"login": "api_key_header"},
-    "query": {"login": "api_key_query"},
-    "oauth": {"login": "oauth_client", "client_id": "c", "login_url": "https://api.test/token"},
-}
 REPLIES = {
     "refused": lambda: answer({"error": f"{SAID} {SECRET} {BOUND}"}, 400, x_said=SAID),
     "login-refused": lambda: answer(SAID.encode(), 401, www_authenticate=SAID),
@@ -86,29 +79,28 @@ def test_no_operation_writes_a_secret_or_a_value_anywhere(server, caplog, capfd)
             server.on(where, answer(b"a", content_disposition=said))
             to = {"to_scope": "pub", "to_name": f"{name}.bin"}
             results[f"{name}-download"] = s.dispatch("httpapi.download", profile=name, **CALL, **to)
-        # the rest with the key in the address, which more places could repeat
-        query = {"profile": "query", **CALL}
+        header = {"profile": "header", **CALL}
         server.on(where, answer(b"id\n1\n"))
-        results["csv"] = s.dispatch("httpapi.fetch_all", format="csv", **query)
-        results["dry"] = s.dispatch("httpapi.download", dry_run=True, to_scope="pub", **query)
+        results["csv"] = s.dispatch("httpapi.fetch_all", format="csv", **header)
+        results["dry"] = s.dispatch("httpapi.download", dry_run=True, to_scope="pub", **header)
         server.on(where, answer([{"id": 1}, {"id": 2}]))
-        results["one"] = s.dispatch("httpapi.fetch_one", **query)
-        cur = results["cursor"] = s.dispatch("httpapi.fetch_many", size=1, **query)
+        results["one"] = s.dispatch("httpapi.fetch_one", **header)
+        cur = results["cursor"] = s.dispatch("httpapi.fetch_many", size=1, **header)
         results["next"] = s.next_batch(cur.run_id, 1)
         s.close_cursor(cur.run_id)
-        post = {**CALL, "method": "POST", "body": {"a": PARAM, "b": "{{b}}"}}
+        post = {**header, "method": "POST", "body": {"a": PARAM, "b": "{{b}}"}}
         server.on(where, answer([{"id": 1}]))
-        results["post"] = s.dispatch("httpapi.fetch_all", profile="query", **post)
+        results["post"] = s.dispatch("httpapi.fetch_all", **post)
         worked = set(results)
         for what, reply in REPLIES.items():
-            for name in ("query", "oauth"):  # a key in the address, and a token of two requests
+            for name in ("header", "oauth"):  # a key in every request, and one in a request before
                 server.on(where, reply())
                 results[f"{what}-{name}"] = s.dispatch(
                     "httpapi.fetch_all", profile=name, paginate={"style": "link_header"}, **CALL
                 )
             if what not in ("not-json", "not-records", "bad-link"):  # a file may hold anything
                 results[f"{what}-download"] = s.dispatch(
-                    "httpapi.download", profile="query", to_scope="pub", **CALL
+                    "httpapi.download", to_scope="pub", **header
                 )
         server.on("/token", answer({"error": f"{SAID} {SECRET}"}, 400))
         results["token-refused"] = s.dispatch("httpapi.fetch_all", profile="oauth", **CALL)
@@ -131,7 +123,7 @@ def test_no_operation_writes_a_secret_or_a_value_anywhere(server, caplog, capfd)
 
 def test_what_is_sent_never_shows_itself(server):
     with inline_session(modules=(toft_httpapi.MODULE,)) as s:
-        add_http(s, "query", secret=SECRET, login="api_key_query")
+        add_http(s, "api", secret=SECRET, login="bearer")
         server.on("/base/o", answer([]))
-        s.dispatch("httpapi.fetch_all", profile="query", path="/o").raise_for_error()
+        s.dispatch("httpapi.fetch_all", profile="api", path="/o").raise_for_error()
     assert found(repr(server.sent[0])) == []

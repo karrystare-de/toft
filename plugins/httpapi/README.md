@@ -52,13 +52,17 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   | `bearer` | `Authorization: Bearer SECRET` | |
   | `basic` | `Authorization: Basic`, the secret as the password | `user` |
   | `api_key_header` | in a header | `login_header` (default `X-API-Key`) |
-  | `api_key_query` | in the address, as a parameter | `login_param` (default `api_key`) |
   | `oauth_client` | the client secret to `login_url`, for a token | `login_url`, `client_id`, `scope` |
 
   A `header_NAME` setting adds a header to every request, its `_` sent as `-`: `--settings
   header_x_tenant=7`. Settings are kept as plain text, so none may be a secret, and the vault
-  refuses one named like it. Prefer a header to `api_key_query`: the API's own logs, and any
-  proxy on the way, keep addresses.
+  refuses one named like it.
+
+  **A secret is never part of an address**, for the logs of servers and proxies keep addresses.
+  An API that takes its key only there (`?api_key=...`) isn't supported; many take the same key
+  in a header too. A param named like a secret, or a path or a param that holds what can only be
+  one (a GitHub token, a private key), is `SECRET_IN_ADDRESS` before anything is sent. Where a
+  page begins is no secret: `pageToken`, `next_token`.
 - **Test.** `toft vault test crm` (or `toft httpapi probe crm`) sends one GET to `base_url`. A
   401 or a 403 is `ACCESS_DENIED`. Any other answer says the API was reached; when it is no
   success (many APIs have nothing at that address, and answer 404) it warns `LOGIN_NOT_TESTED`,
@@ -141,6 +145,8 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
 - **What this does not stop.**
   - A POST is the API's to define. The fetch verbs are for reading, and toft can't see what a
     POST changes: use one only where the API reads with it, and a login that may only read.
+  - A secret typed into `body`, or into a param of a plain name (`key`), is sent: run history
+    keeps neither value, but the API's own logs may keep the address.
   - A `/` in a bind is sent as `%2F`, and a few servers read that as `/`: take a path bind from
     a value you know.
   - `timeout_s` is for each wait, not for a whole download or for an answer's headers: a server

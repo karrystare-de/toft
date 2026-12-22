@@ -9,7 +9,7 @@ no login in the user's `.netrc` or a password manager is read. What is allowed, 
 read is `toft_httpapi.client`'s to say.
 
 An error is told by its type alone: Python's own messages can hold the address, and an address
-can hold a key.
+can hold a bind's value.
 """
 
 from __future__ import annotations

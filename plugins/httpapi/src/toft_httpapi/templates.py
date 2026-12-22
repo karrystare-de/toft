@@ -26,10 +26,11 @@ import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, unquote
 
 from toft.core.errors import HandlerError, did_you_mean
-from toft.core.redact import redact
+from toft.core.redact import holds_unmistakable_credential, is_secret_name, redact
+from toft.core.shell import word
 from toft.dispatch.fetch import Ask
 from toft_httpapi.errors import invalid
 
@@ -38,6 +39,10 @@ _LOOKUP = "lookup:"
 _HOLE = re.compile(r"\{\{([^{}]*)\}\}")
 _BIND = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
 _PLAIN_NAME = re.compile(r"[A-Za-z_$][A-Za-z0-9_.$\[\]-]{0,63}")
+# where a page begins (`pageToken`, `next_token`): a token by name alone
+_PAGE_TOKEN = re.compile(
+    r"(?:page|next|continuation|sync|cursor|start|skip)[_.-]?token\Z", re.IGNORECASE
+)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _SEGMENT_CHARS = "@:!$&'()*+,;="  # what a path's segment holds as it is, beside letters and -._~
 _PATH = "INVALID_PATH"
@@ -219,6 +224,31 @@ def _query(params: Mapping[str, Any], values: _Values) -> Iterator[tuple[str, st
             except UnicodeEncodeError:
                 raise _not_text(where) from None
             yield name, text
+
+
+def refuse_secret(profile: str, params: Mapping[str, Any], filled: Filled) -> None:
+    """SECRET_IN_ADDRESS for a param named like a secret, and for one or a path that holds what
+    can only be one: a secret goes in a header only *(owner)*, for servers and proxies keep the
+    addresses they are asked for."""
+    for place, name in enumerate(params, 1):
+        if is_secret_name(name) and not _PAGE_TOKEN.search(name):
+            what = f"{_label('param', name, place)} is named like a secret"
+            break
+    else:
+        if holds_unmistakable_credential(unquote(filled.path)):
+            what = "the path holds what looks like a secret"
+        elif any(holds_unmistakable_credential(value) for _, value in filled.query):
+            what = "a value of params looks like a secret"
+        else:
+            return
+    raise invalid(
+        f"{what}, and toft sends none as a part of an address",
+        "Keep it as the profile's secret, and if the API takes it in a header, send it there: "
+        f"toft vault edit {word(profile)} --settings login=api_key_header --secret - "
+        "(login_header names the header; X-API-Key if none is given). An API that takes its key "
+        "in the address alone is not supported.",
+        "SECRET_IN_ADDRESS",
+    )
 
 
 def encoded_query(pairs: Sequence[tuple[str, str]]) -> str:
