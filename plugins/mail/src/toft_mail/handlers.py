@@ -327,17 +327,17 @@ def _named_alone(found: Found) -> str:
 
 def _own_call(params: DownloadParams, found: Found) -> str:
     """The hint for an attachment whose name no file can have, among others."""
-    options = _named_alone(found)
-    if not options:
+    alone = _named_alone(found)
+    if not alone:
         return "It has no name to ask for it by: save it from the message itself, in Outlook."
     ending = re.search(r"\.[A-Za-z0-9]{1,10}$", found.name)
-    into = _option("to-scope", params.to_scope)
+    options = [word(params.profile), _option("folder", params.folder), alone]
+    options.append(_option("to-scope", params.to_scope))
     if params.to_dir:
-        into += f" {_option('to-dir', params.to_dir)}"
+        options.append(_option("to-dir", params.to_dir))
+    options.append(f"--to-name attachment{ending[0] if ending else ''}")
     return (
-        "Bring it in a call of its own, under another name: toft mail download "
-        f"{word(params.profile)} {_option('folder', params.folder)} {options} {into} --to-name "
-        f"attachment{ending[0] if ending else ''}"
+        f"Bring it in a call of its own, under another name: toft mail download {' '.join(options)}"
     )
 
 
