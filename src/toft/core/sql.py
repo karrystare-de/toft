@@ -1,18 +1,23 @@
-"""What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, and
-quoting (`ident` for a name, `literal` for text).
+"""What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, a query
+that Ctrl-C stops (`Stoppable`), and quoting (`ident` for a name, `literal` for text).
 
-The `sql` rule (`toft.core.rules`) and dataset's DuckDB use it; dataset's `fetch_*(sql=...)`
-and the pipeline's `sql` step will too. Core imports no driver: `single_select` takes the
+The `sql` rule (`toft.core.rules`), dataset's DuckDB and the pipeline's steps use it. Core
+imports no driver: `sandboxed` is given the driver's `connect`, `single_select` takes the
 caller's connection through `Statements`, `sql_error` judges an exception by its class name,
 and `sandbox_statements` is text.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+import threading
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future
 from pathlib import Path
+from queue import SimpleQueue
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -23,12 +28,29 @@ SQL_SANDBOX_REFUSED = "SQL_SANDBOX_REFUSED"
 # errors about the SQL text and the schema, never about row values: their message is kept
 SQL_TEXT_ERRORS = frozenset({"ParserException", "BinderException", "CatalogException"})
 SANDBOX_ERROR = "PermissionException"  # DuckDB's, when the sandbox refuses an access
+_LOOK_S = 0.05  # how often a call that waits for a query looks for Ctrl-C
+_STOP_S = 10.0  # the longest wait for a query that was asked to stop
 SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # DuckDB's error kinds that hold no value themselves. A failure while a result streams
 # reaches the caller as Arrow's plain OSError whose text starts "<kind> Error: ..."; only a
 # kind on this list is kept, and nothing after it.
 STREAM_ERROR_KINDS = ("Conversion", "Invalid Input", "Out of Range", "Out of Memory", "IO")
 _STREAM_KIND = re.compile("(" + "|".join(map(re.escape, STREAM_ERROR_KINDS)) + ") Error:")
+
+_JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
+# How SQL writes a text or a long number, and what is passed over to find one: a comment, a
+# name in quotes. One that is left open goes on to the end.
+_PARTS = re.compile(
+    r"""(?P<comment>--[^\n]*|/\*)
+    | (?P<name>"(?:[^"]|"")*(?:"|$))
+    | \b[eE]'(?P<escaped>(?:[^'\\]|''|\\.)*)(?:'|$)
+    | '(?P<text>(?:[^']|'')*)(?:'|$)
+    | (?P<tag>\$(?:[^\W\d]\w*)?\$)(?P<dollars>.*?)(?:(?P=tag)|$)
+    | (?<![\w.])(?P<number>\d[\d_.]{3,})""",
+    re.VERBOSE | re.DOTALL,
+)
+_CHUNK = re.compile(r"""[^\s"'(),]+""")
+_WORD = re.compile(r"\w+")
 
 _ONE_SELECT = (
     "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, "
@@ -70,6 +92,24 @@ class Statements(Protocol):
     ) -> Cursor: ...
 
 
+class Opened(Protocol):
+    """What `sandboxed` needs of a new connection."""
+
+    def execute(self, sql: str, /) -> Any: ...
+
+    def close(self) -> None: ...
+
+
+class Running(Statements, Protocol):
+    """What `Stoppable` needs of a connection: a DuckDB connection has it."""
+
+    def register(self, view_name: str, python_object: Any, /) -> Any: ...
+
+    def interrupt(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
 # the parts DuckDB builds a SELECT of; any other (INSERT_QUERY_NODE, ...) is a WITH that
 # changes data, which parses as a SELECT all the same
 _SELECT_PARTS = frozenset({"SELECT_NODE", "SET_OPERATION_NODE", "RECURSIVE_CTE_NODE", "CTE_NODE"})
@@ -92,7 +132,7 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
     except (AttributeError, TypeError):  # the caller's bug, not the SQL's: let it show
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
-        raise sql_error(exc) from None
+        raise sql_error(exc, sql) from None
     types = [s.type.name for s in statements]
     if types == ["SELECT"]:
         _refuse_changes(con, sql, code)
@@ -119,7 +159,7 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
     except (AttributeError, TypeError):  # the caller's bug, not the SQL's: let it show
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
-        raise sql_error(exc) from None
+        raise sql_error(exc, sql) from None
     tree = json.loads(rows[0][0]) if rows else {"error": True}
     if tree.get("error", True):
         raise HandlerError(
@@ -154,18 +194,20 @@ def _parts(tree: Any) -> Iterator[str]:
             yield from _parts(value)
 
 
-def sql_error(exc: BaseException) -> HandlerError:
-    """A DuckDB error as a HandlerError that is safe to keep in run history. Errors about the
-    SQL text and the schema keep DuckDB's words (without the query excerpt); the sandbox's
-    refusal is SQL_SANDBOX_REFUSED; any other error names its type only, because DuckDB puts
-    row values in conversion, constraint and range errors. A failure while a result streams
-    comes as Arrow's OSError: it names DuckDB's kind instead, when that is on the allowlist."""
+def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> HandlerError:
+    """The DuckDB error of `sql`, run with the values `bound`, as a HandlerError that is safe
+    to keep in run history. Errors about the SQL text and the schema keep DuckDB's words,
+    without the query excerpt and what they repeat of its texts and values
+    (`without_literals`); the sandbox's refusal is SQL_SANDBOX_REFUSED; any other error names
+    its type only, because DuckDB puts row values in conversion, constraint and range errors. A
+    failure while a result streams comes as Arrow's OSError: it names DuckDB's kind instead,
+    when that is on the allowlist."""
     kind = type(exc).__name__
     if kind in SQL_TEXT_ERRORS:
         return HandlerError(
             ErrorCategory.INVALID_INPUT,
             SQL_ERROR,
-            _words(str(exc)) or kind,
+            without_literals(_words(str(exc)), sql, bound) or kind,
             "Fix the query and run it again: the message says what DuckDB could not read.",
         )
     if kind == SANDBOX_ERROR:
@@ -173,7 +215,7 @@ def sql_error(exc: BaseException) -> HandlerError:
             ErrorCategory.PERMISSION,
             SQL_SANDBOX_REFUSED,
             "the query reached outside what it may read, and the SQL sandbox refused it",
-            "Query the lake tables only: they are the only thing a query can read. No files "
+            "Read only the tables and views the query is given, by their names: no files "
             "(read_csv, read_text, COPY), no extensions and no attached databases.",
         )
     return HandlerError(
@@ -187,10 +229,32 @@ def sql_error(exc: BaseException) -> HandlerError:
     )
 
 
-def sandbox_statements(allowed: Sequence[Path], temp: Path) -> list[str]:
+def sandboxed[C: Opened](
+    connect: Callable[[], C],
+    temp: Path,
+    allowed: Sequence[Path] = (),
+    files: Sequence[Path] = (),
+) -> C:
+    """A new connection from `connect` (the driver's, for a database in memory), locked in by
+    `sandbox_statements` before anything else runs on it; closed again if a SET fails. The
+    caller closes it. Every DuckDB of toft's is opened here, so all have the same lock."""
+    con = connect()
+    try:
+        for statement in sandbox_statements(allowed, temp, files):
+            con.execute(statement)
+    except BaseException:
+        con.close()
+        raise
+    return con
+
+
+def sandbox_statements(
+    allowed: Sequence[Path], temp: Path, files: Sequence[Path] = ()
+) -> list[str]:
     """The SETs that lock a new DuckDB connection in: UTC timestamps, no extension installed
     or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
-    folders), files only in `allowed`, and no other file, extension or database. Run them in
+    folders), the files in the folders `allowed` and `files` themselves, and no other file,
+    extension or database. Run them in
     order, before anything else. Turning external access off locks only the folders and
     itself; the last SET, `lock_configuration`, makes DuckDB refuse to change any setting
     after it, so a later statement cannot undo these."""
@@ -205,9 +269,105 @@ def sandbox_statements(allowed: Sequence[Path], temp: Path) -> list[str]:
         f"SET secret_directory = {_quoted(temp / SPILL_FOLDER / 'secrets')}",
         f"SET home_directory = {_quoted(temp / SPILL_FOLDER)}",
         f"SET allowed_directories = [{folders}]",
+        f"SET allowed_paths = [{', '.join(_quoted(p) for p in files)}]",
         "SET enable_external_access = false",
         "SET lock_configuration = true",
     ]
+
+
+class Stoppable[C: Running]:
+    """Connection `con`, whose queries stop within a second of Ctrl-C (or SIGTERM).
+
+    DuckDB's client looks for Ctrl-C only between two of its tasks, and a long sort or group-by
+    can be one task for minutes. So all that `con` does is done on one thread of its own (`run`),
+    while the caller's waits and looks. It is used as `con` is; close it when done."""
+
+    def __init__(self, con: C) -> None:
+        self._con = con
+        self._closed = False
+        self._jobs: SimpleQueue[Callable[[], None] | None] = SimpleQueue()
+        # a daemon: a query that would not stop must not keep the process alive
+        self._thread = threading.Thread(
+            target=_do_each, args=(self._jobs,), name="toft-duckdb", daemon=True
+        )
+        self._thread.start()
+
+    def run[R](self, work: Callable[[C], R]) -> R:
+        """What `work` gives of the connection. Stopped by Ctrl-C it is over before this raises
+        KeyboardInterrupt, so the caller can close what the query used."""
+        # closed, it has its own error for that; and its thread can't wait for itself, as when
+        # Python drops there a query that nobody read to its end
+        if self._closed or threading.current_thread() is self._thread:
+            return work(self._con)
+        ran: Future[R] = Future()
+        over = threading.Event()
+
+        def job() -> None:
+            try:
+                ran.set_result(work(self._con))
+            except BaseException as exc:
+                ran.set_exception(exc)
+            finally:
+                over.set()
+
+        try:
+            self._jobs.put(job)
+            while not over.wait(_LOOK_S):
+                pass
+        except BaseException:
+            self._stop(over)
+            raise
+        return ran.result()
+
+    def _stop(self, over: threading.Event) -> None:
+        """Interrupt what runs until it is `over`, whatever else is pressed meanwhile,
+        `_STOP_S` at most. It is asked again and again: what comes before a query starts is
+        lost."""
+        until = time.monotonic() + _STOP_S
+        while not over.is_set() and time.monotonic() < until:
+            # one more Ctrl-C asks for what is under way. The loop is in here too, so that
+            # there is next to no moment for it outside
+            with contextlib.suppress(BaseException):
+                while time.monotonic() < until:
+                    self._con.interrupt()
+                    if over.wait(_LOOK_S):
+                        return
+
+    def execute(self, sql: str, /, *parameters: Any) -> Stoppable[C]:
+        self.run(lambda con: con.execute(sql, *parameters))
+        return self
+
+    @property
+    def description(self) -> Sequence[Sequence[Any]]:
+        return self.run(lambda con: con.description)  # type: ignore[attr-defined]
+
+    def fetchall(self) -> Sequence[Sequence[Any]]:
+        return self.run(lambda con: con.fetchall())  # type: ignore[attr-defined]
+
+    def fetchone(self) -> Sequence[Any] | None:
+        return self.run(lambda con: con.fetchone())  # type: ignore[attr-defined]
+
+    def extract_statements(self, sql: str, /) -> Sequence[Statement]:
+        return self.run(lambda con: con.extract_statements(sql))
+
+    def register(self, view_name: str, python_object: Any, /) -> Any:
+        return self.run(lambda con: con.register(view_name, python_object))
+
+    def close(self) -> None:
+        """Close the connection, once what it is at is over, and end its thread."""
+        if self._closed:
+            return
+        try:
+            self.run(lambda con: con.close())
+        finally:
+            self._closed = True
+            self._jobs.put(None)
+
+
+def _do_each(jobs: SimpleQueue[Callable[[], None] | None]) -> None:
+    for job in iter(jobs.get, None):
+        job()
+        del job  # what it holds goes now, not when the next one comes
 
 
 def _stream_kind(exc: BaseException) -> str | None:
@@ -231,6 +391,70 @@ def literal(text: str) -> str:
 def _quoted(path: Path) -> str:
     """A path as an SQL string literal."""
     return literal(str(path))
+
+
+def without_literals(words: str, sql: str, bound: Iterable[Any] = ()) -> str:
+    """DuckDB's words about `sql` (`SQL_TEXT_ERRORS`), with `...` for what they repeat of its
+    texts, of its numbers of four digits or more and of the values `bound`: a struct's key, a
+    pattern, a table named in a text. DuckDB may give a part of one, in another case. A name
+    that `sql` writes as a name stays: it says what to fix. A bad JSON path's words end where
+    the path would start."""
+    outside, texts = _read(sql)
+    texts += [text for value in bound for text in _as_texts(value)]
+    # and as DuckDB reads them: a quote is written twice, or after a backslash
+    texts += [re.sub(r"\\(.)", r"\1", text.replace("''", "'")) for text in texts]
+    names = {word.casefold() for word in _WORD.findall(outside)}
+    said = kept = _JSON_PATH.sub(r"\1", words)
+    for text in sorted(set(texts), key=len, reverse=True):
+        if text.casefold() in said.casefold() and text.casefold() not in names:
+            kept = re.sub(rf"(?<!\w){re.escape(text)}(?!\w)", "...", kept, flags=re.IGNORECASE)
+    held = "\0".join(texts).casefold()
+    whole = set(_WORD.findall(held))
+
+    def repeats(word: str) -> bool:
+        return word not in names and (word in whole or (len(word) > 3 and word in held))
+
+    def looked_at(chunk: re.Match[str]) -> str:
+        return "..." if any(map(repeats, _WORD.findall(chunk[0].casefold()))) else chunk[0]
+
+    kept = _CHUNK.sub(looked_at, kept)
+    return kept if kept == said else f"{kept} (... is a text of the query's, which is not kept)"
+
+
+def _read(sql: str) -> tuple[str, list[str]]:
+    """`sql` in two: what it writes outside its texts and comments, and those texts."""
+    outside, texts, at = [], [], 0
+    while part := _PARTS.search(sql, at):
+        outside.append(sql[at : part.start()])
+        at = part.end()
+        if part["comment"] == "/*":
+            at = _comment_end(sql, at)
+        elif part["name"]:
+            outside.append(part["name"])
+        elif not part["comment"]:
+            found = (part["escaped"], part["text"], part["dollars"], part["number"])
+            texts += filter(None, found)
+    outside.append(sql[at:])
+    return " ".join(outside), texts
+
+
+def _comment_end(sql: str, at: int) -> int:
+    """Where the comment whose text starts at `at` ends: DuckDB reads one inside another."""
+    depth = 1
+    for mark in re.finditer(r"/\*|\*/", sql[at:]):
+        depth += 1 if mark[0] == "/*" else -1
+        if not depth:
+            return at + mark.end()
+    return len(sql)
+
+
+def _as_texts(value: Any) -> list[str]:
+    if isinstance(value, list | tuple):
+        return [text for one in value for text in _as_texts(one)]
+    if value is None or isinstance(value, bool):  # a word of DuckDB's own
+        return []
+    text = str(value)
+    return [text] if isinstance(value, str) or len(text) > 3 else []
 
 
 def _words(text: str) -> str:

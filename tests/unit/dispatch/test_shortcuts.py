@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 
 import pyarrow as pa
 import pyarrow.csv as pacsv
+import pyarrow.parquet as pq
 import pytest
 
 from toft import modules
@@ -30,6 +31,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
+from toft.dispatch.calls import own_temp
 from toft.dispatch.downloads import kept_file
 from toft.dispatch.fetch import Ask
 from toft.dispatch.files import FileSource
@@ -222,6 +224,42 @@ def test_fetch_all_to_writes_the_file_s_rows_at_the_source_s_level(box, lake_wri
     assert (write["table"], write["mode"], write["keys"]) == ("sales.orders", "merge", ("id",))
     assert (write["classification"], write["level_from"]) == (CONFIDENTIAL, "the remote box")
     assert write["rows"] == 3 and res.report["written"]["rows"] == 3 and res.value is None
+
+
+class Keep(Handler):
+    """Keep two rows of a remote file as a Parquet file in this job's temp scope."""
+
+    name = "keep.rows"
+    module = "keep"
+    safety_tier = "S0"
+    runs_in = "runtime"
+    asks: ClassVar[dict[str, Any]] = {
+        "name": "long.csv",
+        "max_rows": 2,
+        "to_parquet": "rows.parquet",
+    }
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        planner.child("remote.fetch_all", **cls.asks)
+
+    def on_handle(self, request: Request) -> Outcome:
+        with own_temp(self.context, request) as temp:
+            res = self.context.dispatch("remote.fetch_all", **self.asks)
+            with (temp.folder / "rows.parquet").open("rb") as file:
+                rows = pq.read_table(file)
+        report = {"ids": ids(rows), "value": res.value is not None, "level": res.classification}
+        return Outcome(res.status, report, res.warnings, res.errors)
+
+
+def test_a_file_s_rows_can_be_kept_for_the_job_that_asked_for_them(box):
+    box.level = CONFIDENTIAL
+    keep = ModuleSpec("keep", ModuleConfig, (Keep,))
+    with inline_session(modules=(FILES, box.module, keep)) as s:
+        res = s.dispatch("keep.rows")
+    assert res.status is Status.SUCCESS and res.warnings == (), res.errors
+    assert res.report["ids"] == [0, 1] and res.report["value"] is False
+    assert res.report["level"] == "confidential" and FakeRead.closed == 1
 
 
 @pytest.mark.parametrize("verb", ["fetch_one", "fetch_all"])

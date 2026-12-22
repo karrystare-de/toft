@@ -41,6 +41,13 @@ def test_a_dry_run_reads_at_least_one_row(rows):
     assert "dry_run_rows" in e.value.message and "1000" in e.value.hint
 
 
+@pytest.mark.parametrize(("name", "low"), [("memory_bytes", 128 * 2**20 - 1), ("threads", 0)])
+def test_a_run_s_duckdb_gets_enough_to_work_with(name, low):
+    with pytest.raises(HandlerError) as e:
+        PipelineConfig(**{name: low})
+    assert e.value.code == "INVALID_CONFIG" and name in e.value.message
+
+
 def test_the_pipeline_feature_installs_pyarrow_duckdb_and_defusedxml_by_their_names():
     """Each by its own name, at the bounds the other plugins give it (tests/unit/core checks
     that): never through another plugin's feature, whose changes would not mark a runtime

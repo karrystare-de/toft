@@ -150,6 +150,14 @@ class WriteParams(Params):
             "internal": True,
         },
     )
+    parquet: str | None = field(
+        default=None,
+        metadata={
+            "help": "The rows, instead of a value: a Parquet file in the temp scope of the "
+            "calling operation, as a path inside it.",
+            "internal": True,  # set by the calling operation (a pipeline's write step)
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
