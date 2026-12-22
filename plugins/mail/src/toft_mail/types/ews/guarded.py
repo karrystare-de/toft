@@ -72,7 +72,7 @@ class Watch:
     def failed(self, exc: Exception, kind: Failure) -> Exception:
         """The error for a request with no whole answer, told by its type alone."""
         failure = TransportFailed(kind, type(exc).__name__)
-        return self.errors.connection_failed(self.place, failure, self.timeout_s, "server")
+        return self.errors.connection_failed(self.place, failure, self.timeout_s)
 
     def arrived(self, response: requests.Response) -> None:
         """Hold an answer to its limit: by the length it says first, then piece by piece."""

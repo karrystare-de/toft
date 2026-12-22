@@ -64,7 +64,8 @@ def http_settings(profile: str, settings: Mapping[str, Any]) -> HttpSettings:
     """A profile's settings, each read and found usable: SETTINGS_INVALID otherwise."""
     own = {k: v for k, v in settings.items() if not k.startswith(HEADER)}
     known_settings(profile, own, HTTP, _KEYS)
-    site = parse_site(profile, settings, "base_url", BASE_URL)
+    where = "parameters go in each call's `params`"
+    site = parse_site(profile, settings, "base_url", BASE_URL, query=where)
     said = settings.get("login")
     if said is not None and said not in LOGINS:
         what = f"its `login` setting is none of {', '.join(LOGINS)}"

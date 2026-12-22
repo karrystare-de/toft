@@ -16,13 +16,16 @@ from dataclasses import dataclass, field
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
 from toft.dispatch.http.bodies import Body
-from toft.dispatch.http.connection import Again, Connection
+from toft.dispatch.http.connection import Again, Connection, may_pass
 from toft.dispatch.http.errors import status_text
 from toft.dispatch.http.sites import Site, encoded_query
 from toft.dispatch.http.transport import USER_AGENT, Answer, Sent
 
 TOKEN_BYTES = 1024 * 1024
 TOKEN_SECONDS = 900
+# a refusal's answer only says why: no one waits long for it
+REFUSAL_BYTES = 64 * 1024
+REFUSAL_SECONDS = 10
 _ONE_LINE = re.compile(r"[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?")
 # why a token is refused: OAuth's own words for it (RFC 6749 5.2) and OpenID Connect's for a
 # person who must do something. A server's answer is told apart by these and never repeated
@@ -98,8 +101,8 @@ class NoToken:
 
 class TokenAccess(Access):
     """A token asked for with the first request, and once more when one that worked is refused:
-    `form` is posted to `site`, whose setting is `setting`. `refused` gives the error for an
-    answer without a token."""
+    `form` is posted to `site`, which the profile's `login_url` names. `refused` gives the error
+    for an answer without a token."""
 
     PLACE = "its token request"
 
@@ -109,12 +112,11 @@ class TokenAccess(Access):
         form: Sequence[tuple[str, str]],
         key: Key,
         refused: Callable[[NoToken], HandlerError],
-        *,
-        setting: str = "login_url",
     ) -> None:
         super().__init__()
         self._site, self._form, self._key, self._refused = site, tuple(form), key, refused
-        self._connection = dataclasses.replace(key.connection, setting=setting)
+        there = key.connection.errors.at_sign_in()
+        self._connection = dataclasses.replace(key.connection, errors=there)
         self._works = False  # an answer came with it: a later 401 means it ran out
 
     @property
@@ -154,13 +156,13 @@ class TokenAccess(Access):
         return token
 
     def _read(self, answer: Answer) -> str:
+        if may_pass(answer):
+            error = self._connection.errors.token_not_given(self.PLACE, answer.status)
+            raise self._connection.later(answer, error)
         if not 200 <= answer.status < 300:
-            refused = self._connection.refused(answer, self.PLACE, login=True)
-            if isinstance(refused, Again):
-                raise refused
             why = f"was answered with {status_text(answer.status)}"
             raise self._refused(NoToken(why, self._said(answer)))
-        token = self._document(answer).get("access_token")
+        token = self._document(answer, TOKEN_BYTES, TOKEN_SECONDS).get("access_token")
         if not isinstance(token, str) or not _ONE_LINE.fullmatch(token):
             raise self._refused(NoToken("was answered without a token"))
         return token
@@ -168,13 +170,13 @@ class TokenAccess(Access):
     def _said(self, answer: Answer) -> str | None:
         """OAuth's word for why there is no token, when the answer holds one of them."""
         try:
-            said = self._document(answer).get("error")
+            said = self._document(answer, REFUSAL_BYTES, REFUSAL_SECONDS).get("error")
         except (Again, HandlerError):  # the refusal is what matters, not that its text is broken
             return None
         return said if isinstance(said, str) and said in OAUTH_ERRORS else None
 
-    def _document(self, answer: Answer) -> Mapping[str, object]:
-        body = Body(self._connection, answer, self.PLACE, TOKEN_BYTES, seconds=TOKEN_SECONDS)
+    def _document(self, answer: Answer, limit: int, seconds: float) -> Mapping[str, object]:
+        body = Body(self._connection, answer, self.PLACE, limit, seconds=seconds)
         try:
             document = json.loads(body.read())
         except (ValueError, RecursionError):

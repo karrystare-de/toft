@@ -57,7 +57,7 @@ class Body:
             if self._seconds is not None and clock() - started > self._seconds:
                 raise errors.too_slow(self._place, self._seconds)
         if (expected is not None and received < expected) or not unpack.whole:
-            raise Again(errors.incomplete(self._place, self._connection.address))
+            raise Again(errors.incomplete(self._place))
 
     def read(self) -> bytes:
         return b"".join(self.chunks())

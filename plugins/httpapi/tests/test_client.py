@@ -166,8 +166,8 @@ def test_a_redirect_elsewhere_is_not_followed(s, server, crm, status, location):
 
 def test_a_circle_of_redirects_ends(s, server, crm):
     server.on("/base/o", answer(b"", 302, location="/base/o"))
-    failed(fetch(s), "TOO_MANY_REDIRECTS")
-    assert len(server.sent) == 6
+    error = failed(fetch(s), "TOO_MANY_REDIRECTS")
+    assert len(server.sent) == 6 and "check `path`" in error.hint
 
 
 def test_a_post_is_not_sent_on(s, server, crm):

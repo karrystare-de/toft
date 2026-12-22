@@ -25,6 +25,11 @@ class ApiErrors(HttpErrors):
     setting = "base_url"
     less = "Ask for less at a time (paginate with a limit, a filter in params)"
 
+    def too_many_redirects(self, place: str, most: int) -> HandlerError:
+        error = super().too_many_redirects(place, most)
+        error.hint = "The API sends the call in a circle: check `path` against its documentation."
+        return error
+
     def status_refused(self, place: str, status: int, *, login: bool) -> HandlerError:
         """The error for an answer that is no success. `login`: the profile sends a secret."""
         said = f"profile {self.profile!r}: the API answered {place} with {status_text(status)}"

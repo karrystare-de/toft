@@ -34,12 +34,6 @@ class Connection:
     errors: HttpErrors
     transport: Transport
     timeout_s: float
-    setting: str | None = None  # what names the address in a hint; None: the profile's own
-
-    @property
-    def address(self) -> str:
-        """The setting that names where this connection goes."""
-        return self.setting or self.errors.setting
 
     def send(self, request: Sent, place: str) -> Answer:
         """`request`'s answer, open, whatever its status."""
@@ -51,15 +45,22 @@ class Connection:
     def failed(self, exc: TransportFailed, place: str) -> Again | HandlerError:
         """What to raise for an exchange the connection failed. TLS's error is itself, for no
         second try makes a certificate good."""
-        error = self.errors.connection_failed(place, exc, self.timeout_s, self.address)
+        error = self.errors.connection_failed(place, exc, self.timeout_s)
         return error if exc.kind is Failure.TLS else Again(error)
 
     def refused(self, answer: Answer, place: str, *, login: bool) -> Again | HandlerError:
         """What to raise for an answer that is no success. `login`: a secret was sent."""
         error = self.errors.status_refused(place, answer.status, login=login)
-        if answer.status == 429 or answer.status >= 500:
-            return Again(error, retry_after(answer.header("Retry-After")))
-        return error
+        return self.later(answer, error) if may_pass(answer) else error
+
+    def later(self, answer: Answer, error: HandlerError) -> Again:
+        """`error` for an answer that `may_pass`, and the wait the server asks for."""
+        return Again(error, retry_after(answer.header("Retry-After")))
+
+
+def may_pass(answer: Answer) -> bool:
+    """Whether the same request may be answered otherwise a moment later."""
+    return answer.status == 429 or answer.status >= 500
 
 
 def retry_after(value: str | None) -> float | None:

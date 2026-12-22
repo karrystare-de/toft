@@ -111,3 +111,43 @@ def test_a_refused_token_is_told_by_oauth_s_own_word_and_no_other(server, reply,
     assert caught.value.code == "NO_TOKEN" and [n.error for n in seen] == [error]
     assert "AADSTS" not in seen[0].why and "our own" not in seen[0].why
     assert server.hosts == {"https://login.test"}, "nothing was asked of the box without a token"
+
+
+def test_a_refused_token_is_read_for_a_moment_and_a_few_bytes_only(server):
+    """Its answer only says why, so nobody waits for it, or holds it, as for a page."""
+
+    def drip():
+        for _ in range(10_000):
+            server.now += 4
+            yield b" "
+
+    for body in (drip(), [b" " * 1024] * 10_000):
+        server.on("/token", FakeAnswer(400, {}, body))
+        started, seen = server.now, list[NoToken]()
+        with pytest.raises(HandlerError) as caught:
+            get(client(server, seen))
+        assert caught.value.code == "NO_TOKEN" and seen[0].error is None
+        assert server.now - started <= 15
+        assert server.answers[-1].read_bytes <= 70_000 and server.answers[-1].closed
+
+
+@pytest.mark.parametrize(
+    ("reply", "code"),
+    [
+        (http_answer(b"", 503), "HTTP_ERROR"),
+        (http_answer(b"", 429), "RATE_LIMITED"),
+        (http_answer(b"x", 200, content_encoding="br"), "ENCODING_NOT_SUPPORTED"),
+        (http_answer(b"no gzip at all", 200, content_encoding="gzip"), "RESPONSE_UNREADABLE"),
+        (http_answer(b"x" * (1024 * 1024 + 1)), "RESPONSE_TOO_LARGE"),
+        (http_broken(), "HTTP_UNREACHABLE"),
+        (FakeAnswer(200, {}, (b"{", http_broken(Failure.TIMEOUT))), "HTTP_TIMEOUT"),
+    ],
+)
+def test_what_goes_wrong_with_a_token_request_is_said_of_the_sign_in_server(server, reply, code):
+    server.on("/token", reply)
+    with pytest.raises(HandlerError) as caught:
+        get(client(server))
+    said = f"{caught.value.message} {caught.value.hint}"
+    assert caught.value.code == code and "its token request" in caught.value.message
+    assert "the box" not in said.lower() and "box_url" not in said
+    assert "files (filter)" not in said, "less of a token can't be asked for"

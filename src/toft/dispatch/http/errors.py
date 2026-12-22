@@ -6,8 +6,9 @@ server's text, and the address can hold a value of the call's. Each hint says ho
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from copy import copy
 from http import HTTPStatus
-from typing import ClassVar
+from typing import Self
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
@@ -26,17 +27,37 @@ class HttpErrors(ABC):
     """A module's errors for the server of profile `profile`: a subclass says what the module
     calls that server, and what a refusal of its (`status_refused`) means there."""
 
-    module: ClassVar[str]  # whose config raises a limit
-    server: ClassVar[str]  # what the server is called: `the API`
-    setting: ClassVar[str]  # the profile's setting that says where it is
-    less: ClassVar[str]  # how a call asks for less at a time, a sentence with no full stop
+    module: str  # whose config raises a limit
+    server: str  # what the server is called: `the API`
+    setting: str  # the profile's setting that says where it is
+    less: str  # how a call asks for less at a time, a sentence with no full stop
 
     def __init__(self, profile: str) -> None:
         self.profile = profile
 
+    def at_sign_in(self) -> Self:
+        """These errors, said of the server a token is asked of: another than the profile's
+        own, at another address, and of which nobody can ask for less."""
+        there = copy(self)
+        there.server, there.setting = "the sign-in server", "login_url"
+        there.less = "Run it again in a few minutes"
+        return there
+
     @abstractmethod
     def status_refused(self, place: str, status: int, *, login: bool) -> HandlerError:
         """The error for an answer that is no success. `login`: a secret was sent."""
+
+    def token_not_given(self, place: str, status: int) -> HandlerError:
+        """The error for a token request that may be sent again: a 429 or a 5xx."""
+        busy = status == 429
+        return _outside(
+            "RATE_LIMITED" if busy else "HTTP_ERROR",
+            f"profile {self.profile!r}: {self.server} answered {place} with {status_text(status)}",
+            f"{_start(self.server)} "
+            + ("takes no more requests for now" if busy else "failed on its side")
+            + f": run it again in a few minutes. If it goes on, check {self.setting} (toft vault "
+            f"show {word(self.profile)}).",
+        )
 
     def off_site(self, place: str, what: str) -> HandlerError:
         """OFF_SITE_URL: the server's `what` leads off the profile's own host, and neither the
@@ -75,18 +96,16 @@ class HttpErrors(ABC):
             "RESPONSE_TOO_LARGE",
             f"profile {self.profile!r}: {place} is larger than {limit:_} bytes, the most toft "
             "reads",
-            f"No answer with a token is that long: check that login_url is {self.server}'s "
-            f"address for one (toft vault show {word(self.profile)})."
+            f"No answer with a token is that long: check that {self.setting} is the address for "
+            f"one (toft vault show {word(self.profile)})."
             if raised_by is None
             else f"{self.less}, or raise the {self.module} config's `{raised_by}`.",
         )
 
-    def connection_failed(
-        self, place: str, exc: TransportFailed, seconds: float, setting: str
-    ) -> HandlerError:
+    def connection_failed(self, place: str, exc: TransportFailed, seconds: float) -> HandlerError:
         """The error for an exchange with no whole answer. `seconds` is how long the server was
-        waited for; `setting` names its address."""
-        name, said = word(self.profile), f"profile {self.profile!r}: {place}"
+        waited for."""
+        name, said, setting = word(self.profile), f"profile {self.profile!r}: {place}", self.setting
         match exc.kind:
             case Failure.TLS:
                 return _outside(
@@ -102,7 +121,7 @@ class HttpErrors(ABC):
                 fix = f"Run it again; ask for less at a time, or give the profile more time: {more}"
                 return self.too_slow(place, seconds, fix)
             case Failure.BROKEN:
-                return self.incomplete(place, setting)
+                return self.incomplete(place)
             case Failure.UNREACHABLE:
                 return _outside(
                     "HTTP_UNREACHABLE",
@@ -132,11 +151,11 @@ class HttpErrors(ABC):
             f"again, or tell {self.server}'s owner.",
         )
 
-    def incomplete(self, place: str, setting: str) -> HandlerError:
+    def incomplete(self, place: str) -> HandlerError:
         return _outside(
             "RESPONSE_INCOMPLETE",
             f"profile {self.profile!r}: {place} broke off before its end, or is no HTTP answer",
-            f"Run it again. If it goes on, check {setting}'s port and its http or https (toft "
+            f"Run it again. If it goes on, check {self.setting}'s port and its http or https (toft "
             f"vault show {word(self.profile)}); a server can also be wrong about an answer's "
             "length.",
         )
