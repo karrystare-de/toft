@@ -120,7 +120,17 @@ def _added(args: AddArgs, inputs: tuple[Columns, ...]) -> Columns:
     return None if inputs[0] is None else inputs[0] | args.columns.keys()
 
 
+@dataclass(frozen=True, kw_only=True)
+class QueryArgs(Params):
+    """Read a source through a vault profile, with SQL of the owner's."""
+
+    profile: str
+    query: str
+    binds: Mapping[str, Any] = field(default_factory=dict)
+
+
 FAKES = (
+    Op("fake_query", OpKind.SOURCE, QueryArgs, min_inputs=0, max_inputs=0, sql="query"),
     Op("fake_read", OpKind.SOURCE, ReadArgs, min_inputs=0, max_inputs=0),
     Op("fake_pick", OpKind.SQL, PickArgs, columns=_picked),
     Op("fake_keep", OpKind.SQL, KeepArgs, expressions=("expr",), columns=_same),

@@ -257,6 +257,56 @@ def test_a_field_this_toft_does_not_know_is_ignored():
     assert PipelineDocument.from_dict(data) == EXAMPLE
 
 
+# -- a document given to be saved --------------------------------------------------------------
+
+
+def given(step: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
+    """A document as a caller writes one, before it is read."""
+    steps = [{"op": "fake_read", "args": {"table": "a.t"}}, *([step] if step else [])]
+    return {"schema_version": 1, "name": "orders", "steps": steps, **fields}
+
+
+def strict(data: Any) -> PipelineDocument:
+    return PipelineDocument.from_dict(data, strict=True)
+
+
+def test_a_document_given_to_be_saved_may_leave_out_what_has_a_default():
+    document = strict(given({"op": "fake_keep", "inputs": ["s1"], "args": {"expr": "a > 1"}}))
+    first = Step(op="fake_read", args={"table": "a.t"})
+    assert document == doc(first, keep("a > 1", "s1"), name="orders")
+
+
+@pytest.mark.parametrize(
+    ("data", "place", "close"),
+    [
+        (given({"op": "fake_stack", "inputs": ["s1"], "arg": {"x": MARKER}}), "step 2", "args"),
+        (given({"op": "fake_stack", "input": ["s1"]}), "step 2", "inputs"),
+        (given(descripton=MARKER), "", "description"),
+        (given(var={"since": MARKER}), "", "vars"),
+    ],
+)
+def test_a_field_it_does_not_know_is_refused_when_saved_naming_the_close_one(data, place, close):
+    """Ignored, it would be written back without what the caller meant it to hold."""
+    error = refusal(strict, data)
+    assert f"Did you mean `{close}`?" in error.hint
+    assert error.message.startswith(place) and "`" in error.message
+    PipelineDocument.from_dict(data)  # reading ignores it, as every contract does
+
+
+def test_a_field_that_may_be_a_value_is_named_by_its_place():
+    error = refusal(strict, given(**{f"{MARKER} = 1": 1}))
+    assert "field 4" in error.message  # schema_version, name, steps, then this one
+    assert "schema_version, name" in error.hint
+    error = refusal(strict, given({"op": "fake_stack", "inputs": ["s1"], 7: 1}))
+    assert "step 2: field 3" in error.message
+
+
+def test_a_newer_schema_version_is_said_before_the_fields_it_brought():
+    with pytest.raises(HandlerError) as e:
+        strict({**given(labels=["x"]), "schema_version": 2})
+    assert e.value.code == "UNSUPPORTED_SCHEMA_VERSION"
+
+
 @pytest.mark.parametrize("missing", ["schema_version", "name", "steps"])
 def test_a_document_without_a_field_it_needs_is_refused(missing):
     data = with_field()

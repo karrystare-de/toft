@@ -1,0 +1,930 @@
+"""Saved pipelines: what saving keeps, how a name and a revision are found, what loading
+refuses, and what a listing, a show and a diff say. Every test goes through the Dispatcher
+(`operations.py`)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.core.errors import ErrorCategory
+from toft.core.names import ROW_NAME_RULE
+from toft.core.tenant import toft_home
+from toft.testing import inline_session
+from toft_pipeline.catalog import PipelineCatalog, RunRow
+from toft_pipeline.document import PipelineDocument
+from toft_pipeline.ops import OPS, Op, OpKind, register
+
+from .conftest import ok, refused, save, tenant_command
+from .fakes import KeepArgs
+from .operations import document
+
+MARKER = "hunter2-Marker"  # what an arg holds: no refusal and no run may keep it
+
+
+def catalog_file(tenant: str = "t", module: str = "pipeline") -> Path:
+    return toft_home() / "tenants" / tenant / "catalogs" / f"{module}.sqlite"
+
+
+def rows(sql: str, *args: Any, tenant: str = "t", module: str = "pipeline") -> list[Any]:
+    """What a catalog holds, read with sqlite3 itself."""
+    with closing(sqlite3.connect(catalog_file(tenant, module))) as con:
+        return con.execute(sql, args).fetchall()
+
+
+def edit(sql: str, *args: Any, tenant: str = "t", module: str = "pipeline") -> None:
+    """Change a catalog by hand, as a tool outside toft would."""
+    with closing(sqlite3.connect(catalog_file(tenant, module))) as con, con:
+        assert con.execute(sql, args).rowcount == 1
+
+
+def load(s: Any, name: str = "orders", **params: Any) -> Any:
+    return s.dispatch("pipeline.load", name=name, **params)
+
+
+def show(s: Any, name: str = "orders", **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("pipeline.show", name=name, **params))
+
+
+def listed(s: Any) -> dict[str, dict[str, Any]]:
+    return {p["name"]: p for p in ok(s.dispatch("pipeline.list"))["pipelines"]}
+
+
+def problem(line: dict[str, Any], code: str) -> str:
+    """The message of what a listing or a show says is wrong, under `code` and with a hint."""
+    found = line["problem"]
+    assert found is not None and found["code"] == code and found["hint"], found
+    return found["message"]
+
+
+def artifacts(s: Any, name: str = "orders", status: str = "all") -> list[dict[str, Any]]:
+    found = s.dispatch("artifacts.find", type="pipeline", name=name, exact=True, status=status)
+    return ok(found)["artifacts"]
+
+
+# -- saving -------------------------------------------------------------------------------------
+
+
+def test_a_save_keeps_the_canonical_json_and_its_sha256(s):
+    given = document(description="Đơn hàng", vars={"since": None})
+    kept = ok(s.dispatch("pipeline.save", document=given))
+    assert (kept["name"], kept["rev"], kept["new"]) == ("orders", 1, True)
+    text = (
+        '{"description":"Đơn hàng","name":"orders","schema_version":1,"steps":['
+        '{"args":{"table":"raw.orders"},"id":"read","inputs":[],"op":"fake_read"},'
+        '{"args":{"expr":"amount > 1"},"id":"big","inputs":["read"],"op":"fake_keep"}],'
+        '"vars":{"since":null}}'
+    )
+    assert rows("SELECT document, sha256 FROM revisions") == [(text, kept["sha256"])]
+    assert kept["sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def test_each_changed_document_is_the_next_revision(s):
+    first = save(s, expr="amount > 1")
+    second = save(s, expr="amount > 2")
+    assert [first["rev"], second["rev"]] == [1, 2] and first["id"] == second["id"]
+    assert first["sha256"] != second["sha256"]
+    assert ok(load(s))["rev"] == 2
+
+
+def test_saving_identical_content_gives_the_revision_there_is(s):
+    first = save(s)
+    again = save(s)
+    assert again == {**first, "new": False}
+    reordered = dict(reversed(document().items()))  # the same document, its keys as given
+    assert ok(s.dispatch("pipeline.save", document=reordered)) == {**first, "new": False}
+    assert show(s)["count"] == 1
+
+
+def test_saving_an_earlier_revision_s_content_makes_it_the_latest_again(s):
+    """What was saved last is what the name loads: a change taken back is taken back."""
+    first = save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    back = save(s, expr="amount > 1")
+    assert back == {**first, "new": False}
+    assert ok(load(s))["rev"] == 1 and listed(s)["orders"]["rev"] == 1
+    assert save(s, expr="amount > 3")["rev"] == 3  # numbers are never used twice
+
+
+def test_two_pipelines_may_hold_the_same_steps(s):
+    one, other = save(s, "orders"), save(s, "orders_v2")
+    assert one["id"] != other["id"] and [one["rev"], other["rev"]] == [1, 1]
+    assert sorted(listed(s)) == ["orders", "orders_v2"]
+
+
+def test_the_first_save_registers_the_artifact_and_the_next_ones_do_not(s):
+    kept = save(s)
+    save(s, expr="amount > 2")
+    (artifact,) = artifacts(s)
+    assert (artifact["id"], artifact["status"]) == (kept["id"], "active")
+    got = ok(s.dispatch("artifacts.get", id=kept["id"]))
+    assert (got["type"], got["module"]) == ("pipeline", "pipeline")
+
+
+def test_a_save_writes_only_catalogs(s):
+    """A pipeline has a catalog entry and no folder."""
+    home = toft_home() / "tenants" / "t"
+    before = {p for p in home.rglob("*") if "catalogs" not in p.parts}
+    save(s)
+    ok(load(s))
+    assert {p for p in home.rglob("*") if "catalogs" not in p.parts} == before
+    assert catalog_file().is_file()
+
+
+def test_a_document_that_does_not_validate_is_refused_and_keeps_nothing(s):
+    bad = document(expr=f"amount >> '{MARKER}'")
+    error = refused(s.dispatch("pipeline.save", document=bad), "INVALID_PIPELINE")
+    assert "step `big`" in error.message and MARKER not in error.message + error.hint
+    assert artifacts(s) == [] and ok(s.dispatch("pipeline.list")) == {"pipelines": []}
+
+
+def test_a_field_no_document_has_is_refused_naming_the_close_one(s):
+    bad = document()
+    bad["steps"][1]["arg"] = bad["steps"][1].pop("args")
+    error = refused(s.dispatch("pipeline.save", document=bad), "INVALID_PIPELINE")
+    assert "step 2" in error.message and "Did you mean `args`?" in error.hint
+    error = refused(s.dispatch("pipeline.save", document=document(varz={})), "INVALID_PIPELINE")
+    assert "Did you mean `vars`?" in error.hint
+
+
+def by_hand(sql: str, module: str = "pipeline") -> None:
+    """A trigger made or dropped in one of tenant t's catalogs: how a write there fails."""
+    with closing(sqlite3.connect(catalog_file(module=module))) as con, con:
+        con.execute(sql)
+
+
+FAILS = "CREATE TRIGGER fails BEFORE {} BEGIN SELECT RAISE(ABORT, 'full'); END"
+
+
+def test_a_first_save_that_fails_leaves_no_artifact(s):
+    save(s, "customers")
+    by_hand(FAILS.format("INSERT ON revisions"))
+    refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT")
+    assert artifacts(s) == [] and list(listed(s)) == ["customers"]
+    refused(
+        s.dispatch("pipeline.save", document=document("customers", "a > 2")), "CATALOG_CONSTRAINT"
+    )
+    assert ok(load(s, "customers"))["rev"] == 1  # only what this save made is undone
+    by_hand("DROP TRIGGER fails")
+    assert save(s)["rev"] == 1
+
+
+def test_an_interrupted_first_save_leaves_no_artifact(s, monkeypatch):
+    def interrupted(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PipelineCatalog, "keep", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("pipeline.save", document=document())
+    assert artifacts(s) == [] and listed(s) == {}
+    assert save(s)["rev"] == 1
+
+
+def test_a_failed_first_save_says_when_its_artifact_is_left(s):
+    save(s, "customers")
+    by_hand(FAILS.format("INSERT ON revisions"))
+    by_hand(FAILS.format("DELETE ON artifacts"), module="artifacts")
+    result = s.dispatch("pipeline.save", document=document())
+    hint = refused(result, "CATALOG_CONSTRAINT").hint
+    (left,) = artifacts(s)
+    assert left["id"] in hint and "saving `orders` again completes it" in hint
+    by_hand("DROP TRIGGER fails")
+    assert save(s)["id"] == left["id"]
+
+
+def test_a_failed_first_save_leaves_what_another_save_has_completed_since(s, monkeypatch):
+    """The lock is free between the failure and its undo: another save of the name may take
+    the artifact over there."""
+    save(s, "customers")
+    by_hand(FAILS.format("INSERT ON revisions"))
+    real, calls = PipelineCatalog.transaction, []
+    with inline_session() as other:
+
+        def transaction(self: PipelineCatalog) -> Any:
+            calls.append(self)
+            if len(calls) == 2:  # the undo's
+                by_hand("DROP TRIGGER fails")
+                save(other)
+            return real(self)
+
+        monkeypatch.setattr(PipelineCatalog, "transaction", transaction)
+        refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT")
+    assert len(calls) == 3 and ok(load(s))["rev"] == 1
+
+
+@pytest.mark.parametrize("name", ["", "Orders", "a b", "a" * 101, "đơn", ".x", "a/b", "a:b"])
+def test_a_name_that_breaks_the_rule_is_refused_with_the_rule(s, name):
+    error = refused(s.dispatch("pipeline.save", document=document(name)), "INVALID_NAME")
+    assert ROW_NAME_RULE in error.hint and "at most 100" in error.hint
+    refused(load(s, name), "INVALID_NAME")
+
+
+@pytest.mark.parametrize("name", ["a", "a" * 100, "9.orders_daily-v2", "aux", "x."])
+def test_a_name_within_the_rule_is_kept(s, name):
+    save(s, name)
+    assert ok(load(s, name))["name"] == name
+
+
+def test_a_source_step_keeps_the_profile_s_name_and_its_sql_and_no_more(s):
+    sql = "select id, password_hash from erp.users where token = :t"
+    step = {"id": "users", "op": "fake_query"}
+    args = {"profile": "erp", "query": sql, "binds": {"t": 7}}
+    given = {"schema_version": 1, "name": "users", "steps": [{**step, "args": args}]}
+    ok(s.dispatch("pipeline.save", document=given))
+    ((text,),) = rows("SELECT document FROM revisions")
+    stored = json.loads(text)
+    assert sorted(stored) == ["description", "name", "schema_version", "steps", "vars"]
+    assert stored["steps"] == [{**step, "inputs": [], "args": args}]
+    (revision,) = show(s, "users")["revisions"]
+    sha256 = hashlib.sha256(sql.encode()).hexdigest()
+    assert revision["steps"] == [
+        {"id": "users", "op": "fake_query", "inputs": [], "sql_sha256": sha256}
+    ]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"profile": f"postgresql://erp:{MARKER}@db/erp", "query": "select 1"},
+        {"profile": "erp", "query": "select 1", "binds": {"password": MARKER}},
+        {"profile": "erp", "query": "select 1", "password": MARKER},
+    ],
+)
+def test_a_source_step_with_a_credential_is_refused_and_leaves_no_trace(s, args):
+    given = {"schema_version": 1, "name": "users", "steps": [{"op": "fake_query", "args": args}]}
+    error = refused(s.dispatch("pipeline.save", document=given), "INVALID_PIPELINE")
+    assert MARKER not in error.message + error.hint
+    assert holding(s, MARKER) == set()
+
+
+def holding(s: Any, marker: str) -> set[str]:
+    """The files of the whole home that hold `marker` (catalogs with their -wal files, logs,
+    temp files), by the name before their first dot. Closes the session, whose lock file
+    Windows lets no one read."""
+    s.close()
+    files = [p for p in toft_home().rglob("*") if p.is_file()]
+    return {p.name.split(".")[0] for p in files if marker.encode() in p.read_bytes()}
+
+
+def test_run_history_keeps_no_arg_of_a_pipeline(s):
+    """Only the pipeline catalog holds what its args do: not the runs that saved, loaded,
+    showed or compared it."""
+    save(s, expr=f"note == '{MARKER}'", vars={"since": f"{MARKER}-1"})
+    save(s, expr=f"note == '{MARKER}2'")
+    ok(load(s))
+    show(s)
+    changes = ok(s.dispatch("pipeline.diff", name="orders", a=1, b=2))["changes"]
+    assert any(MARKER in (c["after"] or "") for c in changes)
+    assert holding(s, MARKER) == {"pipeline"}
+
+
+# -- loading ------------------------------------------------------------------------------------
+
+
+def test_loading_gives_the_document_that_was_saved(s):
+    save(s, expr="amount > 1", description="Big ones")
+    save(s, expr="amount > 2")
+    first = ok(load(s, rev=1))
+    given = PipelineDocument.from_dict(document(description="Big ones"))
+    assert PipelineDocument.from_dict(first["document"]) == given
+    assert (first["rev"], first["sha256"]) == (1, given.sha256())
+    assert ok(load(s))["document"]["steps"][1]["args"] == {"expr": "amount > 2"}
+
+
+def test_an_unknown_name_is_refused_with_the_close_one(s):
+    error = refused(load(s), "PIPELINE_NOT_FOUND")  # nothing was ever saved here
+    assert "toft artifacts find --type pipeline" in error.hint
+    save(s, "orders_daily")
+    save(s, "customers")
+    for operation, more in (("load", {}), ("show", {}), ("diff", {"a": 1, "b": 2})):
+        result = s.dispatch(f"pipeline.{operation}", name="orders_dialy", **more)
+        error = refused(result, "PIPELINE_NOT_FOUND")
+        assert result.errors[0].category is ErrorCategory.NOT_FOUND
+        assert "Did you mean `orders_daily`?" in error.hint and "customers" not in error.hint
+
+
+@pytest.mark.parametrize("rev", [0, -1, 4, 2**70])
+def test_an_unknown_revision_lists_those_there_are(s, rev):
+    for n in (1, 2, 3):
+        save(s, expr=f"amount > {n}")
+    error = refused(load(s, rev=rev), "PIPELINE_NOT_FOUND")
+    assert error.message == f"the pipeline `orders` has no revision {rev}"
+    assert "1-3" in error.hint
+    refused(s.dispatch("pipeline.diff", name="orders", a=1, b=rev), "PIPELINE_NOT_FOUND")
+
+
+# -- a row changed by hand ----------------------------------------------------------------------
+
+
+def changed_text(text: str) -> str:
+    return text.replace("amount > 1", "amount > 0")
+
+
+def test_a_changed_document_is_corrupt_however_it_was_changed(s):
+    save(s, expr=f"note == '{MARKER}'")
+    ((text,),) = rows("SELECT document FROM revisions")
+    for other in (text.replace(">", "<") + " ", text[:-1], "", "nonsense", text + "\n"):
+        edit("UPDATE revisions SET document = ?", other)
+        for operation, more in (("load", {}), ("load", {"rev": 1}), ("diff", {"a": 1, "b": 1})):
+            result = s.dispatch(f"pipeline.{operation}", name="orders", **more)
+            error = refused(result, "PIPELINE_CORRUPT")
+            assert "revision 1 of the pipeline `orders`" in error.message
+            assert MARKER not in error.message + error.hint
+    (revision,) = show(s)["revisions"]
+    assert revision["steps"] is None and revision["problem"]["code"] == "PIPELINE_CORRUPT"
+    assert revision["problem"]["message"] == error.message
+    assert revision["problem"]["hint"] == error.hint
+    assert listed(s)["orders"]["rev"] == 1  # a listing reads no document
+
+
+def test_text_that_is_no_utf_8_is_corrupt_and_quoted_nowhere(s):
+    save(s)
+    edit("UPDATE revisions SET document = CAST(? AS TEXT)", b"\xff" + MARKER.encode())
+    error = refused(load(s), "PIPELINE_CORRUPT")
+    assert MARKER not in error.message + error.hint
+    edit("UPDATE revisions SET sha256 = ?", hashlib.sha256(b"\xff" + MARKER.encode()).hexdigest())
+    refused(load(s), "PIPELINE_CORRUPT")
+
+
+def test_a_changed_sha256_is_corrupt_and_the_other_revisions_still_load(s):
+    save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    save(s, expr="amount > 3")
+    edit("UPDATE revisions SET sha256 = 'f00d' WHERE rev = 3")
+    error = refused(load(s), "PIPELINE_CORRUPT")
+    assert "1-2" in error.hint
+    assert ok(load(s, rev=2))["rev"] == 2
+
+
+@pytest.mark.parametrize("changed", ["document", "sha256", "document, then renamed"])
+def test_the_hint_for_a_changed_revision_works_when_it_is_followed(s, changed):
+    """Save its document again, under the name it says: that name then loads it."""
+    save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    if changed == "sha256":
+        edit("UPDATE revisions SET sha256 = ? WHERE rev = 2", "0" * 64)
+    else:
+        edit("UPDATE revisions SET document = replace(document, '> 2', '> 7') WHERE rev = 2")
+    name = "sales" if "renamed" in changed else "orders"
+    if name == "sales":
+        ok(rename(s, "orders", "sales"))
+    hint = refused(load(s, name), "PIPELINE_CORRUPT").hint
+    assert f"Save its document again as `{name}`" in hint and "(1)" in hint
+    assert ok(load(s, name, rev=1))["rev"] == 1  # the other one it offers
+    kept = save(s, name, expr="amount > 2")
+    assert (kept["rev"], kept["new"]) == ((2, False) if changed == "document" else (3, True))
+    assert "as revision 2 if only its text was changed" in hint and "else as a new one" in hint
+    assert ok(load(s, name))["document"]["steps"][1]["args"] == {"expr": "amount > 2"}
+
+
+def test_a_hint_to_save_one_of_personal_s_again_says_where(s, personal):
+    """From a tenant that save is refused: it is made in a personal session."""
+    save(personal, "rates")
+    save(personal, "rates", expr="amount > 2")
+    where = "again as `rates` in a personal session"
+    edit("UPDATE revisions SET sha256 = 'f00d' WHERE rev = 2", tenant="personal")
+    assert where in refused(load(s, "personal:rates"), "PIPELINE_CORRUPT").hint
+    edit("DELETE FROM revisions WHERE rev = 2", tenant="personal")
+    assert where in refused(load(s, "personal:rates"), "PIPELINE_CORRUPT").hint
+    save(personal, "rates", expr="amount > 2")
+    assert ok(load(s, "personal:rates"))["rev"] == 3
+
+
+def test_saving_the_same_document_puts_a_changed_one_back(s):
+    save(s, expr="amount > 1")
+    ((text,),) = rows("SELECT document FROM revisions")
+    edit("UPDATE revisions SET document = ?", changed_text(text))
+    refused(load(s), "PIPELINE_CORRUPT")
+    kept = save(s, expr="amount > 1")
+    assert (kept["rev"], kept["new"]) == (1, False)
+    assert rows("SELECT document FROM revisions") == [(text,)]
+    assert ok(load(s))["rev"] == 1
+
+
+def test_a_document_changed_with_its_sha256_is_read_and_must_still_validate(s):
+    """The hash can't tell this one: only the document itself can be wrong."""
+    save(s)
+    ((text,),) = rows("SELECT document FROM revisions")
+    cycle = text.replace('"inputs":[],"op":"fake_read"', '"inputs":["big"],"op":"fake_keep"')
+    cycle = cycle.replace('{"table":"raw.orders"}', '{"expr":"amount > 1"}')
+    sha256 = hashlib.sha256(cycle.encode()).hexdigest()
+    edit("UPDATE revisions SET document = ?, sha256 = ?", cycle, sha256)
+    error = refused(load(s), "INVALID_PIPELINE")
+    assert error.message.startswith("revision 1 of the pipeline `orders`: ")
+    assert "wait for each other" in error.message
+    other = changed_text(text)
+    sha256 = hashlib.sha256(other.encode()).hexdigest()
+    edit("UPDATE revisions SET document = ?, sha256 = ?", other, sha256)
+    assert ok(load(s))["document"]["steps"][1]["args"] == {"expr": "amount > 0"}
+
+
+def test_a_revision_whose_number_was_changed_is_found_by_the_new_one(s):
+    save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    edit("UPDATE revisions SET rev = 7 WHERE rev = 2")
+    error = refused(load(s), "PIPELINE_CORRUPT")  # the latest is gone, not quietly another
+    assert "its latest revision, 2, is gone" in error.message and "1, 7" in error.hint
+    assert problem(listed(s)["orders"], "PIPELINE_CORRUPT") == error.message
+    assert "1, 7" in refused(load(s, rev=2), "PIPELINE_NOT_FOUND").hint
+    assert ok(load(s, rev=7))["rev"] == 7
+    assert [r["rev"] for r in show(s)["revisions"]] == [7, 1]
+    assert save(s, expr="amount > 3")["rev"] == 8  # and the name loads again
+    assert ok(load(s))["rev"] == 8
+
+
+def test_saving_the_same_document_puts_what_a_listing_says_of_it_back(s):
+    save(s, description="Big ones")
+    whole = listed(s)
+    edit("UPDATE revisions SET description = 'EVIL', ops = 'nope', schema_version = 7")
+    assert listed(s) != whole
+    assert save(s, description="Big ones")["new"] is False
+    assert listed(s) == whole
+
+
+def test_a_pipeline_whose_latest_is_not_known_any_more_says_so_and_still_loads_by_number(s):
+    save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    edit("DELETE FROM pipelines")
+    error = refused(load(s), "PIPELINE_CORRUPT")
+    assert error.message == "the pipeline `orders`: the record of its latest revision is lost"
+    assert "by its number (1-2)" in error.hint
+    line = listed(s)["orders"]
+    assert problem(line, "PIPELINE_CORRUPT") == error.message and line["rev"] is None
+    shown = show(s)
+    assert (shown["latest"], shown["count"]) == (None, 2)
+    assert problem(shown, "PIPELINE_CORRUPT") == error.message
+    assert [r["problem"] for r in shown["revisions"]] == [None, None]
+    assert ok(load(s, rev=1))["rev"] == 1
+    assert ok(s.dispatch("pipeline.diff", name="orders", a=1, b=2))["changed"] == 1
+    save(s, expr="amount > 2")
+    assert ok(load(s))["rev"] == 2 and show(s)["problem"] is None
+
+
+@pytest.mark.parametrize("left", ["pipelines", "runs"])
+def test_a_pipeline_whose_revisions_are_all_gone_says_so(s, left):
+    id_ = save(s)["id"]
+    if left == "runs":
+        with PipelineCatalog.for_tenant(s.context) as catalog:
+            catalog.add_run(run("R1", id_, rev=1))
+        edit("DELETE FROM pipelines")
+    edit("DELETE FROM revisions")
+    said = "the pipeline `orders`: all its revisions are gone"
+    assert problem(listed(s)["orders"], "PIPELINE_CORRUPT") == said
+    calls = {"load": [{}, {"rev": 1}], "show": [{}], "diff": [{"a": 1, "b": 1}]}
+    for operation, more in ((name, params) for name, each in calls.items() for params in each):
+        result = s.dispatch(f"pipeline.{operation}", name="orders", **more)
+        error = refused(result, "PIPELINE_CORRUPT")
+        assert error.message == said and "by its number" not in error.hint
+        assert "Save its document again as `orders`" in error.hint
+    assert save(s)["rev"] == 2
+    assert ok(load(s))["rev"] == 2
+
+
+@pytest.mark.parametrize("known", ["latest", "revisions", "runs"])
+def test_a_lost_revision_s_number_is_not_used_again(s, known):
+    """A recorded run names its document by the number, so it never comes to mean another."""
+    id_ = [save(s, expr=f"amount > {n}")["id"] for n in (1, 2, 3)][0]
+    if known != "latest":
+        save(s, expr="amount > 1")  # the latest again
+    if known == "runs":
+        with PipelineCatalog.for_tenant(s.context) as catalog:
+            catalog.add_run(run("R1", id_, rev=3))
+    if known != "revisions":
+        edit("DELETE FROM revisions WHERE rev = 3")
+    assert save(s, expr="amount > 9")["rev"] == 4
+
+
+@pytest.mark.parametrize("column", ["description", "sha256", "saved_at", "ops", "document"])
+def test_the_catalog_takes_no_bytes_for_a_text(s, column):
+    """One such row would make a whole listing, or a show, no JSON."""
+    save(s)
+    with pytest.raises(sqlite3.IntegrityError):
+        edit(f"UPDATE revisions SET {column} = ?", b"\xff")
+
+
+@pytest.mark.parametrize("number", ["two", 1.5, 0, None])
+def test_the_catalog_takes_no_number_that_is_none(s, number):
+    save(s)
+    for column in ("revisions SET rev", "revisions SET schema_version", "pipelines SET latest"):
+        with pytest.raises(sqlite3.IntegrityError):
+            edit(f"UPDATE {column} = ?", number)
+    assert ok(load(s))["rev"] == 1
+
+
+# -- what another toft saved --------------------------------------------------------------------
+
+
+def as_another_toft(change: Callable[[dict[str, Any]], None], **columns: Any) -> None:
+    """Rewrite tenant t's only revision as another toft would have saved it, its sha256 too."""
+    ((text,),) = rows("SELECT document FROM revisions")
+    data = json.loads(text)
+    change(data)
+    text = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    held = {"document": text, "sha256": hashlib.sha256(text.encode()).hexdigest(), **columns}
+    names = ", ".join(f"{name} = ?" for name in held)
+    edit(f"UPDATE revisions SET {names}", *held.values())
+
+
+def test_a_newer_schema_version_is_listed_with_why_and_refused_when_loaded(s):
+    save(s, "newer")
+
+    def newer(data: dict[str, Any]) -> None:
+        data["schema_version"] = 2
+
+    as_another_toft(newer, schema_version=2)
+    save(s, "orders")
+    lines = listed(s)
+    assert "version 2" in problem(lines["newer"], "UNSUPPORTED_SCHEMA_VERSION")
+    assert "upgrade toft" in lines["newer"]["problem"]["hint"]
+    assert lines["orders"]["problem"] is None and lines["orders"]["rev"] == 1
+    error = refused(load(s, "newer"), "UNSUPPORTED_SCHEMA_VERSION")
+    assert "revision 1 of the pipeline `newer`" in error.message and "upgrade" in error.hint
+    (revision,) = show(s, "newer")["revisions"]
+    assert revision["steps"] is None
+    assert problem(revision, "UNSUPPORTED_SCHEMA_VERSION") == error.message
+
+
+def test_an_op_this_toft_does_not_have_is_listed_and_shown_with_why(s):
+    register(Op("fake_later", OpKind.SQL, KeepArgs))
+    given = document("newer")
+    given["steps"][1]["op"] = "fake_later"
+    ok(s.dispatch("pipeline.save", document=given))
+    save(s, "orders")
+    del OPS["fake_later"]
+    lines = listed(s)
+    assert "`fake_later`" in problem(lines["newer"], "INVALID_PIPELINE")
+    assert "fake_keep" in lines["newer"]["problem"]["hint"] and lines["orders"]["problem"] is None
+    error = refused(load(s, "newer"), "INVALID_PIPELINE")
+    assert "`fake_later` is no op" in error.message
+    (revision,) = show(s, "newer")["revisions"]
+    assert [(x["id"], x["op"], x["inputs"]) for x in revision["steps"]] == [
+        ("read", "fake_read", []),
+        ("big", "fake_later", ["read"]),
+    ]
+    assert problem(revision, "INVALID_PIPELINE") == error.message
+    assert ok(s.dispatch("pipeline.diff", name="newer", a=1, b=1))["changes"] == []
+
+
+def test_a_field_this_toft_does_not_know_is_loaded_with_a_warning(s):
+    save(s)
+
+    def newer(data: dict[str, Any]) -> None:
+        data["owner"] = MARKER
+        data["steps"][1]["timeout_s"] = 5
+
+    as_another_toft(newer)
+    result = load(s)
+    assert result.ok, result.errors  # its text is what was saved: nothing is corrupt
+    assert "owner" not in result.report["document"]
+    (warning,) = result.warnings
+    assert warning.code == "PIPELINE_FIELDS_IGNORED"
+    assert "`owner`" in warning.message and "`timeout_s` of step 2" in warning.message
+    assert MARKER not in warning.message + warning.hint
+    save(s)  # a save from here leaves them out: another document, so another revision
+    changes = ok(s.dispatch("pipeline.diff", name="orders", a=1, b=2))["changes"]
+    assert [(c["step"], c["what"], c["after"]) for c in changes] == [
+        (None, "owner", None),
+        ("big", "timeout_s", None),
+    ]
+
+
+def test_the_warning_names_a_few_fields_and_no_value_typed_as_one(s):
+    save(s)
+
+    def newer(data: dict[str, Any]) -> None:
+        data[f"a {MARKER}"] = 1
+        data.update({f"later_{n}": n for n in range(50)})
+
+    as_another_toft(newer)
+    (warning,) = load(s).warnings
+    assert MARKER not in warning.message and warning.message.endswith("`later_11`, ...")
+
+
+def test_a_listing_does_not_repeat_what_was_typed_as_an_op(s):
+    save(s)
+    edit("UPDATE revisions SET ops = ?", f"fake_read {MARKER}")
+    message = problem(listed(s)["orders"], "INVALID_PIPELINE")
+    assert message == "revision 1 of the pipeline `orders`: it uses ops this toft does not have"
+    assert ok(load(s))["rev"] == 1  # the document itself is whole
+
+
+# -- listing and showing ------------------------------------------------------------------------
+
+
+def test_a_listing_gives_each_pipeline_s_latest_revision_and_description(s):
+    assert listed(s) == {}
+    save(s, "orders", description="Every order")
+    save(s, "orders", expr="amount > 2", description="Big orders")
+    kept = save(s, "customers")
+    lines = listed(s)
+    assert list(lines) == ["customers", "orders"]
+    assert (lines["orders"]["rev"], lines["orders"]["description"]) == (2, "Big orders")
+    assert lines["customers"] == {
+        "id": kept["id"],
+        "name": "customers",
+        "rev": 1,
+        "description": None,
+        "saved_at": kept["saved_at"],
+        "problem": None,
+    }
+
+
+def test_a_long_description_is_cut_in_a_listing_and_whole_when_loaded(s):
+    save(s, description="x" * 5000)
+    line = listed(s)["orders"]
+    assert len(line["description"]) == 200 and line["description"].endswith("…")
+    assert ok(load(s))["document"]["description"] == "x" * 5000
+
+
+def test_showing_a_pipeline_lists_its_revisions_with_their_steps(s):
+    save(s, expr="amount > 1", description="First")
+    kept = save(s, expr="amount > 2")
+    shown = show(s)
+    assert (shown["id"], shown["latest"], shown["count"]) == (kept["id"], 2, 2)
+    assert [(r["rev"], r["description"], r["problem"]) for r in shown["revisions"]] == [
+        (2, None, None),
+        (1, "First", None),
+    ]
+    assert shown["revisions"][0]["sha256"] == kept["sha256"]
+    assert shown["revisions"][0]["steps"] == [
+        {"id": "read", "op": "fake_read", "inputs": [], "sql_sha256": None},
+        {"id": "big", "op": "fake_keep", "inputs": ["read"], "sql_sha256": None},
+    ]
+
+
+def test_showing_has_the_latest_revision_however_old_it_is(s):
+    for n in range(1, 26):
+        save(s, expr=f"amount > {n}")
+    save(s, expr="amount > 1")  # taken back: the first is the latest
+    shown = show(s)
+    assert (shown["latest"], shown["count"]) == (1, 25)
+    assert [r["rev"] for r in shown["revisions"]] == [*range(25, 5, -1), 1]
+    assert [r["rev"] for r in show(s, limit=1)["revisions"]] == [25, 1]
+    assert [r["rev"] for r in show(s, limit=30)["revisions"]] == [*range(25, 0, -1)]
+
+
+def test_showing_gives_the_newest_revisions_up_to_a_limit(s):
+    for n in range(1, 24):
+        save(s, expr=f"amount > {n}")
+    shown = show(s)
+    assert (shown["count"], [r["rev"] for r in shown["revisions"]]) == (23, [*range(23, 3, -1)])
+    assert [r["rev"] for r in show(s, limit=2)["revisions"]] == [23, 22]
+    assert len(show(s, limit=2**70)["revisions"]) == 23
+    refused(s.dispatch("pipeline.show", name="orders", limit=0), "INVALID_PARAMS")
+
+
+# -- what changed -------------------------------------------------------------------------------
+
+
+def diff(s: Any, before: dict[str, Any], after: dict[str, Any]) -> list[tuple[Any, ...]]:
+    """What `pipeline.diff` says of two documents saved one after the other."""
+    a, b = (ok(s.dispatch("pipeline.save", document=d))["rev"] for d in (before, after))
+    found = ok(s.dispatch("pipeline.diff", name="orders", a=a, b=b))
+    assert found["changed"] == len(found["changes"])
+    return [(c["step"], c["what"], c["before"], c["after"]) for c in found["changes"]]
+
+
+def test_a_diff_lists_what_changed_step_by_step(s):
+    before = document(description="Orders", vars={"since": None})
+    after = document(expr="amount > 2", description="Big orders", vars={"since": None, "n": 1})
+    after["steps"][0]["args"]["rows"] = 10
+    after["steps"].append(
+        {"id": "out", "op": "fake_store", "inputs": ["big"], "args": {"table": "a.b"}}
+    )
+    added = '{"args":{"table":"a.b"},"inputs":["big"],"op":"fake_store"}'
+    assert diff(s, before, after) == [
+        (None, "description", '"Orders"', '"Big orders"'),
+        (None, "vars.n", None, "1"),
+        ("read", "args.rows", None, "10"),
+        ("big", "args.expr", '"amount > 1"', '"amount > 2"'),
+        ("out", "step", None, added),
+    ]
+    back = ok(s.dispatch("pipeline.diff", name="orders", a=2, b=1))["changes"]
+    assert back[-1] == {"step": "out", "what": "step", "before": added, "after": None}
+
+
+def test_a_diff_tells_values_apart_that_are_equal_only_in_python(s):
+    values = document(vars={"a": 1, "b": 1, "c": None})
+    other = document(vars={"a": 1.0, "b": True})
+    assert diff(s, values, other) == [
+        (None, "vars.a", "1", "1.0"),
+        (None, "vars.b", "1", "true"),
+        (None, "vars.c", "null", None),
+    ]
+
+
+def test_a_diff_names_a_key_its_owner_chose(s):
+    def adding(columns: dict[str, str]) -> dict[str, Any]:
+        given = document()
+        given["steps"][1] = {**given["steps"][1], "op": "fake_add", "args": {"columns": columns}}
+        return given
+
+    found = diff(s, adding({"Total due": "a", "tax": "b"}), adding({"Total due": "c", "tax": "b"}))
+    assert found == [("big", 'args.columns."Total due"', '"a"', '"c"')]
+
+
+def test_a_diff_says_when_only_the_order_of_the_steps_changed(s):
+    after = document()
+    after["steps"].reverse()
+    assert diff(s, document(), after) == [
+        (None, "the order of steps", '["read","big"]', '["big","read"]')
+    ]
+
+
+def test_a_step_stored_without_an_id_is_compared_by_its_place(s):
+    """No save leaves one out, and a document changed by hand, its sha256 too, may."""
+    given = document()
+    del given["steps"][0]["id"]
+    given["steps"][1]["inputs"] = ["s1"]
+    ok(s.dispatch("pipeline.save", document=given))
+
+    def without(data: dict[str, Any]) -> None:
+        del data["steps"][0]["id"]
+
+    as_another_toft(without)
+    assert ok(load(s))["document"]["steps"][0]["id"] == "s1"
+    given["steps"][0]["args"]["rows"] = 5
+    ok(s.dispatch("pipeline.save", document=given))
+    changes = ok(s.dispatch("pipeline.diff", name="orders", a=1, b=2))["changes"]
+    assert [(c["step"], c["what"]) for c in changes] == [("s1", "args.rows")]
+
+
+# -- renamed, archived, superseded --------------------------------------------------------------
+
+
+def rename(s: Any, name: str, to: str) -> Any:
+    return s.dispatch("pipeline.rename", name=name, to=to)
+
+
+def test_a_renamed_pipeline_has_the_same_revisions_under_its_new_name(s):
+    kept = save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    assert ok(rename(s, "orders", "orders_daily"))["id"] == kept["id"]
+    loaded = ok(load(s, "orders_daily", rev=1))
+    assert (loaded["id"], loaded["sha256"]) == (kept["id"], kept["sha256"])
+    # what is loaded goes by the name it has now, so saving it again never makes `orders`
+    assert loaded["document"]["name"] == "orders_daily"
+    assert (show(s, "orders_daily")["count"], list(listed(s))) == (2, ["orders_daily"])
+    refused(load(s, "orders"), "PIPELINE_NOT_FOUND")
+    again = ok(s.dispatch("pipeline.save", document=ok(load(s, "orders_daily"))["document"]))
+    assert (again["id"], again["rev"]) == (kept["id"], 3)
+    changes = ok(s.dispatch("pipeline.diff", name="orders_daily", a=2, b=3))["changes"]
+    assert [c["what"] for c in changes] == ["name"]
+
+
+def test_the_old_name_of_a_renamed_pipeline_is_a_new_pipeline_when_saved(s):
+    first = save(s, expr="amount > 1")
+    ok(rename(s, "orders", "orders_old"))
+    second = save(s, expr="amount > 9")
+    assert second["id"] != first["id"] and second["rev"] == 1
+    assert ok(load(s, "orders_old"))["sha256"] == first["sha256"]
+    refused(rename(s, "orders", "orders_old"), "ARTIFACT_EXISTS")
+    refused(rename(s, "nothing", "orders_new"), "PIPELINE_NOT_FOUND")
+    refused(rename(s, "orders", "Orders New"), "INVALID_NAME")
+
+
+@pytest.mark.parametrize("status", ["archived", "superseded"])
+def test_an_archived_or_superseded_pipeline_is_not_loaded_until_it_is_active(s, status):
+    first = save(s, expr="amount > 1")
+    newer = {"superseded_by": save(s, "orders_v2")["id"]} if status == "superseded" else {}
+    ok(s.dispatch("artifacts.set_status", id=first["id"], status=status, **newer))
+    assert "orders" not in listed(s)
+    error = refused(load(s), "PIPELINE_NOT_FOUND")
+    assert error.message == f"the pipeline `orders` is {status}"
+    assert f"toft artifacts set_status {first['id']} active" in error.hint
+    # its name is free: saving it makes another pipeline, and touches nothing of the first
+    second = save(s, expr="amount > 9")
+    assert second["id"] != first["id"] and second["rev"] == 1
+    assert ok(load(s))["id"] == second["id"]
+    ok(rename(s, "orders", "orders_new"))
+    ok(s.dispatch("artifacts.set_status", id=first["id"], status="active"))
+    assert ok(load(s))["sha256"] == first["sha256"]
+
+
+# -- levels -------------------------------------------------------------------------------------
+
+
+def test_a_tenant_lists_and_loads_personal_s_pipelines_with_the_prefix(s, personal):
+    theirs = save(personal, "rates", description="Mine")
+    save(personal, "orders", expr="amount > 9")
+    save(s, "orders")
+    lines = listed(s)
+    assert list(lines) == ["orders", "personal:orders", "personal:rates"]
+    assert lines["personal:rates"] == {
+        "id": f"personal:{theirs['id']}",
+        "name": "personal:rates",
+        "rev": 1,
+        "description": "Mine",
+        "saved_at": theirs["saved_at"],
+        "problem": None,
+    }
+    loaded = ok(load(s, "personal:orders", rev=1))
+    assert loaded["document"]["steps"][1]["args"] == {"expr": "amount > 9"}
+    assert loaded["name"] == loaded["document"]["name"] == "personal:orders"
+    assert show(s, "personal:orders")["count"] == 1
+    assert ok(s.dispatch("pipeline.diff", name="personal:orders", a=1, b=1))["changes"] == []
+    assert list(listed(personal)) == ["orders", "rates"]  # and personal reads no tenant
+
+
+def test_a_tenant_changes_none_of_personal_s_pipelines(s, personal):
+    save(personal, "rates")
+    loaded = ok(load(s, "personal:rates"))["document"]  # as given back, unchanged or not
+    error = refused(s.dispatch("pipeline.save", document=loaded), "PERSONAL_READ_ONLY")
+    assert "personal session" in error.hint
+    refused(rename(s, "personal:rates", "mine"), "PERSONAL_READ_ONLY")
+    refused(s.personal.dispatch("pipeline.save", document=document()), "PERSONAL_READ_ONLY")
+    assert ok(load(personal, "rates"))["rev"] == 1
+    assert not catalog_file("t").exists()  # a refused save makes nothing here either
+
+
+def test_a_personal_session_s_prefix_names_its_own(s, personal):
+    save(personal, "personal:rates")
+    loaded = ok(load(personal, "personal:rates"))
+    assert loaded["name"] == loaded["document"]["name"] == "rates"
+    assert ok(s.personal.dispatch("pipeline.load", name="rates"))["name"] == "rates"
+
+
+def test_an_unknown_name_suggests_the_level_it_is_in(s, personal):
+    save(personal, "rates")
+    save(s, "orders")
+    error = refused(load(s, "rates"), "PIPELINE_NOT_FOUND")
+    assert "Did you mean `personal:rates`?" in error.hint
+    error = refused(load(s, "personal:rate"), "PIPELINE_NOT_FOUND")
+    assert "Did you mean `personal:rates`?" in error.hint and "orders" not in error.hint
+
+
+def test_an_archived_tenant_reads_its_pipelines_and_saves_none(s):
+    save(s)
+    s.close()
+    tenant_command("tenant.archive", name="t")
+    with inline_session("t") as old:
+        assert ok(load(old))["rev"] == 1 and list(listed(old)) == ["orders"]
+        refused(old.dispatch("pipeline.save", document=document()), "TENANT_ARCHIVED")
+
+
+UPGRADE = "toft --tenant personal pipeline list"
+
+
+def test_an_outdated_personal_catalog_is_left_out_with_a_warning(s, personal, monkeypatch):
+    save(personal, "rates")
+    save(s, "orders")
+    later = (*PipelineCatalog.MIGRATIONS, "CREATE TABLE later (x)")
+    monkeypatch.setattr(PipelineCatalog, "MIGRATIONS", later)
+    result = s.dispatch("pipeline.list")
+    (warning,) = result.warnings
+    assert warning.code == "CATALOG_OUTDATED" and UPGRADE in warning.hint
+    assert [p["name"] for p in result.report["pipelines"]] == ["orders"]
+    assert UPGRADE in refused(load(s, "personal:rates"), "CATALOG_OUTDATED").hint
+    assert list(listed(personal)) == ["rates"]  # which brings it up to date
+    assert "personal:rates" in listed(s)
+
+
+def test_an_outdated_personal_artifacts_catalog_is_left_out_with_a_warning(
+    s, personal, monkeypatch
+):
+    save(personal, "rates")
+    save(s, "orders")
+    later = (*ArtifactCatalog.MIGRATIONS, "CREATE TABLE later (x)")
+    monkeypatch.setattr(ArtifactCatalog, "MIGRATIONS", later)
+    result = s.dispatch("pipeline.list")
+    assert [w.code for w in result.warnings] == ["CATALOG_OUTDATED"]
+    assert [p["name"] for p in result.report["pipelines"]] == ["orders"]
+    refused(load(s, "personal:rates"), "CATALOG_OUTDATED")
+    assert "orders" in refused(load(s, "order"), "PIPELINE_NOT_FOUND").hint
+
+
+# -- the run index ------------------------------------------------------------------------------
+
+
+def run(run_id: str, pipeline_id: str, rev: int, *, day: int = 20) -> RunRow:
+    """A run of a pipeline's revision, as `pipeline.record_run` will record it."""
+    at = f"2026-12-{day}T09:00:0"
+    return RunRow(
+        run_id=run_id,
+        pipeline_id=pipeline_id,
+        rev=rev,
+        status="success",
+        started_at=f"{at}0.000+00:00",
+        finished_at=f"{at}5.000+00:00",
+    )
+
+
+def test_the_run_index_keeps_each_real_run_once_the_newest_first(s):
+    id_ = save(s)["id"]
+    save(s, expr="amount > 2")
+    first, second = run("R1", id_, rev=1), run("R2", id_, rev=2, day=21)
+    with PipelineCatalog.for_tenant(s.context) as catalog:
+        for each in (first, second, first):  # recording one again changes nothing
+            catalog.add_run(each)
+        assert catalog.runs(id_, 10) == [second, first]
+        assert catalog.runs(id_, 1) == [second]
+        assert catalog.runs("another", 10) == []
