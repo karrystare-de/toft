@@ -2828,7 +2828,7 @@ to select which package to install")*.
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | none | none | save, show, list, search, diff, rename, text, fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
-| transfer | `transfer` (none), `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
+| transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
@@ -5015,8 +5015,13 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
 
 ### transfer (`toft-transfer`)
 
-Ported from `git show dc3289409f21:src/debox/modules/transfer/` (http, sftp).
-- **Features.** `transfer` covers the `http` platform. `transfer[sftp]` adds paramiko.
+Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
+- **SFTP only** *(owner, 2026-12-22)*. A file over HTTP is `httpapi.download`, or
+  `httpapi.fetch_*` with `format=`: a web server has no standard way to list its files, so
+  `transfer` could add nothing there, and one platform has one owner, whose settings and
+  `probe` its profiles use. An `http` profile given to `transfer` is refused, with
+  `toft httpapi download` in the hint.
+- **Feature.** `transfer[sftp]` (paramiko) covers the `sftp` platform.
 - **The `local` platform is gone *(call)*.** Outside files have one route, `storage.copy_in`,
   which reads local folders and network shares and already checks the path.
 - **Connector configs** as on main (`SftpConfig`, ...).

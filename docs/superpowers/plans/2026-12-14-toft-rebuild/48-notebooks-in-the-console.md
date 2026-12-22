@@ -1,8 +1,8 @@
 # 48: Notebooks in the console
 
 **What to build:** Screen 25 shows the level's JupyterLab inside the console, rooted at the
-level's `notebooks` scope, with a jobs sidebar beside it that lists the jobs of the level's
-notebook sessions as they run. The owner starts or stops JupyterLab from the screen, and opens
+level's `notebooks` scope, with a jobs sidebar beside it that lists the jobs of the open
+notebook's session as they run. The owner starts or stops JupyterLab from the screen, and opens
 the same notebooks in VS Code with one button.
 
 **Blocked by:** 15 Notebooks, 46 The console, with Runs and jobs
@@ -25,9 +25,10 @@ the same notebooks in VS Code with one button.
 - [ ] JupyterLab's own token never appears in a result, run history, a run log or on a
   screen: only the console's server hands it to the embedded JupyterLab, and JupyterLab lets
   only the console's own address embed it.
-- [ ] The jobs sidebar lists the jobs of the level's notebook sessions, grouped by notebook,
-  as they run (operation, status, elapsed time), with Cancel (`runs.cancel`) and a link to the
-  job's run and log on screen 28. Keeping it current records nothing.
+- [ ] The jobs sidebar lists the jobs of the open notebook's session as they run (operation,
+  status, elapsed time), with Cancel (`runs.cancel`) and a link to the job's run and log on
+  screen 28. Below them it names the level's other open sessions. Keeping it current records
+  nothing.
 - [ ] After a kernel restart, a running job stays in the sidebar under the session that
   resumed it, and its result still arrives.
 - [ ] "Open in VS Code" dispatches `notebook.open --vscode`; without the `code` command the
