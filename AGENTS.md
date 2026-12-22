@@ -64,7 +64,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   schema versions; removing or changing a field needs a new schema version.
 - **Git holds fresh source only.** State lives under `TOFT_HOME`
   (`tenants.sqlite`, `tenants/<t>/{catalogs/<module>.sqlite, files/, temp/}`), never in the
-  repo.
+  repo. One exception *(owner, 2026-12-22)*: the console's built page, `src/toft/console/web/`,
+  so toft runs without Node. CI builds it again and fails when it differs.
 
 ## Core packages and modules
 
@@ -245,7 +246,8 @@ QoL as a finding.**
   injected.
 - Secrets in code, `.env`, fixtures, logs, error messages, test output, run history or the
   console.
-- Committing state from `TOFT_HOME`, generated outputs, notebooks with outputs, or `dist/`.
+- Committing state from `TOFT_HOME`, generated outputs (but the console's built page),
+  notebooks with outputs, or `dist/`.
 - Editing generated text (README above the notes markers, the shared block inside a tool).
 - Mocking the thing under test, asserting on log text instead of results, or tests that need
   the network to pass.
