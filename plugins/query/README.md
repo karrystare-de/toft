@@ -104,7 +104,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   column (`WHERE pin = '1234'`), in JSON, in a sentence (`-- the password is ...`), or cut in
   two (`'app/' || 'hunter2'`).
 - **Binds** are what the SQL declares, as its engine reads it, outside strings, comments and
-  quoted names: `:region` on Oracle (in any case, `: region` too) and SQLite, `%(region)s` on PostgreSQL.
+  quoted names: `:region` on Oracle (in any case, `: region` too) and SQLite, `%(region)s` on
+  PostgreSQL.
   `day::date`, `'12:30:00'` and `JSON_OBJECT('id':id)` declare none. A fetch gives a value for
   each and no other, else `BIND_MISMATCH`, which names the binds, never a value. Values reach
   only the database: no result, error, run, log or file of toft holds one. A value written in
@@ -116,12 +117,14 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   `fetch_one` and `fetch_all` run db's call as their child. `fetch_many` is two runs: its own,
   which finds the SQL and matches the binds, and the `db.fetch_many` it opens, whose id is the
   cursor. Each names the other in `toft runs show` (`handed_to`, `handed_by`), and `toft runs
-  list --wide` says of both which query they are about. When db refuses, both failed.
+  list --wide` says of both which query they are about. When db refuses, both failed. `toft
+  runtimes explain query.fetch_all orders shop` says which runtime db's call would use, and what
+  it needs, without running anything.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's: `list`, `search`, `show` and
   `diff` read it, and saving or renaming it is `PERSONAL_READ_ONLY`. Running it is
   `PERSONAL_NOT_COPIED`, by hand and from a job: take a copy first, `toft query show
-  personal:NAME` for its SQL and engine, then `toft query save NAME --file FILE --engine ENGINE`. In a personal session
-  the prefix names its own. An older personal catalog is left out of `list` and `search` with
+  personal:NAME` for its SQL and engine, then `toft query save NAME --file FILE --engine ENGINE`.
+  In a personal session the prefix names its own. An older personal catalog is left out of `list` and `search` with
   a `CATALOG_OUTDATED` warning; `toft --tenant personal query list` brings it up to date.
 - **What is on disk.** Each revision is a file, `<id>/<rev>.sql` in the module's own scope
   `query`, which only this module writes. The catalog (`catalogs/query.sqlite`) keeps its size

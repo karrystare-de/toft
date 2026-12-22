@@ -13,7 +13,7 @@ just saved. Ported from debox dc3289409f21,
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
@@ -185,7 +185,8 @@ class Search(QueryHandler):
     """Search the queries' names, descriptions, tags and latest SQL for words, the best first.
 
     Each word must be in the query: part of its name, its description or a tag, or a word of
-    its SQL, in any case. The tenant's come first, then, from a tenant, personal's."""
+    its SQL, in any case and with or without its accents. The tenant's come first, then, from
+    a tenant, personal's."""
 
     name = "query.search"
     params_cls = SearchParams
@@ -260,13 +261,17 @@ class QueryFetch(QueryHandler):
 
     @classmethod
     def runtime_call(cls, params: FetchParams, planner: Planner) -> tuple[str, dict[str, Any]]:
-        """Db's call, for an explain: `call` without what it refuses."""
-        sql = planner.ask("query.text", name=params.name, rev=params.rev)["sql"]
-        return cls.operation, cls.db_params(params, sql, params.binds)
+        """Db's call, for an explain, which refuses what `call` does."""
+        query = planner.ask("query.text", name=params.name, rev=params.rev)
+        profile = planner.ask("vault.resolve", name=params.profile)
+        refuse_other_platform(query["name"], query["engine"], params.profile, profile["platform"])
+        return cls.operation, cls.db_params(params, query["name"], query["engine"], query["sql"])
 
     @classmethod
-    def db_params(cls, p: FetchParams, sql: str, binds: Mapping[str, Any]) -> dict[str, Any]:
-        """The params of db's verb that run `sql`: its own options are given on."""
+    def db_params(cls, p: FetchParams, name: str, engine: str, sql: str) -> dict[str, Any]:
+        """The params of db's verb that run `sql`, the query's: its binds are given and no
+        other, and the verb's own options are given on."""
+        binds = matched(bind_names(sql, engine), p.binds, engine=engine, query=name)
         options = {option: getattr(p, option) for option, *_ in cls.verb.own_fields()}
         return {"profile": p.profile, "sql": sql, "binds": binds, **options}
 
@@ -278,11 +283,9 @@ class QueryFetch(QueryHandler):
         name = saved.name(p.name)
         self.refuse_personal(name)
         at = saved.at(name, p.rev)
-        self.refuse_other_platform(at, p.profile)
-        sql = saved.text(at)
-        engine = at.query.engine
-        binds = matched(bind_names(sql, engine), p.binds, engine=engine, query=name.shown)
-        return at, self.db_params(p, sql, binds)
+        platform = self.context.dispatch("vault.resolve", name=p.profile).report["platform"]
+        refuse_other_platform(name.shown, at.query.engine, p.profile, platform)
+        return at, self.db_params(p, name.shown, at.query.engine, saved.text(at))
 
     def refuse_personal(self, name: LevelName) -> None:
         """PERSONAL_NOT_COPIED for one of personal's queries in a tenant session, through the
@@ -290,21 +293,6 @@ class QueryFetch(QueryHandler):
         tenant = self.saved.tenant
         if name.personal or (not from_tenant(tenant) and tenant.read_only):
             raise not_copied(LevelName(name.name, personal=True))
-
-    def refuse_other_platform(self, at: QueryAt, profile: str) -> None:
-        """ENGINE_MISMATCH: SQL written for one platform, sent to another, gives its driver's
-        errors at best."""
-        platform = self.context.dispatch("vault.resolve", name=profile).report["platform"]
-        engine = at.query.engine
-        if platform != engine:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "ENGINE_MISMATCH",
-                f"the query `{at.artifact.name.shown}` is written for {engine}, and the profile "
-                f"`{profile}` is on {platform}",
-                f"Run it with a profile on {engine} (toft vault list), or save its text "
-                f"for {platform} under another name.",
-            )
 
     def source(self, at: QueryAt) -> Report:
         """What a fetch's report says of the query it ran."""
@@ -374,6 +362,20 @@ class QueryFetchMany(QueryFetch):
         at, params = self.call(request)
         call = HandOff(self.operation, params, own)
         return Outcome(report=self.source(at), value=call)
+
+
+def refuse_other_platform(query: str, engine: str, profile: str, platform: str) -> None:
+    """ENGINE_MISMATCH: SQL written for one platform, sent to another, gives its driver's errors
+    at best."""
+    if platform != engine:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "ENGINE_MISMATCH",
+            f"the query `{query}` is written for {engine}, and the profile `{profile}` is on "
+            f"{platform}",
+            f"Run it with a profile on {engine} (toft vault list), or save its text for "
+            f"{platform} under another name.",
+        )
 
 
 def own(issue: Issue) -> Issue:

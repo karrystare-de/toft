@@ -112,9 +112,15 @@ def test_explain_says_what_the_db_call_beneath_would_need(s, local, verb):
     assert f"runs db.{verb} in a runtime" in told["note"] and "uses no runtime" not in told["note"]
     assert "EU-planted" not in str(res) and "SELECT" not in str(res)
     assert not [op for op, _ in runs(s) if op.startswith("db.fetch")]
-    call = {"name": "none", "profile": local}
-    refused(s.dispatch("runtimes.explain", operation=f"query.{verb}", params=call),
-            "QUERY_NOT_FOUND")  # fmt: skip
+    # what the call would refuse is refused here too
+    save(s, name="erp", sql="SELECT 1 FROM dual", engine="oracle")
+    for change, code in (
+        ({"name": "none"}, "QUERY_NOT_FOUND"),
+        ({"name": "erp", "binds": {}}, "ENGINE_MISMATCH"),
+        ({"binds": {}}, "BIND_MISMATCH"),
+    ):
+        res = s.dispatch("runtimes.explain", operation=f"query.{verb}", params=call | change)
+        refused(res, code)
 
 
 @pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])

@@ -70,5 +70,5 @@ given, and child-dispatches the same verb on db, which runs as a job. Its screen
   passes on. The two runs of a fetch in batches name each other (`handed_by`, `handed_to`), and
   the caller gets the query's run.
 - `query.save` registers a first save's artifact while it holds its catalog's write lock, as
-  `pipeline.save` does. Ticket 107, written the same day, says why that can end `CATALOG_BUSY` on
-  a slow disk; it changes both.
+  `pipeline.save` does, and `query.rename` renames it there. Ticket 107, written the same day,
+  says why that can end `CATALOG_BUSY` on a slow disk; it changes all three.

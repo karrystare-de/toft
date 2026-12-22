@@ -35,5 +35,5 @@ twice.
   from 636 lines to about 515.
 - Ticket 107 changes `SavedPipelines.save` and `_unregister` in the same file: do one after the
   other. `query.save` (`plugins/query/src/toft_query/saving.py`) registers its artifact under its
-  catalog's lock too, as `pipeline.save` does, so 107 changes both, and what the two then share
-  may belong beside `NamedArtifacts`.
+  catalog's lock too, as `pipeline.save` does, and `query.rename` renames it there, so 107
+  changes them all, and what they then share may belong beside `NamedArtifacts`.
