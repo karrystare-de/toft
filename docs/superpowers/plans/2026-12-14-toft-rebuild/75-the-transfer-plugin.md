@@ -72,3 +72,8 @@ verb", "Files from outside toft"
   - CI's Linux job runs `integration and sftp`; without it no CI job loaded the adapter.
   - Left as they are: a pinned RSA key where the server offers another kind first (the message
     says so), and a login of two steps (`LOGIN_NEEDS_MORE`).
+
+**2026-12-23, after the merge:** a step was not always the connection's last when it was late.
+paramiko has a limit of its own for each answer, as long as `timeout_s`; when it came first, the
+step was `SFTP_TIMEOUT` and the connection stayed in use. It ends now, whichever limit is first
+(CI run 51143665884 failed on it, on a branch that has nothing to do with it).
