@@ -7,15 +7,13 @@ dependencies = ["toft"]
 
 [project.optional-dependencies]
 run = [
-    # pyarrow and duckdb come with dataset's feature, at its bounds: one place for each
-    # driver's bounds (plugins/README.md)
-    "toft-dataset[run]>=0.1",
-    "defusedxml>=0.7.1,<0.8",  # the XML steps (pure Python)
+    "pyarrow>=17,<27",  # the rows themselves (main's own bounds)
+    "duckdb>=2.0,<3",  # the SQL a pipeline's steps compile to (dataset's bounds)
+    "defusedxml>=0.7,<0.8",  # the XML steps, parsed safely (files' bounds)
 ]
 
 [tool.uv.sources]
 toft = { workspace = true }
-toft-dataset = { workspace = true }
 
 [tool.toft]
 title = "Pipeline"
@@ -24,7 +22,7 @@ module = "pipeline"
 tags = ["pipeline", "transform", "expressions"]
 
 [tool.toft.features]
-run = "installs pyarrow and duckdb (with the dataset feature, at its bounds) and defusedxml: the pipeline's DuckDB and XML steps"
+run = "installs pyarrow, duckdb and defusedxml: the pipeline's DuckDB and XML steps"
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

@@ -40,29 +40,10 @@ def test_a_dry_run_reads_at_least_one_row(rows):
     assert "dry_run_rows" in e.value.message and "1000" in e.value.hint
 
 
-def _extra(plugin: str, extra: str) -> list[Requirement]:
-    text = (PLUGINS / plugin / "pyproject.toml").read_text(encoding="utf-8")
-    return [Requirement(r) for r in tomllib.loads(text)["project"]["optional-dependencies"][extra]]
-
-
-def _installs(plugin: str, extra: str) -> set[str]:
-    """What the plugin's `extra` installs, through the workspace plugins it names."""
-    names: set[str] = set()
-    for req in _extra(plugin, extra):
-        if req.name.startswith("toft-"):
-            for other in req.extras:
-                names |= _installs(req.name.removeprefix("toft-"), other)
-        else:
-            names.add(req.name)
-    return names
-
-
-def test_the_pipeline_feature_installs_pyarrow_duckdb_and_defusedxml():
-    assert {"pyarrow", "duckdb", "defusedxml"} <= _installs("pipeline", "run")
-
-
-def test_duckdb_and_pyarrow_come_at_dataset_s_bounds_never_a_second_copy():
-    """A driver's bounds live in one place: the pipeline feature names dataset's."""
-    named = {r.name: r for r in _extra("pipeline", "run")}
-    assert "duckdb" not in named and "pyarrow" not in named
-    assert named["toft-dataset"].extras == {"run"}
+def test_the_pipeline_feature_installs_pyarrow_duckdb_and_defusedxml_by_their_names():
+    """Each by its own name, at the bounds the other plugins give it (tests/unit/core checks
+    that): never through another plugin's feature, whose changes would not mark a runtime
+    with only this one stale."""
+    text = (PLUGINS / "pipeline" / "pyproject.toml").read_text(encoding="utf-8")
+    run = tomllib.loads(text)["project"]["optional-dependencies"]["run"]
+    assert sorted(Requirement(r).name for r in run) == ["defusedxml", "duckdb", "pyarrow"]

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import sys
 import tomllib
+from collections.abc import Collection
 from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from toft import modules
 from toft.core.errors import ErrorCategory, HandlerError
@@ -86,3 +88,39 @@ def test_main_without_the_plugin_says_how_to_install_it(name, monkeypatch):
         modules.MODULES  # noqa: B018 - reading it imports the plugins
     assert (e.value.code, e.value.category) == ("NOT_INSTALLED", ErrorCategory.UNSUPPORTED)
     assert f"toft-{name}" in e.value.message and "uv sync --extra main" in e.value.hint
+
+
+def plugins_named(pyproject: dict, plugins: Collection[str]) -> list[str]:
+    """The other plugins (of `plugins`, by name) that `pyproject` depends on, in a dependency,
+    an extra or a uv source."""
+    own = canonicalize_name(pyproject["project"]["name"])
+    reqs = [*pyproject["project"].get("dependencies", [])]
+    reqs += [r for rs in pyproject["project"].get("optional-dependencies", {}).values() for r in rs]
+    named = {canonicalize_name(Requirement(r).name) for r in reqs}
+    named |= {
+        canonicalize_name(n) for n in pyproject.get("tool", {}).get("uv", {}).get("sources", {})
+    }
+    return sorted(named & {canonicalize_name(p) for p in plugins} - {own})
+
+
+def test_plugins_named_finds_another_plugin_but_not_the_plugin_itself():
+    top = {
+        "project": {
+            "name": "toft-top",
+            "dependencies": ["toft"],
+            "optional-dependencies": {"run": ["toft-base[run]>=0.1"], "xml": ["toft-top[run]"]},
+        },
+        "tool": {"uv": {"sources": {"toft": {"workspace": True}, "toft-base": {}}}},
+    }
+    assert plugins_named(top, ["toft-base", "toft-top"]) == ["toft-base"]
+
+
+PLUGINS = sorted(f.name for f in (ROOT / "plugins").iterdir() if (f / "pyproject.toml").is_file())
+
+
+@pytest.mark.parametrize("name", PLUGINS)
+def test_a_plugin_depends_on_no_other_plugin(name):
+    """A runtime goes stale when a plugin its features name changes, and only then: one it
+    got through another plugin would change unseen (plugins/README.md)."""
+    dists = [project(ROOT / "plugins" / p)["project"]["name"] for p in PLUGINS]
+    assert plugins_named(project(ROOT / "plugins" / name), dists) == []

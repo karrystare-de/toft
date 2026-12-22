@@ -1627,14 +1627,16 @@ dependencies = [
 [package.optional-dependencies]
 run = [
     { name = "defusedxml" },
-    { name = "toft-dataset", extra = ["run"] },
+    { name = "duckdb" },
+    { name = "pyarrow" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "defusedxml", marker = "extra == 'run'", specifier = ">=0.7.1,<0.8" },
+    { name = "defusedxml", marker = "extra == 'run'", specifier = ">=0.7,<0.8" },
+    { name = "duckdb", marker = "extra == 'run'", specifier = ">=2.0,<3" },
+    { name = "pyarrow", marker = "extra == 'run'", specifier = ">=17,<27" },
     { name = "toft", editable = "." },
-    { name = "toft-dataset", extras = ["run"], marker = "extra == 'run'", editable = "plugins/dataset" },
 ]
 provides-extras = ["run"]
 

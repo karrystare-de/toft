@@ -18,7 +18,7 @@ None yet.
 
 | Feature | What it adds |
 |---|---|
-| `pipeline` | installs pyarrow and duckdb (with the dataset feature, at its bounds) and defusedxml: the pipeline's DuckDB and XML steps |
+| `pipeline` | installs pyarrow, duckdb and defusedxml: the pipeline's DuckDB and XML steps |
 
 ## Tests
 
@@ -28,8 +28,7 @@ None yet.
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 **So far.** The plugin is installed with main and registered in every session, with its
-config and no operations yet: saving, showing and running pipelines come with the tickets
-that build them (tickets 81 to 85).
+config and no operations yet.
 
 **Config.** `PipelineConfig(dry_run_rows=1000)`: the most rows a dry run reads from each
 source when it is given no `rows` of its own. Below 1 is `INVALID_CONFIG`.
@@ -42,8 +41,6 @@ run as Python, and a variable's value is bound as a DuckDB parameter, never writ
 SQL. The core README's [Expressions](../../src/toft/core/README.md#expressions) lists every
 function and says how variables work.
 
-**The feature.** A runtime gets pyarrow and duckdb through the dataset feature
-(`toft-dataset[run]`), so each driver's bounds are written once, in the dataset plugin; with
-them come deltalake and the dataset plugin, which a pipeline's lake reads and writes need in
-its runtime anyway. defusedxml is for the XML steps.
+**The feature.** `pipeline` installs pyarrow, duckdb and defusedxml (for the XML steps),
+each by its own name, at the bounds the dataset and files plugins give them.
 <!-- notes: end -->
