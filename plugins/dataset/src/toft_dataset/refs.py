@@ -157,19 +157,20 @@ def find_lake(rows: Sequence[Mapping[str, Any]], alias: str) -> Mapping[str, Any
 
 @dataclass(frozen=True)
 class VisibleLake:
-    """An active lake an SQL query can see: its alias (the views' schema), scope, effective
-    level, folder and scope id."""
+    """An active lake an SQL query can see: its alias (the views' schema), the lake itself
+    (`Lake`: scope, id and level, as `lake_of` gives a table's) and its folder. A `Located`
+    is one table, so it cannot stand for a lake."""
 
     alias: str
-    scope: str
-    level: Classification
+    lake: Lake
     root: ScopedPath
-    lake_id: str
 
     def table(self, name: str) -> Located:
         """Table `name` of this lake, at its latest version."""
-        ref = TableRef(self.alias, name)
-        return Located(ref, self.scope, self.level, self.root / name, self.lake_id)
+        lake = self.lake
+        return Located(
+            TableRef(self.alias, name), lake.scope, lake.level, self.root / name, lake.id
+        )
 
 
 def active_lakes(ask: Ask) -> list[Mapping[str, Any]]:
@@ -183,23 +184,24 @@ def visible_lakes(ask: Locator) -> list[VisibleLake]:
     `storage.path` per lake. The plan and the runtime make the same calls; no scratch
     database, nothing kept between calls."""
     return [
-        VisibleLake(
-            alias=str(row["alias"]),
-            scope=str(row["name"]),
-            level=level_of(row),
-            root=ask.path(str(row["name"])),
-            lake_id=str(row["id"]),
-        )
+        VisibleLake(str(row["alias"]), _lake(row), ask.path(str(row["name"])))
         for row in active_lakes(ask)
     ]
 
 
-def strictest_lake(levels: Mapping[str, Classification]) -> tuple[Classification, str | None]:
+class Strictest(NamedTuple):
+    """An SQL result's level and the lake that sets it (None with no lake)."""
+
+    level: Classification
+    alias: str | None
+
+
+def strictest_lake(levels: Mapping[str, Classification]) -> Strictest:
     """An SQL result's level, the strictest of the lakes it can see (`levels`, by alias;
     internal when there is none), and the lake that sets it: the first by alias of the
-    strictest (None with no lake)."""
+    strictest."""
     level = strictest(*levels.values())
-    return level, min((alias for alias, at in levels.items() if at == level), default=None)
+    return Strictest(level, min((a for a, at in levels.items() if at == level), default=None))
 
 
 def lake_levels(ask: Ask) -> dict[str, Classification]:
@@ -227,12 +229,16 @@ def table_names(lake_root: ScopedPath) -> list[str]:
     return [name for name in entry_names(lake_root) if is_table(lake_root / name)]
 
 
+def listed(names: Sequence[str], most: int = 10) -> str:
+    """`names` for a hint, the first `most` of them: `a, b, c, ...`."""
+    return ", ".join(names[:most]) + (", ..." if len(names) > most else "")
+
+
 def table_not_found(ref: TableRef, lake_root: ScopedPath) -> HandlerError:
     """TABLE_NOT_FOUND, with the closest table names in the lake."""
     names = table_names(lake_root)
     if names:
-        shown = ", ".join(names[:10]) + (", ..." if len(names) > 10 else "")
-        where = f"Lake {ref.alias!r} holds: {shown}."
+        where = f"Lake {ref.alias!r} holds: {listed(names)}."
     else:
         where = f"Lake {ref.alias!r} has no tables yet: dataset.write makes one."
     near = did_you_mean(ref.table, names).replace("`", f"`{ref.alias}.", 1)
@@ -251,8 +257,12 @@ def level_of(lake: Mapping[str, Any]) -> Classification:
 
 def lake_of(ask: Ask, ref: TableRef) -> Lake:
     """The table's lake (`storage.list`), the call `locate` makes first."""
-    lake = find_lake(lakes(ask), ref.alias)
-    return Lake(str(lake["name"]), str(lake["id"]), level_of(lake))
+    return _lake(find_lake(lakes(ask), ref.alias))
+
+
+def _lake(row: Mapping[str, Any]) -> Lake:
+    """A lake from its `storage.list` row."""
+    return Lake(str(row["name"]), str(row["id"]), level_of(row))
 
 
 def locate(ask: Locator, ref: TableRef, *, write: bool = False) -> Located:

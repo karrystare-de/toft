@@ -3891,7 +3891,7 @@ explain in `inline_session`.
 
 ### Settled when it was built (Task 19)
 
-SQL over lake tables: `dataset.fetch_*(sql=...)`, with the SQL check in core.
+SQL over lake tables: `dataset.fetch_*(sql=...)`, with the statement test in core.
 
 - **Params.** The fetch verbs read `table=None` (positional, as before) or `sql=None`:
   exactly one, else `TABLE_OR_SQL` while planning (with neither, or both); a blank `sql` is
@@ -3909,7 +3909,7 @@ SQL over lake tables: `dataset.fetch_*(sql=...)`, with the SQL check in core.
   each lake's table folders and registers each table as a view `"<alias>"."<table>"`
   (identifiers quoted, a `"` doubled) over the table's latest Arrow dataset, read by
   deltalake (`types/delta`): DuckDB's own file system never touches a lake.
-- **The statement check runs where the read runs,** on that connection
+- **The statement test runs where the read runs,** on that connection
   (`toft.core.sql.single_select`): in main for a read from main, in the runtime for a
   job's step. (This changes what was built, where a refused statement cost a runtime
   start.)

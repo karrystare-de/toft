@@ -30,8 +30,8 @@ class TableParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
     """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
-    SELECT over every active lake's tables. Exactly one of the two, checked as the params
-    parse: in main, and while a job is planned, before any runtime starts."""
+    SELECT over every active lake's tables. Exactly one of the two, refused otherwise as the
+    params parse: in main, and while a job is planned, before any runtime starts."""
 
     table: str | None = field(
         default=None,
@@ -56,15 +56,7 @@ class RowsParams(Params):
 
     def __post_init__(self) -> None:
         if (self.table is None) == (self.sql is None):
-            both = self.table is not None
-            verb = _command(self)
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "TABLE_OR_SQL",
-                "pass table or sql, not both" if both else "pass a table or an SQL query to read",
-                f"Read one table with table= (toft dataset {verb} sales.orders), or query the "
-                f"lakes with sql= (toft dataset {verb} --sql 'SELECT * FROM sales.orders').",
-            )
+            raise table_or_sql(self)
         if self.sql is not None and not self.sql.strip():
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -73,6 +65,20 @@ class RowsParams(Params):
                 "Pass one SELECT, e.g. sql='SELECT * FROM sales.orders', or read a table with "
                 "table=.",
             )
+
+
+def table_or_sql(params: RowsParams) -> HandlerError:
+    """TABLE_OR_SQL: both a table and a query, or neither; the hint names the verb called."""
+    verb = _command(params)
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "TABLE_OR_SQL",
+        "pass table or sql, not both"
+        if params.table is not None
+        else "pass a table or an SQL query to read",
+        f"Read one table with table= (toft dataset {verb} sales.orders), or query the lakes "
+        f"with sql= (toft dataset {verb} --sql 'SELECT * FROM sales.orders').",
+    )
 
 
 def _command(params: RowsParams) -> str:

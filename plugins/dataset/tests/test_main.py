@@ -92,8 +92,8 @@ def test_a_dry_run_leaves_nothing_on_disk(main):
         assert tree() == before
 
 
-def test_an_sql_fetch_from_main_is_checked_and_read_in_main(main, capfd):
-    """The statement check runs where the read runs: a query from main is read in main, and
+def test_an_sql_fetch_from_main_is_tested_and_read_in_main(main, capfd):
+    """The statement test runs where the read runs: a query from main is read in main, and
     a refused one is refused there, so neither starts a runtime."""
     ok(write(main, "sales.orders", orders(3)))
     got = ok(main.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.orders"))

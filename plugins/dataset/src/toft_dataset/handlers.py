@@ -23,7 +23,13 @@ from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Reques
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
-from toft_dataset.params import HistoryParams, RowsParams, TableParams, WriteParams
+from toft_dataset.params import (
+    HistoryParams,
+    RowsParams,
+    TableParams,
+    WriteParams,
+    table_or_sql,
+)
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -132,7 +138,7 @@ class Write(DatasetHandler):
         batch_rows = self.context.config.write_batch_rows
         left: tuple[Issue, ...] = ()
         if p.dry_run:
-            with _scratch(self.context, request, "dry run") as scratch:
+            with _scratch(self.context, request, purpose="dry run") as scratch:
                 done = delta.dry_run(
                     found, data, mode=p.mode, batch_rows=batch_rows, scratch=scratch.folder
                 )
@@ -189,7 +195,7 @@ class _Scratch:
 
 
 @contextlib.contextmanager
-def _scratch(context: HandlerContext, request: Request, why: str) -> Iterator[_Scratch]:
+def _scratch(context: HandlerContext, request: Request, *, purpose: str) -> Iterator[_Scratch]:
     """A folder of the call's own (a write's dry run tries the rows on an empty copy of the
     table there; DuckDB spills a query there): in a job, the call's temp scope (gone with the
     call); in main, a temp scope made for it and discarded after."""
@@ -199,7 +205,7 @@ def _scratch(context: HandlerContext, request: Request, why: str) -> Iterator[_S
         return
     made = context.dispatch(
         "storage.temp_create",
-        purpose=f"{request.operation} {why} {request.run_id}",
+        purpose=f"{request.operation} {purpose} {request.run_id}",
         session=context.dispatcher.session_id,
     )
     scratch = _Scratch(made.value)
@@ -369,6 +375,92 @@ class History(DatasetHandler):
         )
 
 
+class _TableRows:
+    """What `Rows` reads for `table=`: one lake table, at its latest version or at @N."""
+
+    def __init__(self, ref: refs.TableRef) -> None:
+        self.ref = ref
+        self.level: Classification | None = None  # the table's lake's, once it is found
+        self._read: dict[str, Any] = {}  # the table and version read, for the report
+
+    def plan(self, ask: refs.Locator) -> None:
+        refs.find_table(ask, self.ref)
+
+    def planned_level(self, ask: Ask) -> Classification:
+        return refs.lake_of(ask, self.ref).level
+
+    def origin(self, ask: Ask) -> str:
+        return f"lake {self.ref.alias}, where they are read from"
+
+    def batches(self, context: HandlerContext, request: Request) -> Iterator[pa.RecordBatch]:
+        found = refs.find_table(Locating(context), self.ref)
+        self.level = found.level
+        version, batches = delta_engine().read_batches(found, context.config.fetch_size)
+        self._read = {"table": found.ref.name, "version": version}
+        yield from batches
+
+    def report(self) -> dict[str, Any]:
+        return dict(self._read)
+
+    def warnings(self) -> Sequence[Issue]:
+        return ()
+
+
+class _QueryRows:
+    """What `Rows` reads for `sql=`: one SELECT over every active lake's tables, read where
+    the call runs (in main for a call from main), on a DuckDB connection of the call's own
+    that spills into a folder of the call's own."""
+
+    def __init__(self, sql: str) -> None:
+        self.sql = sql
+        self.level: Classification | None = None  # the strictest visible lake's
+        self._strictest: str | None = None  # that lake, by alias
+        self._query: Any = None  # engine.Query once it runs: its versions and skipped tables
+        self._spill: _Scratch | None = None  # its folder, and what storage said removing it
+
+    def plan(self, ask: refs.Locator) -> None:
+        refs.visible_lakes(ask)  # the paths the read needs; no scratch database
+
+    def planned_level(self, ask: Ask) -> Classification:
+        return refs.strictest_lake(refs.lake_levels(ask)).level
+
+    def origin(self, ask: Ask) -> str | None:
+        """The lake that sets the level, which the query may not even read."""
+        alias = refs.strictest_lake(refs.lake_levels(ask)).alias
+        return None if alias is None else f"lake {alias}, the strictest lake the query can see"
+
+    def batches(self, context: HandlerContext, request: Request) -> Iterator[pa.RecordBatch]:
+        lakes = refs.visible_lakes(Locating(context))
+        self.level, self._strictest = refs.strictest_lake({x.alias: x.lake.level for x in lakes})
+        with _scratch(context, request, purpose="query") as spill:
+            self._spill = spill
+            size = context.config.fetch_size
+            self._query = duckdb_engine().Query(self.sql, lakes, spill=spill.folder, size=size)
+            yield from self._query.batches()
+
+    def report(self) -> dict[str, Any]:
+        """What the query could see, at which version, and the lake that set its level."""
+        if self._query is None:
+            return {}
+        report: dict[str, Any] = {"versions": dict(sorted(self._query.versions.items()))}
+        if self._strictest is not None:
+            report["strictest_lake"] = self._strictest
+        return report
+
+    def warnings(self) -> Sequence[Issue]:
+        skipped = () if self._query is None else tuple(self._query.skipped)
+        return (*skipped, *(() if self._spill is None else self._spill.left))
+
+
+def _source_of(params: RowsParams) -> _TableRows | _QueryRows:
+    """The one source a call reads, chosen once."""
+    if params.sql is not None:
+        return _QueryRows(params.sql)
+    if params.table is not None:
+        return _TableRows(refs.parse_table(params.table))
+    raise table_or_sql(params)  # never: the params refused it as they parsed
+
+
 class Rows(FetchHandler):
     """A lake table's rows, at its latest version or at alias.table@N; or the rows of one
     SELECT over every active lake's tables (sql=...), each a view "alias"."table".
@@ -388,55 +480,27 @@ class Rows(FetchHandler):
 
     def __init__(self) -> None:
         super().__init__()
-        self._read: dict[str, Any] = {}  # the table and version read, for the report
-        self._level: Classification | None = None  # the table's lake's, once it is found
-        self._query: Any = None  # an SQL fetch's engine.Query: its versions and skipped tables
-        self._strictest: str | None = None  # an SQL fetch's strictest lake, by alias
-        self._spill: _Scratch | None = None  # an SQL fetch's folder in main, and what's left
+        self._source: _TableRows | _QueryRows | None = None  # the call's, from its start
 
     @classmethod
     def plan(cls, params: RowsParams, planner: Planner) -> None:
-        if params.sql is not None:  # the paths the runtime reads; no scratch database
-            refs.visible_lakes(Planning(planner))
-        else:
-            refs.find_table(Planning(planner), refs.parse_table(str(params.table)))
+        _source_of(params).plan(Planning(planner))
         super().plan(params, planner)
 
     def batches(self, params: RowsParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
-        self._read, self._level, self._query, self._strictest = {}, None, None, None
-        self._spill = None
-        if params.sql is not None:
-            yield from self._select(params.sql, context)
-            return
-        found = refs.find_table(Locating(context), refs.parse_table(str(params.table)))
-        self._level = found.level
-        version, batches = delta_engine().read_batches(found, context.config.fetch_size)
-        self._read = {"table": found.ref.name, "version": version}
-        yield from batches
-
-    def _select(self, sql: str, context: HandlerContext) -> Iterator[pa.RecordBatch]:
-        """The SELECT's rows, read where the call runs (in main for a call from main), on a
-        DuckDB connection of the call's own that spills into a folder of the call's own."""
-        lakes = refs.visible_lakes(Locating(context))
-        self._level, self._strictest = refs.strictest_lake({x.alias: x.level for x in lakes})
-        with _scratch(context, self.request, "query") as spill:
-            self._spill = spill  # what storage said as it threw it away, once it has
-            self._query = duckdb_engine().Query(
-                sql, lakes, spill=spill.folder, size=context.config.fetch_size
-            )
-            yield from self._query.batches()
+        """The call's source, chosen as the call opens it (before any row is read, so its
+        report and level are never an earlier call's), and its rows."""
+        self._source = _source_of(params)
+        return self._source.batches(context, self.request)
 
     def source_report(self) -> Mapping[str, Any]:
-        if self._query is not None:  # what the query could see, at which version
-            report: dict[str, Any] = {"versions": dict(sorted(self._query.versions.items()))}
-            if self._strictest is not None:  # the lake that set the result's level
-                report["strictest_lake"] = self._strictest
-            return report
-        return dict(self._read)
+        return {} if self._source is None else self._source.report()
 
     def source_warnings(self) -> Sequence[Issue]:
-        skipped = () if self._query is None else tuple(self._query.skipped)
-        return (*skipped, *(() if self._spill is None else self._spill.left))
+        return () if self._source is None else self._source.warnings()
+
+    def source_classification(self, params: RowsParams) -> Classification | None:
+        return None if self._source is None else self._source.level
 
     def refuse_write(self, params: RowsParams, write: Mapping[str, Any]) -> None:
         """`to=`'s write from the lake list alone, the rows' level known before a row is read
@@ -444,25 +508,15 @@ class Rows(FetchHandler):
         target = WriteParams(**write)
         _allowed_level(target, refs.lake_of(Asking(self.context), _target(target)))
 
-    def source_classification(self, params: RowsParams) -> Classification | None:
-        return self._level  # the table's lake's effective level, or the strictest lake's
-
     @classmethod
     def planned_classification(cls, params: RowsParams, ask: Ask) -> Classification:
         """The lake's level, or the strictest active lake's for a query, from the calls
         plan() makes anyway."""
-        if params.sql is not None:
-            return refs.strictest_lake(refs.lake_levels(ask))[0]
-        return refs.lake_of(ask, refs.parse_table(str(params.table))).level
+        return _source_of(params).planned_level(ask)
 
     @classmethod
     def classification_origin(cls, params: RowsParams, ask: Ask) -> str | None:
-        """A table's rows come from its lake; a query's level from a lake it may not even
-        read: name it."""
-        if params.sql is None:
-            return f"lake {refs.parse_table(str(params.table)).alias}, where they are read from"
-        alias = refs.strictest_lake(refs.lake_levels(ask))[1]
-        return None if alias is None else f"lake {alias}, the strictest lake the query can see"
+        return _source_of(params).origin(ask)
 
 
 HANDLERS: tuple[type[Handler], ...] = (Write, Show, History, *Rows.verbs())

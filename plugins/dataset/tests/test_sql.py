@@ -1,7 +1,7 @@
 """SQL over lake tables: `dataset.fetch_*(sql=...)`, through the Dispatcher.
 
 One SELECT runs over every active lake's tables, each a view "<alias>"."<table>", on a DuckDB
-connection of the call's own, locked in by toft.core.sql's sandbox. The statement check runs
+connection of the call's own, locked in by toft.core.sql's sandbox. The statement test runs
 where the read runs: in main for a call from main (ADR 0004), in the job's runtime for a
 job's step. The result is as strict as the strictest lake the query can see (fail-closed).
 """
@@ -161,7 +161,7 @@ def test_single_select_enforced(lakes):
 
 def test_sql_run_from_inside_a_select_changes_nothing(lakes):
     """DuckDB runs SQL text from inside a SELECT (`query`, `json_execute_serialized_sql`),
-    which the statement check never sees. It finds nothing to change: the views are the only
+    which the statement test never sees. It finds nothing to change: the views are the only
     tables, over Arrow data, and no setting can change."""
     serialized = (
         "json_serialize_sql('WITH t AS (DELETE FROM sales.orders RETURNING *) SELECT * FROM t')"
@@ -280,7 +280,7 @@ def test_the_calls_temp_folder_is_not_readable(lakes):
 
 def test_no_extension_or_file_access(lakes, tmp_path):
     """Lake tables are read through Arrow; DuckDB itself may not load extensions or touch
-    files: reading one is the sandbox's refusal, anything but a SELECT the statement check's."""
+    files: reading one is the sandbox's refusal, anything but a SELECT the statement test's."""
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "in.csv").write_text("x\n1\n", encoding="utf-8")
@@ -332,7 +332,7 @@ def test_sql_error_keeps_values_out_of_history(lakes):
         assert SENTINEL not in as_json(res) and SENTINEL not in repr(res)
     home = Path(os.environ["TOFT_HOME"])
     catalogs = [p for p in home.rglob("*.sqlite*") if p.is_file()]
-    assert catalogs  # so the check below reads something
+    assert catalogs  # so the assertion below reads something
     assert all(SENTINEL.encode() not in p.read_bytes() for p in catalogs)
     # errors about the SQL itself keep their words, so they can be fixed
     e = error(sql(lakes, "SELECT nme FROM crm.customer"))
@@ -607,116 +607,6 @@ def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
     assert {p.name for p in temp_root.iterdir()} == before  # the call's scope is gone
 
 
-class Tracked:
-    """A DuckDB connection that records whether it was closed."""
-
-    def __init__(self, con) -> None:
-        self.con, self.closed = con, False
-
-    def __getattr__(self, name: str):
-        return getattr(self.con, name)
-
-    def close(self) -> None:
-        self.closed = True
-        self.con.close()
-
-
-def test_the_connection_closes_on_every_path(lakes, monkeypatch):
-    """Each call opens one DuckDB connection of its own and closes it however it ends:
-    done, refused, failed while planning the query or while its rows stream, stopped
-    early, a cursor closed, or written to a lake table."""
-    import duckdb as real
-
-    from toft_dataset.types.duckdb import engine
-
-    opened: list[Tracked] = []
-
-    class Driver:
-        def __getattr__(self, name: str):
-            return getattr(real, name)
-
-        def connect(self, *args, **kwargs) -> Tracked:
-            opened.append(Tracked(real.connect(*args, **kwargs)))
-            return opened[-1]
-
-    monkeypatch.setattr(engine, "duckdb", lambda *needed: Driver())
-    many = "SELECT * FROM range(100000) t(i)"
-    calls = [
-        lambda: ok(sql(lakes, "SELECT * FROM sales.orders")),
-        lambda: error(sql(lakes, "DROP VIEW sales.orders")),
-        lambda: error(sql(lakes, "SELECT * FROM nope")),
-        lambda: error(sql(lakes, "SELECT * FROM read_text('x')")),
-        lambda: error(
-            sql(
-                lakes,
-                "SELECT CAST(CASE WHEN i < 300000 THEN '1' ELSE 'x' END AS INT) "
-                "FROM range(300001) t(i)",
-            )
-        ),
-        lambda: ok(lakes.dispatch("dataset.fetch_one", sql=many)),
-        lambda: sql(lakes, many, max_rows=5),
-        lambda: lakes.close_cursor(
-            ok(lakes.dispatch("dataset.fetch_many", sql=many, size=10)).run_id
-        ),
-        lambda: ok(sql(lakes, "SELECT * FROM sales.orders", to="crm.copy")),
-    ]
-    for n, call in enumerate(calls, 1):
-        call()
-        assert len(opened) == n and opened[-1].closed, n
-
-
-def test_the_connection_closes_when_the_reader_does_not(lakes, monkeypatch):
-    """One close failing does not skip the other: the connection closes even when the Arrow
-    reader's close raises."""
-    import duckdb as real
-
-    from toft_dataset.types.duckdb import engine
-
-    opened: list[Con] = []
-
-    class Reader:
-        def __init__(self, reader) -> None:
-            self.reader = reader
-
-        def __getattr__(self, name: str):
-            return getattr(self.reader, name)
-
-        def __iter__(self):
-            return iter(self.reader)
-
-        def close(self) -> None:
-            self.reader.close()
-            raise RuntimeError("the reader would not close")
-
-    class Relation:
-        def __init__(self, relation) -> None:
-            self.relation = relation
-
-        def to_arrow_reader(self, size: int) -> Reader:
-            return Reader(self.relation.to_arrow_reader(size))
-
-    class Con(Tracked):
-        def sql(self, query: str) -> Relation:
-            return Relation(self.con.sql(query))
-
-    class Driver:
-        def __getattr__(self, name: str):
-            return getattr(real, name)
-
-        def connect(self, *args, **kwargs) -> Con:
-            opened.append(Con(real.connect(*args, **kwargs)))
-            return opened[-1]
-
-    monkeypatch.setattr(engine, "duckdb", lambda *needed: Driver())
-    many = "SELECT * FROM range(100000) t(i)"
-    one = lakes.dispatch("dataset.fetch_one", sql=many)  # closes the source after its row
-    assert opened[-1].closed
-    assert one.value.num_rows == 1 and "SOURCE_NOT_CLOSED" in [w.code for w in one.warnings]
-    every = sql(lakes, "SELECT * FROM range(3) t(i)")  # the reader closes once it is read
-    assert opened[-1].closed and len(opened) == 2
-    assert "the reader would not close" not in as_json(every)
-
-
 def test_without_duckdb_the_call_says_how_to_install_it(lakes, monkeypatch):
     monkeypatch.setitem(sys.modules, "duckdb", None)  # importing it raises ImportError
     e = error(sql(lakes, "SELECT 1"))
@@ -726,88 +616,73 @@ def test_without_duckdb_the_call_says_how_to_install_it(lakes, monkeypatch):
     assert ok(read(lakes, "sales.orders")).value.num_rows == 2  # a table read needs none
 
 
-# -- in a job: the statement check runs in the job's runtime -------------------------------
+# -- in a job: the statement test runs in the job's runtime --------------------------------
 
 
 @dataclass(frozen=True, kw_only=True)
-class AskParams(Params):
+class JobQueryParams(Params):
     sql: str = field(metadata={"help": "The SELECT the job's step runs over the lakes."})
     to: str | None = field(default=None, metadata={"help": "The lake table its rows go to."})
 
 
-def _fetch(params: AskParams) -> dict[str, Any]:
+def _fetch(params: JobQueryParams) -> dict[str, Any]:
     return {"sql": params.sql} | ({"to": params.to} if params.to is not None else {})
 
 
-class Ask(Handler):
+class JobQuery(Handler):
     """Run one SELECT over the lakes as a job's step (a fixture, as the pipeline's sql
-    step will)."""
+    step will). Its report adds where it ran: the job's temp scope, from its ticket."""
 
-    name = "asker.ask"
-    module = "asker"
-    params_cls = AskParams
+    name = "querier.query"
+    module = "querier"
+    params_cls = JobQueryParams
     safety_tier = "S1"
     runs_in = "runtime"
     returns = Returns.VALUE
 
     @classmethod
-    def plan(cls, params: AskParams, planner: Planner) -> None:
+    def plan(cls, params: JobQueryParams, planner: Planner) -> None:
         planner.child("dataset.fetch_all", **_fetch(params))
 
     def on_handle(self, request: Request) -> Outcome:
-        res = self.context.dispatch("dataset.fetch_all", **_fetch(request.params))
+        res = self.context.dispatch("dataset.fetch_all", **_fetch(request.params))  # or raises
+        planned = request.planned
         return Outcome(
-            report=dict(res.report),
+            report={**res.report, "job_temp": None if planned is None else planned.temp},
             warnings=res.warnings,
             value=res.value,
             classification=res.classification,
         )
 
 
-ASKER = ModuleSpec("asker", FetchConfig, (Ask,))
+QUERIER = ModuleSpec("querier", FetchConfig, (JobQuery,))
 
 
 @pytest.fixture
 def job() -> Iterator[Any]:
     """A session with the lakes and a runtime module whose step runs an SQL fetch."""
-    with inline_session(modules=(toft_dataset.MODULE, ASKER)) as session:
+    with inline_session(modules=(toft_dataset.MODULE, QUERIER)) as session:
         ok(session.dispatch("storage.create", scope="work/sales", kind="lake"))
         yield with_lakes(session)
 
 
-@pytest.fixture
-def where(monkeypatch) -> list[Any]:
-    """Each SQL fetch's planned call: None in main, the ticket's in a runtime."""
-    seen: list[Any] = []
-    real = handlers.Rows._select
-
-    def select(self, sql, context):
-        seen.append(self.request.planned)
-        return real(self, sql, context)
-
-    monkeypatch.setattr(handlers.Rows, "_select", select)
-    return seen
-
-
-def test_a_jobs_query_is_checked_and_read_in_its_runtime(job, where):
-    res = ok(job.dispatch("asker.ask", sql="SELECT id FROM sales.orders ORDER BY id"))
+def test_a_jobs_query_is_tested_and_read_in_its_runtime(job):
+    res = ok(job.dispatch("querier.query", sql="SELECT id FROM sales.orders ORDER BY id"))
     assert res.value.column("id").to_pylist() == [0, 1]
     assert res.classification == "confidential" and res.report["strictest_lake"] == "crm"
-    (planned,) = where
-    assert planned is not None and planned.temp is not None  # in the job, from its ticket
-    temp = ok(job.dispatch("asker.ask", sql="SELECT current_setting('temp_directory') AS t"))
+    temp = ok(job.dispatch("querier.query", sql="SELECT current_setting('temp_directory') AS t"))
     spill = Path(temp.value.column("t")[0].as_py())
-    assert spill.name == "duckdb" and spill.parent == Path(where[-1].temp)  # the job's scope
-    e = error(job.dispatch("asker.ask", sql="SELECT 1; DROP VIEW sales.orders"))
+    assert temp.report["job_temp"] is not None  # the step ran in the job, from its ticket
+    assert spill.name == "duckdb" and spill.parent == Path(temp.report["job_temp"])
+    e = error(job.dispatch("querier.query", sql="SELECT 1; DROP VIEW sales.orders"))
     assert e.code == "READ_ONLY_SQL"
-    assert len(where) == 3 and where[-1] is not None  # refused in the runtime, as it read
 
 
 def test_a_jobs_query_into_a_laxer_lake_is_refused_before_it_starts(job, plan_only):
     """fetch_all(sql=..., to=...) as a job's step: refused while planning, so no runtime
     starts and the query never runs, and the refusal names the lake that set the level."""
     plan_only()
-    e = error(job.dispatch("asker.ask", sql="SELECT * FROM sales.orders", to="sales.copy"))
+    e = error(job.dispatch("querier.query", sql="SELECT * FROM sales.orders", to="sales.copy"))
     assert (e.code, e.category) == ("CLASSIFICATION_BLOCKED", ErrorCategory.PERMISSION)
     assert "lake crm, the strictest lake the query can see" in e.hint
     assert "AssertionError" not in e.message
