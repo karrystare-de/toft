@@ -51,7 +51,7 @@ CacheTarget = Literal["all", "uv", "python", "wheels", "instantclient"]
 def _inside(exc: OSError, folder: Path) -> str | None:
     """The file `exc` names, as its path in `folder`; None for one that is elsewhere."""
     try:
-        return Path(str(exc.filename)).relative_to(folder).as_posix()
+        return PurePath(str(exc.filename)).relative_to(folder).as_posix()
     except ValueError:
         return None
 
