@@ -22,9 +22,10 @@ from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request, connector_schema_handler
 from toft_db import reports
 from toft_db import settings as profile_settings
-from toft_db.configs import CONNECTORS, ORACLE, POSTGRES, SQLITE, layered
+from toft_db.configs import SQLITE
 from toft_db.engines import Database, Login, engine
 from toft_db.params import FileParams, ListParams, ProbeParams, ShowParams, Verb
+from toft_db.platforms import SERVERS, layered, platform_of
 
 if TYPE_CHECKING:
     from toft.dispatch import Planner
@@ -48,23 +49,20 @@ class DbHandler(Handler):
         # the profile is planned already (its field completes profiles); this reads it again
         resolved = planner.profile(params.profile)
         platform = platform_of(params.profile, resolved)
-        layered(platform, _connector(resolved), call_values(params))  # INVALID_CONFIG now
-        if platform == SQLITE:
-            planner.child(FILE_OPERATION, **file_call(cls.verb, params, resolved))
-            return
-        if platform == ORACLE:
-            profile_settings.oracle(params.profile, resolved.get("settings") or {})
-        else:
-            profile_settings.postgres(params.profile, resolved.get("settings") or {})
-        if not resolved.get("has_secret"):  # NO_SECRET now, before a runtime is chosen
+        layered(platform.name, _connector(resolved), call_values(params))  # INVALID_CONFIG now
+        checked = platform.check(params.profile, resolved.get("settings") or {})
+        if not platform.server:
+            planner.child(FILE_OPERATION, **file_call(cls.verb, params, checked))
+        elif not resolved.get("has_secret"):  # NO_SECRET now, before a runtime is chosen
             profile_settings.secret_of(params.profile, None)
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
         resolved = self.context.dispatch(RESOLVE, name=p.profile).report
         platform = platform_of(p.profile, resolved)
-        if platform == SQLITE:
-            done = self.context.dispatch(FILE_OPERATION, **file_call(self.verb, p, resolved))
+        if not platform.server:
+            path = platform.check(p.profile, resolved.get("settings") or {})
+            done = self.context.dispatch(FILE_OPERATION, **file_call(self.verb, p, path))
             return Outcome(
                 report=dict(done.report), warnings=done.warnings, metrics=dict(done.metrics)
             )
@@ -73,10 +71,10 @@ class DbHandler(Handler):
             profile=p.profile,
             settings=resolved.get("settings") or {},
             secret=secret,
-            config=layered(platform, _connector(resolved), call_values(p)),
+            config=layered(platform.name, _connector(resolved), call_values(p)),
         )
         with engine(platform).opened(login) as db:
-            return answer(self.verb, db, platform, p)
+            return answer(self.verb, db, platform.name, p)
 
 
 class Probe(DbHandler):
@@ -162,34 +160,19 @@ def answer(verb: Verb, db: Database, platform: str, p: Any) -> Outcome:
     return Outcome(report=report, metrics={"columns": len(report["columns"])})
 
 
-def platform_of(profile: str, resolved: Mapping[str, Any]) -> str:
-    """The profile's platform; NOT_A_DATABASE_PROFILE for one no db engine connects to."""
-    platform = resolved.get("platform")
-    if platform not in CONNECTORS:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "NOT_A_DATABASE_PROFILE",
-            f"profile {profile!r} is on platform {platform!r}, which is no database's",
-            f"Use a profile on {', '.join(CONNECTORS)}; toft vault list shows each profile's "
-            "platform.",
-        )
-    return str(platform)
-
-
 def call_values(p: Params) -> dict[str, Mapping[str, Any]]:
     """The call's own connector values by platform (none for a probe). Each is checked
     against its platform's config, so a misspelt one is refused whatever the profile is."""
-    values = {ORACLE: getattr(p, ORACLE, {}), POSTGRES: getattr(p, POSTGRES, {})}
-    for platform, given in values.items():
-        if given:
-            CONNECTORS[platform].from_dict(given)
+    values = {s.name: getattr(p, s.name, {}) for s in SERVERS}
+    for platform in SERVERS:
+        if values[platform.name]:
+            platform.config.from_dict(values[platform.name])
     return values
 
 
-def file_call(verb: Verb, p: Any, resolved: Mapping[str, Any]) -> dict[str, Any]:
-    """`db.sqlite`'s params for `verb` on an sqlite profile: the plan grants exactly these,
-    so the job's call makes the same."""
-    path = profile_settings.sqlite_path(p.profile, resolved.get("settings") or {})
+def file_call(verb: Verb, p: Any, path: str) -> dict[str, Any]:
+    """`db.sqlite`'s params for `verb` on an sqlite profile's file `path` (its checked `path`
+    setting): the plan grants exactly these, so the job's call makes the same."""
     call: dict[str, Any] = {"profile": p.profile, "database": path, "verb": verb}
     if verb == "list":
         call.update(schema=p.schema, pattern=p.pattern)

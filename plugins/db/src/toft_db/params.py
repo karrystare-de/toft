@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
+from toft_db.platforms import PLATFORMS
 
 PROFILE = {
     "help": "The profile: one on the oracle, postgres or sqlite platform.",
@@ -18,8 +19,6 @@ _CALL_HELP = (
     "{platform} connector values for this call only, over the profile's own, e.g. "
     "{example}; ignored for a profile on another platform."
 )
-# a value that acts on every call here: list and show open no server-side cursor (itersize)
-_EXAMPLE = {"oracle": "arraysize=500", "postgres": "statement_timeout_ms=30000"}
 
 Verb = Literal["probe", "list", "show"]
 
@@ -35,7 +34,7 @@ def _call_values(platform: str) -> Any:
         default_factory=dict,
         # a person typed them: run history keeps their names, never a value in the wrong place
         metadata={
-            "help": _CALL_HELP.format(platform=platform, example=_EXAMPLE[platform]),
+            "help": _CALL_HELP.format(platform=platform, example=PLATFORMS[platform].example),
             "names_only": True,
         },
     )

@@ -18,7 +18,8 @@ from packaging.requirements import Requirement
 import toft_db
 from toft.core.errors import HandlerError
 from toft.dispatch import FetchConfig
-from toft_db.configs import DbConfig, OracleConfig, PostgresConfig, SqliteConfig, layered
+from toft_db.configs import DbConfig, OracleConfig, PostgresConfig, SqliteConfig
+from toft_db.platforms import layered
 
 from .conftest import DRIVERS, failed, ok
 
@@ -54,6 +55,29 @@ def test_the_module_owns_the_three_platforms_and_runs_each_query_in_a_runtime():
     }
     assert names["db.connector_schema"].hidden and {h.safety_tier for h in spec.handlers} == {"S0"}
     assert names["db.sqlite"].hidden and names["db.sqlite"].child_only
+
+
+def test_one_table_names_each_platform_and_every_place_reads_it():
+    """`toft_db.platforms.PLATFORMS`: each platform's config, its settings check, whether it
+    is a server (an engine in types/<name>/, and a call's own values for it) and its help's
+    example. Nothing else lists the platforms, so a new one can't be taken for another."""
+    from toft_db.engines import engine
+    from toft_db.params import ListParams, ShowParams
+    from toft_db.platforms import PLATFORMS
+
+    assert list(PLATFORMS) == ["oracle", "postgres", "sqlite"]
+    assert dict(toft_db.MODULE.connector_configs) == {n: p.config for n, p in PLATFORMS.items()}
+    servers = [p.name for p in PLATFORMS.values() if p.server]
+    assert servers == ["oracle", "postgres"]
+    for cls in (ListParams, ShowParams):
+        fields = {f.name: f for f in dataclasses.fields(cls)}
+        assert [n for n in fields if n in PLATFORMS] == servers
+        for name in servers:
+            assert PLATFORMS[name].example in fields[name].metadata["help"]
+    assert [engine(PLATFORMS[n]).__name__ for n in servers] == [
+        "toft_db.types.oracle",
+        "toft_db.types.postgres",
+    ]
 
 
 def test_the_configs_have_the_designs_defaults():

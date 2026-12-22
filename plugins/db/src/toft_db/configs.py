@@ -3,14 +3,12 @@
 A profile's `connector` values are tuning knobs, each with a default: connection details
 (dsn, host, service, database, user, an SQLite file's path) are the profile's settings, and
 its password is its secret. A call's own values (`oracle={...}`, `postgres={...}`) come last:
-class default < the profile's `connector` < the call's (`layered`).
+class default < the profile's `connector` < the call's (`platforms.layered`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
 
 from toft.core.config import ConnectorConfig, at_least, typed_default
 from toft.core.errors import ErrorCategory, HandlerError
@@ -103,23 +101,6 @@ class PostgresConfig(ConnectorConfig):
 @dataclass(frozen=True, kw_only=True)
 class SqliteConfig(ConnectorConfig):
     """The `sqlite` platform has no knobs: its file is the profile's `path` setting."""
-
-
-CONNECTORS: Mapping[str, type[ConnectorConfig]] = {
-    ORACLE: OracleConfig,
-    POSTGRES: PostgresConfig,
-    SQLITE: SqliteConfig,
-}
-
-
-def layered(
-    platform: str, profile: Mapping[str, Any], call: Mapping[str, Mapping[str, Any]]
-) -> ConnectorConfig:
-    """`platform`'s connector config: its class defaults, then the profile's `connector`
-    values over them, then the call's own for that platform (`call[platform]`) over both.
-    INVALID_CONFIG, with the close name of a misspelt field, never its value."""
-    cls = CONNECTORS[platform]
-    return cls.from_dict({**profile, **call.get(platform, {})})
 
 
 def _invalid(config: ConnectorConfig, name: str, rule: str) -> HandlerError:

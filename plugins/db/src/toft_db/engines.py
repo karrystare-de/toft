@@ -12,13 +12,16 @@ hold the dsn, the user or a bound value, so no message of a driver ever reaches 
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from toft.core.config import ConnectorConfig
-from toft_db.configs import ORACLE, POSTGRES
+
+if TYPE_CHECKING:
+    from toft_db.platforms import Platform
 
 
 @dataclass(frozen=True)
@@ -116,15 +119,7 @@ class Engine(Protocol):
     def opened(self, login: Login) -> AbstractContextManager[Database]: ...
 
 
-def engine(platform: str) -> Engine:
-    """The engine of a server platform, imported now; its driver is imported when it
-    connects. (An SQLite file is opened by `db.sqlite`, which takes it as an outside path.)"""
-    if platform == ORACLE:
-        from toft_db.types import oracle
-
-        return oracle
-    if platform == POSTGRES:
-        from toft_db.types import postgres
-
-        return postgres
-    raise ValueError(f"no server engine for platform {platform!r}")  # refused while planning
+def engine(platform: Platform) -> Engine:
+    """The engine of a server platform, `toft_db.types.<name>`, imported now; its driver is
+    imported when it connects. (An SQLite file is opened by `db.sqlite`.)"""
+    return cast(Engine, importlib.import_module(f"toft_db.types.{platform.name}"))
