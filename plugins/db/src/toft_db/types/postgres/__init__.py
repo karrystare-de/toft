@@ -41,7 +41,7 @@ from toft.contracts import Issue
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import POSTGRES, PostgresConfig
-from toft_db.engines import Access, Column, DbObject, Login, config_of, fetch_size
+from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fetch_size
 from toft_db.errors import (
     Refusal,
     driver_missing,
@@ -257,7 +257,7 @@ class PostgresDatabase:
         found |= {DbObject(s, n, _ROUTINES[k]) for s, n, k in routines}  # once per overload
         return sorted(found, key=lambda o: (o.schema, o.name, o.type))
 
-    def columns(self, obj: DbObject) -> list[Column]:
+    def columns(self, obj: DbObject) -> list[TableColumn]:
         if obj.type not in _WITH_COLUMNS:
             return []
         rows = self._rows(
@@ -269,7 +269,9 @@ class PostgresDatabase:
             "AND NOT a.attisdropped ORDER BY a.attnum",
             {"schema": obj.schema, "name": obj.name},
         )
-        return [Column(int(p), n, kind, bool(null), default) for p, n, kind, null, default in rows]
+        return [
+            TableColumn(int(p), n, kind, bool(null), default) for p, n, kind, null, default in rows
+        ]
 
     def ddl(self, obj: DbObject) -> str:
         if obj.type in _ROUTINES.values():
@@ -370,7 +372,7 @@ def _arrow_types() -> dict[int, Any]:
     }
 
 
-def _column(d: Any, scale: int, warnings: list[Issue]) -> arrow.Column:
+def _column(d: Any, scale: int, warnings: list[Issue]) -> arrow.ResultColumn:
     """The Arrow column of a server cursor's described column `d` (name, type oid, numeric
     precision and scale)."""
     import pyarrow as pa
@@ -378,12 +380,12 @@ def _column(d: Any, scale: int, warnings: list[Issue]) -> arrow.Column:
     if d.type_code == _NUMERIC:
         if d.precision is None:
             warnings.append(arrow.unconstrained(d.name, scale))
-            return arrow.Column(d.name, pa.decimal128(38, scale))
+            return arrow.ResultColumn(d.name, pa.decimal128(38, scale))
         declared = d.scale or 0
         if d.precision > 38:
-            return arrow.Column(d.name, pa.decimal256(d.precision, declared))
-        return arrow.Column(d.name, pa.decimal128(d.precision, declared))
-    return arrow.Column(d.name, _arrow_types().get(d.type_code, pa.large_string()))
+            return arrow.ResultColumn(d.name, pa.decimal256(d.precision, declared))
+        return arrow.ResultColumn(d.name, pa.decimal128(d.precision, declared))
+    return arrow.ResultColumn(d.name, _arrow_types().get(d.type_code, pa.large_string()))
 
 
 def _as_text(cur: Any) -> None:

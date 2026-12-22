@@ -33,7 +33,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath
 from toft.core.shell import word
 from toft_db import rows as arrow
-from toft_db.engines import Access, Column, DbObject, fetch_size
+from toft_db.engines import Access, DbObject, TableColumn, fetch_size
 from toft_db.errors import Refusal, refused
 
 if TYPE_CHECKING:
@@ -200,10 +200,12 @@ class SqliteRows:
         described = self._conn.execute(self._sql, self._binds)
         names = [d[0] for d in described.description or ()]
         described.close()
-        arrow.schema_of([arrow.Column(n, pa.null()) for n in names])
+        arrow.schema_of([arrow.ResultColumn(n, pa.null()) for n in names])
         return names
 
-    def _typed(self, first: int | None, warnings: list[Issue]) -> tuple[str, list[arrow.Column]]:
+    def _typed(
+        self, first: int | None, warnings: list[Issue]
+    ) -> tuple[str, list[arrow.ResultColumn]]:
         """The SELECT that reads the query's rows, and its columns, typed from the storage
         classes of its first `first` rows (every row when None)."""
         import pyarrow as pa
@@ -223,7 +225,7 @@ class SqliteRows:
                 warnings.append(_mixed(name, kinds))
             q = _quoted(name)
             select.append(f"CAST({q} AS TEXT) AS {q}" if as_text else q)
-            columns.append(arrow.Column(name, kind, float if kind == pa.float64() else None))
+            columns.append(arrow.ResultColumn(name, kind, float if kind == pa.float64() else None))
         return f"SELECT {', '.join(select)} FROM {source}", columns
 
 
@@ -343,12 +345,12 @@ class SqliteDatabase:
         ).fetchall()
         return [DbObject(SCHEMA, name, kind) for name, kind in rows]
 
-    def columns(self, obj: DbObject) -> list[Column]:
+    def columns(self, obj: DbObject) -> list[TableColumn]:
         if obj.type not in _WITH_COLUMNS:
             return []
         rows = self._conn.execute(f"PRAGMA main.table_xinfo({_quoted(obj.name)})").fetchall()
         return [
-            Column(cid + 1, name, declared or "", not notnull and not pk, default)
+            TableColumn(cid + 1, name, declared or "", not notnull and not pk, default)
             for cid, name, declared, notnull, default, pk, hidden in rows
             if hidden != 1  # a virtual table's hidden column
         ]

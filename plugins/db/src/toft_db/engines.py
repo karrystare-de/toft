@@ -72,7 +72,7 @@ class DbObject:
 
 
 @dataclass(frozen=True)
-class Column:
+class TableColumn:
     """One column of a table or view, as the database declares it."""
 
     position: int
@@ -124,7 +124,7 @@ class Database(Protocol):
         """The objects of `schema` (None: of every schema `schemas` gives), by schema, name."""
         ...
 
-    def columns(self, obj: DbObject) -> list[Column]:
+    def columns(self, obj: DbObject) -> list[TableColumn]:
         """`obj`'s columns, in order; none for an object without columns."""
         ...
 

@@ -36,7 +36,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import ORACLE, OracleConfig
-from toft_db.engines import Access, Column, DbObject, Login, config_of, fetch_size
+from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fetch_size
 from toft_db.errors import Refusal, driver_missing, read_only_sql, refused
 
 if TYPE_CHECKING:
@@ -197,12 +197,12 @@ class OracleDatabase:
             sql, binds = _OBJECTS.format(types=types, owners="o.owner = :owner"), {"owner": schema}
         return [DbObject(o, n, t.lower()) for o, n, t in self._rows(sql, binds)]
 
-    def columns(self, obj: DbObject) -> list[Column]:
+    def columns(self, obj: DbObject) -> list[TableColumn]:
         if obj.type not in _WITH_COLUMNS:
             return []
         rows = self._rows(_COLUMNS, {"owner": obj.schema, "name": obj.name})
         return [
-            Column(
+            TableColumn(
                 position=int(position),
                 name=name,
                 type=native_type(data_type, length, char_length, char_used, precision, scale),
@@ -260,7 +260,7 @@ class OracleDatabase:
         return str(text).strip() + "\n"
 
 
-def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.Column:
+def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.ResultColumn:
     """The Arrow column of the cursor's description `d` (name, type, display size, internal
     size, precision, scale, null_ok). COLUMN_TYPE_UNSUPPORTED for a type with no Arrow form
     here (an INTERVAL, an object type, XMLTYPE): cast it in the query."""
@@ -270,13 +270,13 @@ def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.C
     if kind is oracledb.DB_TYPE_NUMBER:
         if declared is None or declared == _NO_SCALE:
             warnings.append(arrow.unconstrained(name, scale))
-            return arrow.Column(name, pa.decimal128(38, scale))
+            return arrow.ResultColumn(name, pa.decimal128(38, scale))
         precision = precision or 38
         if declared < 0:  # NUMBER(p,-s): whole numbers, rounded to 10^s
-            return arrow.Column(name, pa.decimal128(min(38, precision - declared), 0))
+            return arrow.ResultColumn(name, pa.decimal128(min(38, precision - declared), 0))
         if declared == 0 and precision <= 18:
-            return arrow.Column(name, pa.int64(), arrow.as_int)
-        return arrow.Column(name, pa.decimal128(precision, declared))
+            return arrow.ResultColumn(name, pa.int64(), arrow.as_int)
+        return arrow.ResultColumn(name, pa.decimal128(precision, declared))
     simple = {
         oracledb.DB_TYPE_BINARY_DOUBLE: pa.float64(),
         oracledb.DB_TYPE_BINARY_FLOAT: pa.float32(),
@@ -285,22 +285,22 @@ def _column(oracledb: Any, d: Any, scale: int, warnings: list[Issue]) -> arrow.C
         oracledb.DB_TYPE_ROWID: pa.large_string(),
     }
     if kind in simple:
-        return arrow.Column(name, simple[kind])
+        return arrow.ResultColumn(name, simple[kind])
     if kind in (oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ):
-        return arrow.Column(name, pa.timestamp(_unit(declared)))
+        return arrow.ResultColumn(name, pa.timestamp(_unit(declared)))
     if kind is oracledb.DB_TYPE_TIMESTAMP_TZ:  # the driver gives it without its offset
         warnings.append(_offset_dropped(name))
-        return arrow.Column(name, pa.timestamp(_unit(declared)))
+        return arrow.ResultColumn(name, pa.timestamp(_unit(declared)))
     texts = (oracledb.DB_TYPE_VARCHAR, oracledb.DB_TYPE_NVARCHAR, oracledb.DB_TYPE_CHAR,
              oracledb.DB_TYPE_NCHAR, oracledb.DB_TYPE_LONG)  # fmt: skip
     if kind in texts:
-        return arrow.Column(name, pa.large_string())
+        return arrow.ResultColumn(name, pa.large_string())
     if kind in (oracledb.DB_TYPE_CLOB, oracledb.DB_TYPE_NCLOB):
-        return arrow.Column(name, pa.large_string(), arrow.read_lob)
+        return arrow.ResultColumn(name, pa.large_string(), arrow.read_lob)
     if kind in (oracledb.DB_TYPE_RAW, oracledb.DB_TYPE_LONG_RAW):
-        return arrow.Column(name, pa.large_binary())
+        return arrow.ResultColumn(name, pa.large_binary())
     if kind is oracledb.DB_TYPE_BLOB:
-        return arrow.Column(name, pa.large_binary(), arrow.read_lob)
+        return arrow.ResultColumn(name, pa.large_binary(), arrow.read_lob)
     raise HandlerError(
         ErrorCategory.UNSUPPORTED,
         "COLUMN_TYPE_UNSUPPORTED",

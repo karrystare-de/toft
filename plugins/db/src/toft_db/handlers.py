@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from toft.contracts import Issue
@@ -86,21 +87,44 @@ def planned_profile(
     return platform, checked
 
 
-def resolved_profile(context: HandlerContext, profile: str) -> tuple[Platform, Mapping[str, Any]]:
-    """The job's profile, as main resolved it (answered from the ticket), and its platform."""
+@dataclass(frozen=True, kw_only=True)
+class JobProfile:
+    """The job's profile, as main resolved it (`vault.resolve`, answered from the ticket):
+    its name, its platform and the answer, never its secret."""
+
+    name: str
+    platform: Platform
+    resolved: Mapping[str, Any]
+
+    @property
+    def level(self) -> Classification:
+        """The profile's classification: the level of everything read through it."""
+        return level_of(self.resolved)
+
+    @property
+    def database_file(self) -> str | None:
+        """The SQLite file a file platform's profile names, checked as the plan checked it,
+        for its `db.sqlite` child; None for a server, which the job logs in to instead."""
+        if self.platform.server:
+            return None
+        return self.platform.check(self.name, self.resolved.get("settings") or {})
+
+
+def resolved_profile(context: HandlerContext, profile: str) -> JobProfile:
+    """The job's profile, as main resolved it (answered from the ticket)."""
     resolved = context.dispatch(RESOLVE, name=profile).report
-    return platform_of(profile, resolved), resolved
+    return JobProfile(name=profile, platform=platform_of(profile, resolved), resolved=resolved)
 
 
-def server_login(context: HandlerContext, p: Any, platform: Platform, resolved: Any) -> Login:
+def server_login(context: HandlerContext, p: Any, profile: JobProfile) -> Login:
     """What a server engine connects with: the profile's settings, its secret (answered from
-    the ticket) and the connector values layered for this call."""
-    secret = context.dispatch(SECRET, name=p.profile).report["secret"]
+    the ticket) and the connector values layered for this call (`p`'s)."""
+    secret = context.dispatch(SECRET, name=profile.name).report["secret"]
     return Login(
-        profile=p.profile,
-        settings=resolved.get("settings") or {},
+        profile=profile.name,
+        settings=profile.resolved.get("settings") or {},
         secret=secret,
-        config=layered(platform.name, _connector(resolved), call_values(p)),
+        config=layered(profile.platform.name, _connector(profile.resolved), call_values(p)),
     )
 
 
@@ -125,16 +149,14 @@ class DbHandler(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
-        platform, resolved = resolved_profile(self.context, p.profile)
-        if not platform.server:
-            path = platform.check(p.profile, resolved.get("settings") or {})
+        profile = resolved_profile(self.context, p.profile)
+        if (path := profile.database_file) is not None:
             done = self.context.dispatch(FILE_OPERATION, **file_call(self.verb, p, path))
             return Outcome(
                 report=dict(done.report), warnings=done.warnings, metrics=dict(done.metrics)
             )
-        login = server_login(self.context, p, platform, resolved)
-        with engine(platform).opened(login) as db:
-            return answer(self.verb, db, platform.name, p)
+        with engine(profile.platform).opened(server_login(self.context, p, profile)) as db:
+            return answer(self.verb, db, profile.platform.name, p)
 
 
 class Probe(DbHandler):
@@ -278,13 +300,14 @@ class DbFetch(FetchHandler):
 
     def batches(self, params: SourceParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         self._warnings = []
-        platform, resolved = resolved_profile(context, params.profile)
-        self._source = {"profile": params.profile, "platform": platform.name}
-        self._level = level_of(resolved)
-        screen_sql(params.sql, platform.name)
-        validate_binds(params.binds, sql=params.sql, platform=platform.name)
+        profile = resolved_profile(context, params.profile)
+        platform = profile.platform.name
+        self._source = {"profile": params.profile, "platform": platform}
+        self._level = profile.level
+        screen_sql(params.sql, platform)
+        validate_binds(params.binds, sql=params.sql, platform=platform)
         first = self.first_rows(params)
-        yield from query_rows(context, params, platform, resolved, self._warnings, first)
+        yield from query_rows(context, params, profile, self._warnings, first)
 
     def source_report(self) -> Mapping[str, Any]:
         return dict(self._source)
@@ -308,16 +331,15 @@ class DbFetch(FetchHandler):
 
     def no_records_fix(self, params: Any) -> str:
         return (
-            "Nothing to do if the query found no rows this time; otherwise check its filter "
-            "and its binds, and run it again."
+            "Nothing to do if the query found no rows this time. If it should have, look at "
+            "its WHERE clause and its binds, then run it again."
         )
 
 
 def query_rows(
     context: HandlerContext,
     p: Any,
-    platform: Platform,
-    resolved: Mapping[str, Any],
+    profile: JobProfile,
     warnings: list[Issue],
     first: int | None = None,
 ) -> Iterator[pa.RecordBatch]:
@@ -325,14 +347,13 @@ def query_rows(
     engine, an SQLite file's through the child `db.sqlite`, which opens the file and hands
     the open rows over. `first`: how many rows the call reads first (None: every row).
     Closing the iterator ends the query and closes the connection."""
-    if not platform.server:
-        path = platform.check(p.profile, resolved.get("settings") or {})
+    if (path := profile.database_file) is not None:
         done = context.dispatch(FILE_OPERATION, **file_call("fetch", p, path))
         warnings.extend(done.warnings)
         with done.value as rows:  # the child's open rows are this call's to close
             yield from rows.batches(warnings, first)
         return
-    with engine(platform).opened(server_login(context, p, platform, resolved)) as db:
+    with engine(profile.platform).opened(server_login(context, p, profile)) as db:
         yield from db.query(p.sql, p.binds, warnings, first)
 
 
@@ -382,24 +403,19 @@ class Download(Handler):
                 for f in files
             ]  # fmt: skip
             return Outcome(report={"dry_run": True, "would_write": would, "format": p.format})
-        platform, resolved = resolved_profile(self.context, p.profile)
-        level = level_of(resolved)
+        profile = resolved_profile(self.context, p.profile)
         if p.sql is not None:
-            return self._rows(request, platform, resolved, level, files[0])
-        return self._ddl(request, platform, resolved, level, files)
+            return self._rows(request, profile, files[0])
+        return self._ddl(request, profile, files)
 
     def _rows(
-        self,
-        request: Request,
-        platform: Platform,
-        resolved: Mapping[str, Any],
-        level: Classification,
-        planned: downloads.PlannedFile,
+        self, request: Request, profile: JobProfile, planned: downloads.PlannedFile
     ) -> Outcome:
         p: DownloadParams = request.params
+        level = profile.level
         warnings: list[Issue] = []
         staged = _staging(request, 0, planned)
-        rows = query_rows(self.context, p, platform, resolved, warnings)
+        rows = query_rows(self.context, p, profile, warnings)
         try:
             with staged.open("wb") as sink:
                 count = downloads.write_rows(p, rows, sink)
@@ -411,15 +427,11 @@ class Download(Handler):
                        classification=level)  # fmt: skip
 
     def _ddl(
-        self,
-        request: Request,
-        platform: Platform,
-        resolved: Mapping[str, Any],
-        level: Classification,
-        files: list[downloads.PlannedFile],
+        self, request: Request, profile: JobProfile, files: list[downloads.PlannedFile]
     ) -> Outcome:
         p: DownloadParams = request.params
-        texts = _ddl_texts(self.context, p, platform, resolved)
+        level = profile.level
+        texts = _ddl_texts(self.context, p, profile)
         for index, (planned, text) in enumerate(zip(files, texts, strict=True)):
             staged = _staging(request, index, planned)
             with staged.open("w", encoding="utf-8") as sink:
@@ -457,17 +469,14 @@ def _staging(request: Request, index: int, planned: downloads.PlannedFile) -> Sc
     return staging_file(request, f"download-{index}-{name}")
 
 
-def _ddl_texts(
-    context: HandlerContext, p: DownloadParams, platform: Platform, resolved: Mapping[str, Any]
-) -> list[str]:
+def _ddl_texts(context: HandlerContext, p: DownloadParams, profile: JobProfile) -> list[str]:
     """Each object's DDL, in the order named: an SQLite file's through `db.sqlite`'s show, a
     server's on one connection."""
-    if not platform.server:
-        path = platform.check(p.profile, resolved.get("settings") or {})
+    if (path := profile.database_file) is not None:
         calls = [_show_call(p.profile, path, obj) for obj in p.objects]
         return [context.dispatch(FILE_OPERATION, **call).report["ddl"] for call in calls]
     db: ServerDatabase
-    with engine(platform).opened(server_login(context, p, platform, resolved)) as db:
+    with engine(profile.platform).opened(server_login(context, p, profile)) as db:
         return [db.ddl(reports.find(db, p.profile, obj)) for obj in p.objects]
 
 

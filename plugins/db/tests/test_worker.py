@@ -181,8 +181,9 @@ def test_a_real_worker_whose_main_goes_away_closes_its_cursor_and_exits(s, tmp_p
     with _worker(tmp_path, ticket) as (proc, channel):
         assert _ids(ticket, channel.receive()) == list(range(10))
         assert proc.stdin is not None
-        proc.stdin.close()  # main is gone: the worker cancels the query and ends
-        proc.wait(timeout=TIMEOUT_S)
-    with sqlite3.connect(orders) as conn:  # the file was closed: it opens for writing
-        conn.execute("INSERT INTO orders (id) VALUES (99)")
-    conn.close()
+        proc.stdin.close()  # main's end is gone: the worker closes the cursor and ends
+        result = channel.receive()  # sent once the cursor closed, its source with it
+        assert isinstance(result, RuntimeResult), result
+        assert result.outcome.status is Status.SUCCESS, result.outcome.errors
+        assert result.outcome.metrics["rows"] == 10  # the rows served, no more read
+        assert proc.wait(timeout=TIMEOUT_S) == 0

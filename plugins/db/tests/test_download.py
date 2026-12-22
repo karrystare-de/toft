@@ -365,8 +365,7 @@ def test_fetch_all_to_on_an_archived_tenant_is_refused_while_planning(oracle):
     assert e.hint
 
 
-def test_a_download_has_no_status_but_its_own(s, erp, oracle, out):
-    """A sanity check of the shape: one run, success, rows counted in its metrics."""
+def test_a_download_is_one_successful_run_counting_its_rows(s, erp, oracle, out):
     oracle.queries[ORDERS] = ora_orders(2)
     res = download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="o.parquet")
     assert res.status is Status.SUCCESS and res.metrics["rows"] == 2

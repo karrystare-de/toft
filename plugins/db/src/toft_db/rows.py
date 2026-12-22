@@ -1,7 +1,7 @@
 """A query's rows as Arrow (light: pyarrow is imported where it is used).
 
 Each engine decides every column's Arrow type from what its driver describes, before a row
-is read (`Column`), and hands each fetch of rows to `batch_of`, which builds one record
+is read (`ResultColumn`), and hands each fetch of rows to `batch_of`, which builds one record
 batch of those types. A value that does not fit its type fails, never rounds: a decimal with
 more places than the column's scale, a number too large. The error names the column and the
 type, never the value.
@@ -23,7 +23,7 @@ Convert = Callable[[Any], Any]
 
 
 @dataclass(frozen=True)
-class Column:
+class ResultColumn:
     """One column of a query's rows: its name, its Arrow type, and how a value the driver gave
     becomes one Arrow takes (None: as it is)."""
 
@@ -32,7 +32,7 @@ class Column:
     convert: Convert | None = None
 
 
-def schema_of(columns: Sequence[Column]) -> pa.Schema:
+def schema_of(columns: Sequence[ResultColumn]) -> pa.Schema:
     """The rows' schema; DUPLICATE_COLUMNS when two columns share a name, as a lake table
     could not take them."""
     import pyarrow as pa
@@ -50,7 +50,7 @@ def schema_of(columns: Sequence[Column]) -> pa.Schema:
     return pa.schema([pa.field(c.name, c.type) for c in columns])
 
 
-def batch_of(rows: Sequence[Sequence[Any]], columns: Sequence[Column]) -> pa.RecordBatch:
+def batch_of(rows: Sequence[Sequence[Any]], columns: Sequence[ResultColumn]) -> pa.RecordBatch:
     """One record batch of `rows`, each column built with its own type."""
     import pyarrow as pa
 
@@ -66,7 +66,7 @@ def batch_of(rows: Sequence[Sequence[Any]], columns: Sequence[Column]) -> pa.Rec
     return pa.RecordBatch.from_arrays(arrays, schema=schema_of(columns))
 
 
-def empty_batch(columns: Sequence[Column]) -> pa.RecordBatch:
+def empty_batch(columns: Sequence[ResultColumn]) -> pa.RecordBatch:
     """No rows, with the columns: what a query that finds none gives."""
     return batch_of([], columns)
 
@@ -92,7 +92,7 @@ def unconstrained(column: str, scale: int) -> Issue:
     )
 
 
-def _does_not_fit(column: Column) -> HandlerError:
+def _does_not_fit(column: ResultColumn) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "VALUE_DOES_NOT_FIT",
