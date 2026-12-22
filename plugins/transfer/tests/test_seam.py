@@ -164,6 +164,29 @@ def test_a_step_that_is_late_ends_the_connection():
 
 @pytest.mark.integration
 @pytest.mark.sftp
+def test_an_answer_that_paramiko_calls_late_ends_the_connection_too():
+    """A listing may take longer than one of its answers, so paramiko's own limit is first."""
+    pytest.importorskip("paramiko")
+    from toft_transfer.types.sftp import ParamikoSsh
+
+    from .sftp_server import lies, sftp_server
+
+    with sftp_server(lies("no list", password=PASSWORD)) as running:
+        connection = ParamikoSsh(1).connect("127.0.0.1", running.port)
+        connection.login("ann", Password(PASSWORD))
+        sftp = connection.sftp()
+        with fails(Trouble.TIMEOUT):
+            sftp.folder("out", 9, 30)
+        with fails(Trouble.BROKEN):
+            sftp.look("a.csv")
+        (server_side,) = running.transports
+        server_side.join(5)
+        assert not server_side.is_active()
+        connection.close()
+
+
+@pytest.mark.integration
+@pytest.mark.sftp
 def test_a_socket_that_comes_too_late_is_closed(monkeypatch):
     pytest.importorskip("paramiko")
     from toft_transfer.types.sftp import ParamikoSsh
