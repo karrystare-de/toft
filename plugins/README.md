@@ -117,7 +117,9 @@ uv run python scripts/gen_plugin_readmes.py --check   # name them and change not
 
 ## Platforms and profiles
 
-A plugin that provides a platform (its `ModuleSpec.connector_configs` holds it) has three
+A plugin that provides a platform (its `ModuleSpec.connector_configs` holds it) owns it: a
+second plugin that names it is refused when it registers (`PLATFORM_EXISTS`), and reaches it
+through the owner's operations. The owner has three
 duties, so the vault can keep profiles on it (see [the vault README](../src/toft/vault/README.md)):
 
 - **List `connector_schema_handler(name)`** (from `toft.dispatch`) in its `handlers`: the
@@ -133,6 +135,25 @@ duties, so the vault can keep profiles on it (see [the vault README](../src/toft
   reports `ok` (true or false) and what it learned, never the secret. Without `ok`,
   `vault test` is `PROBE_REPORT_INVALID`; without a probe, `PROBE_MISSING`. `echo.probe` is
   the example.
+
+**Using a profile.** `plan()` calls `planner.profile(params.profile)`: main resolves the
+profile, puts its secret in the ticket and adds the engine feature. The job asks the same two
+questions, `self.context.dispatch("vault.resolve", name=...)` and `"vault.secret"`, and gets the
+ticket's answers. Read the settings in both, with one function, so a profile that can't connect
+is refused before a runtime is built. `toft.dispatch.profiles` holds what every such plugin says
+the same way:
+
+| Name | What it does |
+|---|---|
+| `known_settings(profile, settings, platform, keys)` | refuses a setting the platform does not take, with its close name |
+| `text_setting(...)`, `port_setting(profile, settings, default)` | read one setting |
+| `settings_invalid(profile, what, fix)` | any other refusal (`SETTINGS_INVALID`); it names the setting, never its value |
+| `no_secret(profile, what)` | the profile needs a secret and has none (`vault.resolve`'s `has_secret` says so while planning) |
+| `level_of(resolved)`, `level_from(profile)` | the level of what is read through it, and what a refusal says set that level |
+
+What a job makes of a secret (a token, a header's base64) goes to `self.context.mark_secret(...)`
+before it is used, so no output can hold it. `plugins/httpapi/` (`settings.py`, `engines.py`) and
+`plugins/db/` are the examples.
 
 ## `runs_in`
 
@@ -200,6 +221,102 @@ holds in memory (`HeldCursor`, closed after the module's `cursor_idle_s` without
 A source that runs in main gets a handler of its own for each cursor, so it may keep what it
 read on `self` for `source_report`.
 
+### Writing files: a download
+
+A `download` writes what a remote system gives into a scope, and never opens the target itself:
+it stages each file in the call's temp scope and asks storage to move it into place. Its params
+mix in `DownloadInto` (`to_scope`, `to_dir`, `to_name`, `if_exists`, `dry_run`,
+`allow_classification`):
+
+```python
+from toft.dispatch import Delivery, Handler, Outcome, Planner, Request
+from toft.dispatch.downloads import DownloadInto, would_write
+from toft.dispatch.profiles import level_from, level_of
+
+
+@dataclass(frozen=True, kw_only=True)
+class GetParams(DownloadInto):
+    profile: str = field(metadata={"help": "The profile.", "complete": "profile"})
+    name: str = field(metadata={"help": "The remote file, or a pattern."})
+
+
+class Download(Handler):
+    """Download the files `name` matches into a scope."""
+
+    name = "box.download"
+    module = "box"
+    params_cls = GetParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        level = level_of(planner.profile(params.profile))
+        planner.download_targets(
+            params, classification=level, level_from=level_from(params.profile)
+        )
+
+    def on_handle(self, request):
+        level = level_of(self.context.dispatch("vault.resolve", name=...).report)
+        names = ...  # connect, and list the files `name` matches; none is a refusal
+        if request.params.dry_run:
+            return Outcome(report={"dry_run": True, "would_write": would_write(request, names)})
+        delivery = Delivery(self.context, request, classification=level)
+        delivery.refuse_many(names)  # MULTIPLE_FILES in a shortcut, before the first byte
+        for name in names:
+            staged = delivery.staging()
+            with staged.open("wb") as sink:
+                ...  # stream the file into it
+            delivery.put(staged, name)  # the source's name; made safe, or `to_name`'s
+        return Outcome(report={"dry_run": False})
+```
+
+The report's `files` rows are main's to add. When the source names its file only as it answers
+(a web server), `fixed_name` and `source_name` say what the plan can refuse and what the job must:
+see [the dispatch README](../src/toft/dispatch/README.md), "Files: sources and targets", and
+`plugins/httpapi/src/toft_httpapi/handlers.py`.
+
+### A remote file as rows: a shortcut
+
+A fetch of one remote file is that download, then `files.fetch_*` of the file. A plugin gets it by
+naming its download: its fetch params mix in `ReadOptions` (`format`, `columns`, `csv={...}`), and
+its `FetchHandler` gives a `RemoteFile`. It opens no file and depends on no other plugin:
+
+```python
+class BoxFetch(FetchHandler):
+    """Read one remote file's rows."""
+
+    module = "box"
+    source_cls = FetchParams  # profile, name and ReadOptions
+
+    @classmethod
+    def remote_file(cls, params):  # None: `batches` reads the rows (httpapi's JSON pages)
+        return RemoteFile(
+            download="box.download",
+            source={"profile": params.profile, "name": params.name},  # never the target
+            name=params.name,  # its extension says the format when `format` does not
+            options=params,
+        )
+
+    @classmethod
+    def planned_classification(cls, params, ask):
+        return level_of(ask("vault.resolve", name=params.profile))
+
+    @classmethod
+    def classification_origin(cls, params, ask):
+        return level_from(params.profile)
+```
+
+Both children are planned in main, so what the download's plan refuses, a format nothing says and
+a missing files plugin (`NEEDS_FILES`) stop the call before anything is downloaded. The limits are
+the plugin's own `max_rows` and `fetch_size`. See the dispatch README, "Shortcuts: a fetch that
+downloads its file".
+
+A source that knows it may have more without reading on (an API whose answer names its next page)
+says so with `may_have_more()`, and its cursor asks for a page only when a batch needs it.
+
+`toft.testing.RemoteBox` is all of this in 100 lines, with its files in memory.
+
 ## Tests
 
 - Unit tests live in `plugins/<name>/tests/` and use fake drivers: no network, no database.
@@ -224,6 +341,10 @@ read on `self` for `source_report`.
   the test also proves the plan. See `src/toft/dispatch/README.md`, "Inside a runtime".
 - The root `conftest.py` gives every test, plugin tests included, a temporary `TOFT_HOME`
   and no `TOFT_TENANT`.
+- `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with
+  no keyring), `plan_of` (a call's plan), `ok` and `failed` (a result), `tenant_cli` (the plugin's
+  commands on a tenant, as a person types them), `answer_prompts`, `refused_imports` (a missing
+  driver) and `RemoteBox` (a plugin with files to download).
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with
   `uv sync --all-packages --all-extras`, which installs every plugin.
 - Cover the failure paths, and make sure no secret appears in output, errors or stored runs.

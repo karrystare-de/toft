@@ -32,6 +32,14 @@ class SourceParams(FileSource):
             "internal": True,  # set by the calling operation, never a person
         },
     )
+    level_from: str | None = field(
+        default=None,
+        metadata={
+            "help": "What sets `classification`, in a few words, for a refused write's hint "
+            "(profile erp). A shortcut's own download only.",
+            "internal": True,
+        },
+    )
 
 
 def _options(what: str, example: str) -> Any:

@@ -149,17 +149,6 @@ def superuser_warning(profile: str) -> Issue:
     )
 
 
-def settings_invalid(profile: str, what: str, fix: str) -> HandlerError:
-    """SETTINGS_INVALID: profile `profile`'s settings can't make a connection; `what` names
-    the setting (never its value), `fix` the settings to give."""
-    return HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "SETTINGS_INVALID",
-        f"profile {profile!r}: {what}",
-        f"Give it: toft vault edit {word(profile)} {fix}",
-    )
-
-
 def driver_missing(platform: str, package: str) -> HandlerError:
     """DRIVER_MISSING: the runtime lacks the driver of `platform`, so it was built without
     the platform's feature (a feature is installed with its driver)."""

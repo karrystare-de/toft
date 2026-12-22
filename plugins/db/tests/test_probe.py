@@ -11,12 +11,12 @@ import pytest
 
 from toft.core.errors import HandlerError
 from toft.core.packages import download_command
-from toft.testing import add_profile, plan_of
+from toft.testing import add_profile, failed, ok, plan_of
 from toft_db.configs import OracleConfig, PostgresConfig
 from toft_db.engines import Login, engine
 from toft_db.platforms import PLATFORMS
 
-from .conftest import SECRET, failed, ok
+from .conftest import SECRET
 from .fakes import OracleDatabaseError, PgError, PgOperationalError
 
 DRIVER_WORDS = "db1.example:1521/ORCL as scott"  # what a driver's message may say

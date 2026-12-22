@@ -14,16 +14,20 @@ value: a dsn typed in the wrong place may hold a login.
 
 from __future__ import annotations
 
-import difflib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
 
-from toft.core.errors import ErrorCategory, HandlerError, with_names
-from toft.core.shell import word
-from toft_db.errors import settings_invalid
+from toft.dispatch.profiles import (
+    known_settings,
+    no_secret,
+    port_in_range,
+    port_setting,
+    settings_invalid,
+    text_setting,
+)
 
 ORACLE_PORT = 1521
 POSTGRES_PORT = 5432
@@ -54,8 +58,8 @@ class PostgresSettings:
 
 def oracle(profile: str, settings: Mapping[str, Any]) -> OracleSettings:
     """An oracle profile's dsn and user: `dsn`, or `host`, `port` and `service`."""
-    _known(profile, settings, "oracle", _ORACLE_KEYS)
-    user = _text(profile, settings, "user", "--settings user=USER")
+    known_settings(profile, settings, "oracle", _ORACLE_KEYS)
+    user = text_setting(profile, settings, "user", "--settings user=USER")
     _either(profile, settings, "--settings dsn=HOST:1521/SERVICE")
     dsn = settings.get("dsn")
     if dsn is not None:
@@ -65,7 +69,7 @@ def oracle(profile: str, settings: Mapping[str, Any]) -> OracleSettings:
                 "has both `dsn` and `host`/`service`",
                 "--settings host=null --settings service=null (or --settings dsn=null)",
             )
-        dsn = _text(profile, settings, "dsn", "--settings dsn=HOST:1521/SERVICE")
+        dsn = text_setting(profile, settings, "dsn", "--settings dsn=HOST:1521/SERVICE")
         if "@" in dsn:
             raise settings_invalid(
                 profile,
@@ -74,22 +78,22 @@ def oracle(profile: str, settings: Mapping[str, Any]) -> OracleSettings:
                 "--settings dsn=HOST:1521/SERVICE --secret -",
             )
         return OracleSettings(dsn, user)
-    host = _text(profile, settings, "host", "--settings host=HOST")
-    service = _text(profile, settings, "service", "--settings service=SERVICE")
-    port = _port(profile, settings, ORACLE_PORT)
+    host = text_setting(profile, settings, "host", "--settings host=HOST")
+    service = text_setting(profile, settings, "service", "--settings service=SERVICE")
+    port = port_setting(profile, settings, ORACLE_PORT)
     return OracleSettings(f"{host}:{port}/{service}", user)
 
 
 def postgres(profile: str, settings: Mapping[str, Any]) -> PostgresSettings:
     """A postgres profile's host, port, database and user: `host`, `port` and `database`, or
     `dsn` (`host[:port]/database`)."""
-    _known(profile, settings, "postgres", _POSTGRES_KEYS)
-    user = _text(profile, settings, "user", "--settings user=USER")
+    known_settings(profile, settings, "postgres", _POSTGRES_KEYS)
+    user = text_setting(profile, settings, "user", "--settings user=USER")
     _either(profile, settings, "--settings host=HOST --settings database=DATABASE")
     dsn = settings.get("dsn")
     if dsn is not None:
         fix = "--settings dsn=HOST:5432/DATABASE"
-        found = _POSTGRES_DSN.match(_text(profile, settings, "dsn", fix).strip())
+        found = _POSTGRES_DSN.match(text_setting(profile, settings, "dsn", fix).strip())
         if found is None or any(k in settings for k in ("host", "database")):
             raise settings_invalid(
                 profile,
@@ -98,11 +102,11 @@ def postgres(profile: str, settings: Mapping[str, Any]) -> PostgresSettings:
                 "--settings dsn=HOST:5432/DATABASE",
             )
         port = int(found["port"] or POSTGRES_PORT)
-        _port_in_range(profile, port)
+        port_in_range(profile, port)
         return PostgresSettings(found["host"].strip("[]"), port, found["database"], user)
-    host = _text(profile, settings, "host", "--settings host=HOST")
-    database = _text(profile, settings, "database", "--settings database=DATABASE")
-    return PostgresSettings(host, _port(profile, settings, POSTGRES_PORT), database, user)
+    host = text_setting(profile, settings, "host", "--settings host=HOST")
+    database = text_setting(profile, settings, "database", "--settings database=DATABASE")
+    return PostgresSettings(host, port_setting(profile, settings, POSTGRES_PORT), database, user)
 
 
 def sqlite_path(profile: str, settings: Mapping[str, Any]) -> str:
@@ -110,8 +114,8 @@ def sqlite_path(profile: str, settings: Mapping[str, Any]) -> str:
     one from `~`), as a profile is used from any folder and a relative one would name a
     different file in each."""
     fix = "--settings path=C:/data/app.db"
-    _known(profile, settings, "sqlite", _SQLITE_KEYS)
-    path = _text(profile, settings, "path", fix)
+    known_settings(profile, settings, "sqlite", _SQLITE_KEYS)
+    path = text_setting(profile, settings, "path", fix)
     if not (path.startswith("~") or PurePath(path).is_absolute()):
         raise settings_invalid(profile, "its `path` setting is not a full path", fix)
     return path
@@ -120,51 +124,11 @@ def sqlite_path(profile: str, settings: Mapping[str, Any]) -> str:
 def secret_of(profile: str, secret: str | None) -> str:
     """A server profile's password: NO_SECRET when it has none."""
     if not secret:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "NO_SECRET",
-            f"profile {profile!r} has no password to log in with",
-            f"Give it one: toft vault edit {word(profile)} --secret -",
-        )
+        raise no_secret(profile, "has no password to log in with")
     return secret
-
-
-def _known(profile: str, settings: Mapping[str, Any], platform: str, keys: tuple[str, ...]) -> None:
-    """SETTINGS_INVALID for a setting no profile on `platform` takes, with its close name:
-    one misspelt would be ignored, and the one meant found missing."""
-    for key in settings:
-        if key not in keys:
-            near = difflib.get_close_matches(key, keys, n=1)  # with_names' own rule
-            fix = f"--settings {key}=null" + (f" --settings {near[0]}=VALUE" if near else "")
-            what = f"`{key}` is no setting of a profile on {platform}."
-            raise settings_invalid(profile, with_names(what, key, keys, "Settings"), fix)
 
 
 def _either(profile: str, settings: Mapping[str, Any], fix: str) -> None:
     """SETTINGS_INVALID when a server profile has neither a `dsn` nor a `host`."""
     if settings.get("dsn") is None and settings.get("host") is None:
         raise settings_invalid(profile, "its settings have neither `dsn` nor `host`", fix)
-
-
-def _text(profile: str, settings: Mapping[str, Any], key: str, fix: str) -> str:
-    value = settings.get(key)
-    if value is None:
-        raise settings_invalid(profile, f"its settings have no `{key}`", fix)
-    if not isinstance(value, str) or not value.strip():
-        raise settings_invalid(profile, f"its `{key}` setting is not text", fix)
-    return value.strip()
-
-
-def _port(profile: str, settings: Mapping[str, Any], default: int) -> int:
-    value = settings.get("port", default)
-    if isinstance(value, str) and value.strip().isdigit():
-        value = int(value)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise settings_invalid(profile, "its `port` setting is not a number", "--settings port=N")
-    _port_in_range(profile, value)
-    return value
-
-
-def _port_in_range(profile: str, port: int) -> None:
-    if not 0 < port < 65536:
-        raise settings_invalid(profile, "its port is not 1 to 65535", "--settings port=N")

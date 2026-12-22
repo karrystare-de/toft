@@ -18,8 +18,8 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
+from toft.testing import failed, ok
 
-from .conftest import failed, ok
 from .fakes import ORACLE_TYPES, PgColumn, Result
 
 NUMBER, VARCHAR = ORACLE_TYPES["DB_TYPE_NUMBER"], ORACLE_TYPES["DB_TYPE_VARCHAR"]

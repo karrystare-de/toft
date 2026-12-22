@@ -91,9 +91,11 @@ def file_key(path: Any, folder: str) -> str | None:
 
 @dataclass(frozen=True)
 class TicketCall:
-    """The one top-level call a runtime runs: its ticket's run id and the caller main had."""
+    """The one top-level call a runtime runs: its ticket's run id, operation and the caller
+    main had."""
 
     run_id: str
+    operation: str
     caller: str | None
 
 
@@ -215,7 +217,7 @@ class Grants:
 
     @property
     def ticket_call(self) -> TicketCall:
-        return TicketCall(self.run_id, self.caller)
+        return TicketCall(self.run_id, self.operation, self.caller)
 
     def unknown(self, caller: str | None, operation: str) -> HandlerError:
         """A runtime has only what the ticket needs: an operation with no handler is

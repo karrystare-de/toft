@@ -18,10 +18,11 @@ from packaging.requirements import Requirement
 import toft_db
 from toft.core.errors import HandlerError
 from toft.dispatch import FetchConfig
+from toft.testing import failed, ok
 from toft_db.configs import DbConfig, OracleConfig, PostgresConfig, SqliteConfig
 from toft_db.platforms import layered
 
-from .conftest import DRIVERS, failed, ok
+from .conftest import DRIVERS
 
 
 def test_each_platform_is_a_feature_with_its_own_driver():

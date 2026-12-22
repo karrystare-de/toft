@@ -16,7 +16,7 @@ from toft.dispatch import (
     ModuleSpec,
     NullRunStore,
     connector_schema_handler,
-    platform_owners,
+    platform_owner,
 )
 
 
@@ -108,21 +108,42 @@ def test_an_unknown_platform_names_the_modules_own_with_a_close_one():
     assert "Did you mean `oracle`?" in e.hint and "postgres" in e.hint
 
 
-def test_owners_of_a_platform():
+def test_the_owner_of_a_platform():
     with dispatcher() as d:
-        assert [s.name for s in platform_owners(d.modules(), "oracle", "erp")] == ["fakedb"]
-        assert [s.name for s in platform_owners(d.modules(), "ews", "mail")] == ["fakemail"]
+        assert platform_owner(d.modules(), "oracle", "erp").name == "fakedb"
+        assert platform_owner(d.modules(), "ews", "mail").name == "fakemail"
+
+
+def test_a_platform_another_module_owns_is_refused_at_register():
+    """Its profiles have one plugin's settings, feature and probe: two owners would each
+    refuse the other's."""
+    second = ModuleSpec(
+        "second",
+        ModuleConfig,
+        (connector_schema_handler("second"),),
+        connector_configs={"fresh": FakePostgres, "ews": FakePostgres},
+    )
+    with dispatcher() as d:
+        with pytest.raises(HandlerError) as e:
+            d.register(second)
+        assert e.value.code == "PLATFORM_EXISTS"
+        for word in ("'second'", "'ews'", "'fakemail'"):
+            assert word in e.value.message
+        assert "`fakemail`" in e.value.hint and "a platform of its own" in e.value.hint
+        assert [s.name for s in d.modules()] == ["fakedb", "fakemail"]  # nothing registered
+        with pytest.raises(HandlerError):
+            platform_owner(d.modules(), "fresh", "x")
 
 
 def test_an_unowned_platform_names_the_owned_ones():
     with dispatcher() as d, pytest.raises(HandlerError) as e:
-        platform_owners(d.modules(), "oracel", "erp")
+        platform_owner(d.modules(), "oracel", "erp")
     assert e.value.code == "PROFILE_PLATFORM_UNOWNED"
     assert "erp" in e.value.message and "oracel" in e.value.message
     assert "Did you mean `oracle`?" in e.value.hint
     assert "ews, oracle, postgres" in e.value.hint
     with pytest.raises(HandlerError) as e:
-        platform_owners([], "oracle", "erp")
+        platform_owner([], "oracle", "erp")
     assert e.value.code == "PROFILE_PLATFORM_UNOWNED" and "Platforms here" not in e.value.hint
 
 

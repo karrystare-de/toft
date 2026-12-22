@@ -950,6 +950,18 @@ def test_list_and_pairs_types_say_how_the_cli_takes_a_field():
     assert pairs_type(dict[str, Any] | None) == dict[str, Any]
     assert pairs_type(Mapping[int, str]) is None  # keys that are no text: JSON only
     assert pairs_type(Opts | None) is None  # an option block takes JSON
+    either = Mapping[str, Any] | Sequence[Any] | None  # a request's body: KEY=VALUE, or JSON
+    assert list_type(either) is None and pairs_type(either) == Mapping[str, Any]
+    assert list_type(either | str) == Sequence[Any]  # it takes text too: words are text
+
+
+def test_cli_words_for_a_mapping_or_a_list():
+    either = Mapping[str, Any] | Sequence[Any] | None
+    assert cli_value(['[{"id": 1}]'], either) == [{"id": 1}]
+    assert cli_value(['{"id": 1}'], either) == {"id": 1}
+    assert cli_value(["a=1", "b=x"], either) == {"a": 1, "b": "x"}
+    assert cli_mismatch('[{"id": 1}', either) is not None  # not the list of one broken text
+    assert cli_mismatch("none", either) is None
 
 
 def test_cli_value_and_cli_mismatch_read_words_as_the_cli_does():

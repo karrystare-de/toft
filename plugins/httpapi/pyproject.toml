@@ -1,0 +1,32 @@
+[project]
+name = "toft-httpapi"
+version = "0.1.0"
+description = "HTTP APIs: a profile's API, probed, its JSON pages fetched as rows, and its files read or downloaded through toft."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = [
+    "pyarrow>=17,<27",  # the rows themselves (main's own bounds)
+]
+http = []  # Python's own http.client: the `http` platform needs nothing more
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Httpapi"
+summary = "HTTP APIs: test an API's profile, fetch its JSON answers page by page as rows, read a file it answers with, and download files into a scope."
+module = "httpapi"
+tags = ["http", "api", "rest", "json"]
+
+[tool.toft.features]
+run = "installs pyarrow: every httpapi call's rows"
+http = "installs nothing more (Python's http.client): profiles on the http platform"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_httpapi"]
