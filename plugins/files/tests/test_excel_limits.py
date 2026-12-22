@@ -76,22 +76,50 @@ def test_a_part_that_expands_far_more_than_a_spreadsheet_is_refused(s, monkeypat
     never_shown(s, res, "hunter2")
 
 
-def test_a_bomb_is_refused_in_a_fraction_of_a_second(s):
+def test_a_bomb_is_refused_from_the_package_s_directory_alone(s):
     """The check reads the package's directory, never a part's bytes: a bomb costs no more
-    to refuse than a small file (bounded at half a second, well above what it takes)."""
-    import time
-
+    to refuse than a small file."""
     from toft.core.errors import HandlerError
     from toft_files.configs import FilesConfig as Limits
     from toft_files.types.excel import package
 
     path = book(s, "bomb.xlsx", [["id", "name"], [1, "placeholder"]])
     shared(path, "<si><t>hunter2</t></si>" * 400_000)  # 9 MiB of text, a few KiB zipped
-    started = time.perf_counter()
+
+    def read(name: str) -> bytes:
+        pytest.fail(f"{name} was read")
+
     with zipfile.ZipFile(path) as z, pytest.raises(HandlerError) as refused:
-        package.check(z.infolist(), z.read, "bomb.xlsx", Limits())
+        package.refuse_unsafe(z.infolist(), read, "bomb.xlsx", Limits())
     assert refused.value.code == "WORKBOOK_UNSAFE"
-    assert time.perf_counter() - started < 0.5
+
+
+def test_a_workbook_of_too_many_parts_is_refused_before_they_are_listed(s, monkeypatch):
+    """A package of 300,000 empty parts cost 9 s and 440 MB to list (zipfile makes an object
+    of each): its end record says how many it holds, and past MAX_PARTS it is WORKBOOK_UNSAFE
+    before zipfile reads the directory (the cap patched: a real one needs 10,000 parts)."""
+    from toft_files.types.excel import package
+
+    assert package.MAX_PARTS == 10_000
+    path = book(s, "many.xlsx", [["id"], [1]])
+    with zipfile.ZipFile(path, "a") as z:
+        for i in range(30):
+            z.writestr(f"junk/{i}", b"")
+        count = len(z.infolist())
+    real = zipfile.ZipFile
+
+    def listed(*args, **kwargs):
+        raise AssertionError("zipfile listed the parts")
+
+    monkeypatch.setattr(package, "MAX_PARTS", count - 1)
+    monkeypatch.setattr(zipfile, "ZipFile", listed)
+    res = fetch(s, "many.xlsx")
+    e = error(res)
+    assert (e.code, e.category) == ("WORKBOOK_UNSAFE", ErrorCategory.INVALID_INPUT)
+    assert "many.xlsx" in e.message and f"{count:_} parts" in e.message
+    monkeypatch.setattr(package, "MAX_PARTS", count)  # as many as it may hold: read
+    monkeypatch.setattr(zipfile, "ZipFile", real)
+    assert ok(fetch(s, "many.xlsx")).value.to_pylist() == [{"id": 1}]
 
 
 def test_content_types_past_16_mib_are_refused_before_they_are_read(s, monkeypatch):
@@ -179,3 +207,27 @@ def test_a_row_as_wide_as_excel_allows_is_read(s):
         lambda t: t.replace("</sheetData>", '<row r="3">' + "<c/>" * 16_384 + "</row></sheetData>"),
     )
     assert ok(fetch(s, "xfd.xlsx")).value.to_pylist() == [{"id": 1, "name": "a"}]
+
+
+def test_a_zip64_package_s_parts_are_counted_from_its_zip64_record(tmp_path, monkeypatch):
+    """Past 65,535 parts the end record says 0xFFFF and zip64's record holds the count."""
+    from toft.core.errors import HandlerError
+    from toft_files.types.excel import package
+
+    monkeypatch.setattr(zipfile, "ZIP_FILECOUNT_LIMIT", 3)  # zipfile writes zip64's records
+    path = tmp_path / "z.xlsx"
+    with zipfile.ZipFile(path, "w") as z:
+        for i in range(5):
+            z.writestr(f"part/{i}", b"")
+    data = bytearray(path.read_bytes())  # the counts as a package past 65,535 parts has them
+    end = data.rfind(b"PK\x05\x06")
+    data[end + 8 : end + 12] = b"\xff\xff\xff\xff"
+    path.write_bytes(bytes(data))
+    monkeypatch.setattr(package, "MAX_PARTS", 4)
+    with path.open("rb") as raw, pytest.raises(HandlerError) as refused:
+        package.refuse_too_many(raw, "z.xlsx")
+    assert refused.value.code == "WORKBOOK_UNSAFE" and "5 parts" in refused.value.message
+    monkeypatch.setattr(package, "MAX_PARTS", 5)
+    with path.open("rb") as raw:
+        package.refuse_too_many(raw, "z.xlsx")
+        assert raw.tell() == 0

@@ -1,10 +1,13 @@
-"""A workbook's zip package, checked before openpyxl opens it (defusedxml where it is used).
+"""A workbook's zip package, refused before openpyxl opens it when it would cost far more
+than it holds (defusedxml where it is used).
 
 A workbook is a zip of XML parts, and a small file can hold parts that unpack to gigabytes:
 openpyxl holds the shared strings whole, so a 1 MiB file could cost hundreds of MiB before a
 row is read. zipfile never returns more of a part than the size the package declares for it,
 so the declared sizes bound what openpyxl can read:
 
+- a package of more than MAX_PARTS parts is WORKBOOK_UNSAFE from its end record, before
+  zipfile lists them (it makes an object of each: 300,000 empty parts cost 440 MB);
 - a part over 1 MiB that expands more than 100 times is WORKBOOK_UNSAFE (spreadsheet XML
   compresses about ten times; the rule is the archives' own, `archives.expands_too_much`),
   and so is a `[Content_Types].xml` over 16 MiB (it is parsed whole, below; a workbook's is
@@ -19,7 +22,9 @@ A row's width is the reader's to check, as it streams the sheet (EXCEL_ROW_TOO_W
 
 from __future__ import annotations
 
+import struct
 from collections.abc import Callable, Sequence
+from typing import IO
 from zipfile import ZipInfo
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -27,6 +32,13 @@ from toft.core.sizes import human_size
 from toft_files.archives import RATIO, expands_too_much
 from toft_files.configs import FilesConfig
 
+MAX_PARTS = 10_000  # a workbook of a thousand sheets holds a few thousand
+# the zip's end records: the last one, and zip64's, whose locator sits right before it
+END = b"PK\x05\x06"
+END_SIZE = 22
+END_SEARCH = END_SIZE + 0xFFFF  # the record, and the longest comment after it
+ZIP64_LOCATOR, ZIP64_LOCATOR_SIZE = b"PK\x06\x07", 20
+ZIP64_END = b"PK\x06\x06"
 CONTENT_TYPES = "[Content_Types].xml"
 # read whole to find the shared strings: a few KiB in any workbook, so a declared size past
 # this is refused before a byte of it is read
@@ -39,7 +51,43 @@ UNSAFE_HINT = (
 )
 
 
-def check(
+def refuse_too_many(raw: IO[bytes], label: str) -> None:
+    """Refuse a package whose end record declares more than MAX_PARTS parts, before zipfile
+    reads its directory. A file with no end record is left to zipfile, which names it."""
+    declared = _declared_parts(raw)
+    if declared is not None and declared > MAX_PARTS:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "WORKBOOK_UNSAFE",
+            f"{label}: its package declares {declared:_} parts, more than the {MAX_PARTS:_} a "
+            "workbook holds",
+            UNSAFE_HINT,
+        )
+
+
+def _declared_parts(raw: IO[bytes]) -> int | None:
+    """How many parts the zip's end record declares (zip64's, when the record says 0xFFFF),
+    or None when it has none; `raw` is left at its start."""
+    size = raw.seek(0, 2)
+    start = max(0, size - END_SEARCH)
+    raw.seek(start)
+    tail = raw.read()
+    at = tail.rfind(END)
+    count = None
+    if at >= 0 and len(tail) - at >= END_SIZE:
+        count = struct.unpack_from("<H", tail, at + 10)[0]
+        locator = at - ZIP64_LOCATOR_SIZE
+        if count == 0xFFFF and locator >= 0 and tail[locator : locator + 4] == ZIP64_LOCATOR:
+            (offset,) = struct.unpack_from("<Q", tail, locator + 8)
+            raw.seek(offset)
+            record = raw.read(40)
+            if record[:4] == ZIP64_END and len(record) == 40:
+                (count,) = struct.unpack_from("<Q", record, 32)
+    raw.seek(0)
+    return count
+
+
+def refuse_unsafe(
     parts: Sequence[ZipInfo], read: Callable[[str], bytes], label: str, limits: FilesConfig
 ) -> None:
     """Refuse the workbook whose package lists `parts` (`read` gives a part's bytes) when its

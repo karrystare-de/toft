@@ -303,9 +303,10 @@ class _Sheet:
             if raw.read(len(OLE2)) == OLE2:
                 raise xls_refused(self.item.label)
             raw.seek(0)
-            try:
-                with zipfile.ZipFile(raw) as z:  # checked before openpyxl costs memory
-                    package.check(z.infolist(), z.read, self.item.label, self.limits)
+            try:  # refused before openpyxl costs memory
+                package.refuse_too_many(raw, self.item.label)
+                with zipfile.ZipFile(raw) as z:
+                    package.refuse_unsafe(z.infolist(), z.read, self.item.label, self.limits)
             except _failures() as exc:
                 raise self._failure(exc) from None
             raw.seek(0)

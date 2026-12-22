@@ -198,9 +198,7 @@ def test_an_outside_file_that_cannot_be_read_says_why(s, tmp_path, monkeypatch, 
     assert temp_files("held.csv") == []
 
 
-def test_an_outside_file_under_the_home_folder_leaves_the_user_s_name_out(
-    s, tmp_path, monkeypatch
-):
+def test_an_outside_file_under_the_home_folder_leaves_the_user_s_name_out(s, tmp_path, monkeypatch):
     """Run history keeps `outside` as it was given, with the home folder as `~`: the
     read's run and the copy_in child's both."""
     home = tmp_path / "Users" / "ann"
