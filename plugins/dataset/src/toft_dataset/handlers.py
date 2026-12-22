@@ -23,6 +23,7 @@ from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Reques
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
+from toft_dataset.catalog import DatasetCatalog, contract_unreadable, key_of
 from toft_dataset.params import (
     HistoryParams,
     RowsParams,
@@ -325,7 +326,7 @@ def _target(params: WriteParams) -> refs.TableRef:
 
 
 class Show(DatasetHandler):
-    """Show a lake table: its version, rows, files, bytes, columns, level and artifact."""
+    """Show a lake table: version, rows, files, columns, level, artifact, note and contract."""
 
     name = "dataset.show"
     params_cls = TableParams
@@ -336,6 +337,17 @@ class Show(DatasetHandler):
         ask = Locating(self.context)
         found = refs.find_table(ask, refs.parse_table(request.params.table))
         facts = delta_engine().describe(found)
+        catalog = DatasetCatalog.existing(self.context.tenant)
+        entry = None
+        if catalog is not None:
+            with catalog:
+                entry = catalog.entry(key_of(found))
+        rules = [] if entry is None or entry.rules is None else entry.rules
+        contract: dict[str, Any] = {"count": len(rules), "rules": rules}
+        warnings: tuple[Issue, ...] = ()
+        if entry is not None and entry.unreadable is not None:  # and how to put it right
+            contract = {"unreadable": True}
+            warnings = (Issue.from_error(contract_unreadable(found.ref.name)),)
         return Outcome(
             report={
                 "table": found.ref.name,
@@ -344,7 +356,10 @@ class Show(DatasetHandler):
                 **facts,
                 "level": str(found.level),
                 "artifact_id": refs.artifact_id(ask, found.ref),
+                "note": None if entry is None else entry.note,
+                "contract": contract,
             },
+            warnings=warnings,
         )
 
 

@@ -55,8 +55,11 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.check",
         "dataset.reconcile",
         "dataset.read_rules",
+        "dataset.annotate",
+        "dataset.contract",
+        "dataset.contract_rules",
     }
-    # main reads and writes lake tables, a cursor included, and nothing else (ADR 0004)
+    # main reads and writes lake tables, a cursor included, and keeps their contracts
     assert {n for n, o in ops.items() if o.runs_in == "runtime"} == {
         "dataset.stats",
         "dataset.check",
@@ -64,7 +67,8 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
     }
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}
-    assert tiers == {"dataset.write": "S1", "dataset.drop": "S1", "dataset.restore": "S1"}
+    changes = ("write", "drop", "restore", "annotate", "contract")
+    assert tiers == {f"dataset.{op}": "S1" for op in changes}
     # a job runs the lake write and reads itself, as granted children; a rules file is read
     # in main (dataset.read_rules), never in a runtime
     handler = d.handler_for
@@ -335,6 +339,8 @@ def test_show_reports_the_table_the_lake_level_and_the_artifact(s):
         ],
         "level": "confidential",
         "artifact_id": artifact["id"],
+        "note": None,
+        "contract": {"count": 0, "rules": []},
     }
     assert ok(read(s, "sales.orders")).classification == "confidential"
 

@@ -139,7 +139,7 @@ class Drop(DatasetHandler):
         tid = str(trashed["trash_id"])
         report.update(trash_id=tid, restore=f"toft dataset restore {tid}")
         warnings = self._archive(ref, artifact, tid) if artifact is not None else ()
-        return Outcome(report=report, warnings=warnings, artifacts=_touched(artifact))
+        return Outcome(report=report, warnings=warnings, artifacts=refs.touched(artifact))
 
     def _archive(self, ref: refs.TableRef, artifact: str, tid: str) -> tuple[Issue, ...]:
         """Tag the dropped table's artifact with its trash id, so restore finds this one and
@@ -208,7 +208,7 @@ class Restore(DatasetHandler):
         }
         if "classification_override" in back:
             report["classification_override"] = back["classification_override"]
-        return Outcome(report=report, warnings=warnings, artifacts=_touched(artifact))
+        return Outcome(report=report, warnings=warnings, artifacts=refs.touched(artifact))
 
     def _artifact(self, ask: Ask, ref: refs.TableRef, lake_id: str, tid: str) -> ArtifactBack:
         """The restored table's artifact, how it came back, and ARTIFACT_MISSING if that
@@ -270,11 +270,6 @@ def _missing(ref: refs.TableRef, what: str, code: str, fix: str) -> Issue:
         f"{ref.name} is back, but its artifact was not {what} ({code})",
         fix,
     )
-
-
-def _touched(artifact: str | None) -> tuple[str, ...]:
-    """The artifacts a call touched (`@last`): the table's, when it has one."""
-    return () if artifact is None else (artifact,)
 
 
 def dropped(items: Sequence[Mapping[str, Any]], tid: str) -> Mapping[str, Any]:

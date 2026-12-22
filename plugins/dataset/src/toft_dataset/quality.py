@@ -16,33 +16,36 @@ sample rows) survive in the report; so is a reconcile that finds differences.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue, Status
 from toft.core import rules as core_rules
 from toft.core.classification import Classification, strictest
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request
 from toft.dispatch.values import temp_scope
 from toft_dataset import refs
 from toft_dataset.handlers import DatasetHandler, Locating, Planning
 from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
+from toft_dataset.rulesets import (
+    failed_rules,
+    given_rules,
+    relationship_targets,
+    rule_labels,
+    rules_forms,
+    rules_in_file,
+    warned_rules,
+)
 
 if TYPE_CHECKING:
     from toft.dispatch import Planner
     from toft_dataset.types.duckdb.reconcile import Summary
 
-MAX_RULES_BYTES = 1024 * 1024  # a rules file is a list of [[rules]] tables: 1 MiB is plenty
-_SHOWN = 5  # the failed rules a message names; the report's verdicts hold them all
-# no space inside the JSON: a shell passes it whole, and the hint reads as one command
-_INLINE_FORM = """toft dataset check sales.orders --rules '[{"type":"not_null","column":"id"}]'"""
-_FILE_FORM = "toft dataset check sales.orders --rules-scope work/rules --rules-file orders.toml"
-_RULES_FORMS = f"Pass rules inline: {_INLINE_FORM}; or from a TOML file in a scope: {_FILE_FORM}"
+_NOT_NULL = '{"type":"not_null","column":"id"}'  # the rule a hint shows
 
 
 class Stats(DatasetHandler):
@@ -227,75 +230,8 @@ class ReadRules(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ReadRulesParams = request.params
-        rules = rules_in_file(Locating(self.context), p.scope, p.path)
+        rules = rules_in_file(Locating(self.context), p.scope, p.path, command="check")
         return Outcome(report={"rules": rules}, metrics={"rules": len(rules)})
-
-
-def rules_in_file(ask: refs.Locator, scope: str, path: str) -> list[dict[str, Any]]:
-    """The validated rules of the TOML file `path` in `scope`, read in main (what
-    `dataset.read_rules` answers). Messages name the file as `scope:path`, never a host
-    path."""
-    if not PurePosixPath(path.strip().replace("\\", "/")).parts:  # "", "." and the like
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            "the rules file path is empty: it must name a file inside the scope",
-            f"Pass the file's path inside the scope, as in: {_FILE_FORM}",
-        )
-    shown = f"{scope}:{path}"
-    # storage refuses `..`, links that lead out and a scope that is not there
-    text = _rules_text(ask.path(scope, path), shown)
-    return core_rules.load_rules(core_rules.parse_rules_toml(text, source=shown))
-
-
-def _rules_text(path: ScopedPath, shown: str) -> str:
-    """The file's text: RULES_TOO_LARGE past 1 MiB (refused by its size before it is read, and
-    the read is capped in case the file grows), RULES_UNREADABLE for what cannot be read."""
-    try:
-        if not path.is_file():
-            raise FileNotFoundError(shown)
-        if path.stat().st_size > MAX_RULES_BYTES:
-            raise _too_large(shown)
-        with path.open("rb") as handle:
-            raw = handle.read(MAX_RULES_BYTES + 1)
-        if len(raw) > MAX_RULES_BYTES:
-            raise _too_large(shown)
-        return raw.decode("utf-8-sig")  # a BOM (Windows editors add one) is not TOML
-    except UnicodeDecodeError:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "RULES_UNREADABLE",
-            f"the rules file {shown} is not UTF-8 text",
-            "Save the file as UTF-8 text (TOML files are).",
-        ) from None
-    except OSError as exc:
-        missing = isinstance(exc, FileNotFoundError)
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND if missing else ErrorCategory.EXTERNAL,
-            "RULES_UNREADABLE",
-            f"the rules file {shown} cannot be read",
-            _near_files(path)
-            + "See the scope's files with toft storage show SCOPE: the path must name a file.",
-        ) from None
-
-
-def _near_files(path: ScopedPath) -> str:
-    """`Did you mean `name`? ` from the files beside `path`: names only, never a path."""
-    try:
-        names = [p.name for p in path.parent.iterdir() if p.is_file()]
-    except (OSError, HandlerError):  # the folder is gone or refused: nothing to suggest
-        return ""
-    near = did_you_mean(path.name, names)
-    return f"{near} " if near else ""
-
-
-def _too_large(shown: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "RULES_TOO_LARGE",
-        f"the rules file {shown} is over 1 MiB",
-        "A rules file is a list of [[rules]] tables; split a large one into several files.",
-    )
 
 
 # -- check ---------------------------------------------------------------------------------
@@ -308,13 +244,15 @@ def _setup(
     relationship target. `plan()` and the handler both call it, so they ask the same
     things."""
     found = refs.find_table(ask, refs.parse_table(params.table))
-    rules = given_rules(params, read=lambda scope, path: _read_rules(ask, scope, path))
+    rules = given_rules(
+        params, command="check", read=lambda scope, path: _read_rules(ask, scope, path)
+    )
     if rules is None:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "RULES_REQUIRED",
             f"dataset.check needs rules to check {found.ref.name} against",
-            f"{_RULES_FORMS}.",
+            f"{rules_forms('check', _NOT_NULL)}.",
         )
     return found, rules, relationship_targets(ask, rules)
 
@@ -323,68 +261,6 @@ def _read_rules(ask: refs.Locator, scope: str, path: str) -> list[dict[str, Any]
     """A rules file's rules, read in main by `dataset.read_rules` (a job's are answered from
     its ticket)."""
     return list(ask("dataset.read_rules", scope=scope, path=path)["rules"])
-
-
-def given_rules(
-    params: CheckParams, *, read: Callable[[str, str], list[dict[str, Any]]]
-) -> list[dict[str, Any]] | None:
-    """The rules a call was given: inline (validated here), or the TOML file `rules_file`
-    in `rules_scope`, which `read` reads and validates in main; None when it was given
-    neither. Both, or half the file pair, is INVALID_PARAMS."""
-    scope, path = params.rules_scope, params.rules_file
-    if params.rules is not None and (scope, path) != (None, None):
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            "pass rules or a rules file, not both",
-            "Leave out rules_scope and rules_file to pass inline rules, or leave out rules "
-            "to read a file.",
-        )
-    if params.rules is not None:
-        return core_rules.load_rules(list(params.rules))
-    if scope is None and path is None:
-        return None
-    if scope is None or path is None:
-        missing = "rules_scope" if scope is None else "rules_file"
-        given = "rules_file" if scope is None else "rules_scope"
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            f"{given} needs {missing} too: a rules file is a path inside a scope",
-            f"Add {missing}, as in: {_FILE_FORM}",
-        )
-    return read(scope, path)
-
-
-def relationship_targets(
-    ask: refs.Locator, rules: Sequence[Mapping[str, Any]]
-) -> dict[str, refs.Located]:
-    """Each relationship rule's other table, by the rule's `to`, and it must exist
-    (TABLE_NOT_FOUND, with close names, while planning). Its current version is read: a `to`
-    with `@N` is refused by `load_rules`, which runs first."""
-    targets: dict[str, refs.Located] = {}
-    for rule in rules:
-        to = rule["to"] if rule["type"] == core_rules.RuleType.RELATIONSHIP else None
-        if to is not None and to not in targets:
-            targets[to] = refs.find_table(ask, refs.parse_table(to))
-    return targets
-
-
-def failed_rules(verdicts: Sequence[core_rules.Verdict]) -> list[core_rules.Verdict]:
-    """The error-level rules that failed: a check fails on them."""
-    return [v for v in verdicts if v.level is core_rules.RuleLevel.ERROR and not v.passed]
-
-
-def warned_rules(verdicts: Sequence[core_rules.Verdict]) -> list[core_rules.Verdict]:
-    """The warn-level rules that failed: a warning each."""
-    return [v for v in verdicts if v.level is core_rules.RuleLevel.WARN and not v.passed]
-
-
-def rule_labels(verdicts: Sequence[core_rules.Verdict]) -> str:
-    """The rules' labels and violation counts (the first few): never a value from a row."""
-    shown = [f"{v.rule} ({v.detail or f'{v.violations} violations'})" for v in verdicts[:_SHOWN]]
-    more = len(verdicts) - _SHOWN
-    return "; ".join(shown) + (f"; and {more} more" if more > 0 else "")
 
 
 def _outcome(

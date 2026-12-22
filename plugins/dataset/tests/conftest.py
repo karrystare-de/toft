@@ -15,12 +15,14 @@ import pytest
 
 import toft_dataset
 from toft.contracts import Issue, Status
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
 from toft.testing import MemorySecrets, inline_session
 from toft.vault.configs import VaultConfig
+from toft_dataset.catalog import DatasetCatalog
 
 
 @pytest.fixture
@@ -28,6 +30,13 @@ def s() -> Iterator[Session]:
     with inline_session(modules=(toft_dataset.MODULE,)) as session:
         ok(session.dispatch("storage.create", scope="work/sales", kind="lake"))
         yield session
+
+
+@pytest.fixture
+def t(s: Session) -> Session:
+    """`s` with sales.orders written: ids 0 and 1."""
+    ok(write(s, "sales.orders", orders(2)))
+    return s
 
 
 @pytest.fixture
@@ -104,6 +113,40 @@ def tables(s: Session, **params: Any) -> list[dict[str, Any]]:
 def artifact_ids(s: Session, status: str = "active") -> dict[str, str]:
     found = s.dispatch("artifacts.find", type="lake_table", status=status).raise_for_error()
     return {a["name"]: a["id"] for a in found.report["artifacts"]}
+
+
+UNIQUE = [{"type": "unique", "columns": ["id"]}]
+NOT_NULL = {"type": "not_null", "column": "id"}
+
+
+def annotate(s: Session, table: str = "sales.orders", note: str = "The web shop's orders.") -> Any:
+    return s.dispatch("dataset.annotate", table=table, note=note)
+
+
+def contract(s: Session, table: str = "sales.orders", **params: Any) -> Any:
+    return s.dispatch("dataset.contract", table=table, **params)
+
+
+def contract_rules(s: Session, table: str = "sales.orders") -> list[dict[str, Any]]:
+    """The rules of the table's contract, as show says them."""
+    return list(shown(s, table)["contract"]["rules"])
+
+
+def dataset_catalog() -> DatasetCatalog:
+    """Tenant t's dataset catalog, open, for what no operation does: damaging a row."""
+    return DatasetCatalog.for_tenant(TenantContext.at(toft_home(), "t"))
+
+
+def shown(s: Session, table: str = "sales.orders") -> dict[str, Any]:
+    return dict(ok(s.dispatch("dataset.show", table=table)).report)
+
+
+def history(s: Session) -> str:
+    """Every run the tenant keeps, whole, as JSON text: what no value may be in."""
+    found = ok(s.dispatch("runs.recent", limit=1000)).report["runs"]
+    return json.dumps(
+        [dict(ok(s.dispatch("runs.show", run_id=r["run_id"])).report) for r in found], default=str
+    )
 
 
 def as_json(res: Any) -> str:

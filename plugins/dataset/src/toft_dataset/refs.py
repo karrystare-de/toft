@@ -287,6 +287,11 @@ def find_table(ask: Locator, ref: TableRef) -> Located:
     return found
 
 
+def touched(artifact: str | None) -> tuple[str, ...]:
+    """The artifacts a call touched (`@last`): the table's, when it has one."""
+    return () if artifact is None else (artifact,)
+
+
 LAKE_TAG = "lake-"  # with the lake's scope id: what lake_tag gives
 
 

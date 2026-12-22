@@ -1,0 +1,158 @@
+"""The dataset catalog: each lake table's note and contract, kept in main (light: no driver).
+
+One row per table, keyed by its lake's scope id and its folder's name (`Key`), so an alias
+change (`toft storage mark --alias`) or a scope rename keeps both, and a new lake that takes
+an old alias starts with none. A dropped table's row is marked with its trash id: writes,
+`check` and `show` don't see it until `dataset.restore` clears the mark. A row with neither a
+note nor a contract is removed.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, NamedTuple
+
+from toft.core import rules as core_rules
+from toft.core.catalog import Catalog, Row
+from toft.core.errors import ErrorCategory, HandlerError
+from toft_dataset.refs import Located
+
+MIGRATIONS = (
+    """
+    CREATE TABLE entries (
+        lake_id TEXT NOT NULL,
+        folder TEXT NOT NULL,
+        note TEXT,
+        rules_json TEXT,
+        updated_at TEXT NOT NULL,
+        trash_id TEXT,
+        PRIMARY KEY (lake_id, folder)
+    );
+    CREATE INDEX entries_trash ON entries (trash_id) WHERE trash_id IS NOT NULL
+    """,
+)
+_THIS = "WHERE lake_id = ? AND folder = ?"  # a Key's row
+_LIVE = f"{_THIS} AND trash_id IS NULL"
+
+
+class Key(NamedTuple):
+    """A table's place: its lake's scope id and its folder in the lake."""
+
+    lake_id: str
+    folder: str
+
+
+def key_of(found: Located) -> Key:
+    return Key(found.lake_id, found.ref.table)
+
+
+@dataclass(frozen=True)
+class Entry:
+    """A table's note and its contract's rules (None when it has none, or when they can't be
+    read: `unreadable` then says why, by the error's type or code only)."""
+
+    note: str | None
+    rules: list[dict[str, Any]] | None
+    updated_at: str
+    unreadable: str | None = None
+
+
+@dataclass(frozen=True)
+class Stored:
+    """A row as the doctor reads it: the table's key, its entry, and the trash id that hides
+    a dropped table's (None while the table is live)."""
+
+    key: Key
+    entry: Entry
+    trash_id: str | None
+
+
+@dataclass(frozen=True)
+class Change:
+    """What a change found: whether the table had a contract, and the trash id of a dropped
+    table's entry it replaced (restoring that table then brings back neither)."""
+
+    had_rules: bool
+    replaced_dropped: str | None
+
+
+class DatasetCatalog(Catalog):
+    NAME = "dataset"
+    MIGRATIONS = MIGRATIONS
+
+    def entry(self, key: Key) -> Entry | None:
+        """The table's entry; None when it has none, or only a dropped table's."""
+        row = self._live(key)
+        return None if row is None else _read(row)
+
+    def _live(self, key: Key) -> Row | None:
+        return self.one(f"SELECT note, rules_json, updated_at FROM entries {_LIVE}", key)
+
+    def entries(self) -> list[Stored]:
+        """Every row, live and dropped, by lake and folder, one whose rules can't be read
+        too. One SELECT: a consistent read that waits for no writer."""
+        rows = self.query("SELECT * FROM entries ORDER BY lake_id, folder")
+        return [Stored(Key(r["lake_id"], r["folder"]), _read(r), r["trash_id"]) for r in rows]
+
+    def set_note(self, key: Key, note: str | None, now: str) -> Change:
+        """Set the table's note (None clears it). Its contract stays as it is stored, unread,
+        a damaged one too."""
+        with self.transaction():
+            row = self._live(key)
+            return self._put(key, row, note, None if row is None else row["rules_json"], now)
+
+    def set_rules(self, key: Key, rules: list[dict[str, Any]] | None, now: str) -> Change:
+        """Replace the table's contract (None removes it), a damaged one too: that is how it
+        is put right. Its note stays."""
+        with self.transaction():
+            row = self._live(key)
+            note = None if row is None else row["note"]
+            return self._put(key, row, note, None if rules is None else json.dumps(rules), now)
+
+    def _put(
+        self, key: Key, was: Row | None, note: str | None, rules_json: str | None, now: str
+    ) -> Change:
+        """Write the table's live row, or remove it when it would be empty. A key has one row,
+        so a dropped table's is replaced: a new table of the name never gets its note or
+        contract."""
+        had = was is not None and was["rules_json"] is not None
+        if note is None and rules_json is None:
+            self.execute(f"DELETE FROM entries {_LIVE}", key)
+            return Change(had, None)
+        dropped = self.one(f"SELECT trash_id FROM entries {_THIS} AND trash_id IS NOT NULL", key)
+        self.execute(
+            "INSERT OR REPLACE INTO entries "
+            "(lake_id, folder, note, rules_json, updated_at, trash_id) "
+            "VALUES (?, ?, ?, ?, ?, NULL)",
+            (*key, note, rules_json, now),
+        )
+        return Change(had, None if dropped is None else str(dropped["trash_id"]))
+
+
+def _read(row: Row) -> Entry:
+    """The row's entry. Stored rules are read as a contract's are given (`load_rules`): any
+    other text (not JSON, `null`, a rule no contract keeps) is `unreadable`, never no
+    contract."""
+    note, stored, at = row["note"], row["rules_json"], row["updated_at"]
+    if stored is None:
+        return Entry(note, None, at)
+    try:
+        return Entry(note, core_rules.load_rules(json.loads(stored)), at)
+    except ValueError as exc:  # not JSON
+        return Entry(note, None, at, type(exc).__name__)
+    except HandlerError as exc:  # rules no contract keeps
+        return Entry(note, None, at, exc.code)
+
+
+def contract_unreadable(table: str) -> HandlerError:
+    """CONTRACT_UNREADABLE: the table's contract is stored, but damaged. Every write to the
+    table, and a check of its contract, is refused until it is set again or cleared. It says
+    nothing of the stored text, which can hold anything."""
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CONTRACT_UNREADABLE",
+        f"{table}'s contract cannot be read",
+        f"Set it again: toft dataset contract {table} --rules-scope SCOPE --rules-file FILE, "
+        f"or remove it: toft dataset contract {table} --clear.",
+    )
