@@ -785,6 +785,7 @@
         "status": "superseded",
         "stage": null,
         "tags": "",
+        "description": "x",
         "updated": "2026-12-22 14:00:00",
         "kind": null,
         "level": "tenant",
@@ -803,6 +804,7 @@
         "status": "active",
         "stage": "building",
         "tags": "orders, orders/eu",
+        "description": "What the <b>sales</b> reports are made of.",
         "updated": "2026-12-22 14:00:00",
         "kind": null,
         "level": "tenant",
@@ -821,6 +823,7 @@
         "status": "active",
         "stage": null,
         "tags": "",
+        "description": null,
         "updated": "2026-12-22 14:00:00",
         "kind": null,
         "level": "personal",
@@ -839,6 +842,7 @@
         "status": "active",
         "stage": null,
         "tags": "",
+        "description": null,
         "updated": "2026-12-22 14:00:00",
         "kind": null,
         "level": "tenant",
@@ -937,6 +941,10 @@
       {
         "type": "pipeline",
         "module": "pipeline"
+      },
+      {
+        "type": "query",
+        "module": "query"
       }
     ],
     "stages": [

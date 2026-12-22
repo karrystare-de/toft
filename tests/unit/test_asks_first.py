@@ -41,6 +41,8 @@ NEEDS_NO_QUESTION = {
     "mail.download": MAKES,
     "notebook.open": MAKES,
     "notebook.start": MAKES,
+    "query.rename": PUT_BACK,
+    "query.save": "every revision is kept",
     "runtimes.create": MAKES,
     "runtimes.download": MAKES,
     "runtimes.install": PUT_BACK,
@@ -80,17 +82,18 @@ NEEDS_NO_QUESTION |= dict.fromkeys(
         "dataset.check", "dataset.history", "dataset.reconcile", "dataset.show", "dataset.stats",
         "dataset.tables", "db.list", "db.probe", "db.show", "files.show", "httpapi.probe",
         "lookups.get", "lookups.list", "lookups.search", "mail.list", "mail.probe",
-        "notebook.doctor", "notebook.list", "runtimes.doctor", "runtimes.explain",
-        "runtimes.list", "runtimes.plugins", "runtimes.show", "storage.doctor", "storage.list",
-        "storage.outdated", "storage.project_status", "storage.search", "storage.show",
-        "storage.trash_list", "tenant.list", "tenant.show", "transfer.list", "transfer.probe",
-        "vault.doctor", "vault.list", "vault.show", "vault.test",
+        "notebook.doctor", "notebook.list", "query.diff", "query.show", "runtimes.doctor",
+        "runtimes.explain", "runtimes.list", "runtimes.plugins",
+        "runtimes.show", "storage.doctor", "storage.list", "storage.outdated",
+        "storage.project_status", "storage.search", "storage.show", "storage.trash_list",
+        "tenant.list", "tenant.show", "transfer.list", "transfer.probe", "vault.doctor",
+        "vault.list", "vault.show", "vault.test",
     ],
     FINDS,
 )  # fmt: skip
 NEEDS_NO_QUESTION |= {
     f"{plugin}.fetch_{how}": FETCHES
-    for plugin in ("dataset", "db", "files", "httpapi", "mail", "transfer")
+    for plugin in ("dataset", "db", "files", "httpapi", "mail", "query", "transfer")
     for how in ("all", "many", "one")
 }
 NEEDS_NO_QUESTION |= {
@@ -98,6 +101,7 @@ NEEDS_NO_QUESTION |= {
     "artifacts.views": "only save and delete lose something, and they ask",
     "dataset.doctor": "only its repair changes something, and that asks",
     "lookups.doctor": "its repair makes the search index again from the lookups",
+    "query.doctor": "its repair makes the search index again, and reads in revisions no row names",
     "sessions.doctor": ENDS_GONE,
     "sessions.finish": ENDS_GONE,
     "storage.lint": OWN_TASK,
