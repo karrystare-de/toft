@@ -75,7 +75,7 @@ from toft.dispatch.module import (
     Shortcut,
 )
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
-from toft.dispatch.runlog import RunLog
+from toft.dispatch.runlog import RunLog, scrubbed
 from toft.dispatch.shortcuts import RemoteFile
 
 __all__ = [
@@ -153,6 +153,7 @@ __all__ = [
     "refuse_unless_session",
     "refuse_unless_sessions_module",
     "safe_name",
+    "scrubbed",
     "ticket_params",
     "moved_hint",
     "value_required_error",

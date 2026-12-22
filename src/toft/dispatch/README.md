@@ -272,6 +272,11 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   characters go too, so a secret the drop cut through leaves no piece. A store with
   `max_log_bytes = 0` gets no log and nothing is caught. A thread a handler starts, and a
   child process writing to the descriptor itself, reach the terminal only.
+- **Code that isn't toft's** (a kit of the toolkit) runs inside `with scrubbed(secrets):`. What it
+  prints, on `sys.stdout` too, then goes to stderr and the call's log alone, with `secrets()` and
+  what looks like a secret taken out first, as a job's output does. stdout stays the caller's: the
+  CLI's `--json` document goes there. What it writes to a descriptor itself (`os.write(1, ...)`), or
+  a program it starts, is caught in a worker only.
 - **Bugs.** An unexpected exception in a handler, or in a params class while the params are
   built, becomes `UNEXPECTED_ERROR`, which names the exception's type only: its message can
   hold a connection string or a bound value. So does an `Outcome` that cannot become a
