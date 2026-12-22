@@ -204,7 +204,9 @@ class Catalog:
             ErrorCategory.RESOURCE,
             "CATALOG_CORRUPT",
             f"{self.path.name} is damaged: SQLite cannot read it ({name})",
-            f"Move {self.path} aside, then restore it from a backup (toft backup restore NAME).",
+            f"Move {self.path} aside, and with it {self.path.name}-wal and {self.path.name}-shm "
+            "where they are there: SQLite would read them into a backup put in its place. Then "
+            "restore it from a backup (toft backup restore NAME).",
         )
 
     def _unavailable(self, code: int, name: str) -> HandlerError:

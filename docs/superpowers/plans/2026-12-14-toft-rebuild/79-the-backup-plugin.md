@@ -57,3 +57,10 @@ setting is there).
   `data` param: a value is never a param, so no run, log or repr holds it, and a value from a
   top-level call is refused. Keep export's value as the backup's bytes, and give the restore's
   child-only vault operation its bytes the same way, as the call's value.
+- 2026-12-23, from ticket 106's review: a killed process leaves a catalog's `-wal` and `-shm`
+  files beside it, and SQLite reads a `-wal` file into whatever file has the catalog's name
+  next. A backup copied over the catalog's place was damaged that way each time it was tried
+  (`integrity_check`). So `backup.create` copies a catalog only through SQLite's backup API,
+  never as a file (what is still in its `-wal` file would be missing), and `backup.restore`
+  removes the catalog's `-wal` and `-shm` files before it puts the backup there. Test the
+  restore after a kill in the middle of a write.

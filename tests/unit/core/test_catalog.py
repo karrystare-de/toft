@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -824,6 +825,47 @@ def test_a_damaged_page_found_by_a_query_is_catalog_corrupt(path):
     assert caught.value.code == "CATALOG_CORRUPT" and caught.value.hint
     assert_chained_to_nothing(caught.value)
     path.unlink()
+
+
+# A process that changes every row of the catalog `path` in place, and is killed before it closes.
+CHANGES_THEN_DIES = """
+import os, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1], autocommit=True)
+con.execute("UPDATE a SET v = replace(v, 'kept', 'lost')")
+os._exit(9)
+"""
+
+
+def test_a_backup_put_back_as_the_corrupt_hint_says_is_whole_after_a_kill(path, tmp_path):
+    """A killed process leaves the catalog's -wal file, and one that only reads (a tenant
+    session, personal's catalogs) can't fold it in. SQLite reads it into whatever file has the
+    catalog's name next, a backup put there too, so the hint has to name it."""
+    with Probe(path) as cat, cat.transaction():
+        for n in range(400):
+            cat.execute("INSERT INTO a (v) VALUES (?)", (f"kept {n} " + "x" * 200,))
+    backup = shutil.copy(path, tmp_path / "backup")
+    with Probe(path) as cat, cat.transaction():
+        cat.execute("DELETE FROM a WHERE id % 2 = 0")
+        cat.execute("INSERT INTO b (a_id) SELECT id FROM a")
+    killed = subprocess.run([sys.executable, "-c", CHANGES_THEN_DIES, str(path)], timeout=60)
+    assert killed.returncode == 9
+    damage_first_table(path)  # its root page, which no change in place writes to the -wal
+
+    with Probe(path, read_only=True) as cat, pytest.raises(HandlerError) as caught:
+        cat.query("SELECT v FROM a")
+    assert caught.value.code == "CATALOG_CORRUPT"
+    aside = tmp_path / "aside"
+    aside.mkdir()
+    for name in re.findall(r"probe\.sqlite[-\w]*", caught.value.hint):
+        if path.with_name(name).exists():
+            shutil.move(path.with_name(name), aside)
+    shutil.copy(backup, path)
+
+    with Probe(path) as cat:
+        assert cat.query("PRAGMA integrity_check") == [{"integrity_check": "ok"}]
+        kept = "SELECT count(*) AS n FROM a WHERE v LIKE 'kept %'"
+        assert cat.one(kept) == {"n": 400} and cat.query("SELECT * FROM b") == []
 
 
 @THERE
