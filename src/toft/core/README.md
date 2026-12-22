@@ -433,9 +433,26 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   macOS. It opens in WAL mode, with a 5-second busy timeout and foreign keys on. A catalog
   that deletes what must not be read back (run history's pruned logs) sets
   `SECURE_DELETE = True`: SQLite then overwrites deleted content with zeros.
+- **A new catalog is made whole beside its place.** It is made and migrated in a file
+  `.new-<id>` next to where it goes, flushed to disk once, and then moved in. So:
+  - Two notebooks and the console may open a new catalog at the same moment, and none waits
+    for another, however slow the disk is. Each makes one. The first one moved in is the
+    catalog, and the others drop theirs.
+  - Nobody sees half of a catalog, and a process killed on the way leaves none. Its
+    `.new-<id>` files stay until any catalog in that folder is opened to write. A lock,
+    `.new-<id>.lock`, tells them from those of a process still at work: the system drops it
+    when its process ends.
+  - A failed migration of a new catalog leaves no file.
+  - In three cases it is made in its place instead. The others then wait for it, as for a
+    migration, and what a killed process made of it stays, for the next to go on with:
+    - on a volume without hard links (exFAT on Linux or macOS), which can't promise that the
+      move replaces nothing;
+    - where an old catalog's `-wal` or `-journal` file still stands, whose pages SQLite would
+      otherwise read into the new one;
+    - where its name is a link to a file that is not there yet.
 - **Migrations.** `PRAGMA user_version` counts the migrations a file has. Opening reads it
-  first. When the file is behind, each missing migration runs in its own `BEGIN IMMEDIATE`,
-  which reads the version again under the lock, so two processes opening a new file at once
+  first. When the file is behind (an older toft made it), each missing migration runs in its
+  own `BEGIN IMMEDIATE`, which reads the version again under the lock, so two processes
   apply each step exactly once. A migration is never edited or removed once it is out:
   change a table with a new migration at the end. A migration holds no `BEGIN` or `COMMIT`
   of its own.
@@ -447,21 +464,25 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   never formatted into the SQL.
 - **Reads never wait.** In WAL mode a read goes ahead while another process writes, and
   opening an up-to-date catalog takes no lock. A write, and an open that must migrate, waits
-  up to 5 seconds for the lock.
+  up to 5 seconds for the lock, and then is `CATALOG_BUSY`.
+- **Keep a transaction short, and call no operation inside it.** Others wait until it ends. A
+  child call inside it writes to catalogs of its own, run history's at least, and flushes each
+  write to disk, so on a slow disk a few of them hold the others up for longer than 5 seconds.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`
   for the test process; toft itself and every process it starts keep `FULL`, which survives
-  a power cut. A catalog applies the setting before its first write, the switch to WAL mode.
+  a power cut. A new catalog is flushed once, before it is moved into place, and a catalog
+  that is there applies the setting before its first write.
 
 | Code | Category | When | Hint |
 |---|---|---|---|
 | `CATALOG_TOO_NEW` | `UNSUPPORTED` | A newer toft migrated the file. | Upgrade toft. |
 | `CATALOG_WAL_UNAVAILABLE` | `UNSUPPORTED` | SQLite cannot use WAL mode on this file system. | Keep `TOFT_HOME` on a local disk. |
-| `CATALOG_MIGRATION_FAILED` | `INTERNAL` | A migration failed; it was rolled back and the file kept its version. | Report the bug. |
+| `CATALOG_MIGRATION_FAILED` | `INTERNAL` | A migration failed; it was rolled back and the file kept its version (a new one was not made). | Report the bug. |
 | `CATALOG_BUSY` | `RESOURCE` | Another process held the lock past the busy timeout. | Try again in a moment. |
-| `CATALOG_CORRUPT` | `RESOURCE` | SQLite cannot read the file. | Move it aside and restore a backup. |
-| `CATALOG_UNAVAILABLE` | `RESOURCE` | The file cannot be opened or written: a full disk, no permission. | Check space and permissions. |
+| `CATALOG_CORRUPT` | `RESOURCE` | SQLite cannot read the file. | Move it aside with its `-wal` and `-shm` files, then restore a backup. |
+| `CATALOG_UNAVAILABLE` | `RESOURCE` | The file cannot be opened or written: a full disk, no permission, a share whose files can't be locked. | Check space and permissions, or keep `TOFT_HOME` on a local disk. |
 | `CATALOG_DUPLICATE` | `CONFLICT` | A write broke a `UNIQUE` or primary key. | Pick another name. |
 | `CATALOG_CONSTRAINT` | `CONFLICT` | A write broke another rule: a foreign key, a `CHECK`, `NOT NULL`, a `STRICT` type, a trigger's `RAISE`. | Check the values given. |
 | `CATALOG_STATEMENT_FAILED` | `INTERNAL` | Any other failure: bad SQL, a value SQLite cannot take. | Run the statement in the sqlite3 shell to see why. |
@@ -713,9 +734,10 @@ path` or `outside path`, with the line and the fix. It finds:
   `os.path.join`, `tempfile`), and a ScopedPath or OutsidePath made outside storage;
 - a file call given anything but a form of a scoped path: `open`, `builtins.open`,
   `io.FileIO`, `gzip`/`bz2`/`lzma`/`tarfile`/`zipfile`, `os.listdir`, `os.remove`,
-  `os.rename`, `os.utime`, `os.chmod`, `shutil.*` (archives too), `sqlite3.connect`, by
-  position or by keyword. Where the call may write (a write mode, a mode that isn't a
-  constant, a removal, a copy's target), only the write form; elsewhere either form.
+  `os.rename`, `os.utime`, `os.chmod`, `shutil.*` (archives too), `sqlite3.connect`, the
+  core's `move_new_file`, by position or by keyword. Where the call may write (a write mode,
+  a mode that isn't a constant, a removal, a copy's target), only the write form; elsewhere
+  either form.
   `sqlite3.connect` may write, so it takes the write form, or the read form through
   `read_only_uri(form)` with `uri=True` (`READ_ONLY_URIS`); without `uri=True` the URI is
   taken for a file's name, and the read form is refused there. A file a scoped path opened
