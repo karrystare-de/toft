@@ -231,6 +231,7 @@ mix in `DownloadInto` (`to_scope`, `to_dir`, `to_name`, `if_exists`, `dry_run`,
 ```python
 from toft.dispatch import Delivery, Handler, Outcome, Planner, Request
 from toft.dispatch.downloads import DownloadInto, would_write
+from toft.dispatch.profiles import level_from, level_of
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -256,7 +257,8 @@ class Download(Handler):
         )
 
     def on_handle(self, request):
-        ...  # connect, and list the remote files `name` matches
+        level = level_of(self.context.dispatch("vault.resolve", name=...).report)
+        names = ...  # connect, and list the files `name` matches; none is a refusal
         if request.params.dry_run:
             return Outcome(report={"dry_run": True, "would_write": would_write(request, names)})
         delivery = Delivery(self.context, request, classification=level)

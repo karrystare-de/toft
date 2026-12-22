@@ -288,6 +288,20 @@ def test_multiple_files_lists_a_few_names_and_counts_the_rest(s, box):
     assert len(error.message) < 1000
 
 
+def test_a_file_that_is_not_there_is_the_download_s_refusal(s, box):
+    error = s.dispatch("remote.fetch_all", name="gone.csv").errors[0]
+    assert error.code == "REMOTE_NOT_FOUND" and box.downloaded == [] and temp_scopes() == []
+
+
+def test_a_dry_run_downloads_nothing_and_says_where_each_would_go(s, box):
+    s.dispatch("storage.create", scope="pub").raise_for_error()
+    res = s.dispatch("remote.download", name="o*.csv", to_scope="pub", to_dir="in", dry_run=True)
+    assert res.raise_for_error().report["would_write"] == [
+        {"source": "orders.csv", "to_scope": "pub", "to_dir": "in", "to_name": "orders.csv"}
+    ]
+    assert box.downloaded == []
+
+
 def test_a_plain_download_takes_every_match(s, box):
     box.files = {"o_1.csv": csv_of(3), "o_2.csv": csv_of(3)}
     s.dispatch("storage.create", scope="pub").raise_for_error()

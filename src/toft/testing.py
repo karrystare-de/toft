@@ -384,7 +384,9 @@ def _with_memory_store(
     it names none)."""
     vault = next((s for s in specs if s.name == VAULT_MODULE), None)
     if vault is not None and VAULT_MODULE not in configs:
-        configs[VAULT_MODULE] = vault.config_cls(secret_store=store or MemorySecrets())  # type: ignore[call-arg]
+        configs[VAULT_MODULE] = vault.config_cls(
+            secret_store=MemorySecrets() if store is None else store
+        )  # type: ignore[call-arg]
     return configs
 
 
@@ -444,8 +446,8 @@ class RemoteBox:
 
     refused = "refused.csv"
 
-    def __init__(self, level: Classification = Classification.INTERNAL, **files: bytes) -> None:
-        self.files: dict[str, bytes] = dict(files)
+    def __init__(self, level: Classification = Classification.INTERNAL) -> None:
+        self.files: dict[str, bytes] = {}
         self.level = level
         self.downloaded: list[str] = []
         mine = {"box": self}
@@ -454,8 +456,11 @@ class RemoteBox:
         self.module = ModuleSpec("remote", FetchConfig, (download, *fetch.verbs()))
 
     def matches(self, name: str) -> list[str]:
-        """The files `name` is or matches."""
-        return [name] if name in self.files else [n for n in self.files if fnmatchcase(n, name)]
+        """The files `name` is or matches; REMOTE_NOT_FOUND for none."""
+        found = [name] if name in self.files else [n for n in self.files if fnmatchcase(n, name)]
+        if not found:
+            raise HandlerError(ErrorCategory.NOT_FOUND, "REMOTE_NOT_FOUND", "no", "Another name.")
+        return found
 
 
 class _BoxDownload(Handler):
