@@ -1,19 +1,18 @@
-# 85: Pipeline: handlers, run plan, CLI and the Pipelines screen
+# 85: Pipeline: handlers, run plan and CLI
 
 **What to build:** Pipelines become operations (`pipeline.save`, `load`, `list`, `show`, `diff`
 and `run`) from the CLI (`toft pipeline run NAME [--var k=v] [--dry-run [--rows N]]`),
 notebooks and the console. `pipeline.run` plans the whole document before it starts, so a run
 can reach nothing its document does not name, and each real run records itself once in the
-run index as it ends. The Pipelines screen (screen 22) lists pipelines, draws their step
-diagram and shows each run step by step.
+run index as it ends. Its screen is ticket 102.
 
-**Blocked by:** 28 Runtime maintenance, explain and Doctor, 67 Mockups: lakes, queries, pipelines,
-tools, 73 The lookups plugin, 84 Pipeline: builder API and direct functions
+**Blocked by:** 28 Runtime maintenance, explain and Doctor, 73 The lookups plugin, 84 Pipeline:
+builder API and direct functions
 
 **Status:** ready-for-agent
 
 **Design:** "Running a pipeline: `pipeline.run`", "Config, operations and artifacts",
-"Execution", "What a pipeline is", "Personal, tenant and global", "Screens", "Console QoL"
+"Execution", "What a pipeline is", "Personal, tenant and global"
 
 **Port from:** debox plan Task 41, changed by the design: `record_run` prunes nothing, because
 a failed run keeps nothing.
@@ -50,18 +49,15 @@ a failed run keeps nothing.
       stored run, error or log.
 - [ ] A dry run of a draft that was never saved runs every step, writes nothing and saves no
       revision.
-- [ ] Screen 22 lists the pipelines (name, latest revision, last run and its status), draws
-      the chosen revision's step diagram, and for each run shows every step's rows, timing and
-      findings, with the failed step's error. Run and Dry run open a run form (variables,
-      rows) whose run opens on screen 28; loading the screen records no run.
 - [ ] From a tenant session, personal's pipelines show read-only with the `personal:` prefix,
       and running one directly is refused with a hint to take a copy into the tenant first.
-- [ ] Matches the approved mockup (ticket 67).
 - [ ] The plugin's README (below the notes markers: the three forms and the dry run), the help
       text and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
 
+- 2026-12-22: the Pipelines screen (screen 22) is now ticket 102, so the pipeline tickets after
+  this one do not wait for the mockups.
 - 2026-12-22, from ticket 82's review:
   - **Personal pipelines.** `SavedPipelines.load("personal:x")` answers any caller, so it does
     not enforce the owner's rule that a tenant's runs use only its own. `pipeline.run`'s plan
@@ -70,8 +66,6 @@ a failed run keeps nothing.
   - **Run history.** Mark `pipeline.save`'s `document` as unrecorded. Keep `id`, `rev` and
     `sha256` of a run (a name can move to another pipeline, and an id can't), and of a diff
     only how many changes there are: the changes hold what the args do.
-  - **The last run.** The run index has `add_run` and `runs(pipeline_id, limit)`. Screen 22's
-    "last run and its status" for every pipeline needs a query of its own there.
   - **The operations.** Ticket 82 tests `SavedPipelines` through stand-ins,
     `plugins/pipeline/tests/operations.py`. This ticket replaces them with the real ones,
     there and in the tests of tickets 83 and 84.

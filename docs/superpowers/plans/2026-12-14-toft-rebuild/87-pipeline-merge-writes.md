@@ -5,7 +5,7 @@ pipeline (or any other caller) updates matching rows and inserts new ones in one
 table's contract is evaluated on the merged result before anything commits, and the pipeline's
 `write` step takes `mode="merge"` and `keys`.
 
-**Blocked by:** 86 Pipeline: core steps and sources
+**Blocked by:** 83 Pipeline: the runner
 
 **Status:** ready-for-agent
 
@@ -35,3 +35,8 @@ in debox `plugins/dataset/` at 1291f13.
       new Delta version.
 - [ ] `dataset.history` shows a merge without its predicate, which can hold values.
 - [ ] Both plugins' READMEs, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22: this ticket waited for ticket 86, but needs only the `write` step, which ticket 83
+  builds.

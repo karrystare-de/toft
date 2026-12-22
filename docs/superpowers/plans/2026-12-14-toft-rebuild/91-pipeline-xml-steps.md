@@ -5,7 +5,7 @@ each document, and `xml_explode` turns repeated elements into rows with chosen f
 in Python in record batches, parse with defusedxml so entity tricks are refused, and run in
 main, as saved steps and as direct functions.
 
-**Blocked by:** 86 Pipeline: core steps and sources
+**Blocked by:** 86 Pipeline: core steps
 
 **Status:** ready-for-agent
 

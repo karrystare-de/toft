@@ -6,8 +6,9 @@ document templates and kits read-only. To run or change one, they press "Use her
 and every run in the tenant uses that copy only. Editing the personal original later never
 changes a tenant's results.
 
-**Blocked by:** 51 Documents, 68 Re-run and presets, 72 The query plugin and the Queries screen, 78
-The toolkit plugin and the Tools screen, 82 Pipeline: the catalog
+**Blocked by:** 51 Documents, 68 Re-run and presets, 72 The query plugin, 78 The toolkit
+plugin, 85 Pipeline: handlers, run plan and CLI, 100 The Queries screen, 101 The Tools screen,
+102 The Pipelines screen
 
 **Status:** ready-for-agent
 
