@@ -4,6 +4,7 @@ the ticket, and is nowhere the worker writes, whatever the kit prints."""
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from toft.contracts import RuntimeResult, Status
 from toft.dispatch.channel import WorkerChannel
 from toft.testing import add_profile, plan_of
 
-from .test_profile import FAR, OWN, SECRET, SEND
+from .test_profile import FAR, OWN, SECRET, TWO
 from .toolkit_helpers import make_kit, put
 
 TIMEOUT_S = 120  # a hung worker is killed, so the test fails instead of hanging
@@ -73,11 +74,18 @@ def _run(kits: Path, plan, tmp_path: Path, **params) -> tuple[RuntimeResult, dic
     return result, wrote
 
 
+# past sys.stdout, as a program the kit starts writes
+PAST = TWO.replace(
+    "    print(said)", "    print(said)\n    os.write(1, f'past {config.other}'.encode())"
+)
+
+
 def test_a_worker_runs_a_kit_and_writes_its_secret_nowhere(kits, start, tmp_path):
-    make_kit(kits, "send", SEND, dependencies=FAR, interface=OWN)
+    make_kit(kits, "send", PAST, dependencies=FAR, interface=OWN)
     s = start()
     put(s, "a", "a")
-    add_profile(s, "p", "send", secret=SECRET, settings={"host": "h"})
+    both = json.dumps({"token": SECRET, "other": "0th3r-hunter2"})
+    add_profile(s, "p", "send", secret=both, settings={"host": "h"})
     asked = {"profile": "p", "to_scope": "work", "to_name": "o.txt"}
     result, wrote = _run(kits, plan_of(s, "toolkit.send", **asked), tmp_path, **asked)
 
@@ -86,6 +94,7 @@ def test_a_worker_runs_a_kit_and_writes_its_secret_nowhere(kits, start, tmp_path
     assert (done.report["host"], done.report["length"]) == ("h", len(SECRET))
     assert done.report["in_env"] is False
     assert "token is" in wrote["worker.err"]  # the kit printed it, and logged it
+    assert "past <redacted>" in wrote["worker.err"]
     assert [name for name, text in wrote.items() if "hunter2" in text] == []
     assert "hunter2" not in repr(result)
     (effect,) = result.effects  # what the kit wrote waits for main to move it into place

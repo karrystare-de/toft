@@ -4,7 +4,8 @@ A script is loaded from the checkout by its path, in main and in a worker alike,
 process. It imports nothing but the standard library at its top (the kit contract holds it to
 that): what it needs is imported as it works. Anything a script raises while it loads, an exit
 included, is KIT_BROKEN for that kit alone, naming the exception's type and never its words;
-it is not kept, so a script that was fixed loads the next time.
+it is not kept, so a script that was fixed loads the next time. What it prints meanwhile goes
+to stderr, never to stdout, where a command's `--json` document goes.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from toft.core.errors import CODE_PATTERN, ErrorCategory, HandlerError
+from toft.dispatch import scrubbed
 from toft_toolkit.kits import Kit
 
 _loading = threading.RLock()
@@ -99,7 +101,8 @@ def _module(kit: Kit) -> types.ModuleType:
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module  # where its dataclasses look their module up
     try:
-        spec.loader.exec_module(module)
+        with scrubbed():
+            spec.loader.exec_module(module)
     except (Exception, SystemExit) as exc:
         del sys.modules[name]
         raise broken(kit, f"can't be loaded ({type(exc).__name__}{line_of(exc, kit)})") from None

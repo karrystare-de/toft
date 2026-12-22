@@ -110,10 +110,16 @@ def temp_scopes(s: Session) -> list[str]:
 
 
 def history(s: Session) -> str:
-    """All of run history, each run with its params, report and log, as text."""
+    """All of run history as text: each run with its params and report, and its log (which
+    `runs.show` has not)."""
     runs = ok(s.dispatch("runs.list", all=True, limit=1000)).report["runs"]
     shown = [ok(s.dispatch("runs.show", run_id=r["run_id"])).report for r in runs]
-    return json.dumps(shown, default=str)
+    return json.dumps([shown, [log_of(s, r["run_id"]) for r in runs]], default=str)
+
+
+def log_of(s: Session, run_id: str) -> str:
+    """What run `run_id` wrote, as run history keeps it."""
+    return ok(s.dispatch("runs.log", run_id=run_id)).report["log"] or ""
 
 
 def left_nothing(s: Session, *values: str) -> None:

@@ -4,6 +4,8 @@ and moved into place, in main and in a job alike."""
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -430,32 +432,92 @@ def process(config, params):
 """
 
 
+def makes(body: str, folder: Path, name: str) -> bool:
+    """Whether this system makes what `body` makes, and calls it `name`: asked of the system
+    itself, so a test skips for it and never for a guard toft lost."""
+    out = folder / "probe" / "out"
+    out.mkdir(parents=True)
+    try:
+        exec(body, {"out": out, "os": os, "__file__": __file__})
+    except (OSError, AttributeError, NotImplementedError):  # no such call, or no right to it
+        return False
+    return name in os.listdir(out)
+
+
 @PLACES
 @pytest.mark.parametrize(
-    ("body", "said"),
+    ("body", "name", "said"),
     [
-        ("(out / '..' / 'x.txt').write_text('hunter2')", "outside the folder it was given"),
-        ("(out / '..' / 'kitty').mkdir()", "outside the folder it was given"),
-        ("os.symlink(__file__, out / 'l')", "is a link"),
-        ("open(out / 'hunter2 ', 'w').close()", "has a name that"),
-        ("open(out / 'CON.txt', 'w').close()", "has a name that"),
-        ("open(out / 'a:b', 'w').close()", "has a name that"),
-        ("os.mkfifo(out / 'pipe')", "is no regular file"),
+        ("os.symlink(__file__, out / 'l')", "l", "is a link"),
+        ("os.mkfifo(out / 'pipe')", "pipe", "is no regular file"),
+        ("open(out / 'hunter2 ', 'w').close()", "hunter2 ", "has a name that ends in a dot or a"),
+        ("open(out / 'CON.txt', 'w').close()", "CON.txt", "has a name that is a Windows reserved"),
+        ("open(out / 'e\\u0301.txt', 'w').close()", "e\u0301.txt", "is not in composed form"),
+        ("(out / 'in').mkdir(); open(out / 'in' / 'e\\u0301', 'w').close()", "in", "composed form"),
     ],
 )
-def test_what_storage_would_not_take_is_refused_whole(kits, start, needs, body, said):
-    """A name a kit makes from its data is no plain name (`../x`, `CON`): none of its files is
-    kept, and the refusal says the file by its place."""
+def test_what_storage_would_not_take_is_refused_whole(
+    kits, start, needs, body, name, said, tmp_path
+):
+    """None of the kit's files is kept; history says the file by its place, as a name may come
+    from the data, and the report by its name."""
+    if not makes(body, tmp_path, name):
+        pytest.skip(f"this system makes no {name!r}")
     script = tricky(f"(out / 'fine.txt').write_text('ok')\n{body}")
     make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
     s = start()
-    res = s.dispatch("toolkit.tricky", to_scope="work")
-    if res.status is Status.SUCCESS or res.errors[0].code == "KIT_FAILED":
-        pytest.skip("this system makes no such file, or gives it another name")
 
+    res = s.dispatch("toolkit.tricky", to_scope="work")
     e = error(res, "KIT_OUTPUT_REFUSED")
     assert said in e.message and "hunter2" not in e.message
+    assert res.report["file"] == (name if name != "in" else "in/e\u0301")
+    assert "`file`" in e.hint
     assert tree(folder(s, "work")) == {} and temp_scopes(s) == []
+    left_nothing(s, "hunter2")
+
+
+@PLACES
+def test_a_name_with_a_colon_is_refused(kits, start, needs):
+    """On Windows it makes no file of that name: `a:b` is a part of a file `a`, which every
+    copy of `a` leaves behind."""
+    script = tricky("(out / 'a.txt').write_text('1')\nopen(out / 'a.txt:b', 'w').close()")
+    make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
+    s = start()
+    res = s.dispatch("toolkit.tricky", to_scope="work")
+    e = error(res, "KIT_OUTPUT_REFUSED")
+    windows = sys.platform == "win32"
+    assert ("a name with a `:`" if windows else "a character no file name may hold") in e.message
+    assert res.report["file"] == ("a.txt" if windows else "a.txt:b")
+    assert tree(folder(s, "work")) == {}
+
+
+@PLACES
+@pytest.mark.parametrize("body", ["(out / '..' / 'x.txt').write_text('hunter2')",
+                                  "(out / '..' / 'kitty').mkdir()"])  # fmt: skip
+def test_what_a_kit_writes_beside_its_folder_is_refused(kits, start, needs, body):
+    script = tricky(f"(out / 'fine.txt').write_text('ok')\n{body}")
+    make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
+    s = start()
+    e = error(s.dispatch("toolkit.tricky", to_scope="work"), "KIT_OUTPUT_REFUSED")
+    assert "wrote 1 file(s) outside the folder it was given" in e.message
+    assert tree(folder(s, "work")) == {} and temp_scopes(s) == []
+
+
+@PLACES
+def test_an_output_that_is_its_input_by_another_name_is_refused(kits, start, needs):
+    """Writing to one would change the other."""
+    script = FIX.replace(
+        "    (params.out /", "    os.link(str(params.file), params.out / 'l')\n    (params.out /"
+    )
+    assert script != FIX
+    make_kit(kits, "fixer", script, dependencies=needs, interface='writes = "fix"')
+    s = start()
+    source = put(s, "a.csv", "1")
+    res = s.dispatch("toolkit.fixer", scope="raw", name="a.csv", to_scope="work")
+    e = error(res, "KIT_OUTPUT_REFUSED")
+    assert "is a hard link" in e.message and res.report["file"] == "l"
+    assert tree(folder(s, "work")) == {} and tree(source.parent) == {"a.csv": "1"}
+    assert source.stat().st_nlink == 1
 
 
 @PLACES

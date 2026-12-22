@@ -10,8 +10,9 @@ reads are found (`inputs`), its settings read (`profile`), where its files go te
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification, strictest
 from toft.core.errors import HandlerError
-from toft.dispatch import Handler, LateParams, Outcome, Request
+from toft.dispatch import Handler, LateParams, Outcome, Request, scrubbed
 from toft.dispatch.calls import own_temp
 from toft.dispatch.profiles import level_from
 from toft_toolkit import inputs, placing, profile, reporting
@@ -27,7 +28,7 @@ from toft_toolkit.kits import MODULE, Kit, Kits
 from toft_toolkit.params import PROFILE, Shape, shape_of
 from toft_toolkit.placing import Outputs, Target
 from toft_toolkit.profile import KitProfile
-from toft_toolkit.script import broken, line_of
+from toft_toolkit.script import Script, broken, line_of
 
 if TYPE_CHECKING:
     from toft.core.scoped_paths import ScopedPath
@@ -83,12 +84,35 @@ class Asked:
         source = self.files[0].name if self.files else self.shape.kit.name
         return placing.outputs_of(self.shape, self.params, given, out, self.target, source)
 
+    def planned_outputs(self) -> Outputs:
+        """The kit's outputs before it runs, by the names that are known then."""
+        with kits_own(self.shape.kit, self.shape.script):
+            return self.outputs(self.given(), PurePath(placing.OUT))
+
+    def failure(self, exc: Exception) -> HandlerError:
+        """The kit's own error, as toft's."""
+        return reporting.failure(self.shape, exc, profile=self.profile is not None)
+
     def level_from(self) -> str:
         """What set the files' level, for a refusal's hint."""
         for file in self.files:
             if file.level == self.level:
                 return f"{file.label}, which the kit reads"
         return level_from(self.profile.name) if self.profile is not None else "their default"
+
+
+@contextlib.contextmanager
+def kits_own(kit: Kit, script: Script, secrets: Sequence[str] = ()) -> Iterator[None]:
+    """The kit's own code runs in here: `process`, its `Config`, what works a field out. What it
+    prints is the run's log, scrubbed of `secrets`; its own error (`UtilError`) and toft's go
+    on as they are, and anything else it raises is KIT_FAILED."""
+    try:
+        with scrubbed(lambda: secrets):
+            yield
+    except (script.error_cls, HandlerError):
+        raise
+    except (Exception, SystemExit) as exc:
+        raise reporting.stopped(kit, exc, line_of(exc, kit)) from None
 
 
 class KitOperation(Handler):
@@ -109,7 +133,10 @@ class KitOperation(Handler):
         when = {"run_id": planner.run_id, "now": planner.planned_at}
         asked = Asked.of(shape, params, files, found, when)
         if asked.target is not None:
-            outputs = asked.outputs(asked.given(), PurePath(placing.OUT))
+            try:
+                outputs = asked.planned_outputs()
+            except shape.script.error_cls as exc:
+                raise reporting.failure(shape, exc, profile=found is not None, said=False) from None
             names = placing.known_names(asked.target, outputs)
             placing.plan_target(asked.target, names, planner, asked.level_from())
         inputs.stage(files, planner)
@@ -124,7 +151,10 @@ class KitOperation(Handler):
         asked = Asked.of(shape, params, files, found, placing.when_of(request))
         dry_run = getattr(params, "dry_run", False)
         if asked.target is not None and (dry_run or not job):
-            outputs = asked.outputs(asked.given(), PurePath(placing.OUT))
+            try:
+                outputs = asked.planned_outputs()
+            except shape.script.error_cls as exc:
+                return self._failed(asked, reporting.Words.of(shape, files), exc)
             if not job:  # a job's plan did
                 names = placing.known_names(asked.target, outputs)
                 placing.test_target(asked.target, names, self.context)
@@ -143,39 +173,44 @@ class KitOperation(Handler):
         report = {"dry_run": True, **report, "note": note, "classification": asked.level}
         return Outcome(report=report, classification=asked.level)
 
+    def _failed(self, asked: Asked, words: reporting.Words, exc: Exception) -> Outcome:
+        """The kit's own error, with nothing found."""
+        report = {"said": words.said(exc), "classification": asked.level}
+        return Outcome(Status.FAILED, report=report, errors=(Issue.from_error(asked.failure(exc)),))
+
     def _run(self, asked: Asked, request: Request, temp: ScopedPath, *, job: bool) -> Outcome:
         """Run the kit in the call's temp scope, and move what it wrote into place. An error it
         raised with findings is a partial result: they are shown, and what it wrote before is
         kept. One without is a failure, and nothing it wrote is."""
         shape, script = asked.shape, asked.shape.script
-        config, secrets = profile.config_of(script, asked.profile, self.context)
-        words = reporting.Words(shape, secrets)
-        for file in asked.files:
-            words.path(file.path, file.label)
+        settings, secrets = profile.config_values(script, asked.profile, self.context)
+        words = reporting.Words.of(shape, asked.files, secrets)
         work = placing.Work(temp, request.run_id)
         out = work.out.os_path_to_write()
         found: Any = {}
-        failed: HandlerError | None = None
-        said = ""
+        failed: Exception | None = None
         try:
-            given = asked.given()
-            outputs = asked.outputs(given, out)
-            found = script.process(config, script.params_cls(**{**given, **outputs.values}))
+            with kits_own(self.kit, script, secrets):
+                config, given = script.config_cls(**settings), asked.given()
+                outputs = asked.outputs(given, out)
+                found = script.process(config, script.params_cls(**{**given, **outputs.values}))
         except script.error_cls as exc:
-            failed = reporting.failure(shape, exc, profile=asked.profile is not None)
-            said, found = str(getattr(exc, "message", "")), getattr(exc, "result", None)
+            failed, found = exc, getattr(exc, "result", None)
         except HandlerError as exc:  # it wrote through a path it was given to read
             if exc.code != "PATH_READ_ONLY":
                 raise
-            raise placing.refused(self.kit.name, "it wrote next to a file it reads") from None
-        except (Exception, SystemExit) as exc:
-            raise reporting.stopped(self.kit, exc, line_of(exc, self.kit)) from None
+            raise placing.Refused(self.kit.name, "it wrote next to a file it reads") from None
         if failed is not None and found is None:
-            report = {"said": words.message(said), "classification": asked.level}
-            return Outcome(Status.FAILED, report=report, errors=(Issue.from_error(failed),))
+            return self._failed(asked, words, failed)
         if not isinstance(found, Mapping):
             raise broken(self.kit, "has a `process` that returns no result (a dict)")
-        written = work.written(self.kit.name)
+        try:
+            written = work.written(self.kit.name, secrets)
+        except placing.Refused as exc:
+            report = {"classification": asked.level}
+            if exc.file is not None:
+                report["file"] = words.text(exc.file)
+            return Outcome(Status.FAILED, report=report, errors=(Issue.from_error(exc),))
         moved, warnings = placing.Moved(), reporting.warned(self.kit, found)
         if asked.target is not None:
             words.path(out, asked.target.label())
@@ -188,12 +223,13 @@ class KitOperation(Handler):
         elif written:
             warnings = (*warnings, _not_kept(self.kit, len(written)))
         report = words.report(found)
+        errors = moved.errors
         if failed is not None:
-            report["said"] = words.message(said)
+            report["said"] = words.said(failed)
+            errors = (Issue.from_error(asked.failure(failed)), *errors)
         if asked.target is not None:
             report |= {"file_count": len(moved.names), "files": moved.rows}
         report["classification"] = asked.level
-        errors = (*((Issue.from_error(failed),) if failed else ()), *moved.errors)
         return Outcome(
             Status.PARTIAL if errors else Status.SUCCESS,
             report=report,

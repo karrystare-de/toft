@@ -153,6 +153,56 @@ def test_a_scripts_own_faults_break_its_operation_alone(kits, start):
     error(s.dispatch("toolkit.torn"), "BAD_PROCESSOR")
 
 
+def test_a_script_that_prints_as_it_loads_leaves_stdout_alone(kits, start, capsys):
+    """stdout is the caller's `--json` document's; a CLI loads the script to read its flags."""
+    good = "@dataclass\nclass Params: pass\n\ndef process(c, p): return {'a': 1}"
+    make_kit(kits, "loud", f"print('loading')\n{good}")
+    s = start()
+    assert ok(s.dispatch("toolkit.loud")).report["a"] == 1
+    out, err = capsys.readouterr()
+    assert (out, err) == ("", "loading\n")
+
+
+WORKED = """
+def worked(given):
+    if given["n"] == 1:
+        raise UtilError("TOO_FEW", 2, f"{given['n']} is too few")
+    if given["n"] == 2:
+        raise KeyError("hunter2")
+    print("worked it out")
+    return Path("a.txt")
+
+
+ERRORS = (("TOO_FEW", 2, "There are too few.", "Give more of them."),)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    n: int = 3
+    out: Path = field(metadata={"file": "output", "by_hand": worked})
+
+
+def process(config, params):
+    params.out.write_text("x", encoding="utf-8")
+    return {}
+"""
+
+
+@pytest.mark.parametrize("needs", [[], ["segno>=1.6,<2"]], ids=["main", "job"])
+@pytest.mark.parametrize("dry_run", [False, True], ids=["call", "dry run"])
+def test_what_a_kit_works_out_fails_as_the_kit_does(kits, start, capsys, needs, dry_run):
+    """`by_hand` is the kit's code: its error keeps its code, and any other is KIT_FAILED."""
+    make_kit(kits, "work", WORKED, dependencies=needs, interface="writes = true")
+    s = start()
+    asked = {"to_scope": "work", "dry_run": dry_run}
+    e = error(s.dispatch("toolkit.work", n=1, **asked), "TOO_FEW")
+    assert e.message == "kit work: There are too few" and "Give more of them" in e.hint
+    e = error(s.dispatch("toolkit.work", n=2, **asked), "KIT_FAILED")
+    assert "KeyError, line " in e.message and "hunter2" not in f"{e.message}{e.hint}"
+    ok(s.dispatch("toolkit.work", n=3, **asked))
+    assert capsys.readouterr().out == ""
+
+
 def test_a_script_that_was_fixed_loads_the_next_time(kits, start):
     folder = make_kit(kits, "slip", "def process(:")
     s = start()

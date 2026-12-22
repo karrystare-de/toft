@@ -20,8 +20,10 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import WINDOWS_NAME_RULE, name_problem
-from toft.core.scoped_paths import ScopedPath
+from toft.core.names import WINDOWS_NAME_RULE
+from toft.core.paths import has_streams
+from toft.core.redact import redact
+from toft.core.scoped_paths import ScopedPath, hard_link_refused, unservable
 from toft.dispatch.downloads import refuse_existing, refuse_shared_names
 from toft.dispatch.files import (
     check_folder,
@@ -163,45 +165,71 @@ class Work:
         self.out = self.folder / OUT
         self.out.mkdir(parents=True)
 
-    def written(self, kit: str) -> list[str]:
-        """The files the kit left in `out`, by their names in it. KIT_OUTPUT_REFUSED for
-        anything storage would not take, and for what was written beside the folder; a file is
-        said by its place, as its name may come from the data."""
+    def written(self, kit: str, secrets: Sequence[str] = ()) -> list[str]:
+        """The files the kit left in `out`, by their names in it. `Refused` for anything
+        storage would not take, a name that holds one of `secrets`, and what was written beside
+        the folder."""
         beside = [p.name for p in self.folder.iterdir() if p.name != OUT]
         if beside:
-            raise refused(kit, f"wrote {len(beside)} file(s) outside the folder it was given")
+            raise Refused(kit, f"wrote {len(beside)} file(s) outside the folder it was given")
         found: list[str] = []
-        _collect(kit, self.out, "", found)
+        _collect(kit, self.out, "", found, secrets)
         return sorted(found)
 
 
-def _collect(kit: str, folder: ScopedPath, under: str, found: list[str]) -> None:
+def _collect(
+    kit: str, folder: ScopedPath, under: str, found: list[str], secrets: Sequence[str]
+) -> None:
     """Add each file in `folder` (`under` its name in the kit's own) to `found`."""
     for path in folder.iterdir():
-        place, name = f"file {len(found) + 1}", path.name
-        why = name_problem(name)
+        name = path_in_folder(under, path.name)
+        why = _problem(path, secrets)
         if why is not None:
-            raise refused(kit, f"{place} it wrote has a name that {why}")
-        if path.is_link():
-            raise refused(kit, f"{place} it wrote is a link")
+            raise Refused(kit, f"file {len(found) + 1} it wrote {why}", name)
         if path.is_dir():
-            _collect(kit, path, path_in_folder(under, name), found)
-        elif not path.is_file():
-            raise refused(kit, f"{place} it wrote is no regular file")
+            _collect(kit, path, name, found, secrets)
         else:
-            found.append(path_in_folder(under, name))
+            found.append(name)
         if len(found) > MAX_FILES:
-            raise refused(kit, f"it wrote more than {MAX_FILES:_} files")
+            raise Refused(kit, f"it wrote more than {MAX_FILES:_} files")
 
 
-def refused(kit: str, why: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.INVALID_INPUT,
-        "KIT_OUTPUT_REFUSED",
-        f"kit {kit}: {why}, so none of its files was kept",
-        f"A kit's files are regular files with plain names ({WINDOWS_NAME_RULE}): change what "
-        "names them (a param, or the data they are named after), or fix the kit's script.",
-    )
+def _problem(path: ScopedPath, secrets: Sequence[str]) -> str | None:
+    """Why storage would not take what the kit wrote at `path`, or None when it would."""
+    why = unservable(path.name)
+    if why is not None:
+        return f"has a name that {why}"
+    if secrets and redact(path.name, secrets) != redact(path.name):
+        return "has a secret of the profile in its name"
+    if path.is_link():
+        return "is a link"
+    if has_streams(path.os_path_itself()):
+        return "was given a name with a `:`, which Windows takes for a part of another file"
+    if path.is_dir():
+        return None
+    if not path.is_file():
+        return "is no regular file"
+    if hard_link_refused(path.stat(), None):
+        return "is a hard link: another file changes with it"
+    return None
+
+
+class Refused(HandlerError):
+    """KIT_OUTPUT_REFUSED: storage would not take what a kit wrote, so none of it is moved. The
+    message says a file by its place, as its name may come from the data and run history keeps
+    a message; `file` is the name, for the report."""
+
+    def __init__(self, kit: str, why: str, file: str | None = None) -> None:
+        see = "" if file is None else " Its name is in the report, under `file`."
+        super().__init__(
+            ErrorCategory.INVALID_INPUT,
+            "KIT_OUTPUT_REFUSED",
+            f"kit {kit}: {why}, so none of its files was kept",
+            f"A kit's files are regular files with plain names ({WINDOWS_NAME_RULE}): change "
+            "what names them (a param, or the data they are named after), or fix the kit's "
+            f"script.{see}",
+        )
+        self.file = file
 
 
 # -- testing the target before the kit runs ---------------------------------------------------

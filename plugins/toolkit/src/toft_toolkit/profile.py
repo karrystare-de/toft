@@ -50,35 +50,28 @@ def in_call(name: str, script: Script, context: HandlerContext) -> KitProfile:
     return job_profile(name, context, _reading(script))
 
 
-def config_of(
+def config_values(
     script: Script, profile: KitProfile | None, context: HandlerContext
-) -> tuple[Any, tuple[str, ...]]:
-    """The kit's `Config`, and the secret texts in it. Without a profile, its defaults;
-    PROFILE_REQUIRED when a setting has none."""
+) -> tuple[Mapping[str, Any], tuple[str, ...]]:
+    """What the kit's `Config` is made with, and the secret texts in it. Without a profile, its
+    defaults; PROFILE_REQUIRED when a setting has none."""
     if profile is None:
         lacking = [f.name for f in _fields(script) if required(f)]
         if lacking:
             raise _needs_profile(script.kit, lacking)
-        return _built(script, {}), ()
+        return {}, ()
     secrets = {f.name: f for f in _fields(script) if f.metadata.get("secret")}
     if not secrets:
-        return _built(script, profile.settings), ()
+        return profile.settings, ()
     text = job_secret(profile.name, context)
-    if text is not None:
-        context.mark_secret(text)
     parts = _parts(script.kit, profile.name, secrets, text)
     for part in parts.values():
         context.mark_secret(part)
-    held = tuple(dict.fromkeys([*parts.values(), *([text] if text else [])]))
-    return _built(script, {**profile.settings, **parts}), held
+    return {**profile.settings, **parts}, tuple(parts.values())
 
 
 def _fields(script: Script) -> tuple[dataclasses.Field[Any], ...]:
     return dataclasses.fields(script.config_cls)
-
-
-def _built(script: Script, values: Mapping[str, Any]) -> Any:
-    return script.config_cls(**values)
 
 
 def _reading(script: Script) -> Any:

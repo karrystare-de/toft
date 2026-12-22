@@ -21,6 +21,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import redact
 from toft.dispatch.files import disk_full
+from toft_toolkit.inputs import File
 from toft_toolkit.kits import Kit
 from toft_toolkit.params import PROFILE, Shape
 from toft_toolkit.script import failure_code
@@ -44,30 +45,69 @@ _PACKAGE = {
 # a hint that only helps someone who runs the script: its command, or its .env and the keys there
 _STANDALONE = re.compile(r"uv run|\.env\b|\.py\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
 
+_HEAD = 3  # characters of a path that say one may begin here: `C:\`, `/tm`
+_REST = re.compile(r"""[^"'<>|:*?\r\n]*""")  # the rest of a Windows path
+_SEPARATOR = re.compile(r"\\+")  # one, or as `repr` writes it
+
 
 class Words:
-    """The kit's texts as toft says them. `paths` are what a path the kit was given, or wrote,
-    is called in toft."""
+    """The kit's texts as toft says them. `path` says what a path the kit was given, or wrote,
+    is called in toft. A text is read once, however many paths there are: where one of them may
+    begin (`_HEAD` characters say so), the longest that is there is looked up."""
 
     def __init__(self, shape: Shape, secrets: Iterable[str]) -> None:
         self._shape = shape
         self._secrets = tuple(secrets)
-        self._paths: dict[str, str] = {}
+        self._labels: dict[str, str] = {}  # by each form a text may have a path in
+        self._begin: re.Pattern[str] | None = None  # where a form may; None: not made yet
+        self._lengths: list[int] = []  # of the forms, the longest first
+
+    @classmethod
+    def of(cls, shape: Shape, files: Iterable[File], secrets: Iterable[str] = ()) -> Words:
+        """The words of a call that reads `files`."""
+        made = cls(shape, secrets)
+        for file in files:
+            made.path(file.path, file.label)
+        return made
 
     def path(self, path: PurePath, label: str) -> None:
         """`path` is called `label` from here on, in each form a text may have it in."""
         for form in (str(path), path.as_posix(), repr(str(path))[1:-1]):
-            self._paths.setdefault(form, label)
+            self._labels.setdefault(form, label)
+        self._begin = None
 
     def text(self, text: str) -> str:
-        for form in sorted(self._paths, key=len, reverse=True):  # a file before its folder
-            text = text.replace(form, self._paths[form])
-        text = text.replace("\\", "/") if any(v in text for v in self._joined()) else text
+        """`text` with each path called what toft calls it, and no secret."""
+        text = self._called(text) if self._labels else text
         return redact(text, self._secrets) if self._secrets else text
 
-    def _joined(self) -> list[str]:
-        """A folder's name with a system's separator after it: a file in it we did not name."""
-        return [f"{label}\\" for label in self._paths.values()]
+    def _called(self, text: str) -> str:
+        if self._begin is None:
+            heads = sorted({re.escape(form[:_HEAD]) for form in self._labels})
+            self._begin = re.compile("|".join(heads))
+            self._lengths = sorted({len(form) for form in self._labels}, reverse=True)
+        out, at, seek = [], 0, 0
+        while (found := self._begin.search(text, seek)) is not None:
+            start = found.start()
+            for length in self._lengths:  # a file before its folder
+                label = self._labels.get(text[start : start + length])
+                if label is not None:
+                    break
+            else:
+                seek = start + 1
+                continue
+            out += [text[at:start], label]
+            at = seek = start + length
+            if text.startswith("\\", at):  # a file in a folder of ours that we did not name
+                rest = _REST.match(text, at)
+                assert rest is not None
+                out.append(_SEPARATOR.sub("/", rest[0]))
+                at = seek = rest.end()
+        return "".join([*out, text[at:]])
+
+    def said(self, exc: Exception) -> str:
+        """What the kit's own error says."""
+        return self.message(str(getattr(exc, "message", "")))
 
     def message(self, text: str) -> str:
         """A sentence of the kit's for a person: `text`, its flags as toft spells them."""
@@ -92,9 +132,9 @@ class Words:
         """The kit's result as the call's report has it, its warnings with it."""
         out: dict[str, Any] = {}
         for key, value in found.items():
-            name = str(key)
-            if name == WARNINGS:
+            if key == WARNINGS:
                 continue
+            name = self.text(str(key))
             out[f"kit_{name}" if name in OWN_KEYS else name] = self.value(value)
         if said := warnings_in(found):
             out[WARNINGS] = [self.message(w) for w in said]
@@ -120,9 +160,9 @@ def warned(kit: Kit, found: Mapping[str, Any]) -> tuple[Issue, ...]:
     )
 
 
-def failure(shape: Shape, exc: Any, *, profile: bool) -> HandlerError:
+def failure(shape: Shape, exc: Any, *, profile: bool, said: bool = True) -> HandlerError:
     """The kit's own error (`UtilError`) as toft's: its code, and what the kit's table says of
-    it. `profile` is whether the call named one."""
+    it. `profile` is whether the call named one, `said` whether a report holds its words."""
     code = failure_code(getattr(exc, "code", None))
     known = shape.script.failures.get(code)
     kit = shape.kit
@@ -132,6 +172,8 @@ def failure(shape: Shape, exc: Any, *, profile: bool) -> HandlerError:
         meaning, hint = _PACKAGE[code], f"{_install(kit)}. {SAID}"
     else:
         meaning, hint = "it stopped", _hint(shape, "", profile=profile)
+    if not said:
+        hint = hint.removesuffix(SAID).rstrip()
     category = _CATEGORY.get(getattr(exc, "exit_code", 1), ErrorCategory.EXTERNAL)
     return HandlerError(category, code, f"kit {kit.name}: {meaning}", hint)
 

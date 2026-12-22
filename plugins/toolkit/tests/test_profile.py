@@ -9,7 +9,18 @@ import pytest
 
 from toft.testing import add_profile, plan_of
 
-from .toolkit_helpers import error, folder, history, left_nothing, make_kit, ok, put, tree
+from .toolkit_helpers import (
+    as_json,
+    error,
+    folder,
+    history,
+    left_nothing,
+    log_of,
+    make_kit,
+    ok,
+    put,
+    tree,
+)  # fmt: skip
 
 FAR = ["segno>=1.6,<2"]
 PLACES = pytest.mark.parametrize("needs", [[], FAR], ids=["main", "job"])
@@ -41,7 +52,9 @@ def process(config, params):
     said = f"token is {config.token}"
     print(said)
     print(said, file=sys.stderr)
+    logging.getLogger("kit").addHandler(handler := logging.StreamHandler())
     logging.getLogger("kit").warning(said)
+    logging.getLogger("kit").removeHandler(handler)
     if params.mode == "raise":
         raise ValueError(said)
     if params.mode == "refuse":
@@ -49,7 +62,8 @@ def process(config, params):
     if params.out is not None:
         params.out.write_text("sent", encoding="utf-8")
     return {"host": config.host, "port": config.port, "wait": config.wait,
-            "length": len(config.token), "said_": said, "in_env": config.token in str(os.environ)}
+            "length": len(config.token), "said_": said, "in_env": config.token in str(os.environ),
+            f"key {config.token}": {config.token: [config.token]}}
 """
 OWN = 'writes = true\nplatform = "send"'
 
@@ -70,19 +84,26 @@ def test_a_kit_gets_its_settings_and_its_secret_from_a_profile(kits, start, need
     assert got["length"] == len(SECRET) and got["in_env"] is False
     assert SECRET not in json.dumps(res.to_dict(), default=str)
     assert got["said_"] == "token is <redacted>"
+    assert got["key <redacted>"] == {"<redacted>": ["<redacted>"]}
     left_nothing(s, SECRET)
+    assert log_of(s, res.run_id).count("token is <redacted>") == 3  # each way it said it
+    out, err = capfd.readouterr()
+    assert SECRET not in out + err
+    if not needs:  # a job's worker has a stdout of its own
+        assert out == "" and err.count("token is <redacted>") == 3
     assert tree(folder(s, "work")) == {"o.txt": "sent"}
 
 
 @PLACES
 @pytest.mark.parametrize(("mode", "code"), [("raise", "KIT_FAILED"), ("refuse", "NO_TOKEN")])
-def test_a_secret_is_in_no_error_and_no_history(kits, start, needs, mode, code):
+def test_a_secret_is_in_no_error_and_no_history(kits, start, needs, mode, code, capfd):
     s = send(kits, start, needs)
     add_profile(s, "p", "send", secret=SECRET)
     res = s.dispatch("toolkit.send", profile="p", mode=mode)
     e = error(res, code)
     assert SECRET not in json.dumps(res.to_dict(), default=str)
     left_nothing(s, SECRET)
+    assert SECRET not in "".join(capfd.readouterr())
     if mode == "refuse":  # its fix is the .env's, which toft has not
         assert ".env" not in e.hint and res.report["said"] == "token is <redacted>"
 
@@ -129,6 +150,31 @@ def test_the_profiles_level_goes_to_what_is_written(kits, start, needs):
     assert ok(s.dispatch("toolkit.send", profile="p")).classification == "restricted"
 
 
+STRICT = SEND.replace(
+    "    token: str",
+    """    def __post_init__(self):
+        if self.host == "bad":
+            raise UtilError("NO_TOKEN", 3, f"no host for {self.token}")
+        if self.host == "worse":
+            raise ValueError(self.token)
+
+    token: str""",
+)
+
+
+@PLACES
+@pytest.mark.parametrize(("host", "code"), [("bad", "NO_TOKEN"), ("worse", "KIT_FAILED")])
+def test_what_the_kits_settings_refuse_is_the_kits_error(kits, start, needs, host, code):
+    s = send(kits, start, needs, script=STRICT)
+    add_profile(s, "p", "send", secret=SECRET, settings={"host": host})
+    res = s.dispatch("toolkit.send", profile="p")
+    error(res, code)
+    if host == "bad":  # what its own error says is shown; a crash's words never are
+        assert res.report["said"] == "no host for <redacted>"
+    assert SECRET not in as_json(res)
+    left_nothing(s, SECRET)
+
+
 NEEDS = SEND.replace('token: str = field(default="", metadata', "token: str = field(metadata")
 NEEDS = NEEDS.replace('host: str = "localhost"', "host: str")
 
@@ -163,6 +209,26 @@ def test_several_secret_fields_take_a_json_secret(kits, start, needs):
 
     ok(s.dispatch("vault.edit", name="both", secret=json.dumps({"other": "0th3r-hunter2"})))
     assert ok(s.dispatch("toolkit.send", profile="both")).report["length"] == 0
+
+
+NAMED = TWO.replace(
+    '        params.out.write_text("sent", encoding="utf-8")',
+    """        params.out.write_text("sent", encoding="utf-8")
+        (params.out.parent / f"of-{config.other}.txt").write_text("x", encoding="utf-8")""",
+)
+
+
+@PLACES
+def test_a_file_named_after_a_secret_is_refused(kits, start, needs):
+    """Its name would be in the scope, in every list of it and in the runs that read it."""
+    s = send(kits, start, needs, script=NAMED)
+    add_profile(s, "p", "send", secret=json.dumps({"token": "t0k3n", "other": SECRET}))
+    res = s.dispatch("toolkit.send", profile="p", to_scope="work", to_name="o.txt")
+    e = error(res, "KIT_OUTPUT_REFUSED")
+    assert "file 2 it wrote has a secret of the profile in its name" in e.message
+    assert SECRET not in as_json(res)
+    assert tree(folder(s, "work")) == {}
+    left_nothing(s, SECRET)
 
 
 @PLACES

@@ -73,8 +73,9 @@ packages can't be installed together get a runtime each, and the call says so.
   it is done, so a call that fails leaves none of them.
 - **Levels.** The files get the highest level among the inputs and the profile. A scope below
   it is refused, unless `--allow-classification` says otherwise.
-- `KIT_OUTPUT_REFUSED`: the kit made a file whose name storage doesn't take (`CON`, `../x`),
-  two that are one on Windows, a link, or one outside its folder. Nothing was moved.
+- `KIT_OUTPUT_REFUSED`: the kit made a file whose name storage doesn't take (`CON`, `a:b`, an
+  accent as a character of its own), a name with the profile's secret in it, a link (a hard link
+  too), or one outside its folder. Nothing was moved. The report's `file` has the name.
 
 ### Settings and secrets
 
@@ -89,6 +90,9 @@ is shown. A kit with several secrets takes them from one JSON secret, such as
 The call's params, but for the fields a kit marks as data (regextest's lines), and an error's
 code, meaning and fix. What a kit found or said (`said`, `warnings`, its result) may hold your
 data, so you see it once, in the report, and it is not kept.
+
+What a kit prints goes to stderr, never to stdout, and is the run's log (`toft runs log RUN`),
+without the profile's secret: in main and in a job alike.
 
 ### Bundles
 
