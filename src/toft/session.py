@@ -635,6 +635,13 @@ class Session(_Facades):
 
     # -- calls --------------------------------------------------------------------------------
 
+    def operations(self) -> list[OperationInfo]:
+        """Every operation a call of this session may name (`s.<group>` reaches them), as its
+        module declares it: what a form or a list of commands is built from. The hidden and
+        the child-only ones, and those that need no tenant, are not there."""
+        reached = self._groups.reached.values()
+        return [info for group in reached for info in group.values()]
+
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:

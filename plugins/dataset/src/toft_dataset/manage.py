@@ -137,6 +137,10 @@ class Drop(DatasetHandler):
     what would go and changes nothing."""
 
     name = "dataset.drop"
+    asks_first = (
+        "The table goes to the trash, every version of it. toft dataset restore puts it "
+        "back, until the trash is emptied (toft storage gc)."
+    )
     params_cls = DropParams
     safety_tier = "S1"
     history_keys = ("table", "trash_id", "bytes", "artifact_id", "dry_run")

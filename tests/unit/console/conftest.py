@@ -27,8 +27,16 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Returns
-from toft.session import Session, TenantCommands
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    ModuleSpec,
+    NullRunStore,
+    OperationInfo,
+    Outcome,
+    Returns,
+)
+from toft.session import Session, TenantCommands, operations
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 
@@ -81,6 +89,11 @@ def _operations() -> tuple[ModuleSpec, ...]:
     )
 
 
+@functools.cache
+def _infos() -> list[OperationInfo]:
+    return operations()
+
+
 @dataclass
 class FakeSession:
     """A level's session: it keeps each call (how it was made, the operation, its params) and
@@ -91,6 +104,7 @@ class FakeSession:
     answers: Mapping[str, Answer]
     calls: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     closed: bool = False
+    token: str = field(default_factory=new_id)
 
     @functools.cached_property
     def _real(self) -> Dispatcher:
@@ -116,6 +130,9 @@ class FakeSession:
 
     def read(self, operation: str, /, **params: Any) -> ExecutionResult:
         return self._answer("read", operation, params)
+
+    def operations(self) -> list[OperationInfo]:
+        return [o for o in _infos() if not (o.hidden or o.child_only) and o.needs_tenant]
 
     def close(self) -> None:
         self.closed = True
@@ -284,10 +301,13 @@ def make_tenants(*names: str) -> None:
 
 
 @contextlib.contextmanager
-def over_own_sessions(**fields: Any) -> Iterator[Browser]:
+def over_own_sessions(
+    open_session: Callable[[str], Session] = lambda level: Session(level, opened_by="console"),
+    **fields: Any,
+) -> Iterator[Browser]:
     """A browser in a console over toft's own sessions."""
     console = Console(
-        open_session=lambda level: Session(level, opened_by="console"),
+        open_session=open_session,
         open_reader=lambda level: reader(level, None),
         open_commands=TenantCommands,
         pages=PAGES,

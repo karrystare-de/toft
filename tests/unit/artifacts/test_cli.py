@@ -33,14 +33,18 @@ def commands() -> list[str]:
 
 def test_the_commands_a_person_runs():
     assert commands() == [
-        "describe", "doctor", "find", "get", "graph", "link", "recent", "related", "search",
-        "set_stage", "set_status", "sort", "tag", "types", "unlink", "untag", "views",
+        "counts", "describe", "doctor", "find", "get", "graph", "link", "recent", "related",
+        "search", "set_stage", "set_status", "sort", "tag", "types", "undo", "unlink", "untag",
+        "views",
     ]  # fmt: skip
 
 
 def test_every_artifacts_command_takes_json(made, capsys):
     a, link = made["a"], made["link"]
+    with Session("acme") as s:
+        tagged = s.dispatch("artifacts.tag", id=a, tags=["draft"]).run_id
     words = {
+        "counts": ["--level", "all"],
         "describe": [a, "Q3 numbers"],
         "doctor": [],
         "find": ["--name", "report"],
@@ -55,6 +59,7 @@ def test_every_artifacts_command_takes_json(made, capsys):
         "sort": [a],
         "tag": [a, "q3", "finance"],
         "types": [],
+        "undo": [tagged],
         "unlink": [link],
         "untag": [a, "q3"],
         "views": ["pin", "--id", a],

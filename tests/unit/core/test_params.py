@@ -22,6 +22,7 @@ from toft.core.params import (
     MAX_NESTING,
     FieldInfo,
     Params,
+    Wrong,
     cli_mismatch,
     cli_value,
     describe,
@@ -31,6 +32,7 @@ from toft.core.params import (
     nested_too_deep,
     pairs_type,
     parse,
+    problems_in,
     sanitize,
     secret_values,
     too_deep,
@@ -1107,3 +1109,25 @@ def test_a_rest_field_keeps_the_words_as_given_from_the_cli():
     assert parse(Passed, {"scope": "p", "args": ["none"]}, from_cli=True).args == ("none",)
     (rest,) = [f for f in describe(Passed) if f.rest]
     assert rest.name == "args"
+
+
+def test_each_problem_is_told_by_its_field_in_the_words_parse_uses():
+    @dataclass(frozen=True, kw_only=True)
+    class P(Params):
+        name: str
+        size: int = 1
+        level: Literal["low", "high"] = "low"
+
+    raw = {"size": "many", "level": "hihg", "sise": "2"}
+    found = {p.field: p for p in problems_in(P, raw, from_cli=True)}
+    assert {name: p.kind for name, p in found.items()} == {
+        "name": Wrong.MISSING, "size": Wrong.TYPE, "level": Wrong.TYPE, "sise": Wrong.UNKNOWN,
+    }  # fmt: skip
+    assert "--size 1" in found["size"].fix and "high" in found["level"].fix
+    assert "size" in found["sise"].fix and "Pass `name`" in found["name"].fix
+    assert "many" not in repr(found) and "hihg" not in repr(found)
+    with pytest.raises(HandlerError) as e:
+        parse(P, raw, from_cli=True)
+    for p in found.values():
+        assert p.message in e.value.message and p.fix in e.value.hint
+    assert problems_in(P, {"name": "x", "size": "2"}, from_cli=True) == []

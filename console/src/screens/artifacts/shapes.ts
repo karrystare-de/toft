@@ -1,0 +1,90 @@
+// What the console says of artifacts (src/toft/console/screens/artifacts.py).
+import type { Count } from '../../counts'
+
+/** An artifact in a list, with its wide columns. A date is the server's, in UTC. */
+export interface Line {
+  id: string
+  type: string
+  name: string
+  status: string
+  stage: string | null
+  tags: string
+  kind: string | null
+  level: string
+  read_only: boolean
+  classification: string | null
+  module: string
+  links: number
+  broken: boolean
+  created_at: string
+  updated_at: string
+}
+export interface Found { artifacts: Line[]; more: boolean }
+export interface ArtifactCount extends Omit<Count, 'runs'> { artifacts: number }
+export interface Words { types: { type: string; module: string }[]; stages: string[]; links: string[] }
+
+/** What a search found, and where: `snippet` has `**` around each match. */
+export interface Hit {
+  id: string
+  type: string
+  name: string
+  level: string
+  status: string
+  snippet: string
+  kind: string | null
+  stage: string | null
+  tags: string
+  updated_at: string
+  read_only: boolean
+}
+export interface Hits { artifacts: Hit[]; more: boolean }
+
+export interface Kept { id: string; type: string; name: string; at: string }
+export interface View {
+  name: string
+  filter: Record<string, unknown>
+  columns: string[]
+  sort: string | null
+  pinned: boolean
+  /** How many it shows; null for one this toft can't run any more. */
+  artifacts?: number | null
+}
+export interface Saved { views: View[]; pins: Kept[]; recent: Kept[] }
+
+export interface Artifact {
+  id: string
+  type: string
+  name: string
+  module: string
+  description: string | null
+  tags: string[]
+  kind: string | null
+  stage: string | null
+  status: string
+  superseded_by: string | null
+  classification: string | null
+  made_in: string | null
+  created_at: string
+  updated_at: string
+  links_out: number
+  links_in: number
+}
+export interface Link {
+  link_id: string
+  direction: '->' | '<-'
+  type: string
+  /** The other end: an artifact's id, or `run:ID`. */
+  id: string
+  /** Its type, `run`, or `-` when it can't be read. */
+  end_type: string
+  name: string
+  /** Its status; `missing` when it is gone, `unread` when its level could not be read. */
+  status: string
+  /** `owner`, or the module that wrote it. */
+  written_by: string
+}
+export interface ArtifactPage {
+  artifact: Artifact
+  superseded_by: { id: string; name: string | null; type: string | null } | null
+  links: Link[]
+}

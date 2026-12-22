@@ -1,8 +1,9 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHistory, type Router, type RouteRecordRaw } from 'vue-router'
 import GlobalPage from './shell/GlobalPage.vue'
 import LaterPage from './shell/LaterPage.vue'
 import OpeningPage from './shell/OpeningPage.vue'
 import { GLOBAL, GROUPS, type Screen } from './screens'
+import { followTabs, resumed, startsAt } from './tabs'
 import { followVisits } from './visits'
 
 const pagesOf = (screen: Screen, before: string): RouteRecordRaw[] =>
@@ -20,20 +21,31 @@ function routesOf(screen: Screen): RouteRecordRaw[] {
   return pagesOf(screen, '/l/:level')
 }
 
-/** `/l/LEVEL/SCREEN...`, and `/global/SCREEN`; back and forward are the browser's own. */
-export function newRouter() {
+/** `/l/LEVEL/SCREEN...`, and `/global/SCREEN`. */
+const routes = (): RouteRecordRaw[] => {
+  const screens = GROUPS.flatMap((group) => group.screens)
+  return [
+    ...screens.flatMap(routesOf),
+    // Global's own addresses begin with /global; a level's screen under it asks for a level
+    ...(GLOBAL.pages ? pagesOf(GLOBAL, '') : [{ path: '/global', component: GlobalPage, meta: { title: 'Global' } }]),
+    ...screens.flatMap(({ path, label, across }) => (across ? [{ path: `/global/${path}`, component: across, meta: { title: label } }] : [])),
+    { path: '/global/:path(.+)', component: GlobalPage, props: true, meta: { title: 'Global' } },
+    { path: '/', component: OpeningPage },
+    { path: '/:path(.*)', component: OpeningPage, props: { lost: true } },
+  ]
+}
+
+/** The page's router: back and forward are the browser's own. */
+export function newRouter(): Router {
   const router = createRouter({
     history: createWebHistory('/'),
-    routes: [
-      ...GROUPS.flatMap((group) => group.screens.flatMap(routesOf)),
-      // Global's own addresses begin with /global; a level's screen under it asks for a level
-      ...(GLOBAL.pages ? pagesOf(GLOBAL, '') : [{ path: '/global', component: GlobalPage, meta: { title: 'Global' } }]),
-      { path: '/global/:path(.+)', component: GlobalPage, props: true, meta: { title: 'Global' } },
-      { path: '/', component: OpeningPage },
-      { path: '/:path(.*)', component: OpeningPage, props: { lost: true } },
-    ],
-    scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+    routes: routes(),
+    scrollBehavior: (_to, _from, saved) => saved ?? { top: startsAt() },
   })
-  followVisits(router)
+  followTabs(router)
+  followVisits(router, resumed)
   return router
 }
+
+/** The router of the page beside it, with a history of its own. */
+export const besideRouter = (): Router => createRouter({ history: createMemoryHistory('/'), routes: routes() })

@@ -73,7 +73,12 @@ ORDER = tuple(Action)
 class DoctorParams(Params):
     repair: bool = field(
         default=False,
-        metadata={"help": "Fix what is found; without it, only list it and how to fix it."},
+        metadata={
+            "help": "Fix what is found; without it, only list it and how to fix it.",
+            "asks_first": {
+                True: "A link whose other end is gone is deleted, and toft keeps no copy of it."
+            },
+        },
     )
 
 

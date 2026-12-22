@@ -4,6 +4,10 @@ const SHAPES = {
   forward: 'M9 6l6 6-6 6',
   search: 'M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M20 20l-3.5-3.5',
   plus: 'M12 5v14M5 12h14',
+  tab: 'M4 19V6h6l2 3h8v10zM12 11.5v5M9.5 14h5',
+  beside: 'M4 5h16v14H4zM12 5v14',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  close: 'M7 7l10 10M17 7L7 17',
 }
 defineProps<{ shape: keyof typeof SHAPES }>()
 </script>

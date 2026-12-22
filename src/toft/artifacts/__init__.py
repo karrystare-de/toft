@@ -12,14 +12,15 @@ from toft.artifacts.graph import HANDLERS as _GRAPH
 from toft.artifacts.owners import HANDLERS as _OWNERS
 from toft.artifacts.reads import HANDLERS as _READS
 from toft.artifacts.search import HANDLERS as _SEARCH
-from toft.artifacts.views import Views
+from toft.artifacts.undo import HANDLERS as _UNDO
+from toft.artifacts.views import HANDLERS as _VIEWS
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ModuleSpec, NameSource, Shortcut
 from toft.dispatch.fetch import LAKE_TABLE
 
-HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, Views, Doctor)
+HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_UNDO, *_VIEWS, Doctor)
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
 # lake, by name), `project` (a project, by name), `profile` (a vault profile, by name),

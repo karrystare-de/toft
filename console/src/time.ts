@@ -17,6 +17,20 @@ export function startedAt(iso: string | null | undefined, now = new Date()): str
   return at.toDateString() === now.toDateString() ? `${time}:${two(at.getSeconds())}` : `${day} ${time}`
 }
 
+/** How long ago `iso` was, in its largest unit: `3 min ago`, `5 days ago`. */
+export function ago(iso: string | null | undefined, now = new Date()): string {
+  const at = read(iso)
+  if (!at) return NONE
+  const min = Math.floor((now.getTime() - at.getTime()) / 60_000)
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min ago`
+  const hours = Math.floor(min / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 60) return `${days} day${days === 1 ? '' : 's'} ago`
+  return days < 730 ? `${Math.floor(days / 30)} months ago` : `${Math.floor(days / 365)} years ago`
+}
+
 const dayOf = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
 
 /** The start of today here, as an operation's `since` takes it. */

@@ -64,6 +64,9 @@ IfExists = Literal["fail", "overwrite", "skip"]
 IF_EXISTS_FIELD = {
     "help": "What to do with a file that is there: fail (the default), overwrite or skip.",
     "was": {"--overwrite": "--if-exists overwrite"},
+    "asks_first": {
+        "overwrite": "A file that is already there is replaced, and toft keeps no copy of it."
+    },
 }
 
 _EXTENSIONS: dict[str, FileFormat] = {

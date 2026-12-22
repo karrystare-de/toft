@@ -1249,6 +1249,7 @@ class Git(ProjectHandler):
     """Run the machine's git in the project's folder, with its hooks and fsmonitor off."""
 
     name = "storage.git"
+    asks_first = "git can drop commits and changes, and toft can't bring them back."
     params_cls = GitParams
     history_keys = ("command", "exit_code")
 
