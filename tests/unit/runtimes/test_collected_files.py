@@ -9,6 +9,7 @@ to change something before the next session finishes it (`finish_left_jobs`)."""
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
 import shutil
@@ -23,11 +24,12 @@ from typing import Any
 import pytest
 
 import toft_echo
+from toft.cli.main import main
 from toft.contracts import ExecutionResult
 from toft.core.paths import FILES
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, NullRunStore, finishing
 from toft.dispatch.jobs import LOG_FILE, RESULT_FILE
 from toft.runtimes.jobs import MAX_TRIES
 from toft.session import Session
@@ -364,6 +366,53 @@ def test_a_temp_scope_swapped_for_a_link_gets_no_further(s, outside, link, link_
         assert (collected["status"], codes(shown(s, run_id))) == ("partial", ["NOT_STAGED"])
         assert files() == {} and sorted(os.listdir(there)) == kept
         assert not os.path.lexists(folder)
+
+
+# -- what the owner is told ----------------------------------------------------------------------
+
+
+def test_a_session_says_which_job_it_finished_and_where_its_files_are(box, capsys):
+    kept = {"to_scope": "raw", "to_dir": "kept", "if_exists": "skip"}
+    killed_mid_job(box, "remote.download", name="*.csv", **kept)
+    run_id = killed_mid_job(box, "remote.download", name="*.csv", to_scope="raw", to_dir="in")
+    for folder in ("kept", "in"):  # made meanwhile
+        ok(box.dispatch("storage.write_file", b"mine", scope="raw", path=f"{folder}/b.csv"))
+    capsys.readouterr()
+    with session():
+        out, err = capsys.readouterr()
+    assert (out, err.splitlines()) == (
+        "",
+        [
+            "toft: finished remote.download, left by a session that is gone: 1 file in raw:kept, "
+            "1 file there already, kept",
+            "toft: warning: remote.download, left by a session that is gone, ended partial "
+            f"(1 file in raw:in). See why: toft runs show {run_id}",
+        ],
+    )
+
+
+def test_a_command_says_it_on_stderr_and_its_json_stays_json(s, capsys):
+    left(s)
+    capsys.readouterr()
+    assert main(["--tenant", "acme", "storage", "list", "--json"]) == 0
+    out, err = capsys.readouterr()
+    assert json.loads(out)["status"] == "success"
+    assert "toft: finished echo.stage" in err and "1 file in raw" in err
+
+
+def test_a_session_that_takes_long_to_finish_a_job_says_what_it_does(s, capsys, monkeypatch):
+    left(s)
+    monkeypatch.setattr(finishing, "SLOW_S", 0.01)
+    said: list[str] = []
+
+    def as_it_moves(_: str, name: str) -> None:
+        if name == "a.txt":
+            said.append(until(lambda: capsys.readouterr().err, "it said nothing"))
+
+    on_each_move(monkeypatch, as_it_moves)
+    with session():
+        assert said == [f"{finishing.working('echo.stage')}\n"]
+        assert "toft: finished echo.stage" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("what", ["a folder", "read-only"])

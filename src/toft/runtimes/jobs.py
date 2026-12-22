@@ -42,6 +42,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.dispatch.apply import Progress
 from toft.dispatch.calls import Temp
+from toft.dispatch.finishing import said_when_slow
 from toft.dispatch.jobs import JobGrants, JobReport, finish_job, read_result
 
 JOB_STARTED = "sessions.job_started"
@@ -155,7 +156,8 @@ def _finish(context: HandlerContext, job: JobReport) -> ExecutionResult | None:
     end_first = progress is None or progress.give_up
     if end_first and not take_end(context, job.ticket_id, status):
         return None
-    finished = finish_job(context, job, kept, problem, progress)
+    with said_when_slow(job.operation):
+        finished = finish_job(context, job, kept, problem, progress)
     if not end_first:
         take_end(context, job.ticket_id, status)
     if taken:
@@ -251,9 +253,13 @@ class Collect(Handler):
 
 
 def _finished_row(run: ExecutionResult) -> dict[str, Any]:
-    """What the collect says of a job it finished: its run, how it ended, and the files it
-    wrote, if any, as the call's own report lists them."""
-    row: dict[str, Any] = {"run_id": run.run_id, "status": run.status.value}
+    """What the collect says of a job it finished: its run and operation, how it ended, and
+    the files it wrote, if any, as the call's own report lists them."""
+    row: dict[str, Any] = {
+        "run_id": run.run_id,
+        "operation": run.operation,
+        "status": run.status.value,
+    }
     if "files" in run.report:
         row["files"] = run.report["files"]
     return row

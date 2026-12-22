@@ -96,6 +96,7 @@ from toft.dispatch import (
     RunStore,
     Shortcut,
     failed_result,
+    finishing,
     runlog,
 )
 from toft.notebook import MODULE as NOTEBOOK
@@ -1022,11 +1023,14 @@ class Session(_Facades):
 
     def _collect(self, dispatcher: Dispatcher) -> None:
         """Finish the jobs whose worker and main are both gone (`runtimes.collect`): a job a
-        restarted kernel left applies its result once, here. What fails goes to the debug
-        log: it never stops the session, and the job is finished at the next try."""
+        restarted kernel left applies its result once, here, and the owner is told
+        (`toft.finishing`). What fails goes to the debug log: it never stops the session, and
+        the job is finished at the next try."""
         if not self._keeps_runs or COLLECT not in self._ops:
             return
         collected = dispatcher.session_call(COLLECT)
+        for row in collected.report.get("collected", ()):
+            finishing.say(finishing.finished(row))
         for issue in (*collected.errors, *collected.warnings):
             log.debug("finishing jobs: %s: %s", issue.code, issue.message)
 
