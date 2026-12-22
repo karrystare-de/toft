@@ -41,7 +41,7 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params, parse, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch.apply import apply_result
+from toft.dispatch.apply import Progress, apply_result
 from toft.dispatch.dispatcher import FinishedJob
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Placement
 from toft.dispatch.runlog import Capture, RunLog
@@ -231,11 +231,13 @@ def finish_job(
     job: JobReport,
     kept: RuntimeResult | None,
     missing: HandlerError,
+    progress: Progress | None = None,
 ) -> ExecutionResult:
     """Finish the run of `job` (its grant record), whose main is gone, with the result its
     worker `kept` (None: the run fails with `missing`): applied as `apply_result` applies a
     live one, held against the grant record, with the worker's whole log as its run log and
-    where it ran (`JobReport.placement`) in its history."""
+    where it ran (`JobReport.placement`) in its history. `progress`: how far sessions that
+    died finishing it got."""
     finishing = FinishedJob(
         run_id=job.run_id,
         operation=job.operation,
@@ -247,7 +249,8 @@ def finish_job(
     def apply() -> Outcome:
         if kept is None:
             raise missing
-        return apply_result(context, grant_ticket(job, tenant=context.tenant.name), kept)
+        ticket = grant_ticket(job, tenant=context.tenant.name)
+        return apply_result(context, ticket, kept, progress)
 
     return context.dispatcher.finish_job(context, finishing, apply)
 

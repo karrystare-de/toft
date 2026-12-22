@@ -9,15 +9,20 @@ of one call; killing it is what a restarted kernel, or a killed terminal, is."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 import toft_echo
+from toft.core.catalog import Catalog
 from toft.dispatch import ModuleSpec
 from toft.modules import MODULES
 from toft.session import Session
@@ -121,3 +126,66 @@ def collector_killed_before(name: str, watch: Callable[[int], Any]) -> None:
     watch(collector.pid)
     _, said = collector.communicate()
     assert collector.returncode == 9, said
+
+
+class Died(BaseException):
+    """What a step of a process that is gone raises (`dying`)."""
+
+
+@contextmanager
+def dying(at: int) -> Iterator[list[str]]:
+    """Every change this process makes on disk or in a catalog is a step; before step `at` it
+    dies: that step and each later one fails, so nothing changes any more, as after a kill.
+    Gives the steps so far. A lock file is no step: the system frees a killed process's
+    locks."""
+
+    def before(steps: list[str], change: Callable[[], Any]) -> Any:
+        if len(steps) >= at:
+            raise Died
+        return change()
+
+    with _each_step(before) as steps:
+        yield steps
+
+
+@contextmanager
+def stopped(at: int) -> Iterator[list[str]]:
+    """As `dying`, but Ctrl-C right after step `at`: the process goes on, and cleans up."""
+
+    def after(steps: list[str], change: Callable[[], Any]) -> Any:
+        done = change()
+        if len(steps) == at:
+            raise KeyboardInterrupt
+        return done
+
+    with _each_step(after) as steps:
+        yield steps
+
+
+@contextmanager
+def _each_step(take: Callable[[list[str], Callable[[], Any]], Any]) -> Iterator[list[str]]:
+    steps: list[str] = []
+
+    def step(what: str, change: Callable[[], Any]) -> Any:
+        steps.append(what)
+        return take(steps, change)
+
+    def wrapped(real: Callable[..., Any], name: str) -> Callable[..., Any]:
+        def call(path: Any, *args: Any, **kwargs: Any) -> Any:
+            change = functools.partial(real, path, *args, **kwargs)
+            return change() if str(path).endswith(".lock") else step(name, change)
+
+        return call
+
+    def execute(self: Catalog, sql: str, *args: Any, **kwargs: Any) -> Any:
+        change = functools.partial(ran, self, sql, *args, **kwargs)
+        words = sql.split()
+        written = words[0] in ("INSERT", "UPDATE", "DELETE")
+        return step(" ".join(words[:3]), change) if written else change()
+
+    ran = Catalog.execute
+    with pytest.MonkeyPatch.context() as patched:
+        for name in ("rename", "replace", "link", "unlink", "remove", "rmdir"):
+            patched.setattr(os, name, wrapped(getattr(os, name), name))
+        patched.setattr(Catalog, "execute", execute)
+        yield steps

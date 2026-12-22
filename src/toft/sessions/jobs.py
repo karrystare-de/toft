@@ -4,7 +4,9 @@ once, what the sweeps keep, and the cancel.
 
 These are hidden steps of other modules' work, never runs of their own, each for the module
 that takes it: `job_started`, `job_ended` and `jobs_to_collect` for the runtimes module (its
-executor, and the collect a session runs), `job_temps` for storage's sweeps (and
+executor, and the collect a session runs, which also takes `job_finishing` and
+`job_effect_applied`: what a session that dies meanwhile leaves the next one to go on from),
+`job_temps` for storage's sweeps (and
 `jobs_to_collect`, for the temp scopes a session may take over), `running_job` and
 `cancel_job` for the runs module (`runs.show` and `runs.log`, `runs.cancel`). A job's worker is
 named by its identity (`toft.core.processes`), so any process tells whether it still runs, and
@@ -62,6 +64,18 @@ class JobStartedParams(Params):
 class JobEndedParams(Params):
     ticket_id: str = field(metadata={"help": "The job's ticket id."})
     status: JobStatus = field(metadata={"help": "done, cancelled or lost."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobFinishingParams(Params):
+    ticket_id: str = field(metadata={"help": "The job's ticket id."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class JobEffectParams(Params):
+    ticket_id: str = field(metadata={"help": "The job's ticket id."})
+    place: int = field(metadata={"help": "The deferred write's place in its result, from 0."})
+    result: str = field(metadata={"help": "JSON: the ExecutionResult it gave."})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -163,6 +177,38 @@ class JobEnded(_JobStep):
         return Outcome(report={**job_report(now), "claimed": claimed is not None})
 
 
+class JobFinishing(_JobStep):
+    """Begin to finish a job whose worker and main are both gone, before its result is
+    applied: how many `tries` that makes since a deferred write of it was last applied, and
+    each one applied so far (`applied`: its place, what it gave). It stays running, so every
+    sweep keeps its temp scope and another session goes on with it if this one dies, but it
+    can't be cancelled any more. `claimed` is False when it was not running."""
+
+    name = "sessions.job_finishing"
+    params_cls = JobFinishingParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        ticket_id = request.params.ticket_id
+        with self.catalog(request) as catalog:
+            job = catalog.job_finishing(ticket_id)
+            applied = catalog.effects_applied(ticket_id)
+        tries = 0 if job is None else job.tries
+        return Outcome(report={"claimed": job is not None, "tries": tries, "applied": applied})
+
+
+class JobEffectApplied(_JobStep):
+    """Keep what a deferred write gave, once it is applied for a job being finished."""
+
+    name = "sessions.job_effect_applied"
+    params_cls = JobEffectParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: JobEffectParams = request.params
+        with self.catalog(request) as catalog:
+            catalog.effect_applied(p.ticket_id, p.place, p.result)
+        return Outcome()
+
+
 class JobsToCollect(_JobStep):
     """The running jobs whose worker and main are both gone, of this tenant and environment:
     a session of both finishes them (reads their result once, and applies it, under the
@@ -245,7 +291,7 @@ class CancelJob(_JobStep):
             job = catalog.job_of_run(p.run_id)
             claimed = None if job is None else catalog.job_ended(job.ticket_id, JobStatus.CANCELLED)
         if claimed is None:
-            raise not_a_running_job(p.run_id)
+            raise not_a_running_job(p.run_id, being_finished=job is not None and job.tries > 0)
         told = ask_to_stop(claimed.temp_folder)
         stopped = _gone_within(claimed, STOP_WAIT_S if told else 0.0)
         ended = end(claimed.worker)  # what it started too, whether it stopped or not
@@ -315,11 +361,12 @@ def _now() -> str:
     return sessions_catalog.now().isoformat(timespec="seconds")
 
 
-def not_a_running_job(run_id: str) -> HandlerError:
+def not_a_running_job(run_id: str, *, being_finished: bool = False) -> HandlerError:
+    now = ": its job ended, and a session puts what it made into place" if being_finished else ""
     return HandlerError(
         ErrorCategory.CONFLICT,
         "NOT_A_RUNNING_JOB",
-        f"run {run_id} is not a running job",
+        f"run {run_id} is not a running job{now}",
         "Only a runtime call that is still running can be cancelled; a cursor closes with its "
         f"session. See what it did: toft runs show {run_id}; the running jobs: toft sessions "
         "list",
@@ -338,6 +385,8 @@ def _no_job(ticket_id: str) -> HandlerError:
 HANDLERS: tuple[type[Handler], ...] = (
     JobStarted,
     JobEnded,
+    JobFinishing,
+    JobEffectApplied,
     JobsToCollect,
     JobTemps,
     RunningJob,

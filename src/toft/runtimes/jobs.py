@@ -16,26 +16,31 @@ its end all the same, and a session finishes it (`collect`, the session runs
 1. it takes the job's temp scope over from the session that is gone
    (`storage.temp_take_over`), so the files the job staged there are its own to move into
    place. While another session has it (SESSION_LIVE), that one finishes the job;
-2. it reads the result the worker kept there (`toft.dispatch.jobs`), and takes the job's end
-   once;
+2. it begins (`sessions.job_finishing`; from here the job can't be cancelled), and reads the
+   result the worker kept there (`toft.dispatch.jobs`);
 3. it holds the result against the grant record (TICKET_MISMATCH for another ticket; an
    effect the record does not grant, or whose grant is used, is never applied), applies it
-   through the normal gates, and finishes the job's run with the worker's log as its run log;
-4. it discards the temp scope, as a live call does.
+   through the normal gates, and finishes the job's run with the worker's log as its run log.
+   What each effect gave is kept as it is applied (`sessions.job_effect_applied`);
+4. it takes the job's end, once, and discards the temp scope, as a live call does.
 
-The scope first, then the end: until its end is taken the job still counts as running, so every
-sweep keeps its temp scope, and from then on the scope is an open session's. A session that dies
-after 1 leaves the job as it found it, for the next one; one that dies after 2 leaves a temp
-scope for the next sweep, and what it had not yet moved is not moved later."""
+Until its end is taken the job counts as running, so every sweep keeps its temp scope. So a
+session that dies on the way, or is stopped with Ctrl-C, leaves the job to the next one, or to
+its own next call, which goes on from there: an effect that was applied is not applied again,
+and the one that was being applied is, for which storage knows a file it had moved already. A
+job whose next effect ended `MAX_TRIES` sessions is ended without it (EFFECTS_GIVEN_UP)."""
 
 from __future__ import annotations
 
+import json
+import threading
 from collections.abc import Mapping
 from typing import Any
 
 from toft.contracts import ExecutionResult, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
+from toft.dispatch.apply import Progress
 from toft.dispatch.calls import Temp
 from toft.dispatch.jobs import JobGrants, JobReport, finish_job, read_result
 
@@ -43,7 +48,13 @@ JOB_STARTED = "sessions.job_started"
 JOB_ENDED = "sessions.job_ended"
 TO_COLLECT = "sessions.jobs_to_collect"
 JOB_RUNNING = "runs.job_running"
+JOB_FINISHING = "sessions.job_finishing"
+EFFECT_APPLIED = "sessions.job_effect_applied"
 TAKE_OVER = "storage.temp_take_over"
+MAX_TRIES = 5  # how many sessions may end on one effect of a job before it is given up
+
+_finishing: set[str] = set()  # the tickets of the jobs this process is finishing now
+_finishing_guard = threading.Lock()
 
 
 def record_started(
@@ -102,34 +113,80 @@ def collect(context: HandlerContext) -> list[ExecutionResult]:
 
 
 def _collect_one(context: HandlerContext, job: JobReport) -> ExecutionResult | None:
-    """Finish one job, once: None when another session has it, or took its end first."""
-    if not _took_over(context, job):
+    """Finish one job, once: None when another session has it, or took its end first, or
+    another thread of this process is finishing it."""
+    mine = False
+    try:
+        with _finishing_guard:
+            mine = job.ticket_id not in _finishing
+            _finishing.add(job.ticket_id)
+        return _finish(context, job) if mine else None
+    finally:  # Ctrl-C too: this session's next call goes on with it
+        if mine:
+            _finishing.discard(job.ticket_id)
+
+
+def _finish(context: HandlerContext, job: JobReport) -> ExecutionResult | None:
+    taken = _took_over(context, job)
+    if taken is None:
         return None
-    problem: HandlerError | None = None
+    progress = None
+    if taken:
+        begun = context.dispatch(JOB_FINISHING, ticket_id=job.ticket_id).report
+        if begun["claimed"]:
+            progress = _progress(context, job, begun)
+        else:  # it was cancelled meanwhile: what it staged is of no use
+            context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
+            return None
+    problem = _ended_with_main(job) if job.ends_with_main else _lost(job)
     try:
         kept = read_result(job.temp_folder)
     except HandlerError as exc:  # a file that is no result: the run fails with what it was
         kept, problem = None, exc
-    if not take_end(context, job.ticket_id, "done" if kept is not None else "lost"):
-        return None  # cancelled, or another thread of this session has it, scope and all
-    missing = _ended_with_main(job) if job.ends_with_main else _lost(job)
-    finished = finish_job(context, job, kept, problem or missing)
-    # one the OS will not delete yet is this session's closing sweep's
-    context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
+    status = "done" if kept is not None else "lost"
+    # Its end first where no session goes on with it after this one: with no temp scope to
+    # have, only the end makes the job this session's; and one given up is never tried again.
+    end_first = progress is None or progress.give_up
+    if end_first and not take_end(context, job.ticket_id, status):
+        return None
+    finished = finish_job(context, job, kept, problem, progress)
+    if not end_first:
+        take_end(context, job.ticket_id, status)
+    if taken:
+        # one the OS will not delete yet is this session's closing sweep's
+        context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
     return finished
 
 
-def _took_over(context: HandlerContext, job: JobReport) -> bool:
-    """Take the job's temp scope over, with the files it staged. False when a later try may
-    do better, so the job's end is left to it: another session has the scope (SESSION_LIVE,
-    or it took the job's end meanwhile), or its lock or the catalog could not be used. A scope
-    that no try can take (gone, or no scope of a job's) stops nothing: the run then ends with
-    what is wrong."""
+def _progress(context: HandlerContext, job: JobReport, begun: Mapping[str, Any]) -> Progress:
+    """How far the sessions that began to finish `job` before got (`begun`: what
+    `sessions.job_finishing` says), and how this one keeps what it applies."""
+
+    def keep(place: int, result: ExecutionResult) -> None:
+        text = json.dumps(result.to_dict(), default=str)
+        # not kept, it only matters if this session dies too: never why the job fails
+        context.dispatch(
+            EFFECT_APPLIED, check=False, ticket_id=job.ticket_id, place=place, result=text
+        )
+
+    applied = {
+        place: ExecutionResult.from_dict(json.loads(text), "an effect applied before")
+        for place, text in begun["applied"]
+    }
+    return Progress(applied, keep, give_up=begun["tries"] > MAX_TRIES)
+
+
+def _took_over(context: HandlerContext, job: JobReport) -> bool | None:
+    """Take the job's temp scope over, with the files it staged: whether it is this
+    session's now. None when a later try may do better, so the job is left to it: another
+    session has the scope (SESSION_LIVE, or it took the job's end meanwhile), or its lock or
+    the catalog could not be used. A scope that no try can take (gone, or no scope of a
+    job's) stops nothing: the run then ends with what is wrong."""
     try:
-        context.dispatch(TAKE_OVER, scope=job.temp_scope)
+        return bool(context.dispatch(TAKE_OVER, scope=job.temp_scope).report["taken"])
     except HandlerError as exc:
-        return exc.category not in (ErrorCategory.CONFLICT, ErrorCategory.RESOURCE)
-    return True
+        later = exc.category in (ErrorCategory.CONFLICT, ErrorCategory.RESOURCE)
+        return None if later else False
 
 
 def _lost(job: JobReport) -> HandlerError:

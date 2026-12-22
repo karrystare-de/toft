@@ -836,8 +836,13 @@ class Session(_Facades):
             own = self._carry_on(own, context, store, carry)
             context = own_context(own, context)
         expires_at = self._record_open(own)
-        self._sweep(own, closing=False)
-        self._collect(own)
+        try:
+            self._sweep(own, closing=False)
+            self._collect(own)
+        except BaseException:  # Ctrl-C: it never opened, so it is not listed, and lets go
+            self._close_record(own)
+            _close_quietly(own)
+            raise
         self._token, self._store, self._expires_at = token, store, expires_at
         self._context, self._own = context, own
 

@@ -8,11 +8,14 @@ to change something before the next session finishes it (`finish_left_jobs`)."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -25,17 +28,26 @@ from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.dispatch.jobs import LOG_FILE, RESULT_FILE
+from toft.runtimes.jobs import MAX_TRIES
 from toft.session import Session
 from toft.sessions import MODULE as SESSIONS
-from toft.sessions.catalog import JobRecord, SessionsCatalog
+from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 from toft.storage import MODULE as STORAGE
+from toft.storage import temp
 from toft.storage.catalog import StorageCatalog
 from toft.storage.temp_folders import SCOPES
-from toft.testing import finish_left_jobs, inline_session, killed_mid_job, ok, on_each_move
+from toft.testing import (
+    RemoteBox,
+    finish_left_jobs,
+    inline_session,
+    killed_mid_job,
+    ok,
+    on_each_move,
+)
 
 from ..storage.test_temp import RUNTIMES, by
 from .executor_helpers import WAIT_S
-from .kernels import Kernel, collector_killed_before, session
+from .kernels import Died, Kernel, collector_killed_before, dying, session, stopped
 
 
 def tenant(name: str = "acme") -> TenantContext:
@@ -357,21 +369,20 @@ def test_one_job_that_cannot_be_finished_whole_stops_no_other(s):
 def test_sessions_that_finish_it_at_the_same_time_write_it_once(s, monkeypatch):
     """Each of four sessions finds the job; one has it, and writes its file once."""
     moved: list[str] = []
-    on_each_move(monkeypatch, lambda name, _: moved.append(name))
+    on_each_move(monkeypatch, lambda _, name: moved.append(name))
     runs = [left(s, to_name=f"{n}.txt") for n in range(3)]
-    start, done = threading.Barrier(4), []
+    start = threading.Barrier(4)
 
-    def finish() -> None:
-        start.wait()
-        done.extend(row["run_id"] for row in finish_left_jobs(s))
+    def finish() -> list[str]:
+        start.wait(WAIT_S)
+        return [row["run_id"] for row in finish_left_jobs(s)]
 
-    threads = [threading.Thread(target=finish) for _ in range(4)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(WAIT_S)
-    done.extend(row["run_id"] for row in finish_left_jobs(s))  # one a session left to another
+    with ThreadPoolExecutor(4) as threads:
+        sessions = [threads.submit(finish) for _ in range(4)]
+    done = [run for each in sessions for run in each.result()]  # what a thread raised, raised
+    done += [row["run_id"] for row in finish_left_jobs(s)]  # one a session left to another
     assert sorted(done) == sorted(runs)
+    assert sorted(name for name in moved if name.endswith(".txt")) == ["0.txt", "1.txt", "2.txt"]
     assert files() == {f"{n}.txt": "the job's" for n in range(3)}
     assert left_in_temp() == NOTHING and jobs() == []
 
@@ -404,14 +415,14 @@ def test_calls_on_threads_of_one_session_finish_it_once(create, monkeypatch):
 
 
 def test_a_sweep_as_the_file_is_moved_keeps_the_temp_scope(s, monkeypatch):
-    """The job's end is taken by then, so no sweep keeps its temp scope as a running job's:
-    it stays as an open session's."""
+    """The job counts as running until its files are in place, and its temp scope is an open
+    session's by then: either keeps it."""
     left(s)
     swept: list[dict[str, Any]] = []
 
     def sweep(_: str, name: str) -> None:
         if name == "a.txt" and not swept:
-            assert jobs() == []
+            assert len(jobs()) == 1
             with other_session() as other:
                 swept.append(a_sweep(other))
 
@@ -443,14 +454,180 @@ def test_a_session_that_dies_before_it_takes_the_end_leaves_the_job_to_the_next(
     assert left_in_temp() == NOTHING
 
 
-def test_a_session_killed_as_it_moves_the_files_leaves_what_a_sweep_removes(s, process_watch):
-    """A real process, killed after the first of two files: what it moved is there once, the
-    other is never moved later, and the next session sweeps the temp scope."""
-    left(s, folder=True)
+def test_a_session_killed_as_it_moves_the_files_is_carried_on_by_the_next(s, process_watch):
+    """A real process, killed after the first of two files: that one is there once, and the
+    next session moves the other."""
+    run_id = left(s, folder=True)
     collector_killed_before("second.txt", process_watch)
-    assert files() == {"a.txt": "the job's"} and jobs() == []
-    assert left_in_temp() != NOTHING
-    ok(s.dispatch("storage.write_file", b"", scope="raw", path="a.txt", if_exists="overwrite"))
-    with session():
-        assert left_in_temp() == NOTHING
-        assert files() == {"a.txt": ""}  # not written again
+    assert files() == {"a.txt": "the job's"} and [j.run_id for j in jobs()] == [run_id]
+    ok(s.dispatch("storage.write_file", b"mine", scope="raw", path="a.txt", if_exists="overwrite"))
+    with session() as after:
+        assert files() == {"a.txt": "mine", "second.txt": "the job's"}  # none written again
+        assert shown(after, run_id)["status"] == "success"
+        assert left_in_temp() == NOTHING and jobs() == []
+
+
+@pytest.fixture
+def box() -> Iterator[Session]:
+    """A session with a plugin whose download is one write per file, two of them."""
+    remote = RemoteBox()
+    remote.files = {"a.csv": b"one", "b.csv": b"two"}
+    with inline_session("acme", modules=(remote.module, toft_echo.MODULE)) as opened:
+        ok(opened.dispatch("storage.create", scope="raw", classification="internal"))
+        yield opened
+
+
+DOWNLOAD = ("remote.download", {"name": "*.csv"}, {"a.csv": "one", "b.csv": "two"})
+FOLDER = ("echo.stage", {"folder": True, "to_name": "a.txt", "text": "x"},
+          {"a.txt": "x", "second.txt": "x"})  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("ends", "left_by"),
+    [(dying, DOWNLOAD), (dying, FOLDER), (stopped, FOLDER)],
+    ids=["killed, a write for each file", "killed, one of a folder", "stopped, one of a folder"],
+)
+def test_a_session_that_ends_at_any_step_is_carried_on_by_the_next(box, ends, left_by):
+    """Wherever it was killed, or stopped with Ctrl-C, the next session finishes the job: each
+    file is in place, none was refused as there already, and the run says how the job ended."""
+    operation, params, expected = left_by
+    at, died = 0, True
+    while died:
+        at += 1
+        ok(box.dispatch("storage.create", scope=f"s{at}", classification="internal"))
+        run_id = killed_mid_job(box, operation, to_scope=f"s{at}", **params)
+        died = False
+        with ends(at) as steps:
+            try:
+                finish_left_jobs(box)
+            except (Died, KeyboardInterrupt):
+                died = True
+        finish_left_jobs(box)
+        run, where = shown(box, run_id), f"step {at}: {steps[at - 1] if died else 'none'}"
+        assert (run["status"], run["result"] and codes(run)) == ("success", []), where
+        assert files(f"s{at}") == expected, where
+        assert jobs() == [] and finish_left_jobs(box) == [], where
+        with other_session() as other:  # one that dies as it discards leaves it to a sweep
+            a_sweep(other)
+        assert left_in_temp() == NOTHING, where
+    assert at > 12
+
+
+def ends_at(monkeypatch, name: str, how: type[BaseException], times: int | None = None) -> None:
+    """The session ends with `how` as a file is moved to `name`: each time, or the first
+    `times`."""
+    ended: list[str] = []
+
+    def end(_: str, target: str) -> None:
+        if target == name and (times is None or len(ended) < times):
+            ended.append(target)
+            raise how
+
+    on_each_move(monkeypatch, end)
+
+
+def test_ctrl_c_as_a_session_opens_leaves_the_job_to_the_next(s, monkeypatch):
+    """The session that never opened lets go of all it had: in the same process, the next one
+    finishes the job, and none is listed for the one before."""
+    run_id = left(s, folder=True)
+    ends_at(monkeypatch, "second.txt", KeyboardInterrupt, times=1)
+    with pytest.raises(KeyboardInterrupt):
+        session()
+    assert files() == {"a.txt": "the job's"}
+    with session() as after:
+        assert files() == {"a.txt": "the job's", "second.txt": "the job's"}
+        assert shown(after, run_id)["status"] == "success"
+        assert left_in_temp() == NOTHING and jobs() == []
+        listed = ok(after.dispatch("sessions.list")).report["sessions"]
+        assert {row["token"] for row in listed} == {after.token, s.token}
+
+
+def test_ctrl_c_in_a_call_leaves_the_job_to_the_session_s_next_one(s, monkeypatch):
+    with session() as opened:
+        run_id = left(s, folder=True)
+        ends_at(monkeypatch, "second.txt", KeyboardInterrupt, times=1)
+        with pytest.raises(KeyboardInterrupt):
+            opened.dispatch("storage.show", scope="raw")
+        assert files() == {"a.txt": "the job's"}
+        assert shown(opened, run_id)["status"] == "success"
+        assert files() == {"a.txt": "the job's", "second.txt": "the job's"}
+        assert left_in_temp() == NOTHING and jobs() == []
+
+
+def test_a_job_that_ends_each_session_that_finishes_it_is_given_up(box, monkeypatch):
+    """Its first file is there; the write of its second kills each session. After a few it is
+    not tried again: the run ends with what is missing, and no later session has the job."""
+    ok(box.dispatch("storage.create", scope="in", classification="internal"))
+    run_id = killed_mid_job(box, "remote.download", name="*.csv", to_scope="in", to_dir="d")
+    ends_at(monkeypatch, "b.csv", Died)
+    tries = 0
+    while jobs():
+        tries += 1
+        with contextlib.suppress(Died):
+            finish_left_jobs(box)
+    run = shown(box, run_id)
+    assert (run["status"], codes(run)) == ("partial", ["EFFECTS_GIVEN_UP"])
+    (error,) = run["result"]["errors"]
+    assert "in:d/b.csv" in error["message"] and "a.csv" not in error["message"]
+    assert files("in") == {"d/a.csv": "one"} and tries == MAX_TRIES + 1
+    assert finish_left_jobs(box) == []
+
+
+def test_a_job_a_session_began_to_finish_is_not_cancelled(s, monkeypatch):
+    """What it moved stays, so its run can't end as cancelled: it is finished."""
+    run_id = left(s, folder=True)
+    ends_at(monkeypatch, "second.txt", KeyboardInterrupt, times=1)
+    with pytest.raises(KeyboardInterrupt):
+        finish_left_jobs(s)
+    cancelled = s.dispatch("runs.cancel", run_id=run_id)
+    assert [e.code for e in cancelled.errors] == ["NOT_A_RUNNING_JOB"]
+    (collected,) = finish_left_jobs(s)
+    assert collected["status"] == "success"
+    assert files() == {"a.txt": "the job's", "second.txt": "the job's"}
+
+
+def test_a_job_cancelled_as_a_session_takes_it_is_not_finished(s, monkeypatch):
+    """Cancelled between the takeover and its first step: nothing of it is written, and what
+    it staged is gone."""
+    left(s)
+    take_over = temp.take_over
+
+    def cancelled(*args: Any) -> bool:
+        taken = take_over(*args)
+        with SessionsCatalog.for_tenant(tenant()) as catalog:
+            (job,) = catalog.running_jobs()
+            assert catalog.job_ended(job.ticket_id, JobStatus.CANCELLED)
+        return taken
+
+    monkeypatch.setattr(temp, "take_over", cancelled)
+    assert finish_left_jobs(s) == []
+    assert files() == {} and left_in_temp() == NOTHING
+
+
+def test_a_job_left_before_an_upgrade_is_finished_after_it(s):
+    """Its catalogs are an older toft's: they are migrated, and the job is finished."""
+    run_id = left(s)
+    for name, version, undo in (
+        ("sessions", 3, "ALTER TABLE jobs DROP COLUMN tries; DROP TABLE job_effects"),
+        ("storage", 5, "ALTER TABLE scopes DROP COLUMN moving"),
+    ):
+        with contextlib.closing(sqlite3.connect(tenant().catalog_path(name))) as con:
+            con.executescript(f"{undo}; PRAGMA user_version = {version};")
+    (collected,) = finish_left_jobs(s)
+    assert (collected["run_id"], collected["status"]) == (run_id, "success")
+    assert files() == {"a.txt": "the job's"} and left_in_temp() == NOTHING
+
+
+def test_a_file_made_between_two_sessions_that_finish_a_folder_is_kept(s, monkeypatch):
+    """The first moved one file of two; the other's place was taken since, and the call said
+    `fail`: it is kept, and the run says so."""
+    run_id = left(s, folder=True)
+    ends_at(monkeypatch, "second.txt", KeyboardInterrupt, times=1)
+    with pytest.raises(KeyboardInterrupt):
+        finish_left_jobs(s)
+    ok(s.dispatch("storage.write_file", b"made meanwhile", scope="raw", path="second.txt"))
+    finish_left_jobs(s)
+    run = shown(s, run_id)
+    assert (run["status"], codes(run)) == ("partial", ["FILE_EXISTS"])
+    assert files() == {"a.txt": "the job's", "second.txt": "made meanwhile"}
+    assert left_in_temp() == NOTHING and jobs() == []

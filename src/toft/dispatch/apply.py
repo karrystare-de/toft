@@ -22,7 +22,8 @@ the job kept as they were (`toft.dispatch.downloads.Delivery.kept`).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import Effect, ExecutionResult, Issue, RuntimeResult, Status, Ticket
@@ -34,10 +35,30 @@ from toft.dispatch.handler import HandlerContext, Outcome
 from toft.dispatch.planner import FOLDER_WRITE
 from toft.dispatch.wire import fields_from_json
 
+MOST_NAMED = 10  # how many of the files not written an error names
 
-def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult) -> Outcome:
+
+@dataclass(frozen=True)
+class Progress:
+    """How far sessions that are gone got with a result, for one that goes on with it: what
+    each effect they applied gave (`applied`, by its place), which is taken as it is, never
+    applied again; and `keep(place, result)`, which keeps what one more gave. With `give_up`
+    no more are applied (EFFECTS_GIVEN_UP)."""
+
+    applied: Mapping[int, ExecutionResult]
+    keep: Callable[[int, ExecutionResult], None]
+    give_up: bool = False
+
+
+def apply_result(
+    context: HandlerContext,
+    ticket: Ticket,
+    result: RuntimeResult,
+    progress: Progress | None = None,
+) -> Outcome:
     """The call's outcome in main. `context` is the executor module's context: effects are
-    applied with `dispatch_for`, as the module that asked for them."""
+    applied with `dispatch_for`, as the module that asked for them. `progress`: a job's that
+    a session finishes, main gone."""
     ran = result.outcome
     if result.ticket_id != ticket.ticket_id or (ran.run_id, ran.operation) != (
         ticket.run_id,
@@ -60,7 +81,13 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
     grants = Grants.from_ticket(ticket)
     status = ran.status
     for place, effect in enumerate(result.effects):
-        res = _apply(context, grants, effect)
+        before = progress.applied.get(place) if progress else None
+        if progress and progress.give_up and before is None:
+            res = failed_result(effect.call.operation, _given_up(result.effects[place:]))
+        else:
+            res = _apply(context, grants, effect, before)
+            if progress and before is None:
+                progress.keep(place, res)
         warnings += res.warnings
         errors += res.errors
         if res.status is not Status.FAILED:  # applied, at least in part
@@ -99,12 +126,41 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
     )
 
 
-def _apply(context: HandlerContext, grants: Grants, effect: Effect) -> ExecutionResult:
+def _given_up(effects: Sequence[Effect]) -> HandlerError:
+    """EFFECTS_GIVEN_UP for the effects no session applied, naming the files they move."""
+    named = [f"{e.call.params.get('scope')}:{name}" for e in effects for name in _moves(e)]
+    shown = ", ".join(named[:MOST_NAMED])
+    more = f" and {len(named) - MOST_NAMED} more" if len(named) > MOST_NAMED else ""
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "EFFECTS_GIVEN_UP",
+        f"{len(effects)} write(s) of this job were given up, as each session that began the next "
+        f"one ended before it was done" + (f". Not finished: {shown}{more}" if named else ""),
+        "What was written is in the call's `files`. Run the call again for the rest; if a "
+        "session ends again as it finishes the job, report it as a toft bug.",
+    )
+
+
+def _moves(effect: Effect) -> list[str]:
+    """The files `effect` moves into its scope, each by its path there."""
+    params = effect.call.params
+    if effect.call.operation == FOLDER_WRITE:
+        return [str(params.get("path"))]
+    folder = f"{params['dir']}/" if params.get("dir") else ""
+    return [f"{folder}{n}" for n in params.get("names", ())] if "staged" in params else []
+
+
+def _apply(
+    context: HandlerContext, grants: Grants, effect: Effect, before: ExecutionResult | None = None
+) -> ExecutionResult:
     """One effect's result, applied only if the ticket deferred it and the grant is not used
-    yet; a refusal is a failed result naming the effect's operation."""
+    yet; a refusal is a failed result naming the effect's operation. `before`: what it gave
+    when a session that is gone applied it."""
     call = effect.call
     try:
         grant = grants.use(call)
+        if before is not None:
+            return before
         if effect.value_file is not None:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
