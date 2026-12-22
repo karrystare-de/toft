@@ -470,7 +470,11 @@ class FileSource(Params):
         },
     )
     format: FileFormat | None = field(
-        default=None, metadata={"help": "The format (default: from the extension)."}
+        default=None,
+        metadata={
+            "help": "The format (default: from the extension).",
+            "ask_after": ("FORMAT_REQUIRED",),  # a file whose name says no format
+        },
     )
     columns: tuple[str, ...] | None = field(
         default=None, metadata={"help": "The columns to read (default: all)."}

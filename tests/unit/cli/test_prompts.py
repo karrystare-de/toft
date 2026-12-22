@@ -10,10 +10,16 @@ import io
 import json
 import os
 import sys
+from dataclasses import dataclass, field
 
 import pytest
 
+from toft import modules
+from toft.core.config import ModuleConfig
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params, describe
 from toft.core.terminal import is_terminal
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 
 from .conftest import MARKER
 
@@ -284,3 +290,43 @@ def test_a_confirm_field_read_from_a_pipe_is_read_once(acme, run, no_tty, monkey
     code, out, err = run("demo", "seal", "--path", "f", "--passphrase", "-")
     assert code == 0, out + err
     assert asked == [] and "length: 10" in out
+
+
+# -- a field asked for after the refusal it answers ---------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class GuessParams(Params):
+    kind: str | None = field(
+        default=None,
+        metadata={"help": "The kind.", "ask_after": ("KIND_REQUIRED",)},
+    )
+
+
+class Guess(Handler):
+    """Refuse a call that gives no kind, as files refuses a file with no format."""
+
+    name = "guess.it"
+    params_cls = GuessParams
+    module = "guess"
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        if request.params.kind is None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT, "KIND_REQUIRED", "cannot tell the kind", "Pass it."
+            )
+        return Outcome(report={"kind": request.params.kind})
+
+
+def test_a_field_is_asked_for_after_the_refusal_its_metadata_names(acme, run, tty, monkeypatch):
+    """`ask_after` in a field's metadata, as `ask` and `confirm` are: the refusal is shown,
+    then the field asked for once, and the call run again with the answer."""
+    guess = ModuleSpec("guess", ModuleConfig, (Guess,))
+    monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, guess), raising=False)
+    asked = answers(monkeypatch, "round")
+    code, out, err = run("guess", "it")
+    assert code == 0, err
+    assert "kind: round" in out and "cannot tell the kind:" in err
+    assert [p.split(" ")[0] for _, p in asked] == ["kind"]
+    assert describe(GuessParams)[0].ask_after == ("KIND_REQUIRED",)

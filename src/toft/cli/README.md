@@ -172,8 +172,9 @@ On Windows a terminal is a console: `< NUL` is none, though Python calls it a tt
   the value. A wrong answer is asked again. Enter leaves it out, and the operation says
   what is missing;
 - each optional field marked `ask`; Enter leaves it out;
-- a field a call was refused for leaving out, when only the call could tell (`ASK_AFTER` in
-  `prompts.py`): `toft files fetch-all raw x/export` is `FORMAT_REQUIRED`, as the file's name
+- a field a call was refused for leaving out, when only the call could tell (the field's
+  `ask_after` metadata names the refusal's code): `toft files fetch-all raw x/export` is
+  `FORMAT_REQUIRED`, as the file's name
   says no format, so its message is shown and `format` asked for (its choices numbered), and
   the call runs again with the answer. Enter leaves the refusal as it was;
 - whether to show a cursor's next batch (`fetch-many`, above).

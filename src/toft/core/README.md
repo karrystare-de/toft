@@ -177,6 +177,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `positional` | The CLI takes it without its flag. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
+| `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
 | `params_of` | It holds the params of the operation another field names (`"operation"`). |
 | `rest` | A positional list of the words an operation passes on to a tool, kept as given (never read as JSON): the CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`). |
 
@@ -196,7 +197,7 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of` and `rest`, for the CLI, the facade
+`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest` and `ask_after`, for the CLI, the facade
 and completion to build on:
 
 ```python

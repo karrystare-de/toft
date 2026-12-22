@@ -85,7 +85,8 @@ class Params:
     positional list of the words an operation passes on to a tool, kept as given: the CLI gives
     it every word after `--`, options too) and was (a flag the field replaced, or that people
     expect, and what to type now: `{"--overwrite": "--if-exists overwrite"}`, which the CLI
-    names when it is given).
+    names when it is given) and ask_after (the codes of the refusals the field answers when it
+    is left out: a terminal shows the refusal, then asks for the field once).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -124,6 +125,9 @@ class FieldInfo:
     # flags the operation once took (or people expect) and what to type now, which the CLI
     # names when one is given: (("--overwrite", "--if-exists overwrite"),)
     was: tuple[tuple[str, str], ...] = ()
+    # the codes of refusals the field answers when it is left out: a terminal shows the
+    # refusal, then asks for it once (files' `format`, for FORMAT_REQUIRED)
+    ask_after: tuple[str, ...] = ()
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -153,6 +157,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 params_of=f.metadata.get("params_of"),
                 rest=bool(f.metadata.get("rest")),
                 was=tuple(f.metadata.get("was", {}).items()),
+                ask_after=tuple(f.metadata.get("ask_after", ())),
             )
         )
     return out
