@@ -1,0 +1,368 @@
+"""`runs.list` and `runs.counts`: the runs a set of filters leaves, a page at a time, and how
+many each filter would leave. The console's Runs and jobs screen is built on both, so they
+stay quick over a long history: a page reads by the run's id (time-ordered), and the counts
+read one index that holds every column a filter tells runs apart by (`runs_told_apart`)."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from functools import cache
+from typing import Any
+
+from toft.core.ages import parse_moment, stamp
+from toft.core.params import Params
+from toft.dispatch import Level, OpenedBy
+from toft.runs.catalog import LIVE, RUNNING, ListedRow, RunCatalog, RunRow, RunStatus, live_status
+from toft.runs.reading import (
+    MAIN,
+    Read,
+    Report,
+    invalid,
+    limit_field,
+    line,
+    refuse_below_one,
+    runs_in,
+    runtime_operations,
+)
+
+HISTORY_KEY = re.compile(r"[a-z_][a-z0-9_]*")  # history keys are report keys: identifiers
+RUN_ID = re.compile(r"[0-9A-Za-z]{26}")
+NONE = "-"  # a filter's value for a run that has none: no environment, nothing kept
+ABOUT_MAX = 80  # the most characters of what a run was about that a wide list shows
+# what `toft.core.params.sanitize` writes for what it leaves out: `<redacted>`, `<3 not recorded>`
+NOT_WHOLE = re.compile(r"<redacted>|^<\d+ not recorded>$")
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunFilters(Params):
+    """What both operations keep runs by."""
+
+    operation: str | None = field(
+        default=None,
+        metadata={
+            "help": "Only runs of this operation, or of those it starts: storage.",
+            "positional": True,
+        },
+    )
+    level: Level | None = field(
+        default=None,
+        metadata={"help": "Only runs at this level: personal (through s.personal) or tenant."},
+    )
+    status: RunStatus | None = field(default=None, metadata={"help": "Only runs with this status."})
+    failed: bool = field(default=False, metadata={"help": "Only failed runs (--status failed)."})
+    since: str | None = field(
+        default=None,
+        metadata={"help": "Only runs started within an age (1h, 2d) or after an ISO time."},
+    )
+    all: bool = field(default=False, metadata={"help": "Child runs too."})
+    where: str | None = field(
+        default=None,
+        metadata={
+            "help": "KEY=VALUE: only runs whose history kept VALUE under KEY (compared as text; "
+            "true or false match a yes/no value), e.g. dry_run=true."
+        },
+    )
+    find: str | None = field(
+        default=None,
+        metadata={
+            "help": "Text in the operation or a param (any case), or the first part of the "
+            "run's id or of an artifact's it touched."
+        },
+    )
+    module: str | None = field(default=None, metadata={"help": "Only runs of this module."})
+    in_environment: str | None = field(
+        default=None,
+        metadata={"help": "Only runs made in this environment, or - for those in none."},
+    )
+    runtime: str | None = field(
+        default=None,
+        metadata={"help": "Only runs that ran in this runtime, or main for those in main."},
+    )
+    opened_by: OpenedBy | None = field(
+        default=None,
+        metadata={"help": "Only runs whose session was a notebook's, a script's, the CLI's or "
+                  "the console's."},
+    )  # fmt: skip
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListParams(RunFilters):
+    before: str | None = field(
+        default=None,
+        metadata={"help": "Only runs older than this one: the last run id of the page before."},
+    )
+    wide: bool = field(
+        default=False,
+        metadata={
+            "help": "More columns: what it was about, its module, where it ran, its "
+            "environment, what opened its session."
+        },
+    )
+    limit: int = limit_field(50)
+
+
+# -- the filters as SQL ----------------------------------------------------------------------------
+
+# A history value is compared as text, but SQLite reads a JSON true or false as 1 or 0, so a
+# yes/no value is matched by `true` or `false` (in any case) instead.
+WHERE_SQL = (
+    "CASE json_type(result_json, ?)"
+    " WHEN 'true' THEN lower(?) = 'true'"
+    " WHEN 'false' THEN lower(?) = 'false'"
+    " ELSE CAST(json_extract(result_json, ?) AS TEXT) = ? END"
+)
+# The text is looked for in the params' own values, never in their names (`dry_run` would find
+# every run that has one). The JSON as it is stored is looked through first, since reading it
+# for every run of a long history is slow; NaN makes it JSON SQLite does not read.
+FIND_SQL = (
+    "(instr(lower(operation), ?) OR substr(id, 1, ?) = ? OR instr(upper(artifacts_json), ?)"
+    " OR (instr(lower(params_json), ?) AND json_valid(params_json) AND EXISTS ("
+    "SELECT 1 FROM json_tree(params_json) j WHERE j.type = 'text' AND instr(lower(j.value), ?))))"
+)
+
+
+@dataclass(frozen=True)
+class Clause:
+    """A condition and the values it binds."""
+
+    sql: str
+    values: tuple[Any, ...] = ()
+
+
+def where_text(clauses: Iterable[Clause]) -> tuple[str, list[Any]]:
+    """The WHERE of every clause (or nothing) and the values it binds."""
+    clauses = list(clauses)
+    text = " AND ".join(c.sql for c in clauses)
+    return f" WHERE {text}" if text else "", [v for c in clauses for v in c.values]
+
+
+def scope(p: RunFilters) -> list[Clause]:
+    """The filters that say which runs are looked at, but for `all`; a bad `since` or `where`
+    refused."""
+    found: list[Clause] = []
+    if p.operation:
+        found.append(Clause("substr(operation, 1, ?) = ?", (len(p.operation), p.operation)))
+    if p.level:
+        found.append(Clause("level = ?", (p.level,)))
+    if p.since is not None:
+        found.append(Clause("started_at >= ?", (stamp(parse_moment(p.since, "since")),)))
+    if p.where is not None:
+        key, value = _key_and_value(p.where)  # one still running has no result yet: no match
+        path = f"$.report.{key}"
+        found.append(Clause(WHERE_SQL, (path, value, value, path, value)))
+    if text := (p.find or "").strip():
+        # as json.dumps wrote the params: a quote and a letter beyond ASCII are escaped
+        stored = json.dumps(text)[1:-1].lower()
+        upper = text.upper()
+        found.append(
+            Clause(
+                FIND_SQL,
+                (text.lower(), len(text), upper, f'"{upper}', stored, text.lower()),
+            )
+        )
+    return found
+
+
+def _key_and_value(text: str) -> tuple[str, str]:
+    """`KEY=VALUE` as (key, value). The key goes into a JSON path, so only an identifier."""
+    key, eq, value = text.partition("=")
+    if not eq or not HISTORY_KEY.fullmatch(key):
+        raise invalid(
+            "`where` is not KEY=VALUE with a key run history keeps",
+            "Pass KEY=VALUE, KEY a report key run history keeps (toft runs show ID lists "
+            "them under result.report), e.g. --where dry_run=true.",
+        )
+    return key, value
+
+
+# A filter that takes one of the values the runs have: its column, and the value that stands
+# for none. `runs.counts` counts each; `status` is told by the row, so it goes by itself.
+COLUMNS = {
+    "module": ("module", NONE),
+    "in_environment": ("environment", NONE),
+    "runtime": ("runtime", MAIN),
+    "opened_by": ("opened_by", NONE),
+}
+
+
+def status_wanted(p: RunFilters) -> str | None:
+    if p.failed and p.status not in (None, "failed"):
+        raise invalid(
+            f"--failed and --status {p.status} ask for different runs",
+            "Pass one of them: --failed is --status failed.",
+        )
+    return "failed" if p.failed else p.status
+
+
+def narrowing(p: RunFilters, status: str | None) -> list[Clause]:
+    """The filters `runs.counts` counts, as conditions."""
+    found = [Clause("status = ?", (RUNNING if status in LIVE else status,))] if status else []
+    for name, (column, none) in COLUMNS.items():
+        wanted = getattr(p, name)
+        if wanted is None:
+            continue
+        if wanted == none:
+            found.append(Clause(f"{column} IS NULL"))
+        else:
+            found.append(Clause(f"{column} = ?", (wanted,)))
+    return found
+
+
+# -- the list -------------------------------------------------------------------------------------
+
+
+class ListRuns(Read):
+    """List runs, newest first, with status and duration.
+
+    A page at a time: --before takes the last run id of the page before."""
+
+    name = "runs.list"
+    params_cls = ListParams
+
+    def run(self, cat: RunCatalog | None, p: ListParams) -> Report:
+        refuse_below_one(p.limit)
+        status = status_wanted(p)
+        clauses = [*scope(p), *narrowing(p, status)]
+        if not p.all:
+            # the + keeps SQLite from the index on it: a page is read by id, newest first
+            clauses.append(Clause("+parent_run_id IS NULL"))
+        if p.before is not None:
+            clauses.append(Clause("id < ?", (_run_id(p.before),)))
+        if cat is None:
+            return self.found([])
+        where, values = where_text(clauses)
+        sql = (
+            "SELECT *, (SELECT count(*) FROM runs c WHERE c.parent_run_id = runs.id) AS children,"
+            " (SELECT operation FROM runs u WHERE u.id = runs.parent_run_id) AS parent_operation"
+            f" FROM runs{where} ORDER BY id DESC"  # ids are time-ordered
+        )
+        if status not in LIVE:  # live rows are told apart below, so fetch them all
+            sql += " LIMIT ?"
+            values.append(p.limit)
+        rows = [(r, line(r)) for r in cat.query(sql, values, row=ListedRow)]
+        if status:
+            rows = [(r, shown) for r, shown in rows if shown["status"] == status]
+        in_runtime = runtime_operations(self.context.dispatcher) if p.wide else frozenset()
+        return self.found(
+            [
+                {**shown, "children": r.children, "parent": r.parent_run_id}
+                | (wide(r, in_runtime) | {"parent_operation": r.parent_operation} if p.wide else {})
+                for r, shown in rows[: p.limit]
+            ]
+        )
+
+
+def _run_id(text: str) -> str:
+    if not RUN_ID.fullmatch(text.strip()):
+        raise invalid(
+            "`before` is not a run's id",
+            "Pass the last run id of the page before, whole (toft runs list).",
+        )
+    return text.strip().upper()
+
+
+def wide(row: RunRow, in_runtime: frozenset[str]) -> Report:
+    """What a wide list adds to a run's line (`in_runtime`: the operations of a runtime)."""
+    return {
+        "about": about(json.loads(row.params_json)),
+        "module": row.module,
+        "runs_in": runs_in(row, row.operation in in_runtime),
+        "environment": row.environment,
+        "opened_by": row.opened_by,
+        "notebook": row.notebook,
+        "started_at": row.started_at,
+    }
+
+
+def about(params: Mapping[str, Any]) -> str | None:
+    """What a run was about, in a few words: the first text among its params, as history keeps
+    them, that is whole (nothing redacted in it, nor the count history keeps instead of a
+    field's values); None when there is none."""
+    for value in params.values():
+        if isinstance(value, str) and value.strip() and not NOT_WHOLE.search(value):
+            text = " ".join(value.split())
+            return text if len(text) <= ABOUT_MAX else text[: ABOUT_MAX - 1] + "…"
+    return None
+
+
+# -- the counts -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class ToldApart:
+    """Runs no filter tells apart, and how many; `pid` and `finished_at` are read for those
+    stored `running` only."""
+
+    status: str
+    module: str
+    environment: str | None
+    runtime: str | None
+    opened_by: str | None
+    runs: int
+    pid: int | None = None
+    finished_at: str | None = None
+
+
+APART = "status, module, environment, runtime, opened_by"  # as the index has them
+LIVE_APART = f"{APART}, pid, finished_at"
+
+
+class CountRuns(Read):
+    """Count the runs each filter of runs list would leave, by its values.
+
+    Each filter's counts take every other filter given, so they say what picking another of
+    its values would show."""
+
+    name = "runs.counts"
+    params_cls = RunFilters
+
+    def run(self, cat: RunCatalog | None, p: RunFilters) -> Report:
+        status = status_wanted(p)
+        looked_at = [*scope(p), *([] if p.all else [Clause("parent_run_id IS NULL")])]
+        if cat is None:
+            return {"counts": [_count("total", None, 0)]}
+        groups = [
+            *self._apart(cat, APART, [*looked_at, Clause("status != ?", (RUNNING,))]),
+            *self._apart(cat, LIVE_APART, [*looked_at, Clause("status = ?", (RUNNING,))]),
+        ]
+        told = cache(live_status)  # a pid is looked up once, however many runs it has
+        found = [({"status": _status(g, told), **_values(g)}, g.runs) for g in groups]
+        wanted = {"status": status, **{name: getattr(p, name) for name in COLUMNS}}
+        counts = [_count("total", None, sum(n for v, n in found if _matches(v, wanted)))]
+        for name in wanted:
+            others = {k: v for k, v in wanted.items() if k != name}
+            tally: Counter[str] = Counter()
+            for values_of, n in found:
+                if _matches(values_of, others):
+                    tally[values_of[name]] += n
+            counts += [_count(name, value, n) for value, n in tally.most_common()]
+        return {"counts": counts}
+
+    @staticmethod
+    def _apart(cat: RunCatalog, columns: str, clauses: list[Clause]) -> list[ToldApart]:
+        where, values = where_text(clauses)
+        sql = f"SELECT {columns}, count(*) AS runs FROM runs{where} GROUP BY {columns}"
+        return cat.query(sql, values, row=ToldApart)
+
+
+def _status(group: ToldApart, told: Any) -> str:
+    if group.status == RUNNING:
+        return told(group.pid, group.finished_at is not None)
+    return group.status
+
+
+def _values(group: ToldApart) -> dict[str, str]:
+    """The value of each filter for the runs of `group`."""
+    return {name: getattr(group, column) or none for name, (column, none) in COLUMNS.items()}
+
+
+def _matches(values: Mapping[str, str], wanted: Mapping[str, str | None]) -> bool:
+    return all(want is None or values[name] == want for name, want in wanted.items())
+
+
+def _count(name: str, value: str | None, runs: int) -> Report:
+    return {"filter": name, "value": value, "runs": runs}

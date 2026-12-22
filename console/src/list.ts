@@ -1,0 +1,119 @@
+// The rows of a list screen: the newest page is asked again and again, an older one when the
+// reader wants more. Every row belongs to the question the list answers.
+import { computed, ref, shallowRef } from 'vue'
+import { failureOf, type Issue } from './api'
+import { usePoll } from './poll'
+import { useKept } from './visits'
+
+export interface Page<Row> {
+  rows: Row[]
+  /** Whether there are older ones after these. */
+  more: boolean
+  warnings?: Issue[]
+}
+interface List<Row, Question> {
+  /** What the list is to show (its filters). When this is another, the list starts anew. */
+  question: () => Question
+  /** A page of what `question` finds: the newest rows, or those older than the row `before`. */
+  ask: (question: Question, before: string | undefined, signal: AbortSignal) => Promise<Page<Row>>
+  /** A row's id. Ids sort as the rows do, the newest last (`run_id` begins with its time). */
+  id: (row: Row) => string
+  /** Milliseconds until the newest page is asked again. */
+  every: (rows: readonly Row[]) => number
+}
+interface Shown<Row, Question> {
+  of: Question
+  rows: Row[]
+  more: boolean
+  warnings: Issue[]
+}
+
+/** The list of a page, for as long as the page is open, and when the reader comes back to it.
+ * A page has one. */
+export function useList<Row, Question>({ question, ask, id, every }: List<Row, Question>) {
+  const shown = shallowRef<Shown<Row, Question> | null>(null)
+  const rows = computed(() => shown.value?.rows ?? [])
+  useKept('list', shown)
+  /** What is shown, when it answers `of`: a question that says the same is the same. */
+  const answering = (of: Question) =>
+    shown.value && JSON.stringify(shown.value.of) === JSON.stringify(of) ? shown.value : null
+  const older = { failure: shallowRef<Issue | null>(null), loading: ref(false) }
+  let asked: AbortController | undefined
+
+  const { failure } = usePoll({
+    ask: async (signal) => {
+      const of = question()
+      return { of, page: await ask(of, undefined, signal) }
+    },
+    got: ({ of, page }) => {
+      const now = answering(of)
+      const had = now && !missed(now.rows, page, id) ? now : null
+      if (!had) stopOlder()
+      const longer = had && page.more && had.rows.length > page.rows.length
+      shown.value = {
+        of,
+        rows: had ? merged(had.rows, page, id) : page.rows,
+        more: longer ? had.more : page.more,
+        warnings: page.warnings ?? [],
+      }
+    },
+    every: () => every(rows.value),
+    key: question,
+  })
+
+  function stopOlder(): void {
+    asked?.abort()
+    older.loading.value = false
+    older.failure.value = null
+  }
+  /** Add the page after the last row. It is asked with the question of the rows it goes to, and
+   * dropped when the list is another's by the time it comes. */
+  async function loadOlder(): Promise<void> {
+    const to = shown.value
+    const last = to?.rows.at(-1)
+    if (!to || last === undefined || older.loading.value) return
+    stopOlder()
+    older.loading.value = true
+    const mine = (asked = new AbortController())
+    try {
+      const page = await ask(to.of, id(last), mine.signal)
+      const now = answering(to.of)
+      if (mine.signal.aborted || !now) return
+      shown.value = { ...now, rows: merged(now.rows, page, id, id(last)), more: page.more }
+    } catch (error) {
+      if (!mine.signal.aborted) older.failure.value = failureOf(error)
+    } finally {
+      if (!mine.signal.aborted) older.loading.value = false
+    }
+  }
+
+  return {
+    rows,
+    more: computed(() => !!shown.value?.more),
+    warnings: computed(() => shown.value?.warnings ?? []),
+    failure,
+    loading: computed(() => !answering(question())), // nothing has come yet for the question
+    loadOlder,
+    olderLoading: older.loading,
+    olderFailure: older.failure,
+  }
+}
+
+/** Whether the newest page no longer reaches the rows there are: runs between may be on neither. */
+const missed = <Row>(rows: readonly Row[], page: Page<Row>, id: (row: Row) => string): boolean => {
+  const [oldest, newest] = [page.rows.at(-1), rows[0]]
+  return page.more && !!oldest && !!newest && id(oldest) > id(newest)
+}
+
+/** `rows` with `page` in its place: the page is what there is now from its newest row (or from
+ * just before the row `before`) down to its oldest, or to the end without `more`. A row loaded
+ * earlier in that stretch and not on the page is no answer to the question any more. */
+export function merged<Row>(
+  rows: readonly Row[], page: Page<Row>, id: (row: Row) => string, before?: string,
+): Row[] {
+  const last = page.rows.at(-1)
+  const oldest = page.more && last !== undefined ? id(last) : ''
+  const newer = before ? rows.filter((r) => id(r) >= before) : []
+  const older = rows.filter((r) => id(r) < oldest)
+  return [...newer, ...page.rows, ...older]
+}

@@ -8,6 +8,7 @@ needs all its parts reports `test (<os>)`. The `e2e` job runs the end-to-end tes
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -193,7 +194,9 @@ def test_the_checks_that_are_not_tests_run_once_per_system(name):
     assert "matrix.part == 1" in _step("test", name)
 
 
-@pytest.mark.parametrize("job", ["test", "windows-parts", "macos-parts", "light-main", "e2e"])
+@pytest.mark.parametrize(
+    "job", ["test", "windows-parts", "macos-parts", "light-main", "console", "e2e"]
+)
 def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
     steps = _jobs(CI)[job]
     scope = next(i for i, step in enumerate(steps) if "id: scope" in step)
@@ -206,9 +209,9 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
         assert SKIP in step, step.splitlines()[0]
 
 
-def test_the_jobs_are_the_tests_light_main_and_e2e():
+def test_the_jobs_are_the_tests_light_main_the_console_and_e2e():
     parts = ["windows-parts", "windows", "macos-parts", "macos"]
-    assert list(_jobs(CI)) == ["test", *parts, "light-main", "e2e"]
+    assert list(_jobs(CI)) == ["test", *parts, "light-main", "console", "e2e"]
     assert re.search(r"^    name: light main$", CI, re.M)
     assert re.search(r"^    name: e2e$", CI, re.M)
 
@@ -238,6 +241,43 @@ def test_light_main_installs_no_extras_at_all_and_imports_every_plugin():
     # --no-sync: uv run would otherwise sync the project before running
     assert _run_lines(run) == ["uv run --no-sync pytest tests/unit/core/test_light_main.py"]
     assert (ROOT / "tests" / "unit" / "core" / "test_light_main.py").is_file()
+
+
+def test_the_console_job_holds_the_front_end_to_its_checks_and_its_committed_build():
+    """The owner may have no Node, so the built page is committed: CI builds it again, from the
+    locked packages with no install script, and fails when it is not what is committed."""
+    assert _written_jobs(CI)["console"][:3] == [
+        "      - *checkout",
+        "      - *uv",
+        "      - *scope",
+    ]
+    node, install, checks, build = _jobs(CI)["console"][3:]
+    assert re.search(r"uses: actions/setup-node@[0-9a-f]{40}  # v", node)
+    assert _run_lines(install) == ["npm ci --ignore-scripts --engine-strict"]
+    assert _run_lines(checks) == ["npm run lint", "npm run types", "npm run test"]
+    assert _run_lines(build)[0] == "npm run build"
+    assert "src/toft/console/web status --porcelain -- ." in build and "exit 1" in build
+    assert "working-directory: console" in install and "working-directory: console" in checks
+    scripts = json.loads((ROOT / "console" / "package.json").read_text(encoding="utf-8"))["scripts"]
+    assert {"lint", "types", "test", "build", "check"} <= scripts.keys()
+
+
+def test_the_console_job_builds_with_the_oldest_node_the_front_end_takes():
+    """And its install fails on a package that takes only a newer one (--engine-strict): npm
+    only warns of it otherwise."""
+    console = ROOT / "console"
+    package = json.loads((console / "package.json").read_text(encoding="utf-8"))
+    oldest = package["engines"]["node"].removeprefix(">=")
+    job = _job_texts(CI)["console"]
+    assert f'node-version: "{oldest}"' in job
+    assert f"Node ({oldest.removesuffix('.0')} or later)" in (console / "README.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_the_console_job_ends_within_five_minutes():
+    job = _job_texts(CI)["console"]
+    assert job.startswith("\n    name: console front end\n    timeout-minutes: 5\n")
 
 
 def test_e2e_runs_the_end_to_end_tests_on_their_own_with_every_extra():

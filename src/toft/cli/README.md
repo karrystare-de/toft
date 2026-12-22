@@ -13,7 +13,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `flags.py` | How the CLI spells things: the global flags (one table the parser, the hints and completion read), a field as `--flag` or `NAME`, and the flags each operation takes. |
 | `prompts.py` | What a terminal asks for, a secret given as `-`, and whether stdin is a terminal at all. |
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
-| `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`): one table the parser, completion and the unknown-flag hint read. No module may take their names (`MODULE_NAME_RESERVED`). |
+| `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`, `console`): one table the parser, completion and the unknown-flag hint read. No module may take their names (`MODULE_NAME_RESERVED`). |
 | `complete.py` | The hidden `toft _complete WORDS...`: what Tab offers. |
 | `runners.py` | What runs an operation: a session on the chosen tenant, or the tenant commands' runner for one that needs no tenant. Running an operation and `toft doctor` both choose it here. |
 | `scripts.py` | The scripts `toft completion SHELL` prints. |
@@ -95,6 +95,14 @@ command's session (`--tenant`, `--environment`), whose sweep comes first; with n
 chosen they are `skipped`, and the hint says how to choose one (in `--json`,
 `{"operation", "status": "skipped", "message", "hint"}`: a doctor that never ran has no run). Doctors only read: a doctor
 that can fix what it finds takes a param for it (`toft artifacts doctor --repair`).
+
+## `toft console`
+
+`toft console` starts toft's web app on `127.0.0.1` and opens it in the browser; Ctrl-C stops it
+and exits 0. `--tenant` is the level it opens at, not one it is held to; `TOFT_TENANT` holds it as
+it holds every command. `--no-browser` prints the link instead, and `--json` prints
+`{"address", "opened"}`, with the `link` when the browser does not have it:
+[src/toft/console/README.md](../console/README.md).
 
 ## Output and exit codes
 

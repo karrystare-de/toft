@@ -30,11 +30,22 @@ import pytest
 from toft.contracts import DeferredGrant, Ticket
 from toft.core import jupyter
 from toft.core.ids import new_id
-from toft.core.processes import Liveness, ProcessIdentity, kernel32, liveness, start_or_empty
+from toft.core.processes import (
+    Liveness,
+    ProcessIdentity,
+    kernel32,
+    liveness,
+    start_or_empty,
+    started_at,
+)
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import RunStart
 from toft.dispatch.channel import write_frame
-from toft.dispatch.jobs import GRANTS_VERSION
+from toft.dispatch.jobs import GRANTS_VERSION, STOP_FILE
 from toft.notebook import machine
-from toft.sessions.catalog import JobRecord, JobStatus
+from toft.runs.catalog import RunCatalog, RunHistory, RunsConfig, job_running
+from toft.session import Session
+from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 from toft.testing import folder_link
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught.
@@ -370,6 +381,61 @@ def job_record(
         started_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
     return dataclasses.replace(job, **fields)
+
+
+# a job's worker, as far as a cancel sees one: it ends once the stop file is in its folder
+STOPS_WHEN_TOLD = (
+    "import pathlib, sys, time\n"
+    "stop = pathlib.Path(sys.argv[1]) / sys.argv[2]\n"
+    "while not stop.exists():\n"
+    "    time.sleep(0.05)\n"
+)
+
+
+@pytest.fixture
+def start_job(tmp_path, process_watch) -> Callable[..., JobRecord]:
+    """`start_job(session)`: a job of a session that runs (its worker waits to be told to
+    stop), its run `running`."""
+
+    def start(session: Session) -> JobRecord:
+        temp = tmp_path / f"t-{new_id()}"
+        temp.mkdir()
+        worker = subprocess.Popen([sys.executable, "-c", STOPS_WHEN_TOLD, str(temp), STOP_FILE])
+        process_watch(worker.pid)
+        started = started_at(worker.pid)
+        assert started is not None
+        job = job_record(
+            temp=temp,
+            worker=ProcessIdentity(worker.pid, started),
+            tenant=session.context.name,
+            session=str(session.token),
+            started_by=str(session.token),
+            runtime="etl",
+            installed="dataset",
+        )
+        tenant = TenantContext.at(toft_home(), session.context.name)
+        RunHistory(tenant, RunsConfig()).started(
+            RunStart(
+                run_id=job.run_id,
+                operation=job.operation,
+                module="echo",
+                safety_tier="S1",
+                caller=None,
+                parent_run_id=None,
+                tenant=tenant.name,
+                level="tenant",
+                environment=None,
+                session_id=str(session.token),
+                params={},
+            )
+        )
+        with SessionsCatalog.for_tenant(tenant) as catalog:
+            catalog.job_started(job)
+        with RunCatalog.for_tenant(tenant) as runs:  # as the executor says of each job
+            job_running(runs, job.run_id, worker.pid, job.runtime)
+        return job
+
+    return start
 
 
 # A stand-in for main as the runtime executor starts a worker, through `procs.start`: a

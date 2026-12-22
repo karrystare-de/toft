@@ -46,7 +46,9 @@
   main records it.
 - Runs are recorded through the injected RunStore, except a handler's whose `recorded` is
   False (the session's bookkeeping, reads of run history); a child of one hangs under the
-  nearest recorded run. Of a result, history keeps the handler's `history_keys` with short
+  nearest recorded run. A caller leaves recording off for a read (`read`: S0, in main), and
+  for the reads it makes; a child that changes something or starts a job is still recorded.
+  Of a result, history keeps the handler's `history_keys` with short
   values, and each warning and error redacted with the call's secrets. The outermost
   recorded run keeps the call's log, what it wrote to stderr (`toft.dispatch.runlog`). A
   failing store never fails the run, it adds a RUN_NOT_RECORDED warning.
@@ -133,7 +135,7 @@ SESSION_CALLER = "session"  # the caller of what a session runs for itself (its 
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
 # a module of one of these names would make every command fail to parse
-CLI_COMMANDS = ("completion", "doctor")
+CLI_COMMANDS = ("completion", "doctor", "console")
 # the plain folder in a tenant's files that holds the runtimes and the package store, which
 # the runtimes module makes through storage: no scope, and no module's own scope either
 RUNTIMES_FOLDER = "runtimes"
@@ -150,6 +152,17 @@ ENDED_KEPT = 256  # why a released cursor ended is kept for this many cursors, t
 
 
 Level = Literal["tenant", "personal"]
+# what opened the session a run was made in: a CLI command's session records only its runs
+OpenedBy = Literal["notebook", "script", "cli", "console"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Opener:
+    """What opened the session a Dispatcher runs for, as its runs keep it: `notebook` is the
+    notebook's file name (never the folders above it), for a notebook's."""
+
+    kind: OpenedBy
+    notebook: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -160,7 +173,8 @@ class RunStart:
     or read from a tenant session (`s.personal`), else `tenant`. `session_id` is the
     session's (its token, for a notebook's or a script's). `started_at` is when it started
     (the Dispatcher's clock; a run a runtime sent back keeps the runtime's), None for now
-    by the store's own clock."""
+    by the store's own clock. `opener` is what opened the session, None when the
+    Dispatcher was not told."""
 
     run_id: str
     operation: str
@@ -174,6 +188,7 @@ class RunStart:
     session_id: str
     params: dict[str, Any]
     started_at: datetime | None = None
+    opener: Opener | None = None
 
 
 class RunStore(Protocol):
@@ -221,13 +236,15 @@ class _Frame:
     """A call in progress: the runs it is inside (its own last), those of them recorded, and
     its call's capture (the log and secrets of the outermost recorded run; None for an
     unrecorded call that no recorded one holds). `owns_log`: this run keeps the log.
-    `started`: when the last recorded run started. `applied`: the runs whose runtime result
+    `quiet`: a read with recording off (`Dispatcher.read`), whose reads are not recorded
+    either. `started`: when the last recorded run started. `applied`: the runs whose runtime result
     was applied in this call (`record_imported`), so none is applied twice."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
     capture: Capture | None
     owns_log: bool = False
+    quiet: bool = False
     started: datetime | None = None
     applied: set[str] = field(default_factory=set, compare=False)
 
@@ -319,6 +336,15 @@ class _Cursors:
             return self._ended.get(cursor_id)
 
 
+def _not_a_read(cls: type[Handler]) -> HandlerError:
+    return _internal(
+        "NOT_A_READ",
+        f"{cls.name} may not leave recording off: it does not say that it only reads",
+        "Call it with dispatch(), which records it. If it changes nothing, whatever its "
+        "params, its handler may say so: `reads_only = True`.",
+    )
+
+
 def _internal(code: str, message: str, hint: str) -> HandlerError:
     """An INTERNAL error: a bug in toft or a plugin (a module that breaks a rule, a call
     cycle), never in what the caller gave."""
@@ -333,10 +359,12 @@ class Dispatcher:
         run_store: RunStore,
         *,
         session_id: str | None = None,
+        opener: Opener | None = None,
         grants: Grants | None = None,
     ) -> None:
         self.tenant = tenant
         self.session_id = session_id or new_id()  # the session's token, or an id of its own
+        self._opener = opener  # what opened the session: each of its runs keeps it
         # what this Dispatcher allows: main's rules, or one ticket's grants (worker mode)
         self._rules: CallRules = IN_MAIN if grants is None else grants
         self._configs = dict(configs)
@@ -553,11 +581,39 @@ class Dispatcher:
         and `session_call` the session's (`session`), which runs child-only operations only.
         A module calls `context.dispatch` only: the architecture checker refuses its
         `dispatcher.session_call`."""
+        return self._from_outside(operation, value, from_cli=from_cli, raw=raw)
+
+    def read(self, operation: str, /, *, from_cli: bool = False, **raw: Any) -> ExecutionResult:
+        """Run `operation`, a read, with recording off: the console's own page loads and
+        polls, which are no work of the owner's. The reads it makes are not recorded either;
+        any other child is. NOT_A_READ for an operation that does not say it only reads
+        (`Handler.reads_only`): that is a run, so `dispatch` it."""
+        cls = self._ops.get(operation)
+        if cls is not None and not cls.reads_only and not cls.child_only:  # CHILD_ONLY below
+            return failed_result(operation, _not_a_read(cls))
+        return self._from_outside(operation, None, from_cli=from_cli, raw=raw, quiet=True)
+
+    def _from_outside(
+        self,
+        operation: str,
+        value: Any,
+        *,
+        from_cli: bool,
+        raw: dict[str, Any],
+        quiet: bool = False,
+    ) -> ExecutionResult:
+        """A call from outside any handler: nobody's child."""
         top = self._frame.get() is None  # outside any call: a safe point, before and after
         if top:
             self.close_released()
         result = self._dispatch(
-            operation, value, caller=None, parent_run_id=None, from_cli=from_cli, raw=raw
+            operation,
+            value,
+            caller=None,
+            parent_run_id=None,
+            from_cli=from_cli,
+            raw=raw,
+            quiet=quiet,
         )
         if top:  # what was released while it ran goes now, not at the next call
             self.close_released()
@@ -572,6 +628,7 @@ class Dispatcher:
         parent_run_id: str | None,
         from_cli: bool,
         raw: dict[str, Any],
+        quiet: bool = False,
     ) -> ExecutionResult:
         rules = self._rules
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
@@ -607,8 +664,10 @@ class Dispatcher:
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
             capture = self._ticket_capture = Capture(self._store.max_log_bytes)
-        if not cls.recorded or ticket_call:
-            frame = _Frame((*runs, run_id), recorded, capture, started=outer and outer.started)
+        quiet = (quiet or (outer is not None and outer.quiet)) and cls.reads_only
+        if not cls.recorded or ticket_call or quiet:
+            started = outer.started if outer else None
+            frame = _Frame((*runs, run_id), recorded, capture, quiet=quiet, started=started)
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
@@ -635,6 +694,7 @@ class Dispatcher:
             session_id=self.session_id,
             params=sanitize(params, scrub=Scrubber(call.secrets).scrub),
             started_at=started,
+            opener=self._opener,
         )
         note = self._record("started", lambda: self._store.started(start))
         try:
@@ -1113,6 +1173,7 @@ class Dispatcher:
             session_id=self.session_id,
             params=_plain(params, Scrubber(secrets).scrub),
             started_at=began,
+            opener=self._opener,
         )
         finished_at = max(_clamped(ended, *window), began)
         sent = record.get("result")
@@ -1802,6 +1863,13 @@ def _check_handler(h: type[Handler], module: str) -> None:
             "INVALID_RUNS_IN",
             f"handler {h.__name__} has runs_in {getattr(h, 'runs_in', None)!r}",
             f"Set `runs_in` to one of: {', '.join(RUNS_IN)}.",
+        )
+    if h.reads_only and (h.safety_tier, h.runs_in) != ("S0", "main"):
+        raise _internal(
+            "INVALID_READS_ONLY",
+            f"handler {h.__name__} says it only reads, and is {h.safety_tier} in {h.runs_in}: "
+            "only an S0 operation that runs in main can say that",
+            f"Remove `reads_only` from {h.__name__}: its calls are recorded, as every run is.",
         )
     taken = [f.name for f in dataclasses.fields(h.params_cls) if f.name in DISPATCH_KEYWORDS]
     if taken:

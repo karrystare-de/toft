@@ -17,6 +17,7 @@ from enum import StrEnum
 
 from toft.core.catalog import Catalog
 from toft.core.processes import ProcessIdentity
+from toft.dispatch import OpenedBy
 
 # A session expires after this long without a call (the design, "Sessions": owner).
 IDLE = timedelta(hours=12)
@@ -37,12 +38,14 @@ class Opening:
     environment: str | None
     notebook: str | None
     pid: int
+    opened_by: OpenedBy | None = None
 
 
 @dataclass(frozen=True)
 class SessionRecord:
     """One session as its tenant records it. Times are ISO 8601 in UTC, to the second;
-    `last_call_at` is None until its first call."""
+    `last_call_at` is None until its first call. `opened_by`: a notebook, a script or the
+    console; None when it was recorded before toft kept it."""
 
     token: str
     tenant: str
@@ -54,6 +57,7 @@ class SessionRecord:
     expires_at: str
     status: SessionStatus
     closed_at: str | None
+    opened_by: OpenedBy | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "status", SessionStatus(self.status))
@@ -187,10 +191,11 @@ class SessionsCatalog(Catalog):
         );
         CREATE INDEX jobs_by_run ON jobs (run_id);
         CREATE INDEX jobs_by_status ON jobs (status, session)""",
+        "ALTER TABLE sessions ADD COLUMN opened_by TEXT",
     )
     COLUMNS = (
         "token, tenant, environment, notebook, pid, opened_at, last_call_at, expires_at, "
-        "status, closed_at"
+        "status, closed_at, opened_by"
     )
 
     def record(self, token: str) -> SessionRecord | None:
@@ -214,8 +219,8 @@ class SessionsCatalog(Catalog):
         moment = now()
         found = self.execute(
             f"""INSERT INTO sessions (token, tenant, environment, notebook, pid, opened_at,
-                    expires_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    expires_at, status, opened_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (token) DO UPDATE SET environment = excluded.environment,
                     notebook = excluded.notebook, pid = excluded.pid
                 WHERE status = '{SessionStatus.OPEN.value}'
@@ -229,6 +234,7 @@ class SessionsCatalog(Catalog):
                 _text(moment),
                 _text(moment + IDLE),
                 SessionStatus.OPEN.value,
+                opening.opened_by,
             ),
             row=SessionRecord,
         )

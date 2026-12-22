@@ -64,7 +64,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   schema versions; removing or changing a field needs a new schema version.
 - **Git holds fresh source only.** State lives under `TOFT_HOME`
   (`tenants.sqlite`, `tenants/<t>/{catalogs/<module>.sqlite, files/, temp/}`), never in the
-  repo.
+  repo. One exception *(owner, 2026-12-22)*: the console's built page, `src/toft/console/web/`,
+  so toft runs without Node. CI builds it again and fails when it differs.
 
 ## Core packages and modules
 
@@ -93,7 +94,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `config_cls`, `handlers`, `owns_scope`, `artifact_types`, `connector_configs`). Engines live
   in `<module>/types/<engine>/`.
 - The console's server lives in `src/toft/console/`; its front end (Vue 3, TypeScript, Vite)
-  lives in `console/`.
+  lives in `console/`, and its build is committed in `src/toft/console/web/` (never edit it:
+  build it). To add a screen, see "Add a screen" in both READMEs.
 - Create tenants with `toft tenant create NAME`; every other operation runs in a tenant or in
   personal.
 
@@ -244,7 +246,8 @@ QoL as a finding.**
   injected.
 - Secrets in code, `.env`, fixtures, logs, error messages, test output, run history or the
   console.
-- Committing state from `TOFT_HOME`, generated outputs, notebooks with outputs, or `dist/`.
+- Committing state from `TOFT_HOME`, generated outputs (but the console's built page),
+  notebooks with outputs, or `dist/`.
 - Editing generated text (README above the notes markers, the shared block inside a tool).
 - Mocking the thing under test, asserting on log text instead of results, or tests that need
   the network to pass.
@@ -284,6 +287,10 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     #
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6  # one CI part
 uv run toft --version
 uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
+# front end changes, from console/ (Node 22.18 or later); commit what the build writes:
+npm ci --ignore-scripts
+npm run check                              # lint, types and tests
+npm run build                              # src/toft/console/web, which CI builds again and compares
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked
 uv run ruff check . && uv run ruff format --check .

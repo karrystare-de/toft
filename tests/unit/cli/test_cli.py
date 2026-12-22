@@ -551,7 +551,7 @@ def test_a_broken_module_is_an_error_with_its_fix_not_a_traceback(run, monkeypat
 # -- toft's own commands beside the command groups ---------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["doctor", "completion"])
+@pytest.mark.parametrize("name", ["doctor", "completion", "console"])
 def test_a_plugin_named_like_a_command_of_toft_s_own_is_refused_not_a_crash(run, monkeypatch, name):
     clash = ModuleSpec(name, ModuleConfig, ())
     monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, clash), raising=False)

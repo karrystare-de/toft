@@ -60,7 +60,9 @@ A facade method (`s.sessions.list()`) has a real keyword-only signature and retu
 (a list of records) or an `Item` (one), which show as tables in a notebook and turn into
 Arrow; a failure raises `OperationError` with its code, message and hint (see
 [the api README](../api/README.md)). `s.run("sessions.list")` does the same by name, and
-`s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising. The
+`s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising, and
+`s.read("sessions.list")` does it with recording off, for a read that is no work of yours (the
+console's page loads and polls: only an operation that says it changes nothing, else `NOT_A_READ`). The
 tenant commands have no facade: they run only without a tenant, from a terminal
 (`toft tenant list`).
 
@@ -167,6 +169,8 @@ acme dev 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
   That next `toft.init()` (any of the tenant's) finishes every expired session whose process
   is gone. A session that is still running is renewed by its next call. A session that
   holds a job whose worker still runs never expires.
+- **The console's sessions** are never a notebook's: `@last` passes them over, so it carries on
+  from your work, not from a console that was closed by its window. Their token still works.
 - **A CLI command's session** has no token: it is never listed, resumed or finished.
 
 From a terminal:
@@ -267,6 +271,7 @@ The jobs table is written only through hidden, child-only steps of other modules
 | `sessions.job_ended` | runtimes | Takes a running job's end, once: `done`, `cancelled` or `lost`. |
 | `sessions.jobs_to_collect` | runtimes | The running jobs whose worker and main are both gone. |
 | `sessions.job_temps` | storage | The temp scopes of the running jobs, which every sweep keeps. |
+| `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |
 | `sessions.cancel_job` | runs | Takes the job's end (`cancelled`), writes its `stop` file, waits 5 s, then ends its worker and what it started. `NOT_A_RUNNING_JOB` for a run that is none. |
 
 Each refuses another caller before it reads anything. The session reads its own running jobs
@@ -300,6 +305,7 @@ records the session in `tenants/<tenant>/catalogs/sessions.sqlite`:
 | `token` | The session's id. |
 | `tenant`, `environment` | Where it runs; the environment as it is now. |
 | `notebook` | The notebook that opened it, when the kernel can tell: VS Code's `__vsc_ipynb_file__`, else JupyterLab's `JPY_SESSION_NAME`. Empty for a script. |
+| `opened_by` | What opened it: `notebook`, `script` or `console` (a console opens one per level it is used at). Empty for one older than this was kept. |
 | `pid` | The process it runs in. |
 | `opened_at`, `last_call_at` | When it opened, and its last call (empty until the first). |
 | `expires_at` | 12 hours after its last call (or its opening); see [Resume and expiry](#resume-and-expiry). |

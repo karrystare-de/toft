@@ -1612,6 +1612,7 @@ main = [
     { name = "toft-lookups" },
     { name = "toft-pipeline" },
     { name = "toft-transfer" },
+    { name = "tornado" },
 ]
 notebook = [
     { name = "ipykernel" },
@@ -1645,6 +1646,7 @@ requires-dist = [
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "toft-pipeline", marker = "extra == 'main'", editable = "plugins/pipeline" },
     { name = "toft-transfer", marker = "extra == 'main'", editable = "plugins/transfer" },
+    { name = "tornado", marker = "extra == 'main'", specifier = ">=6.5,<7" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
 ]
 provides-extras = ["main", "notebook"]
