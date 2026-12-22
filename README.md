@@ -118,14 +118,17 @@ own (`test (windows-latest, part 1 of 6)` and so on); the required checks
 their stored times in `tests/durations.json`: the longest file first, each to the part with
 the least time so far. A file longer than a part's share (the stored total over N) could not
 fit in any part, so its tests are dealt one by one over every part, each by a hash of its id;
-no file is that long today. A file with no stored time, a new one, goes to a part picked by a
-hash of its path. Every test runs in exactly one part. To run one part as CI does:
+no file is that long today. A file with no stored time, a new one, is dealt with the others by
+an estimate from its size, so a new test file needs no stored time to land well. Every test
+runs in exactly one part. To run one part as CI does:
 
 ```sh
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6
 ```
 
-New files and slower tests make the parts drift apart. To refresh the times, run the whole
+The estimates are rough, and tests get slower, so in time the parts drift apart: when one part
+is the slowest run after run, refresh the times. (Now and then a slow runner takes twice as
+long as a usual one over any part: that is not drift.) To refresh them, run the whole
 suite once with `--store-durations`, with four workers as a CI runner has, and commit
 `tests/durations.json`. The committed times were measured on CI's Windows runners, part by
 part; times from your own machine balance the parts less well, but every test still runs
