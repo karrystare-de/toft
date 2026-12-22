@@ -362,6 +362,22 @@ def test_entities_and_nested_elements_cost_nothing(s, exchange):
         failed(probe(s), "ANSWER_UNREADABLE")
 
 
+@pytest.mark.parametrize("one", ['a{0}="1"', 'xmlns:a{0}="u{0}"'])
+def test_an_element_with_attributes_without_end_never_reaches_exchangelib(one):
+    """Its parser compares each with all the others: 40,000 take it half a minute, and a page may
+    hold 600,000. Exchange's own elements have a few."""
+    from toft_mail.types.ews.answers import file_in, well_formed
+
+    def page(count: int) -> bytes:
+        return f"<x {' '.join(one.format(n) for n in range(count))}/>".encode()
+
+    assert well_formed(page(50)) == page(50)
+    assert well_formed(b"<x>" + page(50) * 3 + b"</x>")  # each for itself
+    for read in (well_formed, lambda page: list(file_in([page]))):
+        with pytest.raises(ValueError, match="too many attributes"):
+            read(page(1_000))
+
+
 def test_what_would_change_the_mailbox_is_stopped_before_it_is_sent(exchange):
     """Whatever asks for it, toft or exchangelib: the guard is under both."""
     from exchangelib.services import DeleteItem, SendItem

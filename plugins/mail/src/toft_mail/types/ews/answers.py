@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import binascii
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sized
 from xml.parsers import expat
 
 MAX_DEPTH = 100  # elements in one another: Exchange's own answers have twenty or so
+# of one element, its namespaces among them: Exchange's own have a few, and exchangelib's parser
+# compares each with all the others
+MAX_ATTRIBUTES = 100
 _CONTENT = "http://schemas.microsoft.com/exchange/services/2006/types Content"
 # what XML can't hold, which Exchange sends all the same in a subject that has it: a control
 # character, as itself or by its number
@@ -98,14 +101,22 @@ def _parser(
     start: Callable[[str], None] = lambda name: None,
     end: Callable[[str], None] = lambda name: None,
 ) -> expat.XMLParserType:
-    """A strict parser: no document type, so no entity, and no endless nesting."""
-    parser, depth = expat.ParserCreate(namespace_separator=" "), 0
+    """A strict parser: no document type, so no entity, and no nesting or attributes without
+    end."""
+    parser, depth, spaces = expat.ParserCreate(namespace_separator=" "), 0, 0
 
-    def opened(name: str, attributes: object) -> None:
-        nonlocal depth
+    def named(*_: object) -> None:  # a namespace of the element that opens next
+        nonlocal spaces
+        spaces += 1
+
+    def opened(name: str, attributes: Sized) -> None:
+        nonlocal depth, spaces
         depth += 1
         if depth > MAX_DEPTH:
             raise ValueError("elements nested too deep")
+        if len(attributes) + spaces > MAX_ATTRIBUTES:
+            raise ValueError("an element with too many attributes")
+        spaces = 0
         start(name)
 
     def closed(name: str) -> None:
@@ -117,7 +128,7 @@ def _parser(
         raise ValueError("a document type")
 
     parser.StartElementHandler, parser.EndElementHandler = opened, closed
-    parser.StartDoctypeDeclHandler = refused
+    parser.StartNamespaceDeclHandler, parser.StartDoctypeDeclHandler = named, refused
     return parser
 
 
