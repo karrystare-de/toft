@@ -62,17 +62,18 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 - **Connector values.** Each is optional; give a profile its own with `--connector
   KEY=VALUE` on `toft vault add` or `toft vault edit`, and one call its own with
   `--oracle KEY=VALUE` or `--postgres KEY=VALUE` (`oracle={...}` in a notebook). The class
-  default gives way to the profile's value, and that to the call's.
+  default gives way to the profile's value, and that to the call's. A value is typed as
+  JSON: `prefetchrows=10001`, `call_timeout_ms=null`.
 
   | Platform | Field | Default | What it sets |
   |---|---|---|---|
   | oracle | `arraysize` | 10000 | rows fetched per round trip |
   | oracle | `prefetchrows` | 10001 | rows the first execute brings back |
   | oracle | `fetch_lobs` | false | read a LOB as a LOB object, not text or bytes |
-  | oracle | `call_timeout_ms` | none | how long one call may take |
+  | oracle | `call_timeout_ms` | null (no limit) | how long one call may take |
   | oracle | `number_scale` | 10 | decimal places of a NUMBER with none declared |
   | postgres | `itersize` | 10000 | rows a server-side cursor fetches at a time |
-  | postgres | `statement_timeout_ms` | none | how long one statement may take |
+  | postgres | `statement_timeout_ms` | null (the server's) | how long one statement may take |
   | postgres | `number_scale` | 10 | decimal places of a numeric with none declared |
 
   sqlite has none.

@@ -154,6 +154,29 @@ def test_vault_add_checks_connector_values_on_the_command_line(cli, no_drivers):
     assert not any(n.split(".")[0] in DRIVERS for n in sys.modules)
 
 
+@pytest.mark.parametrize(
+    ("value", "default"),
+    [
+        ("prefetchrows=-1", "prefetchrows=10001"),
+        ("arraysize=0", "arraysize=10000"),
+        ("number_scale=39", "number_scale=10"),
+        ("call_timeout_ms=0", "call_timeout_ms=null"),
+    ],
+)
+def test_the_default_a_refusal_gives_can_be_typed_back(cli, value, default):
+    """The hint's default is written as `--connector` takes it, so it can be typed back."""
+    login = ("--settings", "dsn=db1:1521/ORCL", "--settings", "user=scott")
+    code, out, _ = cli("--json", "vault", "add", "erp", "--platform", "oracle", *login,
+                       "--connector", value)  # fmt: skip
+    (error,) = json.loads(out)["errors"]
+    name, typed = default.split("=")
+    assert code != 0 and error["code"] == "INVALID_CONFIG"
+    assert f"(default: {typed})." in error["hint"]
+    code, out, err = cli("vault", "add", "erp", "--platform", "oracle", *login,
+                         "--connector", default)  # fmt: skip
+    assert code == 0, out + err
+
+
 def test_connector_values_layer_default_then_profile_then_call():
     """class default < the profile's `connector` < the call's own (`oracle={...}`)."""
     assert layered("oracle", {}, {}).arraysize == 10_000

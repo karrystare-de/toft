@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft.core.config import ConnectorConfig
+from toft.core.config import ConnectorConfig, at_least, typed_default
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import FetchConfig
 
@@ -53,7 +53,7 @@ class OracleConfig(ConnectorConfig):
         default=None,
         metadata={
             "help": "The most milliseconds one round trip to the database may take "
-            "(connection.call_timeout); none: no limit."
+            "(connection.call_timeout); null: no limit."
         },
     )
     number_scale: int = field(
@@ -65,8 +65,8 @@ class OracleConfig(ConnectorConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        _at_least(self, "arraysize", 1)
-        _at_least(self, "prefetchrows", 0)
+        at_least(self, "arraysize", 1)
+        at_least(self, "prefetchrows", 0)
         _timeout(self, "call_timeout_ms")
         _scale(self)
 
@@ -82,7 +82,7 @@ class PostgresConfig(ConnectorConfig):
     statement_timeout_ms: int | None = field(
         default=None,
         metadata={
-            "help": "The most milliseconds one statement may run (statement_timeout); none: "
+            "help": "The most milliseconds one statement may run (statement_timeout); null: "
             "the server's own."
         },
     )
@@ -95,7 +95,7 @@ class PostgresConfig(ConnectorConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        _at_least(self, "itersize", 1)
+        at_least(self, "itersize", 1)
         _timeout(self, "statement_timeout_ms")
         _scale(self)
 
@@ -122,27 +122,21 @@ def layered(
     return cls.from_dict({**profile, **call.get(platform, {})})
 
 
-def _invalid(config: ConnectorConfig, name: str, rule: str, default: Any) -> HandlerError:
+def _invalid(config: ConnectorConfig, name: str, rule: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "INVALID_CONFIG",
         f"{type(config).__name__}.{name} must be {rule}",
-        f"Set `{name}` to {rule} (default: {default}).",
+        f"Set `{name}` to {rule} (default: {typed_default(type(config), name)}).",
     )
-
-
-def _at_least(config: ConnectorConfig, name: str, least: int) -> None:
-    if getattr(config, name) < least:
-        default = type(config).__dataclass_fields__[name].default
-        raise _invalid(config, name, f"{least} or more", f"{default:_}")
 
 
 def _timeout(config: ConnectorConfig, name: str) -> None:
     value = getattr(config, name)
     if value is not None and value < 1:
-        raise _invalid(config, name, "1 or more milliseconds, or none for no limit", "none")
+        raise _invalid(config, name, "1 or more milliseconds, or null for no limit")
 
 
 def _scale(config: ConnectorConfig) -> None:
     if not 0 <= config.number_scale <= MAX_SCALE:  # type: ignore[attr-defined]
-        raise _invalid(config, "number_scale", f"0 to {MAX_SCALE}", 10)
+        raise _invalid(config, "number_scale", f"0 to {MAX_SCALE}")

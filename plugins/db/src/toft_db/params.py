@@ -18,7 +18,8 @@ _CALL_HELP = (
     "{platform} connector values for this call only, over the profile's own, e.g. "
     "{example}; ignored for a profile on another platform."
 )
-_EXAMPLE = {"oracle": "arraysize=500", "postgres": "itersize=500"}
+# a value that acts on every call here: list and show open no server-side cursor (itersize)
+_EXAMPLE = {"oracle": "arraysize=500", "postgres": "statement_timeout_ms=30000"}
 
 Verb = Literal["probe", "list", "show"]
 

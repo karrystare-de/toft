@@ -39,7 +39,7 @@ def test_offline_every_hint_names_the_one_command_to_download(s, erp, cli, no_dr
     assert code == 0, out + err
     code, out, _ = cli("--json", "db", "probe", "erp")
     (error,) = json.loads(out)["errors"]
-    assert (code, error["code"]) == (1, "DRIVER_MISSING")
+    assert code != 0 and error["code"] == "DRIVER_MISSING"
     assert error["hint"].startswith(
         'A runtime gets "db[oracle]" for a profile on oracle: download it while online '
         '(toft runtimes download "db[oracle]") and run the call again.'

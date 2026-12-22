@@ -83,3 +83,15 @@ def test_a_call_takes_connector_values_as_flags(cli, profiles, oracle):
     code, out, err = cli("--json", "db", "list", "erp", "--oracle", "arraysiz=50")
     (error,) = json.loads(out)["errors"]
     assert error["code"] == "INVALID_CONFIG" and "Did you mean `arraysize`?" in error["hint"]
+
+
+@pytest.mark.parametrize("op", ["list", "show"])
+def test_the_help_gives_connector_values_that_act_there(cli, capsys, op):
+    """A list or a show runs a few catalog queries and opens no server-side cursor, so the
+    help's example is a value that acts on them (a timeout), not `itersize`."""
+    with pytest.raises(SystemExit) as done:
+        cli("db", op, "--help")
+    assert done.value.code == 0
+    flat = " ".join(capsys.readouterr().out.split())
+    assert "e.g. statement_timeout_ms=30000" in flat and "itersize" not in flat
+    assert "e.g. arraysize=500" in flat  # an oracle cursor's: it reads the catalog rows
