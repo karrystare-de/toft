@@ -119,9 +119,12 @@ def test_the_config_caps_the_rows_per_written_batch():
     with pytest.raises(HandlerError) as e:
         DatasetConfig(write_batch_rows=0)
     assert e.value.code == "INVALID_CONFIG" and "write_batch_rows" in e.value.hint
-    # the fetch verbs' and the write's only: a check's sample size is ticket 33's to add
+    # the fetch verbs', the write's and a check's sample size (test_quality.py) only
     names = {f.name for f in dataclasses.fields(DatasetConfig)}
-    assert names - {f.name for f in dataclasses.fields(FetchConfig)} == {"write_batch_rows"}
+    assert names - {f.name for f in dataclasses.fields(FetchConfig)} == {
+        "write_batch_rows",
+        "sample_rows",
+    }
 
 
 def test_the_lake_fixture_has_one_lake(s):

@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from typing import Any
 
 from toft.core.classification import Classification
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.rules import BOUND_KEYS
 from toft.dispatch.fetch import LAKE_TABLE, WriteMode
 
 _TABLE = "A lake table: alias.table (e.g. sales.orders)"
@@ -123,3 +127,108 @@ class RestoreParams(Params):
         default=None,
         metadata={"help": "Bring rows up to this level back into a lake whose level is lower."},
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class StatsParams(Params):
+    table: str = field(
+        metadata={
+            "help": f"{_TABLE}; alias.table@3 summarizes version 3 (default: the latest).",
+            "positional": True,
+            "complete": LAKE_TABLE,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CheckParams(Params):
+    table: str = field(
+        metadata={
+            "help": f"{_TABLE}; alias.table@3 checks version 3 (default: the latest).",
+            "positional": True,
+            "complete": LAKE_TABLE,
+        }
+    )
+    rules: tuple[dict[str, Any], ...] | None = field(
+        default=None,
+        metadata={
+            "help": 'The rules, as a JSON list (e.g. \'[{"type": "not_null", "column": "id"}]\'). '
+            "Not with rules_file.",
+            "bound_keys": BOUND_KEYS,  # run history keeps each rule's kind, never its values
+        },
+    )
+    rules_scope: str | None = field(
+        default=None,
+        metadata={
+            "help": "The scope that holds the rules file (with rules_file).",
+            "complete": "scope",
+        },
+    )
+    rules_file: str | None = field(
+        default=None,
+        metadata={
+            "help": "A TOML file of [[rules]] tables, as a path inside rules_scope "
+            "(e.g. rules/orders.toml). Not with rules."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadRulesParams(Params):
+    scope: str = field(metadata={"help": "The scope that holds the rules file."})
+    path: str = field(metadata={"help": "The TOML file, as a path inside the scope."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReconcileParams(Params):
+    left: str = field(
+        metadata={
+            "help": f"{_TABLE}; alias.table@3 compares version 3 (default: the latest).",
+            "positional": True,
+            "complete": LAKE_TABLE,
+        }
+    )
+    right: str = field(
+        metadata={
+            "help": f"{_TABLE}, to compare with left; the same table at another version "
+            "works (sales.orders@3 against sales.orders).",
+            "positional": True,
+            "complete": LAKE_TABLE,
+        }
+    )
+    keys: tuple[str, ...] = field(
+        metadata={"help": "The key columns that identify a row (one or more)."}
+    )
+    group_by: tuple[str, ...] = field(
+        default=(),
+        metadata={"help": "Columns to group by when comparing the measures' sums (with measures)."},
+    )
+    measures: tuple[str, ...] = field(
+        default=(),
+        metadata={
+            "help": "Integer or decimal columns whose sums per group must match exactly "
+            "(with group_by)."
+        },
+    )
+    exclude: tuple[str, ...] = field(
+        default=(),
+        metadata={"help": "Columns that differ by design (load times, audit columns): skipped."},
+    )
+    float_tolerance: float = field(
+        default=1e-9,
+        metadata={
+            "help": "Float columns match when they differ by at most this (a small "
+            "non-negative number)."
+        },
+    )
+
+    def __post_init__(self) -> None:
+        # refused as the params parse: in main, and in a job's plan before any ticket is made
+        if not math.isfinite(self.float_tolerance) or self.float_tolerance < 0:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "ReconcileParams: `float_tolerance` must be a finite number, not negative",
+                "Use a small non-negative number, e.g. 1e-9 (the default), or 0 for an exact "
+                "match.",
+            )

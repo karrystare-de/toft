@@ -3546,8 +3546,10 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 ### Stats, check and reconcile
 
 They return reports, not data.
-- **`stats(table)`:** a per-column summary (type, nulls, distinct, min, max, ...), from
-  DuckDB `SUMMARIZE` over every row.
+- **`stats(table)`:** a per-column summary (type, min, max, ...), from DuckDB `SUMMARIZE` over
+  every row, with an exact `null_count` from one more aggregate over every column (SUMMARIZE's
+  `null_percentage` rounds one null in 200,000 to 0.00) and `approx_distinct`, SUMMARIZE's
+  estimate of the distinct values, named so as it is no exact count.
 - **`check(table, rules)`:** runs quality rules and returns each rule's verdict with up to 20
   violating sample rows.
 - **`reconcile(left, right, keys)`:** compares two tables, or two versions of one
@@ -3634,8 +3636,9 @@ copied. Each rule gives one `Verdict`.
 
 `dataset.fetch_*(sql=...)` runs one `SELECT` only (the old statement-type check, now
 `toft.core.sql`) in the old DuckDB sandbox (`sandbox_statements`): UTC timestamps, no
-extension installed or loaded on its own, spill files under the call's temp folder, files
-only in the allowed folders (for a fetch none: DuckDB allows its own spill folder and no
+extension installed or loaded on its own, spill files under the call's temp folder (and
+DuckDB's `secret_directory` and `home_directory` there too, so no setting shows the user's
+own folders, such as `~/.duckdb/stored_secrets`), files only in the allowed folders (for a fetch none: DuckDB allows its own spill folder and no
 other), and external access off. Last comes
 `lock_configuration`, so DuckDB refuses to change any setting after it: turning external
 access off alone locks only the folders and itself, and `TimeZone` or extension autoloading
@@ -4019,12 +4022,16 @@ The expression language and the rule engine in `toft.core`.
   `column`, `left_value`, `right_value`; a key one side lacks has column `<row>`) and `groups`
   (`measure`, `group`, `left_value`, `right_value`, `difference`). Each list is capped at
   `sample_rows` (the counts are not) and passes through `core.rules.json_safe`. The metrics are
-  the summary's integers.
+  the summary's integers. `mismatches` and `groups` are declared tables (`Handler.tables`), so
+  a facade gives them as typed `Rows`; `key` and `group` are declared `dict`, compact JSON text
+  in Arrow.
 - **Errors.** `keys` must not be empty, and `group_by` and `measures` go together
   (`INVALID_PARAMS`); a key, group or measure column missing from either table is
   `UNKNOWN_COLUMNS` with did-you-mean over the columns both have; a measure must be an integer
-  or decimal column. A DuckDB failure while comparing (a decimal too wide for the common scale)
-  keeps only its type (`sql_error`), as it can hold values.
+  or decimal column. A DuckDB failure while comparing keeps only its type (`sql_error`), as it
+  can hold values; its hint says a value did not fit (a ConversionException or
+  OutOfRangeException: a decimal too wide for the common scale, an overflowing sum) or the
+  data could not be read (anything else: a damaged data file, or no memory or disk left).
 - **`exclude`.** It skips a column's value comparison only. Excluding a key, group or measure
   column is accepted: a key still matches rows, and a group or measure column still builds the
   group sums (nothing refuses it, as a key such as a load id may be excluded by design in the

@@ -18,6 +18,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
 from toft_dataset.refs import DELTA_LOG, Located, table_not_found
+from toft_dataset.types import needs
 from toft_dataset.types.delta.columns import Fit, fits
 
 if TYPE_CHECKING:
@@ -48,19 +49,14 @@ class Writable:
 
 
 def deltalake() -> Any:
-    try:
+    with needs(
+        "deltalake",
+        "lake tables cannot be read or written",
+        "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
+        "uv sync --all-packages --all-extras); a runtime with the `dataset` feature "
+        "(toft runtimes install RUNTIME dataset).",
+    ):
         import deltalake
-    except ModuleNotFoundError as exc:
-        if exc.name != "deltalake":  # deltalake is there; something it imports is not
-            raise
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "NOT_INSTALLED",
-            "deltalake is not installed, so lake tables cannot be read or written",
-            "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-            "uv sync --all-packages --all-extras); a runtime with the `dataset` feature "
-            "(toft runtimes install RUNTIME dataset).",
-        ) from None
     return deltalake
 
 
@@ -116,6 +112,25 @@ def open_table(found: Located) -> Any:
             f"A cleaned-up log keeps only the newer versions. {history}",
         ) from None
     return table
+
+
+def refuse_missing_files(found: Located, table: Any) -> None:
+    """TABLE_UNREADABLE when a data file the opened version names is not in the table's
+    folder. A read the log's statistics prune opens no file, so it would find nothing wrong:
+    a `not_null` check of a table whose files are gone would pass."""
+    paths = table.get_add_actions(flatten=True).column("path").to_pylist()
+    gone = sum(1 for path in paths if not (found.path / path).is_file())
+    if gone:
+        ref = found.ref
+        were = "data file of" if gone == 1 else "data files of"
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "TABLE_UNREADABLE",
+            f"{gone} {were} {ref.name} (version {table.version()}) "
+            f"{'is' if gone == 1 else 'are'} missing",
+            "The table's folder was changed outside toft: put its files back from a backup, "
+            f"or read a version whose files are all there (toft dataset history {ref.name}).",
+        )
 
 
 def arrow_value(value: Any) -> pa.Table | pa.RecordBatchReader:

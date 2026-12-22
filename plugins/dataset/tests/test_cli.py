@@ -1,23 +1,42 @@
 """The dataset commands from the CLI, in a real tenant: completion (`table=` and `to=` as lake
-tables, `lake=` as aliases, `trash_id` as dropped tables), `@last`, and `toft dataset write`,
-which the CLI cannot give rows to."""
+tables, `lake=` as aliases, `trash_id` as dropped tables), `@last`, `toft dataset write`,
+which the CLI cannot give rows to, and stats, check and reconcile, whose failures print their
+report and exit 1. Those three run in a runtime: here an inline one (a stand-in `runtimes`
+module), as in toft's own CLI tests, so no runtime is built."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
+from decimal import Decimal
 
+import pyarrow as pa
 import pytest
 
+from toft import modules
 from toft.cli import main
 from toft.contracts import Status
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.core.config import ModuleConfig
+from toft.dispatch import Dispatcher, HandlerContext, ModuleSpec, NullRunStore
+from toft.dispatch._inline import InlineExecutor
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
+from toft.testing import EXECUTOR_MODULE, without_runtimes
 
 from .conftest import ok, orders, write
 
 Run = Callable[..., tuple[int, str, str]]
+
+
+def _executor(context: HandlerContext) -> InlineExecutor:
+    return InlineExecutor(context)
+
+
+@pytest.fixture(autouse=True)
+def inline_runtime(monkeypatch) -> None:
+    """Every module main has, with a `runtimes` stand-in that runs each runtime call inline."""
+    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor)
+    monkeypatch.setattr(modules, "MODULES", (*without_runtimes(modules.MODULES), runtimes))
 
 
 @pytest.fixture
@@ -106,3 +125,97 @@ def test_fetch_all_to_writes_a_table_from_the_cli(tenant, run):
     written = json.loads(out)["report"]["written"]
     assert (written["table"], written["rows"], written["created"]) == ("sales.orders", 4, True)
     assert ok(tenant.dispatch("dataset.fetch_all", table="sales.orders")).value.num_rows == 4
+
+
+# -- stats, check and reconcile --------------------------------------------------------------
+
+
+def accounts(last: str) -> pa.Table:
+    return pa.table(
+        {
+            "account_id": [1, 2],
+            "branch": ["HN", "SG"],
+            "balance": pa.array([Decimal("1.00"), Decimal(last)], pa.decimal128(38, 2)),
+        }
+    )
+
+
+def test_stats_prints_each_column(tenant, run):
+    ok(write(tenant, "sales.orders", orders()))
+    code, out, err = run("dataset", "stats", "sales.orders")
+    assert code == 0, err
+    assert "column_name" in out and "DECIMAL(18,2)" in out and "null_count" in out
+    code, out, _ = run("--json", "dataset", "stats", "sales.orders@0")
+    columns = json.loads(out)["report"]["columns"]
+    assert [c["column_name"] for c in columns] == ["id", "amt", "ts", "note"]
+
+
+def test_a_failed_check_prints_its_verdicts_and_exits_1(tenant, run):
+    ok(write(tenant, "sales.orders", orders(3)))
+    rules = '[{"type": "not_null", "column": "amt"}, {"type": "row_count", "min": 1}]'
+    code, out, err = run("dataset", "check", "sales.orders", "--rules", rules)
+    assert code == 1 and "RULE_FAILED" in err and "hint:" in err
+    assert "1:not_null (2 violations)" in err and "row_count" not in err
+    assert "verdicts" in out and "not_null" in out  # the verdicts, on stdout
+    code, out, _ = run("--json", "dataset", "check", "sales.orders", "--rules", rules)
+    data = json.loads(out)
+    assert code == 1 and data["errors"][0]["code"] == "RULE_FAILED"
+    assert [v["violations"] for v in data["report"]["verdicts"]] == [2, 0]
+    assert data["report"]["verdicts"][0]["sample"][0]["id"] == 1
+    passing = '[{"type": "not_null", "column": "id"}]'
+    code, out, err = run("dataset", "check", "sales.orders", "--rules", passing)
+    assert code == 0, err
+
+
+def test_a_warn_rule_prints_a_warning_and_exits_0(tenant, run):
+    ok(write(tenant, "sales.orders", orders(3)))
+    rules = '[{"type": "not_null", "column": "amt", "level": "warn"}]'
+    code, out, err = run("dataset", "check", "sales.orders", "--rules", rules)
+    assert code == 0 and "RULE_WARNING" in out + err
+
+
+def test_check_reads_a_rules_file_from_the_cli(tenant, run):
+    ok(write(tenant, "sales.orders", orders(3)))
+    ok(tenant.dispatch("storage.create", scope="work/rules"))
+    text = b'[[rules]]\ntype = "not_null"\ncolumn = "amt"\nlevel = "warn"\n'
+    ok(tenant.dispatch("storage.write_file", text, scope="work/rules", path="orders.toml"))
+    argv = ("dataset", "check", "sales.orders", "--rules-scope", "work/rules")
+    code, out, _ = run("--json", *argv, "--rules-file", "orders.toml")
+    data = json.loads(out)
+    assert code == 0 and data["report"]["verdicts"][0]["level"] == "warn"
+    code, out, _ = run("--json", *argv)  # half the pair
+    (problem,) = json.loads(out)["errors"]
+    assert code == 2 and problem["code"] == "INVALID_PARAMS" and "rules_file" in problem["hint"]
+    code, out, _ = run("--json", "dataset", "check", "sales.orders")
+    (problem,) = json.loads(out)["errors"]
+    assert code == 2 and problem["code"] == "RULES_REQUIRED"
+
+
+def test_reconcile_exits_1_on_a_difference_and_prints_the_report(tenant, run):
+    ok(write(tenant, "sales.a", accounts("2.00")))
+    ok(write(tenant, "sales.b", accounts("2.01")))
+    args = ("dataset", "reconcile", "sales.a", "sales.b", "--keys", "account_id")
+    code, out, err = run(*args)
+    assert code == 1 and "TABLES_DIFFER" in err and "hint:" in err
+    assert "balance" in out  # the mismatch row is on stdout
+    code, out, _ = run(*args, "--json")
+    data = json.loads(out)
+    assert code == 1 and data["errors"][0]["code"] == "TABLES_DIFFER"
+    assert data["report"]["summary"]["mismatched_values"] == 1
+    code, out, _ = run(*args, "--group-by", "branch", "--measures", "balance", "--json")
+    assert code == 1 and json.loads(out)["report"]["summary"]["group_differences"] == 1
+    code, out, err = run("dataset", "reconcile", "sales.a", "sales.a", "--keys", "account_id")
+    assert code == 0, err
+
+
+def test_stats_check_and_reconcile_complete_tables_and_scopes(tenant, capsys):
+    ok(write(tenant, "sales.orders", orders()))
+    ok(tenant.dispatch("storage.create", scope="work/rules"))
+    for words in (("dataset", "stats"), ("dataset", "check"), ("dataset", "reconcile")):
+        assert offered(capsys, *words, "") == ["sales.orders", "@last"], words
+    assert offered(capsys, "dataset", "reconcile", "sales.orders", "") == [
+        "sales.orders",
+        "@last",
+    ]
+    scopes = offered(capsys, "dataset", "check", "sales.orders", "--rules-scope", "work/r")
+    assert scopes == ["work/rules"]
