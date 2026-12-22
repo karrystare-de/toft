@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import difflib
 import fnmatch
+import os
+import stat
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -63,6 +65,14 @@ class Input:
         except HandlerError as exc:
             raise named(exc, label) from None
         return cls(path, label, size, outside)
+
+    @classmethod
+    def listed(cls, path: ScopedPath, label: str, found: os.stat_result) -> Input:
+        """A regular file its folder's listing found (`found`: its lstat, taken then): one
+        with other names is refused as `of` refuses it, naming it."""
+        if found.st_nlink > 1:
+            return cls.of(path, label)
+        return cls(path, label, found.st_size)
 
     def report(self) -> dict[str, str | int]:
         """How the call's report names it: its path in the scope, or the outside name."""
@@ -298,8 +308,11 @@ def _pattern(params: SourceParams, found: Place) -> Found:
     entries, links = _matching(folder, str(params.name))
     if not entries:
         raise not_found(params, wanted, file_names(folder))
-    fmt = _pattern_format(params, [e.name for e in entries])
-    inputs = tuple(Input.of(e, path_in_folder(params.dir.strip("/"), e.name)) for e in entries)
+    fmt = _pattern_format(params, [e.name for e, _ in entries])
+    inputs = tuple(
+        Input.listed(e, path_in_folder(params.dir.strip("/"), e.name), found)
+        for e, found in entries
+    )
     level_ = strictest(_place_level(params, found.answer), params.classification)
     if not links:
         return Found(inputs, fmt, level_, pattern=True)
@@ -312,11 +325,17 @@ def _pattern(params: SourceParams, found: Place) -> Found:
     return Found(inputs, fmt, level_, (skipped,), pattern=True)
 
 
-def _matching(folder: ScopedPath, pattern: str) -> tuple[list[ScopedPath], int]:
+def _matching(
+    folder: ScopedPath, pattern: str
+) -> tuple[list[tuple[ScopedPath, os.stat_result]], int]:
     """The regular files in `folder` whose names match `pattern` (`fnmatch`: without case on
-    Windows, as its file system), sorted by name; and how many links matched. Dotfiles and
-    `*.part` (a download not finished) are left out, as are folders. A name toft can't serve
-    (`a:b.csv` made on POSIX) is its INVALID_NAME, naming the file."""
+    Windows, as its file system), sorted by name, each with its lstat; and how many links
+    matched. Dotfiles and `*.part` (a download not finished) are left out, as are folders. A
+    name toft can't serve (`a:b.csv` made on POSIX) is its INVALID_NAME, naming the file.
+    The folder is checked once, and each entry looked at in it without following a link
+    (an entry's own checks cost the folder's again): every file is checked again as it is
+    opened."""
+    real = folder.os_path_to_read()
     entries, links = [], 0
     for entry in folder.iterdir():  # sorted by name, every entry
         name = entry.name
@@ -324,15 +343,19 @@ def _matching(folder: ScopedPath, pattern: str) -> tuple[list[ScopedPath], int]:
             continue
         if not fnmatch.fnmatch(name, pattern):
             continue
-        if entry.is_link():
-            links += 1
-            continue
+        if entry.note is not None:  # its name can't be served: the path's own refusal
+            try:
+                entry.is_file()
+            except HandlerError as exc:
+                raise named(exc, name) from None
         try:
-            regular = entry.is_file()
-        except HandlerError as exc:  # its name can't be served
-            raise named(exc, name) from None
-        if regular:
-            entries.append(entry)
+            found = os.lstat(real / name)
+        except FileNotFoundError:  # gone since the folder was listed
+            continue
+        if stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0):
+            links += 1
+        elif stat.S_ISREG(found.st_mode):
+            entries.append((entry, found))
     return entries, links
 
 

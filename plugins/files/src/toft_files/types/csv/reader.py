@@ -25,6 +25,7 @@ column and the row, never a value.
 from __future__ import annotations
 
 import codecs
+import contextlib
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -45,6 +46,7 @@ from toft_files.reading import (
     casts,
     column_names,
     no_typed_column,
+    opened,
     same_columns,
     unreadable,
 )
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 CHUNK = 1 << 20  # bytes decoded at a time while checking the encoding
+KEPT_BYTES = 64 << 20  # the text kept between the passes, so small files are read once
 BLOCK = 1 << 20  # bytes pyarrow parses at a time, at first: it grows for a longer row
 # what pyarrow says of a row longer than its block: in the middle, or as the first row
 LONG_ROW = ("straddling object", "CSV parse error: Empty CSV file or block")
@@ -76,44 +79,102 @@ PATTERNS = {
 
 def read(inputs: Sequence[Input], options: CsvOptions, config: FilesConfig, warn: Warn) -> Tagged:
     """Each file's rows in order, cast by one plan made from every file's values, with the
-    first file's columns in its order (SCHEMA_MISMATCH when a file has others)."""
+    first file's columns in its order (SCHEMA_MISMATCH when a file has others). Each file is
+    opened once to be checked and typed; its text is kept for the second pass while all that
+    is kept stays under KEPT_BYTES, else the file is read again."""
     import pyarrow as pa
 
-    files = [_File(item, options, config.max_csv_row_bytes) for item in inputs]
-    first = files[0]
-    for other in files[1:]:
-        same_columns(
-            first.item, other.item, first.names, other.names, no_header="csv={'header': False}"
-        )
-    _warn_about_names(first, options, warn)
-    schema = pa.schema(_plan(files, options, warn).items())
+    files: list[_File] = []
+    plan: _Plan | None = None
+    kept = _Kept(KEPT_BYTES)
+    for item in inputs:
+        file = _File(item, options, config.max_csv_row_bytes)
+        with file.held():
+            file.read_header()
+            if plan is None:
+                _warn_about_names(file, options, warn)
+                plan = _Plan(file, options)
+            else:
+                first = files[0]
+                same_columns(
+                    first.item, item, first.names, file.names, no_header="csv={'header': False}"
+                )
+            kept.start(file)
+            for row, batch in file.batches():
+                plan.add(batch)
+                kept.add(file, row, batch)
+        files.append(file)
+    assert plan is not None  # a read has one input at least
+    schema = pa.schema(plan.decide(warn).items())
+    names = files[0].names
     any_rows = False
     for index, file in enumerate(files):
-        for row, batch in file.batches():
+        given = kept.batches(file)
+        for row, batch in file.batches() if given is None else given:
             any_rows = True
-            yield index, _cast(file.item, row, batch.select(first.names), schema)
+            yield index, _cast(file.item, row, batch.select(names), schema)
     if not any_rows:  # a header and nothing else: the columns, as text
         yield 0, pa.RecordBatch.from_pylist([], schema=schema)
 
 
-class _Reader:
-    """pyarrow's CSV reader and the file it reads, closed together."""
+class _Kept:
+    """The text batches of the files read, kept for the second pass while they hold no more
+    than `budget` bytes in all: a pattern of small files is read once. The file that passes
+    it is dropped, and no later one is kept: those are read again."""
 
-    def __init__(self, reader: Any, raw: IO[bytes]) -> None:
-        self._reader, self._raw = reader, raw
+    def __init__(self, budget: int) -> None:
+        self.budget, self.held = budget, 0
+        self._files: dict[_File, list[tuple[int, pa.RecordBatch]]] = {}
+        self._full = False
+
+    def start(self, file: _File) -> None:
+        if not self._full:
+            self._files[file] = []
+
+    def add(self, file: _File, row: int, batch: pa.RecordBatch) -> None:
+        if file not in self._files:
+            return
+        self.held += batch.nbytes
+        if self.held > self.budget:
+            self._full = True
+            del self._files[file]
+            return
+        self._files[file].append((row, batch))
+
+    def batches(self, file: _File) -> list[tuple[int, pa.RecordBatch]] | None:
+        """Every batch of `file`, kept (none for a file with no rows), or None: read it."""
+        return self._files.get(file)
+
+
+class _View:
+    """The file's handle, from its start, as pyarrow reads it: closing a reader leaves the
+    handle open for the next pass."""
+
+    def __init__(self, raw: IO[bytes]) -> None:
+        self._raw = raw
+        raw.seek(0)
+
+    def read(self, size: int = -1) -> bytes:
+        return self._raw.read(size)
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return self._raw.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self._raw.tell()
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
 
     @property
-    def schema(self) -> pa.Schema:
-        return self._reader.schema
-
-    def read_next_batch(self) -> pa.RecordBatch:
-        return self._reader.read_next_batch()
+    def closed(self) -> bool:
+        return self._raw.closed
 
     def close(self) -> None:
-        try:
-            self._reader.close()
-        finally:
-            self._raw.close()
+        """The handle is the file's, closed when its pass ends (`_File.held`)."""
 
 
 class _RowTooLong(Exception):
@@ -125,37 +186,66 @@ class _RowTooLong(Exception):
 
 
 class _File:
-    """One CSV file: its bytes checked, its header read; its rows given as text. pyarrow
-    parses a block at a time, which grows (doubling, up to `limit` bytes) when a row is
-    longer: a read that met one starts again, past the rows it gave."""
+    """One CSV file: its bytes checked, its header read; its rows given as text. Every pass
+    while it is `held` reads one handle, opened through its scoped path. pyarrow parses a
+    block at a time, which grows (doubling, up to `limit` bytes) when a row is longer: a read
+    that met one starts again, past the rows it gave."""
 
     def __init__(self, item: Input, options: CsvOptions, limit: int) -> None:
         self.item, self.options, self.limit = item, options, limit
         self.block = min(BLOCK, limit)
-        unclosed = _check_decoding(item, options)
         name = codecs.lookup(options.encoding).name
         # pyarrow reads UTF-8 itself (a BOM included); other encodings through Python's codec
         self.encoding = "utf8" if name in ("utf-8", "utf-8-sig") else options.encoding
+        self.count = 0
+        self.header: list[str | None] | None = None
+        self.names: list[str] = []
+        self.renamed: list[str] = []
+        self._raw: IO[bytes] | None = None
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        """The file open for the passes inside: once, through its scoped path."""
+        if self._raw is not None:
+            yield
+            return
+        with opened(self.item, "CSV_UNREADABLE") as raw:
+            self._raw = raw
+            try:
+                yield
+            finally:
+                self._raw = None
+
+    def read_header(self) -> None:
+        """Check the bytes decode, count the columns and read the header: the file's first
+        pass, while it is held."""
+        unclosed = _decode_strictly(self.item, self._view(), self.options)
         self.count = self._count()
         if unclosed:
             raise self._unclosed()
-        self.header = self._header() if options.header else None
+        self.header = self._header() if self.options.header else None
         self.names, self.renamed = column_names(self.header, self.count)
+
+    def _view(self) -> _View:
+        assert self._raw is not None, "a pass reads the file while it is held"
+        return _View(self._raw)
 
     def batches(self) -> Iterator[tuple[int, pa.RecordBatch]]:
         """The data rows as text (null where `null_values` says), named, each batch with the
-        CSV row number of its first row. A row with too many or too few fields fails."""
+        CSV row number of its first row. A row with too many or too few fields fails. The
+        file is opened for the pass unless it is held."""
         import pyarrow as pa
 
-        row = self.options.skip_rows + 1
-        skip_header = self.options.header
-        for batch in self._text():
-            if skip_header:
-                batch, row, skip_header = batch.slice(1), row + 1, False
-            if batch.num_rows:
-                columns = [self._nulls(c) for c in batch.columns]
-                yield row, pa.RecordBatch.from_arrays(columns, names=self.names)
-                row += batch.num_rows
+        with self.held():
+            row = self.options.skip_rows + 1
+            skip_header = self.options.header
+            for batch in self._text():
+                if skip_header:
+                    batch, row, skip_header = batch.slice(1), row + 1, False
+                if batch.num_rows:
+                    columns = [self._nulls(c) for c in batch.columns]
+                    yield row, pa.RecordBatch.from_arrays(columns, names=self.names)
+                    row += batch.num_rows
 
     def _text(self) -> Iterator[pa.RecordBatch]:
         bad: list[Any] = []
@@ -231,32 +321,21 @@ class _File:
             texts.close()
         return [] if first is None else [c[0].as_py() for c in first.slice(0, 1).columns]
 
-    def _open(self, types: dict[str, Any], on_bad: Any) -> _Reader:
-        """pyarrow's reader of the file, opened through its scoped path (so a link swapped
-        in is refused): closing it closes the file. A first row longer than the block grows
-        it (`_grown`), and the file is opened again."""
+    def _open(self, types: dict[str, Any], on_bad: Any) -> Any:
+        """pyarrow's reader of the held file, from its start. A first row longer than the
+        block grows it (`_grown`), and the reader starts again."""
         import pyarrow as pa
 
-        o = self.options
         while True:
             try:
-                raw = self.item.open()
-            except OSError as exc:
-                raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
-            try:
-                return _Reader(self._csv(raw, types, on_bad), raw)
+                return self._csv(self._view(), types, on_bad)
             except pa.ArrowException as exc:
-                raw.close()
-                if not self._grown(exc, o.skip_rows + 1):  # the first block holds no row
+                if not self._grown(exc, self.options.skip_rows + 1):  # no row in the block
                     raise self._unopened(exc) from None
             except OSError as exc:
-                raw.close()
                 raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
-            except BaseException:
-                raw.close()
-                raise
 
-    def _csv(self, raw: IO[bytes], types: dict[str, Any], on_bad: Any) -> Any:
+    def _csv(self, raw: _View, types: dict[str, Any], on_bad: Any) -> Any:
         from pyarrow import csv
 
         o = self.options
@@ -445,38 +524,43 @@ class _Stats:
         return next((t for k, t in self._checked().items() if k in kinds), pa.string()), False
 
 
-def _plan(files: Sequence[_File], options: CsvOptions, warn: Warn) -> dict[str, pa.DataType]:
-    """Each column's type: from `types` when given, else from every file's values."""
-    names = files[0].names
-    for name in options.types:
-        if name not in names:
-            raise no_typed_column(files[0].item.label, name, names, "csv")
-    stats = {n: _Stats() for n in names if n not in options.types}
-    if stats:
-        for file in files:
-            for _, batch in file.batches():
-                for name, column in stats.items():
-                    column.add(batch.column(name))
-    plan: dict[str, pa.DataType] = {}
-    kept: list[str] = []
-    for name in names:
-        if name in options.types:
-            plan[name] = arrow_type(options.types[name])
-            continue
-        plan[name], as_text = stats[name].decide()
-        if as_text:
-            kept.append(name)
-    if kept:
-        warn(
-            Issue(
-                "CSV_KEPT_AS_TEXT",
-                ", ".join(f"`{n}`" for n in kept) + " kept as text: no exact type holds their "
-                "numbers (more than 38 digits, an exponent, NaN or infinity)",
-                f"To read them as numbers, pass csv={{'types': {{{kept[0]!r}: 'double'}}}} "
-                "(approximate), or a decimal128(P, S) that holds them.",
+class _Plan:
+    """Each column's type: from `types` when given, else from every file's values, added a
+    batch at a time. The columns are the first file's; a name `types` gives that it has not
+    is COLUMN_NOT_FOUND."""
+
+    def __init__(self, first: _File, options: CsvOptions) -> None:
+        self.names, self.options = first.names, options
+        for name in options.types:
+            if name not in self.names:
+                raise no_typed_column(first.item.label, name, self.names, "csv")
+        self.stats = {n: _Stats() for n in self.names if n not in options.types}
+
+    def add(self, batch: pa.RecordBatch) -> None:
+        for name, column in self.stats.items():
+            column.add(batch.column(name))
+
+    def decide(self, warn: Warn) -> dict[str, pa.DataType]:
+        plan: dict[str, pa.DataType] = {}
+        kept: list[str] = []
+        for name in self.names:
+            if name in self.options.types:
+                plan[name] = arrow_type(self.options.types[name])
+                continue
+            plan[name], as_text = self.stats[name].decide()
+            if as_text:
+                kept.append(name)
+        if kept:
+            warn(
+                Issue(
+                    "CSV_KEPT_AS_TEXT",
+                    ", ".join(f"`{n}`" for n in kept) + " kept as text: no exact type holds "
+                    "their numbers (more than 38 digits, an exponent, NaN or infinity)",
+                    f"To read them as numbers, pass csv={{'types': {{{kept[0]!r}: 'double'}}}} "
+                    "(approximate), or a decimal128(P, S) that holds them.",
+                )
             )
-        )
-    return plan
+        return plan
 
 
 def _cast(item: Input, row: int, batch: pa.RecordBatch, schema: pa.Schema) -> pa.RecordBatch:
@@ -575,31 +659,30 @@ class _Quotes:
         self._before, self._held = text[end - 1], text[end:]
 
 
-def _check_decoding(item: Input, options: CsvOptions) -> bool:
-    """Every byte decodes as the encoding (ENCODING_MISMATCH with the offset of the first that
-    does not), and the file holds more than blanks (CSV_EMPTY). Returns whether the text
-    ends inside a quoted value."""
+def _decode_strictly(item: Input, file: _View, options: CsvOptions) -> bool:
+    """Every byte of `file` (`item`'s, held) decodes as the encoding (ENCODING_MISMATCH with
+    the offset of the first that does not), and the file holds more than blanks (CSV_EMPTY).
+    Returns whether the text ends inside a quoted value."""
     encoding = options.encoding
     decoder = codecs.getincrementaldecoder(encoding)()
     quotes = _Quotes(options.quote, options.delimiter, options.skip_rows)
     offset, text, lines = 0, False, 0
     try:
-        with item.open() as file:
-            while True:
-                chunk = file.read(CHUNK)
-                pending = len(decoder.getstate()[0])  # bytes held from the chunk before
-                try:
-                    decoded = decoder.decode(chunk, final=not chunk)
-                except UnicodeDecodeError as exc:
-                    raise _mismatch(item, encoding, offset - pending + exc.start) from None
-                except UnicodeError as exc:  # no byte named: UTF-16 with no byte order mark
-                    raise _undecoded(item, encoding, lines + 1, exc) from None
-                text = text or bool(decoded.strip(BLANK))
-                lines += decoded.count("\n")
-                quotes.feed(decoded, final=not chunk)
-                if not chunk:
-                    break
-                offset += len(chunk)
+        while True:
+            chunk = file.read(CHUNK)
+            pending = len(decoder.getstate()[0])  # bytes held from the chunk before
+            try:
+                decoded = decoder.decode(chunk, final=not chunk)
+            except UnicodeDecodeError as exc:
+                raise _mismatch(item, encoding, offset - pending + exc.start) from None
+            except UnicodeError as exc:  # no byte named: UTF-16 with no byte order mark
+                raise _undecoded(item, encoding, lines + 1, exc) from None
+            text = text or bool(decoded.strip(BLANK))
+            lines += decoded.count("\n")
+            quotes.feed(decoded, final=not chunk)
+            if not chunk:
+                break
+            offset += len(chunk)
     except OSError as exc:
         raise unreadable("CSV_UNREADABLE", item.label, exc) from None
     if not text:

@@ -262,3 +262,36 @@ def test_fetch_all_to_lake(s):
     # explain plans the write and reads nothing
     planned = ok(explain(s, scope="raw", dir="in", name="orders_*.csv", to="sales.orders"))
     assert "dataset.write" in as_json(planned)
+
+
+def test_a_pattern_s_csv_files_are_opened_once_each(s, monkeypatch):
+    """A pattern of 2,000 small CSV files opened each five times (to check, count, read the
+    header, type and read it): now once, its text kept for the second pass. Past what is
+    kept a file is read again, and every row still comes."""
+    import os
+    import pathlib
+
+    from toft_files.types.csv import reader as csv_reader
+
+    for i in range(3):
+        put(s, f"in/p_{i}.csv", f"id,v\n{i},a\n{i},b\n")
+    opened: list[str] = []
+    real = os.open
+
+    def counting(path, *args, **kwargs):
+        if isinstance(path, (str, os.PathLike)) and str(path).endswith(".csv"):
+            opened.append(pathlib.Path(path).name)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", counting)
+    table = ok(fetch(s, "in/p_*.csv")).value
+    assert table.column("id").to_pylist() == [0, 0, 1, 1, 2, 2]
+    reads = [n for n in opened if n.startswith("p_")]
+    # the plan in main and the runtime's each check the files (Input.of opens none)
+    assert sorted(set(reads)) == ["p_0.csv", "p_1.csv", "p_2.csv"]
+    assert len(reads) == 3, reads
+    opened.clear()
+    monkeypatch.setattr(csv_reader, "KEPT_BYTES", 1)  # nothing kept: each read twice
+    table = ok(fetch(s, "in/p_*.csv")).value
+    assert table.column("id").to_pylist() == [0, 0, 1, 1, 2, 2]
+    assert len([n for n in opened if n.startswith("p_")]) == 6
