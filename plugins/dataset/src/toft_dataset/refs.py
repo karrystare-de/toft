@@ -208,11 +208,23 @@ def lake_levels(ask: Ask) -> dict[str, Classification]:
     return {str(row["alias"]): level_of(row) for row in active_lakes(ask)}
 
 
-def table_names(lake_root: ScopedPath) -> list[str]:
-    """The lake's tables: its folders that hold a Delta log."""
+def entry_names(lake_root: ScopedPath) -> list[str]:
+    """What the lake's folder holds, by name, each a table if `is_table`: listing reads no
+    entry, so a link planted in the lake is refused only when it is tested."""
     if not lake_root.is_dir():
         return []
-    return sorted(p.name for p in lake_root.iterdir() if (p / DELTA_LOG).is_dir())
+    return sorted(p.name for p in lake_root.iterdir())
+
+
+def is_table(path: ScopedPath) -> bool:
+    """Whether `path` is a lake table: a folder that holds a Delta log. PATH_OUTSIDE_SCOPE
+    for a link out of the lake's scope."""
+    return (path / DELTA_LOG).is_dir()
+
+
+def table_names(lake_root: ScopedPath) -> list[str]:
+    """The lake's tables: its folders that hold a Delta log."""
+    return [name for name in entry_names(lake_root) if is_table(lake_root / name)]
 
 
 def table_not_found(ref: TableRef, lake_root: ScopedPath) -> HandlerError:

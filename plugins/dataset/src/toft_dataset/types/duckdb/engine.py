@@ -25,7 +25,7 @@ from toft.core.errors import HandlerError
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, sandbox_statements, single_select, sql_error
-from toft_dataset.refs import Located, TableRef, VisibleLake, table_names
+from toft_dataset.refs import Located, TableRef, VisibleLake, entry_names, is_table
 from toft_dataset.types import needs
 from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
@@ -248,15 +248,18 @@ class Query:
 
     def _views(self, con: Lake) -> list[TableRef]:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
-        that cannot be read is left out, with a warning naming it and the error's code or
-        type, so one broken table does not break every query."""
+        that cannot be read, or an entry that cannot be tested (a link out of its lake), is
+        left out, with a warning naming it and the error's code or type, so one broken table
+        does not break every query."""
         unreadable = _unreadable()
         made: list[TableRef] = []
-        found = [lake.table(name) for lake in self.lakes for name in table_names(lake.root)]
+        found = [lake.table(name) for lake in self.lakes for name in entry_names(lake.root)]
         for alias in sorted({f.ref.alias for f in found}):
             con.execute(f"CREATE SCHEMA {ident(alias)}")
         for n, table in enumerate(found):
             try:
+                if not is_table(table.path):
+                    continue  # a file, or a folder that holds no table
                 self.versions[table.ref.name] = _view(con, table, f"__lake_{n}")
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))

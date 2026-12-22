@@ -28,12 +28,14 @@ from toft.core.sql import sandbox_statements
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import FetchConfig, Handler, ModuleSpec, Outcome, Planner, Request, Returns
 from toft.dispatch.values import temp_scope
-from toft.testing import inline_session, plan_of
+from toft.testing import folder_link, inline_session, plan_of
 from toft_dataset import handlers
 
 from .conftest import as_json, error, lake_folder, lake_table_artifacts, ok, orders, read, write
 
 SENTINEL = "ROW-SENTINEL-7d3f"
+# Windows has junctions as well as symlinks; a planted link of either kind must be caught
+LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
 VERBS = ("dataset.fetch_one", "dataset.fetch_many", "dataset.fetch_all")
 
 
@@ -406,6 +408,26 @@ def test_broken_table_is_skipped(lakes):
     opened = ok(lakes.dispatch("dataset.fetch_many", sql="SELECT * FROM range(5)", size=2))
     closed = lakes.close_cursor(opened.run_id)
     assert [w.code for w in closed.warnings] == ["TABLE_SKIPPED", "TABLE_SKIPPED"]
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_a_link_in_a_lake_is_skipped_not_every_query_broken(lakes, tmp_path, kind):
+    """A link planted in a lake's folder leads out of its scope: it is no table the query can
+    see, and one broken entry does not break every query."""
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "_delta_log").mkdir(parents=True)  # looks like a table, outside the lake
+    folder_link(lake_folder(lakes) / "linked", elsewhere, kind)
+    for query, rows in (
+        ("SELECT 1 AS x", [{"x": 1}]),
+        ("SELECT count(*) AS n FROM crm.customer", [{"n": 2}]),
+        ("SELECT count(*) AS n FROM sales.orders", [{"n": 2}]),
+    ):
+        res = ok(sql(lakes, query))
+        assert res.value.to_pylist() == rows, query
+        (w,) = res.warnings
+        assert w.code == "TABLE_SKIPPED" and w.message.startswith("sales.linked "), w
+        assert "(PATH_OUTSIDE_SCOPE)" in w.message and str(elsewhere) not in as_json(res)
+    assert sorted(ok(sql(lakes, "SELECT 1")).report["versions"]) == ["crm.customer", "sales.orders"]
 
 
 def test_a_table_whose_data_file_is_gone_is_skipped(lakes):
