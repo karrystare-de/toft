@@ -8,7 +8,7 @@ SQL.
 
 **Blocked by:** 33 Rules, stats, check and reconcile
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Expressions", "`toft.core`", "Config, operations and artifacts", "Rules every
 plugin follows", "Approaches considered (what a saved pipeline is)"
