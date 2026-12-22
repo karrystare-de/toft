@@ -133,7 +133,7 @@ def compare(
 def _failed(exc: BaseException) -> HandlerError:
     """`sql_error` (its text is safe to keep), with a hint for a comparison: the query is
     toft's own, so a failure is a value that does not fit it, or data that can't be read."""
-    error = sql_error(exc)
+    error = sql_error(exc, "")
     if error.code != SQL_ERROR:
         return error
     hint = _DID_NOT_FIT if type(exc).__name__ in _VALUE_ERRORS else _NOT_READ

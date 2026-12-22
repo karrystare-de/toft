@@ -13,18 +13,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Linux runs the unit tests on one runner. Windows and macOS run them in parts, on several
-  # runners at once (the windows-parts and macos-parts jobs below), with these same steps
-  # (&test-steps). Each step reads its part from the matrix: here, part 1 of 1, the whole run.
-  test:
-    name: test (${{ matrix.os }})
+  # Each system runs the unit tests in parts, on several runners at once, with these same steps
+  # (&test-steps); each step reads its part from the matrix. Linux runs them in two parts: on
+  # one runner they reached 5 minutes. Each part has its own check,
+  # `test (ubuntu-latest, part I of N)`.
+  ubuntu-parts:
+    name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: [1]
-        parts: [1]
+        part: [1, 2]
+        parts: [2]
     defaults:
       run:
         shell: bash
@@ -95,7 +96,7 @@ jobs:
       # paramiko's own, in the test's process: they need no image and no network. Linux alone,
       # as it has time to spare.
       - name: SFTP integration tests
-        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest'
+        if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 2
         run: >-
           uv run pytest plugins/transfer -m "integration and sftp" -n logical --dist worksteal
       - name: CLI smoke test
@@ -114,11 +115,25 @@ jobs:
             exit 1
           fi
 
+  # The required check `test (ubuntu-latest)`, as the Windows one below.
+  ubuntu:
+    name: test (ubuntu-latest)
+    needs: ubuntu-parts
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Linux part passed
+        env:
+          RESULT: ${{ needs.ubuntu-parts.result }}
+        run: |
+          echo "The Linux parts: $RESULT"
+          [ "$RESULT" = success ]
+
   # Windows runs the unit tests in six parts, on six runners at once: there the tests mostly
   # wait on the disk. Now and then a runner takes up to twice as long as a usual one over the
   # same tests (256 s against 124 s for one of these parts), so a part must be short enough to
-  # stay under 5 minutes there too. Each part has the test job's steps (*test-steps) and its
-  # own check, `test (windows-latest, part I of N)`.
+  # stay under 5 minutes there too. Each part has Linux's steps (*test-steps) and its own
+  # check, `test (windows-latest, part I of N)`.
   windows-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
@@ -187,7 +202,7 @@ jobs:
       run:
         shell: bash
     steps:
-      # The test job's first three steps, by their anchors: git checks out the SHA-256
+      # The test jobs' first three steps, by their anchors: git checks out the SHA-256
       # repository, and a toolkit-only change skips every step after the scope step. (A local
       # action could not share them: it cannot run before the checkout.)
       - *checkout

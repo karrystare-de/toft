@@ -93,7 +93,7 @@ from toft.core.params import (
 )
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
-from toft.core.scoped_paths import OutsidePlacement
+from toft.core.scoped_paths import OutsidePlacement, ScopedPath
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.connectors import (
@@ -386,6 +386,9 @@ class Dispatcher:
         self._opening: dict[str, HeldCursor] = {}
         self._closed = False
         self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
+        # by run, the temp scope a call in main made for itself, while it has it (`own_temp`):
+        # where its children find a file it shares with them (`values.shared_file`)
+        self.own_temps: dict[str, ScopedPath] = {}
 
     # -- registering ------------------------------------------------------------------
 

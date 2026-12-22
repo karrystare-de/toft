@@ -24,6 +24,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
 from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
+from toft.dispatch.values import shared_file
 from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, contract_unreadable, key_of
 from toft_dataset.params import (
@@ -107,6 +108,7 @@ class Write(DatasetHandler):
 
     The rows are the call's value: a pyarrow.Table (or RecordBatch) from Python, or a
     pyarrow.RecordBatchReader from an operation that writes what it reads (fetch_all's to=).
+    A pipeline's write step gives a Parquet file in its run's temp scope instead.
     Each write makes a new version and keeps the old ones readable (alias.table@N).
     `dry_run=True` checks the table and the columns and counts the rows, and writes nothing.
     Rows above the lake's level are refused unless `allow_classification` allows them. From
@@ -160,15 +162,34 @@ class Write(DatasetHandler):
         ref = _target(p)
         found = refs.locate(Locating(self.context), ref, write=not p.dry_run)
         delta = delta_engine()
-        data = delta.arrow_value(request.value)
-        _validate_columns(ref, data)
         override = _allowed_level(p, found)
-        there = delta.exists(found)
-        with _held(found, request) as stamp:
-            if there and not delta.exists(found):  # a drop moved it before this write's hold
-                raise delta.table_gone(found)
-            write = self._begin(request, found, data, override, stamp)
-            return self._checked(write) if write.contract.rules else self._unchecked(write)
+        with self._rows(request) as data:
+            _validate_columns(ref, data)
+            there = delta.exists(found)
+            with _held(found, request) as stamp:
+                if there and not delta.exists(found):  # a drop moved it before this write's hold
+                    raise delta.table_gone(found)
+                write = self._begin(request, found, data, override, stamp)
+                return self._checked(write) if write.contract.rules else self._unchecked(write)
+
+    @contextlib.contextmanager
+    def _rows(self, request: Request) -> Iterator[pa.Table | pa.RecordBatchReader]:
+        """The rows to write: the call's value, or the Parquet file its caller shares with it
+        (`parquet`), read as the write asks and closed when it is over."""
+        delta, parquet = delta_engine(), request.params.parquet
+        if parquet is None:
+            yield delta.arrow_value(request.value)
+            return
+        if request.value is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "dataset.write was given its rows twice: as `parquet` and as a value",
+                "Pass one of them.",
+            )
+        file = shared_file(self.context, request, parquet)
+        with delta.parquet_rows(file) as rows:
+            yield rows
 
     def _begin(
         self,
@@ -286,14 +307,16 @@ class Write(DatasetHandler):
 
     def _written(self, write: _Writing, done: Any) -> Outcome:
         """A write that went through (or a dry run): a new table is registered, unless it
-        was a dry run (in a job, by the register main applies once it is done)."""
+        was a dry run (in a job, by the register main applies once it is done). One that
+        can't be makes the write PARTIAL, not FAILED: its rows are in the table."""
         p, artifact = write.params, write.artifact
-        created = artifact is None
-        touched = (artifact,) if artifact is not None and not p.dry_run else ()
+        created, failed = artifact is None, ()
         if created and not p.dry_run:
-            made = self.context.dispatch("artifacts.register", **_registration(write.found)).report
-            if "id" in made:  # in main; a job's register is applied, and listed, by main
-                touched = (str(made["id"]),)
+            try:
+                artifact, created = self._registered(write.found)
+            except HandlerError as exc:
+                created, failed = False, (_not_registered(write.found.ref, exc),)
+        touched = (artifact,) if artifact is not None and not p.dry_run else ()
         report: dict[str, Any] = {
             "table": write.found.ref.name,
             "version": done.version,
@@ -306,11 +329,27 @@ class Write(DatasetHandler):
             report["classification_override"] = write.override
         cut = done.truncated
         return Outcome(
+            status=Status.PARTIAL if failed else Status.SUCCESS,
             report=report,
             warnings=(_truncated_warning(write.found.ref, cut),) if cut else (),
+            errors=failed,
             metrics={"rows": done.rows, "batches": done.batches},
             artifacts=touched,  # what `@last` finds
         )
+
+    def _registered(self, found: refs.Located) -> tuple[str | None, bool]:
+        """The new table's artifact, and whether this write registered it: another first write,
+        done since this one began, may have. (None in a job: main registers it, and lists it.)"""
+        try:
+            made = self.context.dispatch("artifacts.register", **_registration(found)).report
+        except HandlerError as exc:
+            there = None
+            if exc.code == "ARTIFACT_EXISTS":
+                there = refs.artifact_id(Locating(self.context), found.ref)
+            if there is None:
+                raise
+            return there, False
+        return (str(made["id"]) if "id" in made else None), True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -439,6 +478,17 @@ def _registration(found: refs.Located) -> dict[str, Any]:
         "name": found.ref.name,
         "tags": [refs.lake_tag(found.lake_id)],
     }
+
+
+def _not_registered(ref: refs.TableRef, exc: HandlerError) -> Issue:
+    """The error of a write that is done, all but its table's artifact."""
+    return Issue(
+        exc.code,
+        f"{ref.name} was written, but its artifact was not registered: {exc.message}",
+        "The rows are in the table, so don't write them again; the table's next write registers "
+        f"it. {exc.hint or ''}".rstrip(),
+        exc.category,
+    )
 
 
 def _truncated_warning(ref: refs.TableRef, cut: Mapping[str, int]) -> Issue:
