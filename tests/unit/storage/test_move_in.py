@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from toft.contracts import Status
+from toft.core.paths import home_hidden
 from toft.storage import copying
 
 from .conftest import as_, err, ok
@@ -237,7 +238,7 @@ def test_a_source_that_cannot_be_read_is_named(d, work, drop, across, monkeypatc
     assert e.message.startswith("a.csv (in ") and "readable" in e.hint
     e = err(d.dispatch("storage.copy_in", scope="work", source=str(drop / "a.csv")),
             "SOURCE_NOT_READABLE")  # fmt: skip
-    assert e.message.startswith(str(drop / "a.csv"))
+    assert e.message.startswith(home_hidden(str(drop / "a.csv")))  # no user's name
     assert (drop / "a.csv").exists() and os.listdir(work) == []
 
 

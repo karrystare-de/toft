@@ -63,6 +63,19 @@ def test_path_gives_a_scoped_path_to_read(d, work):
     assert caught.value.code == "PATH_READ_ONLY"
 
 
+def test_path_says_the_level_of_its_scope_and_of_what_is_under_it(d, files):
+    """A reader rates rows by where a file is: no scope lies inside another, so what is
+    under a path has its scope's level, and a scope nobody classified is internal."""
+    ok(d.dispatch("storage.create", scope="hr", classification="confidential"))
+    ok(d.dispatch("storage.create", scope="work"))
+    (files / "hr/a.csv").write_bytes(b"id\n1\n")
+    report = ok(d.dispatch("storage.path", scope="hr", relative="a.csv"))
+    assert (report["scope"], report["kind"]) == ("hr", "folder")
+    assert (report["scope_level"], report["level"]) == ("confidential", "confidential")
+    report = ok(d.dispatch("storage.path", scope="work", relative="raw"))
+    assert (report["scope_level"], report["level"]) == ("internal", "internal")
+
+
 def test_the_user_gets_a_path_to_write_in_their_own_scope(d, work):
     path = path_of(d, "work", "raw/b.csv", write=True)
     assert path.writable

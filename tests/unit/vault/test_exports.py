@@ -13,6 +13,7 @@ import pytest
 
 from toft.contracts import Status
 from toft.core import scoped_paths
+from toft.core.paths import home_hidden
 from toft.runs.catalog import RunCatalog
 from toft.testing import MemorySecrets, add_profile
 from toft.vault import portable
@@ -45,7 +46,7 @@ def test_export_writes_a_new_encrypted_file_of_the_active_profiles(tmp_path):
         with RunCatalog.for_tenant(s.context) as cat:
             (run,) = cat.query("SELECT * FROM runs WHERE operation = 'vault.export'")
         params = json.loads(run["params_json"])
-        assert params["passphrase"] == "<redacted>" and params["path"] == str(out)
+        assert params["passphrase"] == "<redacted>" and params["path"] == home_hidden(str(out))
         kept = json.loads(run["result_json"])["report"]
         assert kept == {"path": str(out), "profiles": 2}  # run history keeps path and count
     blob = out.read_bytes()

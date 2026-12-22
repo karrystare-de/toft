@@ -69,8 +69,11 @@ for entry in path.parent.iterdir():
 ```
 
 `storage.path(scope, relative="", write=False)` returns a `toft.core.scoped_paths.ScopedPath`
-as the call's value, and reports the scope, the relative path, whether it may write, and
-where it is. A library that opens a path itself gets the path's read form
+as the call's value, and reports the scope, the relative path, the scope's `kind`, its level
+(`scope_level`) and the level of what is under the path (`level`), whether it may write, and
+where it is. No scope lies inside another, so `level` is the scope's own; one nobody
+classified, and a temp scope, is `internal`. A reader rates the rows it reads by them
+(files: a file's rows take `level`, a pattern's `scope_level`). A library that opens a path itself gets the path's read form
 (`os_path_to_read()`) or, where it may write, its write form (`os_path_to_write()`); see the
 core README, Paths. In a terminal, `toft storage path work/q3 raw/a.csv` prints the same report.
 

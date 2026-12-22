@@ -51,9 +51,9 @@ from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, PlannedOut
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.params import Params, bind_outside_paths, parse
-from toft.core.scoped_paths import OutsidePath, ScopedPath, scope_path
-from toft.core.tenant import tenant_required, toft_home
+from toft.core.params import Params, parse
+from toft.core.scoped_paths import OutsidePath, ScopedPath
+from toft.core.tenant import tenant_required
 from toft.dispatch import files
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.executor import no_executor
@@ -489,8 +489,7 @@ class Planner:
         self._context.dispatcher.refuse_by_tenant(cls)
         # its outside paths checked now, as the Dispatcher checks a call's: the runtime binds
         # them from what main found, having no TOFT_HOME of its own
-        tenant = self._context.tenant
-        parsed = bind_outside_paths(parsed, toft_home(), tenant.name if tenant else "")
+        parsed = self._context.dispatcher.bound(parsed)
         call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         self._for_module(cls.module)._plan_handler(cls, parsed)
@@ -567,16 +566,7 @@ class Planner:
         is SOURCE_CHANGED, so a torn copy is never read. OUTSIDE_NOT_A_FILE for a folder and
         FILE_NOT_FOUND for no file, even in a dry run or explain, which copy nothing;
         STAGE_WITHOUT_TEMP for a call with no temp scope and NO_EXECUTOR with no executor."""
-        if path.is_dir():
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "OUTSIDE_NOT_A_FILE",
-                "`outside` is a folder",
-                "Copy the folder in first (toft storage copy-in SCOPE FOLDER), then read its "
-                "files with a pattern (name='*.csv').",
-            )
-        if not path.is_file():
-            raise _outside_not_found(path.given)
+        files.validate_outside(path)
         name = files.staged_name(path)
         if self.dry_run:
             return name
@@ -730,16 +720,6 @@ def _changed(path: OutsidePath, before: os.stat_result, copied: Any) -> bool:
         return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
 
     return stamp(after) != stamp(before) or copied != before.st_size
-
-
-def _outside_not_found(given: str) -> HandlerError:
-    """FILE_NOT_FOUND for an outside file. One written like SCOPE:PATH is a scope's file,
-    which `outside` never reads: the hint says how to read it."""
-    if scope_path(given) is not None:
-        hint = "A file in a scope is read by scope and name: toft files fetch-all SCOPE DIR/NAME."
-    else:
-        hint = "Give the path of a file outside toft, e.g. C:/data/a.csv or /data/a.csv."
-    return HandlerError(ErrorCategory.NOT_FOUND, "FILE_NOT_FOUND", "`outside` names no file", hint)
 
 
 def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:

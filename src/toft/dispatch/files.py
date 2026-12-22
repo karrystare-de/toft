@@ -43,7 +43,7 @@ from toft.core.names import (
     name_problem,
 )
 from toft.core.params import Params
-from toft.core.scoped_paths import OutsidePath, ScopedPath, relative_parts
+from toft.core.scoped_paths import OutsidePath, ScopedPath, relative_parts, scope_path
 from toft.dispatch.values import temp_scope
 
 if TYPE_CHECKING:
@@ -180,8 +180,9 @@ def _bad_option(message: str, hint: str) -> HandlerError:
 @dataclass(frozen=True, kw_only=True)
 class CsvOptions(Config):
     """CSV files: one-character `delimiter` and `quote`, whether the first line is a
-    `header`, the `encoding` (a Python codec name), the lines to skip before the header, and
-    the texts read as null."""
+    `header`, the `encoding` (a Python codec name), the lines to skip before the header, the
+    texts read as null, and `types`: a column's Arrow type (`arrow_type`), over the one the
+    reader would take from its values."""
 
     delimiter: str = ","
     quote: str = '"'
@@ -189,6 +190,7 @@ class CsvOptions(Config):
     encoding: str = "utf-8"
     skip_rows: int = 0
     null_values: tuple[str, ...] = ("",)
+    types: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -203,14 +205,42 @@ class CsvOptions(Config):
                 "CsvOptions.skip_rows must be 0 or more",
                 "Set `skip_rows` to the number of lines to skip before the header (0 for none).",
             )
-        try:
-            codecs.lookup(self.encoding)
-        except LookupError:
+        if not is_text_encoding(self.encoding):
             raise _bad_option(
-                "CsvOptions.encoding is not an encoding Python knows",
-                "Use a Python codec name, e.g. utf-8, utf-8-sig (UTF-8 with a BOM), cp1252 or "
-                "latin-1.",
-            ) from None
+                "CsvOptions.encoding is not a text encoding Python knows",
+                " ".join(
+                    part
+                    for part in (
+                        did_you_mean(self.encoding, text_encodings()),
+                        "Use a Python codec name, e.g. utf-8, utf-8-sig (UTF-8 with a BOM), "
+                        "utf-16, cp1252 or latin-1.",
+                    )
+                    if part
+                ),
+            )
+        _check_types("CsvOptions", self.types)
+
+
+def is_text_encoding(name: str) -> bool:
+    """Whether `name` is a codec Python decodes bytes into text with: rot13, base64, hex,
+    zlib and uu are codecs too, but turn bytes into bytes. bytes.decode refuses those with
+    LookupError, as it refuses a name it does not know (an empty input is never decoded, so
+    one byte is given; what it says of that byte is no matter)."""
+    try:
+        b"x".decode(name)
+    except LookupError:
+        return False
+    except UnicodeError:
+        return True
+    return True
+
+
+def text_encodings() -> list[str]:
+    """The text encodings Python knows, by their codec names (`utf-8`, `cp1252`)."""
+    import encodings.aliases
+
+    known = set(encodings.aliases.aliases) | set(encodings.aliases.aliases.values())
+    return sorted({codecs.lookup(n).name for n in known if is_text_encoding(n)})
 
 
 _CELL_RANGE = re.compile(r"^\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)$", re.IGNORECASE)
@@ -243,12 +273,14 @@ class ExcelOptions(Config):
     """Excel workbooks. `sheet`: a name, or a position counted from 0 (None: the first);
     `header_row`: the row of the column names, from 1; `range` (`B2:F100`) reads those cells
     only, its first row the header (not with `header_row`); `skip_rows`: rows below the
-    header to skip before the data."""
+    header to skip before the data; `types`, as CsvOptions.types: a column it names is read
+    as its cells' text, cast to the type."""
 
     sheet: str | int | None = None
     header_row: int = 1
     range: str | None = None
     skip_rows: int = 0
+    types: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -280,6 +312,7 @@ class ExcelOptions(Config):
                 "ExcelOptions.skip_rows must be 0 or more",
                 "Set `skip_rows` to the number of rows to skip below the header (0 for none).",
             )
+        _check_types("ExcelOptions", self.types)
 
     def bounds(self) -> tuple[int, int, int, int] | None:
         """`range` as (first column, first row, last column, last row); None without one."""
@@ -289,9 +322,15 @@ class ExcelOptions(Config):
 @dataclass(frozen=True, kw_only=True)
 class JsonOptions(Config):
     """JSON and JSON Lines. `records`: the dotted path to the list of records inside one
-    JSON document (None: the document is the list); JSON Lines has one record a line."""
+    JSON document (None: the document is the list); JSON Lines has one record a line.
+    `flatten`: nested objects become `a.b` columns (`dotted`, lists as JSON text), Arrow
+    structs (`struct`), or one `json` text column (`none`). `types`, as CsvOptions.types,
+    sets single columns; the others take their types from the first `sample_rows` records."""
 
     records: str | None = None
+    flatten: Literal["dotted", "struct", "none"] = "dotted"
+    types: Mapping[str, str] = field(default_factory=dict)
+    sample_rows: int = 10_000
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -301,6 +340,12 @@ class JsonOptions(Config):
                 "Set `records` to the dotted path of the list, e.g. records='data.items', or "
                 "leave it out when the document is the list.",
             )
+        if self.sample_rows < 1:
+            raise _bad_option(
+                "JsonOptions.sample_rows must be 1 or more",
+                "Set `sample_rows` to how many records the types are taken from (default: 10_000).",
+            )
+        _check_types("JsonOptions", self.types)
 
 
 _XML_NAME = re.compile(r"(?:[^\W\d][\w.-]*:)?([^\W\d][\w.-]*)")  # a prefix is left out
@@ -415,6 +460,7 @@ class FileSource(Params):
         metadata={
             "help": "The file name, a pattern (orders_*.csv), or DIR/NAME.",
             "positional": True,
+            "complete": "file",  # the scope's files, by their paths in it
         },
     )
     outside: OutsidePath | None = field(
@@ -425,7 +471,11 @@ class FileSource(Params):
         },
     )
     format: FileFormat | None = field(
-        default=None, metadata={"help": "The format (default: from the extension)."}
+        default=None,
+        metadata={
+            "help": "The format (default: from the extension).",
+            "ask_after": ("FORMAT_REQUIRED",),  # a file whose name says no format
+        },
     )
     columns: tuple[str, ...] | None = field(
         default=None, metadata={"help": "The columns to read (default: all)."}
@@ -719,6 +769,28 @@ def planned_path(params: FileTarget, request: Request, source_name: str) -> str:
     return path_in_folder(folder, planned_name(params, request, source_name))
 
 
+def validate_outside(path: OutsidePath) -> None:
+    """Refuse an `outside` file no read can take, even in a dry run or explain, which copy
+    nothing: OUTSIDE_NOT_A_FILE for a folder, FILE_NOT_FOUND for no file (one written like
+    SCOPE:PATH is told to read it by scope and name). `Planner.stage` validates it, and
+    a reader before it looks at the file's format. Where it lies (TOFT_HOME, another tenant)
+    the Dispatcher checked when it bound it."""
+    if path.is_dir():
+        raise _invalid(
+            "`outside` is a folder",
+            "Copy the folder in first (toft storage copy-in SCOPE FOLDER), then read its files "
+            "with a pattern (name='*.csv').",
+            "OUTSIDE_NOT_A_FILE",
+        )
+    if path.is_file():
+        return
+    if scope_path(path.given) is not None:
+        hint = "A file in a scope is read by scope and name: toft files fetch-all SCOPE DIR/NAME."
+    else:
+        hint = "Give the path of a file outside toft, e.g. C:/data/a.csv or /data/a.csv."
+    raise HandlerError(ErrorCategory.NOT_FOUND, "FILE_NOT_FOUND", "`outside` names no file", hint)
+
+
 def staged_name(path: OutsidePath) -> str:
     """The name an outside file has in the call's temp scope once `Planner.stage` copied it:
     its own name made safe (`safe_name`: `in.csv:hidden` is `in.csv_hidden`)."""
@@ -861,6 +933,7 @@ __all__ = [
     "arrow_type",
     "check_folder",
     "check_name_template",
+    "validate_outside",
     "download_report",
     "fill_dir_template",
     "fill_name_template",

@@ -617,6 +617,13 @@ toft code a module or plugin may import.
     the ticket that runs planned calls on a ticket (18, and the worker, 22) sends
     `OutsidePath.given` and binds it again on the runtime side, against the same tenant,
     with the field's `Outside`.
+  - **Run history and messages never hold the user's name** *(ticket 35's review)*. A path
+    under the home folder (`C:\Users\ann\Downloads\a.csv`) holds it, so what is kept or
+    shown writes the home folder as `~`, by the rule errors already use (`shown_home`, and
+    `home_hidden` for text): run history keeps an `OutsidePath` as it was given with the home
+    folder hidden (`sanitize`), and `storage.copy_in` names its source that way in every
+    message (`RESOURCE_BUSY`, `FILE_NOT_FOUND`, the size question). Only the ticket, which a
+    runtime binds again, carries the path whole.
   - **`ScopedPath` stays in main.** It is not a contract type: a ticket still carries the real
     paths storage resolved, as today, so no contract changes. `FileSource` and `FileTarget`
     keep their `scope`, `dir` and `name` params; what changes is that storage returns a
@@ -4263,13 +4270,13 @@ Ported from `git show dc3289409f21:src/debox/modules/files/`.
 `classification`, a level only a calling operation sets. CSV, JSON, JSON Lines and Parquet;
 Excel and XML came with Task 23b (below).
 
-- **Where.** `storage.path`'s read answer says `scope` (the deepest scope holding the path),
-  its `kind`, its own `scope_level`, and `level`: the strictest of that scope and every child
-  scope under the path (`scopes.level_under`, which `copy_in` uses too). A file's rows take
-  `level`; a pattern's take `scope_level` (below); an outside
-  file's are `internal`; a level the caller passes (`classification`) is kept when stricter, so
-  a shortcut reading its own download in its temp scope keeps its source's level. The origin
-  passed to a `to=` write is `scope:<deepest scope>` or `outside`. A lake's files are refused
+- **Where.** `storage.path`'s read answer says `scope` (the scope holding the path), its
+  `kind`, its `scope_level`, and `level`, the level of what is under the path. No scope nests
+  in another (`SCOPE_NESTED`), so `level` equals `scope_level`; both are kept, for a reader to
+  rate its rows by the one it means. A file's rows take that level, an outside file's are
+  `internal`, and a level the caller passes (`classification`) is kept when stricter, so a
+  shortcut reading its own download in its temp scope keeps its source's level. The origin
+  passed to a `to=` write is `scope:<scope>` or `outside`. A lake's files are refused
   in the plan (`LAKE_FILES_REFUSED`), and a missing file is `FILE_NOT_FOUND` with up to three
   close names and the `toft storage search` that lists the folder.
 - **Patterns.** `name` with `*`, `?` or `[` is one folder's regular files, matched with
@@ -4285,19 +4292,19 @@ Excel and XML came with Task 23b (below).
   (`FORMAT_MIXED`, `FORMAT_REQUIRED`; the CLI asks for the format in a terminal and runs the
   call again). The files must share their column names (order may differ: each is put in the
   first file's order), else `SCHEMA_MISMATCH` names the file and the columns. A pattern's
-  level is the level of the scope holding its folder (`scope_level`): it reads that folder's
-  files only, and a child scope is a folder, so its files are never read.
-- **Outside.** `check_outside` (which `planner.stage` runs too, and the read runs before it
-  looks at the format) refuses, even on explain, another tenant's folder
-  (`OTHER_TENANT_PATH`), this tenant's scopes (`INVALID_PARAMS`: read them by scope and name),
-  toft's own state (`TOFT_STATE_PATH`) and a folder (`OUTSIDE_NOT_A_FILE`). Where a path
-  lies comes from `toft.core.paths.tenant_area`, which `copy_in` asks too, with one
-  `OTHER_TENANT_PATH` text. Explain and dry run never check existence; a run refuses a missing
-  file (`FILE_NOT_FOUND`; one written like `SCOPE:PATH` is told to use `scope=` and `name=`)
-  and hands `copy_in` the absolute path, so `outside=` can never be read as `copy_in`'s
-  `SCOPE:PATH` (a side door into a lake's Parquet). The runtime reads
-  `context.tenant.temp / staged_name(outside)` (the name `copy_in` gives); a missing copy is
-  `STAGED_FILE_MISSING`. Every outside read warns `READ_FROM_OUTSIDE` with the hint to copy the
+  level is the level of the scope holding its folder: it reads that folder's files only.
+- **Outside.** The Dispatcher binds `outside` before the call is planned, explain too
+  (`runtimes.explain` binds it as a call does), and refuses there another tenant's folder
+  (`OTHER_TENANT_PATH`) and anywhere else in `TOFT_HOME` (`INSIDE_TOFT_HOME`: this tenant's
+  scopes, read by scope and name, and toft's own state). Where a path lies comes from
+  `toft.core.paths.locate` and `refuse_other_tenant`, which `copy_in` asks too, with one
+  `OTHER_TENANT_PATH` text. Then files' outside validation (`files.validate_outside`, which
+  `planner.stage` runs too, and the read runs before it looks at the format) refuses a folder
+  (`OUTSIDE_NOT_A_FILE`) and a missing file (`FILE_NOT_FOUND`; one written like `SCOPE:PATH`
+  is told to use `scope=` and `name=`), explain and dry run included. A run hands `copy_in`
+  the absolute path, so `outside=` can never be read as `copy_in`'s `SCOPE:PATH` (a side door
+  into a lake's Parquet). The runtime reads `files.staged_file(request, outside)` (the copy
+  `copy_in` made); a missing copy is `STAGED_FILE_MISSING`. Every outside read warns `READ_FROM_OUTSIDE` with the hint to copy the
   file in once. A file whose format nothing says is `FORMAT_REQUIRED`, in a scope or outside,
   and the CLI asks for it as for a pattern.
 - **CSV.** Every column is read as text (`pyarrow.csv`, rows numbered in order), then cast by

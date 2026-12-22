@@ -200,6 +200,20 @@ def test_a_csv_option_that_cannot_hold_is_invalid_config(options, word):
     assert e.code == "INVALID_CONFIG" and word in e.message
 
 
+@pytest.mark.parametrize("codec", ["rot13", "base64", "hex", "zlib", "uu"])
+def test_a_csv_encoding_must_be_a_text_encoding(codec):
+    """Python's bytes-to-bytes codecs (rot13, base64, ...) decode no text: refused as an
+    unknown encoding is, never left to fail inside the reader."""
+    e = refused(lambda: CsvOptions(encoding=codec))
+    assert e.code == "INVALID_CONFIG" and "text encoding" in e.message and "utf-8" in e.hint
+
+
+def test_an_unknown_csv_encoding_gets_the_close_name():
+    assert "Did you mean `utf-8`?" in refused(lambda: CsvOptions(encoding="utf-9")).hint
+    assert "Did you mean `utf-16`?" in refused(lambda: CsvOptions(encoding="utf16x")).hint
+    assert CsvOptions(encoding="utf-16").encoding == "utf-16"  # any text encoding holds
+
+
 def test_excel_sheet_is_a_name_or_a_position_from_zero():
     assert ExcelOptions(sheet=1).sheet == 1 and ExcelOptions(sheet="Q1").sheet == "Q1"
     assert ExcelOptions.from_dict({"sheet": 0}).sheet == 0  # JSON on the CLI
@@ -277,6 +291,26 @@ def test_xml_types_name_arrow_types():
     assert e.code == "INVALID_PARAMS" and "id" in e.message and "int64" in e.hint
     e = refused(lambda: XmlOptions(records="a/b", types={"": "string"}))
     assert e.code == "INVALID_PARAMS" and "empty column" in e.message
+
+
+@pytest.mark.parametrize("block", [CsvOptions, ExcelOptions, JsonOptions])
+def test_every_reader_block_takes_types_naming_arrow_types(block):
+    assert block(types={"amount": "decimal128(18, 2)"}).types == {"amount": "decimal128(18, 2)"}
+    assert block().types == {}
+    e = refused(lambda: block(types={"id": "int46"}))
+    assert e.code == "INVALID_PARAMS" and "`id`" in e.message and "int64" in e.hint
+    e = refused(lambda: block(types={"": "string"}))
+    assert e.code == "INVALID_PARAMS" and "empty column" in e.message
+
+
+def test_json_flatten_and_sample_rows():
+    assert (JsonOptions().flatten, JsonOptions().sample_rows) == ("dotted", 10_000)
+    assert JsonOptions(flatten="struct", sample_rows=1).flatten == "struct"
+    e = refused(lambda: JsonOptions.from_dict({"flatten": "deep"}))
+    assert e.code == "INVALID_CONFIG" and "flatten" in e.message
+    for rows in (0, -1):
+        e = refused(lambda rows=rows: JsonOptions(sample_rows=rows))
+        assert e.code == "INVALID_CONFIG" and "sample_rows" in e.message and "10_000" in e.hint
 
 
 @pytest.mark.parametrize(

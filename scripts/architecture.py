@@ -20,6 +20,8 @@ checkout.
   its `cli`, its `facade` or its `MODULE`.
 - Main imports no driver but keyring, in its vault's `types/<engine>/`. A plugin imports a
   driver only in its `types/<engine>/`; deltalake and duckdb only in dataset and pipeline.
+  What a plugin's extras beyond `run` install (its features: files' openpyxl), read from
+  its `pyproject.toml`, only that plugin's `types/<engine>/` imports, as a driver.
 - A plugin's package is `plugins/<name>/src/toft_<name>/`.
 - A module or plugin opens, lists, makes or removes a file or folder only through a
   `ScopedPath` storage gave it (`storage.path`), or an `OutsidePath` it took as one of the
@@ -46,9 +48,11 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
+import tomllib
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -84,6 +88,10 @@ PLUGIN_DRIVERS = {
     "deltalake": frozenset({"dataset", "pipeline"}),
     "duckdb": frozenset({"dataset", "pipeline"}),
 }
+# the name a requirement starts with (`psycopg[binary]>=3.2`: psycopg), PEP 508's
+REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# the extra every call of a plugin needs: what it installs is no feature's
+BASE_EXTRA = "run"
 # what a module may use of its context's Dispatcher (the design's "Registered modules" and
 # "Session calls"); every call goes through context.dispatch, which records the caller
 DISPATCHER_READS = frozenset({"modules", "session_id"})
@@ -129,6 +137,9 @@ SCOPED_PATH_FIX = (
     "for the call's temp scope; a staged file is files.staged_file): ask storage for one with "
     "context.dispatch('storage.path', scope=..., relative=...).value"
 )
+# calls that give a file a ScopedPath opened, by dotted name: a plugin's helper around the
+# path's own open() (files' reader opens each file through it, naming what it refuses)
+HANDLE_MAKERS = frozenset({"toft_files.reading.opened"})
 # calls that build a path from a value: a concrete pathlib path, or os.path's joins
 BUILDERS = frozenset(
     {
@@ -291,6 +302,7 @@ class Rule(StrEnum):
     CORE = "core import"
     ROOT = "root import"
     DRIVER = "driver"
+    FEATURE = "feature package"
     DISPATCH = "dispatch bypass"
     RAW_PATH = "raw path"
     SCOPED_PATH = "scoped path made"
@@ -301,6 +313,7 @@ class Rule(StrEnum):
 # where each rule is written, for main()'s summary: the import rules are AGENTS.md's
 RULES_TEXT = {
     Rule.LAYOUT: "plugins/README.md, Layout",
+    Rule.FEATURE: "plugins/README.md, The light part",
     Rule.RAW_PATH: "src/toft/core/README.md, Paths",
     Rule.SCOPED_PATH: "AGENTS.md, Paths are scoped",
     Rule.OUTSIDE_PATH: "src/toft/core/README.md, Paths",
@@ -394,6 +407,36 @@ def plugin_folders(repo: Path) -> list[Path]:
     if not plugins.is_dir():
         return []
     return sorted(p for p in plugins.iterdir() if p.is_dir() and p.name[0] not in "._")
+
+
+def _import_name(requirement: str) -> str:
+    """The import name of a requirement's package, as its name normalised gives it
+    (`psycopg[binary]>=3.2`: psycopg)."""
+    found = REQUIREMENT_NAME.match(requirement)
+    if found is None:
+        raise ValueError(f"not a requirement: {requirement!r}")
+    return found.group().lower().replace("-", "_").replace(".", "_")
+
+
+def feature_packages(repo: Path) -> dict[str, tuple[tuple[str, str], ...]]:
+    """The import name of each package a plugin's extras beyond `run` install (its
+    features), and which plugins' which extras install it: files' openpyxl is
+    `{"openpyxl": (("files", "excel"),)}`. A runtime gets a feature only when a call needs
+    it, and main none, so only those plugins' engines import one. `run` is what every call
+    needs; the plugin's own name (`toft-files[xml]`) installs nothing new; a driver keeps
+    the driver rule. A folder with no pyproject.toml installs nothing."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    for folder in plugin_folders(repo):
+        pyproject = folder / "pyproject.toml"
+        if not pyproject.is_file():
+            continue
+        project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
+        own = _import_name(project.get("name", folder.name))
+        for extra, requirements in project.get("optional-dependencies", {}).items():
+            for name in {_import_name(r) for r in requirements} if extra != BASE_EXTRA else ():
+                if name != own and name not in DRIVERS:
+                    found.setdefault(name, []).append((folder.name, extra))
+    return {name: tuple(sorted(owners)) for name, owners in found.items()}
 
 
 def plugin_package(folder: Path) -> Path:
@@ -575,6 +618,15 @@ def _driver_rule(source: Source, driver: str) -> str | None:
     if owners is not None and source.owner not in owners:
         return f"only the {' and '.join(sorted(owners))} plugins import {driver}"
     return None if source.in_engine else f"import it lazily under {engine}"
+
+
+def _feature_rule(source: Source, package: str, owners: Sequence[tuple[str, str]]) -> str | None:
+    """None when `source` is in an engine of a plugin whose feature installs `package`."""
+    if source.plugin and source.in_engine and source.owner in {p for p, _ in owners}:
+        return None
+    features = " or ".join(f"{plugin}'s {extra} feature" for plugin, extra in owners)
+    homes = " or ".join(f"plugins/{p}/src/{PLUGIN_PREFIX}{p}/{ENGINE}" for p, _ in owners)
+    return f"only {features} installs {package}; import it lazily under {homes}"
 
 
 def _dispatch_bypasses(tree: ast.AST, reads: frozenset[str]) -> Iterator[tuple[int, str]]:
@@ -945,8 +997,9 @@ class _Unit:
         return False
 
     def is_handle(self, node: ast.expr) -> bool:
-        """An open file, not a path: what a ScopedPath's own `open()` gives, or a FILE_CALLS
-        opener's result (that call is checked where it is made), or a name holding one."""
+        """An open file, not a path: what a ScopedPath's own `open()` gives (or a
+        HANDLE_MAKERS call), or a FILE_CALLS opener's result (that call is checked where it
+        is made), or a name holding one."""
         if isinstance(node, ast.Name):
             return node.id in self.handles
         if not isinstance(node, ast.Call):
@@ -954,6 +1007,10 @@ class _Unit:
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "open":
             return self.is_scoped(func.value)
+        if self.paths.dotted(func) in HANDLE_MAKERS:
+            return True
+        if isinstance(func, ast.Attribute) and func.attr == "enter_context" and node.args:
+            return self.is_handle(node.args[0])  # an ExitStack gives what the context gives
         roles = FILE_CALLS.get(self.paths.dotted(func), ())
         return any(arg.role is Role.MODE for arg in roles)
 
@@ -1266,9 +1323,12 @@ def violations(
     tree: ast.Module,
     top_level: frozenset[str],
     fields: frozenset[str] = frozenset(),
+    features: Mapping[str, Sequence[tuple[str, str]]] | None = None,
 ) -> list[Violation]:
     """Each place in `source` that breaks a rule, in line order. `fields` are the names of its
-    owner's fields typed ScopedPath or OutsidePath (`path_fields`)."""
+    owner's fields typed ScopedPath or OutsidePath (`path_fields`); `features`, the plugins'
+    feature packages (`feature_packages`)."""
+    features = features or {}
     found: list[Violation] = []
 
     def add(line: int, rule: Rule, what: str, fix: str) -> None:
@@ -1281,6 +1341,9 @@ def violations(
         elif (driver := imp.target.split(".")[0]) in DRIVERS:
             if fix := _driver_rule(source, driver):
                 add(imp.line, Rule.DRIVER, f"imports {imp.target}", fix)
+        elif (owners := features.get(imp.target.split(".")[0])) is not None:
+            if fix := _feature_rule(source, imp.target.split(".")[0], owners):
+                add(imp.line, Rule.FEATURE, f"imports {imp.target}", fix)
         else:
             rule, fix_for = RULES[source.kind]
             for reach in reaches(imp, top_level):
@@ -1332,7 +1395,11 @@ def _parsed(source: Source) -> ast.AST | Violation:
         return Violation(source.file, exc.lineno, Rule.PARSE, "does not parse", str(exc.msg))
 
 
-def _owner_violations(sources: Sequence[Source], top_level: frozenset[str]) -> list[Violation]:
+def _owner_violations(
+    sources: Sequence[Source],
+    top_level: frozenset[str],
+    features: Mapping[str, Sequence[tuple[str, str]]],
+) -> list[Violation]:
     """The violations in one owner's files: they share its fields typed as a path."""
     parsed = [(source, _parsed(source)) for source in sources]
     fields = path_fields([tree for _, tree in parsed if isinstance(tree, ast.AST)])
@@ -1341,7 +1408,7 @@ def _owner_violations(sources: Sequence[Source], top_level: frozenset[str]) -> l
         if isinstance(tree, Violation):
             found.append(tree)
         else:
-            found += violations(source, tree, top_level, fields)
+            found += violations(source, tree, top_level, fields, features)
     return found
 
 
@@ -1358,12 +1425,13 @@ def find_violations(repo: Path) -> list[Violation]:
     top_level = CORE | ROOTS
     if main.is_dir():
         top_level |= {p.stem for p in main.iterdir() if p.is_dir() or p.suffix == ".py"}
+    features = feature_packages(repo)
     found = []
     for sources in _by_owner(_main_sources(repo)):
-        found += _owner_violations(sources, top_level)
+        found += _owner_violations(sources, top_level, features)
     for folder in plugin_folders(repo):
         found += _layout(repo, folder)
-        found += _owner_violations(list(_plugin_sources(repo, folder)), top_level)
+        found += _owner_violations(list(_plugin_sources(repo, folder)), top_level, features)
     return found
 
 

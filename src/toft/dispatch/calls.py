@@ -103,7 +103,8 @@ def explain_plan(
     (`Plan.would_ask` and `Plan.would_defer` name what would be; a call that is a dry run
     itself would be granted no write, so it names none). No plan for an operation that runs
     in main: it never gets one. Raises what the call would: UNKNOWN_OPERATION (with a close
-    name), its own INVALID_PARAMS, a planner error. Only the executor's module may
+    name), its own INVALID_PARAMS, an outside path's refusal (OTHER_TENANT_PATH), a planner
+    error. Only the executor's module may
     (NOT_EXECUTOR): planning asks main's questions as the plugin."""
     dispatcher = context.dispatcher
     holder = dispatcher.executor_module()
@@ -118,6 +119,7 @@ def explain_plan(
         )
     cls = dispatcher.handler_for(operation)
     parsed = parse(cls.params_cls, params)  # as a top-level call: its internal fields refused
+    parsed = dispatcher.bound(parsed)  # its outside paths bound, as a call's before it is planned
     if cls.runs_in != "runtime":
         return cls, None
     planner = dispatcher.planner_for(

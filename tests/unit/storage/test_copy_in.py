@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 import toft
+from toft.core.paths import home_hidden
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -366,7 +367,7 @@ def test_a_copy_past_the_cap_is_too_large_with_sizes_people_read(with_config, wo
     big = outside / "big.bin"
     big.write_bytes(b"x" * 3 * 1024)
     e = err(copy(d, big), "COPY_TOO_LARGE")
-    assert e.message == f"{big} holds 3.0 KiB, over the 2.0 KiB copy limit"
+    assert e.message == f"{home_hidden(str(big))} holds 3.0 KiB, over the 2.0 KiB copy limit"
     assert "2.0 KiB now" in e.hint
     e = err(copy(d, outside, dry_run=True), "COPY_TOO_LARGE")
     assert "copy a smaller folder" in e.hint.lower()
@@ -413,7 +414,7 @@ def test_a_large_copy_asks_first_in_a_terminal(with_config, work, outside, termi
     answers.append("n")
     e = err(copy(d, outside), "COPY_NOT_CONFIRMED")
     assert "--confirm" in e.hint and "--dry-run" in e.hint
-    assert asked == [f"Copy 60 B from {outside} into work:drop? [y/N] "]
+    assert asked == [f"Copy 60 B from {home_hidden(str(outside))} into work:drop? [y/N] "]
     assert os.listdir(work) == []
     answers.append("y")
     ok(copy(d, outside))
@@ -578,3 +579,28 @@ def test_a_link_inside_the_scope_at_the_target_is_never_written_through(d, work,
         e = err(copy(d, outside, if_exists=how), "FILE_EXISTS")
         assert "another kind" in e.message
     assert sorted(os.listdir(work / "real")) == ["a.csv"]
+
+
+def test_a_source_under_the_home_folder_is_named_with_the_home_folder_hidden(
+    d, work, tmp_path, monkeypatch
+):
+    """A path under the home folder holds the user's name: messages name it from `~`."""
+    home = tmp_path / "Users" / "ann"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    drop = home / "Downloads"
+    e = err(copy(d, drop / "nothing.csv"), "FILE_NOT_FOUND")
+    assert "ann" not in e.message and str(Path("~") / "Downloads" / "nothing.csv") in e.message
+    drop.mkdir(parents=True)
+    (drop / "a.csv").write_bytes(b"a")
+    real_open = os.open
+
+    def held(path, *args, **kwargs):
+        if Path(path).name == "a.csv":  # on POSIX it is opened by name, next to its folder
+            exc = PermissionError(13, "in use", os.fspath(path))
+            exc.winerror = 32
+            raise exc
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", held)
+    e = err(copy(d, drop / "a.csv"), "RESOURCE_BUSY")
+    assert "ann" not in e.message and str(Path("~") / "Downloads" / "a.csv") in e.message
