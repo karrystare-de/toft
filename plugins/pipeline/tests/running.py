@@ -1,0 +1,257 @@
+"""What the runner's tests run: a pipeline as a chain of steps, ops made up for them, and the
+module `probe`, whose operations see what a step's child call sees.
+
+`raw` is an SQL step with any text of the test's, as the `sql` step will take the owner's;
+`stack` puts its inputs under one another. `numbers` is a source that can't be told to stop
+early, `look` a write that keeps what it finds in the run's temp scope, and `half` one that
+writes half of its rows, and may fail once they are committed."""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.classification import Classification
+from toft.core.dsl import Compiled
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
+from toft.dispatch import FetchConfig, FetchHandler, Handler, HandlerContext, ModuleSpec, Outcome
+from toft.dispatch.handler import Request
+from toft.dispatch.values import shared_file
+from toft.session import Session
+from toft_pipeline.ops import Call, Input, Op, OpKind
+
+DAY = dt.date(2026, 3, 1)
+
+
+def orders(n: int, note: str = "x", start: int = 0) -> pa.Table:
+    """Orders `start` to `start + n - 1`: each one's amount is its id."""
+    ids = range(start, start + n)
+    return pa.table(
+        {
+            "id": pa.array(ids, pa.int64()),
+            "amount": pa.array([float(i) for i in ids], pa.float64()),
+            "day": pa.array([DAY + dt.timedelta(days=i % 28) for i in ids], pa.date32()),
+            "note": pa.array([note] * n, pa.string()),
+        }
+    )
+
+
+def chain(*steps: Any, vars: Mapping[str, Any] | None = None, name: str = "p") -> dict[str, Any]:
+    """A document whose steps, each `(op, args)` or a whole step, take the one before them,
+    unless they say what they take. A step without an id is `s` and its place."""
+    made: list[dict[str, Any]] = []
+    for n, given in enumerate(steps, 1):
+        step = dict(given) if isinstance(given, Mapping) else {"op": given[0], "args": given[1]}
+        step.setdefault("id", f"s{n}")
+        if "inputs" not in step:
+            starts = step["op"] in ("lake", "numbers")
+            step["inputs"] = [] if starts or not made else [made[-1]["id"]]
+        made.append(step)
+    return {"schema_version": 1, "name": name, "vars": dict(vars or {}), "steps": made}
+
+
+def run(s: Session, *steps: Any, dry_run: bool = False, **more: Any) -> ExecutionResult:
+    """Run `chain(*steps)`: `vars` go in the document, `rows` to the run."""
+    rows = {"rows": more.pop("rows")} if "rows" in more else {}
+    return s.dispatch("pipeline.run", document=chain(*steps, **more), dry_run=dry_run, **rows)
+
+
+def ids(s: Session, table: str) -> list[int]:
+    """The ids of a lake table's rows, in the order they are read."""
+    read = s.dispatch("dataset.fetch_all", table=table).raise_for_error()
+    return read.value.column("id").to_pylist()
+
+
+def lake_files(s: Session, scope: str = "work/sales") -> dict[str, tuple[int, int]]:
+    """Every file in a lake, with its size and when it was last changed."""
+    path = s.dispatch("storage.path", scope=scope).raise_for_error().report["path"]
+    found = (p for p in Path(path).rglob("*") if p.is_file())
+    return {str(p): (p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(found)}
+
+
+def temp_scopes(s: Session) -> list[Any]:
+    return list(s.dispatch("storage.list", kind="temp").raise_for_error().report["scopes"])
+
+
+# -- the module `probe` -----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class NumberParams(Params):
+    n: int
+    level: Classification | None = None
+    fault: str | None = field(default=None, metadata={"help": "What to break after a batch."})
+
+
+class Numbers(FetchHandler):
+    """The numbers from 0, ten a batch, however few are asked for."""
+
+    module = "probe"
+    source_cls = NumberParams
+    runs_in = "main"
+    given: ClassVar[list[int]] = []  # the rows of each batch
+    closed: ClassVar[list[bool]] = []
+
+    def batches(self, params: NumberParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        try:
+            for start in range(0, max(params.n, 1), 10):
+                rows = orders(min(10, params.n - start), start=start)
+                self.given.append(rows.num_rows)
+                yield from rows.to_batches() or [pa.RecordBatch.from_pylist([], rows.schema)]
+                if params.fault == "expected":
+                    raise HandlerError(ErrorCategory.EXTERNAL, "SOURCE_BROKE", "it broke", "Retry.")
+                if params.fault == "bug":
+                    raise RuntimeError("MARKER-VALUE")
+        finally:
+            self.closed.append(True)
+
+    def source_classification(self, params: NumberParams) -> Classification | None:
+        return params.level
+
+
+@dataclass(frozen=True, kw_only=True)
+class LookParams(Params):
+    dry_run: bool = False
+    parquet: str | None = field(default=None, metadata={"internal": True})
+    classification: Classification | None = field(default=None, metadata={"internal": True})
+    level_from: str | None = field(default=None, metadata={"internal": True})
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What `probe.look` was given, and what its caller's temp scope held then."""
+
+    params: LookParams
+    folder: Path
+    files: dict[str, int]
+    rows: list[dict[str, Any]]
+
+
+class Look(Handler):
+    """Keep what a write step sees. It writes nothing."""
+
+    name = "probe.look"
+    module = "probe"
+    safety_tier = "S1"
+    params_cls = LookParams
+    seen: ClassVar[list[Seen]] = []
+    act: ClassVar[Callable[[Path], None] | None] = None  # done there before it returns
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: LookParams = request.params
+        file = shared_file(self.context, request, str(p.parquet))
+        folder = Path(file.os_path_to_read()).parent
+        rows = pq.ParquetFile(folder / file.name)
+        with rows:
+            held = rows.read().to_pylist()
+        files = {f.name: f.stat().st_size for f in folder.iterdir() if f.is_file()}
+        self.seen.append(Seen(p, folder, files, held))
+        act = type(self).act
+        if act is not None:
+            act(folder)
+        return Outcome(report={"table": "probe", "version": 0, "rows": len(held)})
+
+
+@dataclass(frozen=True, kw_only=True)
+class HalfParams(LookParams):
+    fails: bool = False
+
+
+class Half(Handler):
+    """A write that says it wrote half of its rows, as version 4 of `sales.half`. With `fails`
+    it answers as `dataset.write` does when something after its commit failed: partial, with
+    what it wrote and the error."""
+
+    name = "probe.half"
+    module = "probe"
+    safety_tier = "S1"
+    params_cls = HalfParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: HalfParams = request.params
+        file = shared_file(self.context, request, str(p.parquet))
+        rows = pq.read_metadata(file.os_path_to_read()).num_rows // 2
+        report = {"table": "sales.half", "version": 4, "rows": rows}
+        if not p.fails:
+            return Outcome(report=report)
+        error = Issue("REGISTER_FAILED", "it was written, and not registered", "Register it.")
+        return Outcome(
+            status=Status.PARTIAL, report=report, errors=(error,), artifacts=("half-artifact",)
+        )
+
+
+PROBE = ModuleSpec("probe", FetchConfig, (Look, Half, *Numbers.verbs()))
+
+
+def forget_probes() -> None:
+    for kept in (Numbers.given, Numbers.closed, Look.seen):
+        kept.clear()
+    Look.act = None
+
+
+# -- the ops -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class RawArgs(Params):
+    """Any SQL, with `{0}` for the first input's view."""
+
+    sql: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class NoArgs(Params):
+    """Nothing to say."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class NumbersArgs(Params):
+    """How many numbers, at which level."""
+
+    n: int
+    level: str | None = None
+    fault: str | None = None
+    max_rows: int | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class HalfArgs(Params):
+    """Whether it fails once its rows are committed."""
+
+    fails: bool = False
+
+
+def _raw(args: RawArgs, inputs: tuple[Input, ...], kinds: Any) -> Compiled:
+    text = args.sql
+    for n, given in enumerate(inputs):
+        text = text.replace(f"{{{n}}}", given.view)
+    return Compiled(text)
+
+
+def _stacked(args: NoArgs, inputs: tuple[Input, ...], kinds: Any) -> Compiled:
+    return Compiled(" UNION ALL ".join(f"SELECT * FROM {given.view}" for given in inputs))
+
+
+def _numbers(args: NumbersArgs) -> Call:
+    given = {"n": args.n, "level": args.level, "fault": args.fault}
+    if args.max_rows is not None:  # an op may give a source's own cap
+        given["max_rows"] = args.max_rows
+    return Call("probe.fetch_all", given)
+
+
+RUNNABLE = (
+    Op("raw", OpKind.SQL, RawArgs, min_inputs=0, max_inputs=None, select=_raw),
+    Op("stack", OpKind.SQL, NoArgs, max_inputs=None, select=_stacked),
+    Op("numbers", OpKind.SOURCE, NumbersArgs, min_inputs=0, max_inputs=0, call=_numbers),
+    Op("look", OpKind.WRITE, NoArgs, call=lambda args: Call("probe.look", {})),
+    Op("half", OpKind.WRITE, HalfArgs, call=lambda args: Call("probe.half", vars(args))),
+    Op("later", OpKind.PYTHON, NoArgs),  # an op this toft can save and not run
+)

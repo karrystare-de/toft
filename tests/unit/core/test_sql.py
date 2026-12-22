@@ -6,7 +6,9 @@ named like DuckDB's: `sql_error` judges an exception by its class name.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -14,7 +16,16 @@ from typing import Any
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql import ident, literal, sandbox_statements, single_select, sql_error
+from toft.core.sql import (
+    Stoppable,
+    ident,
+    literal,
+    sandbox_statements,
+    sandboxed,
+    single_select,
+    sql_error,
+)
+from toft.testing import ctrl_c
 
 from .conftest import (
     BinderException,
@@ -256,17 +267,17 @@ def test_a_callers_bug_is_not_an_sql_error(bug):
     ],
 )
 def test_errors_about_the_sql_text_keep_their_message(exc, kept):
-    e = sql_error(exc)
+    e = sql_error(exc, "SELECT 1")
     assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT)
     assert e.message == kept and e.hint
 
 
 def test_the_sandbox_refusal_is_hinted_and_quotes_nothing():
     exc = PermissionException(f'Permission Error: Cannot access file "C:/{SENTINEL}/x.csv"')
-    e = sql_error(exc)
+    e = sql_error(exc, "SELECT 1")
     assert (e.code, e.category) == ("SQL_SANDBOX_REFUSED", ErrorCategory.PERMISSION)
     assert SENTINEL not in e.message and SENTINEL not in e.hint
-    assert "lake tables" in e.hint
+    assert "the tables and views the query is given" in e.hint  # a step has no lake tables
     for word in ("files", "extensions", "attached databases"):
         assert word in e.hint
 
@@ -281,7 +292,7 @@ def test_the_sandbox_refusal_is_hinted_and_quotes_nothing():
     ],
 )
 def test_any_other_error_names_only_its_type(exc):
-    e = sql_error(exc)
+    e = sql_error(exc, "SELECT 1")
     assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT)
     assert type(exc).__name__ in e.message
     assert SENTINEL not in e.message and SENTINEL not in e.hint
@@ -301,7 +312,7 @@ def test_any_other_error_names_only_its_type(exc):
 def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind):
     """Arrow hands a failure while a result streams over as an OSError whose text starts
     with DuckDB's kind: the kind is kept when it is on the allowlist, nothing after it."""
-    e = sql_error(OSError(f"{text}\n\nLINE 1: SELECT '{SENTINEL}'"))
+    e = sql_error(OSError(f"{text}\n\nLINE 1: SELECT '{SENTINEL}'"), "SELECT 1")
     assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT)
     assert f"({kind} Error)" in e.message and "OSError" not in e.message
     assert SENTINEL not in e.message and SENTINEL not in e.hint
@@ -311,7 +322,7 @@ def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind):
 
 def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
     temp = tmp_path / "temp"
-    got = sandbox_statements([temp, tmp_path / "other"], temp)
+    got = sandbox_statements([temp, tmp_path / "other"], temp, [tmp_path / "it's.parquet"])
     assert got == [
         "SET TimeZone = 'UTC'",
         "SET autoinstall_known_extensions = false",
@@ -321,6 +332,7 @@ def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
         f"SET secret_directory = '{temp / 'duckdb' / 'secrets'}'",
         f"SET home_directory = '{temp / 'duckdb'}'",
         f"SET allowed_directories = ['{temp}', '{tmp_path / 'other'}']",
+        f"SET allowed_paths = ['{tmp_path / "it''s.parquet"}']",
         # off, it locks only temp_directory, allowed_directories and itself
         "SET enable_external_access = false",
         # last: DuckDB then refuses to change any setting, the ones above included
@@ -339,8 +351,201 @@ def test_sandbox_statements_quote_a_path_with_a_quote():
     ]
 
 
-def test_no_allowed_folder_is_an_empty_list(tmp_path):
-    assert "SET allowed_directories = []" in sandbox_statements([], tmp_path)
+class Opened:
+    """A connection as a driver's `connect` gives it: `fails` is the statement it refuses."""
+
+    def __init__(self, fails: str | None = None) -> None:
+        self.fails, self.ran, self.closed = fails, [], False
+
+    def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> FakeCursor:
+        if self.fails is not None and self.fails in sql:
+            raise RuntimeError("no such setting")
+        self.ran.append(sql)
+        return FakeCursor([], [])
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_sandboxed_connection_is_locked_in_before_the_caller_has_it(tmp_path):
+    con = Opened()
+    assert sandboxed(lambda: con, tmp_path, [tmp_path]) is con
+    assert con.ran == sandbox_statements([tmp_path], tmp_path) and not con.closed
+
+
+def test_a_connection_that_cannot_be_locked_in_is_closed(tmp_path):
+    con = Opened(fails="enable_external_access")
+    with pytest.raises(RuntimeError):
+        sandboxed(lambda: con, tmp_path)
+    assert con.closed
+
+
+class Long:
+    """A connection whose query goes on until it was asked to stop `stubborn` times."""
+
+    def __init__(self, stubborn: int = 1) -> None:
+        self.left, self.running, self.closed = stubborn, False, False
+        self.asked = threading.Semaphore(0)
+
+    def execute(self, sql: str, /, *parameters: Any) -> Long:
+        self.running = True
+        while self.left:
+            self.asked.acquire()
+            self.left -= 1
+        self.running = False
+        raise RuntimeError("INTERRUPT Error: Interrupted!")
+
+    def interrupt(self) -> None:
+        self.asked.release()
+
+    def close(self) -> None:
+        assert not self.running  # DuckDB frees what the query is at
+        self.closed = True
+
+
+def query_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name.startswith("toft-duckdb") and t.is_alive()]
+
+
+@pytest.mark.parametrize(("presses", "apart"), [(1, 0), (3, 0.02), (100, 0.001)])
+def test_ctrl_c_stops_a_query_however_often_it_is_pressed(presses, apart):
+    con = Long(stubborn=6)
+    with contextlib.closing(Stoppable(con)) as stoppable:
+        with ctrl_c(lambda: con.running, presses, apart):
+            stoppable.execute("SELECT 1")
+        assert not con.running  # nothing is left at work, whatever comes next
+    assert con.closed
+    for thread in query_threads():
+        thread.join(10)
+    assert not query_threads()
+
+
+class Answers(FakeCursor):
+    """A connection that is its own cursor, as DuckDB's is."""
+
+    def __init__(self) -> None:
+        super().__init__([(1,), (2,)], ["n"])
+        self.ran: list[tuple[Any, ...]] = []
+        self.closed = False
+
+    def execute(self, sql: str, /, *parameters: Any) -> Answers:
+        if self.closed:
+            raise ValueError("the connection is closed")
+        self.ran.append((sql, *parameters))
+        return self
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_stoppable_connection_answers_as_its_own_does():
+    con = Answers()
+
+    def fails(raw: Any) -> None:
+        raise ValueError(f"{raw is con}: its own error")
+
+    with contextlib.closing(Stoppable(con)) as stoppable:
+        cursor = stoppable.execute("SELECT ?", [2])
+        assert [column[0] for column in cursor.description] == ["n"]
+        assert cursor.fetchall() == [(1,), (2,)]
+        with pytest.raises(ValueError, match="True: its own error"):
+            stoppable.run(fails)
+        stoppable.execute("SELECT 1")  # which goes on after it
+    assert con.ran == [("SELECT ?", [2]), ("SELECT 1",)] and con.closed
+    with pytest.raises(ValueError, match="closed"):  # as its own does, and at once
+        stoppable.execute("SELECT 1")
+    stoppable.close()  # again: nothing
+
+
+def test_what_a_stoppable_connection_runs_may_use_it(tmp_path):
+    """DuckDB's thread can be where Python drops a query nobody reads on: it is closed there."""
+    with contextlib.closing(Stoppable(Answers())) as stoppable:
+        assert stoppable.run(lambda _: stoppable.execute("SELECT ?", [2]).fetchall()) == [
+            (1,),
+            (2,),
+        ]
+
+
+def test_a_json_path_error_keeps_no_part_of_the_path():
+    """DuckDB gives the path from where it can't read it."""
+    exc = BinderException(f"Binder Error: JSON path error near '.[{SENTINEL}'")
+    e = sql_error(exc, f"SELECT json_extract(note, '$.[{SENTINEL}')")
+    assert e.message == "Binder Error: JSON path error" and SENTINEL not in e.hint
+
+
+LEFT_OUT = " (... is a text of the query's, which is not kept)"
+
+
+@pytest.mark.parametrize(
+    ("sql", "said", "kept"),
+    [
+        ("SELECT s['p w!d'] FROM t", 'find key "p w!d" in struct', 'find key "..." in struct'),
+        ("SELECT s['O''Brien'] FROM t", "with name O'Brien does", "with name ... does"),
+        ("SELECT s[E'O\\'Brien'] FROM t", 'key "O\'Brien" in', 'key "..." in'),
+        ("SELECT s[$$it's$$] FROM t", 'key "it\'s" in', 'key "..." in'),
+        ("SELECT s[$x$a $$ b$x$] FROM t", 'key "a $$ b" in', 'key "..." in'),
+        (
+            "SELECT s['Blue'] FROM t",
+            "Collation with name blue does",
+            "Collation with name ... does",
+        ),
+        # a part of one, and one with its quotes
+        (
+            """SELECT f(n, '{"a": "Blue7"}')""",
+            "Type with name Blue7 does",
+            "Type with name ... does",
+        ),
+        ("SELECT f('(Blue7')", 'regex "(Blue7": missing ): (Blue7', 'regex "...": missing ): ...'),
+        ("SELECT * FROM t SAMPLE 'Blue7'", "near \"'Blue7'\"", "near \"'...'\""),
+        ("SELECT * FROM 'Blue7.xyz'", "name Blue7.xyz does", "name ... does"),
+        ("SELECT 'Blue7", 'near "\'Blue7"', 'near "\'..."'),  # left open
+        # an apostrophe that opens no text: in a comment, one in another, and in a name
+        ("SELECT /* it's */ s['Blue7']", 'key "Blue7" in', 'key "..." in'),
+        ("SELECT /* a /* b */ it's */ s['Blue7']", 'key "Blue7" in', 'key "..." in'),
+        ("SELECT -- it's\n s['Blue7']", 'key "Blue7" in', 'key "..." in'),
+        ("""SELECT "it's", s['Blue7']""", 'key "Blue7" in', 'key "..." in'),
+        (
+            "SELECT row(1, 2)[987654]",
+            "index 987654 for a struct of 2",
+            "index ... for a struct of 2",
+        ),
+    ],
+)
+def test_a_text_of_the_query_s_that_duckdb_repeats_is_left_out(sql, said, kept):
+    e = sql_error(BinderException(f"Binder Error: {said}\n\nLINE 1: {sql}"), sql)
+    assert e.message == f"Binder Error: {kept}{LEFT_OUT}"
+
+
+@pytest.mark.parametrize(
+    ("sql", "said"),
+    [
+        # what the query writes as a name, though a text is the same
+        ("SELECT amout FROM t WHERE n = 'amout'", 'column "amout" not found'),
+        ("SELECT \"am out\" FROM t WHERE n = 'out'", 'column "am out" not found'),
+        (
+            "SELECT * FROM sales.ordrs",
+            'Table with name ordrs does not exist! Did you mean "orders"?',
+        ),
+        # a word that only holds one, or is held by one
+        ("SELECT amt FROM t WHERE n = 'am'", 'column "amt" not found'),
+        ("SELECT f(n) FROM t WHERE n = 'a cat'", "f(n) needs an argument"),
+        ("SELECT s[1] FROM t LIMIT 20", "expected 20 or 1"),
+    ],
+)
+def test_what_says_what_to_fix_is_kept(sql, said):
+    assert sql_error(CatalogException(said), sql).message == said
+
+
+def test_a_bound_value_that_duckdb_repeats_is_left_out():
+    """DuckDB binds a statement again once it has the values."""
+    exc = BinderException('Binder Error: could not find "Blue7", 987654 or x1 (NULL, true, 12)')
+    e = sql_error(exc, "SELECT s[$a] FROM t", ["Blue7", 987654, ["x1"], None, True, 12])
+    assert e.message == 'Binder Error: could not find "...", ... or ... (NULL, true, 12)' + LEFT_OUT
+
+
+def test_no_allowed_folder_and_no_file_are_empty_lists(tmp_path):
+    got = sandbox_statements([], tmp_path)
+    assert "SET allowed_directories = []" in got and "SET allowed_paths = []" in got
 
 
 def test_ident_and_literal_quote_a_name_and_text_doubling_their_quote():

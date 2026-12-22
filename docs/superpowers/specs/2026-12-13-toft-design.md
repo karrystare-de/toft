@@ -500,6 +500,12 @@ toft code a module or plugin may import.
   - **Opening:** numbered migrations recorded in `PRAGMA user_version`, each applied inside
     `BEGIN IMMEDIATE`. A file migrated by a newer toft is refused. WAL mode, `busy_timeout`,
     foreign keys on.
+  - **A new catalog *(ticket 106)*** is made and migrated in a file beside its place, flushed
+    once and moved in, never over one that is there. Processes that open it at once don't
+    wait for each other, and one killed on the way leaves no half-made file. It is made in
+    place, under SQLite's lock, only on a volume without hard links, where an old catalog's
+    `-wal` or `-journal` file still stands, and where its name is a link that leads nowhere
+    yet.
   - **Methods:** `transaction()` (a context manager) and `query`/`execute` helpers returning
     typed rows.
   - Subclasses add their tables as migrations. The base has no domain tables.
@@ -553,16 +559,26 @@ toft code a module or plugin may import.
       is refused with `code` (the `sql` rule passes `INVALID_RULES`); blank SQL before it is
       parsed. `con` is the caller's DuckDB connection, typed by the `Statements` protocol
       (`extract_statements`, each statement's `.type.name`).
-    - `sql_error(exc)`: a DuckDB error as a `HandlerError`, judged by its class name.
+    - `sql_error(exc, sql, bound=())`: the DuckDB error of `sql`, run with the values `bound`,
+      as a `HandlerError`, judged by its class name.
       `ParserException`, `BinderException` and `CatalogException` keep DuckDB's words
-      (`SQL_ERROR`); `PermissionException` is `SQL_SANDBOX_REFUSED`; any other names its type
+      (`SQL_ERROR`), with `...` for what they repeat of the query's texts, its numbers of four
+      digits or more and its bound values, in some twenty ways *(ticket 83's review)*: a
+      struct's key, a pattern, a table named in a text. A name the query writes as a name
+      stays;
+      `PermissionException` is `SQL_SANDBOX_REFUSED`; any other names its type
       only (`SQL_ERROR`), because DuckDB puts row values in its other messages. A plain
       `OSError` (Arrow's, for a failure while a result streams) names DuckDB's kind from the
       start of its text instead, when the kind is on `STREAM_ERROR_KINDS` (Conversion,
       Invalid Input, Out of Range, Out of Memory, IO); nothing after the kind is kept.
-    - `sandbox_statements(allowed, temp)`: the `SET`s that lock a connection in (see "SQL").
+    - `sandboxed(connect, temp, allowed=(), files=())`: a new connection from the driver's
+      `connect`, locked in by `sandbox_statements`' `SET`s before anything else runs on it (see
+      "SQL"). It opens files in the folders `allowed`, and the files `files` themselves.
+    - `Stoppable(con)` *(ticket 83's review)*: the same connection, whose queries stop within a
+      second of Ctrl-C. DuckDB's client looks for it only between two of its tasks, which for a
+      long sort is minutes.
 
-    `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all three.
+    `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all of them.
   - **`toft.core.dsl`** (plan Task 20): the expression language, from the old
     `src/debox/mapping/dsl.py` (see "Expressions"): `parse(expr)` (syntax only),
     `to_sql(expr, columns, *, variables={}) -> Compiled(sql, scalars, lists)`, `VariableKind`,
@@ -3200,7 +3216,19 @@ also be called on its own.
   file, a scope and a path. `FetchHandler` adds the verb's own params:
   - `fetch_many`: `size`;
   - `fetch_all`: `max_rows`, and the lake target `to`, `mode="append"`, `keys=()`;
-  - all three: `allow_classification=None`.
+  - all three: `allow_classification=None`;
+  - and for a calling operation alone: `to_parquet`, below.
+- **A file two calls share** *(ticket 83)*. An operation whose child makes or takes too many
+  rows for a value passes a file's name instead: `fetch_all`'s `to_parquet` writes the rows to
+  it as they come, and `dataset.write`'s `parquet` reads them from it. It is a path inside the
+  caller's own temp scope and nowhere else (`toft.dispatch.values.shared_file`): the scope made
+  with `calls.own_temp` in main, the job's in a job. Without one it is `NO_CALLER_TEMP`, and
+  outside it `PATH_OUTSIDE_SCOPE`. A person can pass neither (`INVALID_PARAMS`).
+- **No min and max in a Parquet file DuckDB filters** *(ticket 83's review)*. Parquet leaves NaN
+  out of them, and DuckDB skips row groups by them, so `f != 5` lost the NaN rows. Delta's log
+  has the same gap, holds an infinity as null and rounds a decimal of more than 15 digits: a
+  table with such a column is given to DuckDB without the log's bounds, and Arrow, which skips
+  by each file's own, gets it right.
 - **`FileSource`, `FileTarget` and the format options:** see "Files: scope, folder and name".
 - **`FetchConfig`:** `max_rows=1_000_000`, `fetch_size=10_000`. Every fetching module's config
   extends it.
@@ -3731,7 +3759,11 @@ copied. Each rule gives one `Verdict`.
   the lake's folder can change a table without toft.
 - **The rows are read once.** A `RecordBatchReader` value is spooled to Parquet in the call's
   temp folder; the contract's view and the write both read that file as an Arrow dataset
-  (DuckDB reads no file: only Arrow data is registered). *(Final fix:)* The rows are staged
+  (DuckDB reads no file: only Arrow data is registered). So are the rows of a `parquet=` file,
+  though they are in a file already *(ticket 83)*: the copy has been through the cast below, and
+  nothing can change it between the test and the commit, while another program can write to the
+  caller's. It costs the rows' size on disk until the call ends, for a table with a contract
+  only. *(Final fix:)* The rows are staged
   through the write's own cast (`Fit`), a Table's as a reader's, so the contract checks the
   values the table will hold: two `timestamp[ns]` values in one microsecond are one value
   to a `unique` rule, as they are in the table. A value the cast refuses is refused while
@@ -3782,7 +3814,8 @@ docs.
 - **The module.** `MODULE = ModuleSpec("dataset", DatasetConfig, ..., owns_scope=False,
   artifact_types=("lake_table",))`: storage gives lakes to `dataset` (`LAKE_OWNER`), and the
   module has no scope of its own. `DatasetConfig.write_batch_rows` is the most rows
-  `dataset.write` passes to deltalake per batch; a bigger batch, or a reader's, is cut.
+  `dataset.write` passes to deltalake per batch; a bigger batch, or a reader's, is cut, and one
+  of fewer than 5,000 rows is joined with the next *(ticket 83)*.
   `sample_rows` (the violating rows a check keeps per rule, 0 to 1000) comes with the check
   (ticket 33). The operations ticket 31 builds run in main (ADR 0004); deltalake is imported
   only in `types/delta/`.
@@ -3810,6 +3843,19 @@ docs.
     top-level value travels to the runtime as an Arrow file. Anything else is
     `VALUE_NOT_ARROW`; from the top level its hint says to pass a table, and to read a
     `RecordBatchReader` into one with `value=reader.read_all()`.
+  - *(Ticket 83)* An operation that runs the write as its child may give the rows as `parquet`
+    instead: a Parquet file in its own temp scope ("A file two calls share", under "Shared
+    params and planning"). With a value too it is `INVALID_PARAMS`, as it is from a person.
+  - *(Ticket 83)* **Memory.** Pieces of about 16 MiB go to deltalake, and the next waits while it
+    holds three. Each write counts what it holds itself, on an Arrow memory pool of its own:
+    the process's is every call's. A row group's rows are counted from the first 16 MiB of
+    rows, never from the first batch: one wide row first would make a group of every few rows,
+    and a Parquet file takes 32,767 groups.
+  - *(Ticket 83)* **After the commit nothing fails the write.** When the artifact can't be
+    registered the outcome is `partial`: the report has `table`, `version` and `rows` as ever,
+    and the error's hint says not to write them again. `ARTIFACT_EXISTS` then is another first
+    write's, and its artifact is taken. In a job main registers after the job is over, so
+    there the later of two first writes still ends `partial`.
   - A new table is one with no active `lake_table` artifact of exactly its name, in plan and
     runtime alike: `artifacts.find(type="lake_table", name=table, exact=True)`, because a
     plain `find` matches a part of a name and keeps the newest 100. Its artifact is a
@@ -5643,7 +5689,9 @@ project's venv and variables.
 - **`p.dry_run(rows=None)`** reads at most `rows` from each source (by default
   `PipelineConfig.dry_run_rows`, 1000) and runs every step. It computes variables and
   evaluates checks and contracts, and writes nothing. For each step it reports the row count,
-  output columns and types, 5 sample rows, timing, and check or contract findings. It works on
+  output columns and types, 5 sample rows, timing, and check or contract findings. It says of
+  which sources it read the first rows only, and beside each verdict on such rows that it is
+  about those *(ticket 83)*. It works on
   a draft too: a pipeline with unsaved changes is passed as `document` (see "Running a
   pipeline: `pipeline.run`").
 - **`p.save()`** stores the pipeline in the catalog as an immutable revision.
@@ -5788,8 +5836,8 @@ recorded run.
   `map` and `add` steps need them.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
-  into SQL. The dry run shows each variable's value, with lists truncated to 20 items and a
-  count.
+  into SQL. A run's report gives each variable's name and kind, not its value: no bound value
+  reaches run history *(ticket 83)*. Whether a dry run may show one, and where, is ticket 89's.
 
 ### Step catalogue
 
@@ -5814,19 +5862,20 @@ Every step is also a direct function.
 ### Execution
 
 - A run plans the steps in topological order. DuckDB-only stretches are compiled into SQL over
-  views of their inputs and run in one sandboxed in-memory DuckDB per run. Sources, XML steps
-  and writes run as their own operations through the Dispatcher (sources and writes as the
-  planned children of the run, in the pipeline's runtime, or in
-  main).
+  views of their inputs and run in a sandboxed in-memory DuckDB, one per step *(ticket 83)*.
+  Sources, XML steps and writes run as their own operations through the Dispatcher (sources and
+  writes as the planned children of the run, in the pipeline's runtime, or in main).
 - **Nothing is held in memory between steps (decided by the owner).** Every step's output
   (tables, slices, list variables) is written to a Parquet file in the run's temp
   scope, `<step-id>.parquet` *(owner: a pipeline has no folder)*. Memory holds only references:
   path, schema, row count and classification.
   - **DuckDB steps** read their inputs with `read_parquet` and write with `COPY ... TO`, so
-    DuckDB streams and spills to its `temp_directory` instead of loading everything. The run's
-    temp scope is added to the sandbox's allowed directories.
-  - **Python steps** (XML) read and write in record batches, through a pyarrow dataset scanner
-    and a Parquet writer, never a whole table.
+    DuckDB streams and spills to its `temp_directory` instead of loading everything. The
+    sandbox allows the step its inputs' files and its own.
+  - **Python steps** (XML) read and write in record batches, never a whole table: they read a
+    step's file as a write does, a few MiB at a time and letting go of what was read, and
+    write with a Parquet writer. A pyarrow dataset scanner reads ahead and holds the rows (see
+    "Settled when it was built" below).
   - **Sources** write their Parquet as they stream.
   - **Writes** read the step's Parquet into `dataset.write`, as a dataset or stream rather
     than one Arrow table.
@@ -5842,6 +5891,41 @@ Every step is also a direct function.
     once as it ends, failed or not, so a run that fails early still records itself.
   - **A dry run's step files** are in its temp scope too. A dry run defers nothing, so it
     records no run.
+  - **Settled when it was built *(ticket 83)*.**
+    - **A batch is counted in bytes too.** pyarrow keeps what it has read of a file until the
+      file is closed, a scan reads on until it holds 1 GiB that nobody has taken, and deltalake
+      queues what it is given. So a lake read scans a table some 32 MiB of row groups at a time,
+      two at once, and a write reads a step's file about 16 MiB at a time and waits for the
+      writer. A dataset scanner over a step's file does neither: a step in Python needs the same
+      care.
+    - **Each SQL step gets a DuckDB of its own,** which may open its declared inputs' files, its
+      own and its spill files (`allowed_paths`). A step's level comes from its inputs, so free SQL
+      must reach no others; on one connection for the run a query could find the other steps'
+      files (`duckdb_views()`, `glob`). It costs some 40 ms a step.
+    - **It has a memory limit** (`memory_bytes`): DuckDB's default is most of the machine's
+      memory, and for wide rows it uses what it may. It needs room for some 25,000 rows a
+      thread, so fewer `threads` need less.
+    - **A column may be null as its input's may.** COPY marks a column required when DuckDB's
+      planner sees that it holds no null now, and a lake table keeps that: the next day's null
+      was refused. That optimizer (`statistics_propagation`) is off.
+    - **A query runs on a thread of its own,** so Ctrl-C stops it within a second, however often
+      it is pressed (`toft.core.sql.Stoppable`). dataset's queries (`fetch_*(sql=)`, a write's
+      contract, `check`, `stats`, `reconcile`) run the same way.
+    - **A refused write in a dry run is a finding.** The steps after it still run, on the rows
+      the write was given: a failed contract, a level (`CLASSIFICATION_BLOCKED`), other columns
+      (`SCHEMA_MISMATCH`) or a lake that isn't there changed nothing, whichever it is. The dry
+      run ends as failed. A step of another kind that fails has no rows to go on with, so the
+      run stops there.
+    - **A dry run says what it did not read.** A source that gave as many rows as the dry run's
+      cap is named in a `FIRST_ROWS_ONLY` warning, and `first_rows` stands beside each step and
+      each verdict on its rows: a contract with `row_count` fails on 1,000 rows of 3,000.
+    - **The report's rows stand apart.** `steps` and `writes` hold no row and no rule's own
+      text, so run history may keep them; a dry run's `samples` and each contract's `verdicts`
+      hold rows, and it never does.
+    - **A write that fails after its commit was written.** `dataset.write` then answers
+      `partial`, with the table, the version and the rows; the report and the error list it as
+      committed, and the run stops.
+    - **Two columns of one name** are `DUPLICATE_COLUMNS`: DuckDB would rename the second.
   - **Direct functions** (`pipeline.trim(table)`) still take and return Arrow tables, because
     the caller passed one in.
 - A run report lists each step's row count, timing and findings, plus each write's table and
@@ -5886,7 +5970,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 | `api(...)` source | profile; `child httpapi.fetch_all` |
 | `file(scope, path, format)` | `child files.fetch_all` |
 | lake read | `child dataset.fetch_all` |
-| `check(rules)` | no child: the rules, compiled by `toft.core.rules`, run on the step's Parquet with the run's DuckDB, in the run's process |
+| `check(rules)` | no child: the rules, compiled by `toft.core.rules`, run on the step's Parquet with a DuckDB of the step's, in the run's process |
 | `write(table, mode)` | `child dataset.write`, without a write answer when `dry_run` |
 | step files | the call's temp scope (a run in main gets one of its own) |
 | lookups in expressions | `ask lookups.get` |
@@ -5939,7 +6023,8 @@ can, otherwise in their own runtime.
 ### Config, operations and artifacts
 
 - **Feature.** `pipeline`: pyarrow, duckdb, and defusedxml for the XML steps.
-- **Config.** `PipelineConfig(dry_run_rows=1000)`.
+- **Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 GiB, threads=4)`: the last two
+  are the most a step's DuckDB takes.
 - **Storage.** `PipelineCatalog` holds documents, revisions and the run index. A pipeline
   has no scope *(owner)*.
 - **Artifacts.** Pipelines are artifacts, and runs link to them with `produced_by`.

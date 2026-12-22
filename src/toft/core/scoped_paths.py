@@ -447,25 +447,37 @@ class _Held:
         self.close()
 
 
-def _move_new(
-    source: str | os.PathLike[str], to: str | Path, from_fd: int | None, to_fd: int | None
-) -> None:
-    """Move `source` to `to` (each in the folder its handle holds, if any), never over
+def move_new_file(
+    source: str | os.PathLike[str],
+    to: str | os.PathLike[str],
+    from_fd: int | None = None,
+    to_fd: int | None = None,
+) -> bool:
+    """Move the file `source` to `to` (each in the folder its handle holds, if any), never over
     anything: FileExistsError. Windows' rename refuses what is there. POSIX's replaces it, so
-    a file is given its new name as a hard link, which never replaces, and then loses the old
-    one. A folder, and a file on a volume without hard links, is renamed after one more look:
-    there alone, what comes between the look and the rename is replaced (by a folder, only an
-    empty one)."""
+    the file is given its new name as a hard link, which never replaces, and then loses the
+    old one. False, with nothing moved, where that can't be promised: a volume without hard
+    links, or a folder."""
     if _WINDOWS:
         os.rename(source, to)
-        return
+        return True
     try:
         os.link(source, to, src_dir_fd=from_fd, dst_dir_fd=to_fd, follow_symlinks=False)
     except OSError as e:
         if e.errno not in _NO_HARD_LINK:
             raise
-    else:
-        os.unlink(source, dir_fd=from_fd)
+        return False
+    os.unlink(source, dir_fd=from_fd)
+    return True
+
+
+def _move_new(
+    source: str | os.PathLike[str], to: str | Path, from_fd: int | None, to_fd: int | None
+) -> None:
+    """Move `source` to `to` as `move_new_file` does. A folder, and a file on a volume without
+    hard links, is renamed after one more look: there alone, what comes between the look and
+    the rename is replaced (by a folder, only an empty one)."""
+    if move_new_file(source, to, from_fd, to_fd):
         return
     with contextlib.suppress(FileNotFoundError):
         os.stat(to, dir_fd=to_fd, follow_symlinks=False)

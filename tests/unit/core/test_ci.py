@@ -1,9 +1,9 @@
 """The main CI (.github/workflows/ci.yml): its `test (<os>)` jobs are required checks, so they
 run on every pull request; for a change that touches only the toolkit, which has its own
 workflow (toolkit.yml), they and the `light main` job skip their steps.
-.github/scripts/ci_changes.py decides, with real git here. Windows and macOS run the unit tests
-in parts (`pytest --part I/N`, tests/unit/core/test_ci_split.py), and for each one job that
-needs all its parts reports `test (<os>)`. The `e2e` job runs the end-to-end tests on their own."""
+.github/scripts/ci_changes.py decides, with real git here. Each system runs the unit tests in
+parts (`pytest --part I/N`, tests/unit/core/test_ci_split.py), and one job that needs all its
+parts reports `test (<os>)`. The `e2e` job runs the end-to-end tests on their own."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ SKIP = "if: steps.scope.outputs.skip != 'true'"
 # What the script reads from a CI run; a test sets them itself.
 CI_VARS = {"EVENT", "BASE", "TOKEN", "GITHUB_OUTPUT"}
 # The systems whose tests run in parts: `<system>-parts` runs them, `<system>` is the check.
-IN_PARTS = ["windows", "macos"]
+IN_PARTS = ["ubuntu", "windows", "macos"]
 
 _spec = importlib.util.spec_from_file_location("ci_changes", SCRIPT)
 ci_changes = importlib.util.module_from_spec(_spec)
@@ -90,6 +90,8 @@ def _matrix(job: str) -> dict[str, str]:
 
 
 def _step(job: str, name: str) -> str:
+    """A job's step; the job `test` stands for the steps every system's parts share."""
+    job = "ubuntu-parts" if job == "test" else job
     (step,) = [s for s in _jobs(CI)[job] if f"name: {name}" in s]
     return step
 
@@ -106,13 +108,12 @@ def test_the_required_jobs_keep_their_names_and_always_run():
     """Branch protection requires `test (ubuntu-latest)`, `test (macos-latest)`,
     `test (windows-latest)` and `light main`."""
     jobs = _job_texts(CI)
-    assert re.search(r"^    name: test \(\$\{\{ matrix\.os \}\}\)$", jobs["test"], re.M)
-    assert _matrix("test")["os"] == "[ubuntu-latest]"
+    assert re.search(r"^    name: test \(ubuntu-latest\)$", jobs["ubuntu"], re.M)
     assert re.search(r"^    name: test \(windows-latest\)$", jobs["windows"], re.M)
     assert re.search(r"^    name: test \(macos-latest\)$", jobs["macos"], re.M)
     assert re.search(r"^    name: light main$", jobs["light-main"], re.M)
     # A path filter or a job-level `if` would leave a required check pending; the only `if`s
-    # make the Windows and macOS checks run whatever their parts did.
+    # make each system's check run whatever its parts did.
     assert "paths" not in CI.split("\njobs:\n")[0]
     assert re.findall(r"^    if: .*$", CI, re.M) == ["    if: always()"] * len(IN_PARTS)
     assert all("\n    if: always()\n" in jobs[system] for system in IN_PARTS)
@@ -167,16 +168,20 @@ def _bash() -> str:
 
 
 @pytest.mark.parametrize("system", IN_PARTS)
-def test_every_part_runs_with_the_test_jobs_steps(system):
+def test_every_part_runs_with_the_same_steps(system):
     matrix = _matrix(f"{system}-parts")
     count = int(matrix["parts"].strip("[]"))
     assert matrix["part"] == str(list(range(1, count + 1))) and count > 1
-    assert _written_jobs(CI)[f"{system}-parts"] == ["    steps: *test-steps"]
-    assert _jobs(CI)[f"{system}-parts"] == _jobs(CI)["test"]
+    if system != "ubuntu":  # the first of them, whose steps the others name
+        assert _written_jobs(CI)[f"{system}-parts"] == ["    steps: *test-steps"]
+    assert _jobs(CI)[f"{system}-parts"] == _jobs(CI)["ubuntu-parts"]
 
 
-def test_linux_runs_the_whole_suite_as_part_1_of_1():
-    assert (_matrix("test")["part"], _matrix("test")["parts"]) == ("[1]", "[1]")
+def test_the_integration_tests_run_in_one_of_linuxs_parts():
+    """In its last: part 1 has the checks that are not tests."""
+    (step,) = [s for s in _jobs(CI)["ubuntu-parts"] if "integration tests\n" in s]
+    last = _matrix("ubuntu-parts")["parts"].strip("[]")
+    assert f"{SKIP} && matrix.os == 'ubuntu-latest' && matrix.part == {last}\n" in step
 
 
 def test_each_part_runs_its_own_tests_and_checks_its_own_state():
@@ -204,7 +209,7 @@ def test_the_checks_that_are_not_tests_run_once_per_system(name):
 
 
 @pytest.mark.parametrize(
-    "job", ["test", "windows-parts", "macos-parts", "light-main", "console", "e2e"]
+    "job", ["ubuntu-parts", "windows-parts", "macos-parts", "light-main", "console", "e2e"]
 )
 def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
     steps = _jobs(CI)[job]
@@ -219,8 +224,8 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
 
 
 def test_the_jobs_are_the_tests_light_main_the_console_and_e2e():
-    parts = ["windows-parts", "windows", "macos-parts", "macos"]
-    assert list(_jobs(CI)) == ["test", *parts, "light-main", "console", "e2e"]
+    parts = [job for system in IN_PARTS for job in (f"{system}-parts", system)]
+    assert list(_jobs(CI)) == [*parts, "light-main", "console", "e2e"]
     assert re.search(r"^    name: light main$", CI, re.M)
     assert re.search(r"^    name: e2e$", CI, re.M)
 
@@ -234,14 +239,14 @@ def test_every_pull_request_checks_the_import_boundary_and_the_plugin_readmes():
 
 
 def test_light_main_starts_with_the_test_jobs_steps_not_a_copy():
-    """The checkout, uv and the scope step are anchored in the test job and aliased here; a
+    """The checkout, uv and the scope step are anchored in Linux's test job and aliased here; a
     local action could not share them, since it cannot run before the checkout."""
     assert _written_jobs(CI)["light-main"][:3] == [
         "      - *checkout",
         "      - *uv",
         "      - *scope",
     ]
-    assert _jobs(CI)["light-main"][:3] == _jobs(CI)["test"][:3]
+    assert _jobs(CI)["light-main"][:3] == _jobs(CI)["ubuntu-parts"][:3]
 
 
 def test_light_main_installs_no_extras_at_all_and_imports_every_plugin():

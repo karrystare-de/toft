@@ -1,8 +1,8 @@
 """The pipeline plugin's fixtures: a DuckDB connection locked in by core's sandbox, as the
-pipeline's own steps will open one, and OPS put back after every test, so an op a test
-registers is never there for the next. For saved pipelines, a session in tenant t (`s`) and
-one in personal beside it (`personal`), both with the operations of `operations.py`, and what
-the tests share to check a result."""
+pipeline's own steps open one, and OPS put back after every test, so an op a test registers is
+never there for the next. For saved pipelines, a session in tenant t (`s`) and one in personal
+beside it (`personal`), both with the operations of `operations.py`. For the runner, `lakes`, a
+real session that can start no runtime. And what the tests share to check a result."""
 
 from __future__ import annotations
 
@@ -15,13 +15,19 @@ import pytest
 
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.sql import sandbox_statements
+from toft.core import sql
+from toft.core.config import ModuleConfig
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session, TenantCommands
-from toft.testing import inline_session
+from toft.tenants import MODULE as TENANTS
+from toft.testing import MemorySecrets, inline_session
+from toft.vault.configs import VaultConfig
 from toft_pipeline.ops import register
 
 from .fakes import FAKES, kept_ops
 from .operations import document, specs
+from .running import PROBE, RUNNABLE, forget_probes, orders
 
 
 @pytest.fixture(autouse=True)
@@ -45,10 +51,8 @@ def sandboxed(tmp_path: Path, lists: Path) -> Iterator[Any]:
     its spill files under `tmp_path`, no extension."""
     import duckdb
 
-    con = duckdb.connect()
+    con = sql.sandboxed(duckdb.connect, tmp_path, [lists])
     try:
-        for statement in sandbox_statements([lists], tmp_path):
-            con.execute(statement)
         yield con
     finally:
         con.close()
@@ -73,6 +77,35 @@ def personal(s: Session) -> Iterator[Session]:
     """A personal session beside `s` (tenant t, which made personal with it)."""
     with inline_session("personal") as session:
         yield session
+
+
+@pytest.fixture
+def lakes(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
+    """A real session, as a notebook opens one, whose runtimes make and install nothing: a call
+    that needs a runtime fails, so what passes ran in main (ADR 0004). It has the lakes `sales`
+    and `hr` (confidential), `sales.orders` with ids 0 to 5, the pipeline operations, the ops
+    of `running.py` and its module `probe`."""
+    monkeypatch.setattr(modules, "MODULES", (*specs(), PROBE))
+    for op in RUNNABLE:
+        register(op)
+    forget_probes()
+    with Dispatcher(None, {}, NullRunStore()) as tenants:
+        tenants.register(TENANTS)
+        ok(tenants.dispatch("tenant.create", name="t"))
+    with real_session() as session:
+        for scope, level in (("work/sales", "internal"), ("work/hr", "confidential")):
+            ok(session.dispatch("storage.create", scope=scope, kind="lake", classification=level))
+        ok(session.dispatch("dataset.write", orders(6), table="sales.orders"))
+        yield session
+
+
+def real_session(**more: ModuleConfig) -> Session:
+    configs = {
+        "vault": VaultConfig(secret_store=MemorySecrets()),  # never the keychain
+        "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
+        **more,
+    }
+    return Session("t", configs=configs)
 
 
 def tenant_command(operation: str, **params: Any) -> None:
