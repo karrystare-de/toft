@@ -84,6 +84,29 @@ def test_a_lock_file_no_session_can_use_is_a_finding(d, home):
     lock.chmod(0o600)
 
 
+def test_a_lock_its_session_removes_as_the_doctor_looks_is_no_finding(d, home, monkeypatch):
+    ok(d.dispatch("storage.create", scope="work"))
+    lock = home / "tenants" / "acme" / "temp" / "sessions" / "01CLOSES.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    real = {name: getattr(os, name) for name in ("access", "stat", "lstat")}
+
+    def closes_after(name: str):
+        def look(path, *args, **kwargs):
+            seen = real[name](path, *args, **kwargs)
+            if os.path.basename(os.fspath(path)) == lock.name:
+                lock.unlink(missing_ok=True)
+            return seen
+
+        return look
+
+    for first in real:  # whichever look the session closes after
+        lock.touch()
+        with monkeypatch.context() as m:
+            m.setattr(os, first, closes_after(first))
+            assert not doctor(d).warnings, first
+        lock.unlink(missing_ok=True)
+
+
 def test_a_tenant_with_no_catalog_yet_is_clean_and_gets_none(home):
     catalog = home / "tenants" / "acme" / "catalogs" / "storage.sqlite"
     with Dispatcher(TenantContext.at(home, "acme"), {}, NullRunStore()) as d:

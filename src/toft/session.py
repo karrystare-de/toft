@@ -1024,8 +1024,8 @@ class Session(_Facades):
     def _collect(self, dispatcher: Dispatcher) -> None:
         """Finish the jobs whose worker and main are both gone (`runtimes.collect`): a job a
         restarted kernel left applies its result once, here, and the owner is told
-        (`toft.finishing`). What fails goes to the debug log: it never stops the session, and
-        the job is finished at the next try."""
+        (`toft.dispatch.finishing`). What fails goes to the debug log: it never stops the
+        session, and the job is finished at the next try."""
         if not self._keeps_runs or COLLECT not in self._ops:
             return
         collected = dispatcher.session_call(COLLECT)

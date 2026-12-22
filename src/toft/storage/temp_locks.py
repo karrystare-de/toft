@@ -14,6 +14,7 @@ discard, a job's temp scope taken over) holds its lock the same way, for that st
 from __future__ import annotations
 
 import os
+import stat
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -231,8 +232,12 @@ def unusable(tenant: TenantContext) -> list[tuple[Path, HandlerError]]:
     paths = [tenant.temp / SESSIONS / name for name in names if name.endswith(".lock")]
     found = []
     for path in (tenant.temp / LEFTOVERS_LOCK, *paths):
-        if os.path.lexists(path) and not path.is_file():
-            found.append((path, lock_failed(tenant, path, "it is no file")))
-        elif path.is_file() and not os.access(path, os.W_OK):
-            found.append((path, lock_failed(tenant, path, "it is read-only")))
+        writable = os.access(path, os.W_OK)
+        try:  # after: one that is still there now was no lock its session just removed
+            is_file = stat.S_ISREG(os.stat(path).st_mode)
+        except OSError:
+            continue
+        if not (is_file and writable):
+            why = "it is read-only" if is_file else "it is no file"
+            found.append((path, lock_failed(tenant, path, why)))
     return found
