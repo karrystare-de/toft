@@ -209,7 +209,7 @@ def test_each_postgres_refusal_has_its_own_code(s, shop, postgres, words, code, 
 @pytest.mark.parametrize(
     ("settings", "said"),
     [
-        ({"user": "scott"}, "no `host`"),
+        ({"user": "scott"}, "neither `dsn` nor `host`"),
         ({"dsn": "db1/ORCL"}, "no `user`"),
         ({"dsn": "scott@db1/ORCL", "user": "scott"}, "holds a login"),
         ({"dsn": "db1/ORCL", "host": "db1", "user": "scott"}, "both `dsn` and `host`"),
@@ -222,6 +222,44 @@ def test_settings_that_cannot_connect_are_refused_while_planning(s, oracle, sett
     assert said in error.message and "toft vault edit bad" in error.hint
     assert "scott@" not in error.message + error.hint
     assert oracle.logins == []  # before any runtime starts
+
+
+@pytest.mark.parametrize(
+    ("platform", "settings", "close"),
+    [
+        ("oracle", {"host": "db1", "sevice": "ORCL", "user": "scott"}, "service"),
+        ("oracle", {"dsn": "db1/ORCL", "usr": "scott"}, "user"),
+        ("postgres", {"host": "db2", "databse": "shop", "user": "app"}, "database"),
+        ("sqlite", {"pth": "C:/data/app.db"}, "path"),
+    ],
+)
+def test_an_unknown_setting_is_refused_with_its_close_name(s, platform, settings, close):
+    (unknown,) = set(settings) - {"host", "dsn", "user"}
+    add_profile(s, "bad", platform, secret=None if platform == "sqlite" else SECRET,
+                settings=settings)  # fmt: skip
+    error = failed(s.dispatch("db.probe", profile="bad"), "SETTINGS_INVALID")
+    assert f"`{unknown}`" in error.message and f"Did you mean `{close}`?" in error.message
+    assert "ORCL" not in error.message + error.hint  # the setting, never its value
+
+
+@pytest.mark.parametrize(
+    ("platform", "settings", "missing", "value"),
+    [
+        ("oracle", {"host": "db1", "user": "scott"}, "service", "ORCL"),
+        ("oracle", {"dsn": "db1:1521/ORCL"}, "user", "scott"),
+        ("postgres", {"host": "db2", "user": "app"}, "database", "shop"),
+    ],
+)
+def test_the_hint_for_a_missing_setting_gives_that_setting_alone(
+    s, oracle, postgres, platform, settings, missing, value
+):
+    """Following the hint fixes the profile: it never adds a setting the profile's own
+    form rules out (a dsn beside a host)."""
+    add_profile(s, "bad", platform, secret=SECRET, settings=settings)
+    error = failed(s.dispatch("db.probe", profile="bad"), "SETTINGS_INVALID")
+    assert error.hint == f"Give it: toft vault edit bad --settings {missing}={missing.upper()}"
+    ok(s.dispatch("vault.edit", name="bad", settings={missing: value}))
+    ok(s.dispatch("db.probe", profile="bad"))
 
 
 def test_a_profile_no_database_owns_is_refused():
