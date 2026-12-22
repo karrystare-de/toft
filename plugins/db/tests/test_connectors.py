@@ -1,15 +1,21 @@
-"""The connector configs and `db.connector_schema` (criteria 2 and 3): every field has a
-default, the schema lists each field's name, type, default and help, bad values are
-INVALID_CONFIG with the close name, and no driver is imported for any of it."""
+"""The three platforms, their connector configs and `db.connector_schema` (criteria 2 and
+3): each platform is a feature with its own driver, every field has a default, the schema
+lists each field's name, type, default and help, bad values are INVALID_CONFIG with the close
+name, and no driver is imported for any of it. How main installs the plugin is
+`tests/unit/core/test_first_party.py`'s, as for every first-party plugin."""
 
 from __future__ import annotations
 
 import dataclasses
 import json
 import sys
+import tomllib
+from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
+import toft_db
 from toft.core.errors import HandlerError
 from toft.dispatch import FetchConfig
 from toft_db.configs import DbConfig, OracleConfig, PostgresConfig, SqliteConfig, layered
@@ -33,6 +39,39 @@ def no_drivers(monkeypatch) -> None:
     for name in [n for n in sys.modules if n.split(".")[0] in DRIVERS]:
         monkeypatch.delitem(sys.modules, name)
     monkeypatch.setattr(sys, "meta_path", [_Refuse(), *sys.meta_path])
+
+
+def test_each_platform_is_a_feature_with_its_own_driver():
+    plugin = tomllib.loads(
+        (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    extras = {
+        name: sorted(Requirement(r).name for r in reqs)
+        for name, reqs in plugin["project"]["optional-dependencies"].items()
+    }
+    assert extras == {
+        "run": ["pyarrow"],
+        "oracle": ["oracledb"],
+        "postgres": ["psycopg"],
+        "sqlite": [],
+    }
+    assert set(plugin["tool"]["toft"]["features"]) == set(extras)
+
+
+def test_the_module_owns_the_three_platforms_and_runs_each_query_in_a_runtime():
+    spec = toft_db.MODULE
+    assert dict(spec.connector_configs) == {
+        "oracle": OracleConfig,
+        "postgres": PostgresConfig,
+        "sqlite": SqliteConfig,
+    }
+    names = {h.name: h for h in spec.handlers}
+    assert set(names) == {"db.probe", "db.list", "db.show", "db.sqlite", "db.connector_schema"}
+    assert {n for n, h in names.items() if h.runs_in == "runtime"} == set(names) - {
+        "db.connector_schema"
+    }
+    assert names["db.connector_schema"].hidden and {h.safety_tier for h in spec.handlers} == {"S0"}
+    assert names["db.sqlite"].hidden and names["db.sqlite"].child_only
 
 
 def test_the_configs_have_the_designs_defaults():

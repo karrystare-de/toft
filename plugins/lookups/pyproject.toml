@@ -1,0 +1,28 @@
+[project]
+name = "toft-lookups"
+version = "0.1.0"
+description = "Lookups: small named reference values (code tables, mappings, shared defaults)."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = []  # every lookups operation runs in main: a runtime needs the plugin alone
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Lookups"
+summary = "Small named reference values (code tables, mappings, shared defaults): set, get, list, search and remove them, in main."
+module = "lookups"
+tags = ["lookups", "reference", "mappings"]
+
+[tool.toft.features]
+run = "installs only the plugin: a job whose plan asks lookups.get gets it, for the worker to answer from the ticket"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_lookups"]

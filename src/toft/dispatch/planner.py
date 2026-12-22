@@ -289,10 +289,13 @@ class Planner:
         return self.finish()
 
     def finish(self) -> Plan:
-        """The plan so far."""
+        """The plan so far. Each plugin an answer or a (would-be) deferred write names joins
+        its features: the worker loads that module to answer from the ticket."""
         s, tenant = self._state, self._context.tenant
+        named = (*s.answers.values(), *s.deferred, *s.would_defer)
+        asked = _plugin_versions(*(item.call.operation for item in named))
         return Plan(
-            features=tuple(s.features),
+            features=tuple(dict.fromkeys([*s.features, *asked])),
             answers=tuple(s.answers.values()),
             children=tuple(s.children.values()),
             deferred=tuple(s.deferred),

@@ -34,7 +34,7 @@ MANAGING: tuple[ModuleSpec, ...] = (
     RUNTIMES,
 )
 # The plugins main installs with its `main` extra, by module name (package `toft_<name>`).
-FIRST_PARTY: tuple[str, ...] = ("dataset", "db")
+FIRST_PARTY: tuple[str, ...] = ("dataset", "db", "lookups")
 
 if TYPE_CHECKING:
     MODULES: tuple[ModuleSpec, ...]

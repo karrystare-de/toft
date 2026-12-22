@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Self, get_args
+from typing import Any, Literal, get_args
 
 from toft.contracts import ExecutionResult
 from toft.core.ages import stamp
@@ -169,13 +169,6 @@ class RunCatalog(Catalog):
     MIGRATIONS = MIGRATIONS
     # a pruned log is overwritten on disk, not left in free pages for a reader of the file
     SECURE_DELETE = True
-
-    @classmethod
-    def existing(cls, tenant: CatalogPaths) -> Self | None:
-        """The tenant's run history, or None when it has none yet: reading makes nothing,
-        so a read of personal from a tenant session leaves personal as it was."""
-        catalog = cls.for_tenant(tenant)
-        return catalog if catalog.path.exists() else None
 
 
 def utc_now() -> datetime:

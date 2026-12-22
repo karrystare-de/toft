@@ -12,7 +12,7 @@ from typing import Any
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import validate_tenant_name
-from toft.core.redact import is_secret_name, redact
+from toft.core.redact import holds_credential, is_secret_name
 from toft.vault.catalog import ProfileRow, VaultCatalog
 
 PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -87,14 +87,6 @@ def is_credential_name(name: str) -> bool:
         return True
     words = (word.lower() for word in _WORDS.findall(name))
     return any(w in _CREDENTIAL_WORDS or w.startswith(_CREDENTIAL_STARTS) for w in words)
-
-
-def holds_credential(text: str) -> bool:
-    """Whether a setting's text holds what core would hide from any output (`redact`): a URL
-    with a login, an Oracle user/password@host, a connection string, `password=...`, a bearer
-    token, or a token core knows by its shape (GitHub's, Slack's, an AWS key id, a JWT,
-    `sk-...`; ticket 38's rule)."""
-    return redact(text) != text
 
 
 def check_settings(settings: Mapping[str, Any]) -> dict[str, Any]:

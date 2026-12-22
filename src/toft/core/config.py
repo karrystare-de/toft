@@ -156,9 +156,18 @@ def fix_hint(value: Any, annotation: Any, field: str) -> str:
         hint = f"Set `{field}` to one of: {', '.join(choices)}."
         near = did_you_mean(value, choices) if isinstance(value, str) else ""
         return f"{hint} {near}" if near else hint
-    if (shown := _list_form(annotation, field)) is not None:
+    if _meant_as_list(value, annotation) and (shown := _list_form(annotation, field)):
         return shown
     return f"Set `{field}` to a value of type {type_text(annotation)}."
+
+
+def _meant_as_list(value: Any, annotation: Any) -> bool:
+    """Whether a wrong `value` was meant as the list `annotation` takes: it is a list or a
+    tuple (an item is wrong), or the field takes no text, number or bool, so a bare value is
+    the usual mistake. A date for `str | Sequence[str]` was meant as no list."""
+    if isinstance(value, list | tuple):
+        return True
+    return not any(a in (str, int, float, bool) for a in union_members(annotation))
 
 
 def _list_form(annotation: Any, field: str) -> str | None:
