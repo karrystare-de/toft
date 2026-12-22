@@ -143,6 +143,13 @@ tickets build all of it, in the phases of the design's "Build order".
 | 97 | [The vault screen and copy without showing](2026-12-14-toft-rebuild/97-the-vault-screen-and-copy-without-showing.md) | 19, 46, 93 | `vault.copy` copies a secret kept out of clipboard history, cleared after 30 s and logged by name; screen 30 never shows a value. |
 | 98 | [Use here: personal items in a tenant](2026-12-14-toft-rebuild/98-use-here-personal-items-in-a-tenant.md) | 51, 68, 72, 78, 85, 100, 101, 102 | A personal query, pipeline, preset, template or kit is copied into the tenant ("Use here"), linked `derived_from` the original; the tenant's runs then use the copy only. |
 
+## Faults found in what is built
+
+| # | Ticket | Blocked by | What it delivers |
+|---|---|---|---|
+| 104 | [A collected job's files reach their scope](2026-12-14-toft-rebuild/104-a-collected-jobs-files-reach-their-scope.md) | 30 | A download whose kernel is killed still lands: the session that finishes the job takes over its temp scope. |
+| 105 | [A query download's name and format agree](2026-12-14-toft-rebuild/105-a-query-downloads-name-and-format-agree.md) | 71 | `--to-name orders.csv` never gets a Parquet file: refused, as `files.write` refuses it. |
+
 ## Finish
 
 | # | Ticket | Blocked by | What it delivers |
