@@ -54,6 +54,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params, parse
+from toft.core.personal import from_tenant, personal_part
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
 from toft.dispatch import downloads, files
@@ -485,7 +486,22 @@ class Planner:
                 "Leave write=True out of the ask in a dry run (planner.dry_run), or plan the "
                 "write with `planner.defer`.",
             )
+        self._refuse_personal_path(parsed)
         return self._answer(operation, params, parsed)
+
+    def _refuse_personal_path(self, parsed: Params) -> None:
+        """PERSONAL_NOT_COPIED for a scope of personal's in a tenant's plan. In main, storage
+        lets a module read its own scope there, to show it; a job uses only its tenant's."""
+        scope, tenant = getattr(parsed, "scope", None), self._context.tenant
+        if tenant is None or not from_tenant(tenant) or not isinstance(scope, str):
+            return
+        if personal_part(scope) is not None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "PERSONAL_NOT_COPIED",
+                "a tenant's jobs use only its own files, and this one asks for personal's",
+                "Take a copy into one of this tenant's scopes, and run the job on that.",
+            )
 
     def _answer(
         self, operation: str, params: dict[str, Any], parsed: Params

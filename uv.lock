@@ -13,6 +13,7 @@ members = [
     "toft-lookups",
     "toft-mail",
     "toft-pipeline",
+    "toft-query",
     "toft-transfer",
 ]
 
@@ -1749,6 +1750,7 @@ main = [
     { name = "toft-lookups" },
     { name = "toft-mail" },
     { name = "toft-pipeline" },
+    { name = "toft-query" },
     { name = "toft-transfer" },
     { name = "tornado" },
 ]
@@ -1784,6 +1786,7 @@ requires-dist = [
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "toft-mail", marker = "extra == 'main'", editable = "plugins/mail" },
     { name = "toft-pipeline", marker = "extra == 'main'", editable = "plugins/pipeline" },
+    { name = "toft-query", marker = "extra == 'main'", editable = "plugins/query" },
     { name = "toft-transfer", marker = "extra == 'main'", editable = "plugins/transfer" },
     { name = "tornado", marker = "extra == 'main'", specifier = ">=6.5,<7" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
@@ -1972,6 +1975,18 @@ requires-dist = [
     { name = "pyarrow", marker = "extra == 'run'", specifier = ">=17,<27" },
     { name = "toft", editable = "." },
 ]
+provides-extras = ["run"]
+
+[[package]]
+name = "toft-query"
+version = "0.1.0"
+source = { editable = "plugins/query" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
 provides-extras = ["run"]
 
 [[package]]
