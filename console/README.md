@@ -4,7 +4,8 @@ The page of `toft console`: Vue 3, TypeScript and Vite. Its server, and what the
 the person using it, are in [src/toft/console/README.md](../src/toft/console/README.md).
 
 You need Node (22.13 or later) only to change it. The build is committed, in
-`src/toft/console/web/`.
+`src/toft/console/web/`, with the licence notices of the packages in it (`licences.md`, which the
+build writes).
 
 ```sh
 cd console

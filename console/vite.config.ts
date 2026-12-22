@@ -12,6 +12,8 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
     reportCompressedSize: false,
+    // the notices of the packages in it, which their licences ask for in every copy
+    license: { fileName: 'licences.md' },
   },
   test: { environment: 'happy-dom', include: ['tests/**/*.test.ts'], restoreMocks: true },
 })

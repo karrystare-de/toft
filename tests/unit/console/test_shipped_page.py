@@ -4,10 +4,14 @@ Content-Security-Policy refuses. CI's `console front end` job builds it again an
 
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
+from pathlib import Path
 
-from toft.console.pages import Pages
+from toft.console.pages import WEB, Pages
+
+CONSOLE = Path(__file__).parents[3] / "console"
 
 
 class Loaded(HTMLParser):
@@ -39,6 +43,19 @@ def test_the_page_loads_only_files_the_console_serves():
     assert len(index.files) >= 3  # its script, its styles, its icon
     assert set(index.files) <= set(pages.files)
     assert [kind for _, kind in pages.files.values() if kind == "text/javascript"]
+
+
+def test_the_licences_of_the_packages_in_it_ship_with_it():
+    """MIT asks for its notice in every copy, and the build's own files hold none."""
+    notice = (WEB / "licences.md").read_text(encoding="utf-8")
+    uses = json.loads((CONSOLE / "package.json").read_text(encoding="utf-8"))["dependencies"]
+    assert set(uses) == {"vue", "vue-router"}, "is the new package's notice there?"
+    # vue itself is a list of its parts' names, and what is built holds those parts
+    for name, version in (("@vue/runtime-dom", uses["vue"]), ("vue-router", uses["vue-router"])):
+        assert f"## {name} - {version} (MIT)" in notice
+    assert notice.count("## ") == notice.count("Permission is hereby granted, free of charge")
+    assert "Copyright (c) 2018-present, Yuxi (Evan) You" in notice
+    assert "Copyright (c) 2019-present Eduardo San Martin Morote" in notice
 
 
 def test_no_file_of_it_names_another_site():
