@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from toft.cli.flags import add_globals
 from toft.cli.render import EXIT_TERMINATED, json_text, render
-from toft.core.checkout import checkout
+from toft.console.run_script import refuse_checkout, toft_here
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import resolve_tenant, toft_home
 from toft.dispatch import OperationInfo, failed_result
@@ -77,20 +77,6 @@ def run(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
     return EXIT_TERMINATED if terminated else 0
 
 
-def _refuse_checkout(home: Path) -> None:
-    """The run scripts take the folder they are run in as toft's home: never the checkout,
-    where what toft keeps would end in the repository."""
-    root = checkout()
-    if root is not None and home.resolve().is_relative_to(root):
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "HOME_IN_CHECKOUT",
-            "toft's home would be in its own checkout",
-            "Go to your work folder first, and start it from there: run.sh or run.bat by its "
-            "whole path. TOFT_HOME names a home of its own.",
-        )
-
-
 def _console(args: argparse.Namespace) -> Console:
     try:
         from toft.console.server import Console
@@ -107,15 +93,24 @@ def _console(args: argparse.Namespace) -> Console:
     from toft.console import pages
 
     home = toft_home()
-    _refuse_checkout(home)
-    selected = resolve_tenant(home, args.tenant).name if args.tenant else None
+    refuse_checkout(home)
+    selected = _tenant(home, args.tenant) if args.tenant else None
     environment = args.environment
     return Console(
         open_session=lambda level: Session(level, environment, opened_by="console"),
         open_commands=TenantCommands,
         pages=pages.Pages.read(pages.WEB),
         selected=selected,
+        toft=toft_here(),
     )
+
+
+def _tenant(home: Path, name: str) -> str:
+    try:
+        return resolve_tenant(home, name).name
+    except HandlerError as exc:  # a new folder has none: say how to make one here
+        exc.hint = (exc.hint or "").replace("Run: toft ", f"Run: {toft_here()} ")
+        raise
 
 
 def _open(console: Console, args: argparse.Namespace, used: SimpleQueue[bool]) -> None:

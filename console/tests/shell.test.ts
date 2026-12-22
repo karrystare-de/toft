@@ -226,6 +226,26 @@ describe('when the console does not answer', () => {
   })
 })
 
+describe('a command the page names', () => {
+  const toft = 'D:\\"my toft"\\run.bat --' // what the server says when a run script started it
+  it('is typed as it works where the console was started', async () => {
+    const page = await open('/', { '/api/start': { ...START, levels: [], selected: null, toft } })
+    expect(page.the('.empty', 'There is no level to open').textContent).toContain(`${toft} tenant create NAME`)
+    expect(page.text).toContain('in the folder you started the console in')
+    close()
+    const wrong = await open('/l/acne/runs', { '/api/start': { ...START, toft } })
+    expect(wrong.text).toContain(`${toft} tenant create NAME`)
+    close()
+    const none = await open('/l/acme/runs', { '/api/start': { ...START, toft } })
+    expect(none.text).toContain(`${toft} --tenant acme storage list`)
+  })
+  it('is plain where toft was typed plain', async () => {
+    const page = await open('/', { '/api/start': { ...START, levels: [], selected: null } })
+    expect(page.text).toContain('toft tenant create NAME')
+    expect(page.text).not.toContain('in the folder')
+  })
+})
+
 it('an address with nothing at it leads back', async () => {
   const page = await open('/l/acme/nonsense')
   expect(page.the('main', '').textContent).toContain('Nothing is at this address')

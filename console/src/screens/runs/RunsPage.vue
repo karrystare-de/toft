@@ -10,6 +10,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import TypedCommand from '../../components/TypedCommand.vue'
 import WarningList from '../../components/WarningList.vue'
 import { useKey } from '../../keys'
 import { labelOf } from '../../levels'
@@ -139,7 +140,7 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
         </EmptyState>
         <EmptyState v-else-if="!loading && !failure" :title="`No runs in ${name} yet`">
           <span>Every call through toft is recorded here, from a notebook, a script or the command line. Try
-            <code>toft --tenant {{ visible(level) }} storage list</code>.</span>
+            <TypedCommand :command="`--tenant ${level} storage list`" />.</span>
         </EmptyState>
         <p v-else-if="loading && !failure" class="muted">Asking for the runs of {{ name }}…</p>
         <ErrorBox v-if="olderFailure" :issue="olderFailure" />

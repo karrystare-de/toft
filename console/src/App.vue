@@ -3,6 +3,7 @@ import { computed, useTemplateRef, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
+import TypedCommand from './components/TypedCommand.vue'
 import { firstLevel, labelOf, loadStart, start } from './levels'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
@@ -51,7 +52,7 @@ watchEffect(() => {
         <RouterView v-if="known" :key="route.path" />
         <section v-else class="page">
           <EmptyState :title="`There is no level ${visible(level ?? '')}`">
-            <span>It may have been removed. Make a tenant with <code>toft tenant create NAME</code>, or open one of these:</span>
+            <span>It may have been removed. Make a tenant with <TypedCommand command="tenant create NAME" />, or open one of these:</span>
             <span class="row">
               <RouterLink v-for="one in start.levels" :key="one.name" :to="`/l/${encodeURIComponent(one.name)}/${FIRST.path}`">
                 {{ visible(labelOf(one.name)) }}

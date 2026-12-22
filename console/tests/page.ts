@@ -25,7 +25,7 @@ const level = (name: string, more = {}) => ({
   name, display_name: null, status: 'active', current: false, ...more,
 })
 export const START = {
-  levels: [level('personal'), level('acme'), level('borealis')], selected: 'acme', version: '1.2.3',
+  levels: [level('personal'), level('acme'), level('borealis')], selected: 'acme', toft: 'toft', version: '1.2.3',
 }
 const NO_RUNS = { runs: [], more: false, warnings: [] }
 const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }

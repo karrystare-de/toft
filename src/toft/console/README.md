@@ -14,13 +14,22 @@ Node.
 toft console                    # opens the browser; Ctrl-C stops it
 toft --tenant acme console      # opens at a tenant
 toft console --no-browser       # prints a link instead
-cd ~/work
-/path/to/toft/run.sh acme       # the same, with this folder as TOFT_HOME (run.bat on Windows)
 ```
 
-`run.sh [TENANT]` and `run.bat [TENANT]` set `TOFT_HOME` to the folder they are run in and start
-the console from the checkout's own `.venv`. Run them from your work folder: inside the checkout
-they are refused (`HOME_IN_CHECKOUT`). They set no `TOFT_TENANT`: with one set in your shell, a
+Or with a folder of yours as toft's home, from the checkout's own `.venv` (`run.bat` on Windows;
+in Git Bash, `run.sh`):
+
+```sh
+cd ~/work
+/path/to/toft/run.sh -- tenant create acme    # any toft command, with this folder as TOFT_HOME
+/path/to/toft/run.sh acme                     # the console, opened at acme
+```
+
+A plain `toft` works in its own home, not in this folder: where a hint names a `toft` command,
+type `/path/to/toft/run.sh --` in place of `toft`. The page does it in what it tells a new owner.
+
+Run the scripts from your work folder: inside the checkout they are refused
+(`HOME_IN_CHECKOUT`). They set no `TOFT_TENANT`: with one set in your shell, a
 session of any other tenant is refused, in the console too.
 
 Ctrl-C, or `SIGTERM`, stops the console and closes its sessions. A job that runs goes on, as when
@@ -194,7 +203,8 @@ It is for the console's own page, which is built with it, and changes with it.
 
 | File | What it has |
 | --- | --- |
-| `command.py` | `toft console`: opening the browser, stopping on a signal. |
+| `command.py` | `toft console`: opening the browser, printing its links, stopping on a signal. |
+| `run_script.py` | What the run scripts ask: no home in the checkout, and hints with a command as the owner types it. |
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
 | `guard.py` | Which requests are answered, the link and the cookie. |
 | `levels.py` | A session and a thread for each level. |

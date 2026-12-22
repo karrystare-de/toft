@@ -11,6 +11,8 @@ export interface Level {
 export interface Start {
   levels: Level[]
   selected: string | null
+  /** What a toft command starts with, as the owner types it (`TypedCommand`). */
+  toft: string
   version: string
 }
 

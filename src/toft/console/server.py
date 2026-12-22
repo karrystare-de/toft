@@ -25,7 +25,7 @@ from typing import Any
 from tornado.httpserver import HTTPServer
 from tornado.web import Application, RequestHandler, stream_request_body
 
-import toft
+from toft import __version__
 from toft.console.guard import HERE, Guard, Refusal
 from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession
 from toft.console.pages import Pages
@@ -88,6 +88,7 @@ class Console:
         open_commands: OpenCommands,
         pages: Pages,
         selected: str | None = None,
+        toft: str = "toft",
         limits: Limits = Limits(),  # noqa: B008  (frozen)
         routes: Sequence[Route] = ROUTES,
     ) -> None:
@@ -95,6 +96,7 @@ class Console:
         self._socket = _listen()
         self.address: tuple[str, int] = self._socket.getsockname()
         self.guard = Guard(self.address[1])
+        self.toft = toft  # what a command line starts with, as the owner types it
         self.levels = Levels(open_session, open_commands, busy_s=limits.busy_s)
         self.link_used: Callable[[], None] = _nothing
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -342,7 +344,8 @@ class _Handler(RequestHandler):
         return {
             "levels": [{key: level.get(key) for key in LEVEL_KEYS} for level in listed],
             "selected": self.console.selected,
-            "version": toft.__version__,
+            "toft": self.console.toft,
+            "version": __version__,
         }
 
     async def _level(self, level: str, route: Route, named: dict[str, str]) -> dict[str, Any]:

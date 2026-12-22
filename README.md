@@ -54,7 +54,9 @@ and past runs with their logs, Cancel on a running job, and the open sessions. I
 
 ```sh
 uv run toft console                         # opens your browser; Ctrl-C stops it
-cd ~/work && /path/to/toft/run.sh acme      # this folder as TOFT_HOME, opened at acme (run.bat on Windows)
+cd ~/work                                   # or with a folder of yours as TOFT_HOME (run.bat on Windows):
+/path/to/toft/run.sh -- tenant create acme  # any toft command there
+/path/to/toft/run.sh acme                   # the console, opened at acme
 ```
 
 What it shows, what it records and who can use it:

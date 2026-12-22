@@ -1011,6 +1011,8 @@ to one tenant, an environment, and the jobs it started.
   folder, then start the console *(owner)* with TENANT selected when given. They set no
   `TOFT_TENANT`, so the console's tenant switcher keeps working. They keep using
   main's environment (the checkout's `.venv` from `uv sync`); runtimes never use it.
+  `run.sh -- COMMAND` runs any other toft command with that home, so the first tenant of a new
+  folder can be made in it; the console's first-run hints name it *(ticket 46)*.
 
 ## Storage
 

@@ -23,7 +23,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages. |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
 | `src/shell/` | What is around every page: the navigation, the header, Global. |
-| `src/components/` | The parts screens are made from. |
+| `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`). |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. |
