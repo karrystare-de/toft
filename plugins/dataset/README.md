@@ -262,9 +262,10 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   there already, an overwrite's alone. Every rule reads that whole table, so a write to a
   large table with a contract costs a scan. A failed `error` rule refuses the write
   (`CONTRACT_FAILED`), and nothing is committed; a failed `warn` rule is a
-  `CONTRACT_WARNING`. So is a `warn` rule that cannot run (an overwrite dropped its column);
-  an `error` rule that cannot run refuses the write. A dry run checks too. A table with no contract is written as before:
-  no scan, no DuckDB, no wait for another write.
+  `CONTRACT_WARNING`. So is a `warn` rule that cannot run (an overwrite dropped its column, or
+  its other table is gone); an `error` rule that cannot run refuses the write. A dry run
+  checks too. A table with no contract is written as before: no scan, no DuckDB, no wait for
+  another write.
 - **Every write is checked**, wherever it runs (main or a job): `write`, and any module's
   `fetch-all --to`. The rows' level is refused first (`CLASSIFICATION_BLOCKED`), then their
   columns (`SCHEMA_MISMATCH`), then the contract.
@@ -272,8 +273,8 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   are not found, nor is a column that is not there, until the next write or check. Try
   the rules first: `toft dataset check sales.orders --rules ...`. A `relationship` rule's
   other table must be there (`TABLE_NOT_FOUND`), and stays the table it was then: when it is
-  dropped, or its lake's alias changes or goes to another lake, every write is refused
-  until it is back or the contract names it as it is now (the hint says which).
+  dropped, or its lake's alias changes or goes to another lake, an `error` rule refuses every
+  write until it is back or the contract names it as it is now (the hint says which).
 - **A write keeps the contract it began with**, and no other comes before it has committed.
   So `contract`, `drop` and `restore` wait 5 seconds for the writes under way, then are
   `TABLE_BUSY`, naming the run to wait for or to stop (`toft runs cancel RUN_ID`). A job

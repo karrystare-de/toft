@@ -174,17 +174,13 @@ def _read(row: Row) -> Entry:
         return Entry(note, None, at)
     try:
         kept = json.loads(stored)
-        rules, lakes = (kept.get("rules"), kept.get("lakes")) if _is_map(kept) else (kept, None)
-        loaded = core_rules.load_rules(rules)
-        return Entry(note, loaded, at, lakes=lakes if _is_map(lakes) else {})
+        kept = kept if isinstance(kept, dict) else {}  # what holds no rules: INVALID_RULES
+        rules, lakes = core_rules.load_rules(kept.get("rules")), kept.get("lakes")
+        return Entry(note, rules, at, lakes=lakes if isinstance(lakes, dict) else {})
     except ValueError as exc:  # not JSON
         return Entry(note, None, at, type(exc).__name__)
     except HandlerError as exc:  # rules no contract keeps
         return Entry(note, None, at, exc.code)
-
-
-def _is_map(value: object) -> bool:
-    return isinstance(value, dict)
 
 
 def contract_unreadable(table: str) -> HandlerError:

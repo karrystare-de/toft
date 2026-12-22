@@ -47,9 +47,12 @@ WRITER = """
 import sys
 import pyarrow as pa
 import toft_dataset
+from toft.core import catalog
 from toft.testing import inline_session
 from toft_dataset import locking
 from toft_dataset.types.duckdb import engine
+
+catalog.SYNCHRONOUS = "OFF"  # as in the test process (the root conftest.py)
 
 def say(word):
     print(word, flush=True)

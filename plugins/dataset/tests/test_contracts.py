@@ -301,7 +301,14 @@ def test_a_note_and_a_contract_survive_an_alias_change_and_a_scope_rename(t):
 
 
 @pytest.mark.parametrize(
-    "damaged", [SENTINEL + "[{not json", json.dumps([{"type": SENTINEL}]), "null", "[]"]
+    "damaged",
+    [
+        SENTINEL + "[{not json",
+        json.dumps({"rules": [{"type": SENTINEL}]}),
+        json.dumps({"rules": []}),
+        json.dumps(UNIQUE),
+        "null",
+    ],
 )
 def test_a_damaged_contract_is_shown_as_one_and_annotate_leaves_it(t, damaged):
     """Rules the catalog can't read (not JSON, or rules no contract keeps) are never taken

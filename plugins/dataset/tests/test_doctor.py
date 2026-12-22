@@ -730,7 +730,7 @@ def test_contract_unreadable_is_a_finding_and_the_doctor_goes_on(s):
     with dataset_catalog() as cat:
         damage = "UPDATE entries SET rules_json = ? WHERE folder = ?"
         cat.execute(damage, (SENTINEL + "[{not json", "orders"))
-        cat.execute(damage, (f'[{{"type": "{SENTINEL}"}}]', "lines"))
+        cat.execute(damage, (f'{{"rules": [{{"type": "{SENTINEL}"}}]}}', "lines"))
         cat.execute(damage, ("null", "goods"))  # JSON, but no contract: never "none"
     res = doctor(s)
     assert codes(res) == ["CONTRACT_UNREADABLE"] * 3 + ["STRAY_ENTRY"]

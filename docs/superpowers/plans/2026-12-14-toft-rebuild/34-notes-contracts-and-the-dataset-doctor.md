@@ -32,7 +32,10 @@ catalog and the `lake_table` artifacts, offline in main, and repairs what it can
   rows; overwrite: the new rows) before committing. An error-level failure is `CONTRACT_FAILED`
   (CONFLICT) with the verdicts in the report and the version unchanged, and a duplicate already
   in the existing rows fails a `unique` rule on append; a warn-level failure is a
-  `CONTRACT_WARNING`.
+  `CONTRACT_WARNING`, and so is a warn-level rule that cannot run *(review)*.
+- [x] A relationship rule reads the table it meant when the contract was set, by its lake's
+  scope id: once that lake's alias changes or goes to another lake, or the table is dropped,
+  writes are refused, and the hint says what puts it right. *(review)*
 - [x] A write to a table with no contract opens no DuckDB and waits for no other write, and
   keeps its report and metrics; a checked write adds `verdicts` and the `rules`, `failed` and `warned`
   metrics.
