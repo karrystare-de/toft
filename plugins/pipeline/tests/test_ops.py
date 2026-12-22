@@ -84,6 +84,22 @@ def test_the_arg_that_holds_sql_is_one_the_op_has():
     assert "Did you mean `expr`?" in error.hint
 
 
+def never(*_given):
+    raise AssertionError("a refused op's function was called")
+
+
+@pytest.mark.parametrize(
+    ("kind", "way"),
+    [(kind, "select") for kind in OpKind if kind is not OpKind.SQL]
+    + [(kind, "call") for kind in OpKind if kind not in (OpKind.SOURCE, OpKind.WRITE)],
+)
+def test_an_op_says_how_its_own_kind_runs(kind, way):
+    """The runner looks at the kind's own function, so another's would never be called."""
+    error = refused(replace(KEEP, kind=kind, expressions=(), **{way: never}))
+    assert error.code == "INVALID_OP" and f"`{way}`" in error.message
+    assert "`select`" in error.hint and "`call`" in error.hint
+
+
 @pytest.mark.parametrize("name", ["", "Keep", "keep it", "2keep", "keep\n", "k" * 42])
 def test_an_op_name_follows_the_name_rule(name):
     error = refused(replace(KEEP, name=name))

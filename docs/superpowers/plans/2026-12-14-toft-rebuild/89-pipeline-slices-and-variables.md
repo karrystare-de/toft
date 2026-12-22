@@ -56,3 +56,7 @@ the run's temp scope.
     "saved constants or scalar `p.run` overrides only", this ticket that a `source` step
     whose args refer to a variable is refused. An override needs a name in `vars` to
     override. Settle it here.
+- 2026-12-23, from ticket 83's review: a run's report gives each variable's name and kind, never
+  its value. The design's edit there leaves open whether a dry run may show one, and where, while
+  the criterion here asks for it ("A dry run shows each variable's value"). Settle it here, in
+  the design too. Under `samples`, the values would be kept out of run history as the rows are.

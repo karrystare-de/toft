@@ -15,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 import toft_dataset
+from toft.artifacts import owners
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
@@ -105,8 +106,9 @@ def test_params_are_typed_and_the_write_needs_its_value():
         "allow_classification",
         "classification",
         "level_from",
+        "parquet",
     ]
-    for internal in dataclasses.fields(write_params)[-2:]:  # callers only
+    for internal in dataclasses.fields(write_params)[-3:]:  # callers only
         assert internal.metadata["internal"] is True, internal.name
     (info,) = [o for o in d.operations() if o.name == "dataset.write"]
     assert "s.dataset.write(" in info.value_required
@@ -147,6 +149,50 @@ def test_a_new_table_is_registered_and_its_artifact_tagged_with_its_lake_id(s):
     dry = ok(write(s, "sales.new", orders(), dry_run=True))
     assert dry.report["created"] is True and not dry.artifacts  # it wrote nothing
     assert "sales.new" not in lake_table_artifacts(s)
+
+
+def test_a_written_table_whose_registration_fails_says_what_was_written(s, monkeypatch):
+    """The commit can't be undone: the call names the version it made, beside the error. As in
+    test_manage.py, one operation's `run` stands in for a busy catalog."""
+
+    def busy(self, *args, **kwargs):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "the catalog is busy", "Wait.")
+
+    with monkeypatch.context() as m:
+        m.setattr(owners.Register, "run", busy)
+        res = write(s, "sales.orders", orders())
+    assert res.status is Status.PARTIAL and not res.artifacts
+    assert dict(res.report) == {
+        "table": "sales.orders",
+        "version": 0,
+        "rows": 2,
+        "mode": "append",
+        "created": False,
+        "dry_run": False,
+    }
+    (e,) = res.errors
+    assert (e.code, e.category) == ("CATALOG_BUSY", ErrorCategory.RESOURCE)
+    assert e.message.startswith("sales.orders was written, but its artifact was not registered")
+    assert "next write" in e.hint
+    assert ok(read(s, "sales.orders")).value.num_rows == 2 and not lake_table_artifacts(s)
+    again = ok(write(s, "sales.orders", orders()))  # as the hint says
+    assert again.report["created"] is True and lake_table_artifacts(s) == ["sales.orders"]
+
+
+def test_the_later_of_two_first_writes_takes_the_artifact_that_is_there(s):
+    """Each found no artifact as it began; the second one's rows come once the first is done."""
+    early = []
+
+    def batches():
+        early.append(write(s, "sales.orders", orders()))
+        yield from orders().to_batches()
+
+    late = write(s, "sales.orders", pa.RecordBatchReader.from_batches(orders().schema, batches()))
+    first = ok(early[0])
+    assert first.report["created"] is True and ok(late).report["created"] is False
+    assert late.artifacts == first.artifacts != ()
+    assert {first.report["version"], late.report["version"]} == {0, 1}
+    assert ok(read(s, "sales.orders")).value.num_rows == 4
 
 
 def test_a_dry_run_writes_nothing_and_says_the_version_it_would_make(s):
@@ -1054,8 +1100,12 @@ def test_without_deltalake_the_call_says_how_to_install_it(s, monkeypatch):
 
 def test_a_refused_first_write_whose_folder_stays_says_so_in_its_hint(s, monkeypatch):
     """The empty folder a refused first write made, when the OS keeps it: the write's own
-    error still comes back, and its hint names the folder left and how to remove it."""
-    too_big = pa.table({"v": pa.array([2**63 + 5], pa.uint64())})
+    error still comes back, and its hint names the folder left and how to remove it. (The
+    first 16 MiB of rows are looked at before there is a folder; the bad value is after them.)"""
+    schema = pa.schema({"v": pa.uint64(), "note": pa.string()})
+    good = pa.record_batch([[1] * 5000, ["x" * 4000] * 5000], schema)
+    bad = pa.record_batch([[2**63 + 5], ["x"]], schema)
+    too_big = pa.RecordBatchReader.from_batches(schema, iter([good, bad]))
 
     def refused(self):
         raise PermissionError(13, "the OS's own words")

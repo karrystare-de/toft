@@ -20,14 +20,16 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from toft.contracts import Issue
 from toft.core import rules as core_rules
+from toft.core import sql as core_sql
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.ids import new_id
+from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import ident, sandbox_statements, single_select, sql_error
+from toft.core.sql import ident, single_select, sql_error
 from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
 from toft_dataset.rulesets import rule_cannot_run
-from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed, needs
+from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
 from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
@@ -56,7 +58,7 @@ _MISSING_FUNCTION = re.compile(r'Function with name "?[^"\s!]+"? (?:does not exi
 
 def duckdb(needed: Needed = FOR_QUALITY) -> Any:
     """The driver, or NOT_INSTALLED saying what cannot run without it and how to get it."""
-    with needs("duckdb", needed.so, needed.hint):
+    with needs("duckdb", needed.cannot, needed.hint):
         import duckdb
     return duckdb
 
@@ -73,26 +75,15 @@ def sandboxed(spill: ScopedPath) -> Lake:
     before anything else runs on it; closed again if a SET fails. No folder is allowed:
     DuckDB allows its own spill folder in `spill` (a folder of the call's own), and nothing
     else."""
-    db = duckdb()
-    con = db.connect()
-    try:
-        for statement in sandbox_statements([], spill.os_path_to_write()):
-            con.execute(statement)
-    except BaseException:
-        con.close()
-        raise
-    return con
+    return core_sql.sandboxed(duckdb().connect, spill.os_path_to_write())
 
 
 @contextmanager
-def connected(spill: ScopedPath) -> Iterator[Lake]:
-    """A sandboxed connection (`sandboxed`) for one call, closed when the block ends, on
-    every path."""
-    con = sandboxed(spill)
-    try:
+def connected(spill: ScopedPath) -> Iterator[core_sql.Stoppable[Any]]:
+    """A sandboxed connection (`sandboxed`) for one call, whose queries Ctrl-C stops; closed
+    when the block ends, on every path."""
+    with closing(core_sql.Stoppable(sandboxed(spill))) as con:
         yield con
-    finally:
-        con.close()
 
 
 def _register(con: Lake, found: Located, name: str) -> int:
@@ -100,7 +91,7 @@ def _register(con: Lake, found: Located, name: str) -> int:
     names there (`refuse_missing_files`); that version."""
     table = tables.open_table(found)
     tables.refuse_missing_files(found, table)
-    con.register(name, table.to_pyarrow_dataset())
+    con.register(name, tables.to_filter(table))
     return table.version()
 
 
@@ -122,7 +113,7 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
             summary = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
             nulls = _null_counts(con, [c["column_name"] for c in summary])
         except (db.Error, pa.ArrowException, OSError) as exc:
-            raise sql_error(exc) from None
+            raise sql_error(exc, "") from None
         return version, core_rules.json_safe([_column(c, nulls) for c in summary])
 
 
@@ -223,7 +214,7 @@ def contract(
         try:
             con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
         except db.Error as exc:
-            raise sql_error(exc) from None
+            raise sql_error(exc, "") from None
         return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
 
 
@@ -309,11 +300,13 @@ class Query:
             single_select(con, self.sql)  # before any lake is read: refused, nothing opened
             views = self._views(con)
             try:
-                reader = con.sql(self.sql).to_arrow_reader(self.size)
+                reader = con.run(lambda db: db.sql(self.sql).to_arrow_reader(self.size))
             except (db.Error, pa.ArrowException, OSError) as exc:
-                raise _query_error(db, exc, views) from None
-            with closing(reader):
-                yield from _rows(db, reader)
+                raise _query_error(db, exc, self.sql, views) from None
+            try:
+                yield from _rows(db, con, reader, self.sql)
+            finally:
+                con.run(lambda _: reader.close())
 
     def _views(self, con: Lake) -> list[TableRef]:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
@@ -373,8 +366,10 @@ def _skipped(ref: TableRef, exc: BaseException) -> Issue:
     )
 
 
-def _rows(db: Any, reader: pa.RecordBatchReader) -> Iterator[pa.RecordBatch]:
-    """The reader's batches. A failure while they stream (a value that does not cast) comes
+def _rows(
+    db: Any, con: core_sql.Stoppable[Any], reader: pa.RecordBatchReader, sql: str
+) -> Iterator[pa.RecordBatch]:
+    """The batches of `sql`'s reader. A failure while they stream (a value that does not cast) comes
     through Arrow with DuckDB's message, which can hold the value: `sql_error` keeps only
     its type, or DuckDB's kind."""
     import pyarrow as pa
@@ -383,21 +378,21 @@ def _rows(db: Any, reader: pa.RecordBatchReader) -> Iterator[pa.RecordBatch]:
     empty = True
     while True:
         try:
-            batch = next(batches)
-        except StopIteration:
-            break
+            batch = con.run(lambda _: next(batches, None))
         except (db.Error, pa.ArrowException, OSError) as exc:
-            raise sql_error(exc) from None
+            raise sql_error(exc, sql) from None
+        if batch is None:
+            break
         empty = False
         yield batch
     if empty:  # the verbs keep the columns from it
         yield pa.RecordBatch.from_pylist([], schema=reader.schema)
 
 
-def _query_error(db: Any, exc: BaseException, views: Sequence[TableRef]) -> HandlerError:
+def _query_error(db: Any, exc: BaseException, sql: str, views: Sequence[TableRef]) -> HandlerError:
     """`sql_error`, with close view names in the hint for an unknown table, the sandbox's
     built-in functions for an unknown function, and `toft dataset show` for a column."""
-    error = sql_error(exc)
+    error = sql_error(exc, sql)
     if not isinstance(exc, db.CatalogException | db.BinderException):
         return error
     hint = _names_hint(error.message, views)

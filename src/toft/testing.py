@@ -19,13 +19,16 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 `RemoteBox` is a plugin with files somewhere else, for tests of a download and a shortcut, and
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
-place, to fail a move or to make what came meanwhile. `FakeServer` answers a plugin's HTTP
-requests (`toft.dispatch.http`) with `http_answer`s, and keeps what was sent; a server a test
-really runs on 127.0.0.1 takes its certificate from `server_certificate`.
+place, to fail a move or to make what came meanwhile. `ArrowHeld` says how much Arrow held
+while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C while
+one runs. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
+`http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
+certificate from `server_certificate`.
 """
 
 from __future__ import annotations
 
+import _thread
 import contextlib
 import errno
 import ipaddress
@@ -34,6 +37,8 @@ import os
 import re
 import ssl
 import sys
+import threading
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -74,6 +79,10 @@ from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
 VAULT_MODULE = "vault"
+# the links to a folder this system makes (`folder_link`): a planted one of each must be caught
+LINK_KINDS: tuple[Literal["symlink", "junction"], ...] = (
+    ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
+)
 
 
 def folder_link(path: Path, target: Path, kind: Literal["symlink", "junction"] = "symlink") -> None:
@@ -276,6 +285,66 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
             _real(source, target, *args, **kwargs)
 
         monkeypatch.setattr(os, call, move)
+
+
+class Stopped:
+    """What `ctrl_c` gives: `after`, the seconds from the first press to the end of the block."""
+
+    after: float
+
+
+@contextlib.contextmanager
+def ctrl_c(when: Callable[[], bool], presses: int = 1, apart: float = 0.02) -> Iterator[Stopped]:
+    """Press Ctrl-C once `when()` is true while the block runs on the main thread: `presses`
+    times, `apart` seconds from one to the next, as a person who is not answered does. The
+    block must end in KeyboardInterrupt; a press that comes after its end is taken here."""
+    got, first, over = Stopped(), [], threading.Event()
+    ended = threading.Event()
+
+    def press() -> None:
+        while not when() and not ended.wait(0.01):
+            pass
+        first.append(time.monotonic())
+        for _ in range(presses):
+            _thread.interrupt_main()
+            time.sleep(apart)
+        over.set()
+
+    threading.Thread(target=press, daemon=True).start()
+    stopped = False
+    try:
+        yield got
+    except KeyboardInterrupt:
+        stopped, got.after = True, time.monotonic() - first[0]
+    finally:
+        ended.set()
+        while not over.is_set():
+            with contextlib.suppress(KeyboardInterrupt):
+                over.wait(0.05)
+    assert stopped, "Ctrl-C did not stop the block"
+
+
+class ArrowHeld:
+    """How many bytes Arrow holds of its own while a `with` block runs: `most`, over what it
+    held before. It looks every millisecond, so it can miss a short peak and never adds one."""
+
+    def __enter__(self) -> ArrowHeld:
+        import pyarrow as pa
+
+        self._held = pa.total_allocated_bytes
+        self._before, self.most = self._held(), 0
+        self._over = threading.Event()
+        self._watcher = threading.Thread(target=self._watch, daemon=True)
+        self._watcher.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._over.set()
+        self._watcher.join()
+
+    def _watch(self) -> None:
+        while not self._over.wait(0.001):
+            self.most = max(self.most, self._held() - self._before)
 
 
 def fill_disk(monkeypatch: Any, ends: str = "") -> None:
