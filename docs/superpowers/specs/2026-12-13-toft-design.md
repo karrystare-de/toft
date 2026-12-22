@@ -3636,8 +3636,9 @@ copied. Each rule gives one `Verdict`.
 
 `dataset.fetch_*(sql=...)` runs one `SELECT` only (the old statement-type check, now
 `toft.core.sql`) in the old DuckDB sandbox (`sandbox_statements`): UTC timestamps, no
-extension installed or loaded on its own, spill files under the call's temp folder, files
-only in the allowed folders (for a fetch none: DuckDB allows its own spill folder and no
+extension installed or loaded on its own, spill files under the call's temp folder (and
+DuckDB's `secret_directory` and `home_directory` there too, so no setting shows the user's
+own folders, such as `~/.duckdb/stored_secrets`), files only in the allowed folders (for a fetch none: DuckDB allows its own spill folder and no
 other), and external access off. Last comes
 `lock_configuration`, so DuckDB refuses to change any setting after it: turning external
 access off alone locks only the folders and itself, and `TimeZone` or extension autoloading

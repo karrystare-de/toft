@@ -288,6 +288,9 @@ def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
         f"SET temp_directory = '{temp / 'duckdb'}'",
+        # else the user's own folders: ~/.duckdb/stored_secrets, and `~` in a path
+        f"SET secret_directory = '{temp / 'duckdb' / 'secrets'}'",
+        f"SET home_directory = '{temp / 'duckdb'}'",
         f"SET allowed_directories = ['{temp}', '{tmp_path / 'other'}']",
         # off, it locks only temp_directory, allowed_directories and itself
         "SET enable_external_access = false",

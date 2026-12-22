@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from decimal import Decimal
+from pathlib import Path
 
 import pyarrow as pa
 import pytest
@@ -448,6 +449,29 @@ def test_a_sql_rule_reads_no_file(t, tmp_path):
     assert e.code in ("SQL_SANDBOX_REFUSED", "INVALID_RULES")
     assert SENTINEL not in as_json(check(t, rules=[{"type": "row_count", "min": 1}]))
     assert SENTINEL not in e.message + e.hint
+
+
+def test_no_duckdb_setting_shows_a_folder_outside_toft_home():
+    """A sql rule can read every setting (duckdb_settings()): none may show the user's own
+    folders (DuckDB's default secret folder is ~/.duckdb/stored_secrets)."""
+    with inline_session(
+        "u", modules=(toft_dataset.MODULE,), dataset=DatasetConfig(sample_rows=1000)
+    ) as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+        ok(write(s, "sales.one", pa.table({"id": [1]})))
+        rule = {"type": "sql", "sql": "SELECT s.name, s.value FROM data, duckdb_settings() s"}
+        (v,) = verdicts(check(s, "sales.one", rules=[rule]))
+    settings = {row["name"]: row["value"] or "" for row in v["sample"]}
+    assert v["violations"] == len(settings) > 50  # every setting was read
+    home = toft_home()
+    inside = sorted({str(home), str(home.resolve())}, key=len, reverse=True)
+    for name, value in settings.items():
+        for folder in inside:  # TOFT_HOME may lie in the user's folder: it is allowed
+            value = value.replace(folder, "<TOFT_HOME>")
+        assert str(Path.home()) not in value and ".duckdb" not in value, name
+    assert settings["secret_directory"].startswith(str(home)) or settings[
+        "secret_directory"
+    ].startswith(str(home.resolve()))
 
 
 def test_a_sql_rule_sees_its_relationship_targets(t):

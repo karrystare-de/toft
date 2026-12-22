@@ -184,16 +184,21 @@ def sql_error(exc: BaseException) -> HandlerError:
 
 def sandbox_statements(allowed: Sequence[Path], temp: Path) -> list[str]:
     """The SETs that lock a new DuckDB connection in: UTC timestamps, no extension installed
-    or loaded on its own, spill files under `temp`, files only in `allowed`, and no other
-    file, extension or database. Run them in order, before anything else. Turning external
-    access off locks only the folders and itself; the last SET, `lock_configuration`, makes
-    DuckDB refuse to change any setting after it, so a later statement cannot undo these."""
+    or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
+    folders), files only in `allowed`, and no other file, extension or database. Run them in
+    order, before anything else. Turning external access off locks only the folders and
+    itself; the last SET, `lock_configuration`, makes DuckDB refuse to change any setting
+    after it, so a later statement cannot undo these."""
     folders = ", ".join(_quoted(p) for p in allowed)
     return [
         "SET TimeZone = 'UTC'",  # else timestamps come back in the machine's local time
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
         f"SET temp_directory = {_quoted(temp / SPILL_FOLDER)}",  # else <cwd>/.tmp, allowed too
+        # else the user's own folders, which a query could read in a setting: DuckDB keeps
+        # secrets in ~/.duckdb/stored_secrets and reads `~` in a path as the user's home
+        f"SET secret_directory = {_quoted(temp / SPILL_FOLDER / 'secrets')}",
+        f"SET home_directory = {_quoted(temp / SPILL_FOLDER)}",
         f"SET allowed_directories = [{folders}]",
         "SET enable_external_access = false",
         "SET lock_configuration = true",
