@@ -71,6 +71,29 @@ def test_an_oracle_show_gives_columns_and_ddl(s, erp, oracle):
     assert conn.calls == [("DBMS_METADATA.SET_TRANSFORM_PARAM", [-1, "SQLTERMINATOR", True])]
 
 
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (("NUMBER", 22, 0, None, 10, 0), "NUMBER(10)"),
+        (("NUMBER", 22, 0, None, 18, 2), "NUMBER(18,2)"),
+        (("NUMBER", 22, 0, None, None, None), "NUMBER"),
+        (("NUMBER", 22, 0, None, None, 0), "NUMBER(*,0)"),
+        (("VARCHAR2", 800, 200, "C", None, None), "VARCHAR2(200 CHAR)"),
+        (("VARCHAR2", 200, 200, "B", None, None), "VARCHAR2(200 BYTE)"),
+        (("NVARCHAR2", 400, 200, "C", None, None), "NVARCHAR2(200)"),
+        (("RAW", 16, 0, None, None, None), "RAW(16)"),
+        (("TIMESTAMP(6) WITH TIME ZONE", 13, 0, None, None, 6), "TIMESTAMP(6) WITH TIME ZONE"),
+        (("FLOAT", 22, 0, None, 126, None), "FLOAT(126)"),
+    ],
+)
+def test_an_oracle_column_type_is_spelt_as_ddl_spells_it(args, expected):
+    """Ported from debox (dc3289409f21, tests/unit/oracle/test_catalog_types.py,
+    test_native_type_spells_ddl), with FLOAT's precision, which its code spells too."""
+    from toft_db.types.oracle import native_type
+
+    assert native_type(*args) == expected
+
+
 def test_a_show_in_another_schema_and_a_routine(s, erp, oracle):
     report = ok(s.dispatch("db.show", profile=erp, object="sales.raise_salary")).report
     assert (report["object"], report["type"], report["columns"]) == (
