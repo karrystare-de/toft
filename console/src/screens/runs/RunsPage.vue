@@ -2,7 +2,7 @@
 // Screen 28: a level's runs, live and past, newest first, with filters.
 import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { failureOf, get, inLevel, type Issue } from '../../api'
+import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -13,14 +13,14 @@ import StatusPill from '../../components/StatusPill.vue'
 import WarningList from '../../components/WarningList.vue'
 import { useKey } from '../../keys'
 import { labelOf } from '../../levels'
+import { useList } from '../../list'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { type Count, countOf, type Counts } from './counts'
 import { addressOf, askedOf, choicesOf, FACETS, type Filters, filtersOf, openedBy, ranIn, STARTED } from './filters'
-import { merged, type Page } from './rows'
 import RunsTabs from './RunsTabs.vue'
-import type { RunRow } from './shapes'
+import type { RunPage, RunRow } from './shapes'
 
 const props = defineProps<{ level: string }>()
 const route = useRoute()
@@ -51,45 +51,15 @@ function typed(): void {
   typing = window.setTimeout(() => void pick({ text: text.value.trim() }, filters.value.text ? 'replace' : 'push'), 300)
 }
 
-// the runs: the first page is asked again and again; older ones stay as they were loaded
-type Answer = Page<RunRow> & { warnings?: Issue[] }
-const rows = shallowRef<RunRow[]>([])
-const more = ref(false)
-const warnings = shallowRef<Issue[]>([])
-let shownFor: Filters | null = null
-const { failure, loading } = usePoll<Answer>({
-  ask: (signal) => get(inLevel(props.level, 'runs'), askedOf(filters.value), signal),
-  got: (page) => {
-    const again = shownFor === filters.value
-    shownFor = filters.value
-    const longer = again && page.more && rows.value.length > page.runs.length
-    rows.value = again ? merged(rows.value, page) : page.runs
-    if (!longer) more.value = page.more
-    warnings.value = page.warnings ?? []
+const { rows, more, warnings, failure, loading, loadOlder, olderLoading, olderFailure } = useList<RunRow, Filters>({
+  question: () => filters.value,
+  ask: async (of, before, signal) => {
+    const { runs, ...page } = await get<RunPage>(inLevel(props.level, 'runs'), { ...askedOf(of), before }, signal)
+    return { ...page, rows: runs }
   },
-  every: () => (rows.value.some((run) => run.status === 'running') ? 2000 : 5000),
-  key: () => filters.value,
+  id: (run) => run.run_id,
+  every: (shown) => (shown.some((run) => run.status === 'running') ? 2000 : 5000),
 })
-
-const olderFailed = shallowRef<Issue | null>(null)
-const olderComing = ref(false)
-async function older(): Promise<void> {
-  const last = rows.value.at(-1)
-  if (!last || olderComing.value) return
-  const of = filters.value
-  olderComing.value = true
-  try {
-    const page = await get<Answer>(inLevel(props.level, 'runs'), { ...askedOf(of), before: last.run_id })
-    if (of !== filters.value) return
-    rows.value = merged(rows.value, page, last.run_id)
-    more.value = page.more
-    olderFailed.value = null
-  } catch (error) {
-    olderFailed.value = failureOf(error)
-  } finally {
-    olderComing.value = false
-  }
-}
 
 const counts = shallowRef<Count[]>([])
 usePoll<Counts>({
@@ -172,9 +142,9 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
             <code>toft --tenant {{ visible(level) }} storage list</code>.</span>
         </EmptyState>
         <p v-else-if="loading && !failure" class="muted">Asking for the runs of {{ name }}…</p>
-        <ErrorBox v-if="olderFailed" :issue="olderFailed" />
+        <ErrorBox v-if="olderFailure" :issue="olderFailure" />
         <div v-if="more && rows.length">
-          <KeyButton keys="Alt+L" :unavailable="olderComing ? 'They are on their way' : null" @press="older">Older runs</KeyButton>
+          <KeyButton keys="Alt+L" :unavailable="olderLoading ? 'They are on their way' : null" @press="loadOlder">Older runs</KeyButton>
         </div>
         <p class="muted small">
           A run is one call through the Dispatcher; a job is a run in a runtime. Params are kept

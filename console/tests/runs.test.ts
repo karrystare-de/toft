@@ -125,6 +125,29 @@ describe('a long list', () => {
     await later(5000)
     expect(ids(page)).toEqual(['F', 'E', 'D', 'C', 'B', 'A'])
   })
+  // what each question has: every run, or every second one with a text
+  const ALL = [...'JIHGFEDCBA']
+  const answer = ({ query }: Asked) => {
+    const of = ALL.filter((id, at) => (!query.find || at % 2 === 0) && (!query.before || id < query.before))
+    return { runs: of.slice(0, 2).map((id) => row(id)), more: of.length > 2 }
+  }
+  it.each([[10, 50], [50, 10]])('never has older runs of another question: %i and %i ms', async (first, older) => {
+    const page = await open('/l/acme/runs?text=x', {
+      [RUNS]: async (asked: Asked) => {
+        await new Promise((done) => setTimeout(done, asked.query.before ? older : first))
+        return answer(asked)
+      },
+    })
+    await later(100)
+    expect(ids(page)).toEqual(['J', 'H'])
+    await page.press('Alt+X') // and before its answer comes:
+    await page.press('Alt+L')
+    await later(200)
+    expect(ids(page)).toEqual(['J', 'I'])
+    await page.press('Alt+L')
+    await later(200)
+    expect(ids(page)).toEqual(['J', 'I', 'H', 'G'])
+  })
 })
 
 describe('asking again', () => {

@@ -17,6 +17,11 @@ export interface RunRow extends RunLine {
   notebook: string | null
   started_at: string
 }
+export interface RunPage {
+  runs: RunRow[]
+  more: boolean
+  warnings?: Issue[]
+}
 /** An artifact by its id; the rest is null once it is gone. */
 export interface NamedArtifact {
   id: string

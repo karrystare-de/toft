@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { merged } from '../src/list'
 import {
   appended, earlier, endsAt, type Held, LOG_MAX, startOf, startsAt, textOf,
 } from '../src/screens/runs/log'
-import { merged } from '../src/screens/runs/rows'
 import { visible } from '../src/text'
 import { startedAt } from '../src/time'
 
@@ -22,28 +22,29 @@ describe('visible: text of another program, shown as it is', () => {
   })
 })
 
-describe('the runs loaded so far, as pages come again', () => {
+describe('the rows loaded so far, as pages come again', () => {
   const run = (run_id: string, status = 'success') => ({ run_id, status })
+  const id = (one: { run_id: string }) => one.run_id
   it('keeps the newest first and adds what is new', () => {
-    const rows = merged([run('B'), run('A')], { runs: [run('C'), run('B')], more: true })
+    const rows = merged([run('B'), run('A')], { rows: [run('C'), run('B')], more: true }, id)
     expect(rows.map((r) => r.run_id)).toEqual(['C', 'B', 'A'])
   })
   it('drops what the page no longer has: it no longer matches the filters', () => {
     const rows = merged([run('C', 'running'), run('B', 'running'), run('A')], {
-      runs: [run('C', 'running'), run('A')],
+      rows: [run('C', 'running'), run('A')],
       more: true,
-    })
+    }, id)
     expect(rows.map((r) => r.run_id)).toEqual(['C', 'A'])
   })
   it('knows the last page is all there is', () => {
-    expect(merged([run('B'), run('A')], { runs: [run('B')], more: false })).toEqual([run('B')])
-    expect(merged([run('B')], { runs: [], more: false })).toEqual([])
+    expect(merged([run('B'), run('A')], { rows: [run('B')], more: false }, id)).toEqual([run('B')])
+    expect(merged([run('B')], { rows: [], more: false }, id)).toEqual([])
   })
   it('changes nothing newer than the run an older page starts before', () => {
     const rows = merged([run('D'), run('C'), run('B', 'running')], {
-      runs: [run('B'), run('A')],
+      rows: [run('B'), run('A')],
       more: false,
-    }, 'C')
+    }, id, 'C')
     expect(rows).toEqual([run('D'), run('C'), run('B'), run('A')])
   })
 })
