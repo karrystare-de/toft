@@ -65,7 +65,7 @@ SHOWN_REVISIONS = 20  # of a pipeline, unless `show` is asked for more
 FIND = "toft artifacts find --type pipeline"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} pipeline list"
-_EVERY = 1_000_000  # artifacts.find's limit: every pipeline a level has
+_EVERY_ARTIFACT = 1_000_000  # artifacts.find's limit: more than a level has
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -172,26 +172,24 @@ class SavedPipelines:
 
     # -- changes -----------------------------------------------------------------------------
 
-    def save(self, given: PipelineDocument | Mapping[str, Any]) -> SavedRevision:
+    def save(self, given: Mapping[str, Any]) -> SavedRevision:
         """Validate a document and keep it as a revision of the pipeline it names, the latest
         from now on. The first of a name makes the pipeline and its artifact. A document the
         pipeline has kept before is that revision again: nothing new is stored. A field no
         document has is refused, as is anything `validate` refuses."""
-        if isinstance(given, PipelineDocument):
-            document = given
-        else:
-            document = PipelineDocument.from_dict(given, strict=True)
-        at = self._name(document.name)
-        refuse_change(at.personal, "pipeline.save")
-        document = _named(document, at.name)
+        document = PipelineDocument.from_dict(given, strict=True)
+        name = self._name(document.name)
+        refuse_change(name.personal, "pipeline.save")
+        document = _under(document, name.name)
         document.validate()
         with PipelineCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
             # the lock first: another save of this name waits, and then finds the artifact
-            pipeline_id = self._active(self._artifacts(at)) or self._register(at.name)
+            held = _active(self._called(name))
+            pipeline_id = held.id if held is not None else self._register(name.name)
             row, new = catalog.keep(pipeline_id, document)
         return SavedRevision(
             id=pipeline_id,
-            name=at.name,
+            name=name.name,
             rev=row.rev,
             sha256=row.sha256,
             saved_at=row.saved_at,
@@ -201,11 +199,11 @@ class SavedPipelines:
     def rename(self, name: str, to: str) -> str:
         """Give a pipeline another name, in the artifacts catalog; its id. Its revisions are
         not touched. A name another active pipeline has is ARTIFACT_EXISTS."""
-        at, target = self._name(name), self._name(to)
-        refuse_change(at.personal or target.personal, "pipeline.rename")
-        pipeline_id = self._found(at)
-        self.context.dispatch("artifacts.rename", id=pipeline_id, name=target.name)
-        return pipeline_id
+        old, new = self._name(name), self._name(to)
+        refuse_change(old.personal or new.personal, "pipeline.rename")
+        pipeline = self._found(old)
+        self.context.dispatch("artifacts.rename", id=pipeline.id, name=new.name)
+        return pipeline.shown_id
 
     # -- reads -------------------------------------------------------------------------------
 
@@ -213,21 +211,21 @@ class SavedPipelines:
         """The pipeline's latest revision, or revision `rev`, fit to run. A stored text that is
         not the one saved is PIPELINE_CORRUPT, and a document that doesn't validate (any
         more) INVALID_PIPELINE."""
-        at = self._name(name)
-        pipeline_id = self._found(at)
-        with self._catalog(at, pipeline_id) as catalog:
-            row = self._revision(catalog, at, pipeline_id, rev)
-            data, document = _read(catalog, row, at.shown)
-        with _about(row, at.shown):
+        pipeline = self._found(self._name(name))
+        shown = pipeline.name.shown
+        with self._catalog(pipeline) as catalog:
+            row = self._revision(catalog, pipeline, rev)
+            data, document = _read(catalog, row, shown)
+        with _about(row, shown):
             document.validate()
         return LoadedPipeline(
-            id=pipeline_id,
-            name=at.shown,
+            id=pipeline.shown_id,
+            name=shown,
             rev=row.rev,
             sha256=row.sha256,
             saved_at=row.saved_at,
-            document=_named(document, at.shown),
-            warnings=_ignored(data, row, at.shown),
+            document=_under(document, shown),
+            warnings=_ignored(data, row, shown),
         )
 
     def listing(self) -> Listing:
@@ -239,140 +237,177 @@ class SavedPipelines:
             if why := level.left_out:
                 warnings.append(Issue(why.code, why.message, why.hint))
                 continue
-            held = self._artifacts(LevelName("", level.personal), status="active", into=warnings)
+            pipelines, left_out = self._every(personal=level.personal)
+            warnings.extend(left_out)
             rows = level.catalog.every_latest() if level.catalog is not None else {}
-            for artifact in sorted(held, key=lambda a: a["name"]):
-                lines.append(_line(artifact, rows.get(_bare(artifact["id"]))))
+            for pipeline in sorted(pipelines, key=lambda p: p.name.name):
+                lines.append(_line(pipeline, rows.get(pipeline.id)))
         return Listing(pipelines=tuple(lines), warnings=tuple(warnings))
 
     def show(self, name: str, limit: int = SHOWN_REVISIONS) -> ShownPipeline:
         """The pipeline's newest revisions, up to `limit`, each with its steps' ops and
         inputs. One that can't be read or loaded is shown with why."""
         check_limit(limit)
-        at = self._name(name)
-        pipeline_id = self._found(at)
-        with self._catalog(at, pipeline_id) as catalog:
-            latest = catalog.latest(_bare(pipeline_id))
+        pipeline = self._found(self._name(name))
+        shown = pipeline.name.shown
+        with self._catalog(pipeline) as catalog:
+            latest = catalog.latest(pipeline.id)
             if latest is None:
-                raise _no_revision(at, pipeline_id)
-            rows = catalog.revisions(_bare(pipeline_id), min(limit, _EVERY))
+                raise _no_revision(pipeline)
+            count = len(catalog.numbers(pipeline.id))
+            rows = catalog.revisions(pipeline.id, min(limit, count))
             return ShownPipeline(
-                id=pipeline_id,
-                name=at.shown,
+                id=pipeline.shown_id,
+                name=shown,
                 latest=latest,
-                count=len(catalog.numbers(_bare(pipeline_id))),
-                revisions=tuple(_revision_line(catalog, row, at.shown) for row in rows),
+                count=count,
+                revisions=tuple(_revision_line(catalog, row, shown) for row in rows),
             )
 
     def diff(self, name: str, a: int, b: int) -> PipelineDiff:
         """What changed from revision `a` to revision `b`. They need not validate: a pipeline
         this toft can't run any more is still compared."""
-        at = self._name(name)
-        pipeline_id = self._found(at)
-        with self._catalog(at, pipeline_id) as catalog:
-            rows = [self._revision(catalog, at, pipeline_id, rev) for rev in (a, b)]
-            before, after = (_with_ids(*_read(catalog, row, at.shown)) for row in rows)
-        return PipelineDiff(id=pipeline_id, name=at.shown, a=a, b=b, changes=changes(before, after))
+        pipeline = self._found(self._name(name))
+        shown = pipeline.name.shown
+        with self._catalog(pipeline) as catalog:
+            rows = [self._revision(catalog, pipeline, rev) for rev in (a, b)]
+            before, after = (_with_ids(*_read(catalog, row, shown)) for row in rows)
+        return PipelineDiff(
+            id=pipeline.shown_id, name=shown, a=a, b=b, changes=changes(before, after)
+        )
 
     # -- which pipeline ------------------------------------------------------------------------
 
     def _name(self, text: str) -> LevelName:
         return level_name(text, "the pipeline's name", from_tenant=self.from_tenant)
 
-    def _artifacts(
-        self, at: LevelName, *, status: str = "all", into: list[Issue] | None = None
-    ) -> list[dict[str, Any]]:
-        """The artifacts of the pipeline `at` names, or, with no name, of every one of its
-        level, the newest change first. An outdated personal gives none: a warning in `into`,
-        or without one CATALOG_OUTDATED."""
-        exact = {"name": at.shown, "exact": True} if at.name else {"name": at.shown or None}
-        result = self.context.dispatch(
-            "artifacts.find", type=ARTIFACT_TYPE, status=status, limit=_EVERY, **exact
+    def _artifacts(self, name: str | None, **options: Any) -> _Artifacts:
+        """The pipelines `artifacts.find` gives, and its warnings."""
+        found = self.context.dispatch(
+            "artifacts.find", type=ARTIFACT_TYPE, name=name, limit=_EVERY_ARTIFACT, **options
         )
-        for warning in result.warnings:
-            if into is None and warning.code == OUTDATED:
+        return [_Pipeline.read(**line) for line in found.report["artifacts"]], found.warnings
+
+    def _every(self, *, personal: bool) -> _Artifacts:
+        """Every active pipeline of the call's level, or of personal read from a tenant, with
+        a warning when personal's artifacts catalog is outdated, which leaves them out."""
+        return self._artifacts(PREFIX if personal else None, status="active")
+
+    def _called(self, name: LevelName) -> list[_Pipeline]:
+        """The pipelines called `name`, whatever their status, the newest change first;
+        CATALOG_OUTDATED when personal's artifacts catalog, which has them, is."""
+        found, warnings = self._artifacts(name.shown, exact=True, status="all")
+        for warning in warnings:
+            if warning.code == OUTDATED:
                 raise HandlerError(
                     ErrorCategory.UNSUPPORTED, OUTDATED, warning.message, warning.hint
                 )
-        if into is not None:
-            into.extend(result.warnings)
-        return list(result.report["artifacts"])
-
-    @staticmethod
-    def _active(artifacts: Iterable[Mapping[str, Any]]) -> str | None:
-        """The id of the active one: a name is that of one active pipeline at most."""
-        return next((str(a["id"]) for a in artifacts if a["status"] == "active"), None)
+        return found
 
     def _register(self, name: str) -> str:
         made = self.context.dispatch("artifacts.register", type=ARTIFACT_TYPE, name=name)
         return str(made.report["id"])
 
-    def _found(self, at: LevelName) -> str:
-        """The id of the active pipeline `at` names; PIPELINE_NOT_FOUND, saying what became of
-        one archived or superseded, or with the closest name."""
-        held = self._artifacts(at)
-        pipeline_id = self._active(held)
-        if pipeline_id is None:
-            raise _inactive(at, held[0]) if held else self._unknown(at)
-        return pipeline_id
+    def _found(self, name: LevelName) -> _Pipeline:
+        """The active pipeline `name` names; PIPELINE_NOT_FOUND, saying what became of one
+        archived or superseded, or with the closest name."""
+        called = self._called(name)
+        pipeline = _active(called)
+        if pipeline is None:
+            raise _inactive(called[0]) if called else self._unknown(name)
+        return pipeline
 
-    def _unknown(self, at: LevelName) -> HandlerError:
-        ignored: list[Issue] = []  # an outdated personal: the hint can't read it
-        theirs = LevelName(at.name, personal=True)
-        if (
-            self.from_tenant
-            and not at.personal
-            and self._active(self._artifacts(theirs, into=ignored))
-        ):
+    def _unknown(self, name: LevelName) -> HandlerError:
+        theirs = LevelName(name.name, personal=True)
+        if self.from_tenant and not name.personal and theirs in self._names(personal=True):
             near = f"Did you mean `{theirs.shown}`?"
         else:
-            level = LevelName("", at.personal)
-            held = self._artifacts(level, status="active", into=ignored)
-            near = did_you_mean(at.shown, [str(a["name"]) for a in held])
-        where = "in personal" if at.personal else "here"
-        listed = f"{FIND} --name {PREFIX}" if at.personal else FIND
+            near = did_you_mean(name.shown, [n.shown for n in self._names(personal=name.personal)])
+        where = "in personal" if name.personal else "here"
+        listed = f"{FIND} --name {PREFIX}" if name.personal else FIND
         return _not_found(
-            f"there is no pipeline `{at.shown}` {where}", f"{near} List them: {listed}".lstrip()
+            f"there is no pipeline `{name.shown}` {where}", f"{near} List them: {listed}".lstrip()
         )
+
+    def _names(self, *, personal: bool) -> list[LevelName]:
+        """A level's names, for a hint: none when personal's catalog, outdated, can't be read."""
+        return [pipeline.name for pipeline in self._every(personal=personal)[0]]
 
     # -- which revision ------------------------------------------------------------------------
 
-    def _catalog(self, at: LevelName, pipeline_id: str) -> PipelineCatalog:
+    def _catalog(self, pipeline: _Pipeline) -> PipelineCatalog:
         """The catalog the pipeline's revisions are in, for the caller to open and close."""
-        catalog = level_catalog(PipelineCatalog, self.tenant, UPGRADE, personal=at.personal)
+        personal = pipeline.name.personal
+        catalog = level_catalog(PipelineCatalog, self.tenant, UPGRADE, personal=personal)
         if catalog is None:
-            raise _no_revision(at, pipeline_id)
+            raise _no_revision(pipeline)
         return catalog
 
     def _revision(
-        self, catalog: PipelineCatalog, at: LevelName, pipeline_id: str, rev: int | None
+        self, catalog: PipelineCatalog, pipeline: _Pipeline, rev: int | None
     ) -> RevisionRow:
         """Revision `rev`, or the latest; PIPELINE_NOT_FOUND, listing those there are."""
-        bare = _bare(pipeline_id)
-        latest = catalog.latest(bare)
+        latest = catalog.latest(pipeline.id)
         if latest is None:
-            raise _no_revision(at, pipeline_id)
-        row = catalog.revision(bare, latest if rev is None else rev)
+            raise _no_revision(pipeline)
+        row = catalog.revision(pipeline.id, latest if rev is None else rev)
         if row is not None:
             return row
-        numbers = _ranges(catalog.numbers(bare))
+        numbers = _ranges(catalog.numbers(pipeline.id))
         if rev is None:
             raise _corrupt(
-                f"the pipeline `{at.shown}`: {_gone(latest)}",
+                f"the pipeline `{pipeline.name.shown}`: {_gone(latest)}",
                 f"Load another by its number (it has {numbers}), or save the document again.",
             )
         raise _not_found(
-            f"the pipeline `{at.shown}` has no revision {rev}", f"Its revisions: {numbers}."
+            f"the pipeline `{pipeline.name.shown}` has no revision {rev}",
+            f"Its revisions: {numbers}.",
         )
 
 
-def _named(document: PipelineDocument, name: str) -> PipelineDocument:
+# -- one pipeline ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Pipeline:
+    """A pipeline as its artifact gives it: its id, as the catalogs of its own level keep it,
+    its name, with whether it is one of personal's, read from a tenant, and its status."""
+
+    id: str
+    name: LevelName
+    status: str
+
+    @classmethod
+    def read(cls, *, id: str, name: str, status: str, **_: Any) -> _Pipeline:
+        """From a line of `artifacts.find`, which puts `personal:` before both."""
+        theirs = personal_part(name)
+        if theirs is None:
+            return cls(id, LevelName(name), status)
+        return cls(personal_part(id) or id, LevelName(theirs, personal=True), status)
+
+    @property
+    def shown_id(self) -> str:
+        """The id as the call's level names it."""
+        return LevelName(self.id, self.name.personal).shown
+
+    @property
+    def artifacts(self) -> str:
+        """The command that changes its artifact, at its own level."""
+        return f"toft {f'--tenant {PERSONAL} ' if self.name.personal else ''}artifacts"
+
+
+type _Artifacts = tuple[list[_Pipeline], tuple[Issue, ...]]
+
+
+def _active(called: Iterable[_Pipeline]) -> _Pipeline | None:
+    """The active one: a name is that of one active pipeline at most."""
+    return next((p for p in called if p.status == "active"), None)
+
+
+def _under(document: PipelineDocument, name: str) -> PipelineDocument:
+    """The document under the pipeline's name now: it was saved under another when the
+    pipeline was renamed since."""
     return document if document.name == name else dataclasses.replace(document, name=name)
-
-
-def _bare(pipeline_id: str) -> str:
-    """The id as its own level's catalogs keep it: without `personal:`."""
-    return personal_part(pipeline_id) or pipeline_id
 
 
 # -- one revision, read ----------------------------------------------------------------------
@@ -445,11 +480,11 @@ def _ignored(data: Mapping[str, Any], row: RevisionRow, name: str) -> tuple[Issu
 # -- what a listing and a show say of one ------------------------------------------------------
 
 
-def _line(artifact: Mapping[str, Any], held: tuple[int, RevisionRow | None] | None) -> PipelineLine:
+def _line(pipeline: _Pipeline, held: tuple[int, RevisionRow | None] | None) -> PipelineLine:
     latest, row = held if held is not None else (None, None)
     return PipelineLine(
-        id=artifact["id"],
-        name=artifact["name"],
+        id=pipeline.shown_id,
+        name=pipeline.name.shown,
         rev=latest,
         description=row.description if row is not None else None,
         saved_at=row.saved_at if row is not None else None,
@@ -515,25 +550,23 @@ def _corrupt(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.RESOURCE, "PIPELINE_CORRUPT", message, hint)
 
 
-def _inactive(at: LevelName, artifact: Mapping[str, Any]) -> HandlerError:
-    """The pipeline `at` names is archived or superseded, so its name is free: it is loaded
-    again once it is active."""
-    change = "toft --tenant personal artifacts" if at.personal else "toft artifacts"
-    bare = _bare(artifact["id"])
-    see = f"{change} get {bare} shows what replaced it. "
+def _inactive(pipeline: _Pipeline) -> HandlerError:
+    """The pipeline is archived or superseded, so its name is free: it is loaded again once it
+    is active."""
+    artifacts = pipeline.artifacts
+    see = f"{artifacts} get {pipeline.id} shows what replaced it. "
     return _not_found(
-        f"the pipeline `{at.shown}` is {artifact['status']}",
-        (see if artifact["status"] == "superseded" else "")
-        + f"Make it active again: {change} set_status {bare} active",
+        f"the pipeline `{pipeline.name.shown}` is {pipeline.status}",
+        (see if pipeline.status == "superseded" else "")
+        + f"Make it active again: {artifacts} set_status {pipeline.id} active",
     )
 
 
-def _no_revision(at: LevelName, pipeline_id: str) -> HandlerError:
-    change = "toft --tenant personal artifacts" if at.personal else "toft artifacts"
+def _no_revision(pipeline: _Pipeline) -> HandlerError:
     return _not_found(
-        f"the pipeline `{at.shown}` has no revision: its first save has not finished",
+        f"the pipeline `{pipeline.name.shown}` has no revision: its first save has not finished",
         "Save it again, which completes it, or archive it: "
-        f"{change} set_status {_bare(pipeline_id)} archived",
+        f"{pipeline.artifacts} set_status {pipeline.id} archived",
     )
 
 

@@ -23,8 +23,9 @@ from toft_pipeline.catalog import PipelineCatalog, RunRow
 from toft_pipeline.document import PipelineDocument
 from toft_pipeline.ops import OPS, Op, OpKind, register
 
-from .conftest import document, ok, refused, save, tenant_command
+from .conftest import ok, refused, save, tenant_command
 from .fakes import KeepArgs
+from .operations import document
 
 MARKER = "hunter2-Marker"  # what an arg holds: no refusal and no run may keep it
 
@@ -93,7 +94,7 @@ def test_saving_identical_content_gives_the_revision_there_is(s):
     assert again == {**first, "new": False}
     reordered = dict(reversed(document().items()))  # the same document, its keys as given
     assert ok(s.dispatch("pipeline.save", document=reordered)) == {**first, "new": False}
-    assert rows("SELECT rev FROM revisions") == [(1,)]
+    assert show(s)["count"] == 1
 
 
 def test_saving_an_earlier_revision_s_content_makes_it_the_latest_again(s):

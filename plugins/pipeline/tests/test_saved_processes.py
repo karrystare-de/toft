@@ -12,7 +12,8 @@ from typing import Any
 
 from toft.core.tenant import toft_home
 
-from .conftest import document, ok, refused, save
+from .conftest import ok, refused, save
+from .operations import document
 
 ROUNDS = 8
 PROCESSES = 3
@@ -25,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
 import fakes, operations
+from operations import document
 from toft import modules
 from toft.testing import inline_session
 from toft_pipeline.ops import register
@@ -32,12 +34,6 @@ from toft_pipeline.ops import register
 modules.MODULES = operations.specs()
 for op in fakes.FAKES:
     register(op)
-
-
-def document(name, expr):
-    read = {"id": "read", "op": "fake_read", "args": {"table": "raw.orders"}}
-    big = {"id": "big", "op": "fake_keep", "inputs": ["read"], "args": {"expr": expr}}
-    return {"schema_version": 1, "name": name, "steps": [read, big]}
 """
 
 # In each round every process waits for the others, then saves the same document of a new

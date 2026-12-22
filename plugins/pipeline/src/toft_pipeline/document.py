@@ -49,11 +49,6 @@ _SHAPE = (
 )
 
 
-# a document's fields and a step's, as their JSON names them
-_FIELDS = ("schema_version", "name", "description", "vars", "runtime", "steps")
-_STEP_FIELDS = ("id", "op", "inputs", "args")
-
-
 class _AsJson:
     """Equal when the canonical JSON is. Python calls 1, 1.0 and True equal; a document
     holding one is not the document holding another."""
@@ -245,6 +240,11 @@ class PipelineDocument(_AsJson):
         """Refuse a document that may not be saved or run, with INVALID_PIPELINE: see
         `toft_pipeline.validation`."""
         validate(self)
+
+
+# a step's fields and a document's, as their JSON names them
+_STEP_FIELDS = tuple(f.name for f in dataclasses.fields(Step))
+_FIELDS = ("schema_version", *(f.name for f in dataclasses.fields(PipelineDocument)))
 
 
 # -- making and reading ---------------------------------------------------------------------

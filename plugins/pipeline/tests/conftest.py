@@ -21,7 +21,7 @@ from toft.testing import inline_session
 from toft_pipeline.ops import register
 
 from .fakes import FAKES, kept_ops
-from .operations import specs
+from .operations import document, specs
 
 
 @pytest.fixture(autouse=True)
@@ -93,15 +93,6 @@ def refused(result: ExecutionResult, code: str) -> Issue:
     assert result.status is Status.FAILED, result.report
     assert [e.code for e in result.errors] == [code], result.errors
     return result.errors[0]
-
-
-def document(name: str = "orders", expr: str = "amount > 1", **fields: Any) -> dict[str, Any]:
-    """A pipeline as a caller gives it to be saved: read a table, keep some rows."""
-    steps = [
-        {"id": "read", "op": "fake_read", "args": {"table": "raw.orders"}},
-        {"id": "big", "op": "fake_keep", "inputs": ["read"], "args": {"expr": expr}},
-    ]
-    return {"schema_version": 1, "name": name, "steps": steps, **fields}
 
 
 def save(s: Session, name: str = "orders", expr: str = "amount > 1", **fields: Any) -> dict:
