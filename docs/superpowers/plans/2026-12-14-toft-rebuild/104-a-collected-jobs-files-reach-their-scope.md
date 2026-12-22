@@ -6,7 +6,7 @@ runs to its end, and then its files are refused and swept away.
 
 **Blocked by:** 30 Jobs outlive their kernel
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Sessions" (Jobs outlive the kernel that started them), "Temp scopes"
 
