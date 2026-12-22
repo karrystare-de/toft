@@ -47,9 +47,9 @@ folder, me, names, rounds = Path(sys.argv[2]), sys.argv[3], sys.argv[4].split(),
 def together(point):
     (folder / f"{point}-{me}").touch()
     deadline = time.monotonic() + 120
-    while not all((folder / f"{point}-{n}").exists() for n in names):
+    while missing := [n for n in names if not (folder / f"{point}-{n}").exists()]:
         if time.monotonic() > deadline:
-            sys.exit(3)
+            sys.exit(f"waited 120 s at round {point} for process {', '.join(missing)}")
         time.sleep(0.001)
 
 
@@ -116,10 +116,11 @@ def finish(procs: list[subprocess.Popen[str]]) -> list[tuple[int, str, str]]:
 def test_saves_at_once_give_each_document_one_revision_with_no_gap(s, tmp_path):
     names = [str(n) for n in range(PROCESSES)]
     procs = [start(SAVER, str(tmp_path), me, " ".join(names), str(ROUNDS)) for me in names]
-    kept: list[dict[str, Any]] = []
-    for code, out, err in finish(procs):
-        assert code == 0, err
-        kept += json.loads(out)
+    done = finish(procs)
+    # every one that failed: the first may only have waited for the one with the fault
+    failed = {me: (code, err) for me, (code, _, err) in zip(names, done, strict=True) if code}
+    assert not failed, "\n".join(f"process {me}: exit {c}\n{e}" for me, (c, e) in failed.items())
+    kept: list[dict[str, Any]] = [save for _, out, _ in done for save in json.loads(out)]
     lines = {p["name"]: p for p in ok(s.dispatch("pipeline.list"))["pipelines"]}
     assert sorted(lines) == sorted(f"p{i}" for i in range(ROUNDS))
     for name, line in lines.items():
