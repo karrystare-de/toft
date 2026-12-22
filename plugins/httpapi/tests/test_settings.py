@@ -6,9 +6,9 @@ from __future__ import annotations
 import pytest
 
 from toft.testing import failed, ok
+from toft.testing import http_answer as answer
 
 from .conftest import SECRET, add_http
-from .fakes import answer
 
 HTTPS = "https://api.test/base"
 
@@ -36,6 +36,12 @@ def refused(s, server, settings: dict, secret: str | None = None, code="SETTINGS
 def test_a_base_url_that_names_no_place_is_refused(s, server, url):
     said = refused(s, server, {"base_url": url})
     assert "base_url" in said and "hunter2" not in said
+
+
+def test_parameters_in_a_base_url_are_told_where_they_go(s, server):
+    assert "parameters go in each call's `params`" in refused(
+        s, server, {"base_url": "https://api.test/v1?per_page=5"}
+    )
 
 
 @pytest.mark.parametrize(

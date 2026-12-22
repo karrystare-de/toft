@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 
 from toft.core.errors import HandlerError
 from toft.dispatch.profiles import settings_invalid, text_setting
@@ -56,8 +56,21 @@ class Site:
         return self.scheme == "http" and not self.loopback
 
 
-def parse_site(profile: str, settings: Mapping[str, Any], key: str, fix: str) -> Site:
-    """The place a URL setting names."""
+def encoded_query(pairs: Sequence[tuple[str, str]]) -> str:
+    """Names and values as a query, or as a form's body, carries them."""
+    return "&".join(f"{quote_plus(name)}={quote_plus(value)}" for name, value in pairs)
+
+
+def parse_site(
+    profile: str,
+    settings: Mapping[str, Any],
+    key: str,
+    fix: str,
+    *,
+    query: str = "only the host and a path go in it",
+) -> Site:
+    """The place a URL setting names, http or https. `query` tells who gave it a query what to do
+    with that."""
     text = text_setting(profile, settings, key, fix)
 
     def bad(what: str) -> HandlerError:
@@ -74,7 +87,7 @@ def parse_site(profile: str, settings: Mapping[str, Any], key: str, fix: str) ->
     if parts.scheme not in PORTS:
         raise bad("does not start with https:// (or http://)")
     if "?" in text or "#" in text:
-        raise bad("holds a query or a fragment: parameters go in each call's params")
+        raise bad(f"holds a query or a fragment: {query}")
     host = parts.netloc.rpartition(":")[0] if port is not None else parts.netloc.rstrip(":")
     if not _HOST.fullmatch(host):
         raise bad("names no host")

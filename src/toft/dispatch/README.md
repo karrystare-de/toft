@@ -20,6 +20,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), `DownloadInto`, the params they share, `fixed_name` / `source_name` / `would_download` for a file whose name only the job learns, `Delivery.already_there` for the files only the job learns of, `Downloading`, which brings them one after another within the call's limits, `shown`, how a source's name is told, and `kept_file`, how a reader finds the file a shortcut kept. |
 | `shortcuts.py` | A fetch that reads one remote file: `RemoteFile`, what a module gives to name its download, and the two child calls made of it. See "Shortcuts: a fetch that downloads its file". |
 | `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: `Profile`, the module's own reading of it (`planned_profile` in the plan, `job_profile` in the job), its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`, `port_setting`, `no_secret`), which name the setting and never its value. |
+| `http/` | An HTTP client for a job that carries a profile's secret, for every plugin that speaks HTTP (httpapi, mail; the plugins' README, "HTTP", has an example): `job_client` makes a job's `HttpClient` (one place only: no redirect or link leads off the profile's own host; tried again when that is safe; each answer read to a limit), `Access` and `TokenAccess` (the header it logs in with, a token asked for first), `parse_site` (a URL setting), and `HttpErrors`, whose words each module gives. Import it as `toft.dispatch.http`: `toft.dispatch` does not load it. Only `stdlib.HttpTransport` sends a request, and a job imports it when it connects; a test gives `toft.testing.FakeServer` instead. |
 | `readers.py` | What readers of every format share: `MAX_DEPTH` (how deep data may nest), `INT64` (the whole numbers a column holds) and `near_name` (a close name for a hint). |
 | `jsonrows.py` | JSON records as Arrow rows, for a file (files) and an answer (httpapi) alike: `JsonRows` (flattening, types, exact numbers), `too_deep`, and `Limits` for how wide records may be. |
 | `jsonvalues.py` | JSON values as Arrow arrays, each unchanged or refused (`Unfit`): pyarrow alone reads 10.75 into a column of whole numbers as 10. |
@@ -925,7 +926,8 @@ class Remote(FetchHandler):
   what set it (`classification_origin`), not a temp scope.
 - **One file.** The download calls `delivery.refuse_many(names)` before it reads a byte:
   `MULTIPLE_FILES` lists up to 20 of the files and says to `download` them, then read them
-  together with a name pattern.
+  together with a name pattern. Where a name alone may mean two files, `refuse_many(names, one)`
+  also gives the options that mean one.
 - A remote name is no template and no pattern: `{`, `}`, `[` and `]` in it become `_` where
   the file is kept.
 
@@ -990,8 +992,9 @@ after it. Outside a planned call they are `NOT_PLANNED`.
 
 **Names from a source** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
 keeps the last segment and replaces what Windows forbids with `_` (`../../etc/passwd` gives
-`passwd`, `a:b.csv` gives `a_b.csv`; a byte that is no UTF-8 is written out: `caf_xe9.csv`); an
-empty, reserved (`CON.txt`) or over 255-byte name is `INVALID_NAME`. `planned_name` runs it on
+`passwd`, `a:b.csv` gives `a_b.csv`; a byte that is no UTF-8 is written out: `caf_xe9.csv`), and
+drops the characters that turn text around (U+202E and its like, with which `gnp.exe` shows as
+`exe.png`); an empty, reserved (`CON.txt`) or over 255-byte name is `INVALID_NAME`. `planned_name` runs it on
 the source's name, and fills `to_name`'s `{name}`, `{stem}` and `{ext}` from the safe one.
 **The caller's own `to_name` is never rewritten**:
 `check_name_template` (run by `download_targets` while planning) refuses one that holds a
@@ -1077,6 +1080,15 @@ each file the bytes the call has left. One that fails does not stop the others (
 `PARTIAL`), unless it is the only one or no other can come after it: a full disk (`DISK_FULL`,
 `files.onto_disk`), the call's bytes spent, or a code the module names (`last`: the connection
 is gone).
+
+A source that may call two files the same (mail: two messages that each hold an `invoice.pdf`)
+gives `take` a `label`, what each file is part of. It goes into the file's name before the
+extension (`invoice_LABEL.pdf`), in every call and not only in one that matches both: `skip` knows
+a file by its name. `told` is then what a person reads as its source (the message's subject and the
+file's name), and `lost` the errors of what the source could not list, which fail the call as a
+file's do. A `to_name` is every file's of a call, so one whose name no file can have (`CON.pdf`)
+needs a call of its own among others: `own_call(file)` is the hint that gives it, in the
+operation's options.
 
 A dry run's report has `would_write`, one row a file with the same `source`, `to_scope`,
 `to_dir` and `to_name` (`downloads.would_write(request, sources)`). A server may name its file

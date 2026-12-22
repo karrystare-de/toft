@@ -14,12 +14,13 @@ import pytest
 
 import toft_httpapi
 from toft.core.redact import forms
-from toft.testing import failed, inline_session, ok
+from toft.dispatch.http import Failure
+from toft.testing import FakeAnswer, failed, inline_session, ok
+from toft.testing import http_answer as answer
+from toft.testing import http_broken as broken
 from toft_httpapi.configs import HttpApiConfig
-from toft_httpapi.transport import Failure
 
 from .conftest import LOGINS, SECRET, add_http
-from .fakes import FakeAnswer, answer, broken
 
 ROW = [{"id": 1}]
 
@@ -165,8 +166,8 @@ def test_a_redirect_elsewhere_is_not_followed(s, server, crm, status, location):
 
 def test_a_circle_of_redirects_ends(s, server, crm):
     server.on("/base/o", answer(b"", 302, location="/base/o"))
-    failed(fetch(s), "TOO_MANY_REDIRECTS")
-    assert len(server.sent) == 6
+    error = failed(fetch(s), "TOO_MANY_REDIRECTS")
+    assert len(server.sent) == 6 and "check `path`" in error.hint
 
 
 def test_a_post_is_not_sent_on(s, server, crm):

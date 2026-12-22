@@ -23,10 +23,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote, quote_plus, unquote
+from urllib.parse import quote, unquote
 
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.redact import holds_unmistakable_credential, is_secret_name, redact
@@ -250,10 +250,6 @@ def refuse_secret(profile: str, params: Mapping[str, Any], filled: Filled) -> No
         "in the address alone is not supported.",
         "SECRET_IN_ADDRESS",
     )
-
-
-def encoded_query(pairs: Sequence[tuple[str, str]]) -> str:
-    return "&".join(f"{quote_plus(name)}={quote_plus(value)}" for name, value in pairs)
 
 
 def _body(body: Any, values: _Values) -> bytes | None:

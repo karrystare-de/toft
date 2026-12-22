@@ -5,10 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import toft
+from toft.testing import http_answer as answer
 from toft.testing import python_examples
 from toft_httpapi.configs import HttpApiConfig
-
-from .fakes import answer
 
 README = Path(__file__).parents[1] / "README.md"
 

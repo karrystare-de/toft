@@ -30,18 +30,16 @@ from toft.dispatch import (
 from toft.dispatch.downloads import fixed_name, shown, would_download
 from toft.dispatch.fetch import Ask, Asking
 from toft.dispatch.files import onto_disk
+from toft.dispatch.http import Answer, Body, Call, HttpClient, status_text
 from toft.dispatch.jsonrows import JsonRows, Limits, Record
 from toft.dispatch.profiles import RESOLVE, job_profile, level_from, level_of, planned_profile
 from toft_httpapi import errors
-from toft_httpapi.bodies import Body
-from toft_httpapi.client import Call, HttpClient
 from toft_httpapi.configs import HttpApiConfig, Paginate
-from toft_httpapi.engines import HttpProfile, open_client, read_profile
+from toft_httpapi.engines import HttpProfile, clear_text_warnings, open_client, read_profile
 from toft_httpapi.names import disposition_name
 from toft_httpapi.paging import Page, Pages, page_query
 from toft_httpapi.params import DownloadParams, ProbeParams, RequestParams, SourceParams
 from toft_httpapi.templates import LOOKUP_GET, fill, refuse_secret
-from toft_httpapi.transport import Answer
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -79,16 +77,16 @@ class Probe(Handler):
         settings = profile.settings
         status = client.reach(Call(method="GET", target=client.target("")), "its base_url")
         if status in (401, 403):
-            raise errors.status_refused(
-                profile.name, "its base_url", status, login=settings.logs_in
+            raise errors.ApiErrors(profile.name).status_refused(
+                "its base_url", status, login=settings.logs_in
             )
-        warnings = list(client.warnings)
+        warnings = list(clear_text_warnings(profile))
         if settings.logs_in and not 200 <= status < 300:
             warnings.append(
                 Issue(
                     "LOGIN_NOT_TESTED",
                     f"profile {profile.name!r}: the API was reached, and answered its base_url "
-                    f"with {errors.status_text(status)}, which says nothing of the login",
+                    f"with {status_text(status)}, which says nothing of the login",
                     f"Test it with a path of the API's own: toft httpapi fetch-one "
                     f"{word(profile.name)} PATH",
                 )
@@ -187,7 +185,7 @@ class HttpFetch(FetchHandler):
 
     def source_warnings(self) -> tuple[Issue, ...]:
         more = () if self._pages is None else tuple(self._pages.warnings)
-        clear = () if self._client is None else self._client.warnings
+        clear = () if self._profile is None else clear_text_warnings(self._profile)
         return (*clear, *self._warnings, *more)
 
     def source_classification(self, params: Params) -> Classification | None:
@@ -349,7 +347,7 @@ class Download(Handler):
                 **delivery.kept(),
                 "dry_run": False,
             },
-            warnings=client.warnings,
+            warnings=clear_text_warnings(profile),
             metrics={"bytes": size},
             classification=profile.level,
         )
