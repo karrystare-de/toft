@@ -1,22 +1,33 @@
 // One of a list that the arrows move in while the focus stays in its text field (a combobox):
 // Ctrl+K, and where an artifact is picked.
-import { computed, type ComputedRef, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 
-export function usePicker<Pick extends { key: string }>(picks: ComputedRef<Pick[]>) {
+/** `picks` are what can be picked now; `ready` says whether all that may come before them is
+ * there. Until it is, none is marked but the one the arrows picked: what is marked is what Enter
+ * takes, and it never becomes another by itself. */
+export function usePicker<Pick extends { key: string }>(picks: () => Pick[], ready: () => boolean) {
   const id = useId()
-  /** The one the arrows picked; none until they do, and then the first is what Enter takes. It
-   * stays the picked one while the list changes around it. */
+  /** The one the arrows picked: it stays the picked one while the list changes around it. */
   const chosen = ref<string | null>(null)
-  const at = computed(() => Math.max(0, picks.value.findIndex((pick) => pick.key === chosen.value)))
-  const active = computed(() => picks.value[at.value])
-  const optionId = (pick: Pick | undefined) => (pick ? `${id}-${picks.value.indexOf(pick)}` : undefined)
+  const at = computed(() => {
+    const found = picks().findIndex((pick) => pick.key === chosen.value)
+    return found < 0 && chosen.value === null && ready() && picks().length ? 0 : found
+  })
+  const active = computed(() => picks()[at.value])
+  function optionId(pick: Pick | undefined): string | undefined {
+    const place = pick ? picks().indexOf(pick) : -1
+    return place < 0 ? undefined : `${id}-${place}`
+  }
+  const reveal = () => document.getElementById(optionId(active.value) ?? '')?.scrollIntoView?.({ block: 'nearest' })
+  watch(picks, () => { if (chosen.value !== null) reveal() }, { flush: 'post' })
 
-  async function move(step: number): Promise<void> {
-    const { length } = picks.value
+  async function move(step: 1 | -1): Promise<void> {
+    const { length } = picks()
     if (!length) return
-    chosen.value = picks.value[(at.value + step + length) % length]?.key ?? null
+    const from = at.value < 0 && step < 0 ? 0 : at.value // up from none is the last
+    chosen.value = picks()[(from + step + length) % length]?.key ?? null
     await nextTick()
-    document.getElementById(optionId(active.value) ?? '')?.scrollIntoView?.({ block: 'nearest' })
+    reveal()
   }
   return { id, chosen, active, optionId, move }
 }

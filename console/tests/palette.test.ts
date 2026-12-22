@@ -147,6 +147,96 @@ describe('an answer that comes late', () => {
   })
 })
 
+describe('the marked row', () => {
+  /** Answers that come when the test says so: `now(end)` lets those of an address come. */
+  function held(more: Answers = {}) {
+    const waiting: [string, () => void][] = []
+    const answers: Answers = { ...ANSWERS, ...more }
+    for (const end of ['views', 'commands', 'search']) {
+      const answer = answers[`${LEVEL}/${end}`]
+      answers[`${LEVEL}/${end}`] = () => new Promise((done) => waiting.push([end, () => done(answer)]))
+    }
+    const now = async (end: string) => {
+      for (const [of, done] of waiting.splice(0)) if (of === end) done(); else waiting.push([of, done])
+      await settled()
+    }
+    return { answers, now }
+  }
+  const one = { artifacts: [hit('storage-notes')], more: false }
+
+  it('is none while the artifacts are looked for, and Enter opens the first once they are there', async () => {
+    const { answers, now } = held({ [`${LEVEL}/search`]: one })
+    const page = await open('/l/acme/runs', answers)
+    await page.press('Ctrl+K')
+    await now('views')
+    await now('commands')
+    await look(page, 'storage')
+    expect(picks(page).join()).toContain('storage.create')
+    expect(marked(page)).toBe('')
+    expect(document.activeElement?.getAttribute('aria-activedescendant')).toBeNull()
+    expect(page.the('.palette', '').textContent).toContain('Looking…')
+    await page.press('Enter')
+    expect(at()).toBe('/l/acme/runs')
+    await now('search')
+    expect(at()).toBe('/l/acme/artifacts/ID-storage-notes')
+  })
+  it('stays the one that was picked when the artifacts come above it, and is what Enter opens', async () => {
+    const { answers, now } = held({ [`${LEVEL}/search`]: one })
+    const page = await open('/l/acme/runs', answers)
+    await page.press('Ctrl+K')
+    await now('views')
+    await now('commands')
+    await look(page, 'storage')
+    await page.press('ArrowDown')
+    const before = marked(page)
+    expect(before).toContain('storage.')
+    await now('search')
+    expect(picks(page)[0]).toContain('storage-notes')
+    expect(marked(page)).toBe(before)
+    await page.press('Enter')
+    expect(at()).toContain('/l/acme/commands/storage.')
+  })
+  it('is none while the operations are not there yet, and does not move when they come', async () => {
+    const { answers, now } = held({ [`${LEVEL}/search`]: { artifacts: [], more: false } })
+    const page = await open('/l/acme/runs', answers)
+    await page.press('Ctrl+K')
+    await look(page, 'o')
+    await now('search')
+    expect(picks(page).length).toBeGreaterThan(0) // screens
+    expect(marked(page)).toBe('')
+    await now('views')
+    await now('commands')
+    expect(marked(page)).toContain(REAL.operations.length ? 'storage.create' : '')
+  })
+  it('is never one of what was found before for another text', async () => {
+    const { answers, now } = held({ [`${LEVEL}/search`]: one })
+    const page = await open('/l/acme/runs', answers)
+    await page.press('Ctrl+K')
+    await now('views')
+    await now('commands')
+    await look(page, 'storage')
+    await now('search')
+    expect(marked(page)).toContain('storage-notes')
+    await look(page, 'storage.')
+    expect(marked(page)).toBe('')
+    await page.press('ArrowDown')
+    expect(marked(page)).toContain('storage.')
+    expect(marked(page)).not.toContain('storage-notes')
+  })
+  it('is the first of the rest when the artifacts can’t be looked for, and an earlier Enter opens none of them', async () => {
+    const { answers, now } = held({ [`${LEVEL}/search`]: refused(503, 'LEVEL_BUSY', 'another call runs', 'Wait.') })
+    const page = await open('/l/acme/runs', answers)
+    await page.press('Ctrl+K')
+    await now('views')
+    await now('commands')
+    await look(page, 'storage')
+    await page.press('Enter')
+    await now('search')
+    expect(at()).toBe('/l/acme/runs')
+    expect(marked(page)).toContain('storage.')
+  })
+})
+
 it('says that nothing matches, and what to try', async () => {
   const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
   await page.press('Ctrl+K')

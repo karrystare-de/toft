@@ -171,7 +171,8 @@ describe('a change', () => {
     expect([...(page.the('select[aria-label="Link type"]', '') as HTMLSelectElement).options].map((option) => option.value)).toEqual(REAL.words.links)
     await page.fill('Link type', 'depends_on')
     await page.fill('Link target', 'dwh')
-    await page.press('Enter') // it is not here yet: nothing is picked of what was there before
+    expect(page.all('.picker [aria-selected=true]')).toEqual([]) // it is not here yet
+    await page.press('Enter') // nothing is picked of what was there before
     expect(did(page)).toEqual([])
     await later(200)
     await page.press('Enter')

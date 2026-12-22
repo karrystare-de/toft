@@ -2,7 +2,7 @@
 // Ctrl+K: any artifact by part of its name, any operation, any screen, from the keyboard alone.
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { get, failureOf, inLevel } from '../api'
+import { type Failure, failureOf, get, inLevel } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
@@ -25,7 +25,7 @@ const emit = defineEmits<{ close: []; open: [address: string, where: Where] }>()
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
 interface Pick { key: string; label: Piece[]; hint: string; under?: Piece[]; to: string }
-interface Group { name: string; picks: Pick[] }
+interface Group { name: string; picks: Pick[]; old?: boolean }
 
 useOwnKeys(true)
 const box = useTemplateRef('box')
@@ -49,11 +49,15 @@ const wanted = computed(() => (props.level === null || onlyOperations(typed.valu
 
 const saved = shallowRef<Saved>({ views: [], pins: [], recent: [] })
 const operations = shallowRef<Operation[]>([])
+const listed = ref(props.level === null) // in Global there is nothing to ask for
 const { failure: notListed } = usePoll({
   ask: (signal) => props.level === null ? Promise.resolve(null) : Promise.all([
     get<Saved>(inLevel(props.level, 'views'), {}, signal), askOperations(props.level, signal),
   ]),
-  got: (answer) => { if (answer) [saved.value, operations.value] = answer },
+  got: (answer) => {
+    if (answer) [saved.value, operations.value] = answer
+    listed.value = true
+  },
   every: () => null,
   own: true,
 })
@@ -67,24 +71,29 @@ watch(wanted, (text) => {
   else asked.value = ''
 })
 onBeforeUnmount(() => clearTimeout(pause))
-const found = shallowRef<{ of: string; hits: Hits }>({ of: '', hits: { artifacts: [], more: false } })
-const { failure: notFound } = usePoll({
+const found = shallowRef<{ of: string; hits: Hits['artifacts']; failure?: Failure }>({ of: '', hits: [] })
+usePoll({
   ask: async (signal) => {
     const of = asked.value
-    const none = { artifacts: [], more: false }
-    return { of, hits: of ? await get<Hits>(inLevel(props.level ?? '', 'search'), { text: of, part: true, limit: MOST }, signal) : none }
+    if (!of) return { of, hits: [] }
+    try {
+      const { artifacts } = await get<Hits>(inLevel(props.level ?? '', 'search'), { text: of, part: true, limit: MOST }, signal)
+      return { of, hits: artifacts }
+    } catch (error) {
+      return { of, hits: [], failure: failureOf(error) }
+    }
   },
-  got: (answer) => {
-    found.value = answer
-    if (toOpen.value && !waiting.value) void open(toOpen.value)
-  },
+  got: (answer) => { found.value = answer },
   every: () => null,
   key: () => asked.value,
   own: true,
 })
-/** Whether what is shown of the artifacts is not yet what was typed. */
-const waiting = computed(() => found.value.of !== wanted.value && !failure.value)
-const failure = computed(() => (asked.value === wanted.value ? notFound.value : null) ?? notListed.value)
+/** Whether what is shown of the artifacts is of an earlier text. */
+const old = computed(() => !!wanted.value && found.value.of !== wanted.value)
+/** Whether something is still to come. Nothing is marked by itself before all is there: what
+ * comes first in the list is what Enter opens, and an artifact may come above what is shown. */
+const waiting = computed(() => old.value || !(listed.value || notListed.value))
+const failure = computed(() => (old.value ? null : found.value.failure) ?? notListed.value)
 
 // Global: how many match in each level
 const counts = ref<Record<string, string>>({})
@@ -141,8 +150,8 @@ const groups = computed<Group[]>(() => {
   }
   if (wanted.value) {
     all.push({
-      name: 'Artifacts',
-      picks: found.value.hits.artifacts.map((hit) => {
+      name: 'Artifacts', old: old.value,
+      picks: found.value.hits.map((hit) => {
         const pick = artifactPick('artifact', hit)
         const under = piecesOf(hit.snippet)
         const said = under.map(({ text }) => text).join('')
@@ -177,29 +186,29 @@ const groups = computed<Group[]>(() => {
       })),
     })
   }
-  return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && waiting.value))
+  return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && old.value))
 })
-const picks = computed(() => groups.value.flatMap((group) => group.picks))
+const picks = computed(() => groups.value.flatMap((group) => (group.old ? [] : group.picks)))
+const { id, chosen, active, optionId, move } = usePicker(() => picks.value, () => !waiting.value)
 
-const { id, chosen, active, optionId, move } = usePicker(picks)
-watch(typed, () => {
-  chosen.value = null
-  toOpen.value = null
-})
-
-/** Enter was pressed before the artifacts came: the first opens once they have. */
+/** Enter was pressed before all was there: the first opens once it is. */
 const toOpen = ref<Where | null>(null)
+watch(typed, () => { chosen.value = null })
+watch([typed, chosen], () => { toOpen.value = null })
+watch(waiting, (still) => {
+  const where = toOpen.value
+  toOpen.value = null
+  if (!still && where && !failure.value) open(where)
+})
 function open(where: Where, pick = active.value): void {
-  if (waiting.value && chosen.value === null && pick === active.value) {
+  if (pick) {
+    picked = true
+    emit('open', pick.to, where)
+  } else if (waiting.value) {
     clearTimeout(pause)
     asked.value = wanted.value
     toOpen.value = where
-    return
   }
-  toOpen.value = null
-  if (!pick) return
-  picked = true
-  emit('open', pick.to, where)
 }
 useKey(() => 'Enter', () => open('here'))
 useKey(() => 'Ctrl+Enter', () => open('tab'))
@@ -216,6 +225,7 @@ function openAll(): void {
 }
 
 const said = computed(() => {
+  if (toOpen.value) return 'Looking… The first one opens'
   if (waiting.value) return 'Looking…'
   const { length } = picks.value
   return length ? `${length} to pick from` : 'Nothing matches'
@@ -240,9 +250,9 @@ const said = computed(() => {
     </div>
     <div :id="`${id}-list`" class="palette-list" role="listbox" aria-label="What there is to open" :aria-busy="waiting">
       <div v-for="(group, place) in groups" :key="group.name" role="group" :aria-labelledby="`${id}-group-${place}`">
-        <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}</div>
+        <div :id="`${id}-group-${place}`" class="palette-group">{{ group.name }}<span v-if="group.old && group.picks.length">: looking…</span></div>
         <div
-          v-for="pick in group.picks" :id="optionId(pick)" :key="pick.key" class="palette-pick" role="option"
+          v-for="pick in group.picks" :id="optionId(pick)" :key="pick.key" class="palette-pick" :class="{ 'is-old': group.old }" role="option"
           :aria-selected="pick === active" @click="openAt($event, pick)"
         >
           <span class="palette-label"><MarkedText :pieces="pick.label" /><span v-if="pick.under" class="palette-under"><MarkedText :pieces="pick.under" /></span></span>
@@ -261,7 +271,7 @@ const said = computed(() => {
     </div>
     <div class="palette-foot">
       <span><KeyHint keys="ArrowUp" /> <KeyHint keys="ArrowDown" /> move</span>
-      <span><KeyHint keys="Enter" /> open</span>
+      <span><KeyHint keys="Enter" /> {{ toOpen ? 'opens the first once it is there' : 'open' }}</span>
       <span><KeyHint keys="Ctrl+Enter" /> in a tab</span>
       <span><KeyHint keys="Alt+Enter" /> beside</span>
       <span v-if="level !== null"><KeyHint keys=">" /> operations only</span>

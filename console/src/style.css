@@ -256,6 +256,7 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 .palette-pick { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; cursor: pointer; }
 .palette-pick:hover { background: #f4f6fc; color: var(--ink); }
 .palette-pick[aria-selected=true] { background: #e3e9fb; }
+.palette-pick.is-old { opacity: .6; }
 .palette-label { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .palette-under { display: block; color: var(--muted); font-size: 12px; }
 .palette-hint { flex: none; color: #6a6c72; font-size: 11.5px; }

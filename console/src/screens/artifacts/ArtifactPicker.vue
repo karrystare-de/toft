@@ -42,9 +42,10 @@ const { failure } = usePoll({
   own: true,
 })
 const picks = computed(() => found.value.all.map((one) => ({ ...one, key: one.id })))
-const { id, chosen, active, optionId, move } = usePicker(picks)
 const open = ref(true)
+/** What is shown is of an earlier text: none of it can be picked. */
 const waiting = computed(() => typed.value.trim() !== found.value.of && !picked.value)
+const { id, chosen, active, optionId, move } = usePicker(() => (waiting.value ? [] : picks.value), () => true)
 function pick(one: One | undefined): void {
   if (!one || waiting.value) return
   picked.value = one
@@ -79,7 +80,7 @@ const shown = computed({
     </span>
     <span v-if="open" :id="`${id}-list`" class="picker-list" role="listbox" :aria-label="label" :aria-busy="waiting">
       <span
-        v-for="one in picks" :id="optionId(one)" :key="one.key" class="palette-pick" role="option" :aria-selected="one === active"
+        v-for="one in picks" :id="optionId(one)" :key="one.key" class="palette-pick" :class="{ 'is-old': waiting }" role="option" :aria-disabled="waiting || undefined" :aria-selected="one === active"
         @mousedown.prevent @click="pick(one)"
       >
         <LevelDot :personal="one.read_only" />
