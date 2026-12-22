@@ -1,11 +1,14 @@
 """toft-pipeline: saved chains of steps that read a source, reshape the data and write it, run
 as one recorded action. `document` holds a saved pipeline, `validation` says whether it may be
 saved or run, `ops` is the table of what its steps may do, and `saved` keeps the pipelines of a
-level in its catalog. It has no operation yet. Its steps' expressions are `toft.core.dsl`'s."""
+level in its catalog. `steps` holds the ops there are (importing this package registers them),
+and `runner` runs a document's steps. It has no operation yet. Its steps' expressions are
+`toft.core.dsl`'s."""
 
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec
+from toft_pipeline import steps as _steps  # noqa: F401 (registers the ops)
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.saved import ARTIFACT_TYPE
 

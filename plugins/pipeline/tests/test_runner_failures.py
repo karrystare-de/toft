@@ -1,0 +1,335 @@
+"""A run that fails, is stopped or is killed: what its report says, what is left on disk, and
+that the next run works. And what no result, run, log or error ever holds: a variable's value,
+a literal of an expression, a row."""
+
+from __future__ import annotations
+
+import _thread
+import json
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pyarrow.parquet as pq
+import pytest
+
+from toft.contracts import Status
+from toft.core.tenant import TenantContext, toft_home
+
+from .conftest import ok, real_session, refused
+from .running import Look, Numbers, chain, ids, lake_files, orders, run, temp_scopes
+
+LAKE = ("lake", {"table": "sales.orders"})
+UNIQUE = [{"type": "unique", "columns": ["id"]}]
+MARKER = "MARKER-VALUE-3c51"
+
+
+def write(table: str) -> tuple[str, dict[str, Any]]:
+    return ("write", {"table": table})
+
+
+def scope_folders() -> list[Path]:
+    folder = TenantContext.at(toft_home(), "t").temp / "scopes"
+    return list(folder.iterdir()) if folder.is_dir() else []
+
+
+def nothing_left(s: Any) -> bool:
+    return temp_scopes(s) == [] and scope_folders() == []
+
+
+# -- a step fails ------------------------------------------------------------------------------
+
+
+def test_the_second_of_three_writes_fails(lakes):
+    """The first stays, and both the report and the error say so; the third never starts."""
+    ok(run(lakes, LAKE, write("sales.b")))
+    lakes.dispatch("dataset.contract", table="sales.b", rules=UNIQUE).raise_for_error()
+    steps = (LAKE, write("sales.a"), write("sales.b"), write("sales.c"))
+    res = run(lakes, *steps)
+    error = refused(res, "CONTRACT_FAILED")
+    assert error.message.startswith("step `s3` (write): 1 contract rule failed on sales.b")
+    assert "Written before it, and kept: sales.a version 0." in error.hint
+    report = res.report
+    assert report["failed"] == "s3" and [s["id"] for s in report["steps"]] == ["s1", "s2", "s3"]
+    assert [s["rows"] for s in report["steps"]] == [6, 6, None]
+    assert report["steps"][2]["error"]["code"] == "CONTRACT_FAILED"
+    assert [f["type"] for f in report["steps"][2]["findings"]] == ["unique"]
+    assert report["writes"] == [{"step": "s2", "table": "sales.a", "version": 0, "rows": 6}]
+    # what is there is what it says
+    assert ids(lakes, "sales.a") == list(range(6)) == ids(lakes, "sales.b")
+    assert lakes.dispatch("dataset.show", table="sales.c").errors[0].code == "TABLE_NOT_FOUND"
+    # and run history says which step, and which write went through
+    shown = ok(lakes.dispatch("runs.show", run_id=res.run_id))
+    assert shown["result"]["report"]["failed"] == "s3" and shown["status"] == "failed"
+    assert nothing_left(lakes)
+    lakes.dispatch("dataset.contract", table="sales.b", clear=True).raise_for_error()
+    ok(run(lakes, *steps))
+    assert ids(lakes, "sales.a") == list(range(6)) * 2
+
+
+@pytest.mark.parametrize(
+    ("steps", "failed", "code"),
+    [
+        ((("lake", {"table": "sales.gone"}),), "s1", "TABLE_NOT_FOUND"),
+        ((LAKE, ("filter", {"expr": "nothing > 1"})), "s2", "EXPRESSION_INVALID"),
+        ((LAKE, ("filter", {"expr": "cast(note, 'integer') > 1"})), "s2", "SQL_ERROR"),
+        ((LAKE, write("nolake.t")), "s2", "LAKE_NOT_FOUND"),
+        ((("numbers", {"n": 30, "fault": "expected"}),), "s1", "SOURCE_BROKE"),
+        ((("numbers", {"n": 30, "fault": "bug"}),), "s1", "UNEXPECTED_ERROR"),
+    ],
+)
+def test_a_failure_names_its_step_and_keeps_nothing(lakes, steps, failed, code):
+    res = run(lakes, *steps)
+    error = refused(res, code)
+    assert error.message.startswith(f"step `{failed}` (") and error.hint
+    assert res.report["failed"] == failed and nothing_left(lakes)
+    assert "MARKER" not in json.dumps(res.to_dict())
+    done = res.report["steps"][:-1]
+    assert all(step["rows"] == 6 and step["error"] is None for step in done)
+    ok(run(lakes, LAKE))
+
+
+def test_the_columns_a_filter_can_t_find_are_named_with_the_close_one(lakes):
+    error = refused(run(lakes, LAKE, ("filter", {"expr": "amunt > 1"})), "EXPRESSION_INVALID")
+    assert "amount" in error.hint
+
+
+# -- the machine runs out ----------------------------------------------------------------------
+
+
+def limited(monkeypatch: pytest.MonkeyPatch, **config: Any) -> None:
+    """Every DuckDB opened from here on has these limits, as a small machine would."""
+    real, given = duckdb.connect, {name: str(value) for name, value in config.items()}
+    monkeypatch.setattr(duckdb, "connect", lambda: real(config=given))
+
+
+WIDE_SORT = ("raw", {"sql": "SELECT i, md5(i::VARCHAR) AS h FROM range(2000000) t(i) ORDER BY h"})
+
+
+def test_duckdb_out_of_memory_and_disk(lakes, monkeypatch):
+    with monkeypatch.context() as patched:
+        limited(patched, memory_limit="40MB", threads=1, max_temp_directory_size="1MB")
+        res = run(lakes, LAKE, write("sales.a"), WIDE_SORT, write("sales.b"))
+    error = refused(res, "SQL_ERROR")
+    assert error.message.startswith("step `s3` (raw)") and "OutOfMemory" in error.message
+    assert "sales.a version 0" in error.hint and nothing_left(lakes)
+    ok(run(lakes, LAKE, WIDE_SORT, write("sales.b")))
+
+
+def test_a_sort_that_does_not_fit_in_memory_spills_into_the_run_s_scope(lakes, monkeypatch):
+    seen: list[set[str]] = []
+    done = threading.Event()
+
+    def watch() -> None:
+        while not done.wait(0.01):
+            for folder in scope_folders():
+                seen.append({p.name for p in folder.glob("duckdb/*")})
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    try:
+        with monkeypatch.context() as patched:
+            limited(patched, memory_limit="60MB", threads=1)
+            ok(run(lakes, LAKE, WIDE_SORT))
+    finally:
+        done.set()
+        watcher.join()
+    assert any(any("duckdb_temp" in name for name in names) for names in seen)
+    assert nothing_left(lakes)
+
+
+def test_a_step_whose_file_cannot_be_written(lakes):
+    """As a full disk would do: DuckDB's own words hold the path, and are not kept."""
+    Look.act = lambda folder: (folder / "s3.parquet").mkdir()
+    res = run(lakes, LAKE, ("look", {}), ("filter", {"expr": "id > 1"}))
+    error = refused(res, "SQL_ERROR")
+    assert "scopes" not in error.message and res.report["failed"] == "s3"
+    assert nothing_left(lakes)
+
+
+def test_a_source_whose_file_cannot_be_written(lakes, monkeypatch):
+    def full(self: Any, *args: Any, **kwargs: Any) -> None:
+        raise OSError(28, MARKER)
+
+    monkeypatch.setattr(pq.ParquetWriter, "write_table", full)
+    res = run(lakes, LAKE)
+    assert refused(res, "VALUE_NOT_WRITTEN") and MARKER not in json.dumps(res.to_dict())
+    assert Numbers.given == [] and nothing_left(lakes)
+
+
+# -- it is stopped -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT i FROM range(100000000000) t(i) WHERE i % 1000003 = 7",
+        "SELECT i, md5(i::VARCHAR) AS h FROM range(3000000000) t(i) ORDER BY h",
+    ],
+)
+def test_ctrl_c_in_a_query_cancels_the_run(lakes, monkeypatch, sql):
+    """DuckDB's own answer to Ctrl-C comes between two of its tasks, which may be never. The
+    run is cancelled at once, what it wrote is under it in run history, and the next works."""
+    limited(monkeypatch, memory_limit="500MB")
+    forever, pressed = ("raw", {"sql": sql}), []
+
+    def press() -> None:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if any("s3" in p.name for folder in scope_folders() for p in folder.iterdir()):
+                break
+            time.sleep(0.02)
+        pressed.append(time.monotonic())
+        _thread.interrupt_main()
+
+    presser = threading.Thread(target=press)
+    presser.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            run(lakes, LAKE, write("sales.a"), forever, write("sales.b"))
+    finally:
+        presser.join()
+    assert time.monotonic() - pressed[0] < 15  # seconds, on a loaded machine
+    runs = ok(lakes.dispatch("runs.list", limit=20))["runs"]
+    (stopped,) = [r for r in runs if r["operation"] == "pipeline.run"]
+    assert stopped["status"] == "cancelled" and nothing_left(lakes)
+    shown = ok(lakes.dispatch("runs.show", run_id=stopped["run_id"]))
+    assert "dataset.write" in [child["operation"] for child in shown["children"]]
+    assert ids(lakes, "sales.a") == list(range(6))
+    ok(run(lakes, LAKE, write("sales.a")))
+
+
+KILLED = """
+import json, os, sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+import operations, running
+from toft import modules
+from toft.core.config import ModuleConfig
+from toft.runtimes.configs import RuntimesConfig
+from toft.session import Session
+from toft.testing import MemorySecrets
+from toft.vault.configs import VaultConfig
+from toft_pipeline.ops import register
+
+modules.MODULES = (*operations.specs(), running.PROBE)
+for op in running.RUNNABLE:
+    register(op)
+running.Look.act = lambda folder: os._exit(9)
+configs = {
+    "vault": VaultConfig(secret_store=MemorySecrets()),
+    "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
+}
+with Session("t", configs=configs) as s:
+    s.dispatch("pipeline.run", document=json.loads(sys.argv[2]))
+"""
+
+
+def test_a_run_whose_process_is_killed_leaves_what_the_next_session_removes(lakes):
+    document = chain(LAKE, write("sales.a"), ("look", {}), write("sales.b"))
+    done = subprocess.run(
+        [sys.executable, "-c", KILLED, str(Path(__file__).parent), json.dumps(document)],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert done.returncode == 9, done.stderr
+    (left,) = scope_folders()
+    assert (left / "s1.parquet").is_file()  # its step files, until a session sweeps them
+    with real_session() as s:
+        assert nothing_left(s)
+        assert ids(s, "sales.a") == list(range(6))  # written, and whole
+        assert s.dispatch("dataset.show", table="sales.b").errors[0].code == "TABLE_NOT_FOUND"
+        ok(run(s, LAKE, write("sales.a"), write("sales.b")))
+
+
+# -- what is never kept ------------------------------------------------------------------------
+
+
+def kept(s: Any, res: Any, capfd: Any) -> str:
+    """All that is kept or shown of a call but its value: its result, run, log and stderr."""
+    shown = s.dispatch("runs.show", run_id=res.run_id)
+    log = s.dispatch("runs.log", run_id=res.run_id)
+    return json.dumps([res.to_dict(), shown.to_dict(), log.to_dict()]) + capfd.readouterr().err
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "note == :v",
+        "id == :v",
+        "day > :v",
+        "cast(:v, 'integer') == id",
+        "date_trunc('month', :v) == day",
+        "json_get(note, '$.[" + MARKER + "') == 'a'",
+        "regexp_extract(note, '(" + MARKER + "') == :v",
+        "note == '" + MARKER + "'",
+        "id == '" + MARKER + "'",
+        "parse_date(note, '%" + MARKER + "') == day",
+    ],
+)
+def test_a_variable_and_a_literal_are_never_kept(lakes, capfd, expr, dry_run):
+    """However the query takes them: used, or refused by DuckDB, which repeats what it
+    refused."""
+    res = run(lakes, LAKE, ("filter", {"expr": expr}), vars={"v": MARKER}, dry_run=dry_run)
+    assert res.status in (Status.SUCCESS, Status.FAILED)
+    assert MARKER not in kept(lakes, res, capfd)
+
+
+def test_a_row_is_in_a_dry_run_s_report_and_nowhere_else(lakes, capfd):
+    lakes.dispatch("dataset.write", orders(2, note=MARKER), table="hr.notes").raise_for_error()
+    lakes.dispatch("dataset.write", orders(1), table="hr.kept").raise_for_error()
+    lakes.dispatch("dataset.contract", table="hr.kept", rules=UNIQUE).raise_for_error()
+    source = ("lake", {"table": "hr.notes"})
+    capfd.readouterr()
+    dry = run(lakes, source, ("write", {"table": "hr.kept"}), dry_run=True)
+    assert [row["note"] for row in dry.report["steps"][0]["sample"]] == [MARKER] * 2
+    assert dry.classification == "confidential"  # what the rows it shows are
+    real = run(lakes, source, ("write", {"table": "hr.kept"}))
+    for res in (dry, real):
+        refused(res, "CONTRACT_FAILED")
+        shown = s_json(lakes, res)
+        assert MARKER not in shown + capfd.readouterr().err
+    cast = run(lakes, source, ("filter", {"expr": "cast(note, 'integer') == 1"}))
+    assert MARKER not in kept(lakes, cast, capfd)
+
+
+def s_json(s: Any, res: Any) -> str:
+    """A call's run and log, as run history keeps them."""
+    shown = s.dispatch("runs.show", run_id=res.run_id)
+    return json.dumps([shown.to_dict(), s.dispatch("runs.log", run_id=res.run_id).to_dict()])
+
+
+def test_a_finding_is_as_strict_as_the_target_s_rows(lakes):
+    """An append's contract reads the rows the table holds too: rows of a stricter lake shown
+    by a contract that failed make the report as strict."""
+    lakes.dispatch("dataset.write", orders(2), table="hr.kept").raise_for_error()
+    lakes.dispatch("dataset.contract", table="hr.kept", rules=UNIQUE).raise_for_error()
+    res = run(lakes, LAKE, ("write", {"table": "hr.kept"}))
+    refused(res, "CONTRACT_FAILED")
+    assert res.report["steps"][0]["rows"] == 6 and res.classification == "confidential"
+
+
+def test_a_failed_run_changes_no_lake(lakes):
+    before = lake_files(lakes)
+    refused(
+        run(lakes, LAKE, ("filter", {"expr": "nothing > 1"}), write("sales.a")),
+        "EXPRESSION_INVALID",
+    )
+    assert lake_files(lakes) == before
+
+
+@pytest.mark.parametrize("again", ["id", "ID"])
+def test_a_step_that_makes_two_columns_of_one_name_is_refused(lakes, again):
+    """DuckDB would call the second one `id_1` in the file, without a word; a lake takes `id`
+    and `ID` as one."""
+    twice = ("raw", {"sql": f'SELECT id, note, amount AS "{again}" FROM {{0}}'})
+    res = run(lakes, LAKE, twice, write("sales.twice"))
+    error = refused(res, "DUPLICATE_COLUMNS")
+    assert f"`{again}`" in error.message and res.report["failed"] == "s2" and nothing_left(lakes)
