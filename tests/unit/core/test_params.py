@@ -1103,6 +1103,22 @@ class Passed(Params):
     words: tuple[str, ...] = field(default=(), metadata={"positional": True})
 
 
+@dataclass(frozen=True, kw_only=True)
+class Typed(Params):
+    lines: tuple[str, ...] | None = field(default=None, metadata={"as_typed": True})
+
+
+@pytest.mark.parametrize("line", ["null", "none", '["a","b"]', "[1]", "true", "", "a"])
+def test_an_as_typed_fields_words_are_text_from_the_cli(line):
+    """A sample line is what was typed: no list, no None, however it reads."""
+    for given in (line, [line]):  # one positional word, or a repeated flag
+        assert parse(Typed, {"lines": given}, from_cli=True).lines == (line,)
+    assert parse(Typed, {"lines": [line, "b"]}, from_cli=True).lines == (line, "b")
+    assert parse(Typed, {"lines": None}).lines is None  # Python's None is no word
+    with pytest.raises(HandlerError):
+        parse(Typed, {"lines": line})  # Python gives a list
+
+
 def test_a_rest_field_keeps_the_words_as_given_from_the_cli():
     """What an operation passes on to a tool (`toft storage test SCOPE -k name`) is never
     read as JSON or `none`: each word reaches the tool as typed."""

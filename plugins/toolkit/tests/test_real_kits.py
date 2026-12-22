@@ -3,6 +3,7 @@ faults in them. `pdftools` needs packages main lacks: tests/e2e/test_toolkit_e2e
 
 from __future__ import annotations
 
+import json
 import socket
 import threading
 
@@ -127,6 +128,21 @@ def test_regextests_sample_lines_are_not_kept(s):
     res = ok(s.dispatch("toolkit.regextest", pattern="([0-9]+)", lines=["LINE-MARKER 12", "x"]))
     assert res.report["matched"] == 1
     assert "LINE-MARKER" not in history(s)
+
+
+@pytest.mark.parametrize("line", ["null", '["a","b"]', "none"])
+def test_a_regextest_line_is_the_text_that_was_typed(cli, line):
+    code, out, err = cli("toolkit", "regextest", ".+", line, "--json")
+    assert code == 0, err
+    report = json.loads(out)["report"]
+    assert (report["lines"], [r["text"] for r in report["results"]]) == (1, [line])
+
+
+def test_splitfile_names_an_encoding_python_has_not(s):
+    put(s, "a.csv", "id\n1\n2\n")
+    given = {"scope": "raw", "name": "a.csv", "rows": 1, "to_scope": "work"}
+    e = error(s.dispatch("toolkit.splitfile", **given, encoding="zzz"), "BAD_ENCODING")
+    assert "encoding" in e.message and "--rows" not in e.message
 
 
 def test_netpath_times_a_port_of_this_machine(s):

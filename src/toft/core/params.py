@@ -481,8 +481,11 @@ def parse[P: Params](
             problems.append(f"`{key}` is internal and cannot be set directly")
             fixes.append(f"Remove `{key}`.")
         else:
-            words = isinstance(value, str | list) and not fields[key].metadata.get("rest")
-            try:  # a `rest` field's words stay as given
+            meta = fields[key].metadata
+            if from_cli and meta.get("as_typed") and isinstance(value, str):
+                value = [value]
+            words = isinstance(value, str | list) and not (meta.get("rest") or meta.get("as_typed"))
+            try:  # a `rest` or an `as_typed` field's words stay as given
                 value = _taken(value, hints[key], from_cli=from_cli and words)
             except _TooDeep:
                 problems.append(f"`{key}`: {_TOO_DEEP}")

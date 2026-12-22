@@ -75,6 +75,9 @@ def test_max_files_and_bad_settings(tmp_path, capsys):
     for bad in (["--rows", "1", "--size", "1"], [], ["--rows", "0"], ["--size", "-1"]):
         code, data, _ = run_util(sf, [str(path), *bad], {}, capsys)
         assert code == 2 and data["error"]["code"] == "BAD_SETTING", bad
+    code, data, _ = run_util(sf, [str(path), "--rows", "5", "--encoding", "zzz"], {}, capsys)
+    assert code == 2 and data["error"]["code"] == "BAD_ENCODING"
+    assert "'zzz'" in data["error"]["message"] and "cp1252" in data["error"]["hint"]
     code, data, _ = run_util(sf, [str(path), "--by", "nope"], {}, capsys)
     assert data["error"]["code"] == "NO_COLUMN" and "branch" in data["error"]["message"]
 

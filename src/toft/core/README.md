@@ -180,6 +180,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
 | `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
 | `params_of` | It holds the params of the operation another field names (`"operation"`). |
+| `as_typed` | A list of text whose words are that text from the CLI, whatever they look like: `null`, `none` and `["a", "b"]` are a line each (a kit's sample lines), where another list field reads them as no value or a JSON list. |
 | `rest` | A positional list of the words an operation passes on to a tool, kept as given (never read as JSON): the CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`). |
 
 A child call passes its caller, so it may set an `internal` field. An operation with a

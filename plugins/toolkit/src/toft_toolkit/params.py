@@ -213,6 +213,8 @@ class _Maker:
         more = {"positional": True} if meta.get("positional") else {}
         if meta.get("unrecorded"):
             more["unrecorded"] = True
+        if typing.get_origin(optional(kind)) is tuple and typing.get_args(optional(kind))[0] is str:
+            more["as_typed"] = True  # standalone, a word is its text and never JSON
         self.fields.append((own, kind, dataclasses.field(**given, metadata={"help": text, **more})))
 
     def _kind(self, item: dataclasses.Field[Any], kind: Any) -> Any:
