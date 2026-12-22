@@ -69,3 +69,20 @@ a failed run keeps nothing.
   - **The operations.** Ticket 82 tests `SavedPipelines` through stand-ins,
     `plugins/pipeline/tests/operations.py`. This ticket replaces them with the real ones,
     there and in the tests of tickets 83 and 84.
+- 2026-12-23, from ticket 83's review:
+  - **What run history keeps.** The report's `steps` and `writes` hold no row, no variable's
+    value and no rule's own text; `samples` and `verdicts` do. Keep the first two and never the
+    others. Run history itself keeps only numbers, yes/no and short text of a report
+    (`history_keys`), so naming the two lists there keeps nothing: put them in the run index, or
+    let history keep a list. Screen 22 (ticket 102) shows a past run from them.
+  - **`rows` below 1** is refused by the first source, in words about its `max_rows`. Refuse it
+    before the run starts, as `INVALID_PARAMS` about `rows`.
+  - **The plan's children.** `toft_pipeline.ops.child_call` makes the whole call of a source or
+    a write step, for the run. Plan with it too: a child with one param more or less is
+    `NOT_GRANTED`.
+  - **The document's `runtime`** is ignored by the runner. This ticket acts on it, or refuses it
+    until something does.
+  - **`allow_classification`.** The design promises `p.run(allow_classification=...)`
+    ("Classification, sources and limits"), and its signature of `pipeline.run` has no such
+    param. Settle which holds. If the param comes, the hint of `CLASSIFICATION_BLOCKED` in a run
+    (`toft_pipeline.report`) names it: it says now that a lake of that level is the way.
