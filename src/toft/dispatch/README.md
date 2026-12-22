@@ -527,7 +527,8 @@ the executor's module that gives back its own context to plan with.
 `Plan` holds the features, the answers (`Answer`: the call, its report and, for a read whose
 value is a `ScopedPath`, that path as data), the children
 (`Call`), the deferred writes (`DeferredGrant`, with `path_under` and the allocated `ids`),
-the runtime, the tenant and its environment, the run id, the call's temp scope and
+the outside paths it bound (`PlannedOutside`: `planner.child` binds a child's as the
+Dispatcher binds a call's, so another tenant's file is refused while planning), the runtime, the tenant and its environment, the run id, the call's temp scope and
 `planned_at`: main's local time, with its UTC offset, when planning started. The runtime
 fills `{date}` and `{time}` with it, so a folder planned before midnight is the one written
 after it.

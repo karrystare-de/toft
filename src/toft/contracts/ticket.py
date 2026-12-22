@@ -21,6 +21,7 @@ from toft.contracts.schema import (
     located_items,
     refuse_other_version,
 )
+from toft.core.scoped_paths import OutsidePlacement
 
 TICKET_SCHEMA_VERSION = 1
 
@@ -166,12 +167,64 @@ class DeferredGrant(WireContract):
         )
 
 
+@dataclass(frozen=True)
+class PlannedOutside(WireContract):
+    """An outside path main bound and checked while planning (another tenant's folder and
+    TOFT_HOME refused), as data, so the runtime binds the same path with no TOFT_HOME of its
+    own: `given` as the call gave it, `folder` made absolute, `root` its real path, the
+    identity of what it named (`device`, `inode`, None when nothing was there), which every
+    use compares to, and TOFT_HOME's volume (`home_device`), where a hard link is refused."""
+
+    WHERE: ClassVar[str] = "planned outside path"
+
+    given: str
+    folder: str
+    root: str
+    device: int | None = None
+    inode: int | None = None
+    home_device: int | None = None
+
+    @classmethod
+    def of(cls, given: str, placed: OutsidePlacement) -> PlannedOutside:
+        """What main found binding path `given` (`OutsidePath.placement`), to send."""
+        return cls(
+            given, placed.folder, placed.root, placed.device, placed.inode, placed.home_device
+        )
+
+    def placement(self) -> OutsidePlacement:
+        """It as the runtime binds the path from (`OutsidePath.placed`)."""
+        return OutsidePlacement(self.folder, self.root, self.device, self.inode, self.home_device)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "given": self.given,
+            "folder": self.folder,
+            "root": self.root,
+            "device": self.device,
+            "inode": self.inode,
+            "home_device": self.home_device,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any, where: str = WHERE) -> PlannedOutside:
+        return cls(
+            field_of(data, "given", str, where),
+            field_of(data, "folder", str, where),
+            field_of(data, "root", str, where),
+            field_of(data, "device", int | None, where, None),
+            field_of(data, "inode", int | None, where, None),
+            field_of(data, "home_device", int | None, where, None),
+        )
+
+
 @dataclass(frozen=True, kw_only=True, repr=False)
 class Ticket(WireContract):
     """Everything a runtime needs to run one job, given at the start: who and where (tenant,
     environment, runtime), the call (run id, operation, params, caller), the features and
     module configs it needs, and what it is allowed (answers, children, deferred writes). It
     names the job's temp scope and input value file, and never a path to a tenant's catalogs.
+    `outside` holds each outside path main bound for the call and its planned children, which
+    the runtime binds from it (it has no TOFT_HOME to check one against).
 
     `planned_at` is when main planned the call, with main's own UTC offset (never converted to
     UTC), so the runtime fills `{date}` and `{time}` with main's local time."""
@@ -195,6 +248,7 @@ class Ticket(WireContract):
     answers: tuple[Answer, ...] = ()
     children: tuple[Call, ...] = ()
     deferred: tuple[DeferredGrant, ...] = ()
+    outside: tuple[PlannedOutside, ...] = ()  # read as none when missing
     temp: str
     value_in: str | None = None
     planned_at: datetime
@@ -229,6 +283,7 @@ class Ticket(WireContract):
             "answers": [a.to_dict() for a in self.answers],
             "children": [c.to_dict() for c in self.children],
             "deferred": [d.to_dict() for d in self.deferred],
+            "outside": [o.to_dict() for o in self.outside],
             "temp": self.temp,
             "value_in": self.value_in,
             "planned_at": self.planned_at.isoformat(),
@@ -257,6 +312,9 @@ class Ticket(WireContract):
             children=tuple(Call.from_dict(x, at) for at, x in located_items(data, "children", w)),
             deferred=tuple(
                 DeferredGrant.from_dict(x, at) for at, x in located_items(data, "deferred", w)
+            ),
+            outside=tuple(
+                PlannedOutside.from_dict(x, at) for at, x in located_items(data, "outside", w)
             ),
             temp=field_of(data, "temp", str, w),
             value_in=field_of(data, "value_in", str | None, w, None),

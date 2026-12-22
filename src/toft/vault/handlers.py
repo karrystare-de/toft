@@ -682,7 +682,8 @@ class _Answer(ProfileHandler):
 
 
 class Resolve(_Answer):
-    """Resolve a profile for a call: platform, settings, connector values, classification."""
+    """Resolve a profile for a call: platform, settings, connector values, classification,
+    and whether it has a secret (never the secret), so a plan refuses one without."""
 
     name = "vault.resolve"
     history_keys = ()  # the ticket: no answer keeps any of its report
@@ -695,6 +696,7 @@ class Resolve(_Answer):
             "connector": row.connector,
             "classification": row.classification,
             "environment": row.environment,
+            "has_secret": row.has_secret,
         }
         return Outcome(report=report)
 

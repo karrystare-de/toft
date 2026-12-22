@@ -13,14 +13,16 @@ operation keeps to its ticket when it asks through its own context.
 Its vault keeps secrets in a `MemorySecrets`, never the OS keyring; `add_profile` adds a
 profile through `vault.add`, as a person would. `folder_link` and `remove_folder_link` make
 and remove a link to a folder, as a test of a planted link needs, on every system. `run_cli`
-runs the CLI in the test's process, as a terminal or not.
+runs the CLI in the test's process, as a terminal or not. `refused_imports` makes packages
+missing for a block, as a runtime without a plugin's driver has them.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -60,6 +62,40 @@ def remove_folder_link(path: Path) -> None:
         os.rmdir(path)
     else:
         os.unlink(path)
+
+
+class _RefusedImports:
+    """A meta-path finder that fails every import of the top-level packages it names."""
+
+    def __init__(self, names: frozenset[str]) -> None:
+        self.names = names
+
+    def find_spec(self, name: str, path: Any = None, target: Any = None) -> None:
+        if name.split(".")[0] in self.names:
+            raise ModuleNotFoundError(f"No module named {name!r} (refused by the test)", name=name)
+        return None
+
+
+@contextlib.contextmanager
+def refused_imports(names: Iterable[str]) -> Iterator[None]:
+    """Inside the block, the packages `names` (top-level import names, such as a plugin's
+    drivers) are not installed: each import of one fails, and those imported already are
+    forgotten. Afterwards `sys.modules` holds them again.
+
+        with refused_imports(["oracledb"]):
+            s.dispatch("db.probe", profile="erp")  # DRIVER_MISSING
+    """
+    refused = frozenset(names)
+    gone = {n: m for n, m in sys.modules.items() if n.split(".")[0] in refused}
+    for name in gone:
+        del sys.modules[name]
+    finder = _RefusedImports(refused)
+    sys.meta_path.insert(0, finder)
+    try:
+        yield
+    finally:
+        sys.meta_path.remove(finder)
+        sys.modules.update(gone)
 
 
 def without_runtimes(specs: Iterable[ModuleSpec]) -> tuple[ModuleSpec, ...]:

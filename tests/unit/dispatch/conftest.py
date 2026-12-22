@@ -15,12 +15,14 @@ from typing import Any, ClassVar
 
 import pytest
 
-from toft.contracts import ExecutionResult, Issue, Ticket
+from toft.contracts import ExecutionResult, Issue, PlannedOutside, Ticket
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
+from toft.core.scoped_paths import OutsidePath
+from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, RunLog, RunStart
 
 
@@ -83,11 +85,19 @@ def marker() -> str:
     return "hunter2-marker-secret"
 
 
+def planned_outside(path: Path, tenant: str = "acme") -> PlannedOutside:
+    """What main sends of outside path `path` once it has bound and checked it for `tenant`
+    while planning, as the planner does."""
+    bound = OutsidePath(path).bound(toft_home(), tenant, "the path")
+    return PlannedOutside.of(str(path), bound.placement())
+
+
 @pytest.fixture
 def make_ticket(tmp_path):
     """`make_ticket(operation, params, temp=None, **grants)`: a ticket made by hand, as main
     would hand it to a runtime: tenant `acme`, its temp folder `temp` (default the test's
-    `temp/`, made), and the `answers`, `children`, `deferred` and `caller` given."""
+    `temp/`, made), and the `answers`, `children`, `deferred`, `outside` (`planned_outside`)
+    and `caller` given."""
 
     def make(operation: str, params: dict | None = None, temp: Path | None = None, **grants):
         if temp is None:
@@ -105,6 +115,7 @@ def make_ticket(tmp_path):
             answers=grants.get("answers", ()),
             children=grants.get("children", ()),
             deferred=grants.get("deferred", ()),
+            outside=grants.get("outside", ()),
             temp=str(temp),
             planned_at=datetime.now().astimezone(),
         )

@@ -31,7 +31,7 @@ from toft.core.config import (
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name, redact
-from toft.core.scoped_paths import Outside, OutsidePath, scope_path
+from toft.core.scoped_paths import Outside, OutsidePath, OutsidePlacement, scope_path
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
 _INT_TEXT = re.compile(r"[+-]?[0-9]+")
@@ -599,19 +599,41 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     return REDACTED if hide else walked
 
 
-def bind_outside_paths[P: Params](params: P, home: Path, own: str) -> P:
+def bind_outside_paths[P: Params](
+    params: P,
+    home: Path,
+    own: str,
+    placed: Mapping[str, OutsidePlacement] | None = None,
+) -> P:
     """`params` with each `OutsidePath` field (alone, in a union or in a list) bound to tenant
     `own` in `home`, reaching what the field declares (its `outside` metadata, an `Outside`: a
     file to read unless it says otherwise), and checked: OTHER_TENANT_PATH, INSIDE_TOFT_HOME
     or HARD_LINKED_FILE, naming the field, never the path. A field that takes `SCOPE:PATH`
     (`Outside(scope_paths=True)`) keeps one unbound, for its handler to read in the scope:
     a relative path is taken from the working folder, which may be inside TOFT_HOME. The
-    Dispatcher calls it before a handler runs."""
+    Dispatcher calls it before a handler runs.
+
+    In a runtime, `placed` holds what main found binding each path while planning, by the
+    text given (the ticket's `outside`): each is bound from that (`OutsidePath.placed`), and
+    `home` is never used, as a runtime has no TOFT_HOME and would only guess one. A path main
+    did not bind is OUTSIDE_PATH_NOT_PLANNED."""
 
     def bind(value: OutsidePath, label: str, use: Outside) -> OutsidePath:
         if use.scope_paths and scope_path(value.given) is not None:
             return value
-        return value.bound(home, own, label, use)
+        if placed is None:
+            return value.bound(home, own, label, use)
+        placement = placed.get(value.given)
+        if placement is None:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "OUTSIDE_PATH_NOT_PLANNED",
+                f"`{label}` was not checked in main when the call was planned, and a runtime "
+                "has no TOFT_HOME to check it against",
+                "A job uses only the outside paths main planned: its own params' and its "
+                "planned children's. Give the path to the call in main.",
+            )
+        return value.placed(placement, own, label, use)
 
     changes: dict[str, Any] = {}
     for f in dataclasses.fields(params):
