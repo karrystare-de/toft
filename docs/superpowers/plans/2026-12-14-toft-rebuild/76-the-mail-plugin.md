@@ -8,7 +8,7 @@ on-premises Exchange, installed only in runtimes.
 **Blocked by:** 19 The vault, 21 File sources and targets, 23 Worker cursors, 27 Selection, auto
 install, expiry, locks and the runtime executor, 35 Reading files into Arrow
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "mail (`toft-mail`)", "The same verbs for every module that connects to
 something", "Shortcuts: the flows, combined", "Writing files (`FileTarget`)", "The download
