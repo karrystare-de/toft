@@ -17,7 +17,7 @@ import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
@@ -360,7 +360,13 @@ class Verify(CatalogHandler):
 class CacheParams(Params):
     clean: CacheTarget | None = field(
         default=None,
-        metadata={"help": "Delete this part of it, or `all`: the next bundle downloads it again."},
+        metadata={
+            "help": "Delete this part of it, or `all`: the next bundle downloads it again.",
+            "asks_first": dict.fromkeys(
+                get_args(CacheTarget),
+                "It is deleted from the cache: the next bundle that needs it downloads it again.",
+            ),
+        },
     )
     dry_run: bool = field(
         default=False, metadata={"help": "With --clean, say what would be deleted."}

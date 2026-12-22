@@ -30,6 +30,7 @@ from toft.session import Session, operations
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
 
+from ..conftest import opens
 from .conftest import (
     START_S,
     Browser,
@@ -42,10 +43,11 @@ from .conftest import (
 
 ACME = "/api/levels/acme/"
 MARKER = "Zq7-plum-orchard-9931"
-OFFERED = [
+LISTED = [
     o for o in operations()
     if not (o.hidden or o.child_only) and o.needs_tenant and commands.why_not(o) is None
 ]  # fmt: skip
+OFFERED = [o for o in LISTED if opens(o.handler)]
 
 
 # what a form does not say: how a command line or code gives a value
@@ -88,7 +90,7 @@ def ran(up: Setup, operation: str) -> list[dict[str, Any]]:
 
 def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(start):
     listed = start().browser.get(f"{ACME}commands").json()["operations"]
-    assert [o["name"] for o in listed] == sorted(o.name for o in OFFERED)
+    assert [o["name"] for o in listed] == sorted(o.name for o in LISTED)
     by_name = {o["name"]: o for o in listed}
     assert by_name["db.download"]["in"] == "runtime"
     assert "archived" not in by_name["storage.gc"]["help"] and by_name["storage.gc"]["tier"] == "S1"
@@ -119,6 +121,29 @@ def test_one_a_page_does_not_offer_is_refused_by_the_server_too(start, operation
     ]
     for reply in replies:
         assert reply.error["code"] == code and says in reply.error["hint"]
+    assert up.calls == []
+
+
+def test_the_list_reads_no_form(start, monkeypatch):
+    """A kit's params are in its script, and there are 183: only the one that is opened loads."""
+
+    def refuse(info: OperationInfo) -> Any:
+        raise AssertionError(f"the params of {info.name} were read")
+
+    monkeypatch.setattr(OperationInfo, "params_cls", property(refuse))
+    names = {o["name"] for o in start().browser.get(f"{ACME}commands").json()["operations"]}
+    assert "toolkit.csvdoctor" in names
+
+
+def test_a_kit_that_is_not_ready_says_so_where_its_form_would_be(start):
+    up = start()
+    for info in (o for o in LISTED if o not in OFFERED):
+        for reply in (
+            up.browser.get(f"{ACME}commands/{info.name}"),
+            begin(up.browser, info.name),
+        ):
+            assert reply.error["code"] == "KIT_NOT_READY"
+            assert reply.error["hint"].startswith("Run it standalone: uv run ")
     assert up.calls == []
 
 

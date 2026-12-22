@@ -90,6 +90,7 @@ class ListKits(CatalogHandler):
 
     name = "toolkit.list"
     params_cls = ListParams
+    reads_only = True  # the kits' files alone: `show` loads a kit's script
     history_keys = ("count",)
 
     def on_handle(self, request: Request) -> Outcome:

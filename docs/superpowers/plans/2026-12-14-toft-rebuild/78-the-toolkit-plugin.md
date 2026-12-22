@@ -70,6 +70,9 @@ kit", "The toolkit plugin (`toft-toolkit`)", "The plugin catalog", "Catalogs"
     kits' part of a command's start fell from about 80 ms of processor time to 14. A kit
     edited since is caught when it is used (its file's hash), by `toolkit.list` and by
     `toft doctor`.
+  - The console (ticket 47) lists every kit, and reads a kit's params when its form is opened. A
+    kit that isn't ready says so there, with the command that runs it on its own. A kit asks
+    nothing first of its own: `if_exists` does, for what it would write over.
   - An input the kit changed is found out after the run, not prevented: on neither system can
     toft give a script it imports a file that it may read and not write.
   - `TOFT_KIT_CACHE` moves the cache of the `kit` command alone. Through toft it is always
