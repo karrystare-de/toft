@@ -145,16 +145,13 @@ def read_durations(root: Path) -> dict[str, float]:
     return {str(f): float(s) for f, s in json.loads(path.read_text(encoding="utf-8")).items()}
 
 
-def test_file_sizes(root: Path, testpaths: Iterable[str]) -> dict[str, int]:
+def file_sizes(root: Path, testpaths: Iterable[str]) -> dict[str, int]:
     """The size in bytes of each test file under `testpaths`, by its path from `root`."""
     return {
         path.relative_to(root).as_posix(): path.stat().st_size
         for top in testpaths
         for path in sorted((root / top).rglob("test_*.py"))
     }
-
-
-test_file_sizes.__test__ = False  # not a test, for all its name
 
 
 def with_new(stored: Mapping[str, float], sizes: Mapping[str, int]) -> dict[str, float]:
@@ -174,10 +171,10 @@ SPREAD = 0
 
 
 def deal(seconds: Mapping[str, float], count: int) -> dict[str, int]:
-    """The part, 1 to `count`, of each file, so the parts take about as
-    long: the longest file first, each to the part with the least time so far. A file longer
-    than a part's share (the total over `count`) is SPREAD instead, since no part holding it
-    whole could take less, and every part starts with its share of those files."""
+    """The part, 1 to `count`, of each file, so the parts take about as long: the longest file
+    first, each to the part with the least time so far. A file longer than a part's share (the
+    total over `count`) is SPREAD instead, since no part holding it whole could take less, and
+    every part starts with its share of those files."""
     share = sum(seconds.values()) / count
     spread = {f for f, s in seconds.items() if count > 1 and s > share}
     parts = dict.fromkeys(spread, SPREAD)
@@ -244,7 +241,7 @@ def pytest_configure(config: pytest.Config) -> None:
     if (part := config.getoption("part")) is not None:
         index, count = part
         root = config.rootpath
-        sizes = test_file_sizes(root, config.getini("testpaths") or ["."])
+        sizes = file_sizes(root, config.getini("testpaths") or ["."])
         times = with_new(read_durations(root), sizes)
         config.stash[_SPLIT] = (index, count, deal(times, count))
     # Under xdist only the controller records: it receives every worker's reports.

@@ -32,7 +32,7 @@ def _repo_test_files() -> list[str]:
 
 
 def _sizes() -> dict[str, int]:
-    return root_conftest.test_file_sizes(ROOT, ["tests", "plugins"])
+    return root_conftest.file_sizes(ROOT, ["tests", "plugins"])
 
 
 def _stored() -> dict[str, float]:
