@@ -489,8 +489,11 @@ class Catalog:
 
 def _make_private_file(path: Path) -> None:
     """An empty file at `path`, unless one is there: private (0600) before SQLite writes
-    anything into it, or into the files it makes beside it, which take its mode."""
-    os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+    anything into it, or into the files it makes beside it, which take its mode. One that is
+    there is not opened: POSIX drops every lock this process has on a file, another
+    connection's of SQLite too, when any handle to it closes."""
+    with contextlib.suppress(FileExistsError):
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
 
 
 @contextmanager

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -433,6 +434,43 @@ def test_a_catalog_that_came_first_is_kept_with_what_it_holds(path, monkeypatch)
 
     assert came == ["probe.sqlite"]
     assert names(path.parent) == ["probe.sqlite"]
+
+
+def test_a_catalog_another_thread_made_just_now_is_opened_by_sqlite_alone(path, monkeypatch):
+    """POSIX drops every lock a process has on a file when it closes any handle to it: with
+    its locks gone, another process folds in and deletes the -wal file this one writes to."""
+    opened: list[str] = []
+    system_open = os.open
+
+    def watched(file, *args, **kwargs):
+        fd = system_open(file, *args, **kwargs)
+        opened.append(Path(file).name)
+        return fd
+
+    theirs = Probe(path)
+
+    class MadeMeanwhile(type(path)):
+        def exists(self, **kwargs):
+            assert not super().exists(**kwargs)  # the look was a moment too early
+            theirs.execute("INSERT INTO a (v) VALUES ('one')")
+            opened.clear()
+            return False
+
+    monkeypatch.setattr(os, "open", watched)
+    with contextlib.closing(theirs):  # it opens only once the other has looked
+        with Probe(MadeMeanwhile(path)) as ours:
+            assert ours.query("SELECT v FROM a") == [{"v": "one"}]
+        assert opened == []
+
+        read = (
+            "import sqlite3, sys; sqlite3.connect(sys.argv[1]).execute('SELECT * FROM a').close()"
+        )
+        subprocess.run([sys.executable, "-c", read, str(path)], check=True, timeout=60)
+        assert path.with_name("probe.sqlite-wal").exists()  # it saw that this process has it
+        theirs.execute("INSERT INTO a (v) VALUES ('two')")
+        con = sqlite3.connect(path)
+        assert con.execute("SELECT v FROM a").fetchall() == [("one",), ("two",)]
+        con.close()
 
 
 @pytest.mark.parametrize(("setting", "order"), [("FULL", ["flushed", "moved"]), ("OFF", ["moved"])])
