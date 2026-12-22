@@ -1428,8 +1428,9 @@ after it.
 ## Runs (module `runs`)
 
 - **`RunCatalog`** holds, for each run: id, operation, module, tenant, environment,
-  parent_run_id, caller, session token, status, started_at, finished_at, sanitized params, the
-  result contract, and `artifacts` (the ids the operation touched).
+  parent_run_id, caller, session token, what opened that session (a notebook and its name, a
+  script, the CLI, the console), the runtime it ran in, status, started_at, finished_at,
+  sanitized params, the result contract, and `artifacts` (the ids the operation touched).
 - The Dispatcher writes through the `RunStore` protocol that `runs` implements, injected when
   the session is built.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
@@ -1440,6 +1441,8 @@ after it.
   output) is kept with its run, redacted the way errors are, and capped at
   `RunsConfig.max_log_bytes` (1 MiB *(owner)*; the end is kept, and the log says what was cut).
   Logs older than `RunsConfig.keep_log_days` (30 *(owner)*) are pruned; the run record stays.
+  A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
+  time, so a long one is followed and read back quickly *(ticket 46)*.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
   then ended) and records it as `cancelled`, as Ctrl-C does. The console's Runs and jobs
   screen has the button.
@@ -1450,8 +1453,9 @@ after it.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value). `runs.preset_run(name, **overrides)` runs it. Presets are artifacts (`preset`).
-- **Operations:** `runs.list`, `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`,
-  `runs.rerun` and the preset operations. `runs.list --where KEY=VALUE` filters on a key run
+- **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
+  leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun` and the preset
+  operations. `runs.list --where KEY=VALUE` filters on a key run
   history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
   SQLite would otherwise read as 1 or 0.
 - A call stopped with Ctrl-C is recorded as `cancelled`. A pipeline's dry run is labelled
@@ -5744,8 +5748,9 @@ CLI stays for small lookups, record changes and triggers.
 - **Web first.** It runs in the owner's browser. An optional pywebview window that wraps the
   same app may come later.
 - **Stack:** Vue 3, TypeScript and Vite for the front end, built to static files and served by
-  a small server in `src/toft/console/` that dispatches through `toft.init` sessions. The
-  server library is left to the builder (A/B under the `AGENTS.md` rule).
+  a small server in `src/toft/console/` that dispatches through sessions of its own. The
+  server is built on Tornado, and the built files are committed (`src/toft/console/web`), so
+  using the console needs no Node; CI builds them again and compares *(ticket 46)*.
 
 ### Security
 
@@ -5753,7 +5758,8 @@ CLI stays for small lookups, record changes and triggers.
 - **A token made at each start,** passed once in the URL it opens and kept in a cookie for the
   session *(call)*. Every request needs it.
 - **Host and Origin validation** refuses any request whose `Host` is not the console's own address,
-  or whose `Origin` is another site.
+  or whose `Origin` is another site. What the token does not stop (whoever has the link, the
+  owner's other programs) is in the console's README.
 - **It never shows a secret.** Profiles show names, platforms and settings only.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
@@ -6181,8 +6187,6 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
   functions share one implementation (they should).
 - The project template's exact sample test and its file name, and the version bounds of its
   dev tools at build time (lower bound and a cap on the next major, as every dependency).
-- The console's server library, its front-end test tools, and how the built front end ships
-  with the checkout (A/B under the `AGENTS.md` rule).
 - The `sessions` catalog's layout, how a kernel names its notebook in JupyterLab and VS Code,
   and how a worker runs apart from its kernel's process group on each OS.
 - How the architecture checker recognises a path that is not a scoped path.

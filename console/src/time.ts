@@ -25,16 +25,6 @@ export function wholeMoment(iso: string | null | undefined): string {
   return `${day} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
 }
 
-/** How long ago `iso` was, for something that still runs. */
-export function since(iso: string | null | undefined, now = new Date()): string {
-  const at = read(iso)
-  if (!at) return NONE
-  const s = Math.max(0, Math.round((now.getTime() - at.getTime()) / 1000))
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  return m < 60 ? `${m}m ${two(s % 60)}s` : `${Math.floor(m / 60)}h ${two(m % 60)}m`
-}
-
 /** How long until `iso`. */
 export function until(iso: string | null | undefined, now = new Date()): string {
   const at = read(iso)

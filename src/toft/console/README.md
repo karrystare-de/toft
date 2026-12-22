@@ -1,0 +1,188 @@
+# console: `toft console`, toft's web app
+
+The console is where the owner works with what toft holds, in the browser. It is a caller like
+the command line: whatever its page does is an operation, run through a session, so it is
+permitted, recorded and shown in run history as any other call.
+
+This folder is its server. The page it serves is written in [`console/`](../../../console/README.md)
+at the top of the checkout and built into `web/`, which is committed: using the console needs no
+Node.
+
+## Start it
+
+```sh
+toft console                    # opens the browser; Ctrl-C stops it
+toft --tenant acme console      # opens at a tenant
+toft console --no-browser       # prints the link instead
+cd ~/work
+/path/to/toft/run.sh acme       # the same, with this folder as TOFT_HOME (run.bat on Windows)
+```
+
+`run.sh [TENANT]` and `run.bat [TENANT]` set `TOFT_HOME` to the folder they are run in and start
+the console from the checkout's own `.venv`. Run them from your work folder: inside the checkout
+they are refused (`HOME_IN_CHECKOUT`). They set no `TOFT_TENANT`: with one set in your shell, a
+session of any other tenant is refused, in the console too.
+
+Ctrl-C, or `SIGTERM`, stops the console and closes its sessions. A job that runs goes on, as when
+a kernel ends. Closing the window it runs in on Windows gives it no time to close them: they show
+as open until they expire, or until **Finish now**.
+
+## The page
+
+- **Levels.** The switcher has personal, every tenant, and Global. The page's address names the
+  level (`/l/acme/runs`), and everything a page asks is asked of that level's session. A personal
+  artifact seen from a tenant says `personal, read-only`. Global shows counts, never a tenant's
+  runs.
+- **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
+  status, where a run ran, module, environment, what started it and when; or type part of an
+  operation, of what it was about, or of a run id. Text with `=` is a param that run history
+  keeps, as `toft runs list --where` takes it: `table=sales.orders`. Filters are in the address,
+  so back, forward and a reload keep them.
+- **A run's page** has its params (sanitized before they were kept), its result or why it failed
+  and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
+  follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
+  whichever session started the job.
+- **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
+  what a dead kernel left. A session that is still open somewhere is left as it is
+  (`SESSION_LIVE`): close it there.
+- **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
+  `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
+  question.
+- **Screens in grey are not built yet**, and say what they will be for.
+
+## What is recorded
+
+What changes something is a recorded run, with **the console** as what started it. What the page
+only reads (a list, a run, a log that is followed) is read with recording off (`Session.read`), so
+looking around adds nothing to `toft runs list`. Reading does count as use: a level's session does
+not expire while its page is open.
+
+A level's session opens the first time that level is asked for something. As `toft.init()` does,
+that finishes the level's expired sessions.
+
+## Who can use it
+
+It listens on `127.0.0.1` only, on a port the system picks. Each start makes a token of 256 random
+bits. The link the browser is opened with carries it, once: the answer puts it in a cookie
+(`HttpOnly`, `SameSite=Strict`) and leads to an address without it.
+
+Before anything reads a request further, a file's too, it is refused unless:
+
+- its `Host` is `127.0.0.1:PORT`, given once. `localhost`, or a site's name that was made to lead
+  here (DNS rebinding), is another host;
+- its `Origin`, if it has one, and its `Sec-Fetch-Site` are the console's own. A change must have
+  an `Origin`;
+- it carries the token in the cookie, and nowhere else.
+
+The page itself may run only the console's own files (`Content-Security-Policy`), and no other page
+may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
+as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202E⟩`.
+
+**What this does not stop:**
+
+- *Whoever has the link.* It works for as long as the console runs, in any browser of this
+  machine. It is printed only when the browser was not opened, or to a terminal.
+- *Another program of yours.* It can read the browser's cookies, the command line the browser was
+  started with (which has the link), or toft's catalogs themselves.
+- *Another program that listens on `127.0.0.1`.* Cookies ignore ports, so the browser sends it the
+  console's cookie if you open its page. Its page cannot ask the console anything, but the program
+  has seen the token. Two consoles do not mix: the cookie's name has the port.
+- *Another user of this machine* who can reach your `127.0.0.1` still needs the token.
+
+## Limits
+
+One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`. Levels
+do not wait for each other. A request's body is at most 1 MiB and its headers 32 KiB; a client has
+15 s to send a request and as long to read the answer; 100 connections at once (`Limits` in
+`server.py`). A log comes in parts of 128 KiB, and the page holds about a million characters of it.
+
+## Add a screen
+
+A screen has two parts, and one line in a table ties it to the navigation.
+
+**1. What it asks.** Add `screens/<name>.py` here, with a function for each thing the page asks and
+their `ROUTES`, and add those to `ROUTES` in `screens/__init__.py`:
+
+```python
+"""Screen 29, Artifacts: find artifacts, tag one."""
+
+from toft.console.screens.base import Action, Asked, Report, Route
+
+
+def find(asked: Asked) -> Report:
+    return asked.read("artifacts.find", **asked.given)
+
+
+def tag(asked: Action) -> Report:
+    return asked.do("artifacts.tag", id=asked.path["id"], **asked.given)
+
+
+def untag(asked: Action) -> Report:
+    return asked.do("artifacts.untag", id=asked.path["id"], **asked.given)
+
+
+ROUTES = (
+    Route("GET", "artifacts", find, takes=("text", "type")),
+    Route("POST", "artifacts/{id}/tag", tag, takes=("tags",)),
+    Route("POST", "artifacts/{id}/untag", untag, takes=("tags",)),
+)
+```
+
+A `GET` can only `read` (an S0 operation, recorded as no run); a `POST` can `do` (a recorded run).
+Both only call operations: a screen that needs something no operation gives needs an operation, in
+the module that owns the data. An unknown name in a request is refused before the function runs;
+what the names hold is the operation's to parse, as the command line's words are. An operation's
+error reaches the page with its hint. An operation whose answer may hold a secret does not belong
+here: no answer may.
+
+**2. Its page.** Write its view in `console/src/screens/<name>/` and give the screen's line in
+`console/src/screens.ts` its `pages`. The addresses, the navigation, the level switcher and the
+browser's title follow from that line. How, and the parts to build it from:
+[console/README.md](../../../console/README.md).
+
+Test the first part with the fake session of `tests/unit/console/conftest.py` (which operations are
+asked, with recording on or off), the second in `console/tests/`.
+
+## What the page asks
+
+Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
+`{"error": {"code", "message", "hint"}}`.
+
+| Request | Operation |
+| --- | --- |
+| `GET /api/start` | `tenant.list`: the levels, and the one to open at |
+| `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
+| `GET …/runs/counts` | `runs.counts` |
+| `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |
+| `GET …/runs/RUN_ID/log` | `runs.log`, its end; `after=` or `before=` a byte |
+| `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
+| `GET …/sessions` | `sessions.list` |
+| `POST …/sessions/TOKEN/finish` | `sessions.finish` |
+
+It is for the console's own page, which is built with it, and changes with it.
+
+## When something is refused
+
+| Code | What to do |
+| --- | --- |
+| `NO_TOKEN` | The page is of a console that stopped, or the cookie is gone. Open the link of the one that runs, or start it again. |
+| `NOT_THIS_ADDRESS`, `ANOTHER_SITE` | Use the address the console printed, not `localhost`. |
+| `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
+| `LEVEL_BUSY` | A call of the level still runs. Try again when it ended. |
+| `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
+| `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
+| `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
+| `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --all-extras` in the checkout. |
+| `HOME_IN_CHECKOUT` | Start it from your work folder. |
+
+## Files
+
+| File | What it has |
+| --- | --- |
+| `command.py` | `toft console`: opening the browser, stopping on a signal. |
+| `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
+| `guard.py` | Which requests are answered, and the token. |
+| `levels.py` | A session and a thread for each level. |
+| `screens/` | What each screen may ask: its routes. |
+| `pages.py` | The built page, read once at the start and answered by exact path. |
+| `web/` | The built page. Never edit it: build it from `console/`. |

@@ -1,0 +1,106 @@
+# The console's front end
+
+The page of `toft console`: Vue 3, TypeScript and Vite. Its server, and what the console does for
+the person using it, are in [src/toft/console/README.md](../src/toft/console/README.md).
+
+You need Node (22.13 or later) only to change it. The build is committed, in
+`src/toft/console/web/`.
+
+```sh
+cd console
+npm ci --ignore-scripts         # the packages the lock file names, none of their scripts run
+npm run check                   # lint, types and tests, as CI runs them
+npm run build                   # writes ../src/toft/console/web: commit it with your change
+npm run dev                     # builds again at every change; reload the page of a toft console
+```
+
+CI builds the page again and fails when it is not what is committed.
+
+## Where things are
+
+| Path | What it has |
+| --- | --- |
+| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages. |
+| `src/screens/<name>/` | A screen's pages, and what only they use. |
+| `src/shell/` | What is around every page: the navigation, the header, Global. |
+| `src/components/` | The parts screens are made from. |
+| `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
+| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. |
+| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. |
+| `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
+| `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). |
+
+## Add a screen
+
+Its server part comes first: "Add a screen" in the server's README. Then:
+
+1. Write its view, `src/screens/<name>/<Name>Page.vue`. It gets `level`, and each `:name` of its
+   address, as props. It is made anew for each level and address, so it needs no clearing.
+
+   ```vue
+   <script setup lang="ts">
+   import { shallowRef } from 'vue'
+   import { get, inLevel, post } from '../../api'
+   import ErrorBox from '../../components/ErrorBox.vue'
+   import KeyButton from '../../components/KeyButton.vue'
+   import { attempt, changed } from '../../notices'
+   import { usePoll } from '../../poll'
+   import { visible } from '../../text'
+
+   const props = defineProps<{ level: string }>()
+   const found = shallowRef<{ id: string; name: string }[]>([])
+   const { failure, now } = usePoll<{ artifacts: { id: string; name: string }[] }>({
+     ask: (signal) => get(inLevel(props.level, 'artifacts'), { type: 'lake' }, signal),
+     got: (answer) => { found.value = answer.artifacts },
+     every: () => 5000, // null: only when something changes
+   })
+   async function star(id: string): Promise<void> {
+     const ask = (what: string) => post(inLevel(props.level, 'artifacts', id, what), { tags: ['star'] })
+     if (await attempt(() => ask('tag'))) changed('Tagged it star.', () => ask('untag'))
+     await now()
+   }
+   </script>
+
+   <template>
+     <section class="page">
+       <h1>Artifacts</h1>
+       <ErrorBox v-if="failure" :issue="failure" retry @retry="now" />
+       <div v-for="one in found" :key="one.id">
+         {{ visible(one.name) }} <KeyButton alike small @press="star(one.id)">Star</KeyButton>
+       </div>
+     </section>
+   </template>
+   ```
+
+2. Give the screen's line in `src/screens.ts` its `pages`, as `RUNS` has them:
+
+   ```ts
+   {
+     number: 29, label: 'Artifacts', path: 'artifacts',
+     about: 'Everything toft keeps, by type, tag and link.',
+     pages: [
+       { path: 'artifacts', view: ArtifactsPage, title: 'Artifacts' },
+       { path: 'artifacts/:id', view: ArtifactPage, title: 'Artifact' },
+     ],
+   }
+   ```
+
+   Its navigation entry is no longer grey, its addresses work, and switching level stays on it.
+
+3. Test it through the whole page: `await open('/l/acme/artifacts', { '/api/levels/acme/artifacts':
+   … })` gives a page to read, `click` and `press` keys on, and what the server was asked.
+
+## What every screen keeps to
+
+- **A button is a `KeyButton`**, and shows its key: `keys="Alt+P"` for one that is there once,
+  `alike` for one in every row. ESLint refuses a plain `<button>`. One that can't be pressed yet
+  stays, and says why: `unavailable="Not built yet: …"`.
+- **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
+  param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
+  `style="…"` by the console's Content-Security-Policy: use a class.
+- **Nothing to show is an `EmptyState`** that says what to do next. An error is an `ErrorBox`, with
+  its hint.
+- **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). One
+  that can is not: its notice has Undo (`changed('…', undo)`).
+- **Nothing is fetched from another site**: no CDN, font or image. A new package needs a reason, an
+  exact version, and no install script.

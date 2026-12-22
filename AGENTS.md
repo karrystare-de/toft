@@ -93,7 +93,8 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `config_cls`, `handlers`, `owns_scope`, `artifact_types`, `connector_configs`). Engines live
   in `<module>/types/<engine>/`.
 - The console's server lives in `src/toft/console/`; its front end (Vue 3, TypeScript, Vite)
-  lives in `console/`.
+  lives in `console/`, and its build is committed in `src/toft/console/web/` (never edit it:
+  build it). To add a screen, see "Add a screen" in both READMEs.
 - Create tenants with `toft tenant create NAME`; every other operation runs in a tenant or in
   personal.
 
@@ -283,6 +284,10 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     #
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6  # one CI part
 uv run toft --version
 uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
+# front end changes, from console/ (Node 22.13 or later); commit what the build writes:
+npm ci --ignore-scripts
+npm run check                              # lint, types and tests
+npm run build                              # src/toft/console/web, which CI builds again and compares
 # toolkit changes, from toolkit/ (all its tests, or only the kits you changed):
 uv sync --locked
 uv run ruff check . && uv run ruff format --check .
