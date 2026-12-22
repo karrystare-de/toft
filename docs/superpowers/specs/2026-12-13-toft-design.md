@@ -500,6 +500,12 @@ toft code a module or plugin may import.
   - **Opening:** numbered migrations recorded in `PRAGMA user_version`, each applied inside
     `BEGIN IMMEDIATE`. A file migrated by a newer toft is refused. WAL mode, `busy_timeout`,
     foreign keys on.
+  - **A new catalog *(ticket 106)*** is made and migrated in a file beside its place, flushed
+    once and moved in, never over one that is there. Processes that open it at once don't
+    wait for each other, and one killed on the way leaves no half-made file. It is made in
+    place, under SQLite's lock, only on a volume without hard links, where an old catalog's
+    `-wal` or `-journal` file still stands, and where its name is a link that leads nowhere
+    yet.
   - **Methods:** `transaction()` (a context manager) and `query`/`execute` helpers returning
     typed rows.
   - Subclasses add their tables as migrations. The base has no domain tables.
