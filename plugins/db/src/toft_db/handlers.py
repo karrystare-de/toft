@@ -87,7 +87,7 @@ class Probe(DbHandler):
     name = "db.probe"
     params_cls = ProbeParams
     verb = "probe"
-    history_keys = ("platform", "ok", "server", "user")
+    history_keys = ("platform", "ok", "server")  # never the login: it is sensitive, as in a dsn
 
 
 class List(DbHandler):
