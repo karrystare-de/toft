@@ -8,7 +8,7 @@ start. The result is classified as strictly as the strictest lake the query can 
 
 **Blocked by:** 31 Lake tables, read and written in main
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "SQL", "Settled when it was built (Task 19)", "`toft.core`" (`toft.core.sql`)
 
