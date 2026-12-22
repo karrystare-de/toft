@@ -14,6 +14,7 @@ must tolerate a partial init.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -205,6 +206,21 @@ def child_result(result: ExecutionResult, check: bool = True) -> ExecutionResult
         raise
 
 
+def child_errors(result: ExecutionResult) -> tuple[Issue, ...]:
+    """The errors of a child call, as its parent's own: each hint names the child run."""
+    return tuple(
+        dataclasses.replace(e, hint=with_child_run(e.hint, result.run_id)) for e in result.errors
+    )
+
+
+def raised_or_errors(result: ExecutionResult) -> tuple[Issue, ...]:
+    """`child_errors` of a child call made with `check=False` for what it gives all the same (a
+    partial write's rows): one that only raised gave nothing to keep, so its error is raised."""
+    if not result.ok and not result.report:
+        child_result(result)
+    return child_errors(result)
+
+
 def with_child_run(hint: str | None, run_id: str) -> str:
     """`hint` with a note naming the failed child run. A note from further down becomes how
     many levels down the call failed, and in which run, so a deep chain stays one short note."""
@@ -300,6 +316,13 @@ class Handler(ABC):
         runs (features, reads answered now, children, deferred writes; see `Planner`). Main
         has already added the plugin's base feature and planned every `complete="profile"`
         param."""
+
+    @classmethod
+    def runtime_call(cls, params: Params, planner: Planner) -> tuple[str, Mapping[str, Any]] | None:
+        """Optional, for a main operation whose work is one call of a runtime operation (a saved
+        query's fetch is db's): that operation and its params, so an explain can say what the
+        call needs. `planner` answers main's questions, as in `plan`. None: it makes none."""
+        return None
 
     def on_init(self, context: HandlerContext) -> None:  # noqa: B027 - optional hook
         """Optional: make sure the config and drivers are usable, open long-lived resources."""

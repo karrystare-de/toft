@@ -123,6 +123,7 @@ from toft.dispatch.handler import (
     moved_hint,
     value_required_error,
 )
+from toft.dispatch.handoff import HandedBy, HandOff, handed_on, refuse_hand_off, refuse_target
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
 from toft.dispatch.planner import Planner
 from toft.dispatch.runlog import Capture, RunLog, capturing
@@ -175,7 +176,7 @@ class RunStart:
     session's (its token, for a notebook's or a script's). `started_at` is when it started
     (the Dispatcher's clock; a run a runtime sent back keeps the runtime's), None for now
     by the store's own clock. `opener` is what opened the session, None when the
-    Dispatcher was not told."""
+    Dispatcher was not told. `handed_by` is the run that handed this call over (`HandOff`)."""
 
     run_id: str
     operation: str
@@ -190,6 +191,7 @@ class RunStart:
     params: dict[str, Any]
     started_at: datetime | None = None
     opener: Opener | None = None
+    handed_by: str | None = None
 
 
 class RunStore(Protocol):
@@ -634,6 +636,7 @@ class Dispatcher:
         from_cli: bool,
         raw: dict[str, Any],
         quiet: bool = False,
+        handed_by: HandedBy | None = None,
     ) -> ExecutionResult:
         rules = self._rules
         ticket = rules.ticket_call if caller is None else None  # a runtime's own call
@@ -676,9 +679,10 @@ class Dispatcher:
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
-                result = self._outcome(cls, request)
+                result = self._outcome(cls, request, handed_by)
+            result, given = self._open_handed(result, HandedBy(None, capture))
             self._keep_if_open(cls, result, frame, recorded=False)
-            return result
+            return given
         # the outermost recorded run keeps the call's log; each run adds its secrets to it
         call = Capture(self._store.max_log_bytes) if capture is None else capture
         call.add_secrets(secret_values(params))
@@ -700,17 +704,40 @@ class Dispatcher:
             params=sanitize(params, scrub=Scrubber(call.secrets).scrub),
             started_at=started,
             opener=self._opener,
+            handed_by=handed_by.run_id if handed_by is not None else None,
         )
         note = self._record("started", lambda: self._store.started(start))
         try:
             with self._in(cls.module, frame), _caught(frame):
-                result = self._outcome(cls, request)
+                result = self._outcome(cls, request, handed_by)
+            if handed_by is not None and handed_by.capture is not None:
+                handed_by.capture.add_secrets(call.secrets)
+            result, given = self._open_handed(result, HandedBy(run_id, call))
             if not self._keep_if_open(cls, result, frame, recorded=True):
                 note = self._finished(result, cls.history_keys, frame) or note
         except BaseException as exc:  # Ctrl-C, SIGTERM: the run did not finish
             self._cancelled(run_id, frame, exc)
             raise
-        return _noted(result, note)
+        return _noted(given, note)
+
+    def _open_handed(
+        self, result: ExecutionResult, by: HandedBy
+    ) -> tuple[ExecutionResult, ExecutionResult]:
+        """Make the call that a finished one, `by`, hands off as `result`, at the top level;
+        `result` as its run ends, and what its caller gets. Both are `result` for any other."""
+        off = result.value
+        if not isinstance(off, HandOff):
+            return result, result
+        opened = self._dispatch(
+            off.operation,
+            None,
+            caller=None,
+            parent_run_id=None,
+            from_cli=False,
+            raw=dict(off.params),
+            handed_by=by,
+        )
+        return handed_on(result, opened, off.own)
 
     def _hands_on(self, runs: tuple[str, ...]) -> bool:
         """Whether the call in progress may open a child's cursor, to hand it on as its own:
@@ -864,7 +891,9 @@ class Dispatcher:
         finally:
             self._frame.reset(token)
 
-    def _outcome(self, cls: type[Handler], request: Request) -> ExecutionResult:
+    def _outcome(
+        self, cls: type[Handler], request: Request, handed_by: HandedBy | None = None
+    ) -> ExecutionResult:
         """The result of running the request, a failure included."""
         run_id, operation = request.run_id, request.operation
         notes: list[Issue] = []  # what went wrong around the call, though not in it
@@ -872,6 +901,9 @@ class Dispatcher:
             outcome = self._run(cls, request, notes)
             if not isinstance(outcome, Outcome):
                 raise TypeError("on_handle must return an Outcome")
+            if isinstance(outcome.value, HandOff):  # before its run ends: its bug, its failure
+                refuse_hand_off(cls, handed_by)
+                refuse_target(cls, self.handler_for(outcome.value.operation))
             result = _result(run_id, operation, outcome)  # refuses a status it does not know
         except HandlerError as exc:
             result = _failed(run_id, operation, exc)
@@ -909,6 +941,8 @@ class Dispatcher:
             raise
         if not isinstance(outcome.value, SourceCursor):  # it failed before its source opened
             notes.extend(_shut_down(handler))
+            if isinstance(outcome.value, HandOff):  # the call it hands off to has the cursor
+                return outcome
             return _cursor_outcome(outcome, request.run_id)
         held = HeldCursor(request.run_id, outcome, shut_down=lambda: _shut_down(handler))
         try:
