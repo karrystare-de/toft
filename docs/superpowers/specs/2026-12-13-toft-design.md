@@ -5011,7 +5011,10 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
   its `base_url`. `path` is encoded part by part and can't name another. A redirect or a next
   page that leads elsewhere is `OFF_SITE_URL`, and is not followed; a GET follows five
   redirects at most on that address, a POST none. The one other place a secret goes is
-  `oauth_client`'s own `login_url`.
+  `oauth_client`'s own `login_url`. Both are reached through the proxy the computer is set up
+  with, if any, which carries https unread and sees all of plain http: a secret sent over plain
+  http is a `SECRET_NOT_ENCRYPTED` warning that says so. An address on the computer itself is
+  never asked through a proxy.
 - **TLS is always verified** *(ticket 74)*. The old `verify_tls` is not ported: a company's own
   authority is added to the computer's trusted certificates, or named in `SSL_CERT_FILE`.
 - **A server's answer is untrusted** *(ticket 74)*. Its size, as sent and unpacked, its pages,

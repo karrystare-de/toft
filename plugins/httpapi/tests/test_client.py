@@ -383,3 +383,19 @@ def test_plain_http_is_said_once_with_the_fix(s, server):
     add_http(s, "open", base_url="http://api.test")
     add_http(s, "here", base_url="http://127.0.0.1:8080", secret=SECRET, login="bearer")
     assert ok(fetch(s, "open")).warnings == ok(fetch(s, "here")).warnings == ()
+
+
+def test_a_name_that_only_looks_like_this_computer_is_another_one(s, server):
+    add_http(s, "api", base_url="http://127.0.0.1.evil.test", secret=SECRET, login="bearer")
+    server.on("/o", answer(ROW))
+    assert [w.code for w in ok(fetch(s, "api")).warnings] == ["SECRET_NOT_ENCRYPTED"]
+
+
+def test_a_client_secret_sent_over_plain_http_is_said_too(s, server):
+    """The API is on this computer, and what gives its tokens is not."""
+    add_http(s, "api", base_url="http://localhost:8080", secret=SECRET, login="oauth_client",
+             client_id="me", login_url="http://login.test/token")  # fmt: skip
+    server.on("/token", answer({"access_token": "t"}))
+    server.on("/o", answer(ROW))
+    (warning,) = ok(fetch(s, "api")).warnings
+    assert warning.code == "SECRET_NOT_ENCRYPTED" and "login_url=https://" in warning.hint

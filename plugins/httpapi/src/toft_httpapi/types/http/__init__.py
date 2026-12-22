@@ -2,7 +2,8 @@
 
 The opener is made of three handlers and no more: this computer's proxy settings
 (HTTP_PROXY, HTTPS_PROXY, NO_PROXY; Windows' and macOS' own), http, and https with Python's
-default TLS context, which verifies the certificate and the host's name. So no redirect is
+default TLS context, which verifies the certificate and the host's name. An address on this
+computer is asked without the first: a proxy would only carry the secret off it. So no redirect is
 followed here, no other kind of address (`file:`, `ftp:`) can be opened, no cookie is kept and
 no login in the user's `.netrc` or a password manager is read. What is allowed, tried again and
 read is `toft_httpapi.client`'s to say.
@@ -27,18 +28,14 @@ class HttpTransport:
     """The real transport (`toft_httpapi.transport.Transport`)."""
 
     def __init__(self) -> None:
-        self._opener = urllib.request.OpenerDirector()
-        for handler in (
-            urllib.request.ProxyHandler(),
-            urllib.request.HTTPHandler(),
-            urllib.request.HTTPSHandler(context=ssl.create_default_context()),
-        ):
-            self._opener.add_handler(handler)
-        self._opener.addheaders = []  # not urllib's own User-Agent
+        tls = ssl.create_default_context()
+        self._far = _opener(tls, urllib.request.ProxyHandler())
+        self._here = _opener(tls)
 
     def send(self, request: Sent, timeout_s: float) -> HttpAnswer:
+        opener = self._here if request.site.loopback else self._far
         try:
-            answer = self._opener.open(
+            answer = opener.open(
                 urllib.request.Request(
                     f"{request.site.origin}{request.target}",
                     data=request.body,
@@ -58,6 +55,20 @@ class HttpTransport:
 
     def clock(self) -> float:
         return time.monotonic()
+
+
+def _opener(
+    tls: ssl.SSLContext, *more: urllib.request.BaseHandler
+) -> urllib.request.OpenerDirector:
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        *more,
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(context=tls),
+    ):
+        opener.add_handler(handler)
+    opener.addheaders = []  # not urllib's own User-Agent
+    return opener
 
 
 class HttpAnswer:

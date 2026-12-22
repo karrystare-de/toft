@@ -122,7 +122,9 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   `OFF_SITE_URL` and is not followed, so the secret never goes there; correct `base_url`, or make
   a profile for the other service. A GET follows five redirects at most on its own address, a
   POST none. `oauth_client` sends its client secret to the profile's `login_url` alone. A proxy
-  this computer is set up with (`HTTPS_PROXY`, or the system's settings) is used.
+  this computer is set up with (`HTTPS_PROXY`, `HTTP_PROXY`, or the system's settings) is used,
+  except for an address on this computer (`localhost`, `127.0.0.1`). It carries https unread, and
+  sees everything of plain http, the secret too.
 - **TLS is always verified,** and no setting turns it off (`TLS_FAILED`). For a company's own
   authority, add it to this computer's trusted certificates or name its file in
   `SSL_CERT_FILE`. An `http://` address works and warns `SECRET_NOT_ENCRYPTED` when the profile

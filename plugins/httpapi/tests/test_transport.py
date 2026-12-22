@@ -140,6 +140,35 @@ def test_a_request_goes_out_as_it_was_made(s, local):
     }  # fmt: skip
 
 
+@pytest.fixture
+def proxy(monkeypatch) -> Iterator[Local]:
+    """The proxy this computer is set up with, for every address."""
+    with serving() as server:
+        server.json([{"id": "by proxy"}])
+        monkeypatch.delenv("NO_PROXY")
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{server.port}")
+        yield server
+
+
+def test_this_computer_s_own_address_is_never_asked_through_a_proxy(s, local, proxy):
+    """It would send the secret, unencrypted, to another machine and back."""
+    local.json([{"id": 1}])
+    res = ok(fetch(s, profile(s, local.port)))
+    assert res.value.to_pylist() == [{"id": 1}] and res.warnings == ()
+    assert len(local.got) == 1 and proxy.got == []
+
+
+def test_a_proxy_is_used_and_plain_http_says_it_sees_the_secret(s, proxy):
+    add_http(s, "far", secret=SECRET, login="bearer", base_url="http://api.test/base",
+             connector=FAST)  # fmt: skip
+    res = ok(fetch(s, "far"))
+    assert res.value.to_pylist() == [{"id": "by proxy"}]
+    ((_, path, headers, _),) = proxy.got
+    assert path == "http://api.test/base/o" and headers["Authorization"] == f"Bearer {SECRET}"
+    (warning,) = res.warnings
+    assert warning.code == "SECRET_NOT_ENCRYPTED" and "proxy" in warning.message
+
+
 def test_a_post_carries_its_body(s, local):
     local.json([{"id": 1}])
     ok(fetch(s, profile(s, local.port), method="POST", body={"a": "é"}))

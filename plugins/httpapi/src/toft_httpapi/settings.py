@@ -20,6 +20,7 @@ certificate is always verified.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -104,7 +105,12 @@ class Site:
     @property
     def loopback(self) -> bool:
         """Whether it is this machine, which plain http reaches without crossing a network."""
-        return self.host.lower() in ("localhost", "[::1]") or self.host.startswith("127.")
+        if self.host.lower() == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(self.host.strip("[]")).is_loopback
+        except ValueError:  # a name, whatever it starts with
+            return False
 
 
 @dataclass(frozen=True)
@@ -125,9 +131,14 @@ class HttpSettings:
         return self.login != "none"
 
     @property
-    def in_the_clear(self) -> bool:
-        """Whether the secret crosses a network unencrypted."""
-        return self.logs_in and self.site.scheme == "http" and not self.site.loopback
+    def in_the_clear(self) -> str | None:
+        """The setting whose address takes the secret, or its token, unencrypted across a
+        network; None when none does."""
+        if self.logs_in:
+            for setting, site in (("login_url", self.login_site), ("base_url", self.site)):
+                if site is not None and site.scheme == "http" and not site.loopback:
+                    return setting
+        return None
 
 
 def http_settings(profile: str, settings: Mapping[str, Any]) -> HttpSettings:

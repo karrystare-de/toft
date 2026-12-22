@@ -211,15 +211,16 @@ class HttpClient:
 
     @property
     def warnings(self) -> tuple[Issue, ...]:
-        if not self.settings.in_the_clear:
+        setting = self.settings.in_the_clear
+        if setting is None:
             return ()
         return (
             Issue(
                 "SECRET_NOT_ENCRYPTED",
                 f"profile {self.profile!r} sends its secret over plain http, which anyone on the "
-                "way can read",
+                "way can read, and a proxy this computer is set up with",
                 f"Use the API's https address: toft vault edit {word(self.profile)} --settings "
-                "base_url=https://HOST/PATH",
+                f"{setting}=https://HOST/PATH",
             ),
         )
 
