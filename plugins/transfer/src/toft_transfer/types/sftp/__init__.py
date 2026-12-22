@@ -100,7 +100,10 @@ class _Steps:
             self.end()
             raise ServerFailed(late, "TimeoutError") from None
         if failed is not None:
-            raise _server_failed(failed) from None
+            why = _server_failed(failed)
+            if why.trouble is Trouble.TIMEOUT:  # paramiko's own limit came first: late as well
+                self.end()
+            raise why from None
         return value
 
     def owns(self, sock: socket.socket) -> socket.socket:
