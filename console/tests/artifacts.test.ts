@@ -1,0 +1,223 @@
+// Screen 29: the list of a level's artifacts, its filters, its saved views, and Global's counts.
+import { afterEach, describe, expect, it } from 'vitest'
+import { REAL } from './answers'
+import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+
+afterEach(close)
+const LEVEL = '/api/levels/acme'
+const ANSWERS: Answers = {
+  [`${LEVEL}/artifacts`]: REAL.artifacts, [`${LEVEL}/artifacts/counts`]: REAL.artifact_counts,
+  [`${LEVEL}/artifacts/words`]: REAL.words, [`${LEVEL}/views`]: REAL.views,
+}
+type Page = Awaited<ReturnType<typeof open>>
+const list = (query = '', more: Answers = {}) => open(`/l/acme/artifacts${query}`, { ...ANSWERS, ...more })
+const names = (page: Page) => page.all('.artifacts tbody a').map((e) => e.textContent)
+const asked = (page: Page) => page.of('/artifacts').at(-1)?.query
+const line = (name: string, more = {}) => ({ ...REAL.artifacts.artifacts[0], id: name, name, broken: false, ...more })
+
+describe('the list', () => {
+  it('shows the level’s artifacts and personal’s, with the columns of the design', async () => {
+    const page = await list()
+    expect(asked(page)).toEqual({ level: 'all', limit: '50' })
+    expect(names(page)).toEqual(REAL.artifacts.artifacts.map((one) => one.name))
+    const heads = page.all('th').map((e) => e.textContent?.replace(/[↑↓]|Enter/g, '').trim())
+    expect(heads).toEqual(['Name', 'Type', 'Kind', 'Stage', 'Status', 'Classification', 'Tags', 'Links', 'Updated'])
+    const sales = page.the('tbody tr', 'broken link')
+    expect(sales.textContent).toContain('sales')
+    expect(sales.textContent).toContain('building')
+    const mine = page.the('tbody tr', 'personal:snippets')
+    expect(mine.querySelector('.lock')).not.toBeNull()
+    expect(mine.querySelector('a')?.getAttribute('href')).toMatch(/^\/l\/acme\/artifacts\/personal%3A/)
+  })
+  it('says how many there are by each filter, and one narrows it', async () => {
+    const page = await list()
+    await page.click(page.the('[aria-label=Filters] label', 'scope'))
+    expect(location.search).toBe('?type=scope')
+    expect(asked(page)).toMatchObject({ type: 'scope' })
+    expect(page.of('/artifacts/counts').at(-1)?.query).toEqual({ type: 'scope', level: 'all' })
+    await page.click(page.button('#orders/eu'))
+    expect(asked(page)).toMatchObject({ tags: 'orders/eu' })
+    await page.press('Alt+X')
+    expect(location.search).toBe('')
+  })
+  it.each([
+    ['Alt+P', 'type', 'scope'], ['Alt+S', 'stage', 'building'], ['Alt+L', 'level', 'tenant'], ['Alt+W', 'since', '1d'],
+    ['Alt+U', 'status', 'superseded'],
+  ])('%s goes to the filter %s, and the arrows pick', async (keys, filter, value) => {
+    const page = await list()
+    await page.press(keys)
+    const on = document.activeElement as HTMLInputElement // the one picked: from it the browser's arrows go
+    expect([on.type, on.checked]).toEqual(['radio', true])
+    await page.click(page.all<HTMLInputElement>(`input[name="${on.name}"]`)[1] as HTMLElement)
+    expect(new URLSearchParams(location.search).get(filter)).toBe(value)
+  })
+  it('a filter’s key goes to the value that is picked', async () => {
+    const page = await list('?type=scope')
+    await page.press('Alt+P')
+    expect((document.activeElement as HTMLInputElement).value).toBe('scope')
+  })
+  it('sorts by a column, the other way the second time, and says so to a reader', async () => {
+    const page = await list()
+    expect(page.the('th', 'Updated').getAttribute('aria-sort')).toBe('descending')
+    await page.click(page.the('th button', 'Name'))
+    expect(asked(page)).toMatchObject({ sort: 'name' })
+    expect(page.the('th', 'Name').getAttribute('aria-sort')).toBe('ascending')
+    await page.click(page.the('th button', 'Name'))
+    expect(asked(page)).toMatchObject({ sort: '-name' })
+  })
+  it('shows other columns, kept in the address, with no question to the server', async () => {
+    const page = await list()
+    await page.press('Alt+O')
+    const before = page.of('/artifacts').length
+    await page.click(page.the('[aria-label="Columns to show"] label', 'Kind').querySelector('input') as HTMLElement)
+    await page.click(page.the('[aria-label="Columns to show"] label', 'Module').querySelector('input') as HTMLElement)
+    expect(page.all('th').map((e) => e.textContent).join()).not.toContain('Kind')
+    expect(page.the('tbody tr', 'broken link').textContent).toContain('storage')
+    expect(new URLSearchParams(location.search).get('columns')).toContain('module')
+    expect(page.of('/artifacts')).toHaveLength(before)
+  })
+  it('gives more, and keeps them while it is asked again', async () => {
+    const all = Array.from({ length: 130 }, (_, n) => line(`a${n}`))
+    const page = await list('', { [`${LEVEL}/artifacts`]: ({ query }: Asked) => ({ artifacts: all.slice(0, Number(query.limit)), more: Number(query.limit) < 130 }) })
+    expect(names(page)).toHaveLength(50)
+    await page.press('Alt+M')
+    expect(names(page)).toHaveLength(100)
+    await later(30_000)
+    expect(names(page)).toHaveLength(100)
+    await page.press('Alt+M')
+    expect(names(page)).toHaveLength(130)
+    expect(page.text).not.toContain('More artifacts')
+  })
+  it('keeps its rows, each in its place, while it is asked again and when an answer fails', async () => {
+    const page = await list()
+    const row = page.the('tbody tr', 'broken link')
+    await later(10_000)
+    expect(page.the('tbody tr', 'broken link')).toBe(row) // not made anew
+    page.answers[`${LEVEL}/artifacts`] = refused(503, 'LEVEL_BUSY', 'busy', 'Wait a moment.')
+    await later(15_000)
+    expect(page.the('tbody tr', 'broken link')).toBe(row)
+    expect(page.the('[role=alert]', '').textContent).toContain('Wait a moment.')
+  })
+  it('names and tags are text, whatever they hold', async () => {
+    const page = await list('', { [`${LEVEL}/artifacts`]: { artifacts: [line('<img src=x onerror=alert(1)>\u202egpj', { tags: '<b>x</b>' })], more: false } })
+    expect(page.all('main img, .tag b')).toEqual([])
+    expect(names(page)[0]).toContain('<img src=x')
+    expect(names(page)[0]).not.toContain('\u202e')
+  })
+})
+
+describe('with nothing to show', () => {
+  const none = { [`${LEVEL}/artifacts`]: { artifacts: [], more: false } }
+  it('says it is asking', async () => {
+    const page = await list('', { [`${LEVEL}/artifacts`]: () => new Promise(() => undefined) })
+    expect(page.the('main', '').textContent).toContain('Asking for the artifacts of acme…')
+    expect(page.all('.empty')).toEqual([])
+  })
+  it('says what to do in a level that has none', async () => {
+    const page = await list('', none)
+    expect(page.the('.empty', '').textContent).toContain('No artifacts in acme yet')
+    expect(page.link('Create a scope').getAttribute('href')).toBe('/l/acme/commands/storage.create')
+  })
+  it('says that the filters left none', async () => {
+    const page = await list('?text=zzz', none)
+    expect(page.the('.empty', '').textContent).toContain('No artifacts match these filters')
+  })
+  it('says a failure with its fix, and not that there are none', async () => {
+    const page = await list('?sort=nmae', { [`${LEVEL}/artifacts`]: refused(400, 'INVALID_PARAMS', 'no column `nmae`', 'Did you mean `name`?') })
+    expect(page.the('[role=alert]', '').textContent).toContain('Did you mean `name`?')
+    expect(page.all('.empty')).toEqual([])
+  })
+})
+
+describe('saved views', () => {
+  /** A server that keeps views. */
+  function keeping(...first: object[]) {
+    const kept = new Map(first.map((view) => [(view as { name: string }).name, view]))
+    const [views] = REAL.views.views
+    const took = (body: unknown) => body as { name: string }
+    return {
+      kept,
+      answers: {
+        [`${LEVEL}/views`]: () => ({ views: [...kept.values()], pins: [], recent: [] }),
+        [`POST ${LEVEL}/views/save`]: ({ body }: Asked) => {
+          const pinned = (kept.get(took(body).name) as { pinned?: boolean } | undefined)?.pinned ?? false
+          kept.set(took(body).name, { ...views, ...took(body), pinned })
+          return {}
+        },
+        [`POST ${LEVEL}/views/delete`]: ({ body }: Asked) => { kept.delete(took(body).name); return {} },
+        [`POST ${LEVEL}/views/pin`]: ({ body }: Asked) => { kept.set(took(body).name, { ...kept.get(took(body).name), pinned: true }); return {} },
+        [`POST ${LEVEL}/views/unpin`]: ({ body }: Asked) => { kept.set(took(body).name, { ...kept.get(took(body).name), pinned: false }); return {} },
+      } as Answers,
+    }
+  }
+  const view = (name: string, more = {}) => ({ name, filter: {}, columns: [], sort: null, pinned: false, artifacts: 1, ...more })
+  const chips = (page: Page) => page.all('[aria-label="Saved views"] .chip-name').map((e) => e.textContent)
+  const chip = (page: Page, name: string) => page.the('[aria-label="Saved views"] button:has(.chip-name)', name)
+  async function save(page: Page, name: string): Promise<void> {
+    await page.press('Alt+E')
+    await page.fill('The view’s name', name)
+    await page.press('Enter')
+  }
+
+  it('keep the filter, the columns and the sort, and give them back', async () => {
+    const { kept, answers } = keeping()
+    const page = await list('?type=scope&tags=orders,q3&sort=-name&columns=kind,tags', answers)
+    await save(page, 'mine')
+    expect(kept.get('mine')).toMatchObject({ filter: { type: 'scope', tags: 'orders,q3', level: 'all' }, columns: ['name', 'kind', 'tags'], sort: '-name' })
+    expect(page.the('[role=status] , .notice', 'Saved the view').textContent).toContain('Saved the view mine')
+    expect(document.activeElement?.textContent).toContain('Save current view')
+    await page.click(page.button('All'))
+    expect(location.search).toBe('')
+    await page.click(chip(page, 'mine'))
+    expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ type: 'scope', tags: 'orders,q3', sort: '-name', columns: 'kind,tags' })
+    expect(chip(page, 'mine').getAttribute('aria-pressed')).toBe('true')
+  })
+  it('one that is open is pinned and deleted by its keys, each with an Undo', async () => {
+    const { kept, answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
+    const page = await list('?text=q3', answers)
+    await page.press('Alt+I')
+    expect(kept.get('q3')).toMatchObject({ pinned: true })
+    await page.press('Alt+Z')
+    expect(kept.get('q3')).toMatchObject({ pinned: false })
+    await page.press('Alt+R')
+    expect([kept.size, chips(page)]).toEqual([0, []])
+    await page.press('Alt+Z')
+    expect(kept.get('q3')).toMatchObject({ filter: { text: 'q3', level: 'all' } })
+    expect(chips(page)).toEqual(['q3'])
+  })
+  it('Undo of one saved again gives the one before', async () => {
+    const { kept, answers } = keeping(view('mine', { filter: { type: 'lake' }, pinned: true }))
+    const page = await list('?type=scope', answers)
+    await save(page, 'mine')
+    expect(kept.get('mine')).toMatchObject({ filter: { type: 'scope', level: 'all' } })
+    await page.press('Alt+Z')
+    expect(kept.get('mine')).toMatchObject({ filter: { type: 'lake' }, pinned: true })
+  })
+  it('Undo changes nothing when the view was changed since, and says so', async () => {
+    const { kept, answers } = keeping()
+    const page = await list('?type=scope', answers)
+    await save(page, 'mine')
+    kept.set('mine', view('mine', { filter: { type: 'lake' } })) // in a notebook, meanwhile
+    await page.press('Alt+Z')
+    expect(kept.get('mine')).toMatchObject({ filter: { type: 'lake' } })
+    expect(page.text).toContain('the view mine was changed since')
+  })
+  it('one this toft can’t run says ?, and the others show', async () => {
+    const { answers } = keeping(view('old', { artifacts: null }), view('new'))
+    const page = await list('', answers)
+    expect(chip(page, 'old').textContent).toContain('?')
+    expect(chips(page)).toHaveLength(2)
+  })
+})
+
+it('in Global says how many each level has, and never a name', async () => {
+  const counts = (artifacts: number) => ({ counts: [{ filter: 'total', value: null, artifacts }] })
+  const page = await open('/global/artifacts', {
+    [`${LEVEL}/artifacts/counts`]: counts(1), '/api/levels/borealis/artifacts/counts': counts(0), '/api/levels/personal/artifacts/counts': counts(7),
+  })
+  expect(page.all('.level').map((e) => e.textContent)).toEqual(['Personal7 artifacts', 'acme1 artifact', 'borealis0 artifacts'])
+  expect(page.of('/artifacts')).toEqual([])
+  await page.click(page.the('.level', 'acme'))
+  await settled()
+  expect(location.pathname).toBe('/l/acme/artifacts')
+})

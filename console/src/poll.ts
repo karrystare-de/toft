@@ -13,6 +13,8 @@ interface Poll<T> {
   /** What the question depends on: it is asked again at once when this changes, and what was
    * asked before is dropped. */
   key?: () => unknown
+  /** The component shows its failure itself, where the reader is: a dialog covers the page. */
+  own?: boolean
 }
 
 /** Every poll on the page that got no answer the last time, by itself. The shell shows them all,
@@ -21,7 +23,7 @@ export const failing = shallowReactive(new Map<object, { failure: Failure; now: 
 
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */
-export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
+export function usePoll<T>({ ask, got, every, key, own }: Poll<T>) {
   const failure = shallowRef<Failure | null>(null)
   let timer: number | undefined
   let asked: AbortController | undefined
@@ -45,7 +47,7 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
       error = failureOf(thrown)
     }
     failure.value = error
-    if (error) failing.set(me, { failure: error, now })
+    if (error && !own) failing.set(me, { failure: error, now })
     else failing.delete(me)
     const wait = every()
     if (wait === null) return

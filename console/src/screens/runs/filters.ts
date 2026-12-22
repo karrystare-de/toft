@@ -1,13 +1,14 @@
 // What the runs shown must be (`useFilters`), as the page shows it and the server takes it.
 import type { Query } from '../../api'
 import type { Choice } from '../../components/ChoiceRow.vue'
-import type { Count } from '../../counts'
+import { choicesFrom, type Count } from '../../counts'
 import { STATUSES, statusLabel } from '../../status'
 import { midnight } from '../../time'
 
 export type Filters = Record<(typeof NAMES)[number], string>
 export const NAMES = [
   'text', 'started', 'children', 'status', 'runtime', 'module', 'in_environment', 'opened_by',
+  'artifact',
 ] as const
 
 export const STARTED: Choice[] = [
@@ -56,24 +57,10 @@ function labelOf(filter: string, value: string): string {
   return value === NONE ? 'none' : value
 }
 
-/** The values of a filter to pick from, with how many runs each leaves; the picked one is
- * always there. They stay in one order while the counts change. */
-export function choicesOf(filter: string, picked: string, counts: Count[]): Choice[] {
-  const counted = counts.filter((c) => c.filter === filter && c.value !== null)
-  const values = new Set([...counted.map((c) => c.value as string), ...(picked ? [picked] : [])])
-  const place = (value: string) => {
-    const at = filter === 'status' ? STATUSES.indexOf(value) : 0
-    return at < 0 ? STATUSES.length : at
-  }
-  const sorted = [...values].sort(
-    (a, b) => place(a) - place(b) || Number(a === NONE) - Number(b === NONE) || a.localeCompare(b),
+/** The values of a filter to pick from, with how many runs each leaves. */
+export const choicesOf = (filter: string, picked: string, counts: Count[]): Choice[] =>
+  choicesFrom(
+    picked,
+    counts.flatMap(({ filter: of, value, runs }) => (of === filter && value !== null ? [{ value, count: runs }] : [])),
+    { label: (value) => labelOf(filter, value), order: filter === 'status' ? STATUSES : [], last: NONE },
   )
-  return [
-    { value: '', label: 'All', count: counted.reduce((sum, c) => sum + c.runs, 0) },
-    ...sorted.map((value) => ({
-      value,
-      label: labelOf(filter, value),
-      count: counted.find((c) => c.value === value)?.runs ?? 0,
-    })),
-  ]
-}

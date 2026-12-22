@@ -17,7 +17,7 @@ const group = useId()
 const box = useTemplateRef('box')
 useKey(
   () => props.keys,
-  () => box.value?.querySelector<HTMLInputElement>('input:checked, input')?.focus(),
+  () => (box.value?.querySelector<HTMLInputElement>('input:checked') ?? box.value?.querySelector('input'))?.focus(),
 )
 </script>
 

@@ -93,6 +93,10 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
           <label class="check"><input ref="childrenBox" v-model="children" type="checkbox">Show child runs <KeyHint keys="Alt+K" /></label>
           <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
         </div>
+        <div v-if="filters.artifact" class="row tight">
+          <span class="chip">touched <RouterLink :to="pageIn(level, 'artifacts', filters.artifact)">{{ visible(filters.artifact) }}</RouterLink></span>
+          <KeyButton alike small @press="one('artifact').value = ''">Any artifact</KeyButton>
+        </div>
         <WarningList :warnings="warnings" />
         <div v-if="rows.length" class="scroll">
           <table class="runs">

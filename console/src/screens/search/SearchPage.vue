@@ -1,0 +1,195 @@
+<script setup lang="ts">
+// Screen 4: what Ctrl+K finds, on a page of its own: every match with where it was found, filters,
+// and the operations that match too.
+import { computed, onMounted, shallowRef, useTemplateRef } from 'vue'
+import { RouterLink } from 'vue-router'
+import { get, inLevel } from '../../api'
+import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
+import EmptyState from '../../components/EmptyState.vue'
+import KeyButton from '../../components/KeyButton.vue'
+import KeyHint from '../../components/KeyHint.vue'
+import LevelDot from '../../components/LevelDot.vue'
+import MarkedText from '../../components/MarkedText.vue'
+import ShapeIcon from '../../components/ShapeIcon.vue'
+import StagePill from '../../components/StagePill.vue'
+import { choicesFrom } from '../../counts'
+import { useFilters } from '../../filters'
+import { useKey } from '../../keys'
+import { labelOf, pageIn } from '../../levels'
+import { marked, piecesOf, wordsOf } from '../../marks'
+import { usePoll } from '../../poll'
+import { visible } from '../../text'
+import { ago, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
+import { tagsOf } from '../artifacts/filters'
+import type { Hit, Hits } from '../artifacts/shapes'
+import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
+
+const props = defineProps<{ level: string }>()
+const name = computed(() => visible(labelOf(props.level)))
+const NAMES = ['text', 'type', 'kind', 'tags', 'level', 'stage', 'since', 'sort'] as const
+const { filters, pick, one, typing } = useFilters(NAMES)
+const text = typing('text')
+const [type, kind, ofLevel, stage, since, sort] = [one('type'), one('kind'), one('level'), one('stage'), one('since'), one('sort')]
+const textBox = useTemplateRef('textBox')
+useKey(() => 'Alt+Q', () => textBox.value?.focus())
+onMounted(() => { if (!filters.value.text) textBox.value?.focus() })
+
+const only = computed(() => onlyOperations(filters.value.text))
+const looked = computed(() => lookedFor(filters.value.text))
+const words = computed(() => wordsOf(looked.value))
+const filtered = computed(() => NAMES.some((filter) => filter !== 'text' && filter !== 'sort' && filters.value[filter]))
+const clear = () => void pick({ type: '', kind: '', tags: '', level: '', stage: '', since: '' })
+
+const MOST = 200 // results on the page
+type Shown = Hits & { of: string }
+const NONE: Shown = { artifacts: [], more: false, of: '' }
+const found = shallowRef<Shown>(NONE)
+useKept('results', found)
+const narrow = computed(() => {
+  const { type, kind, tags, level, stage, since } = filters.value
+  return { type, kind, tags, level, stage, since }
+})
+const ask = async (query: object, signal: AbortSignal): Promise<Hits> =>
+  get<Hits>(inLevel(props.level, 'search'), { text: looked.value, limit: MOST, part: true, ...query }, signal)
+const wanted = computed(() => (looked.value && !only.value ? JSON.stringify([looked.value, narrow.value]) : ''))
+/** What matches without the filters, for the text it is `of`: what the filters count. */
+const all = shallowRef<Shown>(NONE)
+useKept('all', all)
+const { failure } = usePoll<Shown>({
+  ask: async (signal) => {
+    const of = wanted.value
+    return of ? { ...await ask(narrow.value, signal), of } : NONE
+  },
+  got: (answer) => {
+    found.value = answer
+    if (!filtered.value) all.value = { ...answer, of: answer.of && looked.value }
+  },
+  every: () => null,
+  key: () => wanted.value,
+})
+usePoll<Shown>({ // only for a page that opens with a filter: else it was asked for already
+  ask: async (signal) => {
+    const of = wanted.value && looked.value
+    if (!of || !filtered.value || all.value.of === of) return all.value
+    return { ...await ask({}, signal), of }
+  },
+  got: (answer) => { all.value = answer },
+  every: () => null,
+  key: () => [wanted.value],
+})
+const waiting = computed(() => found.value.of !== wanted.value)
+const results = computed(() => {
+  const hits = [...found.value.artifacts]
+  return filters.value.sort === 'newest' ? hits.sort((a, b) => b.updated_at.localeCompare(a.updated_at)) : hits
+})
+const counted = (of: (hit: Hit) => string[]) => {
+  const by = new Map<string, number>()
+  for (const hit of all.value.artifacts) for (const value of of(hit)) by.set(value, (by.get(value) ?? 0) + 1)
+  return [...by].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count)
+}
+const some = (value: string | null) => (value ? [value] : [])
+const levelName = (value: string) => (value === 'personal' ? 'Personal' : name.value)
+const facets = computed(() => [
+  { name: 'Type', keys: 'Alt+P', model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type))) },
+  { name: 'Kind', keys: 'Alt+K', model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind))) },
+  { name: 'Level', keys: 'Alt+L', model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'] }) },
+  { name: 'Stage', keys: 'Alt+S', model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage))) },
+].filter(({ choices }) => choices.length > 1))
+const tagsOn = computed(() => tagsOf(filters.value.tags))
+const tagChips = computed(() => [...new Set([...tagsOn.value, ...counted((hit) => tagsOf(hit.tags)).map(({ value }) => value)])].slice(0, 12))
+function toggleTag(tag: string): void {
+  void pick({ tags: (tagsOn.value.includes(tag) ? tagsOn.value.filter((on) => on !== tag) : [...tagsOn.value, tag]).join(',') })
+}
+const CHANGED: Choice[] = [
+  { value: '', label: 'Any time' }, { value: '7d', label: 'Past week' }, { value: '30d', label: 'Past month' },
+  { value: '365d', label: 'Past year' },
+]
+const SORTS: Choice[] = [{ value: '', label: 'Best match' }, { value: 'newest', label: 'Newest' }]
+
+const operations = shallowRef<Operation[]>([])
+usePoll<Operation[]>({
+  ask: (signal) => askOperations(props.level, signal),
+  got: (answer) => { operations.value = answer },
+  every: () => null,
+})
+const commands = computed(() => (looked.value || only.value ? matching(operations.value, words.value) : []))
+const many = (n: number, more: boolean) => `${n}${more ? ' or more' : ''}`
+const said = computed(() => {
+  const operationsSaid = `${commands.value.length} operation${commands.value.length === 1 ? '' : 's'}`
+  if (only.value) return `${operationsSaid} ${commands.value.length === 1 ? 'matches' : 'match'}`
+  if (!looked.value) return `Type to search what ${name.value} keeps.`
+  if (waiting.value) return 'Looking…'
+  const inPersonal = props.level === 'personal' ? '' : ' (Personal’s are read-only here)'
+  return `${many(results.value.length, found.value.more)} of ${many(all.value.artifacts.length, all.value.more)} results at ${name.value}${inPersonal} · ${operationsSaid}`
+})
+const isName = (hit: Hit, text: string) => text === hit.name || `personal:${text}` === hit.name
+const under = (hit: Hit) => {
+  const pieces = piecesOf(hit.snippet)
+  return isName(hit, pieces.map((piece) => piece.text).join('')) ? [] : pieces
+}
+</script>
+
+<template>
+  <section class="page">
+    <div>
+      <div class="crumbs">{{ name }} / Home</div>
+      <h1>Search and commands</h1>
+    </div>
+    <label class="field big">
+      <ShapeIcon shape="search" />
+      <input ref="textBox" v-model="text" type="search" aria-label="Search everything" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Search artifacts by name, description or tag; start with > for operations only">
+      <KeyHint keys="Alt+Q" />
+    </label>
+    <div class="muted small" role="status">{{ said }}</div>
+    <div class="with-aside">
+      <aside v-if="!only && looked" aria-label="Filters">
+        <ChoiceRow v-for="facet in facets" :key="facet.name" v-model="facet.model.value" :name="facet.name" :keys="facet.keys" :choices="facet.choices" />
+        <div v-if="tagChips.length">
+          <div class="choices-name">Tag</div>
+          <div class="row tight">
+            <KeyButton v-for="tag in tagChips" :key="tag" alike look="chip" small :on="tagsOn.includes(tag)" @press="toggleTag(tag)">#{{ visible(tag) }}</KeyButton>
+          </div>
+        </div>
+        <ChoiceRow v-model="since" name="Changed" keys="Alt+W" :choices="CHANGED" />
+        <div v-if="filtered"><KeyButton keys="Alt+X" small @press="clear">Clear filters</KeyButton></div>
+        <p v-if="all.more" class="muted small">Counted in the best {{ all.artifacts.length }}.</p>
+      </aside>
+      <div class="stack grow">
+        <p v-if="only" class="muted">Operations only, because the search starts with “&gt;”.</p>
+        <template v-else-if="looked">
+          <div class="row">
+            <h2 class="grow">Results</h2>
+            <ChoiceRow v-model="sort" name="Sort" keys="Alt+N" :choices="SORTS" chips />
+          </div>
+          <article v-for="hit in results" :key="hit.id" class="card result" :class="{ stale: waiting }">
+            <div class="row tight">
+              <RouterLink class="result-name" :to="pageIn(props.level, 'artifacts', hit.id)"><MarkedText :pieces="marked(hit.name, words)" /></RouterLink>
+              <span class="pill is-quiet">{{ visible(hit.kind ?? hit.type) }}</span>
+              <StagePill v-if="hit.stage" :stage="hit.stage" />
+              <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>
+              <span class="result-where muted small" :title="wholeMoment(hit.updated_at)">
+                <LevelDot :personal="hit.read_only || props.level === 'personal'" :read-only="hit.read_only" />{{ levelName(hit.level) }} · {{ ago(hit.updated_at) }}
+              </span>
+            </div>
+            <div v-if="under(hit).length" class="snippet"><MarkedText :pieces="under(hit)" /></div>
+          </article>
+          <EmptyState v-if="!waiting && !failure && !results.length" :title="filtered && all.artifacts.length ? 'Nothing matches with these filters' : `Nothing at ${name} contains “${visible(looked)}”`">
+            <span>{{ filtered && all.artifacts.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, or another level.' }}</span>
+          </EmptyState>
+          <p v-if="found.more && !waiting" class="muted">The best {{ results.length }} are shown: another word, or a filter, narrows them.</p>
+        </template>
+        <EmptyState v-else title="Search what this level keeps">
+          <span>Names, descriptions and tags are searched, by the start of a word or any part of a name. Every operation is beside it: pick one to open its form.</span>
+        </EmptyState>
+      </div>
+      <aside class="card commands" aria-label="Operations">
+        <div class="row"><h2 class="grow">Operations</h2><span class="muted small">{{ looked || only ? (commands.length ? `${commands.length} match` : 'none match') : operations.length }}</span></div>
+        <RouterLink v-for="command in (looked || only ? commands : operations).slice(0, only ? undefined : 12)" :key="command.name" class="palette-pick" :to="pageIn(props.level, 'commands', command.name)">
+          <span class="palette-label"><MarkedText :pieces="marked(command.name, words)" /><span class="palette-under"><MarkedText :pieces="marked(command.help, words)" /></span></span>
+        </RouterLink>
+        <p class="muted small">Ctrl+K opens the short version of this anywhere. Start with &gt; to see operations only.</p>
+      </aside>
+    </div>
+  </section>
+</template>

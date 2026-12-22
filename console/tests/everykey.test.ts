@@ -6,10 +6,13 @@ import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
+import { artifactOf, formOf, REAL } from './answers'
 import { type Answers, close, open, refused, row, settled } from './page'
 
 afterEach(close)
 const RUNS = '/api/levels/acme/runs'
+const linked = artifactOf('linked')
+const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' } } // with every button
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; answers: Answers }> = {
@@ -27,6 +30,26 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
       [`${RUNS}/A`]: { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [] },
       [`${RUNS}/A/log`]: { log: 'one\n', start: 5, end: 9, size: 9, live: true },
     },
+  },
+  search: {
+    at: 'search?text=sales&type=scope',
+    answers: { '/api/levels/acme/search': REAL.search, '/api/levels/acme/commands': { operations: REAL.operations } },
+  },
+  'commands/:operation': {
+    at: 'commands/storage.create',
+    answers: { '/api/levels/acme/commands/storage.create': { ...formOf('storage.create'), dry_run: true } },
+  },
+  artifacts: {
+    at: 'artifacts?text=x',
+    answers: {
+      '/api/levels/acme/artifacts': { ...REAL.artifacts, more: true },
+      '/api/levels/acme/artifacts/counts': REAL.artifact_counts,
+      '/api/levels/acme/views': { views: [{ name: 'x', filter: { text: 'x', level: 'all' }, columns: [], sort: null, pinned: true }], pins: [], recent: [] },
+    },
+  },
+  'artifacts/:id': {
+    at: `artifacts/personal%3AA`,
+    answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
   },
 }
 const SCREENS = GROUPS.flatMap((group) => group.screens)
@@ -76,8 +99,8 @@ it('a key for two things in one view is an error the page shows', async () => {
     path: 'vault', title: 'Vault',
     view: defineComponent(() => {
       const none = () => undefined
-      useKey(() => 'Alt+J', none)
-      useKey(() => (twice.value ? 'Alt+J' : 'Alt+V'), none, () => false) // also one that can't be pressed now
+      useKey(() => 'Alt+D', none)
+      useKey(() => (twice.value ? 'Alt+D' : 'Alt+F'), none, () => false) // also one that can't be pressed now
       return () => h('p', 'here')
     }),
   }]
@@ -85,7 +108,7 @@ it('a key for two things in one view is an error the page shows', async () => {
     const page = await open('/l/acme/vault')
     expect(page.the('main', '').textContent).toContain('here')
     expect(page.the('[role=alert]', '').textContent).toContain('PAGE_FAILED')
-    expect(String(page.threw())).toContain('Alt+J')
+    expect(String(page.threw())).toContain('Alt+D')
     twice.value = false
     await settled()
     expect(page.threw()).toBeNull()

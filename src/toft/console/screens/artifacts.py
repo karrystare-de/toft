@@ -14,7 +14,7 @@ RUNS = 10  # runs an artifact's page shows
 MOST = 1000  # artifacts in one answer
 COUNTED = 100  # matches `matches` counts to
 SHARED = ("type", "kind", "tags", "level", "stage", "since", "before", "date")
-FILTERS = (*SHARED, "name", "text", "status", "unsorted")
+FILTERS = (*SHARED, "name", "exact", "text", "status", "unsorted")
 
 
 def found(asked: Asked) -> Report:

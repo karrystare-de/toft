@@ -19,7 +19,7 @@ from typing import Any, Literal
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report
-from toft.artifacts.catalog import ArtifactCatalog, ViewKind, ViewRow, now
+from toft.artifacts.catalog import SHOWN, ArtifactCatalog, ViewKind, ViewRow, now
 from toft.artifacts.levels import Found, Levels
 from toft.artifacts.reads import FindFilters, Finding, FindParams, Read, refuse_unknown_column
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -29,6 +29,7 @@ from toft.dispatch import Request
 
 RECENT_KEPT = 20  # the recently opened artifacts a level keeps
 VIEWS_COUNTED = 50  # `saved` counts what at most this many views show
+LISTED = (*SHOWN, "level", "links", "broken")  # the columns a list may show, those of `wide` too
 # find's params a view's filter takes; its columns and sort are the view's own
 FILTER_KEYS = (*(f.name for f in dataclasses.fields(FindFilters)), "limit")
 
@@ -152,7 +153,7 @@ class Views(ArtifactsHandler):
         """Save view `name` (a view saved again is replaced), when find would take it."""
         given = valid_filter(p.filter)
         for column in p.columns:
-            refuse_unknown_column(column)
+            refuse_unknown_column(column, LISTED)
         if p.sort is not None:
             refuse_unknown_column(p.sort.removeprefix("-"))
         values = {

@@ -27,6 +27,9 @@ export function hide(): void {
 
 const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint, failed: true })
 
+/** Say something that changed nothing (`Copied`). */
+export const tell = (text: string): void => show({ text })
+
 /** After every change: what was done, with Undo when it can be undone. */
 export function changed(text: string, undo?: () => Promise<unknown>): void {
   show({ text, undo, hint: undo ? null : "This can't be undone." })

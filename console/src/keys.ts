@@ -1,7 +1,8 @@
-// The keyboard: one listener, and what each key is for now. A dialog over the page has its keys
-// first (`useOwnKeys`), and gives them back when it goes. In one view a key is for one thing: for
-// two is an error, which the page shows.
-import { inject, nextTick, onBeforeUnmount, provide, watch } from 'vue'
+// The keyboard: one listener, and what each key is for now. A page has its keys before the shell
+// (`usePageKeys`: of two side by side, the one with the focus), and a dialog before both
+// (`useOwnKeys`), until it goes. In one view a key is for one thing: for two is an error, which
+// the page shows.
+import { type ComponentInternalInstance, getCurrentInstance, inject, type InjectionKey, nextTick, onBeforeUnmount, provide, watch } from 'vue'
 import { broken } from './opened'
 
 type Run = () => void
@@ -12,14 +13,27 @@ interface Bound {
   enabled?: () => boolean
   /** What the key presses, when it is a button: Enter on it is its own. */
   button?: () => Element | null | undefined
-  /** The view it is in: a dialog's own, or none for the page and the shell. */
-  view?: symbol
+  /** The view it is in: the shell's when none is given. */
+  view?: View
 }
-const VIEW = Symbol('the view whose keys these are')
+interface View {
+  /** Of two views with a key, the one further above has it. */
+  above: number
+  /** Whether its keys do anything now. */
+  here?: () => boolean
+  /** A page's, which leaves the shell its keys. */
+  page?: boolean
+}
+const VIEW: InjectionKey<View> = Symbol('the view whose keys these are')
+const SHELL: View = { above: 0 }
+const own = new WeakMap<ComponentInternalInstance, View>() // `inject` gives a component its parent's
+const modals: View[] = [] // those that are open, the last one on top
+let dialogs = 1 // the last one that opened is above the others
 
 const bound: Bound[] = []
 const NAMES: Record<string, string> = {
-  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc',
+  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', PageUp: 'PgUp',
+  PageDown: 'PgDn', Delete: 'Del',
 }
 
 /** `Alt+ArrowLeft` as the keyboard shows it: `Alt`, `←`. */
@@ -42,22 +56,42 @@ export function onKey(keys: string, run: Run, more: Omit<Bound, 'keys' | 'run'> 
 }
 
 function refuseTwice(): void {
-  const twice = bound.find((one, at) =>
-    bound.findIndex((other) => other.keys === one.keys && other.view === one.view) < at)
+  const of = (one: Bound) => one.view ?? SHELL
+  const twice = bound.find((one, at) => bound.some((other, place) => {
+    if (other.keys !== one.keys) return false
+    return of(other) === of(one) ? place < at : !!of(one).page && of(other) === SHELL
+  }))
   if (!twice) return
   broken.value = new Error(`${twice.keys} is for two things in one view`)
   console.error(broken.value)
 }
 
-/** This component's keys, and those of what is in it, are a view of their own, before the page's. */
-export const useOwnKeys = (): void => provide(VIEW, Symbol('a view'))
+/** This component's keys, and those of what is in it, are a view of their own, before the page's.
+ * In a page, they work while the page's do. `modal` is for a dialog that keeps the page from
+ * being used: no key of what is under it does anything either. */
+export function useOwnKeys(modal = false): void {
+  dialogs += 1
+  const view = { above: dialogs, here: modal ? undefined : inject(VIEW, SHELL).here }
+  provide(VIEW, view)
+  const me = getCurrentInstance()
+  if (me) own.set(me, view)
+  if (!modal) return
+  modals.push(view)
+  onBeforeUnmount(() => { modals.splice(modals.indexOf(view), 1) })
+}
+
+/** What is in this component has its keys while `here` says so, before the shell. A page takes
+ * none of the shell's. */
+export const usePageKeys = (here: () => boolean, page: boolean): void =>
+  provide(VIEW, { above: 1, here, page })
 
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. */
 export function useKey(
   keys: () => string | undefined, run: Run, enabled: () => boolean = () => true,
   button?: Bound['button'],
 ): void {
-  const view = inject<symbol | undefined>(VIEW, undefined)
+  const me = getCurrentInstance()
+  const view = (me && own.get(me)) ?? inject(VIEW, SHELL)
   let off: (() => void) | undefined
   watch(
     keys,
@@ -72,8 +106,13 @@ export function useKey(
 
 function pressed(event: KeyboardEvent): void {
   if (event.isComposing) return
-  const found = bound.findLast((one) => matches(event, one.keys) && (one.enabled?.() ?? true))
-  if (!found) return
+  const above = (one: Bound) => (one.view ?? SHELL).above
+  const under = modals.at(-1)?.above ?? 0
+  const able = bound.filter((one) =>
+    matches(event, one.keys) && above(one) >= under && (one.enabled?.() ?? true) && (one.view?.here?.() ?? true))
+  const [first, ...others] = able
+  if (!first) return
+  const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
   const plain = !event.altKey && !event.ctrlKey && !event.metaKey
   if (plain && event.key !== 'Escape' && isTakenBy(event.target, event.key, found)) return
   event.preventDefault()

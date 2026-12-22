@@ -165,3 +165,11 @@ def test_a_name_long_enough_to_break_a_page_is_given_whole(s):
     reg(s, long)
     assert names(s, name="n" * 200) == [long]
     assert names(s, sort="-name")[0] == long
+
+
+def test_values_with_the_same_count_keep_their_order(s):
+    """A page asks again and again: what it shows of an answer must not jump about."""
+    ok(s.dispatch("artifacts.tag", id=reg(s, "many"), tags=list("hgfedcba")))
+    said = ok(s.read("artifacts.counts"))["counts"]
+    tags = [(-c["artifacts"], c["value"]) for c in said if c["filter"] == "tag"]
+    assert tags == sorted(tags)

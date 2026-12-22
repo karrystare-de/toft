@@ -9,7 +9,7 @@ import KeyHint from './KeyHint.vue'
 type Keyed = { keys: string; alike?: never } | { alike: true; keys?: never }
 const props = defineProps<
   Keyed & {
-    look?: 'plain' | 'main' | 'danger' | 'danger-main' | 'icon' | 'link' | 'segment' | 'search'
+    look?: 'plain' | 'main' | 'danger' | 'danger-main' | 'icon' | 'link' | 'segment' | 'search' | 'chip' | 'head' | 'bare'
     /** Its name, for a button that shows only an icon; it shows in the tip too. */
     label?: string
     /** Why it can't be pressed now: it stays where it is, and says so. */

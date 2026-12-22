@@ -8,7 +8,7 @@ import KeyButton from './KeyButton.vue'
 const props = defineProps<{ title: string; keep: string; act: string; over?: boolean; danger?: boolean }>()
 const emit = defineEmits<{ keep: []; act: [] }>()
 
-useOwnKeys()
+useOwnKeys(props.over)
 const box = useTemplateRef('box')
 const before = document.activeElement // what opened it gets the focus back
 onMounted(() => {

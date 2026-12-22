@@ -1,0 +1,53 @@
+// The filters of the artifacts list, as the page shows them and `artifacts.find` takes them.
+import type { Query } from '../../api'
+import type { Choice } from '../../components/ChoiceRow.vue'
+import { choicesFrom } from '../../counts'
+import type { ArtifactCount } from './shapes'
+import type { Filters } from './views'
+
+/** An age, which `artifacts.find` takes too: a saved view with one means the same tomorrow. */
+export const DATES: Choice[] = [
+  { value: '', label: 'Any date' }, { value: '1d', label: '24 hours' }, { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' },
+]
+/** The filters beside the list: their name, their key. */
+export const FACETS = [
+  { filter: 'type', name: 'Type', keys: 'Alt+P' },
+  { filter: 'kind', name: 'Kind', keys: 'Alt+K' },
+  { filter: 'stage', name: 'Stage', keys: 'Alt+S' },
+  { filter: 'level', name: 'Level', keys: 'Alt+L' },
+  { filter: 'status', name: 'Status', keys: 'Alt+U' },
+] as const
+export const STATUSES = ['active', 'superseded', 'archived']
+
+export const tagsOf = (tags: string): string[] => tags.split(',').map((tag) => tag.trim()).filter(Boolean)
+
+/** What the list is asked for: of every level it reads when none is picked. */
+export function questionOf(filters: Filters): Query {
+  return { ...filters, columns: null, level: filters.level || 'all' }
+}
+
+export const countIn = (counts: ArtifactCount[], filter: string, value: string | null = null): number =>
+  counts.find((count) => count.filter === filter && count.value === value)?.artifacts ?? 0
+
+/** The values of a filter to pick from, with how many artifacts each leaves. Without a status
+ * picked, only active ones are listed; `all` is of every status. `own` is the level's name. */
+export function choicesOf(
+  filter: string, picked: string, counts: ArtifactCount[], stages: readonly string[], own: string,
+): Choice[] {
+  const counted = counts.flatMap(({ filter: of, value, artifacts }) =>
+    of === filter && value !== null ? [{ value, count: artifacts }] : [])
+  if (filter === 'status') {
+    const [all, ...each] = choicesFrom(picked === 'all' ? '' : picked, counted, { order: STATUSES })
+    const active = each.find(({ value }) => value === 'active')
+    return [
+      { value: '', label: 'active', count: active?.count ?? 0 },
+      ...each.filter(({ value }) => value !== 'active'),
+      { value: 'all', label: 'Any status', count: all?.count },
+    ]
+  }
+  return choicesFrom(picked, counted, {
+    order: filter === 'stage' ? stages : filter === 'level' ? ['tenant', 'personal'] : [],
+    label: (value) => (filter !== 'level' ? value : value === 'personal' ? 'Personal' : own),
+  })
+}

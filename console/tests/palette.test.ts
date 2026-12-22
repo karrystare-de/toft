@@ -1,0 +1,186 @@
+// Ctrl+K: any artifact, operation or screen from the keyboard alone.
+import { afterEach, describe, expect, it } from 'vitest'
+import { REAL } from './answers'
+import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+
+afterEach(close)
+const LEVEL = '/api/levels/acme'
+const ANSWERS: Answers = {
+  [`${LEVEL}/views`]: REAL.views, [`${LEVEL}/commands`]: { operations: REAL.operations }, [`${LEVEL}/search`]: REAL.search,
+}
+const hit = (name: string, more = {}) => ({ ...REAL.search.artifacts[0], id: `ID-${name}`, name, snippet: '', ...more })
+type Page = Awaited<ReturnType<typeof open>>
+const picks = (page: Page) => page.all('.palette [role=option]').map((e) => e.textContent?.replace(/\s+/g, ' ').trim())
+const marked = (page: Page) => page.all('.palette [aria-selected=true]').map((e) => e.textContent ?? '').join()
+async function look(page: Page, text: string, ms = 100): Promise<void> {
+  await page.fill('Search and commands', text)
+  await later(ms)
+}
+const at = () => location.pathname + location.search
+
+describe('Ctrl+K', () => {
+  it('shows the pinned and recent artifacts first, and opens one with the arrows and Enter', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    await page.press('Ctrl+K')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search and commands')
+    expect(page.all('.palette-group').map((e) => e.textContent)).toEqual(['Pinned', 'Recent'])
+    expect(picks(page)).toEqual(['minesaved view', 'rawscope', 'salesscope'])
+    expect(marked(page)).toContain('mine')
+    await page.press('ArrowDown')
+    expect(marked(page)).toContain('raw')
+    await page.press('ArrowUp')
+    await page.press('ArrowUp') // around the end
+    expect(marked(page)).toContain('sales')
+    const field = document.activeElement
+    expect(document.getElementById(field?.getAttribute('aria-activedescendant') ?? '')?.textContent).toContain('sales')
+    await page.press('Enter')
+    expect(at()).toBe(`/l/acme/artifacts/${REAL.views.recent[0]?.id}`)
+    expect(page.all('dialog')).toEqual([])
+    expect(document.activeElement?.id).toBe('main')
+  })
+  it('applies a pinned view', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    await page.press('Ctrl+K')
+    await page.press('Enter')
+    expect(at()).toBe('/l/acme/artifacts?tags=orders&level=tenant')
+  })
+  it.each([['Escape'], ['Ctrl+K']])('goes away with %s, and the focus is where it was', async (keys) => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    const before = page.link('Open sessions')
+    before.focus()
+    await page.press('Ctrl+K')
+    await look(page, 'sal')
+    await page.press(keys)
+    expect(page.all('dialog')).toEqual([])
+    expect(document.activeElement).toBe(before)
+  })
+  it.each([
+    '/l/acme/runs', '/l/acme/runs/X', '/l/acme/sessions', '/l/acme/artifacts', '/l/acme/artifacts/X', '/l/acme/search',
+    '/l/acme/commands/storage.create', '/l/acme/vault', '/global', '/global/artifacts', '/l/gone/runs',
+  ])('opens from %s', async (address) => {
+    const page = await open(address, ANSWERS)
+    await page.press('Ctrl+K')
+    expect(page.all('dialog.palette')).toHaveLength(1)
+  })
+  it('shows what matches as it is typed, with where, and marks it as text', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    await page.press('Ctrl+K')
+    await look(page, 'sales')
+    expect(page.of('/search').map((a) => a.query)).toEqual([{ text: 'sales', part: 'true', limit: '8' }])
+    expect(picks(page)[0]).toContain('What the <b>sales</b> reports are made of.')
+    expect(page.all('.palette b')).toEqual([]) // a description's HTML is text
+    expect(page.all('.palette mark').map((e) => e.textContent)).toEqual(['sales', 'sales'])
+  })
+  it('finds an operation by part of its name, and Enter opens its form', async () => {
+    const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
+    await page.press('Ctrl+K')
+    await look(page, 'age.cre')
+    expect(picks(page)).toHaveLength(1)
+    await page.press('Enter')
+    expect(at()).toBe('/l/acme/commands/storage.create')
+  })
+  it('lists operations only after a >, and asks for no artifact', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    await page.press('Ctrl+K')
+    await look(page, '>')
+    expect(picks(page)).toHaveLength(REAL.operations.length)
+    await look(page, '> trash')
+    expect(picks(page)).toHaveLength(1)
+    expect(page.of('/search')).toEqual([])
+  })
+  it('goes to a screen by its name', async () => {
+    const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
+    await page.press('Ctrl+K')
+    await look(page, 'open sess')
+    expect(page.text).toContain('Nothing matches “open sess”')
+    await look(page, 'vaul')
+    await page.press('ArrowUp') // the last
+    await page.press('Enter')
+    expect(at()).toBe('/l/acme/vault')
+  })
+})
+
+describe('an answer that comes late', () => {
+  /** A search that answers when the test says so. */
+  function slow() {
+    const waiting: Record<string, () => void> = {}
+    const answer = ({ query }: Asked) => new Promise((done) => {
+      waiting[String(query.text)] = () => done({ artifacts: [hit(`${query.text}-found`)], more: false })
+    })
+    return { waiting, answers: { ...ANSWERS, [`${LEVEL}/search`]: answer } }
+  }
+  it('never takes the place of a newer one', async () => {
+    const { waiting, answers } = slow()
+    const page = await open('/l/acme/runs', answers)
+    await page.press('Ctrl+K')
+    await look(page, 'or')
+    await look(page, 'orders')
+    waiting.orders?.()
+    await settled()
+    expect(picks(page)[0]).toContain('orders-found')
+    waiting.or?.()
+    await settled()
+    expect(picks(page).join()).not.toContain('or-found')
+    expect(picks(page)[0]).toContain('orders-found')
+  })
+  it('asks once for what is typed in one go', async () => {
+    const page = await open('/l/acme/runs', ANSWERS)
+    await page.press('Ctrl+K')
+    for (const text of ['s', 'sa', 'sal']) await look(page, text, 30)
+    await later(200)
+    expect(page.of('/search').map((a) => a.query.text)).toEqual(['sal'])
+  })
+  it('Enter before it came opens the first of what was typed, not of what is still shown', async () => {
+    const { waiting, answers } = slow()
+    const page = await open('/l/acme/runs', answers)
+    await page.press('Ctrl+K')
+    await look(page, 'old')
+    waiting.old?.()
+    await settled()
+    expect(marked(page)).toContain('old-found')
+    await look(page, 'new', 0)
+    await page.press('Enter')
+    expect(at()).toBe('/l/acme/runs')
+    waiting.new?.()
+    await settled()
+    expect(at()).toBe('/l/acme/artifacts/ID-new-found')
+  })
+})
+
+it('says that nothing matches, and what to try', async () => {
+  const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
+  await page.press('Ctrl+K')
+  await look(page, 'zzz')
+  expect(page.the('.palette', '').textContent).toContain('Nothing matches “zzz”. Try part of a name')
+})
+
+it('says a failure where the reader is, with its fix', async () => {
+  const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: refused(400, 'INVALID_PARAMS', 'too long', 'Type less.') })
+  await page.press('Ctrl+K')
+  await look(page, 'x')
+  expect(page.the('.palette [role=alert]', '').textContent).toContain('Type less.')
+  expect(page.all('[role=alert]')).toHaveLength(1)
+})
+
+it('from a tenant, opens personal’s under its name there', async () => {
+  const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [hit('personal:sql', { id: 'personal:P', read_only: true })], more: false } })
+  await page.press('Ctrl+K')
+  await look(page, 'sql')
+  expect(picks(page)[0]).toContain('personal:sql')
+  await page.press('Enter')
+  expect(at()).toBe('/l/acme/artifacts/personal%3AP')
+})
+
+it('in Global says how many match in each level, never which, and asks for no name', async () => {
+  const page = await open('/global', {
+    '/api/levels/personal/search/matches': { artifacts: 1, more: false }, [`${LEVEL}/search/matches`]: { artifacts: 100, more: true },
+  })
+  await page.press('Ctrl+K')
+  await look(page, 'orders', 500)
+  expect(picks(page)).toEqual(['Personal1 match', 'acme100 or more matches', 'borealis0 matches'])
+  expect(page.of('/search')).toEqual([])
+  expect(page.of('/search/matches').map((a) => a.query.level)).toEqual(['personal', 'tenant', 'tenant'])
+  await page.press('ArrowDown')
+  await page.press('Enter')
+  expect(at()).toBe('/l/acme/search?text=orders')
+})

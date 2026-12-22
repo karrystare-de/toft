@@ -1,0 +1,48 @@
+<script setup lang="ts">
+// The runs that touched an artifact, the newest first, each opening on screen 28.
+import { shallowRef } from 'vue'
+import { RouterLink } from 'vue-router'
+import { get, inLevel } from '../../api'
+import StatusPill from '../../components/StatusPill.vue'
+import { pageIn, withQuery } from '../../levels'
+import { usePoll } from '../../poll'
+import { visible } from '../../text'
+import { startedAt, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
+import type { RunRow } from '../runs/shapes'
+
+const props = defineProps<{ level: string; id: string }>()
+const found = shallowRef<{ runs: RunRow[]; more: boolean } | null>(null)
+useKept('touched', found)
+usePoll<{ runs: RunRow[]; more: boolean }>({
+  ask: (signal) => get(inLevel(props.level, 'artifacts', props.id, 'runs'), {}, signal),
+  got: (answer) => { found.value = answer },
+  every: () => 5000,
+  key: () => props.id,
+})
+</script>
+
+<template>
+  <section class="card" aria-label="Runs that touched it">
+    <div class="row">
+      <h2 class="grow">Runs that touched it</h2>
+      <RouterLink class="small" :to="withQuery(pageIn(level, 'runs'), { artifact: id, children: 1 })">All in Runs and jobs</RouterLink>
+    </div>
+    <div v-if="found?.runs.length" class="scroll">
+      <table>
+        <thead><tr><th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Started</th><th scope="col">Took</th></tr></thead>
+        <tbody>
+          <tr v-for="run in found.runs" :key="run.run_id">
+            <td><StatusPill :status="run.status" /></td>
+            <td><RouterLink class="mono strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.operation) }}</RouterLink></td>
+            <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
+            <td>{{ visible(run.duration ?? '–') }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <span v-else-if="found" class="muted">No run of this level has touched it.</span>
+    <span v-else class="muted">Asking for its runs…</span>
+    <span v-if="found?.more" class="muted small">The last {{ found.runs.length }}; the others are in Runs and jobs.</span>
+  </section>
+</template>

@@ -1,0 +1,129 @@
+<script setup lang="ts">
+// One param of a run form: its name, what it is for, what it takes, and what is wrong with it.
+import { computed, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef } from 'vue'
+import { get, inLevel } from '../../api'
+import KeyButton from '../../components/KeyButton.vue'
+import { visible } from '../../text'
+import { type Field, isMany, type Problem, type Value } from './form'
+import HiddenInput from './HiddenInput.vue'
+
+const props = defineProps<{
+  level: string; operation: string; field: Field; problem?: Problem; given: () => Record<string, unknown>
+}>()
+const value = defineModel<Value>({ required: true })
+const again = defineModel<string>('again', { default: '' })
+const emit = defineEmits<{ empty: [] }>()
+
+const id = useId()
+const flag = computed(() => `--${props.field.name.replaceAll('_', '-')}`)
+const box = useTemplateRef('box')
+defineExpose({ focus: () => box.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() })
+
+const texts = computed(() => (Array.isArray(value.value) ? value.value : [value.value]))
+const long = ref(false) // a text that takes more than one line
+function set(at: number, text: string): void {
+  value.value = Array.isArray(value.value) ? value.value.map((one, place) => (place === at ? text : one)) : text
+}
+const add = () => { value.value = [...texts.value, ''] }
+const drop = (at: number) => { value.value = texts.value.filter((_, place) => place !== at) }
+
+// a text field shows one line until its text has more: Shift+Enter makes a line, and a paste keeps its own
+function newLine(event: Event, at: number): void {
+  event.preventDefault()
+  put(event.target as HTMLInputElement, at, '\n')
+}
+function pasted(event: ClipboardEvent, at: number): void {
+  const text = event.clipboardData?.getData('text') ?? ''
+  if (long.value || !/[\r\n]/.test(text.trimEnd())) return
+  event.preventDefault()
+  put(event.target as HTMLInputElement, at, text.replace(/\r\n?/g, '\n'))
+}
+function put(input: HTMLInputElement, at: number, text: string): void {
+  const [from, to] = [input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length]
+  long.value = true
+  set(at, input.value.slice(0, from) + text + input.value.slice(to))
+  setTimeout(() => {
+    const area = box.value?.querySelectorAll('textarea')[at]
+    area?.focus()
+    area?.setSelectionRange(from + text.length, from + text.length)
+  })
+}
+
+// the names it takes, as the CLI's completion has them; asked for once the reader is at it
+const names = shallowRef<string[]>([])
+let asking: AbortController | undefined
+let pause: number | undefined
+function suggest(text: string, wait = 0): void {
+  if (!props.field.names) return
+  clearTimeout(pause)
+  pause = window.setTimeout(async () => {
+    asking?.abort()
+    const mine = (asking = new AbortController())
+    const needed = Object.fromEntries(Object.entries(props.given()).filter(([name]) => props.field.names_need.includes(name)))
+    const found = await get<{ names: string[] }>(
+      inLevel(props.level, 'commands', props.operation, 'names'),
+      { field: props.field.name, typed: text, given: JSON.stringify(needed) }, mine.signal,
+    ).catch(() => null) // a suggestion that can't be had is none: the field takes any text
+    if (found && !mine.signal.aborted) names.value = found.names
+  }, wait)
+}
+onBeforeUnmount(() => {
+  clearTimeout(pause)
+  asking?.abort()
+})
+const typing = (event: Event, at: number) => {
+  const text = (event.target as HTMLInputElement).value
+  set(at, text)
+  suggest(text, 150)
+}
+const wants = computed(() => {
+  if (props.field.kind === 'pairs') return 'KEY=VALUE'
+  return props.field.default === null ? '' : `default: ${props.field.default}`
+})
+const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-problem`] : [])].join(' '))
+</script>
+
+<template>
+  <div ref="box" class="param" :class="{ wrong: problem }" role="group" :aria-labelledby="`${id}-name`">
+    <div class="param-name">
+      <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ field.name }}</b></label>
+      <span class="muted small">{{ field.required ? 'required' : 'optional' }}</span>
+      <code class="muted">{{ flag }}</code>
+    </div>
+    <div class="param-value">
+      <select v-if="field.kind === 'choice'" :id="`${id}-0`" :value="value" :aria-describedby="describedBy" :aria-invalid="!!problem" @change="value = ($event.target as HTMLSelectElement).value">
+        <option value="">{{ field.default === null ? (field.required ? 'Pick one' : 'not given') : `${field.default} (default)` }}</option>
+        <option v-for="choice in field.choices" :key="choice" :value="choice">{{ choice }}</option>
+      </select>
+      <label v-else-if="field.kind === 'flag'" class="check">
+        <input :id="`${id}-0`" type="checkbox" :checked="value !== ''" :aria-describedby="describedBy" @change="value = ($event.target as HTMLInputElement).checked ? 'yes' : ''">on
+      </label>
+      <template v-else>
+        <div v-for="(text, at) in texts" :key="at" class="row tight">
+          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="field.name" :described-by="describedBy" :invalid="!!problem" @set="set(at, $event)" />
+          <textarea
+            v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
+            @input="set(at, ($event.target as HTMLTextAreaElement).value)"
+          />
+          <input
+            v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="off" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
+            :aria-describedby="describedBy" :aria-invalid="!!problem" :aria-label="at ? `${field.name}, value ${at + 1}` : undefined"
+            @focus="suggest(text)" @input="typing($event, at)" @paste="pasted($event, at)" @keydown.shift.enter.exact="newLine($event, at)"
+          >
+          <KeyButton v-if="isMany(field) && texts.length > 1" alike small :label="`Remove value ${at + 1} of ${field.name}`" @press="drop(at)">×</KeyButton>
+        </div>
+        <datalist v-if="field.names" :id="`${id}-names`"><option v-for="name in names" :key="name" :value="name" /></datalist>
+        <KeyButton v-if="isMany(field)" alike small @press="add">Another {{ field.kind === 'pairs' ? 'KEY=VALUE' : 'value' }}</KeyButton>
+        <label v-if="field.confirm" class="row tight">
+          <span class="muted">Again</span>
+          <HiddenInput :id="`${id}-again`" :value="again" :label="`${field.name} again`" :described-by="describedBy" :invalid="!!problem" @set="again = $event" />
+        </label>
+      </template>
+      <div v-if="problem" :id="`${id}-problem`" class="problem" role="alert">
+        {{ visible([problem.message, problem.hint].filter(Boolean).join('. ')) }}
+        <KeyButton v-if="field.required && field.kind === 'text' && !field.secret && value === ''" alike small @press="emit('empty')">Give an empty text</KeyButton>
+      </div>
+      <div :id="`${id}-help`" class="muted small">{{ visible(field.help) }}</div>
+    </div>
+  </div>
+</template>

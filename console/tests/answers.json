@@ -761,5 +761,878 @@
       "message": "no run 01K00000000000000000000017 in this tenant",
       "hint": "See the recent runs: toft runs list (or name the last one: @last-run)."
     }
+  },
+  "artifacts": {
+    "artifacts": [
+      {
+        "id": "01K00000000000000000000022",
+        "type": "scope",
+        "name": "old",
+        "status": "superseded",
+        "stage": null,
+        "tags": "",
+        "updated": "2026-12-22 14:00:00",
+        "kind": null,
+        "level": "tenant",
+        "read_only": false,
+        "classification": null,
+        "module": "storage",
+        "links": 2,
+        "broken": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00"
+      },
+      {
+        "id": "01K00000000000000000000020",
+        "type": "scope",
+        "name": "sales",
+        "status": "active",
+        "stage": "building",
+        "tags": "orders, orders/eu",
+        "updated": "2026-12-22 14:00:00",
+        "kind": null,
+        "level": "tenant",
+        "read_only": false,
+        "classification": null,
+        "module": "storage",
+        "links": 4,
+        "broken": true,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00"
+      },
+      {
+        "id": "personal:01K00000000000000000000018",
+        "type": "scope",
+        "name": "personal:snippets",
+        "status": "active",
+        "stage": null,
+        "tags": "",
+        "updated": "2026-12-22 14:00:00",
+        "kind": null,
+        "level": "personal",
+        "read_only": true,
+        "classification": null,
+        "module": "storage",
+        "links": 0,
+        "broken": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00"
+      },
+      {
+        "id": "01K00000000000000000000003",
+        "type": "scope",
+        "name": "raw",
+        "status": "active",
+        "stage": null,
+        "tags": "",
+        "updated": "2026-12-22 14:00:00",
+        "kind": null,
+        "level": "tenant",
+        "read_only": false,
+        "classification": null,
+        "module": "storage",
+        "links": 1,
+        "broken": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00"
+      }
+    ],
+    "more": false,
+    "warnings": []
+  },
+  "artifact_counts": {
+    "counts": [
+      {
+        "filter": "total",
+        "value": null,
+        "artifacts": 4
+      },
+      {
+        "filter": "type",
+        "value": "scope",
+        "artifacts": 4
+      },
+      {
+        "filter": "stage",
+        "value": "building",
+        "artifacts": 1
+      },
+      {
+        "filter": "status",
+        "value": "active",
+        "artifacts": 3
+      },
+      {
+        "filter": "status",
+        "value": "superseded",
+        "artifacts": 1
+      },
+      {
+        "filter": "level",
+        "value": "tenant",
+        "artifacts": 3
+      },
+      {
+        "filter": "level",
+        "value": "personal",
+        "artifacts": 1
+      },
+      {
+        "filter": "tag",
+        "value": "orders",
+        "artifacts": 1
+      },
+      {
+        "filter": "tag",
+        "value": "orders/eu",
+        "artifacts": 1
+      }
+    ],
+    "warnings": []
+  },
+  "words": {
+    "types": [
+      {
+        "type": "scope",
+        "module": "storage"
+      },
+      {
+        "type": "project",
+        "module": "storage"
+      },
+      {
+        "type": "lake",
+        "module": "storage"
+      },
+      {
+        "type": "notebook",
+        "module": "notebook"
+      },
+      {
+        "type": "profile",
+        "module": "vault"
+      },
+      {
+        "type": "runtime",
+        "module": "runtimes"
+      },
+      {
+        "type": "lake_table",
+        "module": "dataset"
+      },
+      {
+        "type": "pipeline",
+        "module": "pipeline"
+      }
+    ],
+    "stages": [
+      "captured",
+      "researching",
+      "designed",
+      "building",
+      "validated",
+      "reusable",
+      "in_use",
+      "archived"
+    ],
+    "links": [
+      "explains",
+      "supports",
+      "references",
+      "derived_from",
+      "produced_by",
+      "depends_on",
+      "part_of",
+      "supersedes",
+      "related_to",
+      "implements",
+      "used_by",
+      "alternative_to",
+      "solves",
+      "validates",
+      "mentions"
+    ],
+    "warnings": []
+  },
+  "artifact": {
+    "linked": {
+      "artifact": {
+        "id": "01K00000000000000000000020",
+        "type": "scope",
+        "kind": null,
+        "module": "storage",
+        "name": "sales",
+        "made_in": "main",
+        "description": "What the <b>sales</b> reports are made of.",
+        "tags": [
+          "orders",
+          "orders/eu"
+        ],
+        "classification": null,
+        "status": "active",
+        "superseded_by": null,
+        "archived_because": null,
+        "stage": "building",
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 3,
+        "links_in": 1
+      },
+      "superseded_by": null,
+      "links": [
+        {
+          "link": "-> derived_from",
+          "direction": "->",
+          "type": "derived_from",
+          "id": "01K00000000000000000000003",
+          "end_type": "scope",
+          "name": "raw",
+          "status": "active",
+          "link_id": "01K00000000000000000000026",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "-> supersedes",
+          "direction": "->",
+          "type": "supersedes",
+          "id": "01K00000000000000000000022",
+          "end_type": "scope",
+          "name": "old",
+          "status": "superseded",
+          "link_id": "01K00000000000000000000028",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "-> supports",
+          "direction": "->",
+          "type": "supports",
+          "id": "01K00000000000000000000030",
+          "end_type": "-",
+          "name": "",
+          "status": "missing",
+          "link_id": "01K00000000000000000000029",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "<- references",
+          "direction": "<-",
+          "type": "references",
+          "id": "01K00000000000000000000022",
+          "end_type": "scope",
+          "name": "old",
+          "status": "superseded",
+          "link_id": "01K00000000000000000000027",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "warnings": []
+    },
+    "superseded": {
+      "artifact": {
+        "id": "01K00000000000000000000022",
+        "type": "scope",
+        "kind": null,
+        "module": "storage",
+        "name": "old",
+        "made_in": "main",
+        "description": "x",
+        "tags": [],
+        "classification": null,
+        "status": "superseded",
+        "superseded_by": "01K00000000000000000000020",
+        "archived_because": null,
+        "stage": null,
+        "unsorted": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "links_out": 1,
+        "links_in": 1
+      },
+      "superseded_by": {
+        "id": "01K00000000000000000000020",
+        "type": "scope",
+        "name": "sales",
+        "read_only": false
+      },
+      "links": [
+        {
+          "link": "-> references",
+          "direction": "->",
+          "type": "references",
+          "id": "01K00000000000000000000020",
+          "end_type": "scope",
+          "name": "sales",
+          "status": "active",
+          "link_id": "01K00000000000000000000027",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "link": "<- supersedes",
+          "direction": "<-",
+          "type": "supersedes",
+          "id": "01K00000000000000000000020",
+          "end_type": "scope",
+          "name": "sales",
+          "status": "active",
+          "link_id": "01K00000000000000000000028",
+          "written_by": "owner",
+          "created_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "touched": {
+    "runs": [
+      {
+        "run_id": "01K00000000000000000000025",
+        "operation": "artifacts.link",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": null,
+        "about": "01K00000000000000000000020",
+        "module": "artifacts",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000024",
+        "operation": "artifacts.set_stage",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": null,
+        "about": "01K00000000000000000000020",
+        "module": "artifacts",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000023",
+        "operation": "artifacts.tag",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": null,
+        "about": "01K00000000000000000000020",
+        "module": "artifacts",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000021",
+        "operation": "artifacts.register",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": "01K00000000000000000000019",
+        "about": "scope",
+        "module": "artifacts",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": "storage.create"
+      },
+      {
+        "run_id": "01K00000000000000000000019",
+        "operation": "storage.create",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 1,
+        "parent": null,
+        "about": "sales",
+        "module": "storage",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      }
+    ],
+    "more": false,
+    "warnings": []
+  },
+  "changed": {
+    "id": "01K00000000000000000000020",
+    "tags": [
+      "orders",
+      "orders/eu",
+      "eu"
+    ],
+    "undo": "01K00000000000000000000031",
+    "warnings": []
+  },
+  "search": {
+    "artifacts": [
+      {
+        "id": "01K00000000000000000000020",
+        "type": "scope",
+        "name": "sales",
+        "level": "tenant",
+        "status": "active",
+        "snippet": "What the <b>**sales**</b> reports are made of.",
+        "kind": null,
+        "stage": "building",
+        "tags": "orders, orders/eu, eu",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "read_only": false
+      }
+    ],
+    "more": false,
+    "warnings": []
+  },
+  "matches": {
+    "artifacts": 1,
+    "more": false,
+    "warnings": []
+  },
+  "views": {
+    "views": [
+      {
+        "name": "mine",
+        "filter": {
+          "tags": [
+            "orders"
+          ]
+        },
+        "columns": [],
+        "sort": null,
+        "pinned": true,
+        "artifacts": 1
+      }
+    ],
+    "pins": [
+      {
+        "id": "01K00000000000000000000003",
+        "type": "scope",
+        "name": "raw",
+        "at": "2026-12-22T14:00:00.000+00:00"
+      }
+    ],
+    "recent": [
+      {
+        "id": "01K00000000000000000000020",
+        "type": "scope",
+        "name": "sales",
+        "at": "2026-12-22T14:00:00.000+00:00"
+      }
+    ],
+    "warnings": []
+  },
+  "operations": [
+    {
+      "name": "runtimes.explain",
+      "help": "Show what a call would need and be allowed, by name, without running it.",
+      "tier": "S0",
+      "in": "main"
+    },
+    {
+      "name": "storage.create",
+      "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
+      "tier": "S1",
+      "in": "main"
+    },
+    {
+      "name": "storage.trash",
+      "help": "Move a scope, or a file or folder in one, to the trash.",
+      "tier": "S1",
+      "in": "main"
+    },
+    {
+      "name": "vault.export",
+      "help": "Export the active profiles, with their secrets, to a new file encrypted with a passphrase.",
+      "tier": "S1",
+      "in": "main"
+    }
+  ],
+  "forms": {
+    "storage.create": {
+      "name": "storage.create",
+      "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
+      "about": "A project gets the connected project template and a first git commit.",
+      "tier": "S1",
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "scope",
+          "kind": "text",
+          "type": "str",
+          "required": true,
+          "default": null,
+          "help": "The new scope's name: up to 8 '/'-separated segments of lower-case letters, digits, `_`, `.` and `-`, e.g. work/2026-q3.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "kind",
+          "kind": "choice",
+          "type": "one of folder|project|lake|runtime|store|temp",
+          "required": false,
+          "default": "folder",
+          "help": "folder (the default), project or lake; fixed once created. runtime and store are made by the runtimes module (toft runtimes create NAME), temp by toft for a call that needs one.",
+          "choices": [
+            "folder",
+            "project",
+            "lake",
+            "runtime",
+            "store",
+            "temp"
+          ],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "alias",
+          "kind": "text",
+          "type": "str | None",
+          "required": false,
+          "default": null,
+          "help": "A lake's name in queries (default: its last segment, dots as _).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "classification",
+          "kind": "choice",
+          "type": "one of public|internal|confidential|restricted | None",
+          "required": false,
+          "default": null,
+          "help": "How sensitive its data is.",
+          "choices": [
+            "public",
+            "internal",
+            "confidential",
+            "restricted"
+          ],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "purpose",
+          "kind": "text",
+          "type": "str | None",
+          "required": false,
+          "default": null,
+          "help": "What the scope is for.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "project",
+          "kind": "text",
+          "type": "ProjectConfig | dict[str, Any] | None",
+          "required": false,
+          "default": null,
+          "help": "A project's settings, as JSON: python, dependencies, tasks, env, secrets, purpose, classification and kind (library, component, prototype, experiment, benchmark or script), e.g. {\"kind\": \"script\", \"dependencies\": [\"httpx>=0.27\"]}.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "storage.trash": {
+      "name": "storage.trash",
+      "help": "Move a scope, or a file or folder in one, to the trash.",
+      "about": "",
+      "tier": "S1",
+      "in": "main",
+      "dry_run": true,
+      "fields": [
+        {
+          "name": "scope",
+          "kind": "text",
+          "type": "str",
+          "required": true,
+          "default": null,
+          "help": "The scope's name, e.g. work/2026-q3.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": true,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "path",
+          "kind": "text",
+          "type": "str | None",
+          "required": false,
+          "default": null,
+          "help": "A file or folder in the scope, e.g. raw/a.csv (default: the whole scope).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": true,
+          "names_need": [
+            "scope",
+            "dir"
+          ],
+          "names_typed": true
+        },
+        {
+          "name": "dry_run",
+          "kind": "flag",
+          "type": "bool",
+          "required": false,
+          "default": "no",
+          "help": "Only list what would go.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "vault.export": {
+      "name": "vault.export",
+      "help": "Export the active profiles, with their secrets, to a new file encrypted with a passphrase.",
+      "about": "",
+      "tier": "S1",
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "path",
+          "kind": "text",
+          "type": "OutsidePath | None",
+          "required": false,
+          "default": null,
+          "help": "A new file to write, outside any git worktree, e.g. ~/vault.tftvault.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "passphrase",
+          "kind": "text",
+          "type": "str",
+          "required": true,
+          "default": null,
+          "help": "The passphrase it is encrypted with (- types it hidden); never kept.",
+          "choices": [],
+          "secret": true,
+          "confirm": true,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "runtimes.explain": {
+      "name": "runtimes.explain",
+      "help": "Show what a call would need and be allowed, by name, without running it.",
+      "about": "Names the features, the runtime it would use, what it would install, and the profiles,\nscopes and operations it would be granted. Never values; nothing is made or fetched.",
+      "tier": "S0",
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "operation",
+          "kind": "text",
+          "type": "str",
+          "required": true,
+          "default": null,
+          "help": "The operation to explain, e.g. echo.register.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": true,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "params",
+          "kind": "pairs",
+          "type": "dict[str, Any]",
+          "required": false,
+          "default": null,
+          "help": "Its params, the fallback for OPERATION's own flags after it: KEY=VALUE (repeat the flag) or one JSON object (in Python: a dict). Explain parses them as the call would; it never shows them.",
+          "choices": [],
+          "secret": true,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    }
+  },
+  "begun": {
+    "wrong": {
+      "problems": [
+        {
+          "field": "scope",
+          "message": "missing required parameter `scope`",
+          "hint": "Pass `scope` (str)."
+        }
+      ],
+      "asks": [],
+      "started": null,
+      "warnings": []
+    },
+    "asks": {
+      "problems": [],
+      "asks": [
+        "It goes to the trash. toft storage restore puts it back, until the trash is emptied (toft storage gc)."
+      ],
+      "started": null,
+      "warnings": []
+    }
+  },
+  "ended": {
+    "table": {
+      "operation": "storage.list",
+      "ended": true,
+      "run_id": "01K00000000000000000000032",
+      "status": "success",
+      "report": {
+        "scopes": [
+          {
+            "id": "01K00000000000000000000022",
+            "name": "old",
+            "kind": "folder",
+            "status": "open",
+            "classification": null,
+            "alias": null,
+            "owner": null,
+            "purpose": "x",
+            "artifact_type": "scope",
+            "updated_at": "2026-12-22T14:00:00.000+00:00"
+          },
+          {
+            "id": "01K00000000000000000000003",
+            "name": "raw",
+            "kind": "folder",
+            "status": "open",
+            "classification": null,
+            "alias": null,
+            "owner": null,
+            "purpose": null,
+            "artifact_type": "scope",
+            "updated_at": "2026-12-22T14:00:00.000+00:00"
+          },
+          {
+            "id": "01K00000000000000000000020",
+            "name": "sales",
+            "kind": "folder",
+            "status": "open",
+            "classification": null,
+            "alias": null,
+            "owner": null,
+            "purpose": "What the <b>sales</b> reports are made of.",
+            "artifact_type": "scope",
+            "updated_at": "2026-12-22T14:00:00.000+00:00"
+          },
+          {
+            "id": "01K00000000000000000000006",
+            "name": "scratch",
+            "kind": "folder",
+            "status": "open",
+            "classification": null,
+            "alias": null,
+            "owner": null,
+            "purpose": null,
+            "artifact_type": "scope",
+            "updated_at": "2026-12-22T14:00:00.000+00:00"
+          }
+        ]
+      },
+      "cut": {},
+      "errors": [],
+      "warnings": []
+    },
+    "refused": {
+      "operation": "storage.show",
+      "ended": true,
+      "run_id": "01K00000000000000000000033",
+      "status": "failed",
+      "report": {},
+      "cut": {},
+      "errors": [
+        {
+          "code": "SCOPE_NOT_FOUND",
+          "message": "no scope 'sale'",
+          "hint": "Did you mean `sales`? See them all: toft storage list",
+          "field": null
+        }
+      ],
+      "warnings": []
+    }
   }
 }

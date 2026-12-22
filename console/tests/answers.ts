@@ -1,7 +1,11 @@
-// The server's own answers of real runs (answers.json: tests/unit/console/test_answers.py writes
-// them, and fails when they differ), held to the page's types.
+// The server's own answers of real runs and artifacts (answers.json:
+// tests/unit/console/test_answers.py writes them, and fails when they differ), held to the page's
+// types.
 import type { Counts } from '../src/counts'
+import type { ArtifactCount, ArtifactPage, Changed, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Log, Run, RunPage, Session } from '../src/screens/runs/shapes'
+import type { Begun, Form, Started } from '../src/screens/search/form'
+import type { Operation } from '../src/screens/search/operations'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -15,5 +19,21 @@ interface Real {
   log: Record<keyof typeof answers.log, Log>
   sessions: { sessions: Session[] } & Warned
   refused: { error: Issue }
+  artifacts: Found & Warned
+  artifact_counts: { counts: ArtifactCount[] } & Warned
+  words: Words & Warned
+  artifact: Record<keyof typeof answers.artifact, Omit<ArtifactPage, 'links'> & { links: object[] }>
+  touched: RunPage & Warned
+  changed: Changed & Warned
+  search: Hits & Warned
+  matches: { artifacts: number; more: boolean } & Warned
+  views: Saved & Warned
+  operations: Operation[]
+  forms: Record<keyof typeof answers.forms, Omit<Form, 'fields'> & { fields: object[] }>
+  begun: Record<keyof typeof answers.begun, Begun & Warned>
+  ended: Record<keyof typeof answers.ended, Started>
 }
 export const REAL: Real = answers
+/** What they hold that JSON can't say the type of: one of a few words. */
+export const formOf = (name: keyof typeof answers.forms): Form => REAL.forms[name] as Form
+export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage

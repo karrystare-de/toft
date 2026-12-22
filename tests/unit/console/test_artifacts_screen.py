@@ -32,6 +32,8 @@ RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G9"
             [("artifacts.find", {"type": "scope", "tags": "a,b", "level": "all", "sort": "-name",
                                  "text": "q3", "wide": True, "limit": 101})],
         ),
+        ("artifacts?name=raw&exact=true", [("artifacts.find", {"name": "raw", "exact": "true",
+                                                              "wide": True, "limit": 51})]),
         ("artifacts/counts?status=all", [("artifacts.counts", {"status": "all"})]),
         ("artifacts/words", [("artifacts.types", {})]),
         (f"artifacts/{A}/runs",

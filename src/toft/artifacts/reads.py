@@ -183,11 +183,11 @@ class Get(Read):
         return Found(rows[0], personal=at.personal)
 
 
-def refuse_unknown_column(column: str) -> None:
-    if column not in SHOWN:
+def refuse_unknown_column(column: str, known: tuple[str, ...] = SHOWN) -> None:
+    if column not in known:
         raise fields.invalid(
             f"an artifact has no column {fields.shown(column)}",
-            f"{did_you_mean(column, SHOWN)} Its columns: {', '.join(SHOWN)}.".lstrip(),
+            f"{did_you_mean(column, known)} Its columns: {', '.join(known)}.".lstrip(),
         )
 
 
@@ -316,10 +316,15 @@ class Counts(Finding):
                 *(
                     {"filter": name, "value": value, "artifacts": n}
                     for name, counted in by.items()
-                    for value, n in counted.most_common(TAGS_MAX if name == "tag" else None)
+                    for value, n in most(counted, TAGS_MAX if name == "tag" else None)
                 ),
             ]
         }
+
+
+def most(counted: Counter[str], limit: int | None) -> list[tuple[str, int]]:
+    """The highest counts first, and equal ones by their value: the same each time."""
+    return sorted(counted.items(), key=lambda one: (-one[1], one[0]))[:limit]
 
 
 def folded(name: str, value: str | None) -> str | None:

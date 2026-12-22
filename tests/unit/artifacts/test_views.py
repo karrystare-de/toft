@@ -39,6 +39,7 @@ def test_a_view_is_checked_before_it_is_saved(s):
             "INVALID_PARAMS")  # fmt: skip
     assert "Did you mean `name`?" in e.hint
     err(s.dispatch("artifacts.views", action="save", name="v", sort="-size"), "INVALID_PARAMS")
+    err(s.dispatch("artifacts.views", action="save", name="v", sort="links"), "INVALID_PARAMS")
     e = err(s.dispatch("artifacts.views", action="save"), "INVALID_PARAMS")
     assert "NAME" in e.hint
     e = err(s.dispatch("artifacts.views", action="pin", filter={"type": "x"}), "INVALID_PARAMS")
@@ -136,3 +137,9 @@ def test_a_visit_is_recorded_as_no_run_and_refused_where_a_change_is(home):
         err(s.personal.dispatch("artifacts.visit", id=mine), "PERSONAL_READ_ONLY")
     with Session("beta") as other:
         assert ok(other.read("artifacts.saved"))["recent"] == []
+
+
+def test_a_view_may_show_the_columns_of_a_wide_list(s):
+    views(s, action="save", name="v", columns=["name", "links", "level", "broken"])
+    (view,) = views(s)["views"]
+    assert view["columns"] == ["name", "links", "level", "broken"]

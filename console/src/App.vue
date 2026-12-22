@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, useTemplateRef, watchEffect } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { computed, nextTick, onUnmounted, ref, useTemplateRef, watch, watchEffect } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
@@ -8,13 +8,20 @@ import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
 import NotAnswered from './shell/NotAnswered.vue'
+import PageKeys from './shell/PageKeys.vue'
+import SearchPalette from './shell/SearchPalette.vue'
 import SideNav from './shell/SideNav.vue'
+import SidePane from './shell/SidePane.vue'
+import TabStrip from './shell/TabStrip.vue'
 import TopBar from './shell/TopBar.vue'
+import { beside, current, forgetTabs, nameTab, openTab } from './tabs'
 import { visible } from './text'
 import { title } from './title'
 
 const route = useRoute()
+const router = useRouter()
 const main = useTemplateRef('main')
+const side = useTemplateRef('side')
 const inGlobal = computed(() => route.path.startsWith('/global'))
 /** The level this page is in; null in Global. */
 const level = computed(() => {
@@ -35,21 +42,61 @@ usePoll({
 
 watchEffect(() => {
   const of = title.value ?? (route.meta.title as string | undefined)
+  if (of) nameTab(visible(of))
   document.title = [of, level.value && labelOf(level.value), 'toft']
     .filter((part) => typeof part === 'string').map((part) => visible(part)).join(' · ')
 })
+onUnmounted(forgetTabs)
+
+// two pages side by side
+const inSide = () => !!side.value?.here()
+async function openBeside(address: string): Promise<void> {
+  beside.value = { level: level.value, address }
+  await nextTick()
+  toOther(true)
+}
+/** Go to the page, or to the one beside it, and scroll neither. */
+const toOther = (aside: boolean) => (aside ? side.value : main.value)?.focus({ preventScroll: true })
+function toggleBeside(): void {
+  if (!beside.value) return void openBeside(route.fullPath)
+  if (inSide()) toOther(false)
+  beside.value = null
+}
+
+// Ctrl+K
+const searching = ref(false)
+let fromSide = false
+function search(): void {
+  fromSide = inSide()
+  searching.value = true
+}
+watch(() => route.fullPath, () => { searching.value = false })
+/** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. */
+async function openPicked(address: string, where: 'here' | 'tab' | 'beside'): Promise<void> {
+  searching.value = false
+  if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(address)
+  if (where === 'tab') openTab(router, address)
+  else await router.push(address)
+  await nextTick()
+  toOther(false)
+}
 </script>
 
 <template>
   <a class="skip" href="#main" @click.prevent="main?.focus()">Skip to the page</a>
   <SideNav :level="level" />
   <div class="beside">
-    <TopBar v-if="start" :level="level" :known="known" />
+    <TopBar
+      v-if="start" :level="level" :known="known" @search="search" @beside="toggleBeside"
+      @other="toOther(!inSide())"
+    />
+    <TabStrip />
+    <div class="panes">
     <main id="main" ref="main" tabindex="-1">
       <NotAnswered />
       <template v-if="start">
-        <!-- made anew for each level and page, so nothing of one stays for another -->
-        <RouterView v-if="known" :key="route.path" />
+        <!-- made anew for each tab, level and page, so nothing of one stays for another -->
+        <PageKeys v-if="known" :here="() => !inSide()"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>
         <section v-else class="page">
           <EmptyState :title="`There is no level ${visible(level ?? '')}`">
             <span>It may have been removed. Make a tenant with <TypedCommand command="tenant create NAME" />, or open one of these:</span>
@@ -62,6 +109,9 @@ watchEffect(() => {
         </section>
       </template>
     </main>
+    <SidePane v-if="start && known && beside" ref="side" :key="beside.level ?? ''" :to="beside" />
+    </div>
   </div>
+  <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @open="openPicked" />
   <NoticeBar />
 </template>

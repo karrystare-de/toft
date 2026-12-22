@@ -1,0 +1,225 @@
+// The page of any artifact: what it is, what it links to, the runs that touched it, and its changes,
+// each a run that Undo takes back.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { artifactOf, REAL } from './answers'
+import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+
+afterEach(close)
+const LEVEL = '/api/levels/acme'
+const linked = artifactOf('linked')
+const ID = linked.artifact.id
+const AT = `${LEVEL}/artifacts/${ID}`
+const RUN = REAL.changed.undo ?? ''
+const ANSWERS: Answers = {
+  [AT]: linked, [`${AT}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, [`POST ${AT}/visit`]: {},
+  [`${LEVEL}/artifacts/counts`]: REAL.artifact_counts, [`${LEVEL}/artifacts`]: REAL.artifacts,
+}
+type Page = Awaited<ReturnType<typeof open>>
+const show = (more: Answers = {}, id = ID) => open(`/l/acme/artifacts/${encodeURIComponent(id)}`, { ...ANSWERS, ...more })
+const card = (page: Page, name: string) => page.the(`section[aria-label="${name}"]`, '')
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST' && !a.path.endsWith('/visit')).map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
+const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
+
+describe('an artifact’s page', () => {
+  it('says what it is', async () => {
+    const page = await show()
+    expect(page.the('h1', '').textContent).toBe('sales')
+    expect(card(page, 'Description').textContent).toContain('What the <b>sales</b> reports are made of.')
+    expect(page.all('main .described b')).toEqual([])
+    const facts = Object.fromEntries(page.all('main dt').map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]))
+    expect(facts).toMatchObject({ Type: 'scope', Module: 'storage', Level: 'acme', Classification: '–', 'Made in': 'main', Id: ID })
+    expect(page.all('main .tag').map((e) => e.firstChild?.textContent?.trim())).toEqual(['#orders', '#orders/eu'])
+    expect(document.title).toBe('sales · acme · toft')
+  })
+  it('shows its links both ways with their types, and one that is broken', async () => {
+    const page = await show()
+    const sides = page.all('.links').map((e) => e.querySelector('.choices-name')?.textContent)
+    expect(sides).toEqual([
+      `From this · ${linked.links.filter((link) => link.direction === '->').length}`,
+      `To this · ${linked.links.filter((link) => link.direction === '<-').length}`,
+    ])
+    const raw = page.the('.link', 'derived_from')
+    expect(raw.querySelector('a')?.getAttribute('href')).toBe(`/l/acme/artifacts/${linked.links.find((link) => link.name === 'raw')?.id}`)
+    const broken = page.the('.link', 'Broken:')
+    expect(broken.querySelector('a')).toBeNull()
+    expect(broken.textContent).toContain('Remove it')
+  })
+  it('a link to a run opens the run', async () => {
+    const run = { ...linked.links[0], link_id: 'L', id: 'run:R1', name: '', end_type: 'run', status: 'active' }
+    const page = await show({ [AT]: { ...linked, links: [run] } })
+    expect(page.the('.link a', 'run:R1').getAttribute('href')).toBe('/l/acme/runs/R1')
+  })
+  it('shows the runs that touched it, each opening on screen 28, and the way to all of them', async () => {
+    const page = await show()
+    const runs = card(page, 'Runs that touched it')
+    expect([...runs.querySelectorAll('tbody a')].map((a) => a.getAttribute('href'))).toEqual(REAL.touched.runs.map((run) => `/l/acme/runs/${run.run_id}`))
+    expect(page.link('All in Runs and jobs').getAttribute('href')).toBe(`/l/acme/runs?artifact=${ID}&children=1`)
+  })
+  it('is among the recent ones from then on', async () => {
+    const page = await show()
+    expect(page.of('/visit', 'POST')).toHaveLength(1)
+    await later(30_000)
+    expect(page.of('/visit', 'POST')).toHaveLength(1)
+  })
+  it('that is gone says what to do next', async () => {
+    const page = await show({ [AT]: refused(404, 'ARTIFACT_NOT_FOUND', `no artifact ${ID}`, 'Find them: toft artifacts find') })
+    expect(page.the('.empty', '').textContent).toContain('This artifact is not here any more')
+    expect(page.link('See the artifacts of acme').getAttribute('href')).toBe('/l/acme/artifacts')
+    expect(page.all('main [role=alert]')).toEqual([])
+  })
+  it('that goes while it is open says so, and offers a search for its name', async () => {
+    const page = await show()
+    page.answers[AT] = refused(404, 'ARTIFACT_NOT_FOUND', 'no', 'Find them.')
+    await later(15_000)
+    expect(page.all('main h1')).toEqual([])
+    expect(page.link('Search for its name').getAttribute('href')).toBe('/l/acme/search?text=sales')
+  })
+})
+
+describe('a change', () => {
+  const changes = (path: string, more = {}): Answers => ({ [`POST ${LEVEL}/${path}`]: { ...REAL.changed, ...more }, [`POST ${LEVEL}/changes/${RUN}/undo`]: {} })
+  it('tags it, says so by its operation, and Undo takes back that run', async () => {
+    const page = await show(changes(`artifacts/${ID}/tag`))
+    await page.press('Alt+G')
+    await page.fill('A tag; it may be nested: orders/daily', '#eu')
+    await page.press('Enter')
+    expect(notice(page)).toContain('Tagged #eu (artifacts.tag).')
+    expect(document.activeElement?.textContent).toContain('Tag')
+    await page.press('Alt+Z')
+    expect(did(page)).toEqual([[`artifacts/${ID}/tag`, { tags: ['eu'] }], [`changes/${RUN}/undo`, {}]])
+    expect(notice(page)).toContain('Undone.')
+  })
+  it('that was so already is no change, and has no Undo', async () => {
+    const page = await show(changes(`artifacts/${ID}/tag`, { undo: null }))
+    await page.press('Alt+G')
+    await page.fill('A tag; it may be nested: orders/daily', 'orders')
+    await page.press('Enter')
+    expect(notice(page)).toContain('Nothing changed')
+    expect(page.all('.notice button')).toHaveLength(1)
+  })
+  it('an Undo that can’t be done says why, with its hint', async () => {
+    const page = await show({ ...changes(`artifacts/${ID}/tag`), [`POST ${LEVEL}/changes/${RUN}/undo`]: refused(409, 'CHANGED_SINCE', 'it was changed since', 'Change it by hand.') })
+    await page.press('Alt+G')
+    await page.fill('A tag; it may be nested: orders/daily', 'eu')
+    await page.press('Enter')
+    await page.press('Alt+Z')
+    expect(notice(page)).toContain('it was changed since')
+    expect(notice(page)).toContain('Change it by hand.')
+  })
+  it('removes a tag', async () => {
+    const page = await show(changes(`artifacts/${ID}/untag`))
+    await page.click(page.button('Remove the tag orders/eu'))
+    expect(did(page)).toEqual([[`artifacts/${ID}/untag`, { tags: ['orders/eu'] }]])
+  })
+  it('describes it', async () => {
+    const page = await show(changes(`artifacts/${ID}/describe`))
+    await page.press('Alt+E')
+    expect((document.activeElement as HTMLTextAreaElement).value).toBe(linked.artifact.description)
+    await page.fill('Description', 'New.')
+    await page.press('Ctrl+Enter')
+    expect(did(page)).toEqual([[`artifacts/${ID}/describe`, { text: 'New.' }]])
+    expect(page.all('textarea')).toEqual([])
+  })
+  it('a description that was not taken is not lost', async () => {
+    const page = await show({ [`POST ${AT}/describe`]: refused(400, 'INVALID_PARAMS', 'it looks like a secret', 'Leave it out.') })
+    await page.press('Alt+E')
+    await page.fill('Description', 'New.')
+    await page.press('Ctrl+Enter')
+    expect(notice(page)).toContain('Leave it out.')
+    expect((page.the('textarea', '') as HTMLTextAreaElement).value).toBe('New.')
+  })
+  it('moves it to any stage, in one step', async () => {
+    const page = await show(changes(`artifacts/${ID}/stage`))
+    const stage = page.the('select', '') as HTMLSelectElement
+    expect([...stage.options].map((option) => option.value)).toEqual(REAL.words.stages)
+    stage.value = 'captured'
+    stage.dispatchEvent(new Event('change'))
+    await settled()
+    expect(did(page)).toEqual([]) // each arrow of the list would be a run
+    await page.press('Alt+M')
+    expect(did(page)).toEqual([[`artifacts/${ID}/stage`, { stage: 'captured' }]])
+    expect(notice(page)).toContain('sales is now captured (artifacts.set_stage).')
+  })
+  it('archives it by its key', async () => {
+    const page = await show(changes(`artifacts/${ID}/status`))
+    await page.press('E')
+    expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'archived' }]])
+    expect(notice(page)).toContain('Undo')
+  })
+  it('supersedes it with another of its type and level', async () => {
+    const page = await show(changes(`artifacts/${ID}/status`))
+    await page.press('Alt+S')
+    expect(page.of('/artifacts').at(-1)?.query).toMatchObject({ type: 'scope', level: 'tenant' })
+    expect(page.all('.picker [role=option]').map((e) => e.textContent).join()).not.toContain('sales') // not itself
+    await page.press('Enter')
+    await page.press('Enter')
+    const [first] = REAL.artifacts.artifacts.filter((one) => one.id !== ID)
+    expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: 'superseded', superseded_by: first?.id }]])
+  })
+  it('links it to what is found by part of its name, with a type of the fixed list', async () => {
+    const page = await show({ ...changes(`artifacts/${ID}/link`), [`${LEVEL}/search`]: ({ query }: Asked) => ({ artifacts: [{ ...REAL.search.artifacts[0], id: 'T', name: `${query.text}-it` }], more: false }) })
+    await page.press('Alt+L')
+    expect([...(page.the('select[aria-label="Link type"]', '') as HTMLSelectElement).options].map((option) => option.value)).toEqual(REAL.words.links)
+    await page.fill('Link type', 'depends_on')
+    await page.fill('Link target', 'dwh')
+    await page.press('Enter') // it is not here yet: nothing is picked of what was there before
+    expect(did(page)).toEqual([])
+    await later(200)
+    await page.press('Enter')
+    await page.press('Enter')
+    expect(did(page)).toEqual([[`artifacts/${ID}/link`, { type: 'depends_on', target: 'T' }]])
+    expect(notice(page)).toContain('Linked sales depends_on dwh-it (artifacts.link).')
+    expect(document.activeElement?.textContent).toContain('Add link')
+  })
+  it('removes a link of its owner, and not one a module wrote', async () => {
+    const [mine] = linked.links.filter((link) => link.name === 'raw')
+    const page = await show({
+      ...changes(`links/${mine?.link_id}/unlink`), [AT]: { ...linked, links: [mine, { ...mine, link_id: 'M', type: 'produced_by', written_by: 'pipeline' }] },
+    })
+    expect(page.the('.link', 'produced_by').querySelector('button')).toBeNull()
+    await page.click(page.the('.link button', 'Remove'))
+    expect(did(page)).toEqual([[`links/${mine?.link_id}/unlink`, {}]])
+  })
+  it('is undone in the level it was made in, wherever the reader is by then', async () => {
+    const page = await show(changes(`artifacts/${ID}/status`))
+    await page.press('E')
+    await page.press('Alt+3')
+    await page.press('Alt+Z')
+    expect(did(page).at(-1)).toEqual([`changes/${RUN}/undo`, {}])
+  })
+  it('Esc leaves a form with nothing changed, and the focus is back on what opened it', async () => {
+    const page = await show()
+    for (const [keys, name] of [['Alt+G', 'Tag'], ['Alt+E', 'Edit'], ['Alt+L', 'Add link'], ['Alt+S', 'Supersede…']] as const) {
+      await page.press(keys)
+      await page.press('Escape')
+      expect(document.activeElement?.textContent).toContain(name)
+    }
+    expect(did(page)).toEqual([])
+  })
+})
+
+describe('personal’s, in a tenant', () => {
+  const PERSONAL = `personal:${ID}`
+  const mine = { ...linked, artifact: { ...linked.artifact, id: PERSONAL, name: 'personal:sales' }, links: [] }
+  const there = `${LEVEL}/artifacts/${encodeURIComponent(PERSONAL)}`
+  it('is read-only: nothing changes it, by a button or a key', async () => {
+    const page = await show({ [there]: mine, [`${there}/runs`]: { runs: [], more: false }, [`POST ${there}/visit`]: {} }, PERSONAL)
+    expect(page.the('.personal-note', '').textContent).toContain('read-only in acme')
+    for (const keys of ['E', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L', 'Alt+M']) await page.press(keys)
+    expect(page.all('main .form-row, main textarea')).toEqual([])
+    expect(page.all('main .tag button')).toEqual([])
+    expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
+    expect(did(page)).toEqual([])
+    expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/artifacts/${ID}`)
+  })
+})
+
+it('copies the link to it, and says when it can’t', async () => {
+  const written: string[] = []
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (text: string) => void written.push(text) } })
+  const page = await show()
+  await page.press('Alt+C')
+  expect(written).toEqual([`${location.origin}/l/acme/artifacts/${ID}`])
+  await settled()
+  expect(notice(page)).toContain('Copied the link')
+})
