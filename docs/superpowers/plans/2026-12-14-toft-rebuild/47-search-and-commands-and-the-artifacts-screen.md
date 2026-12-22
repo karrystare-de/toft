@@ -9,7 +9,7 @@ links and actions.
 
 **Blocked by:** 14 Artifact search and the graph operation, 46 The console, with Runs and jobs
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Console QoL", "Screens", "Artifacts (module `artifacts`)", "Personal, tenant and
 global"
