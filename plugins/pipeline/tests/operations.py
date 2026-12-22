@@ -1,6 +1,7 @@
-"""The least a pipeline operation does with `SavedPipelines`, so its tests go through the
-Dispatcher, with run history, levels and child dispatch as they really are. The operations
-themselves are ticket 85's; these keep their names and what run history may keep of each."""
+"""The least a pipeline operation does with `SavedPipelines` and the runner, so their tests go
+through the Dispatcher, with run history, levels and child dispatch as they really are. The
+operations themselves are ticket 85's; these keep their names and what run history may keep of
+each."""
 
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ import toft_pipeline
 from toft import modules
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft_pipeline.document import PipelineDocument
+from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SHOWN_REVISIONS, SavedPipelines
 
 
@@ -44,6 +47,13 @@ class DiffParams(Params):
 class RenameParams(Params):
     name: str
     to: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunParams(Params):
+    document: Mapping[str, Any] = field(metadata={"unrecorded": True})
+    dry_run: bool = False
+    rows: int | None = None
 
 
 class PipelineHandler(Handler):
@@ -122,7 +132,27 @@ class Diff(PipelineHandler):
         return Outcome(report={**found, "changed": len(found["changes"])})
 
 
-HANDLERS = (Save, Rename, Load, List, Show, Diff)
+class Run(Handler):
+    """Runs a document in main, as `pipeline.run` will when every step can."""
+
+    name = "pipeline.run"
+    module = "pipeline"
+    params_cls = RunParams
+    safety_tier = "S1"
+    history_keys = ("name", "dry_run", "failed")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: RunParams = request.params
+        return run_pipeline(
+            self.context,
+            request,
+            PipelineDocument.from_dict(p.document),
+            dry_run=p.dry_run,
+            rows=p.rows,
+        )
+
+
+HANDLERS = (Save, Rename, Load, List, Show, Diff, Run)
 
 
 def document(name: str = "orders", expr: str = "amount > 1", **fields: Any) -> dict[str, Any]:

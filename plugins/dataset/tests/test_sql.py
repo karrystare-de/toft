@@ -8,7 +8,11 @@ job's step. The result is as strict as the strictest lake the query can see (fai
 
 from __future__ import annotations
 
+import decimal
+import json
+import math
 import os
+import shutil
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -16,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import deltalake
 import pyarrow as pa
 import pytest
 
@@ -269,7 +274,7 @@ def test_read_text_refused_by_sandbox(lakes):
     res = sql(lakes, f"SELECT * FROM read_text('{quoted}')")
     e = error(res)
     assert (e.code, e.category) == ("SQL_SANDBOX_REFUSED", ErrorCategory.PERMISSION)
-    assert "lake tables" in e.hint and str(log) not in as_json(res)
+    assert "the tables and views the query is given" in e.hint and str(log) not in as_json(res)
 
 
 def test_the_calls_temp_folder_is_not_readable(lakes):
@@ -574,6 +579,47 @@ def test_the_sandbox_locks_every_setting(tmp_path):
         con.close()
 
 
+REPEATED = "PLANTED7f3e"
+REPEATS = [  # what DuckDB 2.0's own words repeat
+    "SELECT struct_extract({{'a': 1}}, '{0}')",
+    "SELECT {{'a': 1}}['{0}']",
+    "SELECT list_aggregate([1], '{0}')",
+    "SELECT * FROM query_table('{0}')",
+    "SELECT current_setting('{0}')",
+    "SELECT nextval('{0}')",
+    'SELECT json_transform(note, \'{{"a": "{0}"}}\') FROM sales.orders',
+    "SELECT from_json(note, '\"{0}\"') FROM sales.orders",
+    "SELECT * FROM sales.orders USING SAMPLE '{0}'",
+    "SELECT COLUMNS('{0}') FROM sales.orders",
+    "SELECT COLUMNS('({0}') FROM sales.orders",
+    "SELECT note->>'$.[{0}' FROM sales.orders",
+    "SELECT json_extract(note, ['$.[{0}']) FROM sales.orders",
+    "SELECT * FROM json_each('{{}}', '$.[{0}')",
+    "SELECT * FROM '{0}.xyz'",
+    "SELECT row('{0}').x",
+    "SELECT MAP{{'{0}': 1}}.b.c",
+    "SELECT union_extract(union_value(a := 1), '{0}')",
+    "SELECT * FROM pragma_table_info('{0}')",
+    "SELECT * EXCLUDE ('{0}') FROM sales.orders",
+    "SELECT * FROM sales.orders PIVOT (sum(id) FOR note IN ('{0}', '{0}'))",
+]
+
+
+@pytest.mark.parametrize("form", REPEATS)
+def test_no_text_of_a_query_s_is_kept_when_it_fails(lakes, form, capfd):
+    """Neither in the answer nor in what the run keeps of it; the words round it are. (The
+    query itself is kept, as what the call was given.)"""
+    res = sql(lakes, form.format(REPEATED))
+    e = error(res)
+    assert e.code == "SQL_ERROR" and "Error: " in e.message
+    shown = dict(ok(lakes.dispatch("runs.show", run_id=res.run_id)).report)
+    given = (shown.pop("params")["sql"], shown.pop("about"))
+    assert all("PLANTED" in text for text in given)
+    log = ok(lakes.dispatch("runs.log", run_id=res.run_id)).to_dict()
+    said = json.dumps([res.to_dict(), shown, log], default=str) + capfd.readouterr().err
+    assert "PLANTED" not in said and "7f3e" not in said
+
+
 def test_a_python_variable_is_no_table(tmp_path):
     """DuckDB's Python client reads an Arrow table in the calling frame as a table of that
     name; the sandbox reads none, so a query sees the lakes' views alone."""
@@ -594,13 +640,13 @@ def test_a_python_variable_is_no_table(tmp_path):
 def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
     """A sort bigger than DuckDB's memory spills, and only into the call's temp scope: from
     main, one storage makes for the call and removes when its cursor closes."""
-    from toft_dataset.types.duckdb import engine
+    from toft.core import sql
 
-    def small(allowed, temp):  # a test-only memory limit, set before the sandbox's lock
-        *sets, lock = sandbox_statements(allowed, temp)
+    def small(*places):  # a test-only memory limit, set before the sandbox's lock
+        *sets, lock = sandbox_statements(*places)
         return [*sets, "SET memory_limit = '32MB'", "SET threads = 1", lock]
 
-    monkeypatch.setattr(engine, "sandbox_statements", small)
+    monkeypatch.setattr(sql, "sandbox_statements", small)
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     monkeypatch.chdir(cwd)  # DuckDB's own default spill folder is <cwd>/.tmp
@@ -703,3 +749,69 @@ def test_a_jobs_query_into_a_laxer_lake_is_refused_before_it_starts(job, plan_on
     assert "lake crm, the strictest lake the query can see" in e.hint
     assert "AssertionError" not in e.message
     assert lake_table_artifacts(job) == ["crm.customer", "sales.orders"]
+
+
+# -- values the log's statistics leave out or round ----------------------------------------------
+
+
+@pytest.mark.parametrize("kind", [pa.float64(), pa.float32()], ids=str)
+@pytest.mark.parametrize("nested", [False, True], ids=["column", "struct"])
+def test_a_filter_finds_nan_and_the_infinities(t, kind, nested):
+    """Delta's statistics of a file leave NaN out and hold an infinity as null; a scan that
+    passed over files by them would lose these rows, or keep a NaN no filter asked for. Each
+    write is one file. To DuckDB NaN is above every number, infinity included."""
+    inf, nan = math.inf, math.nan
+    first = 0
+    for file in ([nan, 5.0, 5.0], [1.0, 2.0], [inf, -inf, nan], [None, 3.0]):
+        values: list[Any] = [None if v is None else {"x": v} for v in file] if nested else file
+        column = pa.array(values, pa.struct([("x", kind)]) if nested else kind)
+        rows = pa.table({"id": pa.array(range(first, first + len(file)), pa.int64()), "f": column})
+        ok(write(t, "sales.f", rows))
+        first += len(file)
+    f = "f.x" if nested else "f"
+    expected = {
+        f"{f} < 3": [3, 4, 6],
+        f"{f} <= 5": [1, 2, 3, 4, 6, 9],
+        f"{f} = 5": [1, 2],
+        f"{f} <> 5": [0, 3, 4, 5, 6, 7, 9],
+        f"{f} > 5": [0, 5, 7],
+        f"NOT ({f} <= 5)": [0, 5, 7],
+        f"{f} = 'infinity'": [5],
+        f"isnan({f})": [0, 7],
+        f"{f} IS NULL": [8],
+    }
+    for where, ids in expected.items():
+        found = sql(t, f"SELECT id FROM sales.f WHERE {where} ORDER BY id").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where
+
+
+def test_a_partitioned_table_of_another_tool_keeps_its_partitions_values(t):
+    """They are in the log only, not in the files."""
+    ok(write(t, "sales.p", pa.table({"id": [0], "f": [0.0], "day": ["z"]})))
+    folder = lake_folder(t) / "p"
+    shutil.rmtree(folder)
+    rows = {"id": [1, 2, 3], "f": [math.nan, 5.0, 6.0], "day": ["a", "b", None]}
+    deltalake.write_deltalake(str(folder), pa.table(rows), partition_by=["day"])
+    everything = sql(t, "SELECT id, day FROM sales.p ORDER BY id").raise_for_error().value
+    assert everything.to_pydict() == {"id": [1, 2, 3], "day": ["a", "b", None]}
+    for where, ids in {"day = 'a'": [1], "day IS NULL": [3], "f > 5": [1, 3]}.items():
+        found = sql(t, f"SELECT id FROM sales.p WHERE {where} ORDER BY id").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where
+
+
+def test_a_filter_finds_long_decimals(t):
+    """The log holds a decimal's smallest and largest as a JSON number, right to some 15 digits."""
+    kind = pa.decimal128(18, 4)
+    ends = [decimal.Decimal("99999999999999.9999"), decimal.Decimal("99999999999999.9998")]
+    small = decimal.Decimal("0.1000")
+    for n, amounts in enumerate(([ends[0], small], [ends[1]], [small])):
+        ids = pa.array(range(10 * n, 10 * n + len(amounts)), pa.int64())
+        ok(write(t, "sales.d", pa.table({"id": ids, "amount": pa.array(amounts, kind)})))
+    for where, ids in {
+        f"amount = {ends[0]}": [0],
+        f"amount >= {ends[1]}": [0, 10],
+        f"amount < {ends[0]}": [1, 10, 20],
+        f"amount = {small}": [1, 20],
+    }.items():
+        found = sql(t, f"SELECT id FROM sales.d WHERE {where} ORDER BY id").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where

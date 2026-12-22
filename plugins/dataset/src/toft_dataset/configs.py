@@ -20,7 +20,8 @@ class DatasetConfig(FetchConfig):
         metadata={
             "help": "The most rows dataset.write hands deltalake at once: a bigger batch, or a "
             "reader's, is cut into pieces of this size, so no write needs a whole table in "
-            "one piece."
+            "one piece. Pieces of wide rows are smaller, and those of fewer than 5,000 rows "
+            "are joined."
         },
     )
     sample_rows: int = field(

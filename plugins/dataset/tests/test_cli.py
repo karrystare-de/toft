@@ -322,3 +322,9 @@ def test_the_doctor_from_the_cli(tenant, run):
     ]
     code, _, err = run("dataset", "doctor", "--lake", "nope")
     assert code == 3 and "LAKE_NOT_FOUND" in err
+
+
+@pytest.mark.parametrize("given", ["--parquet", "--classification", "--level-from"])
+def test_write_offers_nothing_a_calling_operation_sets(tenant, run, given):
+    code, out, err = run("dataset", "write", "sales.orders", given, "public")
+    assert (code, out) == (2, "") and given in err
