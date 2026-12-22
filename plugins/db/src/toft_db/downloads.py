@@ -19,7 +19,7 @@ from typing import IO, TYPE_CHECKING
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
-from toft.dispatch import files
+from toft.dispatch import row_files
 from toft.dispatch.files import CsvOptions, ParquetOptions, fill_name_template
 from toft_db.params import DownloadParams
 from toft_db.reports import split_name
@@ -106,9 +106,9 @@ def parquet_options(p: DownloadParams) -> ParquetOptions:
 
 def write_rows(p: DownloadParams, batches: Iterator[pa.RecordBatch], sink: IO[bytes]) -> int:
     """Write the batches to `sink` as `p.format`, with its options, as they come; how many
-    rows (`files.write_rows`)."""
+    rows (`row_files.write_rows`)."""
     fmt = "csv" if p.format == "csv" else "parquet"
-    return files.write_rows(fmt, batches, sink, csv=csv_options(p), parquet=parquet_options(p))
+    return row_files.write_rows(fmt, batches, sink, csv=csv_options(p), parquet=parquet_options(p))
 
 
 def _refuse_unnamed_rows(p: DownloadParams, *, run_id: str, now: datetime) -> None:

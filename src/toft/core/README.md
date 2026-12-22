@@ -690,7 +690,8 @@ path` or `outside path`, with the line and the fix. It finds:
   `sqlite3.connect` may write, so it takes the write form, or the read form through
   `read_only_uri(form)` with `uri=True` (`READ_ONLY_URIS`); without `uri=True` the URI is
   taken for a file's name, and the read form is refused there. A file a scoped path opened
-  (`with p.open("rb") as fh`) is no path, and goes anywhere;
+  (`with p.open("rb") as fh`), a file in memory (`io.BytesIO()`) and a parameter annotated as
+  an open file (`sink: IO[bytes]`) are no paths, and go anywhere;
 - a path derived from a form (`form / "x"`, `form.parent`): a form is given as it is;
 - a program run (`subprocess.*`, `os.system`, `os.exec*`, `os.spawn*`) with any value but a
   constant or a write form;

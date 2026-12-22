@@ -3169,11 +3169,12 @@ also be called on its own.
   into the `storage.write_file` path (just the name when `to_dir` is empty).
   `staging_file(request, name)` is where the call stages a file before that write: a
   writable path in its temp scope, `name` made safe. All raise `NOT_PLANNED` outside a
-  planned call. `files.write_rows(fmt, batches, sink, csv=, parquet=)` writes record
-  batches to a staged file as Parquet or CSV as they come; `CsvOptions.validate_for_writing`
-  refuses the read-only CSV options (`skip_rows`, `null_values`, `types`, a quote other
-  than `"`) and `ParquetOptions` a codec Parquet lacks, both `INVALID_CONFIG`
-  *(ticket 71's review)*. The run-time `storage.write_file` repeats `if_exists`,
+  planned call. `row_files.write_rows(fmt, batches, sink, csv=, parquet=, json=, xml=)` writes
+  record batches to a staged file as Parquet, CSV, JSON, JSON Lines or XML as they come, for
+  `files.write` and `db.download` alike. Each option block's `validate_for_writing` refuses
+  the options that only say how a file is read (CSV's `skip_rows`, `types` and a quote other
+  than `"`) and what would break the file (a delimiter a number may hold), and `ParquetOptions`
+  a codec Parquet lacks, all `INVALID_CONFIG` *(tickets 71 and 36)*. The run-time `storage.write_file` repeats `if_exists`,
   `classification` and `allow_classification` exactly; only `path` and `staged` (or
   `from_file`) differ, per file.
 - **`planner.stage(path)`:** copy an outside file into the call's temp scope before the call.

@@ -5,7 +5,8 @@ module's): the call's temp scope, its plan and its ticket, and the plan `explain
 Each call gets its own temp scope from storage (`storage.temp_create`, made for the
 executor's module in the session) and gives it back when it ends (`storage.temp_discard`).
 A scope that cannot be removed is a TEMP_NOT_REMOVED warning on the call: storage keeps it
-for the session's sweep, and the call keeps its result.
+for the session's sweep, and the call keeps its result. An operation that runs in main and
+stages files makes one for itself the same way (`own_temp`).
 
 A runtime's value comes back as a file in the scope, which main reads memory-mapped
 (`TempScopes`, the runtimes module's executor): the scope is then held by the call until it
@@ -19,12 +20,13 @@ fill the disk.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import logging
 import queue
 import threading
 import weakref
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,7 +36,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import parse
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.executor import RuntimeCall
-from toft.dispatch.handler import Handler, HandlerContext, Outcome
+from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request
 from toft.dispatch.planner import Plan, ticket_params
 from toft.dispatch.values import read_value, temp_scope, value_file, write_value_in
 from toft.dispatch.wire import fields_to_json
@@ -79,6 +81,35 @@ def discard_temp(context: HandlerContext, temp: Temp) -> Issue | None:
         f"the call's temp scope {temp.scope} was not removed ({problem.code})",
         problem.hint or "The session's sweep tries again when it closes.",
     )
+
+
+@dataclass
+class OwnTemp:
+    """A temp scope an operation in main makes for itself (`own_temp`): `folder`, to write
+    in, and `left`, once it is given back, a TEMP_NOT_REMOVED warning when storage could not
+    remove it yet."""
+
+    folder: ScopedPath
+    left: tuple[Issue, ...] = ()
+
+
+@contextlib.contextmanager
+def own_temp(context: HandlerContext, request: Request) -> Iterator[OwnTemp]:
+    """A temp scope for an operation that runs in main and stages its files there before
+    storage moves them into place (a runtime's call has one already:
+    `files.staging_file`). It is given back on every path; what kept it is in `left`, for
+    the call's warnings."""
+    made = context.dispatch(
+        "storage.temp_create",
+        purpose=f"{request.operation} run {request.run_id}",
+        session=context.dispatcher.session_id,
+    )
+    own = OwnTemp(made.value)
+    try:
+        yield own
+    finally:
+        problem = discard_temp(context, Temp(made.report["scope"], Path(made.report["path"])))
+        own.left = () if problem is None else (problem,)
 
 
 def plan_call(context: HandlerContext, call: RuntimeCall, temp: Temp) -> Plan:

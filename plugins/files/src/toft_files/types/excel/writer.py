@@ -1,0 +1,261 @@
+"""A table as an Excel workbook of one sheet: `files.write`'s xlsx (openpyxl, imported where it
+is used; it runs in main: ADR 0006).
+
+openpyxl makes the workbook: its parts, its styles and its sheet's name. The rows are written
+here, straight into the sheet's part of the zip, because openpyxl's own way to stream them
+keeps them in a file of the system's temp folder, outside TOFT_HOME, and rounds a number to 16
+digits.
+
+The header is row 1. Text is text: a cell that starts with `=`, `+`, `-` or `@` is an inline
+string, never a formula. A number Excel can't keep every digit of, a NaN, a date outside 1900
+to 9999, a text over 32,767 characters or a control character is VALUE_NOT_WRITABLE, never
+rounded or cut; a time zone, a list or a struct is TYPE_NOT_WRITABLE. A null is an empty cell.
+Excel keeps a time of day to the millisecond.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import re
+import zipfile
+from collections.abc import Callable, Iterable
+from decimal import Decimal
+from typing import IO, TYPE_CHECKING, Any
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch.files import MAX_COLUMN, MAX_ROW, SHEET_NAME, ExcelOptions
+from toft.dispatch.row_files import (
+    RowFormat,
+    TextRowWriter,
+    ValueRefused,
+    some,
+    texts_of,
+    xml_texts,
+)
+
+if TYPE_CHECKING:
+    import pyarrow as pa
+
+SHEET = "xl/worksheets/sheet1.xml"  # the sheet's part, where openpyxl puts it
+NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+MAX_TEXT = 32_767  # a cell's characters, as UTF-16 counts them
+EPOCH = 25_569  # 1970-01-01 as Excel counts days
+FIRST, LAST = 1, 2_958_466  # 1900-01-01, and the day after 9999-12-31
+LEAP = 61  # 1900-03-01: Excel counts a 29 February 1900 before it, which never was
+PER_DAY = {"s": 86_400, "ms": 86_400_000, "us": 86_400_000_000, "ns": 86_400_000_000_000}
+# the number format that shows a serial number as what it is, by kind of column
+FORMATS = {
+    "date": "yyyy-mm-dd",
+    "timestamp": "yyyy-mm-dd hh:mm:ss",
+    "time": "hh:mm:ss",
+    "duration": "[h]:mm:ss",
+}
+# Excel reads _x000D_ in a cell's text as the character; an escaped _ keeps the text
+_ESCAPE = re.compile(r"_(?=x[0-9A-Fa-f]{4}_)")
+
+Cells = Callable[["pa.Array"], list[str]]
+
+
+def sheet_format(options: ExcelOptions) -> RowFormat:
+    """xlsx with its options: a sheet named `options.sheet`."""
+    name = str(options.sheet or SHEET_NAME)
+    return RowFormat(
+        "xlsx", lambda sink, schema: _SheetWriter(sink, schema, name), rows=MAX_ROW - 1
+    )
+
+
+class _SheetWriter(TextRowWriter):
+    """The workbook's zip, open at its sheet: a column's text is a cell from its style on
+    (` s="1"><v>46000</v></c>`), "" for a null, and a row puts each cell's place before it."""
+
+    fmt = "xlsx"
+
+    def __init__(self, sink: IO[bytes], schema: pa.Schema, sheet: str) -> None:
+        _refuse_wide(schema)
+        self._styles = dict.fromkeys(FORMATS, 0)
+        super().__init__(sink, schema)  # refuses a type a cell can't hold
+        header = _header(schema.names)
+        parts, self._styles = _workbook(sheet)
+        self._letters = [_letters(i) for i in range(1, len(schema) + 1)]
+        self._row = 1
+        self._zip = zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED)
+        try:
+            for name, data in parts.items():
+                self._zip.writestr(name, data)
+        except BaseException:  # a full disk: closed now, not when it is collected
+            with contextlib.suppress(Exception):
+                self._zip.close()
+            raise
+        self.sink = self._zip.open(SHEET, "w", force_zip64=True)
+        self.sink.write(
+            b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+            + f'<worksheet xmlns="{NS}"><sheetData>'.encode()
+        )
+        self.sink.write(self.rows_text([tuple(header)]).encode("utf-8"))
+
+    def column_texts(self, column: pa.Array, name: str) -> list[str]:
+        return _cells(column, self._styles)
+
+    def rows_text(self, rows: Iterable[tuple[str, ...]]) -> str:
+        lines = []
+        for row in rows:
+            n = self._row
+            cells = zip(self._letters, row, strict=True)
+            lines.append(
+                f'<row r="{n}">'
+                + "".join([f'<c r="{letter}{n}"{cell}' for letter, cell in cells if cell])
+                + "</row>"
+            )
+            self._row += 1
+        return "".join(lines)
+
+    def close(self) -> None:
+        try:
+            with self.sink:
+                self.sink.write(b"</sheetData></worksheet>")
+        finally:
+            self._zip.close()
+
+
+def _workbook(sheet: str) -> tuple[dict[str, bytes], dict[str, int]]:
+    """Every part of an empty workbook but its sheet, and the style of each kind of FORMATS."""
+    try:
+        import openpyxl
+    except ModuleNotFoundError as exc:
+        if exc.name != "openpyxl":
+            raise
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "NOT_INSTALLED",
+            "openpyxl is not installed, so no Excel file can be written",
+            "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
+            "uv sync --all-packages --all-extras).",
+        ) from None
+    book = openpyxl.Workbook()
+    page = book.active
+    page.title = sheet
+    styles = {}
+    for row, (kind, number_format) in enumerate(FORMATS.items(), 1):
+        cell = page.cell(row=row, column=1, value=0)
+        cell.number_format = number_format
+        styles[kind] = cell.style_id
+    made = io.BytesIO()
+    book.save(made)
+    with zipfile.ZipFile(made) as z:
+        return {name: z.read(name) for name in z.namelist() if name != SHEET}, styles
+
+
+def _refuse_wide(schema: pa.Schema) -> None:
+    if len(schema) > MAX_COLUMN:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "TOO_MANY_COLUMNS",
+            f"an Excel sheet holds {MAX_COLUMN:,} columns, and there are {len(schema):,}",
+            "Write it as Parquet, or fewer columns (table.select([...])).",
+        )
+
+
+def _header(names: list[str]) -> list[str]:
+    """Row 1: the columns' names, each a text cell."""
+    bad = []
+    cells: list[str] = []
+    for i, name in enumerate(names, 1):
+        try:
+            cells += _text_cells([name])
+        except ValueRefused:
+            bad.append(f"column {i}")
+    if bad:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "COLUMN_NAME_NOT_WRITABLE",
+            f"the name of {some(bad)} holds a control character, or is longer than a cell",
+            "Rename it before writing (table.rename_columns([...])).",
+        )
+    return cells
+
+
+def _cells(column: pa.Array, styles: dict[str, int]) -> list[str]:
+    """Each value of `column` as a cell's XML after its place; "" for a null."""
+    import pyarrow as pa
+
+    t, type_ = pa.types, column.type
+    if isinstance(type_, pa.BaseExtensionType):
+        return _cells(column.storage, styles)
+    if t.is_dictionary(type_):
+        return _cells(column.dictionary_decode(), styles)
+    if t.is_boolean(type_):
+        return ["" if v is None else f' t="b"><v>{v:d}</v></c>' for v in column.to_pylist()]
+    if t.is_date(type_):
+        days = column.cast(pa.date32()).cast(pa.int32()).to_pylist()
+        return _serials(days, 1, styles["date"], dated=True)
+    if t.is_timestamp(type_):
+        if type_.tz is not None:
+            raise pa.ArrowNotImplementedError("Excel has no time zones")
+        counts = column.cast(pa.int64()).to_pylist()
+        return _serials(counts, PER_DAY[type_.unit], styles["timestamp"], dated=True)
+    if t.is_time(type_):
+        counts = column.cast(pa.int32() if t.is_time32(type_) else pa.int64()).to_pylist()
+        return _serials(counts, PER_DAY[type_.unit], styles["time"])
+    if t.is_duration(type_):
+        counts = column.cast(pa.int64()).to_pylist()
+        return _serials(counts, PER_DAY[type_.unit], styles["duration"])
+    texts = texts_of(column)
+    if t.is_integer(type_) or t.is_decimal(type_) or t.is_floating(type_):
+        return ["" if v is None else f"><v>{_number(v)}</v></c>" for v in texts]
+    return _text_cells(texts)
+
+
+def _text_cells(texts: list[str | None]) -> list[str]:
+    for v in texts:
+        if v is not None and len(v) > MAX_TEXT // 2 and len(v.encode("utf-16-le")) // 2 > MAX_TEXT:
+            raise ValueRefused(f"a text longer than the {MAX_TEXT:,} characters a cell holds")
+    return [
+        ""
+        if v is None
+        else f' t="inlineStr"><is><t xml:space="preserve">{_ESCAPE.sub("_x005F_", v)}</t></is></c>'
+        for v in xml_texts(texts)
+    ]
+
+
+def _number(text: str) -> str:
+    """`text`, a number, when the double Excel keeps it as gives every digit back."""
+    if text in ("nan", "-nan", "inf", "-inf"):
+        raise ValueRefused("NaN or an infinity, and Excel has no number for it")
+    if len(text) > 15 and Decimal(repr(float(text))) != Decimal(text):
+        raise ValueRefused("a number with more digits than Excel keeps")
+    return text
+
+
+def _serials(
+    counts: list[int | None], per_day: int, style: int, *, dated: bool = False
+) -> list[str]:
+    """Counts of a unit (`per_day` of them a day) as Excel's days: since 1900 for a date or a
+    timestamp (`dated`), else how long."""
+    cells = []
+    for count in counts:
+        if count is None:
+            cells.append("")
+            continue
+        whole, rest = divmod(count, per_day)
+        if dated:
+            whole += EPOCH - (whole + EPOCH < LEAP)
+            if not FIRST <= whole < LAST:
+                raise ValueRefused(
+                    "a date outside 1900-01-01 to 9999-12-31, Excel's first and last"
+                )
+        serial = whole + rest / per_day if rest else whole
+        cells.append(f' s="{style}"><v>{serial!r}</v></c>')
+    return cells
+
+
+def _letters(column: int) -> str:
+    """Column 1 is A, 27 AA."""
+    letters = ""
+    while column:
+        column, rest = divmod(column - 1, 26)
+        letters = chr(ord("A") + rest) + letters
+    return letters
+
+
+__all__: list[Any] = ["sheet_format"]

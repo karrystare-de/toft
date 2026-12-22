@@ -3,6 +3,7 @@ which runs `toft ...` against it."""
 
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 import toft_files
 from toft import modules
 from toft.cli import main
+from toft.core.scoped_paths import ScopedPath
 from toft.session import Session
 from toft.testing import INLINE_RUNTIMES, inline_session, without_runtimes
 
@@ -36,3 +38,37 @@ def cli(s, monkeypatch, capsys) -> Callable[..., tuple[int, str, str]]:
         return code, out, err
 
     return run
+
+
+@pytest.fixture
+def full_disk(monkeypatch) -> Callable[[], None]:
+    """Once called, every write to a file toft opened to write fails as on a full disk
+    (ENOSPC)."""
+
+    class Full:
+        def __init__(self, real) -> None:
+            self.real = real
+
+        def write(self, data) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def __getattr__(self, name):
+            return getattr(self.real, name)
+
+        def __enter__(self):
+            self.real.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self.real.__exit__(*exc)
+
+    def fill() -> None:
+        real_open = ScopedPath.open
+
+        def full(self, mode="r", **kw):
+            file = real_open(self, mode, **kw)
+            return Full(file) if "w" in mode else file
+
+        monkeypatch.setattr(ScopedPath, "open", full)
+
+    return fill

@@ -138,8 +138,10 @@ SCOPED_PATH_FIX = (
     "context.dispatch('storage.path', scope=..., relative=...).value"
 )
 # calls that give a file a ScopedPath opened, by dotted name: a plugin's helper around the
-# path's own open() (files' reader opens each file through it, naming what it refuses)
-HANDLE_MAKERS = frozenset({"toft_files.reading.opened"})
+# path's own open() (files' reader opens each file through it, naming what it refuses), and
+# a file in memory, which no path leads to
+HANDLE_MAKERS = frozenset({"toft_files.reading.opened", "io.BytesIO"})
+HANDLE_TYPES = ("IO", "BinaryIO")  # a param annotated so is an open file, never a path
 # calls that build a path from a value: a concrete pathlib path, or os.path's joins
 BUILDERS = frozenset(
     {
@@ -748,6 +750,8 @@ def _only(annotation: ast.expr, types: Sequence[str] | frozenset[str]) -> bool:
         head, items = _last(annotation.value), _items(annotation.slice)
         if head in WRAPPERS:  # Annotated[T, ...], Final[T]: what counts is T
             return bool(items) and _names_type(items[0], types)
+        if head in HANDLE_TYPES:  # IO[bytes]: an open file, whatever it holds
+            return head in types
         if head in CONTAINERS:
             kept = [i for i in items if not (isinstance(i, ast.Constant) and i.value is ...)]
             return bool(kept) and all(_names_type(i, types) for i in kept)
@@ -910,6 +914,8 @@ class _Unit:
                 self.scoped.add(found.arg)
             elif isinstance(found, ast.arg) and _names_type(found.annotation, TENANT_TYPES):
                 self.tenants.add(found.arg)
+            elif isinstance(found, ast.arg) and _names_type(found.annotation, HANDLE_TYPES):
+                self.handles.add(found.arg)
             elif (
                 isinstance(found, ast.AnnAssign)
                 and isinstance(found.target, ast.Name)
@@ -999,7 +1005,7 @@ class _Unit:
     def is_handle(self, node: ast.expr) -> bool:
         """An open file, not a path: what a ScopedPath's own `open()` gives (or a
         HANDLE_MAKERS call), or a FILE_CALLS opener's result (that call is checked where it
-        is made), or a name holding one."""
+        is made), or a name holding one, a param annotated as one (`IO[bytes]`) included."""
         if isinstance(node, ast.Name):
             return node.id in self.handles
         if not isinstance(node, ast.Call):

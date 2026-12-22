@@ -18,6 +18,7 @@ def test_files_is_a_first_party_plugin_with_its_config():
         "files.fetch_all",
         "files.fetch_many",
         "files.fetch_one",
+        "files.write",
     ]
 
 
