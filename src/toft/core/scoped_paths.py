@@ -247,6 +247,17 @@ def _plain(path: str) -> str:
     return path.removeprefix("\\\\?\\")
 
 
+def as_named(path: Path) -> Path:
+    """`path`, whose last name may end in a space or a dot: Windows drops those from any path
+    but one in its long form, and would act on `x` for `x `. As it is, for any other name and
+    on other systems."""
+    if not _WINDOWS or not path.name.endswith((" ", ".")):
+        return path
+    plain = _plain(str(path))
+    unc = plain.startswith("\\\\")
+    return Path("\\\\?\\UNC\\" + plain[2:] if unc else "\\\\?\\" + plain)
+
+
 def _same_path(a: str | Path, b: str | Path) -> bool:
     return os.path.normcase(_plain(str(a))) == os.path.normcase(_plain(str(b)))
 
@@ -380,7 +391,7 @@ class _Held:
 
     def at(self, name: str) -> str | Path:
         """`name` in the held folder, as the system takes it: next to the handle, or by path."""
-        return name if self.fd is not None else self.folder / name
+        return name if self.fd is not None else as_named(self.folder / name)
 
     def create(self, name: str) -> int:
         """A new file `name` here (mode 0600), open to write and checked to be here

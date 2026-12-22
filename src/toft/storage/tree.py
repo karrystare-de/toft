@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ScopedPath, as_named
 
 
 class ReadOnlyLink(PermissionError):
@@ -74,6 +74,7 @@ def _rooted(scope: str, place: Path) -> ScopedPath | None:
     """Folder `place` as a path whose own folder it is: a link swapped in for any folder in it
     that leads out of it is refused at its use, never followed. None when a link was swapped in
     for `place` itself."""
+    place = as_named(place)
     inside = ScopedPath(scope=scope, folder=place, writable=True)
     same = os.path.normcase(inside.os_path_to_read()) == os.path.normcase(place)
     return inside if same else None
@@ -82,7 +83,8 @@ def _rooted(scope: str, place: Path) -> ScopedPath | None:
 def _empty(folder: ScopedPath, deadline: Deadline) -> None:
     """Delete everything in `folder`: each link and file as itself, each folder emptied. Its
     entries are the folder's own listing, never paths made from their names: one may have a
-    name toft can't serve (`CON.txt`, `a:b`, one spelled decomposed), and goes all the same."""
+    name toft can't serve (`CON.txt`, `a:b`, one spelled decomposed or that ends in a dot), and
+    goes all the same."""
     try:
         real = folder.os_path_to_read()
         with os.scandir(real) as listing:
