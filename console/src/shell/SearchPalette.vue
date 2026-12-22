@@ -15,6 +15,7 @@ import { labelOf, pageIn, start, withQuery } from '../levels'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
+import { visible } from '../text'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { queryOf } from '../screens/artifacts/views'
 import { GLOBAL, GROUPS } from '../screens'
@@ -240,7 +241,7 @@ const said = computed(() => {
           :aria-selected="pick === active" @click="openAt($event, pick)"
         >
           <span class="palette-label"><MarkedText :pieces="pick.label" /><span v-if="pick.under" class="palette-under"><MarkedText :pieces="pick.under" /></span></span>
-          <span class="palette-hint">{{ pick.hint }}</span>
+          <span class="palette-hint">{{ visible(pick.hint) }}</span>
         </div>
         <p v-if="!group.picks.length" class="palette-none">Looking…</p>
       </div>
@@ -251,7 +252,7 @@ const said = computed(() => {
         <KeyHint keys=">" /> for the operations.
       </p>
       <p v-else-if="!picks.length && !waiting" class="palette-none">
-        Nothing matches “{{ looked }}”. Try part of a name, a tag, or an operation such as artifacts.link.
+        Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, or an operation such as artifacts.link.
       </p>
     </div>
     <div class="palette-foot">

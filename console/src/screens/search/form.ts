@@ -5,8 +5,9 @@ import type { Issue } from '../../api'
 
 export interface Field {
   name: string
+  /** As the command line takes it: `--kind`, or `SCOPE` for a positional one. */
+  flag: string
   kind: 'text' | 'choice' | 'flag' | 'list' | 'pairs'
-  type: string
   required: boolean
   /** The default as a person types it; null when leaving it out gives nothing. */
   default: string | null
@@ -23,6 +24,8 @@ export interface Field {
 }
 export interface Form {
   name: string
+  /** The command it is: `toft storage show SCOPE`. */
+  usage: string
   help: string
   about: string
   tier: string
@@ -57,8 +60,8 @@ export const emptyValues = (fields: readonly Field[]): Values =>
   Object.fromEntries(fields.map((field) => [field.name, nothing(field)]))
 
 /** What was typed, as the server takes it: a field nobody touched is left out, so it has its
- * default. `empty` names those that are an empty text on purpose. */
-export function given(fields: readonly Field[], values: Values, empty: ReadonlySet<string>): Record<string, unknown> {
+ * default. */
+export function given(fields: readonly Field[], values: Values): Record<string, unknown> {
   const all: Record<string, unknown> = {}
   for (const field of fields) {
     const value = values[field.name] ?? ''
@@ -67,7 +70,7 @@ export function given(fields: readonly Field[], values: Values, empty: ReadonlyS
       if (some.length) all[field.name] = some
     } else if (field.kind === 'flag') {
       if (value) all[field.name] = true
-    } else if (value !== '' || empty.has(field.name)) all[field.name] = value
+    } else if (value !== '') all[field.name] = value
   }
   return all
 }

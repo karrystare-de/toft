@@ -9,19 +9,23 @@ that `toft --help` does not list."""
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from toft.api import cell
-from toft.cli.flags import is_bool
 from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.fields import (
+    error_said,
+    field_of,
+    invalid,
+    problem_said,
+    read,
+    usage,
+)
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.config import type_text
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, problems_in
+from toft.core.params import FieldInfo, describe, parse, problems_in
 from toft.core.redact import redact
-from toft.dispatch import OPERATION_NAMES, Handler, OperationInfo, Returns
+from toft.dispatch import Handler, OperationInfo, Returns
 from toft.modules import MODULES
 
 NAMES_SHOWN = 50  # names in one answer
@@ -82,15 +86,17 @@ def commands(asked: Asked) -> Report:
 
 def form(asked: Asked) -> Report:
     info = offered(asked, asked.path["operation"])
+    fields = describe(info.params_cls)
     return {
         "name": info.name,
+        "usage": usage(info, fields),
         "help": info.help,
         "about": _about(info.name),
         "tier": info.safety_tier,
         "does": _does(info),
         "in": info.runs_in,
         "dry_run": info.dry_run,
-        "fields": [field_of(f) for f in describe(info.params_cls)],
+        "fields": [field_of(f) for f in fields],
     }
 
 
@@ -112,54 +118,6 @@ def _about(operation: str) -> str:
     """What `toft GROUP VERB --help` says after its first line; "" when that is all."""
     _, _, more = (_handler(operation).__doc__ or "").strip().partition("\n")
     return "\n".join(line.strip() for line in more.strip().splitlines())
-
-
-def field_of(f: FieldInfo) -> Report:
-    """A field as a form shows it. `kind` is how it is typed: `text`, a `choice`, a `flag`
-    (off until it is set), a `list` (one text for each value) or `pairs` (a KEY=VALUE for
-    each)."""
-    source = next((m.names[f.complete] for m in MODULES if f.complete in m.names), None)
-    return {
-        "name": f.name,
-        "kind": kind_of(f),
-        "type": type_text(f.type),
-        "required": f.required,
-        "default": default_text(f),
-        "help": f.help,
-        "choices": choices_of(f),
-        "secret": f.secret,
-        "confirm": f.confirm,
-        # what a terminal asks for: the form shows it with the required ones
-        "asked": f.required or f.ask or f.positional,
-        "names": source is not None or f.complete == OPERATION_NAMES,
-        "names_need": [] if source is None else [*source.given, *source.maybe],
-        "names_typed": source is not None and source.typed is not None,
-    }
-
-
-def choices_of(f: FieldInfo) -> list[str]:
-    if f.choices:
-        return [str(c) for c in f.choices]
-    return ["yes", "no"] if is_bool(f) and f.default is not False else []
-
-
-def kind_of(f: FieldInfo) -> str:
-    if choices_of(f):
-        return "choice"
-    if is_bool(f):
-        return "flag"
-    if list_type(f.type) is not None:
-        return "list"
-    return "text" if pairs_type(f.type) is None else "pairs"
-
-
-def default_text(f: FieldInfo) -> str | None:
-    """The default as a person types it; None when leaving the field out gives nothing."""
-    if f.required or f.default is None or f.default in ("", [], (), {}):
-        return None
-    if isinstance(f.default, bool):
-        return "yes" if f.default else "no"
-    return cell(f.default)
 
 
 def names(asked: Asked) -> Report:
@@ -201,10 +159,6 @@ def _object(text: Any) -> dict[str, Any]:
     return found
 
 
-def invalid(message: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_REQUEST", message, hint)
-
-
 # -- starting one ----------------------------------------------------------------------------------
 
 
@@ -217,8 +171,12 @@ def start(asked: Action) -> Report:
     if not isinstance(params, dict) or not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
         raise invalid("a start needs `params` and `once`", "Reload the page.")
     said: Report = {"problems": [], "asks": [], "started": None}
+    fields = {f.name: f for f in describe(info.params_cls)}
+    if not params.keys() <= fields.keys():
+        raise invalid("the form has a param the operation does not take", "Reload the page.")
+    params = {name: read(fields[name], given) for name, given in params.items()}
     if problems := problems_in(info.params_cls, params, from_cli=True):
-        found = [{"field": p.field, "message": p.message, "hint": p.fix} for p in problems]
+        found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return {**said, "problems": found}
     asks = asks_of(info, params)
     if asks and asked.given.get("confirmed") != asks:
@@ -253,7 +211,12 @@ def started(asked: Asked) -> Report:
             asked.warnings.append(Issue.from_error(exc))
         said["run_id"] = found[0]["run_id"] if found else None
     if call.failure is not None:
-        said |= {"status": Status.FAILED, "report": {}, "cut": {}, "errors": [_error(call.failure)]}
+        said |= {
+            "status": Status.FAILED,
+            "report": {},
+            "cut": {},
+            "errors": [error_said(call.failure, ())],
+        }
     if call.result is not None:
         asked.warnings += call.result.warnings
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
@@ -268,23 +231,8 @@ def answer(result: ExecutionResult, fields: Sequence[FieldInfo]) -> Report:
         "status": result.status,
         "report": report,
         "cut": cut,
-        "errors": [_error(e, blamed(e, fields)) for e in result.errors],
+        "errors": [error_said(e, fields) for e in result.errors],
     }
-
-
-def _error(error: Issue, field: str | None = None) -> Report:
-    return {"code": error.code, "message": error.message, "hint": error.hint, "field": field}
-
-
-def blamed(error: Issue, fields: Sequence[FieldInfo]) -> str | None:
-    """The field an error is about: the one a terminal would ask for after it, or the first a
-    refusal of the params names."""
-    after = next((f.name for f in fields if error.code in f.ask_after), None)
-    if after is not None or error.code != "INVALID_PARAMS":
-        return after
-    named = re.findall(r"`(?:--)?([a-z][a-z0-9_-]*)`", error.message)
-    known = {f.name for f in fields}
-    return next((n for n in (n.replace("-", "_") for n in named) if n in known), None)
 
 
 def report_shown(report: Mapping[str, Any]) -> tuple[Report | None, dict[str, int]]:

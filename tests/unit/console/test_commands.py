@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import gc
 import json
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -15,13 +16,14 @@ from typing import Any
 
 import pytest
 
-from toft.cli.main import main
+from toft.cli.flags import flag
 from toft.console import starts
 from toft.console.screens import commands
+from toft.console.screens.fields import error_said
 from toft.console.server import Limits
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import cli_value, describe
+from toft.core.params import MAX_NESTING, cli_value, describe
 from toft.core.tenant import toft_home
 from toft.dispatch import OperationInfo
 from toft.session import Session, operations
@@ -34,7 +36,6 @@ from .conftest import (
     FakeSession,
     Setup,
     failed,
-    make_tenants,
     over_own_sessions,
     result,
 )
@@ -47,6 +48,10 @@ OFFERED = [
 ]  # fmt: skip
 
 
+# what a form does not say: how a command line or code gives a value
+NO_FORM = re.compile(r"--|`|\bflag|Pass |Set |parameter|\bstr\b|Mapping|tuple")
+
+
 def until[T](find: Callable[[], T | None]) -> T:
     """What `find` finds, asked again until it does."""
     by = time.monotonic() + START_S
@@ -56,7 +61,9 @@ def until[T](find: Callable[[], T | None]) -> T:
     return found
 
 
-def begin(browser: Browser, operation: str, once: str = "k1", confirmed=None, **params: Any):
+def begin(
+    browser: Browser, operation: str, once: str = "k1", confirmed: Any = None, /, **params: Any
+):
     body = {"params": params, "once": once, "confirmed": confirmed}
     return browser.post(f"{ACME}commands/{operation}/start", body)
 
@@ -128,9 +135,20 @@ def test_a_form_has_the_fields_and_defaults_the_cli_has(start, info: OperationIn
         assert shown["kind"] in ("text", "choice", "flag", "list", "pairs")
         assert (shown["required"], shown["secret"], shown["help"]) == (f.required, f.secret, f.help)
         assert shown["asked"] or not (f.required or f.ask)
+        assert shown["flag"] == flag(f)  # `--kind`, or `SCOPE` for a positional one
         # giving a default is giving nothing: it is read as the default itself
         if shown["default"] is not None and shown["kind"] in ("text", "choice"):
             assert cli_value(shown["default"], f.type) == f.default
+
+
+def test_a_form_says_how_the_command_line_takes_its_positional_params(start):
+    def usage(operation: str) -> str:
+        return start().browser.get(f"{ACME}commands/{operation}").json()["usage"]
+
+    assert usage("storage.show") == "toft storage show SCOPE"
+    assert usage("artifacts.link") == "toft artifacts link SOURCE TYPE TARGET"
+    assert usage("storage.command") == "toft storage command SCOPE -- ARGS ..."
+    assert usage("storage.gc") == "toft storage gc"
 
 
 def test_a_field_is_typed_as_it_is_read(start):
@@ -180,19 +198,55 @@ def test_a_field_offers_the_names_the_shell_completes(real):
 
 def test_each_wrong_or_missing_value_is_said_on_its_field_and_nothing_runs(start, capsys):
     up = start()
-    said = begin(up.browser, "artifacts.find", limit="many", stage="buildng", sise="1").json()
+    said = begin(up.browser, "artifacts.find", limit="many", stage="buildng").json()
     assert said["started"] is None
     problems = {p["field"]: p for p in said["problems"]}
-    assert problems.keys() == {"limit", "stage", "sise"}
-    assert "--limit 100" in problems["limit"]["hint"] and "building" in problems["stage"]["hint"]
+    assert problems.keys() == {"limit", "stage"}
+    assert problems["limit"] == {
+        "field": "limit", "message": "This is not a whole number",
+        "hint": "Type a whole number, such as 100.",
+    }  # fmt: skip
+    assert "building" in problems["stage"]["hint"]
     missing = begin(up.browser, "artifacts.link", source="a").json()["problems"]
-    assert {p["field"] for p in missing} == {"type", "target"}
+    assert {p["field"]: p["message"] for p in missing} == dict.fromkeys(
+        ("type", "target"), "This is required"
+    )
     assert up.calls == [] and [s.level for s in up.opened] == ["acme"]
-    # as the CLI says it
-    make_tenants("acme")
-    main(["--tenant", "acme", "artifacts", "find", "--limit", "many", "--json"])
-    (error,) = json.loads(capsys.readouterr().out)["errors"]
-    assert problems["limit"]["message"].split(": ")[1] in error["message"]
+
+
+def test_a_param_the_form_does_not_have_is_an_older_pages(start):
+    up = start()
+    reply = begin(up.browser, "artifacts.find", sise="1")
+    assert reply.error["code"] == "INVALID_REQUEST" and "Reload" in reply.error["hint"]
+    assert up.calls == []
+
+
+@pytest.mark.parametrize("value", [7, None, {"a": 1}, ["a", 1], [["a"]]])
+def test_what_no_form_can_hold_is_refused(start, value):
+    up = start()
+    reply = begin(up.browser, "artifacts.find", tags=value)
+    assert reply.error["code"] == "INVALID_REQUEST" and up.calls == []
+
+
+@pytest.mark.parametrize("info", OFFERED, ids=lambda o: o.name)
+def test_a_form_never_speaks_of_flags_or_of_code(start, info: OperationInfo):
+    """What is wrong with a value is said in a form's words, whatever the field takes."""
+    up = start()
+    fields = describe(info.params_cls)
+    deep = "[" * (MAX_NESTING + 1) + "]" * (MAX_NESTING + 1)
+    bad = [f.name for f in fields if not f.required]
+    said = []
+    for value in ("{", "\x00?", deep, True, ["a=b", "c"]):
+        given = dict.fromkeys(bad, value)
+        reply = begin(up.browser, info.name, **given).json()
+        # what an operation checks of its own (a package's name) is said in its own words
+        assert "problems" in reply or reply["error"]["code"] == "INVALID_PARAMS", reply
+        said += reply.get("problems", [])
+    assert {f.name for f in fields if f.required} <= {p["field"] for p in said}
+    for problem in said:
+        words = f"{problem['message']}. {problem['hint']}"
+        assert not NO_FORM.search(words), words
+        assert problem["message"] and problem["hint"].endswith(".")
 
 
 def test_a_value_is_read_as_the_command_lines_words(start):
@@ -203,6 +257,39 @@ def test_a_value_is_read_as_the_command_lines_words(start):
     assert said["problems"] == [] and ended(up.browser, said["started"])["status"] == "success"
     (given,) = ran(up, "artifacts.find")
     assert given == {"limit": "5", "exact": "yes", "name": "x", "tags": ["a", "b/c"]}
+
+
+@pytest.mark.parametrize(
+    ("operation", "typed", "read"),
+    [
+        ("storage.mark", {"purpose": "''", "classification": "''"},
+         {"purpose": "", "classification": ""}),
+        ("vault.edit", {"tag": '""'}, {"tag": ""}),
+        ("vault.edit", {"tag": "it's ''"}, {"tag": "it's ''"}),
+        ("vault.edit", {"settings": ["host=''", "user=a''"]},
+         {"settings": ["host=", "user=a''"]}),
+        ("vault.edit", {"secret": "''"}, {"secret": "''"}),  # a secret is what was typed
+        ("artifacts.tag", {"tags": ["''", "a"]}, {"tags": ["", "a"]}),
+        # an example with a shell's quotes around it, as help and READMEs show one
+        ("vault.edit", {"settings": ["'{\"host\": \"db1\"}'"]}, {"settings": ['{"host": "db1"}']}),
+        ("vault.edit", {"settings": ['"{\\"host\\": \\"db1\\"}"']},
+         {"settings": ['{"host": "db1"}']}),
+        ("artifacts.tag", {"tags": ["'[\"a\", \"b\"]'"]}, {"tags": ['["a", "b"]']}),
+        ("db.download", {"csv": "'{\"delimiter\": \";\"}'"}, {"csv": '{"delimiter": ";"}'}),
+        ("storage.mark", {"purpose": "'[a]'"}, {"purpose": "'[a]'"}),  # a text takes no JSON
+    ],
+)  # fmt: skip
+def test_what_is_typed_is_read_as_the_shell_reads_it(start, operation, typed, read):
+    """Two quote marks are an empty text, and quotes around JSON are the shell's."""
+    up = start()
+    info = next(o for o in operations() if o.name == operation)
+    needed = {f.name: "x" for f in describe(info.params_cls) if f.required} | typed
+    said = begin(up.browser, operation, "k1", None, **needed).json()
+    said = begin(up.browser, operation, "k1", said["asks"], **needed).json()
+    assert said["problems"] == [], said
+    ended(up.browser, said["started"])
+    (given,) = ran(up, operation)
+    assert {name: given[name] for name in typed} == read
 
 
 @pytest.mark.parametrize(
@@ -261,10 +348,10 @@ def test_what_deletes_or_replaces_asks_first_with_what_it_does(start, operation,
     for sentence, part in zip(first["asks"], says, strict=True):
         assert part in sentence
     # what was confirmed is what this call does: another sentence, or none, is asked again
-    assert begin(up.browser, operation, confirmed=["Something else."], **params).json() == first
-    assert begin(up.browser, operation, confirmed=True, **params).json() == first
+    assert begin(up.browser, operation, "k1", ["Something else."], **params).json() == first
+    assert begin(up.browser, operation, "k1", True, **params).json() == first
     assert up.calls == []
-    said = begin(up.browser, operation, confirmed=first["asks"], **params).json()
+    said = begin(up.browser, operation, "k1", first["asks"], **params).json()
     ended(up.browser, said["started"])
     assert len(ran(up, operation)) == 1
 
@@ -471,16 +558,27 @@ def test_the_answers_of_the_last_calls_are_kept_and_no_more(start, monkeypatch):
     assert begin(up.browser, "artifacts.types", "d").json()["started"] == ids[-1]
 
 
-def test_a_refusal_goes_to_the_field_it_is_about(start):
-    needs = failed("files.show", "INVALID_PARAMS", ErrorCategory.INVALID_INPUT, "`dir` is not one")
-    up = start({"files.show": needs, "storage.show": failed(
-        "storage.show", "SCOPE_NOT_FOUND", ErrorCategory.NOT_FOUND)})  # fmt: skip
-    one = ended(up.browser, begin(up.browser, "files.show", scope="a", name="b").json()["started"])
-    assert (one["status"], one["errors"][0]["field"]) == ("failed", "dir")
-    two = ended(up.browser, begin(up.browser, "storage.show", "k2", scope="a").json()["started"])
-    assert two["errors"][0]["field"] is None and two["errors"][0]["hint"] == "Do this."
-    fields = describe(next(o for o in operations() if o.name == "files.fetch_all").params_cls)
-    assert commands.blamed(Issue("FORMAT_REQUIRED", "which?"), fields) == "format"
+def test_a_refusal_goes_to_the_field_that_mends_it_by_its_code_alone(start):
+    invalid = ErrorCategory.INVALID_INPUT
+    up = start({
+        "vault.add": failed("vault.add", "SECRET_IN_SETTINGS", invalid, "a setting is a secret"),
+        "storage.show": failed("storage.show", "INVALID_PARAMS", invalid, "`scope` is not one"),
+    })  # fmt: skip
+
+    def error(operation: str, **params: Any) -> dict[str, Any]:
+        said = begin(up.browser, operation, operation, **params).json()
+        (one,) = ended(up.browser, said["started"])["errors"]
+        return one
+
+    secret = error("vault.add", name="a", platform="oracle")
+    assert (secret["field"], secret["hint"]) == ("secret", "Type it here: it is not shown.")
+    other = error("storage.show", scope="a")  # no guess from its words
+    assert (other["field"], other["hint"]) == (None, "Do this.")
+    fetch = next(o for o in operations() if o.name == "files.fetch_all")
+    format_ = error_said(
+        Issue("FORMAT_REQUIRED", "x.bin says no format"), describe(fetch.params_cls)
+    )
+    assert format_["field"] == "format" and format_["hint"].startswith("Pick one: ")
 
 
 def test_a_long_report_is_cut_and_one_too_large_is_left_out(start):

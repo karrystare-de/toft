@@ -13,6 +13,7 @@ import typing
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -85,9 +86,10 @@ class Params:
     it every word after `--`, options too) and was (a flag the field replaced, or that people
     expect, and what to type now: `{"--overwrite": "--if-exists overwrite"}`, which the CLI
     names when it is given) and ask_after (the codes of the refusals the field answers when it
-    is left out: a terminal shows the refusal, then asks for the field once). ask_unless names
-    the fields that stand in for an `ask` field: it is not asked when one of them is given (a
-    lake table, when an SQL query is). asks_first names the field's values that lose
+    is left out: a terminal shows the refusal, then asks for the field once) and mends (the codes
+    of other refusals that a value of this field puts right: a form shows them on it). ask_unless
+    names the fields that stand in for an `ask` field: it is not asked when one of them is given
+    (a lake table, when an SQL query is). asks_first names the field's values that lose
     something, each with what is lost, in a sentence (`{"overwrite": "The file ..."}`): the
     console asks before it runs a call that gives one (`Handler.asks_first`).
 
@@ -132,6 +134,9 @@ class FieldInfo:
     # the codes of refusals the field answers when it is left out: a terminal shows the
     # refusal, then asks for it once (files' `format`, for FORMAT_REQUIRED)
     ask_after: tuple[str, ...] = ()
+    # the codes of other refusals a value of the field puts right: a form shows them on it (a
+    # secret typed in a profile's settings goes to its `secret`)
+    mends: tuple[str, ...] = ()
     # the values that lose something, each with what: a form asks before it runs one
     asks_first: tuple[tuple[Any, str], ...] = ()
 
@@ -163,6 +168,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 rest=bool(f.metadata.get("rest")),
                 was=tuple(f.metadata.get("was", {}).items()),
                 ask_after=tuple(f.metadata.get("ask_after", ())),
+                mends=tuple(f.metadata.get("mends", ())),
                 asks_first=tuple(f.metadata.get("asks_first", {}).items()),
             )
         )
@@ -396,7 +402,7 @@ def _mapping(words: Sequence[str], annotation: Any) -> Any:
     return words[0] if len(words) == 1 else list(words)
 
 
-def _item_type(many: Any) -> Any | None:
+def item_type(many: Any) -> Any | None:
     """What each value of list type `many` is (`tuple[int, ...]` -> int); None: anything."""
     origin, args = typing.get_origin(many) or many, typing.get_args(many)
     if not args or (origin is tuple and not (len(args) == 2 and args[1] is Ellipsis)):
@@ -419,7 +425,7 @@ def cli_value(value: str | Sequence[str], annotation: Any) -> Any:
         one = as_declared(_coerce(words[0], annotation), annotation)  # a JSON list for a tuple
         if matches_type(one, annotation):
             return one
-    item = _item_type(many)
+    item = item_type(many)
     return as_declared([w if item is None else _coerce(w, item) for w in words], annotation)
 
 
@@ -438,7 +444,7 @@ def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
     way or an example helps (a whole number: the field's default, when it is one); ""
     otherwise."""
     if (many := list_type(annotation)) is not None:
-        item = _item_type(many)
+        item = item_type(many)
         each = f" (each {type_text(item)})" if item is not None else ""
         return f"Give `{key}` once per value{each}: repeat the flag, or list the words."
     if pairs_type(annotation) is not None:
@@ -460,11 +466,23 @@ def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
     return ""
 
 
+class Wrong(StrEnum):
+    """What can be wrong with a parameter of raw input."""
+
+    MISSING = "missing"
+    TYPE = "type"  # not a value of its type, or none of its choices
+    TOO_DEEP = "too_deep"
+    UNKNOWN = "unknown"
+    INTERNAL = "internal"  # only a child call gives it
+
+
 @dataclass(frozen=True)
 class Problem:
-    """What is wrong with one parameter of raw input, and how to fix it; never its value."""
+    """What is wrong with one parameter of raw input, and how to fix it on the command line or in
+    code; never its value. `kind` is for whoever says it another way: a form of the console."""
 
     field: str
+    kind: Wrong
     message: str
     fix: str
 
@@ -519,21 +537,22 @@ def _read(
     problems: list[Problem] = []
     values: dict[str, Any] = {}
 
-    def refuse(key: str, message: str, fix: str) -> None:
-        problems.append(Problem(key, message, fix))
+    def refuse(key: str, kind: Wrong, message: str, fix: str) -> None:
+        problems.append(Problem(key, kind, message, fix))
 
     for key, value in raw.items():
         if key not in fields:
             fix = did_you_mean(str(key), allowed) or f"Remove `{key}`."
-            refuse(str(key), f"unknown parameter `{key}`", fix)
+            refuse(str(key), Wrong.UNKNOWN, f"unknown parameter `{key}`", fix)
         elif key not in allowed:
-            refuse(key, f"`{key}` is internal and cannot be set directly", f"Remove `{key}`.")
+            what = f"`{key}` is internal and cannot be set directly"
+            refuse(key, Wrong.INTERNAL, what, f"Remove `{key}`.")
         else:
             words = isinstance(value, str | list) and not fields[key].metadata.get("rest")
             try:  # a `rest` field's words stay as given
                 value = _taken(value, hints[key], from_cli=from_cli and words)
             except _TooDeep:
-                refuse(key, f"`{key}`: {_TOO_DEEP}", _too_deep_fix(key))
+                refuse(key, Wrong.TOO_DEEP, f"`{key}`: {_TOO_DEEP}", _too_deep_fix(key))
                 continue
             value = as_declared(value, hints[key])
             if matches_type(value, hints[key]):
@@ -542,6 +561,7 @@ def _read(
                 cli = _cli_hint(key, hints[key], fields[key].default) if from_cli else ""
                 refuse(
                     key,
+                    Wrong.TYPE,
                     f"`{key}`: {mismatch(value, hints[key])}",
                     cli or fix_hint(value, hints[key], key),
                 )
@@ -550,10 +570,11 @@ def _read(
             continue
         if name in allowed:
             fix = f"Pass `{name}` ({type_text(hints[name])})."
-            refuse(name, f"missing required parameter `{name}`", fix)
+            refuse(name, Wrong.MISSING, f"missing required parameter `{name}`", fix)
         else:  # internal and required: the operation is only ever a child call
             fix = f"Run this operation through the one that passes `{name}`."
-            refuse(name, f"missing `{name}`, which only a child call can pass", fix)
+            what = f"missing `{name}`, which only a child call can pass"
+            refuse(name, Wrong.INTERNAL, what, fix)
     return values, problems
 
 

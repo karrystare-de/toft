@@ -45,6 +45,8 @@ _TAG_HELP = (
     "The environment it belongs to, e.g. prod: only a session with that environment "
     "(--environment prod) uses it. None: every session."
 )
+# the refusal a secret in its own field puts right: a form shows it there
+_SECRET_CODES = ("SECRET_IN_SETTINGS",)
 _CLASS_HELP = "Its data level: public, internal, confidential or restricted."
 
 
@@ -79,7 +81,8 @@ class AddParams(Params):
         },
     )
     secret: str | None = field(
-        default=None, metadata={"help": _SECRET_HELP, "secret": True, "ask": True}
+        default=None,
+        metadata={"help": _SECRET_HELP, "secret": True, "ask": True, "mends": _SECRET_CODES},
     )
     tag: str | None = field(default=None, metadata={"help": _TAG_HELP})
     connector: Mapping[str, Any] = field(
@@ -116,7 +119,12 @@ class EditParams(Params):
         },
     )
     secret: str | None = field(
-        default=None, metadata={"help": "A new secret (- to type it hidden).", "secret": True}
+        default=None,
+        metadata={
+            "help": "A new secret (- to type it hidden).",
+            "secret": True,
+            "mends": _SECRET_CODES,
+        },
     )
     connector: Mapping[str, Any] | None = field(
         default=None,

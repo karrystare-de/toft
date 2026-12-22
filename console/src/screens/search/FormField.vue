@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, useId, useTemplateRef } from 'vue'
 import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
+import NameOptions from '../../components/NameOptions.vue'
 import { visible } from '../../text'
 import { type Field, isMany, type Problem, type Value } from './form'
 import HiddenInput from './HiddenInput.vue'
@@ -12,12 +13,13 @@ const props = defineProps<{
 }>()
 const value = defineModel<Value>({ required: true })
 const again = defineModel<string>('again', { default: '' })
-const emit = defineEmits<{ empty: [] }>()
 
 const id = useId()
-const flag = computed(() => `--${props.field.name.replaceAll('_', '-')}`)
 const box = useTemplateRef('box')
 
+/** How an empty text is typed: a field left empty is not given. The server reads it. */
+const EMPTY = "''"
+const isEmpty = computed(() => !props.field.secret && texts.value.some((text) => [EMPTY, '""'].includes(text.trim())))
 const texts = computed(() => (Array.isArray(value.value) ? value.value : [value.value]))
 const long = ref(false) // a text that takes more than one line
 function set(at: number, text: string): void {
@@ -77,7 +79,7 @@ const typing = (event: Event, at: number) => {
 }
 const wants = computed(() => {
   if (props.field.kind === 'pairs') return 'KEY=VALUE'
-  return props.field.default === null ? '' : `default: ${props.field.default}`
+  return props.field.default === null ? '' : `default: ${visible(props.field.default)}`
 })
 const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-problem`] : [])].join(' '))
 </script>
@@ -85,14 +87,14 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
 <template>
   <div ref="box" class="param" :class="{ wrong: problem }" role="group" :aria-labelledby="`${id}-name`">
     <div class="param-name">
-      <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ field.name }}</b></label>
+      <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ visible(field.name) }}</b></label>
       <span class="muted small">{{ field.required ? 'required' : 'optional' }}</span>
-      <code class="muted">{{ flag }}</code>
+      <code class="muted">{{ visible(field.flag) }}</code>
     </div>
     <div class="param-value">
       <select v-if="field.kind === 'choice'" :id="`${id}-0`" :value="value" :aria-describedby="describedBy" :aria-invalid="!!problem" @change="value = ($event.target as HTMLSelectElement).value">
-        <option value="">{{ field.default === null ? (field.required ? 'Pick one' : 'not given') : `${field.default} (default)` }}</option>
-        <option v-for="choice in field.choices" :key="choice" :value="choice">{{ choice }}</option>
+        <option value="">{{ field.default === null ? (field.required ? 'Pick one' : 'not given') : `${visible(field.default)} (default)` }}</option>
+        <option v-for="choice in field.choices" :key="choice" :value="choice || EMPTY">{{ visible(choice) || 'an empty text' }}</option>
       </select>
       <label v-else-if="field.kind === 'flag'" class="check">
         <input :id="`${id}-0`" type="checkbox" :checked="value !== ''" :aria-describedby="describedBy" @change="value = ($event.target as HTMLInputElement).checked ? 'yes' : ''">on
@@ -111,7 +113,8 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
           >
           <KeyButton v-if="isMany(field) && texts.length > 1" alike small :label="`Remove value ${at + 1} of ${field.name}`" @press="drop(at)">×</KeyButton>
         </div>
-        <datalist v-if="field.names" :id="`${id}-names`"><option v-for="name in names" :key="name" :value="name" /></datalist>
+        <NameOptions v-if="field.names" :id="`${id}-names`" :names="names" />
+        <p v-if="isEmpty" class="muted small">An empty text: two quote marks stand for it.</p>
         <KeyButton v-if="isMany(field)" alike small @press="add">Another {{ field.kind === 'pairs' ? 'KEY=VALUE' : 'value' }}</KeyButton>
         <label v-if="field.confirm" class="row tight">
           <span class="muted">Again</span>
@@ -120,7 +123,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
       </template>
       <div v-if="problem" :id="`${id}-problem`" class="problem" role="alert">
         {{ visible([problem.message, problem.hint].filter(Boolean).join('. ')) }}
-        <KeyButton v-if="field.required && field.kind === 'text' && !field.secret && value === ''" alike small @press="emit('empty')">Give an empty text</KeyButton>
+        <KeyButton v-if="field.required && field.kind === 'text' && !field.secret && value === ''" alike small @press="value = EMPTY">Give an empty text</KeyButton>
       </div>
       <div :id="`${id}-help`" class="muted small">{{ visible(field.help) }}</div>
     </div>

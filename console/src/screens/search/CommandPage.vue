@@ -41,10 +41,9 @@ useKept('form', kept)
 values.value = { ...kept.value }
 watch(values, (now) => { kept.value = keepable(fields.value, now) }, { deep: true })
 const again = ref<Record<string, string>>({})
-const empty = ref(new Set<string>())
-const params = () => given(fields.value, values.value, empty.value)
+const params = () => given(fields.value, values.value)
 /** What the names of a field may depend on: they are asked for by an address, so no secret. */
-const open = () => given(fields.value.filter((field) => !field.secret), values.value, empty.value)
+const open = () => given(fields.value.filter((field) => !field.secret), values.value)
 
 const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
@@ -69,14 +68,9 @@ function changed(field: Field): void {
 function set(field: Field, value: Values[string]): void {
   values.value = { ...values.value, [field.name]: value }
   changed(field)
-  empty.value.delete(field.name)
 }
 function setAgain(field: Field, value: string): void {
   again.value[field.name] = value
-  changed(field)
-}
-function giveEmpty(field: Field): void {
-  empty.value.add(field.name)
   changed(field)
 }
 
@@ -186,17 +180,18 @@ const DOES: Record<string, string> = {
       <div class="cards">
         <div ref="box" class="card double run-form" role="group" aria-label="Params">
           <h2>Params</h2>
+          <code class="muted">{{ visible(form.usage) }}</code>
           <p v-if="!fields.length" class="muted">It takes none.</p>
           <FormField
             v-for="field in first" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="open"
-            :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)" @empty="giveEmpty(field)"
+            :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)"
           />
           <template v-if="others.length">
             <div><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton></div>
             <template v-if="more || !first.length">
               <FormField
                 v-for="field in others" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="open"
-                :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)" @empty="giveEmpty(field)"
+                :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)"
               />
             </template>
           </template>
@@ -215,7 +210,7 @@ const DOES: Record<string, string> = {
         <CallResult v-if="call" :level="level" :operation="operation" :started="started" :lost="lost" />
         <section v-else class="card" aria-label="Result">
           <h2>Result</h2>
-          <p class="muted">What the call answers shows here. A field left empty has its default, as in the command line; Shift+Enter gives a text another line.</p>
+          <p class="muted">What the call answers shows here. A field left empty has its default, as in the command line; two quote marks, <code>''</code>, are an empty text, and Shift+Enter gives a text another line.</p>
         </section>
       </div>
     </template>

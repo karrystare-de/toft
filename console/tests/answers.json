@@ -1280,6 +1280,7 @@
   "forms": {
     "storage.create": {
       "name": "storage.create",
+      "usage": "toft storage create SCOPE",
       "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
       "about": "A project gets the connected project template and a first git commit.",
       "tier": "S1",
@@ -1289,8 +1290,8 @@
       "fields": [
         {
           "name": "scope",
+          "flag": "SCOPE",
           "kind": "text",
-          "type": "str",
           "required": true,
           "default": null,
           "help": "The new scope's name: up to 8 '/'-separated segments of lower-case letters, digits, `_`, `.` and `-`, e.g. work/2026-q3.",
@@ -1304,8 +1305,8 @@
         },
         {
           "name": "kind",
+          "flag": "--kind",
           "kind": "choice",
-          "type": "one of folder|project|lake|runtime|store|temp",
           "required": false,
           "default": "folder",
           "help": "folder (the default), project or lake; fixed once created. runtime and store are made by the runtimes module (toft runtimes create NAME), temp by toft for a call that needs one.",
@@ -1326,8 +1327,8 @@
         },
         {
           "name": "alias",
+          "flag": "--alias",
           "kind": "text",
-          "type": "str | None",
           "required": false,
           "default": null,
           "help": "A lake's name in queries (default: its last segment, dots as _).",
@@ -1341,8 +1342,8 @@
         },
         {
           "name": "classification",
+          "flag": "--classification",
           "kind": "choice",
-          "type": "one of public|internal|confidential|restricted | None",
           "required": false,
           "default": null,
           "help": "How sensitive its data is.",
@@ -1361,8 +1362,8 @@
         },
         {
           "name": "purpose",
+          "flag": "--purpose",
           "kind": "text",
-          "type": "str | None",
           "required": false,
           "default": null,
           "help": "What the scope is for.",
@@ -1376,8 +1377,8 @@
         },
         {
           "name": "project",
+          "flag": "--project",
           "kind": "text",
-          "type": "ProjectConfig | dict[str, Any] | None",
           "required": false,
           "default": null,
           "help": "A project's settings, as JSON: python, dependencies, tasks, env, secrets, purpose, classification and kind (library, component, prototype, experiment, benchmark or script), e.g. {\"kind\": \"script\", \"dependencies\": [\"httpx>=0.27\"]}.",
@@ -1394,6 +1395,7 @@
     },
     "storage.trash": {
       "name": "storage.trash",
+      "usage": "toft storage trash SCOPE PATH",
       "help": "Move a scope, or a file or folder in one, to the trash.",
       "about": "",
       "tier": "S1",
@@ -1403,8 +1405,8 @@
       "fields": [
         {
           "name": "scope",
+          "flag": "SCOPE",
           "kind": "text",
-          "type": "str",
           "required": true,
           "default": null,
           "help": "The scope's name, e.g. work/2026-q3.",
@@ -1418,8 +1420,8 @@
         },
         {
           "name": "path",
+          "flag": "PATH",
           "kind": "text",
-          "type": "str | None",
           "required": false,
           "default": null,
           "help": "A file or folder in the scope, e.g. raw/a.csv (default: the whole scope).",
@@ -1436,8 +1438,8 @@
         },
         {
           "name": "dry_run",
+          "flag": "--dry-run",
           "kind": "flag",
-          "type": "bool",
           "required": false,
           "default": "no",
           "help": "Only list what would go.",
@@ -1454,6 +1456,7 @@
     },
     "vault.export": {
       "name": "vault.export",
+      "usage": "toft vault export",
       "help": "Export the active profiles, with their secrets, to a new file encrypted with a passphrase.",
       "about": "",
       "tier": "S1",
@@ -1463,8 +1466,8 @@
       "fields": [
         {
           "name": "path",
+          "flag": "--path",
           "kind": "text",
-          "type": "OutsidePath | None",
           "required": false,
           "default": null,
           "help": "A new file to write, outside any git worktree, e.g. ~/vault.tftvault.",
@@ -1478,8 +1481,8 @@
         },
         {
           "name": "passphrase",
+          "flag": "--passphrase",
           "kind": "text",
-          "type": "str",
           "required": true,
           "default": null,
           "help": "The passphrase it is encrypted with (- types it hidden); never kept.",
@@ -1496,6 +1499,7 @@
     },
     "runtimes.explain": {
       "name": "runtimes.explain",
+      "usage": "toft runtimes explain OPERATION",
       "help": "Show what a call would need and be allowed, by name, without running it.",
       "about": "Names the features, the runtime it would use, what it would install, and the profiles,\nscopes and operations it would be granted. Never values; nothing is made or fetched.",
       "tier": "S0",
@@ -1505,8 +1509,8 @@
       "fields": [
         {
           "name": "operation",
+          "flag": "OPERATION",
           "kind": "text",
-          "type": "str",
           "required": true,
           "default": null,
           "help": "The operation to explain, e.g. echo.register.",
@@ -1520,8 +1524,8 @@
         },
         {
           "name": "params",
+          "flag": "--params",
           "kind": "pairs",
-          "type": "dict[str, Any]",
           "required": false,
           "default": null,
           "help": "Its params, the fallback for OPERATION's own flags after it: KEY=VALUE (repeat the flag) or one JSON object (in Python: a dict). Explain parses them as the call would; it never shows them.",
@@ -1542,8 +1546,8 @@
       "problems": [
         {
           "field": "scope",
-          "message": "missing required parameter `scope`",
-          "hint": "Pass `scope` (str)."
+          "message": "This is required",
+          "hint": "Type it, or '' for an empty text."
         }
       ],
       "asks": [],

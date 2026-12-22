@@ -89,6 +89,13 @@ describe('a change', () => {
     expect(did(page)).toEqual([[`artifacts/${ID}/tag`, { tags: ['eu'] }], [`changes/${RUN}/undo`, {}]])
     expect(notice(page)).toContain('Undone.')
   })
+  it('offers the tags there are as they are, and shows what one hides', async () => {
+    const bad = 'x\u202Ey'
+    const page = await show({ [`${LEVEL}/artifacts/counts`]: { counts: [{ filter: 'tag', value: bad, n: 2 }] } })
+    await page.press('Alt+G')
+    const [option] = page.all('datalist option')
+    expect([option?.getAttribute('value'), option?.getAttribute('label')]).toEqual([bad, 'x⟨202E⟩y'])
+  })
   it('that was so already is no change, and has no Undo', async () => {
     const page = await show(changes(`artifacts/${ID}/tag`, { undo: null }))
     await page.press('Alt+G')

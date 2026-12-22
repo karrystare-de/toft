@@ -237,6 +237,22 @@ describe('the marked row', () => {
   })
 })
 
+it('shows what is not written in the open for what it is', async () => {
+  const bad = 'x\u202Ey'
+  const views = { views: [{ ...REAL.views.views[0], name: bad, pinned: true }], pins: [], recent: [hit(bad, { type: bad })] }
+  const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/views`]: views, [`${LEVEL}/search`]: { artifacts: [hit(bad, { kind: bad })], more: false } })
+  await page.press('Ctrl+K')
+  expect(page.the('.palette', '').textContent).toContain('x⟨202E⟩y')
+  expect(page.shown).not.toContain('\u202E')
+  await look(page, bad)
+  expect(picks(page)).toHaveLength(1)
+  expect(page.shown).not.toContain('\u202E')
+  page.answers[`${LEVEL}/search`] = { artifacts: [], more: false }
+  await look(page, `${bad}z`)
+  expect(page.shown).toContain('Nothing matches')
+  expect(page.shown).not.toContain('\u202E')
+})
+
 it('says that nothing matches, and what to try', async () => {
   const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [], more: false } })
   await page.press('Ctrl+K')

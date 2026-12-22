@@ -199,10 +199,12 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after` and `asks_first`,
-for the CLI, the facade, completion and the console's forms to build on. `problems_in(cls, raw,
-from_cli=False)` lists what `parse` would refuse, a `Problem` (its `field`, `message` and `fix`)
-each, so a form shows each where it is:
+`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
+`asks_first`, for the CLI, the facade, completion and the console's forms to build on.
+`problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
+`field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are
+for a command line and for code; `kind` (`Wrong.MISSING`, `TYPE`, `TOO_DEEP`, `UNKNOWN`,
+`INTERNAL`) is for whoever says it another way:
 
 ```python
 for info in describe(FetchParams):

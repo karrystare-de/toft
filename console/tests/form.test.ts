@@ -47,8 +47,8 @@ describe('a run form', () => {
   it('shows a missing or wrong value on its field with its hint, and starts nothing', async () => {
     const page = await show('storage.trash', { [`POST ${at('storage.trash')}/start`]: REAL.begun.wrong })
     await page.press('Ctrl+Enter')
-    expect(problems(page)[0]).toContain('missing required parameter `scope`. Pass `scope` (str).')
-    expect(document.activeElement?.closest('.param')?.textContent).toContain('--scope')
+    expect(problems(page)[0]).toContain('This is required. ')
+    expect(document.activeElement?.closest('.param')?.textContent).toContain('scope')
     expect(document.activeElement?.getAttribute('aria-invalid')).toBe('true')
     expect(page.of('/started/S1')).toEqual([])
     await page.fill('scope', 'x') // what is changed is no problem any more
@@ -65,8 +65,46 @@ describe('a run form', () => {
     const page = await show('storage.trash', { [`POST ${at('storage.trash')}/start`]: REAL.begun.wrong })
     await page.press('Ctrl+Enter')
     await page.click(page.button('Give an empty text'))
+    expect(page.the('.param', 'SCOPE').querySelector('input')?.value).toBe("''")
+    expect(page.the('.param', 'SCOPE').textContent).toContain('An empty text')
     await page.press('Ctrl+Enter')
-    expect(sent(page).map((body) => body.params)).toEqual([{}, { scope: '' }])
+    expect(sent(page).map((body) => body.params)).toEqual([{}, { scope: "''" }]) // the server reads it
+  })
+  it('gives an optional text empty the same way, and a choice that has one', async () => {
+    const [field] = formOf('storage.create').fields
+    const fields = [{ ...field, name: 'purpose', required: false }, { ...field, name: 'classification', required: false, kind: 'choice', choices: ['public', ''] }]
+    const page = await show('storage.create', { [at('storage.create')]: { ...formOf('storage.create'), fields } })
+    await page.fill('purpose', "''")
+    expect(page.the('.param', 'purpose').textContent).toContain('An empty text')
+    const choice = page.the('.param select', '') as HTMLSelectElement
+    expect([...choice.options].map((option) => option.textContent)).toEqual(['not given', 'public', 'an empty text'])
+    choice.value = "''"
+    choice.dispatchEvent(new Event('change', { bubbles: true }))
+    await page.press('Ctrl+Enter')
+    expect(sent(page)[0]?.params).toEqual({ purpose: "''", classification: "''" })
+  })
+  it('shows each param as the command line takes it', async () => {
+    const page = await show('storage.create')
+    expect(page.the('.run-form', '').textContent).toContain('toft storage create SCOPE')
+    expect(page.the('.param', 'SCOPE').querySelector('.param-name code')?.textContent).toBe('SCOPE')
+    await page.press('Alt+O')
+    expect(page.the('.param', '--purpose')).toBeTruthy()
+  })
+  it('shows what is not written in the open for what it is', async () => {
+    const [field] = formOf('storage.create').fields
+    const bad = 'a\u202Eb'
+    const fields = [
+      { ...field, name: 'one', names: true, default: bad }, { ...field, name: 'two', kind: 'choice', choices: [bad], default: bad },
+    ]
+    const page = await show('storage.create', {
+      [at('storage.create')]: { ...formOf('storage.create'), fields }, [`${at('storage.create')}/names`]: { names: [bad, 'plain'], more: false },
+    })
+    await page.fill('one', 'a')
+    await later(300)
+    expect(page.shown).not.toContain('\u202E')
+    expect(page.all('.param input').map((e) => e.getAttribute('placeholder'))).toEqual(['default: a⟨202E⟩b'])
+    // what is picked is the name itself
+    expect(page.all('datalist option').map((e) => [e.getAttribute('value'), e.getAttribute('label')])).toEqual([[bad, 'a⟨202E⟩b'], ['plain', null]])
   })
   it('takes several values, and a text of several lines', async () => {
     const field = { ...formOf('storage.create').fields[0], required: false }
@@ -98,10 +136,10 @@ describe('a run form', () => {
     await page.fill('scope', 'raw')
     await page.click(page.the('nav a', 'Vault'))
     await page.press('Alt+ArrowLeft')
-    expect((page.the('.param', '--scope').querySelector('input'))?.value).toBe('raw')
+    expect((page.the('.param', 'SCOPE').querySelector('input'))?.value).toBe('raw')
     await page.click(page.the('nav a', 'Vault'))
     close()
-    expect((await show('storage.create')).the('.param', '--scope').querySelector('input')?.value).toBe('')
+    expect((await show('storage.create')).the('.param', 'SCOPE').querySelector('input')?.value).toBe('')
   })
   it('says that an operation is not offered, with the server’s reason', async () => {
     const page = await open('/l/acme/commands/dataset.read', { [at('dataset.read')]: refused(404, 'OPERATION_NOT_OFFERED', 'it gives rows', 'Use a notebook.') })
@@ -136,7 +174,7 @@ describe('one that deletes or can’t be undone', () => {
     expect(page.all('[role=alertdialog]')).toEqual([])
     expect(sent(page).map((body) => body.confirmed)).toEqual([undefined])
     expect(page.of('/started/S1')).toEqual([])
-    expect(document.activeElement?.closest('.param')?.textContent).toContain('--scope')
+    expect(document.activeElement?.closest('.param')?.textContent).toContain('SCOPE')
   })
   it('names what it is about', async () => {
     const page = await show('storage.trash', asking)
@@ -304,7 +342,7 @@ describe('a call that did not start, or whose answer is gone', () => {
 })
 
 it('a dry run is asked for as one, and Run then does it', async () => {
-  const form = { ...formOf('storage.create'), dry_run: true, fields: [...formOf('storage.create').fields, { ...formOf('storage.create').fields[0], name: 'dry_run', kind: 'flag', required: false }] }
+  const form = { ...formOf('storage.create'), dry_run: true, fields: [...formOf('storage.create').fields, { ...formOf('storage.create').fields[0], name: 'dry_run', flag: '--dry-run', kind: 'flag', required: false }] }
   const page = await show('storage.create', { [at('storage.create')]: form })
   expect(page.all('.param').some((e) => e.textContent?.includes('--dry-run'))).toBe(false)
   await page.fill('scope', 'raw')

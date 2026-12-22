@@ -22,6 +22,7 @@ from toft.core.params import (
     MAX_NESTING,
     FieldInfo,
     Params,
+    Wrong,
     cli_mismatch,
     cli_value,
     describe,
@@ -1119,7 +1120,9 @@ def test_each_problem_is_told_by_its_field_in_the_words_parse_uses():
 
     raw = {"size": "many", "level": "hihg", "sise": "2"}
     found = {p.field: p for p in problems_in(P, raw, from_cli=True)}
-    assert found.keys() == {"name", "size", "level", "sise"}
+    assert {name: p.kind for name, p in found.items()} == {
+        "name": Wrong.MISSING, "size": Wrong.TYPE, "level": Wrong.TYPE, "sise": Wrong.UNKNOWN,
+    }  # fmt: skip
     assert "--size 1" in found["size"].fix and "high" in found["level"].fix
     assert "size" in found["sise"].fix and "Pass `name`" in found["name"].fix
     assert "many" not in repr(found) and "hihg" not in repr(found)
