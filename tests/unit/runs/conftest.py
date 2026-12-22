@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import subprocess
 import sys
 import threading
 import traceback
@@ -29,8 +30,15 @@ from toft.contracts import ErrorCategory, Issue, Status
 from toft.core.config import Config, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
-from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.core.processes import ProcessIdentity, started_at
+from toft.core.tenant import TenantContext
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request, RunStart
+from toft.dispatch.jobs import STOP_FILE
+from toft.runs.catalog import RunHistory, RunsConfig
 from toft.session import Session
+from toft.sessions.catalog import JobRecord, SessionsCatalog
+
+from ..conftest import job_record
 
 MARKER = "hunter2-marker-secret"  # a secret: it must reach no byte of the runs catalog
 # secrets no param names, found only by their shape or marked by what resolved them: each
@@ -242,6 +250,53 @@ def s(home) -> Iterator[Session]:
     """A session in acme, current, with a token."""
     with toft.init(tenant="acme") as session:
         yield session
+
+
+# a job's worker, as far as a cancel sees one: it ends once the stop file is in its folder
+STOPS_WHEN_TOLD = (
+    "import pathlib, sys, time\n"
+    "stop = pathlib.Path(sys.argv[1]) / sys.argv[2]\n"
+    "while not stop.exists():\n"
+    "    time.sleep(0.05)\n"
+)
+
+
+@pytest.fixture
+def running_job(home, s, tmp_path, process_watch) -> JobRecord:
+    """A job of `s`'s that runs (its worker waits to be told to stop), its run `running`."""
+    temp = tmp_path / "t-job"
+    temp.mkdir()
+    worker = subprocess.Popen([sys.executable, "-c", STOPS_WHEN_TOLD, str(temp), STOP_FILE])
+    process_watch(worker.pid)
+    started = started_at(worker.pid)
+    assert started is not None
+    acme = TenantContext.at(home, "acme")
+    job = job_record(
+        temp=temp,
+        worker=ProcessIdentity(worker.pid, started),
+        session=str(s.token),
+        started_by=str(s.token),
+        runtime="etl",
+        installed="dataset",
+    )
+    RunHistory(acme, RunsConfig()).started(
+        RunStart(
+            run_id=job.run_id,
+            operation=job.operation,
+            module="echo",
+            safety_tier="S1",
+            caller=None,
+            parent_run_id=None,
+            tenant="acme",
+            level="tenant",
+            environment=None,
+            session_id=str(s.token),
+            params={},
+        )
+    )
+    with SessionsCatalog.for_tenant(acme) as catalog:
+        catalog.job_started(job)
+    return job
 
 
 def catalog_bytes(home: Path, tenant: str = "acme") -> bytes:

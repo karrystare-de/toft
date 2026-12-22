@@ -1,21 +1,17 @@
-"""Run-history operations: `list`, `show`, `recent` and `log`; `cancel`, which stops a running
-job (a runtime call, which outlives the kernel that started it); and `session_finished`, which
-ends the runs a finished session left running, its jobs still running aside. Reading the
-history is not itself recorded (`recorded = False`), so `@last-run` names the owner's own last
-run. Read from a tenant session, personal's history has none of the session's runs at
-personal: they are in the tenant's, and finding nothing there says so (`elsewhere`)."""
+"""Run-history operations: `show` and `recent` (`list` and `counts` are in `listing`, `log` in
+`logs`, and what every read shares in `reading`); `cancel`, which stops a running job (a runtime
+call, which outlives the kernel that started it); and `session_finished`, which ends the runs
+a finished session left running, its jobs still running aside."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
-from toft.core.sizes import human_size
 from toft.dispatch import (
     Handler,
     Outcome,
@@ -25,29 +21,31 @@ from toft.dispatch import (
 )
 from toft.dispatch.jobs import JobReport
 from toft.runs.catalog import (
-    INTERRUPTED,
     RUNNING,
-    LogRow,
     RunCatalog,
     RunHistory,
     RunRow,
-    RunsConfig,
     TreeRow,
     end_session,
     job_running,
-    log_cutoff,
     status_of,
     utc_now,
 )
 from toft.runs.listing import CountRuns, ListRuns
-from toft.runs.reading import Read, Report, duration, find, limit_field, line, refuse_below_one
-
-RUN = {"help": "A run's id, the first part of one, or @last-run.", "positional": True}
-
-
-@dataclass(frozen=True, kw_only=True)
-class RunParams(Params):
-    run_id: str = field(metadata={**RUN, "complete": "run"})
+from toft.runs.logs import Log
+from toft.runs.reading import (
+    Read,
+    Report,
+    RunParams,
+    duration,
+    find,
+    limit_field,
+    line,
+    refuse_below_one,
+    running_job,
+    runs_in,
+    runtime_operations,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -66,6 +64,8 @@ class Show(Read):
         row = find(cat, p.run_id, elsewhere=self.elsewhere)
         assert cat is not None  # find raised RUN_NOT_FOUND without one
         status = status_of(row)
+        job = running_job(self.context, row) if row.status == RUNNING else None
+        in_runtime = row.operation in runtime_operations(self.context.dispatcher)
         kids = cat.query(
             "WITH RECURSIVE t(id, depth, path) AS ("
             " SELECT id, 1, id FROM runs WHERE parent_run_id = ?"
@@ -90,7 +90,11 @@ class Show(Read):
             "tenant": row.tenant,
             "level": row.level,
             "environment": row.environment,
+            "runs_in": job.runtime if job is not None else runs_in(row, in_runtime),
             "session_id": row.session_id,
+            "opened_by": row.opened_by,
+            "notebook": row.notebook,
+            "job": job is not None,  # a running job: runs.cancel stops it, runs.log follows it
             "started_at": row.started_at,
             "finished_at": row.finished_at,
             "duration": duration(row, status),
@@ -128,69 +132,6 @@ class Recent(Read):
                 for r in rows
             ]
         )
-
-
-class Log(Read):
-    """Print what a run wrote to stderr: its log, redacted, the end kept."""
-
-    name = "runs.log"
-    params_cls = RunParams
-
-    def run(self, cat: RunCatalog | None, p: RunParams) -> Report:
-        row = find(cat, p.run_id, elsewhere=self.elsewhere)
-        assert cat is not None  # find raised RUN_NOT_FOUND without one
-        config: RunsConfig = self.context.config  # type: ignore[assignment]
-        report: Report = {"run_id": row.id, "operation": row.operation}
-        cutoff = log_cutoff(datetime.now(UTC), config.keep_log_days)
-        kept = cat.one(
-            "SELECT * FROM logs WHERE run_id = ? AND kept_at >= ?", (row.id, cutoff), row=LogRow
-        )
-        if kept is not None:
-            report |= {"written": kept.written, "cut": kept.cut}
-            if kept.cut:
-                report["note"] = (
-                    f"the first {human_size(kept.cut)} were cut: a log keeps the end of what a "
-                    f"call wrote, at most {human_size(config.max_log_bytes)} "
-                    "(RunsConfig.max_log_bytes)"
-                )
-            return {**report, "log": kept.text}
-        return {**report, "log": None, "note": self._none(cat, row, config)}
-
-    def _none(self, cat: RunCatalog, row: RunRow, config: RunsConfig) -> str:
-        """Why a run has no log to show."""
-        written = row.log_written
-        if written:
-            return (
-                f"its log was pruned: logs are kept {config.keep_log_days} days "
-                f"(RunsConfig.keep_log_days); the run itself stays: toft runs show {row.id}"
-            )
-        if written == 0:
-            return "it wrote nothing to stderr"
-        if row.parent_run_id:
-            top = _top_level(cat, row.id)
-            return (
-                "a child run keeps no log of its own: what it wrote is in the log of the "
-                f"call it was part of: toft runs log {top}"
-            )
-        status = status_of(row)
-        if status == RUNNING:
-            return "it is still running: its log is kept when it ends"
-        if status == INTERRUPTED:
-            return "its process ended before it finished, so no log was kept"
-        return "no log was kept for it (RunsConfig.max_log_bytes was 0)"
-
-
-def _top_level(cat: RunCatalog, run_id: str) -> str:
-    """The outermost recorded run above `run_id`."""
-    found = cat.one(
-        "WITH RECURSIVE up(id, parent, depth) AS ("
-        " SELECT id, parent_run_id, 0 FROM runs WHERE id = ?"
-        " UNION ALL SELECT r.id, r.parent_run_id, up.depth + 1"
-        " FROM runs r JOIN up ON r.id = up.parent WHERE up.depth < 20)"
-        " SELECT id FROM up ORDER BY depth DESC LIMIT 1",
-        (run_id,),
-    )
-    return str(found["id"]) if found else run_id
 
 
 @dataclass(frozen=True, kw_only=True)

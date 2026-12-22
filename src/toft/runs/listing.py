@@ -17,12 +17,21 @@ from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
 from toft.dispatch import Level, OpenedBy
 from toft.runs.catalog import LIVE, RUNNING, ListedRow, RunCatalog, RunRow, RunStatus, live_status
-from toft.runs.reading import Read, Report, invalid, limit_field, line, refuse_below_one
+from toft.runs.reading import (
+    MAIN,
+    Read,
+    Report,
+    invalid,
+    limit_field,
+    line,
+    refuse_below_one,
+    runs_in,
+    runtime_operations,
+)
 
 HISTORY_KEY = re.compile(r"[a-z_][a-z0-9_]*")  # history keys are report keys: identifiers
 RUN_ID = re.compile(r"[0-9A-Za-z]{26}")
 NONE = "-"  # a filter's value for a run that has none: no environment, nothing kept
-MAIN = "main"  # `runtime`'s value for a run that ran in main
 ABOUT_MAX = 80  # the most characters of what a run was about that a wide list shows
 
 
@@ -235,7 +244,7 @@ class ListRuns(Read):
         rows = [(r, line(r)) for r in cat.query(sql, values, row=ListedRow)]
         if status:
             rows = [(r, shown) for r, shown in rows if shown["status"] == status]
-        in_runtime = self._runtime_operations() if p.wide else frozenset()
+        in_runtime = runtime_operations(self.context.dispatcher) if p.wide else frozenset()
         return self.found(
             [
                 {**shown, "children": r.children, "parent": r.parent_run_id}
@@ -243,10 +252,6 @@ class ListRuns(Read):
                 for r, shown in rows[: p.limit]
             ]
         )
-
-    def _runtime_operations(self) -> frozenset[str]:
-        modules = self.context.dispatcher.modules()
-        return frozenset(h.name for m in modules for h in m.handlers if h.runs_in == "runtime")
 
 
 def _run_id(text: str) -> str:
@@ -259,12 +264,11 @@ def _run_id(text: str) -> str:
 
 
 def wide(row: RunRow, in_runtime: frozenset[str]) -> Report:
-    """What a wide list adds to a run's line. `runs_in` is its runtime, `main`, or None for an
-    operation of a runtime (`in_runtime`) that has none yet, or got to none."""
+    """What a wide list adds to a run's line (`in_runtime`: the operations of a runtime)."""
     return {
         "about": about(json.loads(row.params_json)),
         "module": row.module,
-        "runs_in": row.runtime or (None if row.operation in in_runtime else MAIN),
+        "runs_in": runs_in(row, row.operation in in_runtime),
         "environment": row.environment,
         "opened_by": row.opened_by,
         "notebook": row.notebook,

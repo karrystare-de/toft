@@ -1,0 +1,233 @@
+"""`runs.log`: what a run wrote to stderr. A run that ended has its log kept in the catalog,
+redacted and cut to its end; a running job's is read live, from the `worker.log` its worker
+writes in the job's temp scope, scrubbed by the worker before it was written.
+
+Either is read whole or a part at a time (`--after`, `--before`, `--limit`), by where a part
+starts and ends in bytes, so a reader follows a log as it grows and goes back through a long
+one, however long: a part reads no more than it shows, and a little before it, which shows
+what a secret begun there would leave at its start. A part holds whole lines, unless one line
+is longer than the part."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from toft.core.errors import HandlerError
+from toft.core.redact import MAX_SPAN, Scrubber
+from toft.core.sizes import human_size
+from toft.dispatch.jobs import JobReport, open_log
+from toft.runs.catalog import (
+    INTERRUPTED,
+    MIB,
+    RUNNING,
+    LogRow,
+    RunCatalog,
+    RunRow,
+    RunsConfig,
+    log_cutoff,
+    status_of,
+)
+from toft.runs.reading import Read, Report, RunParams, find, invalid, running_job
+
+type Reader = Callable[[int, int], bytes]  # the log's bytes from one position to another
+
+
+@dataclass(frozen=True, kw_only=True)
+class LogParams(RunParams):
+    after: int | None = field(
+        default=None,
+        metadata={"help": "Only what was written after this byte: the `end` of the last part."},
+    )
+    before: int | None = field(
+        default=None,
+        metadata={"help": "Only what was written before this byte: the `start` of a later part."},
+    )
+    limit: int | None = field(
+        default=None,
+        metadata={"help": "At most this many bytes, in whole lines (default: all that is kept)."},
+    )
+
+    @property
+    def parted(self) -> bool:
+        return (self.after, self.before, self.limit) != (None, None, None)
+
+
+@dataclass(frozen=True)
+class Part:
+    """A part of a log: its text, where it starts and ends, and how long the log is now."""
+
+    text: str
+    start: int
+    end: int
+    size: int
+
+    def report(self) -> Report:
+        return {"start": self.start, "end": self.end, "size": self.size, "log": self.text}
+
+
+def refuse_no_part(p: LogParams) -> None:
+    """INVALID_PARAMS for bounds that name no part of a log."""
+    for name, value, least in (
+        ("after", p.after, 0),
+        ("before", p.before, 0),
+        ("limit", p.limit, 1),
+    ):
+        if value is not None and value < least:
+            raise invalid(
+                f"`{name}` is below {least}",
+                "Pass a part's own `start` or `end`, and a limit of 1 or more, e.g. --limit 65536.",
+            )
+    if p.after is not None and p.before is not None:
+        raise invalid(
+            "`after` and `before` are both given",
+            "Pass one of them: --after goes on from a part, --before goes back from one.",
+        )
+
+
+def part_of(read: Reader, size: int, p: LogParams, most: int, *, growing: bool) -> Part:
+    """The part of a log of `size` bytes that `p` asks for, at most `most` bytes of it: after a
+    position, before one, or its end. `growing`: more may be written, so a last line that has
+    no end yet waits for it."""
+    most = p.limit or most
+    if p.after is not None:
+        start = min(p.after, size)
+        stop = min(start + most, size)
+    else:
+        stop = size if p.before is None else min(p.before, size)
+        start = max(0, stop - most)
+    context = max(0, start - MAX_SPAN)
+    raw = read(context, stop)
+    lead, piece = raw[: start - context], raw[start - context :]
+    if p.after is None and start > 0 and not lead.endswith(b"\n"):
+        skipped = _to_line_start(piece)
+        lead, piece, start = lead + piece[:skipped], piece[skipped:], start + skipped
+    if p.before is None and (growing or stop < size):
+        piece = piece[: _to_line_end(piece, full=stop < size or len(piece) >= most)]
+    before = lead.decode("utf-8", errors="replace")
+    text = Scrubber().scrub_after(before + piece.decode("utf-8", errors="replace"), len(before))
+    return Part(text, start, start + len(piece), size)
+
+
+def _to_line_start(piece: bytes) -> int:
+    """How much of `piece`, which starts inside a line, to leave out: the rest of that line,
+    or of the character it starts in when the piece holds no other line."""
+    for end in (b"\n", b"\r"):
+        at = piece.find(end) + 1
+        if 0 < at < len(piece):
+            return at
+    return next((i for i, byte in enumerate(piece[:4]) if byte & 0xC0 != 0x80), 0)
+
+
+def _to_line_end(piece: bytes, *, full: bool) -> int:
+    """How much of `piece` ends with a line (a progress bar ends its with `\\r`). With no line
+    end in it: nothing, as the line is still being written, or, of a `full` part, all but a
+    character cut in two at its end."""
+    if at := piece.rfind(b"\n") + 1:
+        return at
+    if at := piece.rfind(b"\r", 0, max(0, len(piece) - 1)) + 1:  # one at the end may be \\r\\n's
+        return at
+    if not full:
+        return 0
+    for back in range(1, min(4, len(piece)) + 1):
+        byte = piece[-back]
+        if byte & 0xC0 == 0x80:
+            continue  # inside a character: its first byte is further back
+        wide = 1 if byte < 0x80 else 2 if byte < 0xE0 else 3 if byte < 0xF0 else 4
+        return len(piece) - back if wide > back and len(piece) > back else len(piece)
+    return len(piece)
+
+
+class Log(Read):
+    """Print what a run wrote to stderr: its log, redacted, the end kept."""
+
+    name = "runs.log"
+    params_cls = LogParams
+
+    def run(self, cat: RunCatalog | None, p: LogParams) -> Report:
+        refuse_no_part(p)
+        row = find(cat, p.run_id, elsewhere=self.elsewhere)
+        assert cat is not None  # find raised RUN_NOT_FOUND without one
+        config: RunsConfig = self.context.config  # type: ignore[assignment]
+        report: Report = {"run_id": row.id, "operation": row.operation}
+        if p.parted:  # who follows it by parts asks again while it is live
+            report["live"] = False
+        cutoff = log_cutoff(datetime.now(UTC), config.keep_log_days)
+        kept = cat.one(
+            "SELECT * FROM logs WHERE run_id = ? AND kept_at >= ?", (row.id, cutoff), row=LogRow
+        )
+        if kept is not None:
+            report |= {"written": kept.written, "cut": kept.cut}
+            if kept.cut:
+                report["note"] = (
+                    f"the first {human_size(kept.cut)} were cut: a log keeps the end of what a "
+                    f"call wrote, at most {human_size(config.max_log_bytes)} "
+                    "(RunsConfig.max_log_bytes)"
+                )
+            if not p.parted:
+                return {**report, "log": kept.text}
+            text = kept.text.encode("utf-8", errors="replace")
+            part = part_of(lambda a, b: text[a:b], len(text), p, len(text), growing=False)
+            return {**report, **part.report()}
+        job = running_job(self.context, row) if row.status == RUNNING else None
+        if job is not None:
+            return {**report, "live": True, **self._live(job, p, config.max_log_bytes or MIB)}
+        if row.parent_run_id and row.log_written is None:
+            report["kept_in"] = _top_level(cat, row.id)
+        return {**report, "log": None, "note": self._none(cat, row, config)}
+
+    @staticmethod
+    def _live(job: JobReport, p: LogParams, most: int) -> Report:
+        """What the job has written so far; no more of its end than is kept of a log when no
+        part of it is asked for."""
+        try:
+            with open_log(job.temp_folder) as log:
+                size = log.seek(0, 2)
+
+                def read(start: int, stop: int) -> bytes:
+                    log.seek(start)
+                    return log.read(stop - start)
+
+                part = part_of(read, size, p, p.limit or most, growing=True)
+        except (OSError, HandlerError):  # it is about to start, or just ended
+            return {"log": None, "note": "it is still running, and has written nothing yet"}
+        if p.parted:
+            return part.report()
+        return {**part.report(), "note": "it is still running: this is what it wrote so far"}
+
+    def _none(self, cat: RunCatalog, row: RunRow, config: RunsConfig) -> str:
+        """Why a run has no log to show."""
+        written = row.log_written
+        if written:
+            return (
+                f"its log was pruned: logs are kept {config.keep_log_days} days "
+                f"(RunsConfig.keep_log_days); the run itself stays: toft runs show {row.id}"
+            )
+        if written == 0:
+            return "it wrote nothing to stderr"
+        if row.parent_run_id:
+            top = _top_level(cat, row.id)
+            return (
+                "a child run keeps no log of its own: what it wrote is in the log of the "
+                f"call it was part of: toft runs log {top}"
+            )
+        status = status_of(row)
+        if status == RUNNING:
+            return "it is still running: its log is kept when it ends"
+        if status == INTERRUPTED:
+            return "its process ended before it finished, so no log was kept"
+        return "no log was kept for it (RunsConfig.max_log_bytes was 0)"
+
+
+def _top_level(cat: RunCatalog, run_id: str) -> str:
+    """The outermost recorded run above `run_id`."""
+    found = cat.one(
+        "WITH RECURSIVE up(id, parent, depth) AS ("
+        " SELECT id, parent_run_id, 0 FROM runs WHERE id = ?"
+        " UNION ALL SELECT r.id, r.parent_run_id, up.depth + 1"
+        " FROM runs r JOIN up ON r.id = up.parent WHERE up.depth < 20)"
+        " SELECT id FROM up ORDER BY depth DESC LIMIT 1",
+        (run_id,),
+    )
+    return str(found["id"]) if found else run_id

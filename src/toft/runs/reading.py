@@ -6,20 +6,34 @@ tenant's, and finding nothing there says so (`elsewhere`)."""
 
 from __future__ import annotations
 
-from dataclasses import field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import Handler, Outcome, Request
+from toft.core.params import Params
+from toft.dispatch import Dispatcher, Handler, HandlerContext, Outcome, Request
+from toft.dispatch.jobs import JobReport
 from toft.runs.catalog import INTERRUPTED, RunCatalog, RunRow, status_of
 
 type Report = dict[str, Any]
+MAIN = "main"  # where a run ran that ran in no runtime
 # where a tenant session's runs at personal are, for one that looks in personal's history
 ELSEWHERE = (
     "Runs made through s.personal are kept in the session's tenant's history, not "
     'personal\'s: s.runs.list(level="personal").'
 )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunParams(Params):
+    run_id: str = field(
+        metadata={
+            "help": "A run's id, the first part of one, or @last-run.",
+            "positional": True,
+            "complete": "run",
+        }
+    )
 
 
 def limit_field(default: int) -> Any:
@@ -63,6 +77,26 @@ def line(row: RunRow) -> Report:
         "started": local_time(row.started_at),
         "duration": duration(row, status),
     }
+
+
+def runtime_operations(dispatcher: Dispatcher) -> frozenset[str]:
+    """The operations that run in a runtime."""
+    return frozenset(
+        h.name for m in dispatcher.modules() for h in m.handlers if h.runs_in == "runtime"
+    )
+
+
+def runs_in(row: RunRow, in_runtime: bool) -> str | None:
+    """Where a run ran: its runtime, `main`, or None for an operation of a runtime
+    (`in_runtime`) that has none yet, or got to none."""
+    return row.runtime or (None if in_runtime else MAIN)
+
+
+def running_job(context: HandlerContext, row: RunRow) -> JobReport | None:
+    """The running job of run `row`; None when it is none (or no sessions module is here)."""
+    found = context.dispatch("sessions.running_job", check=False, run_id=row.id)
+    job = found.report["job"] if found.ok else None
+    return JobReport.from_dict(job) if job is not None else None
 
 
 def find(cat: RunCatalog | None, run_id: str, *, elsewhere: bool = False) -> RunRow:

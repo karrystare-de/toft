@@ -5,69 +5,15 @@ that stops when it is told to (it watches for the stop file, as toft's worker do
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from pathlib import Path
-
-import pytest
 
 from toft.contracts import ErrorCategory
 from toft.core.ids import new_id
-from toft.core.processes import Liveness, ProcessIdentity, liveness, started_at
+from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext
-from toft.dispatch import RunStart
-from toft.dispatch.jobs import STOP_FILE
-from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
-from ..conftest import job_record
 from .conftest import err, ok, show
-
-# a job's worker, as far as a cancel sees one: it ends once the stop file is in its folder
-STOPS_WHEN_TOLD = (
-    "import pathlib, sys, time\n"
-    "stop = pathlib.Path(sys.argv[1]) / sys.argv[2]\n"
-    "while not stop.exists():\n"
-    "    time.sleep(0.05)\n"
-)
-
-
-@pytest.fixture
-def running_job(home, s, tmp_path, process_watch) -> JobRecord:
-    """A job of `s`'s that runs (its worker waits to be told to stop), its run `running`."""
-    temp = tmp_path / "t-job"
-    temp.mkdir()
-    worker = subprocess.Popen([sys.executable, "-c", STOPS_WHEN_TOLD, str(temp), STOP_FILE])
-    process_watch(worker.pid)
-    started = started_at(worker.pid)
-    assert started is not None
-    acme = TenantContext.at(home, "acme")
-    job = job_record(
-        temp=temp,
-        worker=ProcessIdentity(worker.pid, started),
-        session=str(s.token),
-        started_by=str(s.token),
-        runtime="etl",
-        installed="dataset",
-    )
-    RunHistory(acme, RunsConfig()).started(
-        RunStart(
-            run_id=job.run_id,
-            operation=job.operation,
-            module="echo",
-            safety_tier="S1",
-            caller=None,
-            parent_run_id=None,
-            tenant="acme",
-            level="tenant",
-            environment=None,
-            session_id=str(s.token),
-            params={},
-        )
-    )
-    with SessionsCatalog.for_tenant(acme) as catalog:
-        catalog.job_started(job)
-    return job
 
 
 def a_job(home: Path, job: JobRecord) -> JobRecord:
