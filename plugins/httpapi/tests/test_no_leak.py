@@ -78,24 +78,24 @@ def test_no_operation_writes_a_secret_or_a_value_anywhere(server, caplog, capfd)
             server.on("/base", answer(SAID.encode(), 200, server=SAID))
             results[f"{name}-test"] = s.dispatch("vault.test", name=name)
             server.on(where, answer([{"id": 1}, {"id": 2}]))
-            for verb in ("fetch_one", "fetch_all"):
-                results[f"{name}-{verb}"] = s.dispatch(f"httpapi.{verb}", profile=name, **CALL)
-            cur = s.dispatch("httpapi.fetch_many", profile=name, size=1, **CALL)
-            results[f"{name}-cursor"] = cur
-            results[f"{name}-next"] = s.next_batch(cur.run_id, 1)
-            s.close_cursor(cur.run_id)
-            # an API that puts the login in the file's name, which the report tells as `source`
-            said = f'attachment; filename="{TOKEN} {BASIC} {SECRET.partition("/")[0]}.csv"'
+            results[f"{name}-all"] = s.dispatch("httpapi.fetch_all", profile=name, **CALL)
+            # an API that puts what it was sent in the file's name, which the report tells as
+            # `source`: the profile's secret, or what the login made of it
+            sent_as = {"basic": BASIC, "oauth": TOKEN}.get(name, SECRET.partition("/")[0])
+            said = f'attachment; filename="{sent_as}.csv"'
             server.on(where, answer(b"a", content_disposition=said))
             to = {"to_scope": "pub", "to_name": f"{name}.bin"}
-            results[f"{name}-dry"] = s.dispatch(
-                "httpapi.download", profile=name, dry_run=True, **CALL, **to
-            )
             results[f"{name}-download"] = s.dispatch("httpapi.download", profile=name, **CALL, **to)
-            server.on(where, answer(b"id\n1\n"))
-            results[f"{name}-csv"] = s.dispatch(
-                "httpapi.fetch_all", profile=name, format="csv", **CALL
-            )
+        # the rest with the key in the address, which more places could repeat
+        query = {"profile": "query", **CALL}
+        server.on(where, answer(b"id\n1\n"))
+        results["csv"] = s.dispatch("httpapi.fetch_all", format="csv", **query)
+        results["dry"] = s.dispatch("httpapi.download", dry_run=True, to_scope="pub", **query)
+        server.on(where, answer([{"id": 1}, {"id": 2}]))
+        results["one"] = s.dispatch("httpapi.fetch_one", **query)
+        cur = results["cursor"] = s.dispatch("httpapi.fetch_many", size=1, **query)
+        results["next"] = s.next_batch(cur.run_id, 1)
+        s.close_cursor(cur.run_id)
         post = {**CALL, "method": "POST", "body": {"a": PARAM, "b": "{{b}}"}}
         server.on(where, answer([{"id": 1}]))
         results["post"] = s.dispatch("httpapi.fetch_all", profile="query", **post)
