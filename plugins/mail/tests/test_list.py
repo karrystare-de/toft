@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from toft.testing import failed, http_answer, inline_session, ok
+from toft.testing import FakeAnswer, failed, http_answer, inline_session, ok
 from toft_mail import MODULE
 from toft_mail.configs import MailConfig
 from toft_mail.params import DownloadParams, MessageParams
@@ -339,6 +339,19 @@ def test_pages_without_end_stop(s, server, ann):
     server.on(first, http_answer({"value": [], "@odata.nextLink": link}))
     error = failed(s.dispatch("mail.list", profile="ann"), "PAGE_LOOP")
     assert "never the last" in error.message and len(server.asked) == 3
+
+
+def test_a_page_that_drips_ends_with_the_time_a_list_may_take(s, server, ann):
+    """One page alone may take longer: 15 minutes, for the shared client."""
+
+    def drip():
+        for _ in range(1000):
+            server.now += 20
+            yield b" "
+
+    server.on(_messages(server), FakeAnswer(200, {}, drip()))
+    failed(s.dispatch("mail.list", profile="ann"), "LIST_TOO_LONG")
+    assert server.now <= 620 + 20 and server.answers[-1].closed
 
 
 def test_a_call_looks_at_so_many_messages_for_so_long_and_no_more(server):

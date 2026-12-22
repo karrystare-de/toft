@@ -137,7 +137,8 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
      Manager holds 1,280 characters, and such a token is often longer (`SECRET_TOO_LONG`). Then
      only the first way works.
 - **List.** `toft mail list ann` shows the newest 100 messages of the Inbox: when each came (UTC),
-  who sent it, its subject and its attachments' names.
+  who sent it, its subject and its attachments' names. A message whose attachments can't be read
+  (more than 1,000, or it was moved meanwhile) is shown with `(not known)`, and a warning says why.
   - `--folder Inbox/Invoices` is another folder, by its path. `Inbox`, `Sent Items`, `Drafts`,
     `Deleted Items` and `Junk Email` are found by these names whatever language the mailbox is
     in, every other by the name Outlook shows. A folder inside another is not looked into.
@@ -161,8 +162,9 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
   - On `owa` a message keeps its id wherever it is moved in the mailbox. On `ews` it gets a new one,
     so an attachment of a message moved to another folder comes again, under another name.
   - The name is made safe first: only its last part is kept, and characters Windows forbids become
-    `_`. One no file can have (`CON`, none at all, or longer than 255 bytes) is `INVALID_NAME`;
-    `--to-name` gives it another. `--attachment` matches in any case, against the name as it was sent.
+    `_`. One no file can have (`CON`, none at all, or longer than 255 bytes) is `INVALID_NAME`: a
+    call that brings it alone gives it another with `--to-name`, and the hint has that call.
+    `--attachment` matches in any case, against the name as it was sent.
   - The pictures in a message's text (a logo, a signature) are left out, and a warning says how
     many; `--attachment '*'` brings them. Some programs send every file as one shown in the text:
     a PDF or a table sent so comes like any other, and only a picture is left out. A photo someone
@@ -181,16 +183,17 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
   five operations that read are sent, and any other is stopped before it leaves. Nothing is marked
   read, moved, answered or deleted.
 - **Nothing the server says is trusted.** The secret goes to the profile's own addresses alone: a
-  redirect, or a next page, that leads elsewhere is refused. A subject and a name are shown as text
-  (a control character as `?`), and the server's own words are in no message.
+  redirect, or a next page, that leads elsewhere is refused. An answer that breaks off is refused,
+  never read as a shorter one. A subject and a name are shown as text (a control character as
+  `?`), and the server's own words are in no message.
 - **Limits.** Each is a refusal, never a short list: 20,000 messages looked through (`max_messages`)
   within 10 minutes (`max_list_s`), 8 MiB for one page of them (`max_page_bytes`), 1,000 files
   (`max_files`) and 10 GiB (`max_download_bytes`) for one download, an hour for one file
   (`max_file_s`). A hundred messages cost one request on `owa` and two on `ews`, so `--since` makes
-  a call on a large folder quicker. Raise one for a session in
-  Python: `toft.init(mail=MailConfig(max_files=5_000))`, from `toft_mail.configs`. `timeout_s` (30 on
-  `owa`, 60 on `ews`) is how long the connection and each part of an answer may take, and `retries`
-  (2, `owa` alone) how often a request is sent again: `toft vault edit ann --connector timeout_s=120`.
+  a call on a large folder quicker. Raise one for a session in Python:
+  `toft.init(mail=MailConfig(max_files=5_000))`, from `toft_mail.configs`. `timeout_s` (30 on `owa`,
+  60 on `ews`) is how long the connection and each part of an answer may take, and `retries` (2,
+  `owa` alone) how often a request is sent again: `toft vault edit ann --connector timeout_s=120`.
 - **What this does not do.**
   - It does not limit what the app or the user may read: that is what your organisation grants them
     (*Sign in once*), and whoever has the secret can use it elsewhere.

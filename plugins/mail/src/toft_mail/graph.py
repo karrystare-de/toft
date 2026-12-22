@@ -162,6 +162,8 @@ class GraphMailbox:
             for piece in body.chunks():
                 tick()
                 sink.write(piece)
+            if not (answer.header("Content-Length") or answer.header("Transfer-Encoding")):
+                raise self._own.incomplete(name)  # its end may be where the connection broke
             return body.size
 
         call = Call(method="GET", target=self._client.target(path), accept="*/*")

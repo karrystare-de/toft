@@ -11,7 +11,7 @@ import toft_mail
 from toft.contracts import ExecutionResult, Status
 from toft.core.tenant import toft_home
 from toft.dispatch.http import Failure
-from toft.testing import failed, http_answer, http_broken, inline_session, ok, plan_of
+from toft.testing import FakeAnswer, failed, http_answer, http_broken, inline_session, ok, plan_of
 from toft_mail.configs import MailConfig
 
 from .conftest import add_owa
@@ -346,7 +346,6 @@ def test_a_sign_in_that_runs_out_halfway_is_renewed_or_ends_the_call(s, server, 
 
 def test_a_try_that_breaks_off_leaves_nothing_of_itself(s, server, ann, raw):
     from toft.dispatch.http import Failure
-    from toft.testing import FakeAnswer
 
     mail = Mail("m", [File("a.csv", b"whole")])
     server.world.add(mail)
@@ -357,6 +356,33 @@ def test_a_try_that_breaks_off_leaves_nothing_of_itself(s, server, ann, raw):
         http_answer(b"whole"),
     )
     assert held(names(ok(download(s)))[0]) == b"whole" and server.pauses == [1.0, 2.0]
+
+
+def test_an_attachment_that_drips_is_given_up_and_the_next_one_comes(s, server, ann, raw):
+    mail = Mail("m", [File("a.csv"), File("b.csv")])
+    server.world.add(mail)
+
+    def drip():
+        for _ in range(1000):
+            server.now += 100
+            yield b"x"
+
+    server.on(_bytes_of(server, mail, 0), FakeAnswer(200, {}, drip()))
+    res = download(s)
+    assert codes(res) == ["FILE_TOO_SLOW"] and "max_file_s" in res.errors[0].hint
+    assert len(names(res)) == 1 and server.now < 4_000
+
+
+def test_an_attachment_whose_end_nothing_says_is_not_taken_for_whole(s, server, ann, raw):
+    """No length and no chunks: a connection that broke would look the same."""
+    mail = Mail("m", [File("a.csv"), File("b.csv")])
+    server.world.add(mail)
+    server.on(_bytes_of(server, mail, 0), FakeAnswer(200, {}, (b"id\n1",)))
+    chunked = FakeAnswer(200, {"Transfer-Encoding": "chunked"}, (b"id\n", b"1\n"))
+    server.on(_bytes_of(server, mail, 1), chunked)
+    res = download(s)
+    assert codes(res) == ["RESPONSE_INCOMPLETE"] and "`a.csv`" in res.errors[0].message
+    assert held(names(res)[0]) == b"id\n1\n"
 
 
 def test_an_attachment_s_redirect_elsewhere_is_not_followed(s, server, ann, raw):
