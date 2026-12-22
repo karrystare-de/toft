@@ -240,8 +240,9 @@ class Handler(ABC):
     # the report keys run history keeps of each call, when their values are short text,
     # numbers or yes/no; nothing else of the report is ever stored
     history_keys: ClassVar[tuple[str, ...]] = ()
-    # the report's lists of records, each with its columns' types (str, int, float, bool),
-    # so a facade gives each as a table whose Arrow columns are typed even with no row
+    # the report's lists of records, each with its columns' types (str, int, float, bool,
+    # list, dict), so a facade gives each as a table whose Arrow columns are typed even with
+    # no row
     tables: ClassVar[Mapping[str, Mapping[str, type]]] = MappingProxyType({})
     returns: ClassVar[Returns] = Returns.REPORT  # a fetch's VALUE; fetch_many's CURSOR
     # set (to a hint: how to give the value) for an operation that needs its value

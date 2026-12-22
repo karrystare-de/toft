@@ -19,7 +19,7 @@ from toft.testing import inline_session
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.params import ReconcileParams
 
-from .conftest import error, ok, orders, write
+from .conftest import error, lake_folder, ok, orders, write
 
 
 def reconcile(s, left="sales.a", right="sales.b", **params):
@@ -371,6 +371,24 @@ def test_facade_reconcile_returns_the_report_and_raises_on_a_difference(s):
     assert e.value.result.errors[0].code == "TABLES_DIFFER"
 
 
+def test_the_facade_gives_mismatches_and_groups_as_typed_rows(s):
+    from toft.api import Rows
+
+    two(s, orders(2), orders(2))
+    same = s.dataset.reconcile(
+        left="sales.a", right="sales.b", keys=["id"], group_by=["note"], measures=["id"]
+    )
+    assert isinstance(same.mismatches, Rows) and isinstance(same.groups, Rows)
+    assert same.mismatches.to_arrow().schema.names == [
+        "key",
+        "column",
+        "left_value",
+        "right_value",
+    ]
+    groups = same.groups.to_arrow()  # typed although no group differs
+    assert groups.num_rows == 0 and groups.schema.field("group").type == pa.string()
+
+
 def test_a_decimal_too_wide_for_the_common_scale_fails_safely(s):
     huge = Decimal(10**37 + 12345)
     two(
@@ -382,6 +400,16 @@ def test_a_decimal_too_wide_for_the_common_scale_fails_safely(s):
     assert e.code == "SQL_ERROR"
     assert "12345" not in e.message and "10000000" not in e.message
     assert "DECIMAL" in e.hint and "exclude" in e.hint
+
+
+def test_a_data_file_duckdb_cannot_read_is_named_as_the_cause_not_a_wide_decimal(s):
+    two(s, orders(), orders())
+    for data in (lake_folder(s) / "a").glob("*.parquet"):
+        data.write_bytes(b"PAR1 no longer a parquet file PAR1")  # damaged outside toft
+    e = error(reconcile(s))
+    assert e.code == "SQL_ERROR" and "InvalidInputException" in e.message
+    assert "DECIMAL" not in e.hint
+    assert "could not be read" in e.hint and "backup" in e.hint
 
 
 @pytest.mark.parametrize("fails", [False, True])

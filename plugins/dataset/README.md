@@ -169,8 +169,10 @@ NULL is not `''`, decimals compare at the wider scale, timestamps as UTC, text i
 within `float_tolerance` (1e-9). `--group-by` with `--measures` also compares each measure's
 exact sum per group. `--exclude` skips columns that differ by design; a name that is no column
 is an `EXCLUDE_NOT_FOUND` warning. The report holds `matched`, `summary` (exact counts),
-`duplicate_keys`, `mismatches` and `groups`, each list capped at `sample_rows`. Any
-difference, duplicate keys included, is `TABLES_DIFFER` (exit 1), whose message holds numbers
-only. A comparison DuckDB cannot make (say, a decimal too wide for the common scale) is
-`SQL_ERROR`, naming the error's type; exclude that column.
+`duplicate_keys`, `mismatches` and `groups`, each list capped at `sample_rows`; from Python,
+`mismatches` and `groups` are typed `Rows` (`same.mismatches.to_arrow()`, where `key` and
+`group` are JSON text). Any difference, duplicate keys included, is `TABLES_DIFFER` (exit 1),
+whose message holds numbers only. A comparison DuckDB cannot make is `SQL_ERROR`, naming the
+error's type: a value that does not fit (say, a decimal too wide for the common scale; exclude
+that column), or data it cannot read (a damaged data file), which its hint tells apart.
 <!-- notes: end -->

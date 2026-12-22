@@ -17,8 +17,11 @@ if TYPE_CHECKING:
 
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
-# a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings
-ARROW_TYPES = {str: "string", int: "int64", float: "float64", bool: "bool_", list: "list_"}
+# a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings,
+# and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text
+ARROW_TYPES = {
+    str: "string", int: "int64", float: "float64", bool: "bool_", list: "list_", dict: "string",
+}  # fmt: skip
 
 type Columns = Mapping[str, type]
 
@@ -115,6 +118,17 @@ def _arrow_type(pa: Any, declared: type) -> Any:
     return made(pa.string()) if declared is list else made()
 
 
+def _json_cells(record: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
+    """`record` with each mapping under `names` as compact JSON text."""
+    return {
+        k: _compact(v) if k in names and isinstance(v, Mapping) else v for k, v in record.items()
+    }
+
+
+def _compact(value: Mapping[str, Any]) -> str:
+    return json.dumps(value, default=str, separators=(",", ":"))
+
+
 class _Table:
     """What both results turn into: Arrow and pandas, from their records."""
 
@@ -134,7 +148,8 @@ class _Table:
         if columns is None:
             return pa.Table.from_pylist(records)
         schema = pa.schema([(name, _arrow_type(pa, t)) for name, t in columns.items()])
-        return pa.Table.from_pylist(records, schema=schema)
+        as_json = [name for name, t in columns.items() if t is dict]
+        return pa.Table.from_pylist([_json_cells(r, as_json) for r in records], schema=schema)
 
     def to_pandas(self) -> Any:
         """The records as a `pandas.DataFrame`; NOT_INSTALLED when pandas is not installed."""

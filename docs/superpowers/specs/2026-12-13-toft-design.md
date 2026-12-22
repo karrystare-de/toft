@@ -4022,12 +4022,16 @@ The expression language and the rule engine in `toft.core`.
   `column`, `left_value`, `right_value`; a key one side lacks has column `<row>`) and `groups`
   (`measure`, `group`, `left_value`, `right_value`, `difference`). Each list is capped at
   `sample_rows` (the counts are not) and passes through `core.rules.json_safe`. The metrics are
-  the summary's integers.
+  the summary's integers. `mismatches` and `groups` are declared tables (`Handler.tables`), so
+  a facade gives them as typed `Rows`; `key` and `group` are declared `dict`, compact JSON text
+  in Arrow.
 - **Errors.** `keys` must not be empty, and `group_by` and `measures` go together
   (`INVALID_PARAMS`); a key, group or measure column missing from either table is
   `UNKNOWN_COLUMNS` with did-you-mean over the columns both have; a measure must be an integer
-  or decimal column. A DuckDB failure while comparing (a decimal too wide for the common scale)
-  keeps only its type (`sql_error`), as it can hold values.
+  or decimal column. A DuckDB failure while comparing keeps only its type (`sql_error`), as it
+  can hold values; its hint says a value did not fit (a ConversionException or
+  OutOfRangeException: a decimal too wide for the common scale, an overflowing sum) or the
+  data could not be read (anything else: a damaged data file, or no memory or disk left).
 - **`exclude`.** It skips a column's value comparison only. Excluding a key, group or measure
   column is accepted: a key still matches rows, and a group or measure column still builds the
   group sums (nothing refuses it, as a key such as a load id may be excluded by design in the

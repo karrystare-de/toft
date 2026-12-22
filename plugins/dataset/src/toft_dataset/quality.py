@@ -144,6 +144,13 @@ class Reconcile(DatasetHandler):
     params_cls = ReconcileParams
     runs_in = "runtime"  # duckdb is the runtime's: main only reads and writes lake tables
     history_keys = ("left", "right", "left_version", "right_version", "matched")
+    tables = {  # `key` and `group` map the columns a call names to their values
+        "mismatches": {"key": dict, "column": str, "left_value": str, "right_value": str},
+        "groups": {
+            "measure": str, "group": dict, "left_value": str, "right_value": str,
+            "difference": str,
+        },
+    }  # fmt: skip
 
     @classmethod
     def plan(cls, params: ReconcileParams, planner: Planner) -> None:

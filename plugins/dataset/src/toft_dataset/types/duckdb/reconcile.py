@@ -122,27 +122,35 @@ def compare(
     not fit the wider scale."""
     import duckdb
 
-    lt, rt = _types(con, LEFT), _types(con, RIGHT)
-    plan = _plan(lt, rt, keys, group_by, measures, exclude)
     try:
+        lt, rt = _types(con, LEFT), _types(con, RIGHT)
+        plan = _plan(lt, rt, keys, group_by, measures, exclude)
         return _compare(con, lt, rt, plan, exclude, tolerance, sample)
     except duckdb.Error as exc:
         raise _failed(exc) from None
 
 
 def _failed(exc: BaseException) -> HandlerError:
-    """`sql_error` (its text is safe to keep), with a hint for a comparison."""
+    """`sql_error` (its text is safe to keep), with a hint for a comparison: the query is
+    toft's own, so a failure is a value that does not fit it, or data that can't be read."""
     error = sql_error(exc)
     if error.code != SQL_ERROR:
         return error
-    return HandlerError(
-        error.category,
-        error.code,
-        error.message,
-        "A column's values did not fit the comparison, for example a decimal too wide for "
-        "DECIMAL(38, s) at the wider scale of the two tables, or an overflowing sum. Skip the "
-        "column with exclude, or narrow it in the table; if it is a measure, leave it out.",
-    )
+    hint = _DID_NOT_FIT if type(exc).__name__ in _VALUE_ERRORS else _NOT_READ
+    return HandlerError(error.category, error.code, error.message, hint)
+
+
+_VALUE_ERRORS = ("ConversionException", "OutOfRangeException")
+_DID_NOT_FIT = (
+    "A column's values did not fit the comparison, for example a decimal too wide for "
+    "DECIMAL(38, s) at the wider scale of the two tables, or an overflowing sum. Skip the "
+    "column with exclude, or narrow it in the table; if it is a measure, leave it out."
+)
+_NOT_READ = (
+    "A table's data could not be read: a data file damaged or changed outside toft (put the "
+    "table back from a backup), or the runtime out of memory or disk (free disk space for the "
+    "runtime's temp folder, or compare fewer columns with exclude)."
+)
 
 
 def _plan(
