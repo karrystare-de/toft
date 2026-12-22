@@ -5,9 +5,9 @@ and a rename do, for the operations to call. A handler makes one from its contex
 **Two catalogs.** A pipeline's name and status are its artifact's, in the artifacts catalog;
 its revisions are in `PipelineCatalog`, under the artifact's id. The first save registers the
 artifact and then keeps the revision, holding the pipeline catalog's write lock over both, so
-two saves of a new name make one pipeline. A save that dies between the two leaves an artifact
-with no revision, which has a name: a listing shows it and says so, and the next save of that
-name completes it.
+two saves of a new name make one pipeline. A first save that fails takes its artifact back. One
+whose process dies between the two leaves an artifact with no revision, which has a name: a
+listing shows it and says so, and the next save of that name completes it.
 
 **What is stored is not trusted.** Loading hashes the stored text before it is read, and
 validates the document, so a changed row or one this toft can't run is refused before
@@ -32,7 +32,7 @@ from typing import Any, cast
 
 from toft.contracts import Issue
 from toft.contracts.schema import refuse_other_version
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
 from toft.core.personal import (
     OUTDATED,
     PERSONAL,
@@ -187,13 +187,21 @@ class SavedPipelines:
         refuse_change(name.personal, "pipeline.save")
         document = _under(document, name.name)
         document.validate()
-        with PipelineCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
-            # the lock first: another save of this name waits, and then finds the artifact
-            held = _active(self._called(name))
-            pipeline_id = held.id if held is not None else self._register(name.name)
-            row, new = catalog.keep(pipeline_id, document)
+        with PipelineCatalog.for_tenant(self.tenant) as catalog:
+            made: str | None = None
+            try:
+                with catalog.transaction():
+                    # the lock first: another save of this name waits, and then finds the artifact
+                    held = _active(self._called(name))
+                    if held is None:
+                        made = self._register(name.name)
+                    row, new = catalog.keep(made if held is None else held.id, document)
+            except BaseException as exc:  # Ctrl-C too: no artifact stays without a revision
+                if made is not None:
+                    self._unregister(catalog, made, name.name, exc)
+                raise
         return SavedRevision(
-            id=pipeline_id,
+            id=row.pipeline_id,
             name=name.name,
             rev=row.rev,
             sha256=row.sha256,
@@ -316,6 +324,18 @@ class SavedPipelines:
     def _register(self, name: str) -> str:
         made = self.context.dispatch("artifacts.register", type=ARTIFACT_TYPE, name=name)
         return str(made.report["id"])
+
+    def _unregister(
+        self, catalog: PipelineCatalog, made: str, name: str, exc: BaseException
+    ) -> None:
+        """Undo the artifact of a first save that failed with `exc`, unless another save has
+        taken it over since the lock was let go; when that fails too, `exc` says it is left."""
+        try:
+            with catalog.transaction():
+                if not catalog.last(made):
+                    self.context.dispatch("artifacts.remove", id=made)
+        except HandlerError:
+            add_hint(exc, f"Its artifact {made} is left: saving `{name}` again completes it.")
 
     def _found(self, name: LevelName) -> _Pipeline:
         """The active pipeline `name` names; PIPELINE_NOT_FOUND, saying what became of one

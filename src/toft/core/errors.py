@@ -53,6 +53,13 @@ class HandlerError(Exception):
         return (type(self), (self.category, self.code, self.message, self.hint))
 
 
+def add_hint(exc: BaseException, more: str) -> None:
+    """Add to the hint of the error being raised, such as what an undo left behind. Only a
+    HandlerError has one: Ctrl-C goes on as it is."""
+    if isinstance(exc, HandlerError):
+        exc.hint = f"{exc.hint or ''} {more}".strip()
+
+
 def did_you_mean(name: str, names: Iterable[str]) -> str:
     """`Did you mean `table`?` for the name closest to `name`, or "" when none is close."""
     near = difflib.get_close_matches(name, list(names), n=1)

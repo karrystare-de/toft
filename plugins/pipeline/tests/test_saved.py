@@ -155,6 +155,72 @@ def test_a_field_no_document_has_is_refused_naming_the_close_one(s):
     assert "Did you mean `vars`?" in error.hint
 
 
+def by_hand(sql: str, module: str = "pipeline") -> None:
+    """A trigger made or dropped in one of tenant t's catalogs: how a write there fails."""
+    with closing(sqlite3.connect(catalog_file(module=module))) as con, con:
+        con.execute(sql)
+
+
+FAILS = "CREATE TRIGGER fails BEFORE {} BEGIN SELECT RAISE(ABORT, 'full'); END"
+
+
+def test_a_first_save_that_fails_leaves_no_artifact(s):
+    save(s, "customers")
+    by_hand(FAILS.format("INSERT ON revisions"))
+    refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT")
+    assert artifacts(s) == [] and list(listed(s)) == ["customers"]
+    refused(
+        s.dispatch("pipeline.save", document=document("customers", "a > 2")), "CATALOG_CONSTRAINT"
+    )
+    assert ok(load(s, "customers"))["rev"] == 1  # only what this save made is undone
+    by_hand("DROP TRIGGER fails")
+    assert save(s)["rev"] == 1
+
+
+def test_an_interrupted_first_save_leaves_no_artifact(s, monkeypatch):
+    def interrupted(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(PipelineCatalog, "keep", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("pipeline.save", document=document())
+    assert artifacts(s) == [] and listed(s) == {}
+    assert save(s)["rev"] == 1
+
+
+def test_a_failed_first_save_says_when_its_artifact_is_left(s):
+    save(s, "customers")
+    by_hand(FAILS.format("INSERT ON revisions"))
+    by_hand(FAILS.format("DELETE ON artifacts"), module="artifacts")
+    result = s.dispatch("pipeline.save", document=document())
+    hint = refused(result, "CATALOG_CONSTRAINT").hint
+    (left,) = artifacts(s)
+    assert left["id"] in hint and "saving `orders` again completes it" in hint
+    by_hand("DROP TRIGGER fails")
+    assert save(s)["id"] == left["id"]
+
+
+def test_a_failed_first_save_leaves_what_another_save_has_completed_since(s, monkeypatch):
+    """The lock is free between the failure and its undo: another save of the name may take
+    the artifact over there."""
+    save(s, "customers")
+    by_hand(FAILS.format("INSERT ON revisions"))
+    real, calls = PipelineCatalog.transaction, []
+    with inline_session() as other:
+
+        def transaction(self: PipelineCatalog) -> Any:
+            calls.append(self)
+            if len(calls) == 2:  # the undo's
+                by_hand("DROP TRIGGER fails")
+                save(other)
+            return real(self)
+
+        monkeypatch.setattr(PipelineCatalog, "transaction", transaction)
+        refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT")
+    assert len(calls) == 3 and ok(load(s))["rev"] == 1
+
+
 @pytest.mark.parametrize("name", ["", "Orders", "a b", "a" * 101, "đơn", ".x", "a/b", "a:b"])
 def test_a_name_that_breaks_the_rule_is_refused_with_the_rule(s, name):
     error = refused(s.dispatch("pipeline.save", document=document(name)), "INVALID_NAME")

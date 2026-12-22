@@ -145,8 +145,9 @@ folder and no file.
   after. A step nobody named is called by its place, so putting one in front of it changes
   its id, and the diff shows both. The changes hold what the args do: an operation that
   gives them keeps them out of run history (`history_keys`).
-- **A save that dies halfway** can leave an artifact with no revision. A listing says so, and
-  saving that name again completes it.
+- **A first save that fails** leaves nothing: its artifact is taken back. One whose process
+  dies halfway can leave an artifact with no revision. A listing says so, and saving that
+  name again completes it.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant reads personal's catalog
   read-only, so an older one is left out of a listing with a `CATALOG_OUTDATED` warning.
