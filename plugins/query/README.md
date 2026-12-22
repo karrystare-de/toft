@@ -15,6 +15,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `query.diff` | main | S0 | Compare two revisions of a query: what changed in its SQL from revision A to B. |
+| `query.doctor` | main | S0 | List what is out of step in the level's queries, each with its fix; --repair fixes it. |
 | `query.fetch_all` | main | S0 | Run a saved query and get every row, up to max_rows, or write them all to a lake table. |
 | `query.fetch_many` | main | S0 | Run a saved query and read its rows in batches, with a cursor to step and close. |
 | `query.fetch_one` | main | S0 | Run a saved query and get its first row, as a one-row table. |
@@ -73,7 +74,9 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   too. An unknown one is `QUERY_NOT_FOUND`, with the closest name. Names complete on Tab, and
   `@last` is the query saved or renamed last.
 - **Revisions.** Another text is a new revision; the same text again is not. A text the query
-  has kept before is that revision again, and the latest one from then on. The SQL is kept
+  has kept before is that revision again, and the latest one from then on (unless its file was
+  damaged: the save then only puts it back, see "What is on disk"). `list` says when the latest
+  one became so (`updated`). The SQL is kept
   byte for byte, at most 1,000,000 bytes of UTF-8 (`QUERY_TOO_LARGE`; more with
   `toft.init(query=QueriesConfig(max_text_bytes=5_000_000))`). A query is written for one engine:
   saving it for another is `ENGINE_MISMATCH`, so give that text another name. Run history
@@ -105,7 +108,23 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   `query`, which only this module writes. The catalog (`catalogs/query.sqlite`) keeps its size
   and sha256. A file changed or removed by hand is `QUERY_CORRUPT` when it is read (`show`
   gives the rest of the query, with a warning), and never runs: save its text again, which puts
-  it back. A save whose process died is completed by the next save of that name.
+  it back. When it is an earlier revision's, the latest one stays the latest (`LATEST_KEPT`), so
+  a repair never changes the SQL a fetch runs; saving that text once more makes it the latest.
+  A save never writes over a file: with files that the catalog has no revision for (a save's
+  process died, or the catalog was lost), it takes the next number after them and says so
+  (`REVISION_NOT_LISTED`).
+- **The search index** lives in the catalog and is made from the files, so nothing is lost with
+  it. When it is missing or damaged, `search` is `SEARCH_INDEX_STALE`, and everything else
+  goes on: a save keeps the query and warns that a search does not find the new text yet.
+- **Doctor.** `toft query doctor` (and `toft doctor`, which runs it) lists what is out of step,
+  each with its fix, and `toft query doctor --repair` fixes what it can:
+  - `SEARCH_INDEX_STALE`: repair makes the search index again from the files;
+  - `REVISION_NOT_LISTED`: repair reads the files in as revisions, each under its own number and
+    with the time the file was written; the latest stays. When the catalog has nothing of the
+    query, save it once first, which says the engine. A file that no save would take (no UTF-8,
+    a credential in it) stays where it is, and the repair says which;
+  - `QUERY_CORRUPT`: only the text saved again, or a backup, puts a file back;
+  - `CATALOG_OUTDATED`: from a tenant, personal's catalog is older than this toft.
 - **From another operation or a job's plan:** `query.text` (hidden, for child calls only) gives
   a revision's SQL. A plan's `planner.ask("query.text", name="orders", rev=3)` puts it in the
   job's ticket.

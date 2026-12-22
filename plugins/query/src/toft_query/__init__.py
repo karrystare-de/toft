@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft_query.configs import QueriesConfig
+from toft_query.doctor import Doctor
 from toft_query.handlers import HANDLERS
 from toft_query.params import QUERY
 from toft_query.saved import ARTIFACT_TYPE
@@ -12,7 +13,7 @@ from toft_query.saved import ARTIFACT_TYPE
 MODULE = ModuleSpec(
     "query",
     QueriesConfig,
-    HANDLERS,
+    (*HANDLERS, Doctor),
     owns_scope=True,  # each revision's SQL file: only this module writes them
     artifact_types=(ARTIFACT_TYPE,),
     # a query field completes the names `list` gives: the tenant's, then personal:NAME

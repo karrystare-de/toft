@@ -122,6 +122,21 @@ def test_a_write_the_missing_index_fails_says_how_to_make_it_again(notes):
     assert raised.value.hint == "Make it again from the notes: toft notes doctor --repair"
 
 
+@pytest.mark.parametrize("part", ["data", "idx", "content", "docsize", "config"])
+def test_an_index_with_a_part_gone_is_told_from_a_damaged_catalog_and_rebuilt(notes, part):
+    """SQLite says of most of these that the file is damaged, or that the statement is wrong."""
+    notes.execute(f"DROP TABLE notes_search_{part}")
+    notes.close()  # an open one may still have what it read of the part
+    with pytest.raises(HandlerError) as raised:
+        notes.execute("INSERT INTO notes (body) VALUES ('pear')")
+    assert raised.value.code == INDEX_STALE
+    assert notes.index_problem() == "the search index is damaged"
+    notes.rebuild_index()
+    assert notes.index_problem() is None
+    notes.execute("INSERT INTO notes (body) VALUES ('pear')")
+    assert notes.query("SELECT rowid FROM notes_search WHERE notes_search MATCH 'pear'")
+
+
 def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
     """FTS5's integrity check is an INSERT, which a read-only catalog (personal's, read from
     a tenant) refuses: it is left out there, and the rest of the check still runs."""

@@ -37,11 +37,11 @@ RANKED_WORDS = 32  # the index ranks and marks this many: more in one FTS5 query
 @dataclass(frozen=True)
 class Listed:
     """A query as its level has it: its artifact, and its catalog row and when its latest
-    revision was saved (None: its first save has not finished, or something took them)."""
+    revision became so (None: its first save has not finished, or something took them)."""
 
     artifact: NamedArtifact
     query: QueryRow | None
-    saved_at: str | None
+    updated: str | None
 
     @property
     def line(self) -> dict[str, Any]:
@@ -52,7 +52,7 @@ class Listed:
             "rev": self.query.latest if self.query is not None else None,
             "description": one.description,
             "tags": list(one.tags),
-            "updated": self.saved_at,
+            "updated": self.updated,
             "id": one.shown_id,
         }
 

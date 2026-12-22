@@ -5,24 +5,41 @@ the artifact's and are not repeated here, so a rename or a tag changes one catal
 never disagree. A revision's SQL is a file (`toft_query.files`); its row has the sha256 and the
 size the file was written with, which tell a file changed by hand. Revisions are numbered from
 1 and never change, and `latest` is the number of the one saved last: saving an earlier
-revision's text makes that one the latest again.
+revision's text makes that one the latest again. `updated_at` is when the latest one became so.
 
 The search index (`query_search`, FTS5) holds the SQL of each query's latest revision, under
 the query's `num`. `keep` writes it in the transaction that makes the revision the latest, so no
-crash falls between the two, and every save writes the query's own again."""
+crash falls between the two. The text is in no row, so the index is made again from the files
+(`make_index`), and the sha256 of each revision tells whether it holds the right one. A save goes
+on without a broken one (`toft_query.saved`): the queries are whole."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+import hashlib
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from toft.core.ages import stamp
-from toft.core.catalog import Catalog
-from toft.core.search import phrase, snippet_of
+from toft.core.errors import HandlerError
+from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex, phrase, snippet_of
 
 SEARCH = "query_search"
+SEARCH_TABLE = f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+        sql, tokenize = 'unicode61 remove_diacritics 2'
+    )"""
+INDEX = SearchIndex(
+    name=SEARCH,
+    what="the saved queries",
+    statements=(SEARCH_TABLE,),
+    repair="toft query doctor --repair",
+    personal_repair="toft --tenant personal query doctor --repair",
+)
+# how a statement fails when the search index alone is broken: SQLite has no one code for it
+_INDEX_FAILS = frozenset(
+    {INDEX_STALE, "CATALOG_CORRUPT", "CATALOG_CONSTRAINT", "CATALOG_STATEMENT_FAILED"}
+)
 
 # STRICT: a row put there by hand, with a text where a number goes, would break every listing.
 # `num` is the query's row number, which the index is kept under: SQLite may renumber a rowid
@@ -34,7 +51,8 @@ MIGRATIONS = (
         id TEXT NOT NULL UNIQUE,
         engine TEXT NOT NULL,
         latest INTEGER NOT NULL CHECK (latest > 0),
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
     ) STRICT;
     CREATE TABLE revisions (
         query_id TEXT NOT NULL REFERENCES queries (id),
@@ -45,9 +63,7 @@ MIGRATIONS = (
         PRIMARY KEY (query_id, rev),
         UNIQUE (query_id, sha256)
     ) STRICT;
-    CREATE VIRTUAL TABLE {SEARCH} USING fts5(
-        sql, tokenize = 'unicode61 remove_diacritics 2'
-    )
+    {SEARCH_TABLE}
     """,
 )
 _REVISION = "query_id, rev, sha256, bytes, saved_at"
@@ -62,7 +78,7 @@ class QueryRow:
     latest: int
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True)
 class RevisionRow:
     """A revision: its number, the sha256 and the size of its SQL, and when it was saved."""
 
@@ -73,9 +89,20 @@ class RevisionRow:
     saved_at: str
 
 
-class QueryCatalog(Catalog):
+def digest(sql: bytes) -> str:
+    return hashlib.sha256(sql).hexdigest()
+
+
+def may_be_the_index(exc: HandlerError) -> bool:
+    """Whether a change failed as one does when only the search index is broken: then the same
+    change without it goes through, or fails for its own reason."""
+    return exc.code in _INDEX_FAILS
+
+
+class QueryCatalog(IndexedCatalog):
     NAME = "query"
     MIGRATIONS = MIGRATIONS
+    INDEX = INDEX
 
     # -- reads -------------------------------------------------------------------------------
 
@@ -84,13 +111,10 @@ class QueryCatalog(Catalog):
             "SELECT id, engine, latest FROM queries WHERE id = ?", (query_id,), row=QueryRow
         )
 
-    def every(self) -> dict[str, tuple[QueryRow, str | None]]:
-        """Every query by its id, with when its latest revision was saved (None: it is gone)."""
-        rows = self.query(
-            "SELECT q.id, q.engine, q.latest, r.saved_at FROM queries q LEFT JOIN revisions r"
-            " ON r.query_id = q.id AND r.rev = q.latest"
-        )
-        return {r["id"]: (QueryRow(**_without(r, "saved_at")), r["saved_at"]) for r in rows}
+    def every(self) -> dict[str, tuple[QueryRow, str]]:
+        """Every query by its id, with when its latest revision became the latest."""
+        rows = self.query("SELECT id, engine, latest, updated_at FROM queries")
+        return {r["id"]: (QueryRow(**_without(r, "updated_at")), r["updated_at"]) for r in rows}
 
     def revision(self, query_id: str, rev: int) -> RevisionRow | None:
         """Revision `rev`, or None when there is none (nor could be: SQLite's numbers end)."""
@@ -138,29 +162,74 @@ class QueryCatalog(Catalog):
         assert found is not None  # an aggregate gives one row
         return found["rev"]
 
-    def keep(self, query: QueryRow, *, sha256: str, sql: bytes) -> RevisionRow:
+    def keep(
+        self, query: QueryRow, *, sha256: str, sql: bytes, indexed: bool = True
+    ) -> RevisionRow:
         """Revision `query.latest` of `query`, which holds `sql`: made if it is not there, and
-        the latest from now on, the one a search reads. Runs in the caller's transaction, so
-        two saves at once take two numbers."""
+        the latest from now on, the one a search reads (unless not `indexed`: the search index
+        is broken). Runs in the caller's transaction, so two saves at once take two numbers."""
         at = stamp(datetime.now(UTC))
         ((num,),) = (
             tuple(row.values())
             for row in self.execute(
-                "INSERT INTO queries (id, engine, latest, created_at) VALUES (?, ?, ?, ?)"
-                " ON CONFLICT (id) DO UPDATE SET latest = excluded.latest RETURNING num",
-                (query.id, query.engine, query.latest, at),
+                "INSERT INTO queries (id, engine, latest, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET latest = excluded.latest,"
+                " updated_at = CASE latest WHEN excluded.latest THEN updated_at"
+                " ELSE excluded.updated_at END RETURNING num",
+                (query.id, query.engine, query.latest, at, at),
             )
         )
-        self.execute(
-            f"INSERT INTO revisions ({_REVISION}) VALUES (?, ?, ?, ?, ?)"
-            " ON CONFLICT (query_id, sha256) DO NOTHING",
-            (query.id, query.latest, sha256, len(sql), at),
-        )
-        self.execute(f"DELETE FROM {SEARCH} WHERE rowid = ?", (num,))
-        self.execute(f"INSERT INTO {SEARCH} (rowid, sql) VALUES (?, ?)", (num, sql.decode("utf-8")))
+        self.add(RevisionRow(query.id, query.latest, sha256, len(sql), at))
+        if indexed:
+            self.execute(f"DELETE FROM {SEARCH} WHERE rowid = ?", (num,))
+            self._index(num, sql.decode("utf-8"))
         kept = self.revision(query.id, query.latest)
         assert kept is not None  # it was just made, or found
         return kept
+
+    def add(self, row: RevisionRow) -> None:
+        """A revision's row, unless the query has one with that text."""
+        self.execute(
+            f"INSERT INTO revisions ({_REVISION}) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT (query_id, sha256) DO NOTHING",
+            (row.query_id, row.rev, row.sha256, row.bytes, row.saved_at),
+        )
+
+    def _index(self, num: int, sql: str) -> None:
+        self.execute(f"INSERT INTO {SEARCH} (rowid, sql) VALUES (?, ?)", (num, sql))
+
+    # -- the search index --------------------------------------------------------------------
+
+    def _latest(self) -> dict[int, RevisionRow]:
+        """Each query's latest revision, by the query's `num`."""
+        columns = ", ".join(f"r.{c}" for c in _REVISION.split(", "))
+        rows = self.query(
+            f"SELECT q.num, {columns} FROM queries q"
+            " JOIN revisions r ON r.query_id = q.id AND r.rev = q.latest"
+        )
+        return {r["num"]: RevisionRow(**_without(r, "num")) for r in rows}
+
+    def index_in_step(self) -> bool:
+        """Whether it holds the text of each query's latest revision and nothing else, as the
+        revisions' sha256s tell. An empty text is a revision whose file could not be read when
+        the index was made."""
+        latest = self._latest()
+        if {r["rowid"] for r in self.query(f"SELECT rowid FROM {SEARCH}")} != set(latest):
+            return False
+        for num, row in latest.items():  # one at a time: each may be 1 MB
+            held = self.one(f"SELECT sql FROM {SEARCH} WHERE rowid = ?", (num,))
+            if held is None or (held["sql"] and digest(held["sql"].encode()) != row.sha256):
+                return False
+        return True
+
+    def make_index(self, read: Callable[[RevisionRow], str | None]) -> None:
+        """Make the search index again from the texts `read` gives of the latest revisions."""
+
+        def fill() -> None:
+            for num, row in self._latest().items():
+                self._index(num, read(row) or "")
+
+        self.rebuild_index(fill)
 
     # -- search ------------------------------------------------------------------------------
 

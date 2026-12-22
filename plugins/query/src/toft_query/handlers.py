@@ -13,18 +13,20 @@ just saved. Ported from debox dc3289409f21,
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Iterator
 from typing import Any, ClassVar
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName, from_tenant
-from toft.core.search import check_limit, search_words
+from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import bind_names
 from toft.dispatch import Handler, HandOff, Outcome, Request, Returns
 from toft.dispatch.fetch import TRUNCATED, FetchAll, FetchMany, FetchOne
 from toft.dispatch.handler import child_result, with_child_run
+from toft.dispatch.named import ranges
 from toft_query.binds import matched
-from toft_query.catalog import RevisionRow
+from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
 from toft_query.diff import text_diff
 from toft_query.listing import LINE, found, levels
@@ -40,7 +42,8 @@ from toft_query.params import (
     ShowParams,
     TextParams,
 )
-from toft_query.saved import SAVE_AGAIN, QueryAt, SavedQueries
+from toft_query.saved import NOT_LISTED, SAVE_AGAIN, QueryAt, SavedQueries
+from toft_query.saving import Saved
 
 type Report = dict[str, Any]
 
@@ -70,19 +73,23 @@ class Save(QueryHandler):
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
         p, config = request.params, self.context.config
         assert isinstance(config, QueriesConfig)  # the spec's config_cls
-        name, saved = self.saved.save(p.name, p.sql, p.engine, p.description, config.max_text_bytes)
+        most = config.max_text_bytes
+        name, saved = self.saved.save(p.name, p.sql, p.engine, p.description, most)
         report = {
             "name": name.name,
             "id": saved.id,
-            "engine": saved.engine,
+            "engine": p.engine,
             "rev": saved.revision.rev,
+            "latest": saved.latest,
             "new": saved.new,
+            "restored": saved.restored,
             "sha256": saved.revision.sha256,
             "bytes": saved.revision.bytes,
-            "binds": list(saved.binds),
+            "binds": list(bind_names(p.sql, p.engine)),
             "saved_at": saved.revision.saved_at,
         }
-        return Outcome(report=report, artifacts=(saved.id,))
+        warnings = tuple(told(name, saved))
+        return Outcome(report=report, warnings=warnings, artifacts=(saved.id,))
 
 
 class Show(QueryHandler):
@@ -361,6 +368,32 @@ class QueryFetchMany(QueryFetch):
         at, params = self.call(request)
         call = HandOff(self.operation, params)
         return Outcome(report=self.source(at), value=call)
+
+
+def told(name: LevelName, saved: Saved) -> Iterator[Issue]:
+    """What the owner should know of a save that kept the text."""
+    rev, latest = saved.revision.rev, saved.latest
+    if rev != latest:
+        yield Issue(
+            "LATEST_KEPT",
+            f"revision {rev} of the query `{name.shown}` holds this text, and its file was "
+            f"damaged: the file is put back, and revision {latest} stays the latest",
+            f"To make revision {rev} the latest, save its text once more.",
+        )
+    if not saved.indexed:
+        yield Issue(
+            INDEX_STALE,
+            f"the query `{name.shown}` is saved, but the search index can't be written: a "
+            "search does not find this text",
+            f"Make the search index again: {INDEX.repair}",
+        )
+    if saved.unlisted:
+        yield Issue(
+            NOT_LISTED,
+            f"the query `{name.shown}` has files its catalog has no revision for, which "
+            f"this save left as they are: {ranges(saved.unlisted)}",
+            f"Read them in as revisions of it: {INDEX.repair}",
+        )
 
 
 def revision_line(row: RevisionRow) -> Report:

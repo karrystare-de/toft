@@ -138,20 +138,34 @@ def test_a_first_save_that_dies_is_listed_and_the_next_one_completes_it(s, where
     e = refused(s.dispatch("query.show", name="orders"), "QUERY_NOT_FOUND")
     assert "Save it again as `orders`" in e.hint
     refused(s.dispatch("query.fetch_one", name="orders", profile="x"), "QUERY_NOT_FOUND")
-    made = save(s, engine="sqlite")  # it never had an engine, so any is right
-    assert (made["id"], made["rev"], made["new"]) == (row["id"], 1, True)
-    assert files() == {f"{row['id']}/1.sql": ORDERS.encode()}  # what the dead one wrote is gone
+    # the next save completes it, for any engine: it never had one
+    res = s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite")
+    dead = {f"{row['id']}/1.sql": b"SELECT 'lost'"} if where == "row" else {}
+    rev = len(dead) + 1
+    assert (res.report["id"], res.report["rev"], res.report["new"]) == (row["id"], rev, True)
+    assert files() == {**dead, f"{row['id']}/{rev}.sql": ORDERS.encode()}
+    assert [w.code for w in res.warnings] == ["REVISION_NOT_LISTED"] * len(dead)
+
+
+def test_a_first_save_that_dies_and_is_made_again_is_the_same_revision(s):
+    ((code, _, err),) = finish([start(DIES, "row")])
+    assert code == 9, err
+    made = save(s, sql="SELECT 'lost'", engine="oracle")
+    assert (made["rev"], made["new"]) == (1, True)
+    assert files() == {f"{made['id']}/1.sql": b"SELECT 'lost'"}
 
 
 def test_a_later_save_that_dies_leaves_the_query_as_it_was(s):
     made = save(s, sql=ORDERS, engine="oracle")
     ((code, _, err),) = finish([start(DIES, "row")])
     assert code == 9, err
-    assert f"{made['id']}/2.sql" in files()  # a file no row names
+    dead = f"{made['id']}/2.sql"
+    assert files()[dead] == b"SELECT 'lost'"  # a file no row names
     shown = ok(s.dispatch("query.show", name="orders"))
     assert (shown["rev"], shown["sql"], shown["count"]) == (1, ORDERS, 1)
-    assert save(s, sql="SELECT 2", engine="oracle")["rev"] == 2
-    assert files()[f"{made['id']}/2.sql"] == b"SELECT 2"
+    res = s.dispatch("query.save", name="orders", sql="SELECT 2", engine="oracle")
+    assert res.report["rev"] == 3 and res.warnings[0].message.endswith("as they are: 2")
+    assert files()[dead] == b"SELECT 'lost'"  # what the dead one was saving is not lost
 
 
 # Its process renames a query while another saves under the new name.

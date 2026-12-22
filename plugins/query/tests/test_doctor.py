@@ -1,0 +1,255 @@
+"""`query.doctor`, which `toft doctor` runs: what is out of step in a level's saved queries, each
+with its fix, which `--repair` does where it can. And what a broken search index may not stop:
+a save, a list, a show and a run."""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+
+import pytest
+
+from toft.contracts import ExecutionResult, Status
+from toft.core.tenant import TenantContext, toft_home
+from toft.testing import inline_session
+
+from .conftest import MODULES, files, folder, names, ok, refused, save, tenant_command
+
+REPAIR = "toft query doctor --repair"
+STALE = "SEARCH_INDEX_STALE"
+# a search index gone or damaged, each way FTS5 tells differently
+BREAKS = {
+    "table": "DROP TABLE query_search",
+    "blocks": "DELETE FROM query_search_data",
+    "a-block": "UPDATE query_search_data SET block = x'00ff00ff' WHERE id > 10",
+    "segments": "DROP TABLE query_search_idx",
+    "sizes": "DROP TABLE query_search_docsize",
+    "texts": "DROP TABLE query_search_content",
+    "settings": "DROP TABLE query_search_config",
+    "other-version": "UPDATE query_search_config SET v = 99",
+}
+
+
+def damage(sql: str, tenant: str = "t") -> None:
+    path = TenantContext.at(toft_home(), tenant).catalog_path("query")
+    con = sqlite3.connect(path, autocommit=True)
+    try:
+        con.execute(sql)
+    finally:
+        con.close()
+
+
+def found(result: ExecutionResult) -> list[str]:
+    """The codes a doctor's run found: it warns of each with its fix."""
+    assert result.status is Status.SUCCESS, result.errors
+    codes = [f["code"] for f in result.report["findings"]]
+    assert [w.code for w in result.warnings] == codes and result.report["found"] == len(codes)
+    return codes
+
+
+def repair(s) -> list[tuple[str, str]]:
+    """What `--repair` did: each finding's code and outcome."""
+    result = s.dispatch("query.doctor", repair=True)
+    return [(r["code"], r["outcome"]) for r in result.report["repaired"]]
+
+
+@pytest.fixture
+def two(s):
+    """Two queries, one with an earlier revision."""
+    save(s, "orders", "SELECT id FROM orders")
+    save(s, "orders", "SELECT id, amount FROM orders")
+    save(s, "customers", "SELECT name FROM customers")
+    return s
+
+
+def test_a_sound_level_and_one_with_no_query_have_no_finding(s):
+    assert found(s.dispatch("query.doctor")) == []
+    save(s)
+    assert found(s.dispatch("query.doctor")) == []
+    assert ok(s.dispatch("query.doctor", repair=True))["repaired"] == []
+
+
+@pytest.mark.parametrize("how", BREAKS)
+def test_a_broken_search_index_stops_no_save_and_repair_makes_it_again(two, how):
+    damage(BREAKS[how])
+    res = two.dispatch("query.save", name="orders", sql="SELECT total FROM sales", engine="sqlite")
+    assert res.ok, res.errors
+    assert (res.report["rev"], res.report["new"]) == (3, True)
+    fresh = two.dispatch("query.save", name="fresh", sql="SELECT 7 AS seven", engine="sqlite")
+    assert fresh.ok, fresh.errors
+    for saved in (res, fresh):
+        if how == "a-block":  # a save reads no old block, so only the doctor meets it
+            assert saved.warnings == ()
+            continue
+        (w,) = saved.warnings
+        assert w.code == STALE and "is saved" in w.message and REPAIR in w.hint
+    # everything but a search goes on
+    assert ok(two.dispatch("query.show", name="orders"))["sql"] == "SELECT total FROM sales"
+    assert names(two.dispatch("query.list")) == ["customers", "fresh", "orders"]
+    assert len(ok(two.dispatch("artifacts.find", type="query", status="all"))["artifacts"]) == 3
+
+    assert found(two.dispatch("query.doctor")) == [STALE]
+    assert repair(two) == [(STALE, "fixed")]
+    assert found(two.dispatch("query.doctor")) == []
+    for text, name in (("sales", "orders"), ("seven", "fresh"), ("customers", "customers")):
+        assert names(two.dispatch("query.search", text=text)) == [name]
+    save(two, "fresh", "SELECT 8 AS eight")  # and saves reach it again
+    assert names(two.dispatch("query.search", text="eight")) == ["fresh"]
+
+
+@pytest.mark.parametrize("how", ["table", "blocks", "segments", "texts", "settings"])
+def test_a_search_of_a_broken_index_says_the_queries_are_whole_and_how_to_mend_it(two, how):
+    damage(BREAKS[how])
+    e = refused(two.dispatch("query.search", text="amount"), STALE)
+    assert "are whole" in e.message and REPAIR in e.hint
+    assert "backup" not in e.hint and "bug" not in e.hint
+
+
+def test_an_index_that_holds_other_text_is_a_finding(two):
+    damage("DELETE FROM query_search WHERE rowid = 1")
+    assert found(two.dispatch("query.doctor")) == [STALE]
+    assert repair(two) == [(STALE, "fixed")]
+    damage("UPDATE query_search SET sql = 'SELECT other'")
+    (w,) = two.dispatch("query.doctor").warnings
+    assert "other text" in w.message and w.hint == REPAIR
+
+
+def test_repair_leaves_a_text_whose_file_is_damaged_out_of_the_index(two):
+    path = folder() / next(p for p in files() if p.endswith("/2.sql"))
+    path.write_bytes(b"SELECT 'planted'")
+    damage(BREAKS["table"])
+    assert STALE in found(two.dispatch("query.doctor"))
+    assert (STALE, "fixed") in repair(two)
+    assert names(two.dispatch("query.search", text="planted")) == []
+    assert STALE not in found(two.dispatch("query.doctor"))  # nothing is left to make again
+
+
+def test_a_revision_whose_file_is_gone_or_changed_is_a_finding_repair_can_not_fix(two):
+    path = folder() / next(p for p in files() if p.endswith("/2.sql"))
+    text = path.read_bytes()
+    path.unlink()
+    res = two.dispatch("query.doctor")
+    assert found(res) == ["QUERY_CORRUPT"]
+    (w,) = res.warnings
+    assert "`orders`" in w.message and "revision 2" in w.message
+    assert "toft query save orders SQL --engine sqlite" in w.hint
+    assert repair(two) == [("QUERY_CORRUPT", "failed")]
+    save(two, "orders", text.decode())  # what the hint says
+    assert found(two.dispatch("query.doctor")) == []
+
+
+def test_every_file_gone_with_their_folder_is_a_finding_for_each_query(two):
+    shutil.rmtree(folder())
+    res = two.dispatch("query.doctor")
+    assert found(res) == ["QUERY_CORRUPT"] * 2
+    assert {w.message for w in res.warnings} == {
+        "the query `orders`: the files of revisions 1-2 are gone or changed",
+        "the query `customers`: the file of revision 1 is gone or changed",
+    }
+
+
+def test_a_latest_revision_with_no_row_is_a_finding_and_its_file_is_read_in(two):
+    damage("DELETE FROM revisions WHERE rev = 2")
+    refused(two.dispatch("query.show", name="orders"), "QUERY_CORRUPT")
+    assert found(two.dispatch("query.doctor")) == ["REVISION_NOT_LISTED", STALE]
+    assert repair(two) == [("REVISION_NOT_LISTED", "fixed"), (STALE, "fixed")]
+    assert ok(two.dispatch("query.show", name="orders"))["rev"] == 2
+    damage("DELETE FROM revisions WHERE rev = 2")
+    next(p for p in folder().rglob("2.sql")).unlink()  # and now its file too
+    (w, stale) = two.dispatch("query.doctor").warnings
+    assert w.code == "QUERY_CORRUPT" and "its latest revision, 2, is gone" in w.message
+    assert stale.code == STALE
+
+
+def test_a_latest_file_put_back_with_the_search_index_broken_too_says_both(two):
+    path = next(p for p in folder().rglob("2.sql"))
+    text = path.read_text(encoding="utf-8")
+    path.unlink()
+    damage(BREAKS["table"])
+    res = two.dispatch("query.save", name="orders", sql=text, engine="sqlite")
+    assert res.report["restored"] and [w.code for w in res.warnings] == [STALE]
+
+
+def lose_catalog(s) -> str:
+    """The query's catalog is gone and its files are not; the query's id."""
+    for text in ("SELECT 1", "SELECT 2", "SELECT 3"):
+        made = save(s, "years", text, engine="oracle")
+    for path in (toft_home() / "tenants" / "t" / "catalogs").glob("query.sqlite*"):
+        path.unlink()
+    return made["id"]
+
+
+def test_files_with_no_row_are_never_written_over_and_repair_reads_them_in(s):
+    id_ = lose_catalog(s)
+    before = files()
+    res = s.dispatch("query.doctor")
+    assert found(res) == ["REVISION_NOT_LISTED"]
+    (w,) = res.warnings
+    assert "1-3" in w.message and "toft query save years SQL --engine ENGINE" in w.hint
+    assert repair(s) == [("REVISION_NOT_LISTED", "failed")]  # no one but the owner has the engine
+
+    res = s.dispatch("query.save", name="years", sql="SELECT 4", engine="oracle")
+    assert (res.report["id"], res.report["rev"], res.report["latest"]) == (id_, 4, 4)
+    (w,) = res.warnings
+    assert w.code == "REVISION_NOT_LISTED" and "1-3" in w.message and REPAIR in w.hint
+    assert files() == {**before, f"{id_}/4.sql": b"SELECT 4"}
+
+    assert repair(s) == [("REVISION_NOT_LISTED", "fixed")]
+    assert found(s.dispatch("query.doctor")) == []
+    shown = ok(s.dispatch("query.show", name="years"))
+    assert (shown["rev"], shown["sql"]) == (4, "SELECT 4")
+    assert [r["rev"] for r in shown["revisions"]] == [4, 3, 2, 1]
+    assert ok(s.dispatch("query.show", name="years", rev=2))["sql"] == "SELECT 2"
+    assert names(s.dispatch("query.search", text="4")) == ["years"]
+
+
+def test_a_save_of_a_text_that_a_file_with_no_row_holds_takes_that_file(s):
+    id_ = lose_catalog(s)
+    res = s.dispatch("query.save", name="years", sql="SELECT 2", engine="oracle")
+    assert (res.report["rev"], res.report["new"]) == (2, True)
+    assert "1, 3" in res.warnings[0].message
+    assert sorted(files()) == [f"{id_}/{n}.sql" for n in (1, 2, 3)]
+
+
+@pytest.mark.parametrize(
+    "data, code",
+    [
+        (b"SELECT '\xff'", "INVALID_PARAMS"),
+        (b"", "INVALID_PARAMS"),
+        (b"SELECT 1 /* ", "SQL_UNREADABLE"),
+        (b"SELECT 'postgresql://app:hunter2-72@db/shop'", "SECRET_IN_TEXT"),
+        (b"x" * 1_000_001, "QUERY_TOO_LARGE"),
+    ],
+)
+def test_a_file_no_save_would_take_is_left_and_keeps_no_other_out(s, data, code):
+    made = save(s, "years", "SELECT 1")
+    (folder() / made["id"] / "2.sql").write_bytes(data)
+    (folder() / made["id"] / "3.sql").write_bytes(b"SELECT 3")
+    (folder() / made["id"] / "notes.sql").write_bytes(b"not one of ours")
+    assert found(s.dispatch("query.doctor")) == ["REVISION_NOT_LISTED"]
+    res = s.dispatch("query.doctor", repair=True)
+    (e,) = res.errors
+    assert e.code == code and f"{made['id']}/2.sql" in e.hint
+    assert "hunter2-72" not in str(res)
+    assert ok(s.dispatch("query.show", name="years", rev=3))["sql"] == "SELECT 3"
+    assert ok(s.dispatch("query.show", name="years"))["rev"] == 1  # the latest stays
+    assert (folder() / made["id"] / "2.sql").read_bytes() == data
+
+
+def test_repair_is_refused_where_nothing_may_change(s):
+    with inline_session("old", modules=MODULES) as old:
+        save(old)
+    tenant_command("tenant.archive", name="old")
+    with inline_session("old", modules=MODULES) as old:
+        refused(old.dispatch("query.doctor", repair=True), "TENANT_ARCHIVED")
+        assert found(old.dispatch("query.doctor")) == []  # a plain run reads, archived too
+    refused(s.personal.dispatch("query.doctor", repair=True), "PERSONAL_READ_ONLY")
+
+
+def test_personal_is_looked_at_from_a_tenant_without_a_write(s, personal):
+    save(personal)
+    assert found(s.personal.dispatch("query.doctor")) == []
+    damage("DROP TABLE query_search", "personal")
+    (w,) = s.personal.dispatch("query.doctor").warnings
+    assert w.code == STALE and w.hint == "toft --tenant personal query doctor --repair"
+    assert found(s.dispatch("query.doctor")) == []  # a tenant's doctor looks at its own

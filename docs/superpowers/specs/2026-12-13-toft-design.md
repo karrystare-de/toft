@@ -5115,10 +5115,19 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - A save holds the catalog's write lock over all of it: the artifact (a first save), the
     file, then the row that makes it count. A rename waits for the same lock. A process that
     dies on the way leaves an artifact with no revision, listed as such, or a file no row
-    names; the next save of that name completes the one and writes over the other.
+    names. The next save of that name completes the one, and never writes over the other: it
+    takes the file as it is when it holds the same text, and else the number after it, with a
+    `REVISION_NOT_LISTED` warning.
   - The row keeps the file's size and sha256. A file changed or removed by hand is
-    `QUERY_CORRUPT` when it is read, and never runs; saving its text again puts it back.
+    `QUERY_CORRUPT` when it is read, and never runs; saving its text again puts it back. An
+    earlier revision's put back that way does not become the latest (`LATEST_KEPT`), so mending
+    a file never changes which SQL runs.
   - A text the query has kept before is that revision again, and the latest one.
+  - The search index holds text that is in no row, so it is made again from the files, and
+    each revision's sha256 tells whether it holds the right text (`IndexedCatalog`'s
+    `index_in_step` and `rebuild_index(fill)`). A broken one stops no save: the transaction is
+    made again without it, and the save warns (`SEARCH_INDEX_STALE`). *(Call: making it again
+    within the save would keep the write lock for as long as reading every file takes.)*
   - From a tenant, `query.show` and `query.diff` read personal's files through
     `storage.path("personal:query")`: a module may read its own scope of personal's from a
     tenant, and no other.
@@ -5134,6 +5143,9 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
     latest SQL (as whole words), a name first;
+  - `doctor(repair=False)`: the search index out of step (repair makes it again), files no row
+    names (repair reads them in as revisions), revisions whose file is gone or changed, and
+    from a tenant an outdated personal catalog;
   - `text(name, rev=None)`: hidden, child-only, for the pipeline planner. An unknown name or
     revision gives `QUERY_NOT_FOUND` (the old query module's code);
   - `fetch_*(name, profile, binds={}, rev=None)` and the db verb's own params, which replaces

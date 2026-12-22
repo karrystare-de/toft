@@ -91,6 +91,14 @@ class SearchParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    repair: bool = field(
+        default=False,
+        metadata={"help": "Fix what is found; without it, only list it and how to fix it."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class FetchParams(Params):
     """What every fetch of a saved query takes; each verb adds db's own params of it."""
 

@@ -32,6 +32,8 @@ _MOST_MATCHES = 1000  # and looks for the best place among this many
 _LONGEST = 200  # a longer word is not looked for
 _WORD = re.compile(r"[^\W_]+")  # as unicode61 reads a word: `_` parts two
 _SPACES = re.compile(r"\s+")
+_FTS5_PARTS = ("data", "idx", "content", "docsize", "config")
+_SETTINGS_VERSION = 4  # of FTS5's config table, as FTS5 itself writes it into a new one
 
 
 def phrase(word: str) -> str:
@@ -175,23 +177,32 @@ class SearchIndex:
     in step by `triggers`, so every write to a row writes the index in the same statement.
     `statements` make the table, its triggers and its rows. `what` names the rows in a
     message (`the lookups`); `repair` and `personal_repair` are the commands that make it
-    again, at the caller's level and at personal's read from a tenant."""
+    again, at the caller's level and at personal's read from a tenant.
+
+    An index of text that is in no row (a saved query's SQL is a file) has no `rows`, `columns`,
+    `values` or `triggers`: its catalog says what it should hold (`index_in_step`) and fills it
+    (`rebuild_index`)."""
 
     name: str
-    rows: str
     what: str
-    columns: tuple[str, ...]
-    values: Callable[[str], str]
-    triggers: tuple[str, ...]
     statements: tuple[str, ...]
     repair: str
     personal_repair: str
+    rows: str = ""
+    columns: tuple[str, ...] = ()
+    values: Callable[[str], str] = str
+    triggers: tuple[str, ...] = ()
+
+    @property
+    def tables(self) -> frozenset[str]:
+        """The index's table and those FTS5 keeps it in."""
+        return frozenset({self.name, *(f"{self.name}_{part}" for part in _FTS5_PARTS)})
 
 
 class IndexedCatalog(Catalog):
     """A catalog with a search index (`INDEX`). A damaged index, or a write that fails
-    because the index is gone (a trigger writes to it), is SEARCH_INDEX_STALE, whose hint
-    rebuilds it from the rows: they are whole, so it is never restored from a backup.
+    because the index, or a part of it, is gone (a trigger writes to it), is SEARCH_INDEX_STALE,
+    whose hint rebuilds it: what it is made from is whole, so it is never restored from a backup.
     `index_problem` tells a doctor what is wrong with it; `rebuild_index` makes it again."""
 
     INDEX: ClassVar[SearchIndex]
@@ -216,53 +227,80 @@ class IndexedCatalog(Catalog):
             if exc.code != INDEX_STALE:
                 raise
             return "the search index is damaged"
+        if not self.index_in_step():
+            return f"the search index holds other text than {index.what}"
+        return None
+
+    def index_in_step(self) -> bool:
+        """Whether the index, whole, holds the text of the rows. A catalog whose text is in no
+        row asks its own question here."""
+        index = self.INDEX
         columns = ", ".join(index.columns)
         text = self.query(f"SELECT rowid, {columns} FROM {index.name} ORDER BY rowid")
         rows = self.query(
             f"SELECT rowid, {index.values(index.rows)} FROM {index.rows} ORDER BY rowid"
         )
-        if [tuple(r.values()) for r in text] != [tuple(r.values()) for r in rows]:
-            return f"the search index holds other text than {index.what}"
-        return None
+        return [tuple(r.values()) for r in text] == [tuple(r.values()) for r in rows]
 
-    def rebuild_index(self) -> None:
-        """Make the index and its triggers again, from the rows: dropping it reads none of
-        it, so a damaged one goes too."""
+    def rebuild_index(self, fill: Callable[[], None] | None = None) -> None:
+        """Make the index and its triggers again, from the rows, or empty and then filled by
+        `fill`, in the same transaction. Dropping it reads none of it, so a damaged one goes
+        too."""
         index = self.INDEX
         with self.transaction():
             for trigger in index.triggers:
                 self.execute(f"DROP TRIGGER IF EXISTS {trigger}")
-            self.execute(f"DROP TABLE IF EXISTS {index.name}")
+            self._drop_index()
             for statement in index.statements:
                 self.execute(statement)
+            if fill is not None:
+                fill()
+
+    def _drop_index(self) -> None:
+        drop = f"DROP TABLE IF EXISTS {self.INDEX.name}"
+        try:
+            self.execute(drop)
+        except HandlerError:  # FTS5 opens a table to drop it, and its settings are gone: make some
+            settings = f"{self.INDEX.name}_config"
+            self.execute(f"CREATE TABLE IF NOT EXISTS {settings} (k PRIMARY KEY, v) WITHOUT ROWID")
+            self.execute(f"REPLACE INTO {settings} VALUES ('version', {_SETTINGS_VERSION})")
+            self.execute(drop)
 
     def _damaged(self, name: str) -> HandlerError:
-        """A damaged virtual table is the search index (the catalog's only one)."""
-        if name != "SQLITE_CORRUPT_VTAB":
-            return super()._damaged(name)
-        return self._index_broken("is damaged")
+        """A damaged virtual table is the search index (the catalog's only one). With a part of
+        the index gone, SQLite says the file is damaged, and it is not."""
+        broken = "is damaged" if name == "SQLITE_CORRUPT_VTAB" else self._index_lack()
+        return super()._damaged(name) if broken is None else self._index_broken(broken)
 
     def _statement_failed(self, code: int, name: str) -> HandlerError:
         """A statement that failed while the search index is gone (a trigger writes to it)
         failed for that."""
-        if code == sqlite3.SQLITE_ERROR and self._index_gone():
-            return self._index_broken("is missing")
-        return super()._statement_failed(code, name)
+        broken = self._index_lack() if code == sqlite3.SQLITE_ERROR else None
+        return (
+            super()._statement_failed(code, name) if broken is None else self._index_broken(broken)
+        )
 
-    def _index_gone(self) -> bool:
-        """Whether the index's table is gone, asked of the open connection itself: a refusal
-        is being chosen, so nothing here may fail into another."""
-        con = self._con
+    def _index_lack(self) -> str | None:
+        """What the index lacks to be read at all, or None: asked of the open connection itself,
+        since a refusal is being chosen, so nothing here may fail into another."""
+        con, index = self._con, self.INDEX
         if con is None:
-            return False
+            return None
         try:
-            found = con.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-                (self.INDEX.name,),
-            ).fetchone()
+            held = {
+                r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
         except sqlite3.Error:
-            return False
-        return found is None
+            return None
+        if index.name not in held:
+            return "is missing"
+        if not index.tables <= held:
+            return "is damaged"
+        try:
+            con.execute(f"SELECT 1 FROM {index.name} LIMIT 1").fetchone()
+        except sqlite3.Error as exc:
+            return "is damaged" if exc.sqlite_errorcode == sqlite3.SQLITE_ERROR else None
+        return None
 
     def _index_broken(self, what: str) -> HandlerError:
         index = self.INDEX

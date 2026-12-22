@@ -3,13 +3,8 @@ makes one from its context: `SavedQueries(self.context)`.
 
 **Three places.** A query's name, status, description and tags are its artifact's
 (`toft.dispatch.named`); its engine and its revisions are in `QueryCatalog`, under the
-artifact's id; each revision's SQL is a file (`toft_query.files`). A save holds the query
-catalog's write lock over all of it, so two saves of one name at once make one query and two
-revisions. In the lock it registers the artifact (a first save), writes the file, and then the
-row that makes it count; a rename waits for the same lock. A process that dies on the way
-leaves an artifact with no revision, or a file no row names, and the next save of that name
-completes the one and writes over the other. A first save that fails takes its artifact and its
-file back.
+artifact's id; each revision's SQL is a file (`toft_query.files`). `toft_query.saving` changes
+all three as one, under the query catalog's write lock, which a rename waits for too.
 
 **What is stored is not trusted.** A revision's text is given only when its file is the one
 saved (its size and its sha256); any other is QUERY_CORRUPT, and saving the text again puts the
@@ -19,19 +14,22 @@ file back.
 
 from __future__ import annotations
 
+import dataclasses
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError, add_hint
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL, PREFIX, LevelName, level_catalog, level_name, refuse_change
 from toft.core.redact import holds_unmistakable_credential
 from toft.core.sql_text import bind_names
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
-from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow
-from toft_query.files import SqlFiles, digest
+from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
+from toft_query.files import SqlFiles
+from toft_query.saving import Saved, Saving
 
 ARTIFACT_TYPE = "query"
 SCOPE = "query"  # the module's own: ModuleSpec.scope
@@ -40,18 +38,8 @@ NOT_FOUND = "QUERY_NOT_FOUND"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} query list"
 SAVE_AGAIN = "toft query save {name} SQL --engine {engine}"
-
-
-@dataclass(frozen=True, kw_only=True)
-class Saved:
-    """What a save kept: the query's id, the revision that holds the text, whether the save
-    made it (`new`), and the binds the text declares."""
-
-    id: str
-    engine: str
-    revision: RevisionRow
-    new: bool
-    binds: tuple[str, ...]
+NOT_LISTED = "REVISION_NOT_LISTED"
+EVERY = 2**62  # as a limit of revisions: all there are
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -90,43 +78,21 @@ class SavedQueries:
     ) -> tuple[LevelName, Saved]:
         """Keep `sql` as a revision of the query `name`, the latest from now on: a new one
         unless the query has kept that very text before. The first of a name makes the query
-        and its artifact, for `engine`, which every later text of it is for too."""
+        and its artifact, for `engine`, which every later text of it is for too. An earlier
+        revision whose file is damaged gets it back, and the latest one stays."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
-        text = _utf8(sql, most)
-        _refuse_credential(sql)
-        binds = bind_names(sql, engine)
-        files = self._files(personal=False, write=True)
+        text = kept_text(sql, engine, most)
+        files = self.files(personal=False, write=True)
         assert files is not None  # a path to write makes the scope
         with QueryCatalog.for_tenant(self.tenant) as catalog:
-            made: str | None = None
-            try:
-                with catalog.transaction():
-                    # the lock first: another save of this name waits, and then finds the artifact
-                    held = self.named.active(named)
-                    query = None if held is None else catalog.entry(held.id)
-                    if held is not None and query is not None and query.engine != engine:
-                        raise _other_engine(held, query, engine)
-                    if held is None:
-                        made = self.named.register(named.name, description)
-                    query_id = made if held is None else held.id
-                    kept = catalog.holding(query_id, digest(text))
-                    rev = kept.rev if kept is not None else catalog.next_rev(query_id)
-                    if kept is None or files.read(kept) is None:
-                        files.write(query_id, rev, text)
-                    row = catalog.keep(
-                        QueryRow(id=query_id, engine=engine, latest=rev),
-                        sha256=digest(text),
-                        sql=text,
-                    )
-                    if held is not None and description is not None:
-                        self.named.describe(held, description)
-            except BaseException as exc:  # Ctrl-C too: no artifact stays without a revision
-                if made is not None:
-                    self._take_back(catalog, files, made, named.name, exc)
-                raise
-        saved = Saved(id=query_id, engine=engine, revision=row, new=kept is None, binds=binds)
-        return named, saved
+            saving = Saving(
+                self.named, catalog, files,
+                name=named, engine=engine, text=text, description=description,
+            )  # fmt: skip
+            saved = saving.run()
+            lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
+        return named, dataclasses.replace(saved, unlisted=tuple(lost))
 
     def rename(self, name: str, to: str) -> tuple[str, LevelName]:
         """Give a query another name, in the artifacts catalog; its id and its new name. Its
@@ -149,20 +115,6 @@ class SavedQueries:
             ) from None
         return found.id, new
 
-    def _take_back(
-        self, catalog: QueryCatalog, files: SqlFiles, made: str, name: str, exc: BaseException
-    ) -> None:
-        """Undo the artifact and the file of a first save that failed with `exc`, unless
-        another save has taken the query over since the lock was let go; when that fails too,
-        `exc` says that it is left."""
-        try:
-            with catalog.transaction():
-                if catalog.entry(made) is None:
-                    files.discard(made, 1)
-                    self.named.take_back(made)
-        except HandlerError:
-            add_hint(exc, f"Its artifact {made} is left: saving `{name}` again completes it.")
-
     # -- one query ---------------------------------------------------------------------------
 
     def at(self, name: LevelName, rev: int | None = None) -> QueryAt:
@@ -181,13 +133,7 @@ class SavedQueries:
                 return QueryAt(artifact=found, query=query, revision=row)
             numbers = catalog.numbers(found.id)
         if rev is None:
-            raise corrupt(
-                f"the query `{found.name.shown}`: its latest revision, {query.latest}, is gone",
-                "Something outside toft changed its catalog. ",
-                found,
-                query.engine,
-                numbers,
-            )
+            raise latest_gone(found, query, numbers)
         raise self.named.not_found(
             f"the query `{found.name.shown}` has no revision {rev}",
             f"Its revisions: {ranges(numbers)}. Without one, it is the latest.",
@@ -196,7 +142,7 @@ class SavedQueries:
     def text(self, at: QueryAt) -> str:
         """The SQL of a revision, exactly as it was saved. QUERY_CORRUPT when its file is gone
         or is another than was saved."""
-        files = self._files(personal=at.artifact.name.personal)
+        files = self.files(personal=at.artifact.name.personal)
         sql = None if files is None else files.read(at.revision)
         if sql is not None:
             return sql
@@ -210,15 +156,16 @@ class SavedQueries:
             "its sha256",
             "Something outside toft changed it. ",
             found,
-            at.query.engine,
+            at.query,
             others,
+            keeps_latest=rev != at.query.latest,
         )
 
     def catalog(self, *, personal: bool) -> QueryCatalog | None:
         """The level's catalog, for the caller to open and close; None when it has none yet."""
         return level_catalog(QueryCatalog, self.tenant, UPGRADE, personal=personal)
 
-    def _files(self, *, personal: bool, write: bool = False) -> SqlFiles | None:
+    def files(self, *, personal: bool, write: bool = False) -> SqlFiles | None:
         """The level's SQL files; None when it has none yet, or its scope is gone."""
         scope = PREFIX + SCOPE if personal else SCOPE
         try:
@@ -233,6 +180,15 @@ class SavedQueries:
         return self.named.not_found(issue.message, issue.hint or "")
 
 
+def unlisted(files: SqlFiles, query_id: str, rows: Sequence[RevisionRow], most: int) -> list[int]:
+    """The numbers of a query's files that are no revision's, and hold a text that is none's
+    either (or more than `most` bytes: no revision holds as much)."""
+    known = {row.sha256 for row in rows}
+    found = files.unlisted(query_id, [row.rev for row in rows])
+    texts = ((number, files.text(query_id, number, most)) for number in found)
+    return [number for number, text in texts if text is None or digest(text) not in known]
+
+
 def unfinished(found: NamedArtifact) -> Issue:
     """A query with a name and no revision: its first save has not finished."""
     return Issue(
@@ -244,19 +200,47 @@ def unfinished(found: NamedArtifact) -> Issue:
 
 
 def corrupt(
-    message: str, why: str, found: NamedArtifact, engine: str, others: list[int]
+    message: str,
+    why: str,
+    found: NamedArtifact,
+    query: QueryRow,
+    others: list[int],
+    *,
+    keeps_latest: bool = False,
 ) -> HandlerError:
-    """QUERY_CORRUPT, with what still works: saving the text again, another revision."""
+    """QUERY_CORRUPT, with what still works: saving the text again (`keeps_latest`: it is an
+    earlier revision's, so the latest one stays), another revision."""
     read = f"Read another revision by its number ({ranges(others)}), " if others else ""
     restore = "restore the tenant from a backup (toft backup restore NAME)"
+    stays = f", and revision {query.latest} stays the latest" if keeps_latest else ""
     return HandlerError(
         ErrorCategory.RESOURCE,
         "QUERY_CORRUPT",
         message,
-        f"{why}Save its text again as {found.where}, which puts it back: "
-        f"{SAVE_AGAIN.format(name=found.name.name, engine=engine)}. "
+        f"{why}Save its text again as {found.where}, which puts it back{stays}: "
+        f"{SAVE_AGAIN.format(name=found.name.name, engine=query.engine)}. "
         f"{read + 'or ' + restore if read else restore.capitalize()}.",
     )
+
+
+def latest_gone(found: NamedArtifact, query: QueryRow, others: list[int]) -> HandlerError:
+    """A query whose catalog has no row for its latest revision."""
+    return corrupt(
+        f"the query `{found.name.shown}`: its latest revision, {query.latest}, is gone",
+        "Something outside toft changed its catalog. ",
+        found,
+        query,
+        others,
+    )
+
+
+def kept_text(sql: str, engine: str, most: int) -> bytes:
+    """`sql` as a revision keeps it, in UTF-8, once nothing refuses it: its size, a blank text
+    or one that is no Unicode, a credential in it, binds that can't be read."""
+    text = _utf8(sql, most)
+    _refuse_credential(sql)
+    bind_names(sql, engine)
+    return text
 
 
 def _utf8(sql: str, most: int) -> bytes:
@@ -293,14 +277,3 @@ def _refuse_credential(sql: str) -> None:
             "Take it out: a query runs with a profile, whose secret stays in the vault, and a "
             "value it needs is a bind.",
         )
-
-
-def _other_engine(held: NamedArtifact, query: QueryRow, engine: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "ENGINE_MISMATCH",
-        f"the query `{held.name.shown}` is written for {query.engine}, not {engine}",
-        f"Save the text under another name, or with --engine {query.engine}. To give this name "
-        f"to a query for {engine}, archive this one first: {held.artifacts} set_status "
-        f"{held.id} archived",
-    )

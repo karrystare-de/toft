@@ -17,7 +17,7 @@ from toft_db.platforms import PLATFORMS
 from toft_query.configs import QueriesConfig
 from toft_query.params import Engine
 
-from .conftest import MODULES, ORDERS, files, names, ok, refused, save
+from .conftest import MODULES, ORDERS, files, folder, names, ok, refused, save
 
 MARKER = "hunter2-Marker"
 
@@ -52,7 +52,9 @@ def test_a_first_save_makes_the_query_its_artifact_and_its_file(s):
         "id": made["id"],
         "engine": "sqlite",
         "rev": 1,
+        "latest": 1,
         "new": True,
+        "restored": False,
         "sha256": digest,
         "bytes": len(ORDERS),
         "binds": ["region"],
@@ -263,7 +265,42 @@ def test_saving_a_text_again_puts_back_a_file_changed_by_hand(s, damage):
     assert files() == {f"{made['id']}/1.sql": ORDERS.encode()}
 
 
-def _paths():
-    from .conftest import folder
+def test_a_damaged_earlier_revision_is_put_back_and_the_latest_stays(s):
+    """The hint of QUERY_CORRUPT: what it says to do must not change which SQL runs."""
+    made = save(s, sql="SELECT 1")
+    save(s, sql="SELECT 2")
+    path = folder() / made["id"] / "1.sql"
+    path.write_bytes(b"SELECT 9")
+    (told,) = s.dispatch("query.show", name="orders", rev=1).warnings
+    assert told.code == "QUERY_CORRUPT" and "revision 2 stays the latest" in told.hint
+    res = s.dispatch("query.save", name="orders", sql="SELECT 1", engine="sqlite")
+    report = res.report
+    assert (report["rev"], report["latest"]) == (1, 2)
+    assert (report["new"], report["restored"]) == (False, True)
+    (w,) = res.warnings
+    assert w.code == "LATEST_KEPT" and "revision 2 stays the latest" in w.message
+    assert path.read_bytes() == b"SELECT 1"
+    assert (shown(s)["rev"], shown(s)["sql"]) == (2, "SELECT 2")
+    assert names(s.dispatch("query.search", text="2")) == ["orders"]
+    again = save(s, sql="SELECT 1")  # and once more, as the warning says
+    assert (again["latest"], again["restored"], shown(s)["sql"]) == (1, False, "SELECT 1")
 
+
+def test_list_says_when_a_query_last_changed(s):
+    save(s, sql="SELECT 1")
+    second = save(s, sql="SELECT 2")
+
+    def updated() -> str:
+        (line,) = ok(s.dispatch("query.list"))["queries"]
+        return line["updated"]
+
+    before = updated()
+    assert before >= second["saved_at"]
+    save(s, sql="SELECT 2")
+    assert updated() == before  # nothing changed
+    save(s, sql="SELECT 1")
+    assert updated() > before  # an earlier text is the latest again
+
+
+def _paths():
     return list(folder().rglob("*"))
