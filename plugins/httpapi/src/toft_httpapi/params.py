@@ -32,8 +32,8 @@ class RequestParams(Params):
     profile: str = field(metadata=PROFILE)
     path: str = field(
         metadata={
-            "help": "The path, added to the profile's base_url, e.g. /v1/orders or "
-            "/v1/branches/{{branch}}/orders. {{name}} is filled from binds, {{lookup:NAME}} "
+            "help": "The path, added to the profile's base_url, e.g. v1/orders or "
+            "v1/branches/{{branch}}/orders. {{name}} is filled from binds, {{lookup:NAME}} "
             "from a lookup.",
             "positional": True,
         }

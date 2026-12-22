@@ -41,7 +41,8 @@ _PLAIN_NAME = re.compile(r"[A-Za-z_$][A-Za-z0-9_.$\[\]-]{0,63}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _SEGMENT_CHARS = "@:!$&'()*+,;="  # what a path's segment holds as it is, beside letters and -._~
 _PATH = "INVALID_PATH"
-_ADDRESS = "Give the path alone, e.g. path='/v1/orders': it is added to the profile's base_url."
+_ADDRESS = "Give the path alone, e.g. path='v1/orders': it is added to the profile's base_url."
+_DRIVE = re.compile(r"[A-Za-z]:/")  # what Git Bash makes of a first / (`C:/Program Files/Git/...`)
 
 type Scalar = str | int | float | bool | None
 
@@ -126,6 +127,13 @@ def _path(path: str, values: _Values) -> tuple[str, str]:
         raise invalid(
             f"{where} is a whole address, and a call goes to its profile's own host",
             _ADDRESS,
+            _PATH,
+        )
+    if _DRIVE.match(path):
+        raise invalid(
+            f"{where} is a folder on this computer",
+            "Write it without its first /, e.g. v1/orders: Git Bash on Windows turns one that "
+            "starts with / into a Windows folder before toft reads it.",
             _PATH,
         )
     if "\\" in path:

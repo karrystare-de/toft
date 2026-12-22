@@ -56,6 +56,7 @@ class _Any(dict):
         "/orders\n",
         "/orders\x00",
         "file:///etc/passwd",
+        "C:/Program Files/Git/evil",  # what Git Bash makes of /evil
     ],
 )
 def test_a_path_that_is_no_plain_path_is_refused_before_a_request(s, server, crm, path):

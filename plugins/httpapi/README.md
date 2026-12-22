@@ -63,18 +63,20 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   401 or a 403 is `ACCESS_DENIED`. Any other answer says the API was reached; when it is no
   success (many APIs have nothing at that address, and answer 404) it warns `LOGIN_NOT_TESTED`,
   for the login is not proved: fetch one row of a path you know.
-- **Fetch rows.** `toft httpapi fetch-all crm /orders --params since=2026-01-01 --json-opts
+- **Fetch rows.** `toft httpapi fetch-all crm orders --params since=2026-01-01 --json-opts
   '{"records": "data.items"}'` reads the list at `data.items` as a table
-  (`s.httpapi.fetch_all("crm", "/orders", params={...}, json={"records": "data.items"})` in a
+  (`s.httpapi.fetch_all("crm", "orders", params={...}, json={"records": "data.items"})` in a
   notebook). Records are flattened as files reads a JSON file: `customer.name` for a nested key,
   a list as JSON text, exact numbers; `json={"types": {...}}` sets a column's type. `fetch-one`
   gives the first row, `fetch-many --size 1000` a cursor, and `--to sales.orders` writes every
   row to a lake table, with the profile's classification. The types come from the first
   `sample_rows` records, or from the first page for a cursor; a later one that does not fit is
   `SCHEMA_DRIFT`.
+- **Write a path without its first `/`** in a terminal: Git Bash on Windows turns `/orders` into
+  a Windows folder before toft reads it (then the call is `INVALID_PATH`). toft takes both.
 - **Values go in as values.** `{{name}}` in `path`, `params` and `body` is filled from `binds`,
   and `{{lookup:NAME}}` from a lookup, read while the call is planned:
-  `toft httpapi fetch-all crm "/branches/{{branch}}/orders" --binds branch=HN`. A value can't
+  `toft httpapi fetch-all crm "branches/{{branch}}/orders" --binds branch=HN`. A value can't
   become more of the request than its place: in the path it stays one part (a `/` in it is
   sent as `%2F`), in a parameter one value, in the body one JSON value, a number still a number.
   Run history keeps the parameters' names and no value of theirs, of a bind or of the body. It
@@ -98,7 +100,7 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   says the answer is a file: it is downloaded into the call's own temp scope, read by the files
   plugin with its options (`--csv '{"delimiter": ";"}'`), and discarded. An answer that is one
   JSON object on one line, not a list, is one row with `--format jsonl`.
-- **Download files.** `toft httpapi download crm /reports/2026.xlsx --to-scope exports` writes
+- **Download files.** `toft httpapi download crm reports/2026.xlsx --to-scope exports` writes
   what the API answers into a scope, and the report's `files` lists it with its `size` and
   `sha256`. Its name is `--to-name`, else the one the API gives (`Content-Disposition`), else the
   path's last part; only the last part of a name is kept, and characters Windows forbids become

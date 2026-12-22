@@ -90,7 +90,7 @@ class Probe(Handler):
                     f"profile {profile.name!r}: the API was reached, and answered its base_url "
                     f"with {errors.status_text(status)}, which says nothing of the login",
                     f"Test it with a path of the API's own: toft httpapi fetch-one "
-                    f"{word(profile.name)} /PATH",
+                    f"{word(profile.name)} PATH",
                 )
             )
         report = {
