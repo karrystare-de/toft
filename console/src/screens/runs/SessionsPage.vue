@@ -5,7 +5,6 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
-import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import { labelOf } from '../../levels'
 import { attempt, changed } from '../../notices'
@@ -43,7 +42,6 @@ async function finish(): Promise<void> {
   <section class="page">
     <div><h1>Runs and jobs</h1><div class="muted">The sessions open in {{ name }}.</div></div>
     <RunsTabs :level="level" :sessions="sessions?.length" />
-    <ErrorBox v-if="failure" :issue="failure" retry @retry="now" />
     <template v-if="sessions?.length">
       <div class="scroll">
         <table class="sessions">

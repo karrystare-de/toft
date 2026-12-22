@@ -14,7 +14,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
-import { openedBy } from './filters'
+import { openedBy, ranIn } from './filters'
 import RunLog from './RunLog.vue'
 import type { Run } from './shapes'
 
@@ -39,7 +39,7 @@ const summary = computed(() => {
     ['Started', wholeMoment(of.started_at)],
     ['Ended', of.finished_at ? wholeMoment(of.finished_at) : '–'],
     ['Took', of.duration ?? '–'],
-    ['Runs in', of.runs_in === 'main' ? 'main' : `runtime ${of.runs_in}`],
+    ['Runs in', ranIn(of)],
     ['Environment', of.environment ?? '–'],
     ['Started from', of.notebook ?? openedBy(of.opened_by)],
     ['Session', of.session_id ?? '–'],
@@ -65,7 +65,6 @@ async function cancel(): Promise<void> {
       </template>
       <span class="mono">run {{ visible(runId) }}</span>
     </div>
-    <ErrorBox v-if="failure" :issue="failure" retry @retry="now" />
     <template v-if="run">
       <div class="row">
         <div class="row grow">
@@ -132,6 +131,7 @@ async function cancel(): Promise<void> {
               <span class="muted">{{ visible(artifact.type ?? 'artifact') }}</span>
               {{ visible(artifact.name ?? artifact.id) }}
               <span v-if="artifact.read_only" class="muted">personal, read-only</span>
+              <span v-else-if="artifact.name === null" class="muted">gone</span>
             </span>
           </div>
           <span v-else class="muted">None.</span>

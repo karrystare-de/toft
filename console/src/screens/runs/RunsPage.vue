@@ -17,7 +17,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { type Count, countOf, type Counts } from './counts'
-import { addressOf, askedOf, choicesOf, FACETS, type Filters, filtersOf, openedBy, STARTED } from './filters'
+import { addressOf, askedOf, choicesOf, FACETS, type Filters, filtersOf, openedBy, ranIn, STARTED } from './filters'
 import { merged, type Page } from './rows'
 import RunsTabs from './RunsTabs.vue'
 import type { RunRow } from './shapes'
@@ -57,7 +57,7 @@ const rows = shallowRef<RunRow[]>([])
 const more = ref(false)
 const warnings = shallowRef<Issue[]>([])
 let shownFor: Filters | null = null
-const { failure, loading, now } = usePoll<Answer>({
+const { failure, loading } = usePoll<Answer>({
   ask: (signal) => get(inLevel(props.level, 'runs'), askedOf(filters.value), signal),
   got: (page) => {
     const again = shownFor === filters.value
@@ -134,7 +134,6 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
           <label class="check"><input ref="childrenBox" v-model="children" type="checkbox">Show child runs <KeyHint keys="Alt+K" /></label>
           <KeyButton v-if="filtered" keys="Alt+X" @press="router.push({ query: {} })">Clear filters</KeyButton>
         </div>
-        <ErrorBox v-if="failure" :issue="failure" retry @retry="now" />
         <WarningList :warnings="warnings" />
         <div v-if="rows.length" class="scroll">
           <table class="runs">
@@ -158,7 +157,7 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
                 </td>
                 <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
                 <td>{{ visible(run.duration ?? '–') }}</td>
-                <td>{{ run.runs_in === 'main' ? 'main' : `runtime ${visible(run.runs_in)}` }}</td>
+                <td>{{ visible(ranIn(run)) }}</td>
                 <td>{{ visible(run.environment ?? '–') }}</td>
                 <td>{{ visible(run.notebook ?? openedBy(run.opened_by)) }}</td>
               </tr>

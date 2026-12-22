@@ -9,20 +9,21 @@ import KeyButton from '../../components/KeyButton.vue'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { appended, earlier, endsAt, type Held, type LogPart, startOf, startsAt, textOf } from './log'
+import { appended, earlier, endsAt, type Held, startOf, startsAt, textOf } from './log'
+import type { Log } from './shapes'
 
 const props = defineProps<{ level: string; runId: string; running: boolean }>()
 const address = computed(() => inLevel(props.level, 'runs', props.runId, 'log'))
 
 const held = shallowRef<Held>([])
-const last = shallowRef<LogPart | null>(null) // the newest answer, for all but its text
+const last = shallowRef<Log | null>(null) // the newest answer, for all but its text
 const follow = ref(true)
 const size = computed(() => last.value?.size ?? 0)
 const live = computed(() => !!last.value?.live)
 /** Whether the page holds the log's end; it does not once a reader went far back. */
 const atEnd = computed(() => endsAt(held.value) >= size.value)
 
-const { failure, now } = usePoll<LogPart>({
+const { now } = usePoll<Log>({
   ask: (signal) => get(address.value, live.value && held.value.length ? { after: endsAt(held.value) } : {}, signal),
   got: (part) => {
     const followed = live.value && held.value.length > 0
@@ -57,7 +58,7 @@ async function goBack(): Promise<void> {
   follow.value = false
   const from = startsAt(held.value)
   try {
-    const part = await get<LogPart>(address.value, { before: from })
+    const part = await get<Log>(address.value, { before: from })
     if (startsAt(held.value) !== from || part.log === null) return
     const before = box.value?.scrollHeight ?? 0
     held.value = earlier(held.value, part)
@@ -107,7 +108,6 @@ const said = computed(() => {
         {{ copied ? 'Copied' : 'Copy' }}
       </KeyButton>
     </div>
-    <ErrorBox v-if="failure" :issue="failure" retry @retry="now" />
     <ErrorBox v-if="earlierFailed" :issue="earlierFailed" />
     <div ref="box" class="log" role="log" aria-live="off" aria-label="Run log" tabindex="0">
       <div v-if="startsAt(held) > 0" class="log-note">There is more before this.</div>

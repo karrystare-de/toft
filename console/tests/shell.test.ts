@@ -232,3 +232,58 @@ it('an address with nothing at it leads back', async () => {
   await page.click(page.the('main a', 'Runs and jobs'))
   expect(at()).toBe('/l/acme/runs')
 })
+
+describe('an error in the page itself', () => {
+  const RUNS = '/api/levels/acme/runs'
+  const broken = [row('A', { operation: null })] // what no server answers: the row can't be drawn
+
+  it('is shown, with what to do, and goes once another page opens', async () => {
+    const page = await open('/l/acme/runs', { [RUNS]: { runs: broken, more: false } })
+    const said = page.the('[role=alert]', 'PAGE_FAILED').textContent
+    expect(said).toMatch(/How to fix:.*Reload the page/)
+    await page.click(page.link('Vault'))
+    expect(page.all('[role=alert]')).toEqual([])
+    expect(page.threw()).toBeNull()
+  })
+  it('that comes with a later answer is not passed over either', async () => {
+    let runs = [row('A')]
+    const page = await open('/l/acme/runs', { [RUNS]: () => ({ runs, more: false }) })
+    expect(page.all('[role=alert]')).toEqual([])
+    runs = broken
+    await later(5000)
+    expect(page.the('[role=alert]', '').textContent).toContain('PAGE_FAILED')
+    expect(page.threw()).toBeInstanceOf(TypeError)
+  })
+  it('outside its drawing is shown too', async () => {
+    const page = await open('/l/acme/runs')
+    window.dispatchEvent(new ErrorEvent('error', { error: new RangeError('x') }))
+    await settled()
+    expect(page.the('[role=alert]', '').textContent).toContain('PAGE_FAILED')
+    expect(page.threw()).toBeInstanceOf(RangeError)
+  })
+})
+
+describe('what could not be asked', () => {
+  const RUNS = '/api/levels/acme/runs'
+  const busy = refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait for its call to end.')
+
+  it('is said once, with one way to ask it all again', async () => {
+    let answer: unknown = busy
+    const page = await open('/l/acme/runs', {
+      [RUNS]: () => answer ?? { runs: [row('A')], more: false },
+      [`${RUNS}/counts`]: () => answer ?? counts(1),
+    })
+    expect(page.all('[role=alert]')).toHaveLength(1)
+    expect(page.all('button').filter((b) => b.textContent?.includes('Try again'))).toHaveLength(1)
+    answer = null
+    page.asked.length = 0
+    await page.press('Alt+T')
+    expect(page.of('/acme/runs')).toHaveLength(1)
+    expect(page.of('/acme/runs/counts')).toHaveLength(2) // the header's, and the filters'
+    expect(page.all('[role=alert]')).toEqual([])
+  })
+  it('is said also when only the numbers beside a list are missing', async () => {
+    const page = await open('/l/acme/runs', { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.') })
+    expect(page.the('[role=alert]', 'no counts').textContent).toContain('Look.')
+  })
+})

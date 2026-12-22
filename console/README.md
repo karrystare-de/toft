@@ -25,10 +25,10 @@ CI builds the page again and fails when it is not what is committed.
 | `src/shell/` | What is around every page: the navigation, the header, Global. |
 | `src/components/` | The parts screens are made from. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
-| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. |
+| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`). |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
-| `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). |
+| `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers. |
 
 ## Add a screen
 
@@ -41,7 +41,6 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    <script setup lang="ts">
    import { shallowRef } from 'vue'
    import { get, inLevel, post } from '../../api'
-   import ErrorBox from '../../components/ErrorBox.vue'
    import KeyButton from '../../components/KeyButton.vue'
    import { attempt, changed } from '../../notices'
    import { usePoll } from '../../poll'
@@ -49,7 +48,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    const props = defineProps<{ level: string }>()
    const found = shallowRef<{ id: string; name: string }[]>([])
-   const { failure, now } = usePoll<{ artifacts: { id: string; name: string }[] }>({
+   const { now } = usePoll<{ artifacts: { id: string; name: string }[] }>({
      ask: (signal) => get(inLevel(props.level, 'artifacts'), { type: 'lake' }, signal),
      got: (answer) => { found.value = answer.artifacts },
      every: () => 5000, // null: only when something changes
@@ -64,7 +63,6 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    <template>
      <section class="page">
        <h1>Artifacts</h1>
-       <ErrorBox v-if="failure" :issue="failure" retry @retry="now" />
        <div v-for="one in found" :key="one.id">
          {{ visible(one.name) }} <KeyButton alike small @press="star(one.id)">Star</KeyButton>
        </div>
@@ -88,7 +86,20 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    Its navigation entry is no longer grey, its addresses work, and switching level stays on it.
 
 3. Test it through the whole page: `await open('/l/acme/artifacts', { '/api/levels/acme/artifacts':
-   … })` gives a page to read, `click` and `press` keys on, and what the server was asked.
+   … })` gives a page to read, `click` and `press` keys on, and what the server was asked. An
+   error the page throws fails its test.
+
+4. Test it with the server's own answers too, so that its types are true: a null they leave out
+   stops the page. Ask for them in `tests/unit/console/test_answers.py`, of data of every kind
+   (a run that failed, an artifact that is gone), and write the file again:
+
+   ```sh
+   TOFT_WRITE_ANSWERS=1 uv run pytest tests/unit/console/test_answers.py
+   ```
+
+   Then give it its type in `console/tests/answers.ts`, which `npm run types` holds it to, and
+   show it in `console/tests/answers.test.ts`. The Python test fails in CI once the server
+   answers something else.
 
 ## What every screen keeps to
 
@@ -99,7 +110,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.
 - **Nothing to show is an `EmptyState`** that says what to do next. An error is an `ErrorBox`, with
-  its hint.
+  its hint; that of a poll, and an error of the page itself, the shell shows.
 - **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). One
   that can is not: its notice has Undo (`changed('…', undo)`).
 - **Nothing is fetched from another site**: no CDN, font or image. A new package needs a reason, an

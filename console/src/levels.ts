@@ -8,7 +8,7 @@ export interface Level {
   status: string
   current: boolean
 }
-interface Start {
+export interface Start {
   levels: Level[]
   selected: string | null
   version: string

@@ -57,6 +57,12 @@ export function openedBy(kind: string | null | undefined): string {
   return kind && kind !== NONE ? kind : 'not known'
 }
 
+/** Where a run runs, or ran. */
+export function ranIn({ runs_in, status }: { runs_in: string | null; status: string }): string {
+  if (runs_in === null) return status === 'running' ? 'no runtime yet' : 'no runtime reached'
+  return runs_in === 'main' ? 'main' : `runtime ${runs_in}`
+}
+
 function labelOf(filter: string, value: string): string {
   if (filter === 'opened_by') return openedBy(value)
   if (filter === 'status') return statusLabel(value)

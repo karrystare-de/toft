@@ -2,11 +2,11 @@
 import { computed, useTemplateRef, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
-import ErrorBox from './components/ErrorBox.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import { firstLevel, labelOf, loadStart, start } from './levels'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
+import NotAnswered from './shell/NotAnswered.vue'
 import SideNav from './shell/SideNav.vue'
 import TopBar from './shell/TopBar.vue'
 import { visible } from './text'
@@ -26,7 +26,7 @@ const known = computed(
 )
 
 // tenants come and go while the console runs
-const { failure, now } = usePoll({
+usePoll({
   ask: loadStart,
   got: (answer) => { start.value = answer },
   every: () => 30_000,
@@ -45,7 +45,7 @@ watchEffect(() => {
   <div class="beside">
     <TopBar v-if="start" :level="level" :known="known" />
     <main id="main" ref="main" tabindex="-1">
-      <section v-if="failure" class="page"><ErrorBox :issue="failure" retry @retry="now" /></section>
+      <NotAnswered />
       <template v-if="start">
         <!-- made anew for each level and page, so nothing of one stays for another -->
         <RouterView v-if="known" :key="route.path" />

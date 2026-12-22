@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { type Failure, failureOf } from './api'
 
 const AFTER_FAILURE = 5000 // ms, at least
@@ -14,6 +14,10 @@ interface Poll<T> {
   key?: () => unknown
 }
 
+/** Every poll on the page that got no answer the last time, by itself. The shell shows them all,
+ * once (`shell/NotAnswered.vue`): a component needn't, and none fails unseen. */
+export const failing = shallowReactive(new Map<object, { failure: Failure; now: () => Promise<void> }>())
+
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */
 export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
@@ -22,6 +26,7 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
   let timer: number | undefined
   let asked: AbortController | undefined
   let due = false // it was time while the page was hidden
+  const me = {}
 
   async function now(): Promise<void> {
     clearTimeout(timer)
@@ -40,6 +45,8 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
       error = failureOf(thrown)
     }
     failure.value = error
+    if (error) failing.set(me, { failure: error, now })
+    else failing.delete(me)
     loading.value = false
     const wait = every()
     if (wait === null) return
@@ -68,6 +75,7 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
     document.removeEventListener('visibilitychange', seen)
     clearTimeout(timer)
     asked?.abort()
+    failing.delete(me)
   })
   return { failure, loading, now }
 }

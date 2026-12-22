@@ -3,7 +3,7 @@
 import { createApp, nextTick, type App as VueApp } from 'vue'
 import { vi } from 'vitest'
 import App from '../src/App.vue'
-import { opened } from '../src/opened'
+import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
@@ -57,7 +57,7 @@ export class ShownPage {
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
     init.signal?.throwIfAborted()
-    return said instanceof Response ? said : new Response(JSON.stringify(said))
+    return said instanceof Response ? said.clone() : new Response(JSON.stringify(said))
   }
 
   /** What was asked of `path` (its end), in order. */
@@ -90,6 +90,14 @@ export class ShownPage {
 
   button = (name: string) => this.the('button', name)
   link = (name: string) => this.the('a', name)
+
+  /** What the page threw, and showed as an error. A test that expects it takes it here: one
+   * that nobody took fails its test (`close`). */
+  threw(): unknown {
+    const error = broken.value
+    broken.value = null
+    return error
+  }
 
   async click(element: HTMLElement): Promise<void> {
     element.click()
@@ -145,15 +153,18 @@ export async function open(address: string, answers: Answers = {}): Promise<Show
   return page
 }
 
-/** After each test. */
+/** After each test, which fails when the page threw something. */
 export function close(): void {
   app?.unmount()
+  const error = broken.value
+  broken.value = null
   app = undefined
   start.value = null
   hide()
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  if (error) throw error
 }
 
 export const row = (run_id: string, more = {}) => ({

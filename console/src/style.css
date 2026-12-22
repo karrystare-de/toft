@@ -101,6 +101,7 @@ header { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; 
 /* a page */
 main { flex: 1; }
 .page { padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
+.not-answered { padding-bottom: 0; }
 .middle { padding: 48px 24px; display: flex; justify-content: center; }
 .card { padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .card.roomy { max-width: 520px; padding: 28px; }

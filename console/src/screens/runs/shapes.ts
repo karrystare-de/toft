@@ -11,23 +11,24 @@ export interface RunRow extends RunLine {
   parent: string | null
   parent_operation: string | null
   about: string | null
-  runs_in: string
+  runs_in: string | null // null: its runtime's name is not known yet, or it reached none
   environment: string | null
   opened_by: string | null
   notebook: string | null
   started_at: string
 }
+/** An artifact by its id; the rest is null once it is gone. */
 export interface NamedArtifact {
   id: string
   type: string | null
   name: string | null
-  read_only: boolean
+  read_only: boolean | null
 }
 export interface Run extends RunLine {
   caller: string | null
   parent_run_id: string | null
   environment: string | null
-  runs_in: string
+  runs_in: string | null
   session_id: string | null
   opened_by: string | null
   notebook: string | null
@@ -39,6 +40,16 @@ export interface Run extends RunLine {
   children: RunLine[]
   artifacts: NamedArtifact[]
   warnings: Issue[]
+}
+/** A part of a run's log: without `start`, all there is of it. */
+export interface Log {
+  log: string | null
+  start?: number
+  end?: number
+  size?: number
+  live: boolean
+  note?: string
+  kept_in?: string
 }
 export interface Session {
   token: string

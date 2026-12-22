@@ -36,7 +36,7 @@ export const failureOf = (error: unknown): Failure =>
     ? error
     : new Failure({
         code: 'PAGE_FAILED',
-        message: 'this page could not show the answer',
+        message: 'a part of this page could not be shown',
         hint: 'Reload the page. If it stays, it is a bug in toft: report it with what you did.',
       })
 
