@@ -8,9 +8,9 @@ import json
 import pytest
 
 from toft.testing import answer_prompts
+from toft.testing import http_answer as answer
 
 from .conftest import BASE, SECRET
-from .fakes import answer
 
 
 @pytest.fixture

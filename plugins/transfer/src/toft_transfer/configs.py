@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from toft.core.config import ConnectorConfig, at_least
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.config import ConnectorConfig, at_least, up_to
 from toft.dispatch import FetchConfig
 
 MODULE, SFTP = "transfer", "sftp"  # the module's name, and its platform's
@@ -59,10 +58,4 @@ class SftpConfig(ConnectorConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if not 0 < self.timeout_s <= MAX_TIMEOUT_S:  # false for a NaN too
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_CONFIG",
-                f"SftpConfig.timeout_s must be above 0 and at most {MAX_TIMEOUT_S}",
-                "Set `timeout_s` to seconds, e.g. 30.",
-            )
+        up_to(self, "timeout_s", MAX_TIMEOUT_S)

@@ -38,8 +38,7 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
 - **Profiles.** An API is a profile on `http` in the vault, its key or token in the keyring:
 
   ```sh
-  toft vault add crm --platform http --settings base_url=https://api.example.com/v2 \
-    --settings login=bearer --secret -
+  toft vault add crm --platform http --settings base_url=https://api.example.com/v2 --settings login=bearer --secret -
   toft vault test crm
   ```
 
@@ -63,6 +62,10 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   in a header too. A param named like a secret, or a path or a param that holds what can only be
   one (a GitHub token, a private key), is `SECRET_IN_ADDRESS` before anything is sent. Where a
   page begins is no secret: `pageToken`, `next_token`.
+- **Quotes in PowerShell.** The commands here run as they are in PowerShell 7 and in bash. Windows
+  PowerShell 5.1 (`powershell`) drops a double quote inside single ones, and JSON has many. There,
+  put `--%` before the option, and write each inner quote as `\"`:
+  `toft httpapi fetch-all crm orders --% --json-opts "{\"records\": \"data.items\"}"`.
 - **Test.** `toft vault test crm` (or `toft httpapi probe crm`) sends one GET to `base_url`. A
   401 or a 403 is `ACCESS_DENIED`. Any other answer says the API was reached; when it is no
   success (many APIs have nothing at that address, and answer 404) it warns `LOGIN_NOT_TESTED`,

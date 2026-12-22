@@ -21,13 +21,14 @@ main = [
     "duckdb>=2.0,<3",  # and runs one sandboxed SELECT over them (ADR 0004)
     "keyring>=25.6,<26",
     "openpyxl>=3.1,<4",  # files writes Excel workbooks in main (ADR 0006)
-    "requests>=2.31,<3",
+    "requests>=2.32,<3",
     "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-db>=0.1",
     "toft-files>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-httpapi>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-kit>=0.1,<0.2",  # the kit command's own code (toolkit/): the catalog operations'
     "toft-lookups>=0.1",
+    "toft-mail>=0.1",
     "toft-pipeline>=0.1",
     "toft-toolkit>=0.1",
     "toft-transfer>=0.1",
@@ -48,6 +49,7 @@ all = [
     "toft-files[excel,run,xml]>=0.1",
     "toft-httpapi[http,run]>=0.1",
     "toft-lookups[run]>=0.1",
+    "toft-mail[ews,owa,run]>=0.1",
     "toft-pipeline[run]>=0.1",
     "toft-toolkit[run]>=0.1",
     "toft-transfer[run,sftp]>=0.1",
@@ -65,6 +67,7 @@ toft-files = { workspace = true }
 toft-httpapi = { workspace = true }
 toft-kit = { path = "toolkit", editable = true }
 toft-lookups = { workspace = true }
+toft-mail = { workspace = true }
 toft-pipeline = { workspace = true }
 toft-toolkit = { workspace = true }
 toft-transfer = { workspace = true }
@@ -98,6 +101,7 @@ markers = [
     "oracle: needs the disposable Oracle database",
     "postgres: needs the disposable PostgreSQL database",
     "sftp: needs the disposable SFTP server",
+    "ews: needs exchangelib, against an Exchange server the test plays on 127.0.0.1",
     "uv: runs the real uv, which needs the package index (network)",
 ]
 

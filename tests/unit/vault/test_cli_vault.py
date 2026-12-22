@@ -125,11 +125,11 @@ def test_platform_and_profile_names_complete_with_last(secrets, monkeypatch, run
         assert code == 0, err
         return out.split()
 
-    # echo's, httpapi's, transfer's (sftp), db's and those of the toolkit's kits: each module's
-    # connector configs name the platforms a profile is on
+    # echo's, mail's (ews, owa), httpapi's, transfer's (sftp), db's and those of the toolkit's
+    # kits: each module's connector configs name the platforms a profile is on
     (toolkit,) = [m for m in modules.MODULES if m.name == "toolkit"]
     assert "filecrypt" in toolkit.connector_configs
-    owned = ["echo", "http", "oracle", "postgres", "sftp", "sqlite"]
+    owned = ["echo", "ews", "http", "oracle", "owa", "postgres", "sftp", "sqlite"]
     owned = sorted([*owned, *toolkit.connector_configs])
     assert complete("vault", "add", "x", "--platform", "") == owned  # no @last: not one
     for op in ("show", "test", "archive"):

@@ -88,7 +88,7 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
     Bash on Windows write `//srv/out` for `/srv/out`: it turns `/srv` into a Windows folder.
   - A file is named as on the server, made safe: only the last part of a name is kept, and
     characters Windows forbids become `_`. A name no file can have (`CON`, or longer than 255
-    bytes) is `INVALID_NAME`; `--to-name` gives it another.
+    bytes) is `INVALID_NAME`: a call for it alone gives it another with `--to-name`.
   - `--if-exists` is `fail` (nothing is downloaded when one is there already, and all of them are
     listed), `overwrite` or `skip`. Two files that would have one name here (`A.csv` and `a.csv`
     on Windows) are refused before the first byte.

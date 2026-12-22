@@ -10,9 +10,9 @@ import pytest
 import toft_httpapi
 from toft import modules
 from toft.testing import failed, inline_session, ok, plan_of
+from toft.testing import http_answer as answer
 
 from .conftest import add_http
-from .fakes import answer
 
 EVIL = "../admin?x=1&y=2#z"
 LINES = "a\r\nX-Evil: 1\r\n\r\nGET /other HTTP/1.1"

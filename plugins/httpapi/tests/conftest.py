@@ -10,9 +10,7 @@ import pytest
 
 import toft_httpapi
 from toft.session import Session
-from toft.testing import TenantCli, add_profile, inline_session, tenant_cli
-
-from .fakes import FakeServer
+from toft.testing import FakeServer, TenantCli, add_profile, inline_session, tenant_cli
 
 SECRET = "tok-7f3a+mark/er=="  # a profile's secret: no output may hold it, in any of its forms
 BASE = "https://api.test/base"

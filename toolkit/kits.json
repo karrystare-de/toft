@@ -1,7 +1,7 @@
 {
 "about": "Written by scripts/gen_kit_extras.py from each kit's pyproject.toml. Do not edit.",
 "schema_version": 1,
-"plugin_extras": ["echo", "excel", "http", "oracle", "postgres", "run", "sftp", "sqlite", "xml"],
+"plugin_extras": ["echo", "ews", "excel", "http", "oracle", "owa", "postgres", "run", "sftp", "sqlite", "xml"],
 "kits": {
   "activemq": {"where": "tools", "sha256": "647c0d1c5ffe1e553ee1750e3c9010bdb59ae2862c8bf61cf9637bbbaca5fc55", "dependencies": ["stomp-py>=9,<10"], "tool": {"title": "ActiveMQ connection probe", "summary": "STOMP login (TLS optional) to ActiveMQ Classic, Artemis or Amazon MQ, broker facts. Optional send and receive test.", "engine": "activemq", "tags": ["messaging", "connection", "activemq", "artemis", "stomp"]}},
   "airflowstatus": {"where": "utils", "sha256": "58c4087b71e43d00f7f3c65aa148ef632a3661ebc773d68533fdd6ea23f33edb", "dependencies": [], "tool": {"title": "Airflow status", "summary": "Scheduler health, DAG import errors, and recent failed DAG runs with their failed tasks, on Airflow 2 or 3. Read-only.", "engine": "airflow", "tags": ["utility", "pipelines", "airflow"]}},

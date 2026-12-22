@@ -1,9 +1,9 @@
-"""One exchange with a server: what `types/http` does with Python's own client, and what a test
-does without a network (light: no request is sent).
+"""One exchange with a server: what `stdlib` does with Python's own client, and what a test does
+without a network (light: no request is sent).
 
 A transport sends one request and gives its answer, and knows nothing of what is allowed: it
 follows no redirect, tries nothing twice and reads no more than it is asked for. All of that is
-`toft_httpapi.client`'s.
+`client`'s.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol, Self
 
-from toft_httpapi.sites import Site
+from toft.dispatch.http.sites import Site
 
 USER_AGENT = "toft"
 
@@ -20,7 +20,7 @@ USER_AGENT = "toft"
 @dataclass(frozen=True, kw_only=True)
 class Sent:
     """One request as it goes out. `target` is what follows the host, encoded: it can hold a
-    bind's value, and `headers` the secret, so neither is ever shown."""
+    value of the call's, and `headers` the secret, so neither is ever shown."""
 
     method: str
     site: Site
@@ -72,7 +72,7 @@ class Failure(StrEnum):
 
 class TransportFailed(Exception):
     """An exchange that failed: `kind`, and the error's type in Python's words, never its
-    message (it can hold the address, and so a bind's value)."""
+    message (it can hold the address, and so a value of the call's)."""
 
     def __init__(self, kind: Failure, error: str) -> None:
         super().__init__(kind.value)

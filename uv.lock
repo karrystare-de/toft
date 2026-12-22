@@ -11,6 +11,7 @@ members = [
     "toft-files",
     "toft-httpapi",
     "toft-lookups",
+    "toft-mail",
     "toft-pipeline",
     "toft-toolkit",
     "toft-transfer",
@@ -410,30 +411,30 @@ wheels = [
 
 [[package]]
 name = "boto3"
-version = "1.45.6"
+version = "1.45.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "botocore" },
     { name = "jmespath" },
     { name = "s3transfer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c1/2a/c0633e084602c3aac45a452f70f07bdc86b2db877925c4a4896c93034886/boto3-1.45.6.tar.gz", hash = "sha256:273fbfef97ca968fbe2accbaab1ca59ae5a367083ef3ac6d5bd5721e01e4ca14", size = 114003, upload-time = "2026-12-21T20:15:58.331Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/33/f4db50e78eb65a02d97b5188d8931b5eb48cb4ce9db37f78810a8e34fb70/boto3-1.45.7.tar.gz", hash = "sha256:dca529420c690925ab33b4ff2e1e73902800ffd2dc97a2306f9c00685d14b2cd", size = 113986, upload-time = "2026-12-22T20:25:37.606Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d4/57/038ac933cbcfef4d9bd52c952f2eb1fd6d00cae7caa55ec7f768155a2327/boto3-1.45.6-py3-none-any.whl", hash = "sha256:c74d218881508c21cd38632e5dad9e916b5c6a85527d210fdf8450cc9e399faf", size = 140983, upload-time = "2026-12-21T20:15:57.052Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/cf/71348e66741182d212bf98565e16b1dfdbeb131d37b827a5080ef5dbf087/boto3-1.45.7-py3-none-any.whl", hash = "sha256:b9d0a13ee218f57a56d29d179af3d1f32b44ee60780cab62594648bb99a881eb", size = 140983, upload-time = "2026-12-22T20:25:36.412Z" },
 ]
 
 [[package]]
 name = "botocore"
-version = "1.45.6"
+version = "1.45.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jmespath" },
     { name = "python-dateutil" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9d/b5/8f02e65d91364f1383e31a19641c7a005c26eaa5ea8d964603109b7dbdb6/botocore-1.45.6.tar.gz", hash = "sha256:9f5d6e7e005b4823eecaf7473332bcf6807c7894f76a69d5c022719c21d7718d", size = 18029391, upload-time = "2026-12-21T20:15:51.748Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/92/6e/2829f26cecc60d84ccf83b3d2709187792734eeebe1e47ed02794adef93f/botocore-1.45.7.tar.gz", hash = "sha256:792a8b1e0bb8b8468be4f75520410ab484f39d17a735eff4ea3a1c84388da3e6", size = 18048847, upload-time = "2026-12-22T20:25:33.448Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0d/67/b9d2c539eb207be40f02c85bfbf95e4ce1191d4cf1c7b0a8211575c3cfee/botocore-1.45.6-py3-none-any.whl", hash = "sha256:60cb9947081ac55aff1c9a8de6adfb5e54a3684d927719c76ced6a3112d9c846", size = 17720932, upload-time = "2026-12-21T20:15:49.038Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/0f/368162ef0a7d09b22901f0b3b2a4038bbf3cc1db3080c5319915be72bf38/botocore-1.45.7-py3-none-any.whl", hash = "sha256:dd1e5b2b43fa5025d6e6ad326cec4abe18b5513e34716a41ae540597afaf6d75", size = 17738660, upload-time = "2026-12-22T20:25:30.712Z" },
 ]
 
 [[package]]
@@ -3034,15 +3035,15 @@ wheels = [
 
 [[package]]
 name = "smbprotocol"
-version = "1.17.0"
+version = "1.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
     { name = "pyspnego" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0e/ff/1a86a76423210bc9558e6ea978c576b13da448644401f16ee2260d4d3316/smbprotocol-1.17.0.tar.gz", hash = "sha256:bcc27edfff7d727a7eb30424138766e1ee216ae2ffc1af03dab0448f29c4731c", size = 190845, upload-time = "2026-07-07T03:23:20.523Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/6a/98a969728a251d285a241a173b75890ace14c66d6bad77fd20a3778c0cfe/smbprotocol-1.18.0.tar.gz", hash = "sha256:e365ecc5d00bc241ecd34e5e4d0c87324f41939021d8d42bc281140d3d54c7ec", size = 213362, upload-time = "2026-12-22T19:42:36.759Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/76/d3/250e13e7b3473a0f441f4d680d511ad30ce432d0180115dec9840d88fe89/smbprotocol-1.17.0-py3-none-any.whl", hash = "sha256:bd1abff5417f5af83ca516a64ab8e5acece3dbdcf58d4e5e23e47f5165a77349", size = 128208, upload-time = "2026-07-07T03:23:19.178Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/51/c5f9aab0b8333cb442000c54d2e38c3b08f1ee617f03365c110724f51049/smbprotocol-1.18.0-py3-none-any.whl", hash = "sha256:73ff70f72b9f5276538dc499b7ee6bd4c30ab5687bb4630e31dd28c8dde1596d", size = 131277, upload-time = "2026-12-22T19:42:35.379Z" },
 ]
 
 [[package]]
@@ -3223,6 +3224,7 @@ all = [
     { name = "toft-httpapi", extra = ["run"] },
     { name = "toft-kit" },
     { name = "toft-lookups" },
+    { name = "toft-mail", extra = ["ews", "run"] },
     { name = "toft-pipeline", extra = ["run"] },
     { name = "toft-toolkit" },
     { name = "toft-transfer", extra = ["run", "sftp"] },
@@ -3242,6 +3244,7 @@ main = [
     { name = "toft-httpapi" },
     { name = "toft-kit" },
     { name = "toft-lookups" },
+    { name = "toft-mail" },
     { name = "toft-pipeline" },
     { name = "toft-toolkit" },
     { name = "toft-transfer" },
@@ -3273,7 +3276,7 @@ requires-dist = [
     { name = "keyring", marker = "extra == 'main'", specifier = ">=25.6,<26" },
     { name = "openpyxl", marker = "extra == 'main'", specifier = ">=3.1,<4" },
     { name = "pyarrow", specifier = ">=17,<27" },
-    { name = "requests", marker = "extra == 'main'", specifier = ">=2.31,<3" },
+    { name = "requests", marker = "extra == 'main'", specifier = ">=2.32,<3" },
     { name = "toft", extras = ["main", "notebook"], marker = "extra == 'all'" },
     { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-dataset", extras = ["run"], marker = "extra == 'all'", editable = "plugins/dataset" },
@@ -3286,6 +3289,8 @@ requires-dist = [
     { name = "toft-kit", marker = "extra == 'main'", editable = "toolkit" },
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "toft-lookups", extras = ["run"], marker = "extra == 'all'", editable = "plugins/lookups" },
+    { name = "toft-mail", marker = "extra == 'main'", editable = "plugins/mail" },
+    { name = "toft-mail", extras = ["ews", "owa", "run"], marker = "extra == 'all'", editable = "plugins/mail" },
     { name = "toft-pipeline", marker = "extra == 'main'", editable = "plugins/pipeline" },
     { name = "toft-pipeline", extras = ["run"], marker = "extra == 'all'", editable = "plugins/pipeline" },
     { name = "toft-toolkit", marker = "extra == 'main'", editable = "plugins/toolkit" },
@@ -3480,6 +3485,34 @@ dependencies = [
 [package.metadata]
 requires-dist = [{ name = "toft", editable = "." }]
 provides-extras = ["run"]
+
+[[package]]
+name = "toft-mail"
+version = "0.1.0"
+source = { editable = "plugins/mail" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.optional-dependencies]
+ews = [
+    { name = "exchangelib" },
+    { name = "requests" },
+    { name = "urllib3" },
+]
+run = [
+    { name = "pyarrow" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "exchangelib", marker = "extra == 'ews'", specifier = ">=5.5,<6" },
+    { name = "pyarrow", marker = "extra == 'run'", specifier = ">=17,<27" },
+    { name = "requests", marker = "extra == 'ews'", specifier = ">=2.32,<3" },
+    { name = "toft", editable = "." },
+    { name = "urllib3", marker = "extra == 'ews'", specifier = ">=2.2,<3" },
+]
+provides-extras = ["run", "owa", "ews"]
 
 [[package]]
 name = "toft-pipeline"

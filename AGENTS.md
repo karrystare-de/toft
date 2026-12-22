@@ -92,7 +92,9 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `FIRST_PARTY`.
 - A module lives in `src/toft/<module>/` and exports `MODULE` (a `ModuleSpec`: name,
   `config_cls`, `handlers`, `owns_scope`, `artifact_types`, `connector_configs`). Engines live
-  in `<module>/types/<engine>/`.
+  in `<module>/types/<engine>/`. What the engines of two plugins share lives in
+  `toft.dispatch`, since no plugin imports another: the HTTP client is `toft.dispatch.http`. An
+  engine that needs no driver (mail's `owa`, httpapi) is a light module beside the handlers.
 - The console's server lives in `src/toft/console/`; its front end (Vue 3, TypeScript, Vite)
   lives in `console/`, and its build is committed in `src/toft/console/web/` (never edit it:
   build it). To add a screen, see "Add a screen" in both READMEs.
@@ -174,7 +176,7 @@ QoL as a finding.**
   refactor, commit.
 - Unit tests in `tests/unit/` (mirroring the package), integration tests in
   `tests/integration/` marked `integration` plus the engine marker (`oracle`, `postgres`,
-  `sftp`). A toolkit tool's or utility's tests live in its own `tests/` folder; the kit's own
+  `sftp`, `ews`). A toolkit tool's or utility's tests live in its own `tests/` folder; the kit's own
   tests and the shared harness live in `toolkit/tests/`. A plugin's tests live in
   `plugins/<name>/tests/`. The console's front end has its own tests in `console/`.
 - Unit tests need no network, no database and no driver: inject fake adapters or fake
