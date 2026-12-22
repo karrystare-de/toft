@@ -110,13 +110,17 @@ def test_a_folder_that_is_not_there_or_not_to_be_read(s, server):
     assert "'ann'" in failed(listing(s, dir="out"), "REMOTE_DENIED").message
 
 
-def test_a_long_listing_is_shortened_and_says_so(s, server):
-    server.extra = [Entry(f"n{i:04}.csv", Kind.FILE, 1, NOON) for i in range(1500)]
+@pytest.mark.parametrize(
+    ("kind", "files", "folders"), [(Kind.FILE, 1503, 0), (Kind.FOLDER, 3, 1500)]
+)
+def test_a_long_listing_is_shortened_and_says_so(s, server, kind, files, folders):
+    server.extra = [Entry(f"n{i:04}", kind, 1, NOON) for i in range(1500)]
     res = ok(listing(s, dir="out"))
-    assert res.report["matched"] == 1503 and len(res.report["files"]) == 1000
+    assert res.report["matched"] == files and len(res.report["files"]) == min(files, 1000)
+    assert len(res.report["folders"]) == min(folders, 1000)
     (warning,) = res.warnings
-    assert warning.code == "LIST_SHORTENED" and "1_503" in warning.message
-    assert "--name" in warning.hint
+    assert warning.code == "LIST_SHORTENED" and "--name" in warning.hint
+    assert f"{files:_} file(s) and {folders:_} folder(s)" in warning.message
 
 
 def test_a_listing_past_its_caps_is_refused(s, server):
@@ -132,11 +136,13 @@ def test_what_an_entry_leaves_out_or_lies_about_is_shown_as_not_known(s, server)
     server.extra = [
         Entry("a", Kind.UNKNOWN, None, None),
         Entry("b", Kind.FILE, 2**64 - 1, 2**32 - 1),
+        Entry("far", Kind.FILE, 1, 2**60),
         Entry("c\x1b\r\u202e.csv", Kind.FILE, 1, NOON),
     ]
     rows = {f["name"]: f for f in ok(listing(s, dir="out")).report["files"]}
     assert rows["a"] == {"name": "a", "bytes": None, "modified": None}
     assert rows["b"]["modified"] == "2106-02-07T06:28:15Z"
+    assert rows["far"]["modified"] is None  # a time no calendar has
     assert "c???.csv" in rows  # nothing that moves a cursor, and the pattern that matches it
     assert names(listing(s, dir="out", name="c???.csv")) == ["c???.csv"]
 

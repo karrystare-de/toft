@@ -153,6 +153,15 @@ def test_a_dry_run_asks_the_server_nothing_and_writes_nothing(s, server):
     assert server.seen == []
 
 
+def test_a_call_in_a_dry_run_fetches_no_secret_and_needs_no_driver(s):
+    """Another call's dry run plans this one, whose own params say nothing of it."""
+    call = {"profile": "bank", "dir": "out", "name": "*", "to_scope": "exports"}
+    real = plan_of(s, "transfer.download", **call)
+    assert [a for a in real.answers if a.secret] and "transfer[sftp]" in real.features
+    dry = plan_of(s, "transfer.download", dry_run=True, **call)
+    assert not [a for a in dry.answers if a.secret] and "transfer[sftp]" not in dry.features
+
+
 # -- a server's names -----------------------------------------------------------------------------
 
 
@@ -256,6 +265,15 @@ def test_no_file_of_that_name_says_what_is_close(s, server):
     failed(download(s, "nope_*"), "REMOTE_NOT_FOUND")
     failed(download(s, "a.csv", dir="gone"), "REMOTE_NOT_FOUND")
     failed(download(s, "*", dir="gone"), "REMOTE_NOT_FOUND")
+
+
+def test_a_hint_is_worth_no_long_listing(s, server):
+    server.extra = [Entry(f"n{i}", Kind.FILE, 1, NOON) for i in range(10_001)]
+    server.limits.clear()
+    error = failed(download(s, "order_1.csv"), "REMOTE_NOT_FOUND")
+    assert "The folder holds" not in error.hint and "Did you mean" not in error.hint
+    ((most, seconds),) = server.limits
+    assert most <= 10_000 and seconds <= 10
 
 
 # -- sizes ----------------------------------------------------------------------------------------

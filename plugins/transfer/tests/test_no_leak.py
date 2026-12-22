@@ -60,8 +60,8 @@ def test_no_operation_writes_a_secret_anywhere(server, caplog, capfd):
         s.dispatch("storage.create", scope="pub").raise_for_error()
         for name, secret in (("word", WORD), ("key", KEYED + PASSPHRASE)):
             add_sftp(s, name, secret=secret)
-            # a server that knows the password can name a file by it, and a report tells names
-            odd = {f"out/{WORD}.csv": b"id\n2\n"} if name == "word" else {}
+            # a server that knows a secret can name a file by it, and a report tells names
+            odd = {f"out/{WORD if name == 'word' else PASSPHRASE}.csv": b"id\n2\n"}
             server.files, server.password = {**held, **odd}, WORD
             where = {"profile": name, "dir": "out"}
             to = {"to_scope": "pub", "to_dir": name}
@@ -69,7 +69,7 @@ def test_no_operation_writes_a_secret_anywhere(server, caplog, capfd):
             results[f"{name}-list"] = s.dispatch("transfer.list", **where)
             results[f"{name}-all"] = s.dispatch("transfer.fetch_all", name="a.csv", **where)
             results[f"{name}-download"] = s.dispatch("transfer.download", name="*", **where, **to)
-            assert "<redacted>.csv" in str(results["word-list"].report["files"])
+            assert "<redacted>.csv" in str(results[f"{name}-list"].report["files"])
             results[f"{name}-dry"] = s.dispatch(
                 "transfer.download", name="b.csv", dry_run=True, **where, **to
             )

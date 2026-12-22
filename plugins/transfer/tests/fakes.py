@@ -70,6 +70,7 @@ class FakeServer:
     fails: dict[str, Trouble | BaseException] = field(default_factory=dict)
     seen: list[tuple[str, Any]] = field(default_factory=list)
     credentials: list[Credential] = field(default_factory=list)
+    limits: list[tuple[int, float]] = field(default_factory=list)  # each listing's
     extra: list[Entry] = field(default_factory=list)  # what every folder says it holds too
     password: str = "pw"
     sent_bytes: int = 0
@@ -116,6 +117,7 @@ class FakeServer:
 
     def folder(self, path: str, most: int, seconds: float) -> list[Entry]:
         self._step("folder", path)
+        self.limits.append((most, seconds))
         full = self._full(path)
         if self._node(path).kind is not Kind.FOLDER:
             raise ServerFailed(Trouble.MISSING, "FileNotFoundError")
