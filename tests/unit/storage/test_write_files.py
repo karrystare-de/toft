@@ -16,6 +16,7 @@ import toft
 from toft.contracts import Status
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.paths import LONG_PATHS_HINT
+from toft.testing import held_open, on_each_move
 
 from .conftest import as_, err, ok
 
@@ -117,7 +118,7 @@ def test_an_existing_target_says_if_exists_or_an_empty_folder(d, work, dry_run):
         res = write(d, ["b.csv"], staged=staged, dry_run=dry_run, if_exists=how)
         e = err(res, "FILE_EXISTS")
         assert e.message == "b.csv already exists in scope 'work' as a folder"
-        assert e.hint.startswith("Move the folder out of the way first, or write into an empty")
+        assert e.hint.startswith("Write into an empty folder, or move what is there out of the")
     assert tree(work) == {"a.csv": b"old"}
 
 
@@ -311,20 +312,90 @@ def test_a_staged_link_writes_nothing(d, work, tmp_path, link):
 
 def failing_on(monkeypatch, place: Path, exc: OSError) -> None:
     """Moving a file to `place` fails with `exc`; every other move works."""
-    real = os.replace
 
-    def replace(src, dst, *args, **kwargs):
-        if Path(dst).name == place.name:
+    def fail(source: str, target: str) -> None:
+        if target == place.name:
             raise exc
-        return real(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr(os, "replace", replace)
+    on_each_move(monkeypatch, fail)
 
 
-def held_open() -> OSError:
-    exc = PermissionError(13, "in use")
-    exc.winerror = 32
-    return exc
+def comes_before(monkeypatch, moved: str, path: Path) -> None:
+    """Someone writes `path` just before the file `moved` is moved into place."""
+
+    def write(source: str, target: str) -> None:
+        if target == moved and not path.exists():
+            path.write_bytes(b"theirs")
+
+    on_each_move(monkeypatch, write)
+
+
+@pytest.mark.parametrize("how", ["fail", "skip"])
+@pytest.mark.parametrize("before", ["a.csv", "b.csv"])  # long before its move, or just before
+def test_a_file_that_came_since_the_test_is_never_replaced(d, work, monkeypatch, how, before):
+    """Every target is tested before the first write, and 5,000 files take seconds to move:
+    a file someone wrote meanwhile stays, and the call says so."""
+    staged = stage(d, {"a.csv": b"aa", "b.csv": b"bbb", "c.csv": b"c"})
+    comes_before(monkeypatch, before, work / "b.csv")
+    res = write(d, ["a.csv", "b.csv", "c.csv"], staged=staged, if_exists=how)
+    assert tree(work) == {"a.csv": b"aa", "b.csv": b"theirs"}
+    assert res.status is Status.PARTIAL and res.report["written"] == ["a.csv"]
+    (issue,) = res.errors
+    assert (issue.code, issue.category) == ("FILE_EXISTS", "CONFLICT")
+    assert issue.message == "b.csv already exists in scope 'work'; 1 file before it was written"
+    assert issue.hint.startswith("Trash them with toft storage trash work PATH")
+    assert issue.hint.endswith(
+        "--if-exists skip (if_exists='skip'), which keeps that file as it is"
+    )
+
+
+@pytest.mark.parametrize("how", ["fail", "skip"])
+def test_one_that_came_before_the_first_move_fails_the_call(d, work, monkeypatch, how):
+    comes_before(monkeypatch, "a.csv", work / "a.csv")
+    staged = stage(d, {"a.csv": b"aa", "b.csv": b"bbb"})
+    e = err(write(d, ["a.csv", "b.csv"], staged=staged, if_exists=how), "FILE_EXISTS")
+    assert e.message == "a.csv already exists in scope 'work'"
+    assert tree(work) == {"a.csv": b"theirs"} and len(tree(staged)) == 2
+
+
+def test_overwrite_replaces_one_that_came_meanwhile(d, work, monkeypatch):
+    staged = stage(d, {"a.csv": b"aa", "b.csv": b"bbb"})
+    comes_before(monkeypatch, "a.csv", work / "b.csv")
+    ok(write(d, ["a.csv", "b.csv"], staged=staged, if_exists="overwrite"))
+    assert tree(work) == {"a.csv": b"aa", "b.csv": b"bbb"}
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("how", ["fail", "skip", "overwrite"])
+def test_a_link_that_leads_nowhere_is_in_the_way(d, work, link, how, dry_run):
+    """Nothing is there to read or keep, and the move would drop the link: refused first."""
+    link(work / "b.csv", work / "gone.csv")
+    staged = stage(d, {"a.csv": b"aa", "b.csv": b"bbb"})
+    res = write(d, ["a.csv", "b.csv"], staged=staged, if_exists=how, dry_run=dry_run)
+    e = err(res, "FILE_EXISTS")
+    assert e.message == "b.csv already exists in scope 'work' as a link that leads nowhere"
+    assert os.listdir(work) == ["b.csv"]
+
+
+@pytest.mark.parametrize(
+    ("how", "again"), [("fail", "skip"), ("skip", "skip"), ("overwrite", "overwrite")]
+)
+def test_the_hint_of_a_partial_call_names_the_rule_that_finishes_it(
+    d, work, monkeypatch, how, again
+):
+    """After `overwrite`, `skip` would keep the old b.csv and say success."""
+    if how == "overwrite":
+        (work / "b.csv").write_bytes(b"old")
+    staged = stage(d, {"a.csv": b"aa", "b.csv": b"bbb"})
+    with monkeypatch.context() as m:
+        failing_on(m, work / "b.csv", held_open())
+        (issue,) = write(d, ["a.csv", "b.csv"], staged=staged, if_exists=how).errors
+    assert f"run the call again with --if-exists {again} (if_exists='{again}')" in issue.hint
+    other = {"skip": "overwrite", "overwrite": "skip"}[again]
+    assert f"--if-exists {other}" not in issue.hint
+    staged = stage(d, {"a.csv": b"aa", "b.csv": b"bbb"})
+    ok(write(d, ["a.csv", "b.csv"], staged=staged, if_exists=again))
+    assert tree(work) == {"a.csv": b"aa", "b.csv": b"bbb"}
 
 
 def test_a_failure_after_the_first_write_is_partial(d, work, monkeypatch):

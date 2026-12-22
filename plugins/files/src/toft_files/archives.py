@@ -58,7 +58,7 @@ from typing import IO, Any
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem, same_name_key
 from toft.core.paths import LONG_PATHS_HINT, path_too_long
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import HeldFolders, ScopedPath
 from toft.core.sizes import human_size
 from toft_files import reading
 from toft_files.reading import unreadable
@@ -393,18 +393,19 @@ class Archive(ABC):
         """Copy each of `files` into `folder` (the call's temp scope) at its path, which the
         listing looked at (and storage.write_files looks at again where it lands)."""
         made = {""}
-        for member in files:
-            parent = member.path.rpartition("/")[0]
-            try:
-                if parent not in made:
-                    (folder / parent).mkdir(parents=True, exist_ok=True)
-                    made.add(parent)
-                # never over what is there: two names may be one file here in a way the
-                # listing does not know (Windows' short names, `ORDERS~1.CSV`)
-                with open((folder / member.path).os_path_to_write(), "xb") as out:
-                    self._copy(member, out)
-            except OSError as exc:  # the copy's own side: reading the archive has its own
-                raise self._unwritable(member, exc) from None
+        with HeldFolders() as folders:
+            for member in files:
+                path = folder / member.path
+                try:
+                    if path.parent.relative not in made:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        made.add(path.parent.relative)
+                    # never over what is there: two names may be one file here in a way the
+                    # listing does not know (Windows' short names, `ORDERS~1.CSV`)
+                    with folders.of(path).create(path.name) as out:
+                        self._copy(member, out)
+                except OSError as exc:  # the copy's own side: reading the archive has its own
+                    raise self._unwritable(member, exc) from None
 
     def _copy(self, member: Member, out: IO[bytes]) -> None:
         """Copy `member` to `out`, counting its bytes against its declared size."""

@@ -1142,9 +1142,16 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
 
 ### `storage.write_file`
 
-- It takes bytes, or `staged`: a file inside a temp scope, moved into place with `os.replace`
+- It takes bytes, or `staged`: a file inside a temp scope, moved into place in one rename
   (`NOT_STAGED` for any other path). Large files are never held in memory.
-- `if_exists` is `fail` (`FILE_EXISTS`, listing the files), `overwrite` or `skip`.
+- `if_exists` is `fail` (`FILE_EXISTS`, listing the files), `overwrite` or `skip`. A link that
+  leads nowhere is in the way whatever it says, as a folder is (`FILE_EXISTS`).
+- **A file that came since the test is never replaced under `fail` or `skip`** *(ticket 36)*:
+  it stays, and the write is `FILE_EXISTS`. The move itself refuses it
+  (`ScopedPath.create_from`, or `open("xb")` for bytes), so no gap is left: Windows' rename
+  never replaces, and elsewhere the file gets its new name as a hard link, which never
+  replaces, and then loses the staged one. On a volume without hard links (exFAT) it is
+  looked for once more, right before the rename. `overwrite` replaces it.
 - A path whose nearest existing part is a file (`a.txt/b.txt`) is `NOT_A_FOLDER` (CONFLICT),
   in the write, its dry run (`write_action` decides both) and `storage.mkdir`.
 - Every name in the path goes through `safe_name` first (`scopes.check_names`, fix round 2):
@@ -1188,8 +1195,8 @@ leave it out.
   `PATH_OUTSIDE_SCOPE`), the level (`CLASSIFICATION_BLOCKED`) and `write_action`
   (`FILE_EXISTS`, `NOT_A_FOLDER`, a skip). No scope lies inside another, so the scope's gate
   and level are asked once. Each file keeps its own path, so `FILE_EXISTS` offers no free
-  names: its hint names `if_exists` and writing into an empty folder, or, for a folder in a
-  file's place (which no `if_exists` passes), moving the folder. Two names for one file (in
+  names: its hint names `if_exists` and writing into an empty folder, or, for a folder or a
+  link that leads nowhere in a file's place (which no `if_exists` passes), moving it. Two names for one file (in
   another case where case does not matter, an accent written two ways, or through a link that
   stays in the scope) and a name that is a file and a folder of another are `INVALID_PARAMS`.
   Then each staged file to write must be a regular file inside `staged` (`NOT_STAGED`;
@@ -1198,13 +1205,17 @@ leave it out.
 - A folder's real place is found once for all its files: finding it is what takes the time on
   Windows. Testing 10,000 targets takes 1.2 s there and moving them a minute; asked for each
   file on its own, the test of files that are there took 41 s.
-- **Then each file is moved into place**, each through its `ScopedPath` (the folder held while
-  the file moves), without a hash: the report has none. A failure once a file is written is
-  `PARTIAL`: the error keeps its code and category (a full disk `DISK_FULL`, another `OSError`
-  `WRITE_FAILED`, naming its type only), its message adds "N files before it were written",
-  and its hint starts "Trash them with toft storage trash SCOPE PATH (each path in
-  `written`), or keep them and run the call again with --if-exists skip". Nothing is deleted
-  (A8). A failure before any write is the error as it is.
+- **Then each file is moved into place**, its folder held from one file to the next
+  (`HeldFolders`), without a hash: the report has none. Moving thousands takes seconds, so
+  under `fail` and `skip` a file that came since the test is never replaced, as
+  `write_file`'s: it stays, and the call stops at it with `FILE_EXISTS`. A failure once a file
+  is written is `PARTIAL`: the error keeps its code and category (a full disk `DISK_FULL`,
+  another `OSError` `WRITE_FAILED`, naming its type only), its message adds "N files before it
+  were written", and its hint starts "Trash them with toft storage trash SCOPE PATH (each path
+  in `written`), or keep them and run the call again with --if-exists RULE". The rule is the
+  call's own: `overwrite` after `overwrite` (`skip` would keep the old files and say
+  success), `skip` after `fail` or `skip`. Nothing is deleted (A8). A failure before any
+  write is the error as it is.
 - `dry_run=True` runs every test (and the staged files', when `staged` is given) and writes
   nothing; `actions` maps each path to `would_write`, `would_overwrite` or `would_skip`.
 - Report: `scope`, `written` and `skipped` (paths in the scope; a dry run's would-be),
@@ -4695,11 +4706,8 @@ did about a scope or a lake inside a folder is gone.
      `ARCHIVE_EMPTY` "the archive holds no files; nothing was written", and success;
   4. `storage.write_files(dry_run=True)` of every member's path under `to_dir` (scope,
      level, `if_exists`: `FILE_EXISTS`, a skip; `NOT_A_FOLDER`), before anything is copied
-     out. `FILE_EXISTS`'s hint is
-     unpack's own (final fix round): "Pass --if-exists overwrite or skip, or unpack into an
-     empty folder with --to-dir.", or for a folder in a member's place "A member can't
-     replace a folder: move the folder out of the way, or unpack into an empty folder with
-     --to-dir.", the child run kept. A dry run stops here,
+     out. `FILE_EXISTS`'s hint is storage's, after unpack's own flag: "Unpack into another
+     folder with --to-dir FOLDER; or: Pass --if-exists overwrite ...". A dry run stops here,
      with no temp scope; so does a call whose every member is skipped. Its `actions` say
      which members to write: storage's word on each path, with `to_dir` normalized once
      after `check_folder` (`out/` and `out//` are `out`; fix round 2);
@@ -4718,8 +4726,10 @@ did about a scope or a lake inside a folder is gone.
      `PARTIAL` (fix round 1: storage's own, see "`storage.write_files`"): the error keeps
      its code and category, its message adds "N files before it were written", and its
      hint starts "Trash them with toft storage trash SCOPE PATH (each path in `written`),
-     or keep them and run the call again with --if-exists skip". Nothing is deleted (A8).
-     A failure before any write is storage's error as it is.
+     or keep them and run the call again with --if-exists RULE", the rule the call had
+     (`overwrite`), or `skip` after `fail`. Nothing is deleted (A8). A file that came since
+     step 4 is never replaced, but with `overwrite`: it is `FILE_EXISTS`, here or, before any
+     write, as the call's error. A failure before any write is storage's error as it is.
   The temp scope is discarded in a `finally` (`TEMP_NOT_REMOVED` warning, as `files.write`).
   Two storage child runs whatever the member count (fix round 1: it was two per member,
   4,002 for 2,000 members).

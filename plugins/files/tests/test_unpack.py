@@ -6,7 +6,6 @@ shows a member's content."""
 
 from __future__ import annotations
 
-import builtins
 import errno
 import gzip
 import io
@@ -26,6 +25,8 @@ import toft_files
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory
 from toft.core.names import WINDOWS_NAME_RULE
+from toft.core.scoped_paths import HeldFolder
+from toft.testing import held_open, on_each_move
 from toft_files import archives
 
 from .files_helpers import (
@@ -489,16 +490,17 @@ def test_an_existing_target_fails_before_any_member_is_written(s, work, monkeypa
 
 @pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry"])
 def test_an_existing_target_says_how_to_unpack_anyway(s, work, dry_run):
-    """A member keeps its path, so it can't take a free name: FILE_EXISTS says
-    `--if-exists` or an empty folder, in unpack's own words. A folder in a member's place
+    """A member keeps its path, so it can't take a free name: FILE_EXISTS says `--to-dir`,
+    then storage's own hint: `--if-exists`, or an empty folder. A folder in a member's place
     takes no `--if-exists`: move it, or unpack elsewhere."""
     put(s, "in/batch.zip", zipped({"a.csv": SECRET, "b.csv": SECRET}))
     (work / "b.csv").write_bytes(b"mine")
     e = refused(s, unpack(s, "in/batch.zip", dry_run=dry_run), "FILE_EXISTS", work, tree(work))
     assert e.message == "b.csv already exists in scope 'work'"
     assert e.hint.startswith(
-        "Pass --if-exists overwrite or skip, or unpack into an empty folder with --to-dir. "
-        "(child run "
+        "Unpack into another folder with --to-dir FOLDER; or: Pass --if-exists overwrite "
+        "(if_exists='overwrite') to replace it, --if-exists skip to keep it, or write into an "
+        "empty folder. (child run "
     )
     assert "free name" not in e.hint
     (work / "b.csv").unlink()
@@ -508,8 +510,8 @@ def test_an_existing_target_says_how_to_unpack_anyway(s, work, dry_run):
         e = refused(s, res, "FILE_EXISTS", work, tree(work))
         assert e.message == "b.csv already exists in scope 'work' as a folder"
         assert e.hint.startswith(
-            "A member can't replace a folder: move the folder out of the way, or unpack into "
-            "an empty folder with --to-dir. (child run "
+            "Unpack into another folder with --to-dir FOLDER; or: Write into an empty folder, "
+            "or move what is there out of the way first. (child run "
         )
 
 
@@ -551,16 +553,12 @@ def test_a_write_failure_mid_way_is_partial(s, work, monkeypatch):
     program holds open): the first stays written, listed, and the hint says how to trash
     it; nothing is deleted on its own."""
     put(s, "in/batch.zip", zipped({"a.csv": SECRET, "b.csv": SECRET, "c.csv": SECRET}))
-    real = os.replace
 
-    def replace(a, b, *args, **kw):
-        if Path(b).name == "b.csv":  # storage moves it by its name, in a folder it holds
-            exc = PermissionError(13, "The process cannot access the file")
-            exc.winerror = 32
-            raise exc
-        return real(a, b, *args, **kw)
+    def busy(source, target):
+        if target == "b.csv":
+            raise held_open()
 
-    monkeypatch.setattr(os, "replace", replace)
+    on_each_move(monkeypatch, busy)
     res = unpack(s, "in/batch.zip", to_dir="d")
     assert res.status is Status.PARTIAL
     assert res.report["written"] == ["d/a.csv"] and res.report["bytes"] == len(SECRET)
@@ -576,18 +574,35 @@ def test_a_write_failure_mid_way_is_partial(s, work, monkeypatch):
     assert "Trash them" not in e.hint
 
 
+def test_a_file_that_comes_while_members_are_moved_in_is_never_replaced(s, work, monkeypatch):
+    """The reviewer's race: a user saves a file while a large archive unpacks."""
+    put(s, "in/batch.zip", zipped({"a.csv": SECRET, "b.csv": SECRET, "c.csv": SECRET}))
+
+    def user(source, target):
+        if target == "a.csv":
+            (work / "c.csv").write_bytes(b"my own notes")
+
+    on_each_move(monkeypatch, user)
+    res = unpack(s, "in/batch.zip")
+    assert res.status is Status.PARTIAL and res.report["written"] == ["a.csv", "b.csv"]
+    assert res.errors[0].code == "FILE_EXISTS" and "c.csv" in res.errors[0].message
+    assert tree(work) == {"a.csv": SECRET, "b.csv": SECRET, "c.csv": b"my own notes"}
+
+
+def copying_fails(monkeypatch, exc: OSError) -> None:
+    """Every member's copy in the temp scope fails to be made, with `exc`."""
+
+    def create(self, name):
+        raise exc
+
+    monkeypatch.setattr(HeldFolder, "create", create)
+
+
 def test_a_full_disk_while_copying_out_is_disk_full(s, work, monkeypatch):
     """The temp scope's disk fills up while a member is copied out: DISK_FULL naming the
     member, nothing written, and the temp scope goes."""
     put(s, "in/a.zip", zipped({"a.csv": SECRET}))
-    real = builtins.open
-
-    def open_(path, mode="r", *args, **kwargs):
-        if mode == "xb" and Path(path).name == "a.csv":  # the member's copy in the temp scope
-            raise OSError(errno.ENOSPC, "No space left on device")
-        return real(path, mode, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", open_)
+    copying_fails(monkeypatch, OSError(errno.ENOSPC, "No space left on device"))
     e = refused(s, unpack(s, "in/a.zip"), "DISK_FULL", work)
     assert e.category == ErrorCategory.RESOURCE and "a.csv" in e.message
 
@@ -881,16 +896,9 @@ def test_a_member_named_as_another_s_short_name_overwrites_nothing(s, work):
 def test_a_member_past_the_path_limit(s, work, monkeypatch):
     """Windows' long paths off, faked on every system as Windows says it (206)."""
     put(s, "in/deep.zip", zipped({"a.csv": SECRET}))
-    real = builtins.open
-
-    def open_(path, mode="r", *args, **kwargs):
-        if mode == "xb":
-            exc = OSError(errno.ENAMETOOLONG, "The filename or extension is too long")
-            exc.winerror = 206
-            raise exc
-        return real(path, mode, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", open_)
+    exc = OSError(errno.ENAMETOOLONG, "The filename or extension is too long")
+    exc.winerror = 206
+    copying_fails(monkeypatch, exc)
     e = refused(s, unpack(s, "in/deep.zip"), "PATH_TOO_LONG", work)
     assert "'a.csv' can't be copied out" in e.message and "LongPathsEnabled" in e.hint
 

@@ -9,8 +9,6 @@ import codecs
 import decimal
 import hashlib
 import inspect
-import os
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -20,6 +18,7 @@ from toft.contracts import ErrorCategory
 from toft.core.errors import HandlerError
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.scoped_paths import ScopedPath
+from toft.testing import held_open, on_each_move
 
 from .files_helpers import error, fetch, folder, never_shown, ok
 
@@ -396,17 +395,13 @@ def test_a_failed_move_into_place_leaves_no_temp_scope(s, work, monkeypatch):
     the call's temp scope goes."""
     ok(write(s, ORDERS, to_name="a.parquet"))
     before = (work / "a.parquet").read_bytes()
-    real = os.replace
 
-    def replace(a, b, *args, **kw):
-        if Path(a).name == Path(b).name == "a.parquet":  # not the staged file's own making
-            exc = PermissionError(13, "The process cannot access the file")
-            exc.winerror = 32
-            raise exc
-        return real(a, b, *args, **kw)
+    def busy(source, target):
+        if source == target == "a.parquet":  # not the staged file's own making
+            raise held_open()
 
     with monkeypatch.context() as m:
-        m.setattr(os, "replace", replace)
+        on_each_move(m, busy)
         e = error(write(s, pa.table({"id": [9]}), to_name="a.parquet", if_exists="overwrite"))
     assert e.code == "RESOURCE_BUSY"
     assert (work / "a.parquet").read_bytes() == before

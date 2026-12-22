@@ -8,7 +8,8 @@ Every write takes the same steps, in this order, dry runs too:
 3. the level of the data against the scope's (`toft.core.classification`);
 4. what is there (`write_action`: NOT_A_FOLDER, FILE_EXISTS, or what `if_exists` does);
 5. the write: staged beside the target and moved into place, through the `ScopedPath`, so a
-   reader never sees half a file. The folders made for it go again if it fails."""
+   reader never sees half a file. Unless `if_exists` is `overwrite`, a file that came since
+   step 4 is never replaced (FILE_EXISTS). The folders made for it go again if it fails."""
 
 from __future__ import annotations
 
@@ -46,6 +47,8 @@ from toft.storage.scopes import (
 from toft.storage.temp_folders import SCOPES
 
 type Action = Literal["written", "overwritten", "skipped"]
+# what each rule but `fail` does with a file that is there
+ON_EXISTING: dict[str, Action] = {"skip": "skipped", "overwrite": "overwritten"}
 # what a dry run says a write would do
 WOULD: dict[str, str] = {
     "written": "would_write",
@@ -198,18 +201,28 @@ def refuse_file_on_the_way(path: ScopedPath) -> None:
     )
 
 
-def write_action(path: ScopedPath, if_exists: IfExists) -> Action:
+def in_the_way(path: ScopedPath) -> str | None:
+    """What is at `path` that no `if_exists` can take: a folder, or a link that leads nowhere,
+    which there is nothing to keep of and which a move would drop. None for a file, or
+    nothing."""
+    if path.is_dir():
+        return "a folder"
+    return "a link that leads nowhere" if path.is_link() and not path.exists() else None
+
+
+def write_action(path: ScopedPath, if_exists: IfExists, *, one_of_many: bool = False) -> Action:
     """What a write to `path` does with `if_exists`, as the write and its dry run decide it:
-    NOT_A_FOLDER when a folder of the path is a file; FILE_EXISTS for a folder, and for a
-    file with `fail` (on a volume that ignores case, a name differing only in case exists, as
-    the volume says); a file is `skipped` with `skip` and `overwritten` with `overwrite`."""
+    NOT_A_FOLDER when a folder of the path is a file; FILE_EXISTS for what is `in_the_way`,
+    and for a file with `fail` (on a volume that ignores case, a name differing only in case
+    exists, as the volume says); a file is `skipped` with `skip` and `overwritten` with
+    `overwrite`."""
     refuse_file_on_the_way(path)
-    folder = path.is_dir()
-    if folder or (path.exists() and if_exists == "fail"):
-        raise exists_error(path, "a folder" if folder else None)
-    if not path.exists():
+    kind = in_the_way(path)
+    if kind is None and not path.exists():
         return "written"
-    return "skipped" if if_exists == "skip" else "overwritten"
+    if kind is not None or if_exists == "fail":
+        raise exists_error(path, kind, one_of_many=one_of_many)
+    return ON_EXISTING[if_exists]
 
 
 def free_beside(path: ScopedPath, n: int = 3) -> list[str]:
@@ -228,12 +241,18 @@ def free_beside(path: ScopedPath, n: int = 3) -> list[str]:
     return [c + suffix for c in free_names(stem, taken, n)]
 
 
-def exists_error(path: ScopedPath, kind: str | None = None) -> HandlerError:
+def exists_error(
+    path: ScopedPath, kind: str | None = None, *, one_of_many: bool = False
+) -> HandlerError:
     """FILE_EXISTS for `path`, naming it, with free names beside it: what a write, a copy
     and a restore say. `kind` says what is there when no `--if-exists` can take it (`a
-    folder` where a file goes); None offers overwrite and skip."""
-    names = free_beside(path)
-    rename = f"give it a free name: {', '.join(names)}" if names else "give it another name"
+    folder` where a file goes); None offers overwrite and skip. A file that is `one_of_many`
+    keeps its own path, so no free name helps it: an empty folder does."""
+    names = [] if one_of_many else free_beside(path)
+    if one_of_many:
+        rename = "write into an empty folder"
+    else:
+        rename = f"give it a free name: {', '.join(names)}" if names else "give it another name"
     if kind is None:
         hint = (
             "Pass --if-exists overwrite (if_exists='overwrite') to replace it, --if-exists "
@@ -305,13 +324,16 @@ def written(
 ) -> None:
     """Run `write(path)` once the folders above `path` are made (not looked for again with
     `folders_made`: an earlier file of the same call went there); on failure they go again,
-    and a path too long is PATH_TOO_LONG, a file another program holds RESOURCE_BUSY."""
+    and a path too long is PATH_TOO_LONG, a file another program holds RESOURCE_BUSY, and
+    what is at `path` where the write takes only a free name FILE_EXISTS."""
     made = [] if folders_made else make_folders_for(path)
     try:
         write(path)
     except BaseException as exc:
         undo_folders_made(made)
         if isinstance(exc, OSError):
+            if isinstance(exc, FileExistsError):
+                raise exists_error(path, in_the_way(path)) from exc
             if long := too_long(exc, path.relative):
                 raise long from exc
             if busy := busy_error(exc, path.relative):
@@ -319,14 +341,18 @@ def written(
         raise
 
 
-def moved_in(staged: ScopedPath) -> Callable[[ScopedPath], None]:
+def moved_in(staged: ScopedPath, *, new: bool = False) -> Callable[[ScopedPath], None]:
     """A write for `written` that moves `staged`, a file or folder in a temp scope, into
-    place in one rename."""
-    return lambda path: path.replace_from(staged.os_path_to_write())
+    place in one rename; `new` only where nothing is (FileExistsError)."""
+
+    def move(path: ScopedPath) -> None:
+        (path.create_from if new else path.replace_from)(staged.os_path_to_write())
+
+    return move
 
 
-def write_bytes(path: ScopedPath, data: bytes | bytearray | memoryview) -> None:
-    with path.open("wb") as fh:
+def write_bytes(path: ScopedPath, data: bytes | bytearray | memoryview, *, new: bool) -> None:
+    with path.open("xb" if new else "wb") as fh:
         fh.write(data)
 
 
@@ -532,7 +558,9 @@ class WriteFile(StorageHandler):
         if p.dry_run:
             return Outcome(report={**report, "action": WOULD[action], "dry_run": True})
         if action != "skipped":
-            report.update(self.write(where.path, request.value, staged))
+            # nothing was there: one that came since is replaced only if `overwrite` said so
+            new = action == "written" and p.if_exists != "overwrite"
+            report.update(self.write(where.path, request.value, staged, new=new))
         return Outcome(report={**report, "action": action, "dry_run": False})
 
     def source(self, p: WriteFileParams, request: Request) -> ScopedPath | None:
@@ -558,14 +586,17 @@ class WriteFile(StorageHandler):
             )
         return None
 
-    def write(self, path: ScopedPath, data: Any, staged: ScopedPath | None) -> dict[str, Any]:
-        """Write the bytes, or move the staged file into place; its size and SHA-256."""
+    def write(
+        self, path: ScopedPath, data: Any, staged: ScopedPath | None, *, new: bool
+    ) -> dict[str, Any]:
+        """Write the bytes, or move the staged file into place (`new`: only where nothing
+        is); its size and SHA-256."""
         if staged is not None:
             digest = sha256_of(staged)
-            written(path, moved_in(staged))
+            written(path, moved_in(staged, new=new))
         else:
             digest = hashlib.sha256(data).hexdigest()
-            written(path, lambda p: write_bytes(p, data))
+            written(path, lambda p: write_bytes(p, data, new=new))
         return {"size": path.stat().st_size, "sha256": digest}
 
 

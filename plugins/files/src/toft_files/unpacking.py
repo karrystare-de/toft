@@ -30,14 +30,8 @@ INTO_LAKE = (
     "Unpack into a folder scope, then load a file into a table: toft files fetch-all SCOPE "
     "PATH --to ALIAS.TABLE.",
 )
-# storage.write_files' FILE_EXISTS in unpack's words: a member keeps its path, so it can't
-# take a free name, and a folder in its place takes no --if-exists
-EXISTS_HINT = "Pass --if-exists overwrite or skip, or unpack into an empty folder with --to-dir."
-FOLDER_HINT = (
-    "A member can't replace a folder: move the folder out of the way, or unpack into an empty "
-    "folder with --to-dir."
-)
-CHILD_RUN = " (child run "  # how the hint of a child's error names the run
+# what unpack puts before the hint of storage.write_files' FILE_EXISTS: its own flag
+ELSEWHERE = "Unpack into another folder with --to-dir FOLDER; or: "
 
 
 class Unpack(Handler):
@@ -108,8 +102,7 @@ class Unpack(Handler):
 
     def _write_files(self, call: _Call, members: Sequence[Member], **more: Any) -> dict[str, Any]:
         """storage.write_files of `members` into the target: its report, with the `errors` of
-        one that stopped part way, or its error raised (nothing was written), FILE_EXISTS in
-        unpack's words."""
+        one that stopped part way, or its error raised (nothing was written)."""
         p = call.params
         try:
             result = self.context.dispatch(
@@ -123,7 +116,9 @@ class Unpack(Handler):
                 **more,
             )
         except HandlerError as exc:
-            raise _in_unpack_words(exc) from None
+            if exc.code == "FILE_EXISTS":
+                exc.hint = ELSEWHERE + (exc.hint or "")
+            raise
         return {**result.report, "errors": result.errors}
 
 
@@ -172,13 +167,3 @@ class _Call:
         )
         nothing = self.outcome((), {"written": (), "skipped": (), "bytes": 0})
         return dataclasses.replace(nothing, warnings=(warning,))
-
-
-def _in_unpack_words(exc: HandlerError) -> HandlerError:
-    """`exc`, storage.write_files' error, with FILE_EXISTS's hint in unpack's flags (the child
-    run it names kept)."""
-    if exc.code == "FILE_EXISTS":
-        _, named, run = (exc.hint or "").rpartition(CHILD_RUN)
-        hint = FOLDER_HINT if exc.message.endswith("as a folder") else EXISTS_HINT
-        exc.hint = f"{hint}{named}{run}" if named else hint
-    return exc

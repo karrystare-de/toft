@@ -93,7 +93,7 @@ A name Windows refuses or changes (`CON`, `nul.txt`, `a.csv.`, `a.csv `, a strea
 A path may write only when it was asked for with `write=True`, which storage grants only to
 the scope's **owner**: a module in its own scope, the dataset module in a lake, and you, at
 the top level, in your own scopes. Every write is atomic: the file is written beside its
-place and moved there with `os.replace`. Anyone else writes with `storage.write_file`; a
+place and moved there in one rename. Anyone else writes with `storage.write_file`; a
 path given to read refuses every write (`PATH_READ_ONLY`). From a tenant session, personal
 is only read: a path into personal refuses every write with `PERSONAL_READ_ONLY`, and
 `write=True` there is refused at once. So is `write=True` in an archived tenant
@@ -108,7 +108,7 @@ file or folder any other way.
 
 `storage.write_file` writes bytes, or moves a staged file into place, in any scope it may
 write in; `storage.mkdir` makes a folder. Each goes through a scoped path and writes
-atomically: the bytes are written beside their place and moved there with `os.replace`.
+atomically: the bytes are written beside their place and moved there in one rename.
 
 ```python
 context.dispatch("storage.write_file", b"id\n1\n", scope="work/q3", path="raw/a.csv")
@@ -128,7 +128,12 @@ where the file came from, `source_name` (a remote file's name, `b:c.csv`): stora
 nothing with it but keep it in the write's params, and the call's `files` rows show it as
 `source` (see the dispatch README, "Files: sources and targets"). `if_exists` is `fail` (the
 default: `FILE_EXISTS`, naming the file and free names), `overwrite` or `skip`; on Windows and
-macOS a name that differs only in case counts as existing. The report has `path`, `scope`,
+macOS a name that differs only in case counts as existing. Only `overwrite` ever replaces a
+file: one that another program writes there while the call runs stays, and the write is
+`FILE_EXISTS` (the move refuses it; on a volume without hard links outside Windows, exFAT for
+one, a file that comes in the instant between the last look and the rename is still
+replaced). A folder, or a link that leads nowhere, is `FILE_EXISTS` whatever `if_exists`
+says. The report has `path`, `scope`,
 `rel_path`, `size`, `sha256` and `action`: `written`, `overwritten` or `skipped` (with the
 size and SHA-256 of what is on disk). `--overwrite` is not a flag: the CLI points at
 `--if-exists overwrite`.
@@ -181,9 +186,11 @@ place), the gate, the level, every target (`FILE_EXISTS`, whose hint offers `--i
 an empty folder, as each file keeps its own path; `NOT_A_FOLDER`), two names for one file or
 a file another name needs as a folder (`INVALID_PARAMS`), and every staged file
 (`NOT_STAGED`, `FILE_NOT_FOUND`; one a skip leaves alone is not needed). Then it moves them
-one by one. A failure once one is written makes the call **partial**: what was written stays,
-listed in `written`, and the hint says how to trash it or carry on with `--if-exists skip`.
-A failure before that fails the call, and a full disk is `DISK_FULL`.
+one by one, and stops at a file that came meanwhile (`FILE_EXISTS`; only `overwrite` replaces
+it). A failure once one is written makes the call **partial**: what was written stays, listed
+in `written`, and the hint says how to trash it, or carry on with `--if-exists overwrite` after
+an `overwrite` and `--if-exists skip` after the others. A failure before that fails the call,
+and a full disk is `DISK_FULL`.
 
 The report has `written` and `skipped` (paths in the scope), `written_count`,
 `skipped_count` and `bytes`; run history keeps the counts and `bytes`, and `names` as how many

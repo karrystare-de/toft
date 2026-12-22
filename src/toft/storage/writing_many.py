@@ -5,15 +5,16 @@ A `write_file` child per file is two runs per file, the test and the write: 4,00
 archive of 2,000 members. Here the steps are `write_file`'s, in its order and with its code
 (`toft.storage.writing`), but each is taken for every file before the next: every name, the
 gate and the level, every target (`write_action`), two names for one place, every staged
-file. Only then is the first one moved into place, so a refusal writes nothing. A failure
-once a file is written is PARTIAL: what was written stays, listed in `written`, for the
-person to keep or trash."""
+file. Only then is the first one moved into place, so a refusal writes nothing. Moving
+thousands takes seconds: unless `if_exists` is `overwrite`, a file that came meanwhile is
+never replaced (FILE_EXISTS). A failure once a file is written is PARTIAL: what was written
+stays, listed in `written`, for the person to keep or trash."""
 
 from __future__ import annotations
 
 import errno
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,15 +23,18 @@ from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import same_name_key
 from toft.core.params import Params
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import HeldFolders, ScopedPath
 from toft.dispatch import IF_EXISTS_FIELD, IfExists, Outcome, Request, files
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import read_catalog
 from toft.storage.scopes import CLOSE_HINT
 from toft.storage.writing import (
+    ON_EXISTING,
     WOULD,
     Action,
     check_names,
+    exists_error,
+    in_the_way,
     invalid_params,
     level_check,
     not_regular,
@@ -167,19 +171,21 @@ class WriteFiles(StorageHandler):
         made: set[str] = set()  # the folders files of this call went to: there already
         size = 0
         problem: Issue | None = None
-        for t in targets:
-            source, folder = sources[t.rel], t.path.parent.relative
-            try:
-                written(t.path, source.move, folders_made=folder in made)
-            except (HandlerError, OSError) as exc:
-                error = _write_error(exc, t.rel)
-                if not done:
-                    raise error from None
-                problem = _partly(error, p.scope, len(done))
-                break
-            done.append(t.rel)
-            made.add(folder)
-            size += source.size
+        with HeldFolders() as folders:
+            for t in targets:
+                source, folder = sources[t.rel], t.path.parent.relative
+                move = _move(source.path, folders, new=p.if_exists != "overwrite")
+                try:
+                    written(t.path, move, folders_made=folder in made)
+                except (HandlerError, OSError) as exc:
+                    error = _write_error(exc, t.path)
+                    if not done:
+                        raise error from None
+                    problem = _partly(error, t.path, p, len(done))
+                    break
+                done.append(t.rel)
+                made.add(folder)
+                size += source.size
         report = _report(p, done, kept, {**extra, "bytes": size})
         if problem is None:
             return Outcome(report=report)
@@ -193,8 +199,19 @@ class Source:
     path: str
     size: int
 
-    def move(self, path: ScopedPath) -> None:
-        path.replace_from(self.path)
+
+def _move(source: str, folders: HeldFolders, *, new: bool) -> Callable[[ScopedPath], None]:
+    """A write for `written` that moves the staged file `source` into place, its folder held
+    for the next file too; `new` only where nothing is (FileExistsError)."""
+
+    def move(path: ScopedPath) -> None:
+        try:
+            folders.of(path).move_in(source, path.name, new=new)
+        except BaseException:
+            folders.close()  # a folder made for this file goes again, once nothing holds it
+            raise
+
+    return move
 
 
 class _Folders:
@@ -220,12 +237,10 @@ class _Folders:
             found = self.look(path)
             if found is None:
                 return "written"
-            if not regular_file(found) or self.if_exists == "fail":
-                return write_action(path, self.if_exists)
-            return "skipped" if self.if_exists == "skip" else "overwritten"
+            if regular_file(found) and self.if_exists != "fail":
+                return ON_EXISTING[self.if_exists]
+            return write_action(path, self.if_exists, one_of_many=True)
         except HandlerError as exc:
-            if exc.code == "FILE_EXISTS":
-                exc = _exists(path)
             raise _about(path.relative, exc) from None
 
     def at(self, path: ScopedPath) -> str:
@@ -312,28 +327,12 @@ def _about(which: str, exc: HandlerError) -> HandlerError:
     return HandlerError(exc.category, exc.code, f"{which}: {exc.message}", exc.hint)
 
 
-def _exists(path: ScopedPath) -> HandlerError:
-    """FILE_EXISTS for one file of many: it keeps its own path, so no free name helps."""
-    message = f"{path.relative} already exists in scope {path.scope!r}"
-    if path.is_dir():
-        return HandlerError(
-            ErrorCategory.CONFLICT,
-            "FILE_EXISTS",
-            f"{message} as a folder",
-            "Move the folder out of the way first, or write into an empty folder.",
-        )
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "FILE_EXISTS",
-        message,
-        "Pass --if-exists overwrite (if_exists='overwrite') to replace it, --if-exists skip to "
-        "keep it, or write into an empty folder.",
-    )
-
-
-def _write_error(exc: HandlerError | OSError, rel: str) -> HandlerError:
-    """Why `rel` could not be moved into place, never in the system's words."""
+def _write_error(exc: HandlerError | OSError, path: ScopedPath) -> HandlerError:
+    """Why the file for `path` could not be moved there, never in the system's words."""
+    rel = path.relative
     if isinstance(exc, HandlerError):
+        if exc.code == "FILE_EXISTS":  # it came since the targets were tested
+            return exists_error(path, in_the_way(path), one_of_many=True)
         return _about(rel, exc)
     if exc.errno == errno.ENOSPC:
         code, hint = "DISK_FULL", "Free space on the disk that holds TOFT_HOME, then try again."
@@ -345,16 +344,22 @@ def _write_error(exc: HandlerError | OSError, rel: str) -> HandlerError:
     )
 
 
-def _partly(exc: HandlerError, scope: str, done: int) -> Issue:
-    """The error that stopped the call once files were written, and what to do about them."""
+def _partly(exc: HandlerError, path: ScopedPath, p: WriteFilesParams, done: int) -> Issue:
+    """The error that stopped the call at `path` once files were written, and what to do.
+    The rule that finishes the call is its own: after `overwrite`, `skip` would keep the old
+    files and say success. A call with `fail` finds its own files there, and skips them."""
     were = "1 file before it was" if done == 1 else f"{done} files before it were"
-    cause = CLOSE_HINT if exc.code == "RESOURCE_BUSY" else exc.hint
+    rule = "overwrite" if p.if_exists == "overwrite" else "skip"
+    if exc.code == "FILE_EXISTS" and in_the_way(path) is None:
+        then = ", which keeps that file as it is"
+    else:
+        cause = CLOSE_HINT if exc.code == "RESOURCE_BUSY" else exc.hint
+        then = f" once the cause is fixed. {cause or ''}".rstrip()
     return Issue(
         exc.code,
         f"{exc.message}; {were} written",
-        f"Trash them with toft storage trash {scope} PATH (each path in `written`), or keep "
-        "them and run the call again with --if-exists skip (if_exists='skip') once the cause "
-        f"is fixed. {cause or ''}".rstrip(),
+        f"Trash them with toft storage trash {p.scope} PATH (each path in `written`), or keep "
+        f"them and run the call again with --if-exists {rule} (if_exists='{rule}'){then}",
         exc.category,
     )
 
