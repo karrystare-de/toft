@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Screen 28: a level's runs, live and past, newest first, with filters.
-import { computed, shallowRef, useTemplateRef} from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'

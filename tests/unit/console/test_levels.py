@@ -301,7 +301,8 @@ def test_a_level_with_a_session_is_counted_through_it(start):
 
     up = start(open_reader=open_reader)
     assert up.browser.get(COUNTS).status == 200
-    assert up.opened == [] and [(r.level, r.closed) for r in readers] == [("acme", True)]
+    assert up.opened == [] and [r.level for r in readers] == ["acme"]
+    assert until(lambda: readers[0].closed)  # by its own thread, once it answered
     assert up.browser.get(runs("acme")).status == 200
     assert up.browser.get(COUNTS).status == 200
     assert len(readers) == 1 and [c[1] for c in up.calls] == ["runs.list", "runs.counts"]

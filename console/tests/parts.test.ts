@@ -80,6 +80,20 @@ describe('a list screen', () => {
     await settled()
     expect(field.value).toBe('')
   })
+  it.each([['', 'cleared'], ['?text=o', 'cleared'], ['?text=o', 'back']])(
+    'what is typed is dropped with the filters: from %s, %s', async (from, how) => {
+      ARTIFACTS.pages = page('artifacts', Artifacts)
+      const shown = await open(`/l/acme/artifacts${from}`, answers)
+      if (how === 'back') await shown.click(shown.the('b', 'clear')) // so that back has a text again
+      const field = shown.the('input[type=search]', 'Find') as HTMLInputElement
+      field.value = 'orders'
+      field.dispatchEvent(new Event('input'))
+      await later(100) // not yet asked for
+      if (how === 'back') history.back()
+      else shown.the('b', from ? 'clear' : 'all').click()
+      await later(1000)
+      expect([field.value, location.search]).toEqual(how === 'back' ? ['o', '?text=o'] : ['', ''])
+    })
 })
 
 it('Global opens its own page once it has one, and the others still ask for a level', async () => {
