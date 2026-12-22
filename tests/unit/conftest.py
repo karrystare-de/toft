@@ -43,7 +43,7 @@ from toft.dispatch import RunStart
 from toft.dispatch.channel import write_frame
 from toft.dispatch.jobs import GRANTS_VERSION, STOP_FILE
 from toft.notebook import machine
-from toft.runs.catalog import RunHistory, RunsConfig
+from toft.runs.catalog import RunCatalog, RunHistory, RunsConfig, job_running
 from toft.session import Session
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 from toft.testing import folder_link
@@ -431,6 +431,8 @@ def start_job(tmp_path, process_watch) -> Callable[..., JobRecord]:
         )
         with SessionsCatalog.for_tenant(tenant) as catalog:
             catalog.job_started(job)
+        with RunCatalog.for_tenant(tenant) as runs:  # as the executor says of each job
+            job_running(runs, job.run_id, worker.pid, job.runtime)
         return job
 
     return start

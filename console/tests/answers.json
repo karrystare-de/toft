@@ -1,0 +1,747 @@
+{
+  "start": {
+    "levels": [
+      {
+        "name": "personal",
+        "display_name": null,
+        "status": "active",
+        "current": false
+      },
+      {
+        "name": "acme",
+        "display_name": null,
+        "status": "active",
+        "current": true
+      },
+      {
+        "name": "old",
+        "display_name": null,
+        "status": "archived",
+        "current": false
+      }
+    ],
+    "selected": "acme",
+    "version": "1.2.3"
+  },
+  "runs": {
+    "runs": [
+      {
+        "run_id": "01K00000000000000000000015",
+        "operation": "runs.cancel",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": null,
+        "about": "01K00000000000000000000012",
+        "module": "runs",
+        "runs_in": "main",
+        "environment": null,
+        "opened_by": "console",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000013",
+        "operation": "echo.register",
+        "level": "tenant",
+        "status": "running",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": null,
+        "about": null,
+        "module": "echo",
+        "runs_in": "etl",
+        "environment": null,
+        "opened_by": null,
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000012",
+        "operation": "echo.register",
+        "level": "tenant",
+        "status": "cancelled",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": null,
+        "about": null,
+        "module": "echo",
+        "runs_in": "etl",
+        "environment": null,
+        "opened_by": null,
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000010",
+        "operation": "vault.resolve",
+        "level": "tenant",
+        "status": "failed",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": "01K00000000000000000000009",
+        "about": "erp",
+        "module": "vault",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": "db.list"
+      },
+      {
+        "run_id": "01K00000000000000000000009",
+        "operation": "db.list",
+        "level": "tenant",
+        "status": "failed",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 1,
+        "parent": null,
+        "about": "erp",
+        "module": "db",
+        "runs_in": null,
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000008",
+        "operation": "storage.show",
+        "level": "tenant",
+        "status": "failed",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": null,
+        "about": "nowhere",
+        "module": "storage",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000007",
+        "operation": "artifacts.register",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": "01K00000000000000000000005",
+        "about": "scope",
+        "module": "artifacts",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": "storage.create"
+      },
+      {
+        "run_id": "01K00000000000000000000005",
+        "operation": "storage.create",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 1,
+        "parent": null,
+        "about": "scratch",
+        "module": "storage",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      },
+      {
+        "run_id": "01K00000000000000000000004",
+        "operation": "artifacts.register",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 0,
+        "parent": "01K00000000000000000000002",
+        "about": "scope",
+        "module": "artifacts",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": "storage.create"
+      },
+      {
+        "run_id": "01K00000000000000000000002",
+        "operation": "storage.create",
+        "level": "tenant",
+        "status": "success",
+        "started": "2026-12-22 14:00:00",
+        "duration": "12ms",
+        "children": 1,
+        "parent": null,
+        "about": "raw",
+        "module": "storage",
+        "runs_in": "main",
+        "environment": "prod",
+        "opened_by": "script",
+        "notebook": null,
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "parent_operation": null
+      }
+    ],
+    "more": false,
+    "warnings": []
+  },
+  "counts": {
+    "counts": [
+      {
+        "filter": "total",
+        "value": null,
+        "runs": 10
+      },
+      {
+        "filter": "status",
+        "value": "success",
+        "runs": 5
+      },
+      {
+        "filter": "status",
+        "value": "failed",
+        "runs": 3
+      },
+      {
+        "filter": "status",
+        "value": "cancelled",
+        "runs": 1
+      },
+      {
+        "filter": "status",
+        "value": "running",
+        "runs": 1
+      },
+      {
+        "filter": "module",
+        "value": "storage",
+        "runs": 3
+      },
+      {
+        "filter": "module",
+        "value": "echo",
+        "runs": 2
+      },
+      {
+        "filter": "module",
+        "value": "artifacts",
+        "runs": 2
+      },
+      {
+        "filter": "module",
+        "value": "db",
+        "runs": 1
+      },
+      {
+        "filter": "module",
+        "value": "vault",
+        "runs": 1
+      },
+      {
+        "filter": "module",
+        "value": "runs",
+        "runs": 1
+      },
+      {
+        "filter": "in_environment",
+        "value": "prod",
+        "runs": 7
+      },
+      {
+        "filter": "in_environment",
+        "value": "-",
+        "runs": 3
+      },
+      {
+        "filter": "runtime",
+        "value": "main",
+        "runs": 8
+      },
+      {
+        "filter": "runtime",
+        "value": "etl",
+        "runs": 2
+      },
+      {
+        "filter": "opened_by",
+        "value": "script",
+        "runs": 7
+      },
+      {
+        "filter": "opened_by",
+        "value": "-",
+        "runs": 2
+      },
+      {
+        "filter": "opened_by",
+        "value": "console",
+        "runs": 1
+      }
+    ],
+    "warnings": []
+  },
+  "run": {
+    "succeeded": {
+      "run_id": "01K00000000000000000000002",
+      "operation": "storage.create",
+      "status": "success",
+      "module": "storage",
+      "caller": null,
+      "parent_run_id": null,
+      "tenant": "acme",
+      "level": "tenant",
+      "environment": "prod",
+      "runs_in": "main",
+      "session_id": "01K00000000000000000000001",
+      "opened_by": "script",
+      "notebook": null,
+      "job": false,
+      "started_at": "2026-12-22T14:00:00.000+00:00",
+      "finished_at": "2026-12-22T14:00:07.000+00:00",
+      "duration": "12ms",
+      "params": {
+        "scope": "raw",
+        "kind": "folder",
+        "alias": null,
+        "classification": null,
+        "purpose": null,
+        "project": null
+      },
+      "result": {
+        "schema_version": 1,
+        "run_id": "01K00000000000000000000002",
+        "operation": "storage.create",
+        "status": "success",
+        "report": {},
+        "warnings": [],
+        "errors": [],
+        "metrics": {},
+        "classification": null,
+        "artifacts": [
+          "01K00000000000000000000003"
+        ]
+      },
+      "artifacts": [
+        {
+          "id": "01K00000000000000000000003",
+          "type": "scope",
+          "name": "raw",
+          "read_only": false
+        }
+      ],
+      "children": [
+        {
+          "run_id": "01K00000000000000000000004",
+          "operation": "artifacts.register",
+          "level": "tenant",
+          "status": "success",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms"
+        }
+      ],
+      "warnings": []
+    },
+    "failed": {
+      "run_id": "01K00000000000000000000008",
+      "operation": "storage.show",
+      "status": "failed",
+      "module": "storage",
+      "caller": null,
+      "parent_run_id": null,
+      "tenant": "acme",
+      "level": "tenant",
+      "environment": "prod",
+      "runs_in": "main",
+      "session_id": "01K00000000000000000000001",
+      "opened_by": "script",
+      "notebook": null,
+      "job": false,
+      "started_at": "2026-12-22T14:00:00.000+00:00",
+      "finished_at": "2026-12-22T14:00:07.000+00:00",
+      "duration": "12ms",
+      "params": {
+        "scope": "nowhere",
+        "size": false
+      },
+      "result": {
+        "schema_version": 1,
+        "run_id": "01K00000000000000000000008",
+        "operation": "storage.show",
+        "status": "failed",
+        "report": {},
+        "warnings": [],
+        "errors": [
+          {
+            "code": "SCOPE_NOT_FOUND",
+            "message": "no scope 'nowhere'",
+            "hint": "See them all: toft storage list",
+            "category": "NOT_FOUND"
+          }
+        ],
+        "metrics": {},
+        "classification": null,
+        "artifacts": []
+      },
+      "artifacts": [],
+      "children": [],
+      "warnings": []
+    },
+    "reached_no_runtime": {
+      "run_id": "01K00000000000000000000009",
+      "operation": "db.list",
+      "status": "failed",
+      "module": "db",
+      "caller": null,
+      "parent_run_id": null,
+      "tenant": "acme",
+      "level": "tenant",
+      "environment": "prod",
+      "runs_in": null,
+      "session_id": "01K00000000000000000000001",
+      "opened_by": "script",
+      "notebook": null,
+      "job": false,
+      "started_at": "2026-12-22T14:00:00.000+00:00",
+      "finished_at": "2026-12-22T14:00:07.000+00:00",
+      "duration": "12ms",
+      "params": {
+        "profile": "erp",
+        "schema": null,
+        "pattern": null,
+        "oracle": [],
+        "postgres": []
+      },
+      "result": {
+        "schema_version": 1,
+        "run_id": "01K00000000000000000000009",
+        "operation": "db.list",
+        "status": "failed",
+        "report": {},
+        "warnings": [],
+        "errors": [
+          {
+            "code": "PROFILE_NOT_FOUND",
+            "message": "no profile 'erp'",
+            "hint": "See them: toft vault list; add one: toft vault add NAME --platform PLATFORM (child run 01K00000000000000000000010)",
+            "category": "NOT_FOUND"
+          }
+        ],
+        "metrics": {},
+        "classification": null,
+        "artifacts": []
+      },
+      "artifacts": [],
+      "children": [
+        {
+          "run_id": "01K00000000000000000000010",
+          "operation": "vault.resolve",
+          "level": "tenant",
+          "status": "failed",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms"
+        }
+      ],
+      "warnings": []
+    },
+    "cancelled": {
+      "run_id": "01K00000000000000000000012",
+      "operation": "echo.register",
+      "status": "cancelled",
+      "module": "echo",
+      "caller": null,
+      "parent_run_id": null,
+      "tenant": "acme",
+      "level": "tenant",
+      "environment": null,
+      "runs_in": "etl",
+      "session_id": "01K00000000000000000000001",
+      "opened_by": null,
+      "notebook": null,
+      "job": false,
+      "started_at": "2026-12-22T14:00:00.000+00:00",
+      "finished_at": "2026-12-22T14:00:07.000+00:00",
+      "duration": "12ms",
+      "params": {},
+      "result": {
+        "status": "cancelled",
+        "reason": "cancelled with toft runs cancel",
+        "report": {
+          "runtime": "etl",
+          "installed": "dataset",
+          "ticket_id": "01K00000000000000000000011"
+        }
+      },
+      "artifacts": [],
+      "children": [],
+      "warnings": []
+    },
+    "running": {
+      "run_id": "01K00000000000000000000013",
+      "operation": "echo.register",
+      "status": "running",
+      "module": "echo",
+      "caller": null,
+      "parent_run_id": null,
+      "tenant": "acme",
+      "level": "tenant",
+      "environment": null,
+      "runs_in": "etl",
+      "session_id": "01K00000000000000000000001",
+      "opened_by": null,
+      "notebook": null,
+      "job": true,
+      "started_at": "2026-12-22T14:00:00.000+00:00",
+      "finished_at": null,
+      "duration": "12ms",
+      "params": {},
+      "result": null,
+      "artifacts": [],
+      "children": [],
+      "warnings": []
+    },
+    "artifact_gone": {
+      "run_id": "01K00000000000000000000005",
+      "operation": "storage.create",
+      "status": "success",
+      "module": "storage",
+      "caller": null,
+      "parent_run_id": null,
+      "tenant": "acme",
+      "level": "tenant",
+      "environment": "prod",
+      "runs_in": "main",
+      "session_id": "01K00000000000000000000001",
+      "opened_by": "script",
+      "notebook": null,
+      "job": false,
+      "started_at": "2026-12-22T14:00:00.000+00:00",
+      "finished_at": "2026-12-22T14:00:07.000+00:00",
+      "duration": "12ms",
+      "params": {
+        "scope": "scratch",
+        "kind": "folder",
+        "alias": null,
+        "classification": null,
+        "purpose": null,
+        "project": null
+      },
+      "result": {
+        "schema_version": 1,
+        "run_id": "01K00000000000000000000005",
+        "operation": "storage.create",
+        "status": "success",
+        "report": {},
+        "warnings": [],
+        "errors": [],
+        "metrics": {},
+        "classification": null,
+        "artifacts": [
+          "01K00000000000000000000006"
+        ]
+      },
+      "artifacts": [
+        {
+          "id": "01K00000000000000000000006",
+          "type": null,
+          "name": null,
+          "read_only": null
+        }
+      ],
+      "children": [
+        {
+          "run_id": "01K00000000000000000000007",
+          "operation": "artifacts.register",
+          "level": "tenant",
+          "status": "success",
+          "started": "2026-12-22 14:00:00",
+          "duration": "12ms"
+        }
+      ],
+      "warnings": []
+    },
+    "child": {
+      "run_id": "01K00000000000000000000004",
+      "operation": "artifacts.register",
+      "status": "success",
+      "module": "artifacts",
+      "caller": "storage",
+      "parent_run_id": "01K00000000000000000000002",
+      "tenant": "acme",
+      "level": "tenant",
+      "environment": "prod",
+      "runs_in": "main",
+      "session_id": "01K00000000000000000000001",
+      "opened_by": "script",
+      "notebook": null,
+      "job": false,
+      "started_at": "2026-12-22T14:00:00.000+00:00",
+      "finished_at": "2026-12-22T14:00:07.000+00:00",
+      "duration": "12ms",
+      "params": {
+        "type": "scope",
+        "name": "raw",
+        "kind": null,
+        "made_in": "main",
+        "description": null,
+        "classification": null,
+        "tags": null,
+        "stage": null,
+        "unsorted": false,
+        "id": "01K00000000000000000000003"
+      },
+      "result": {
+        "schema_version": 1,
+        "run_id": "01K00000000000000000000004",
+        "operation": "artifacts.register",
+        "status": "success",
+        "report": {
+          "id": "01K00000000000000000000003"
+        },
+        "warnings": [],
+        "errors": [],
+        "metrics": {},
+        "classification": null,
+        "artifacts": [
+          "01K00000000000000000000003"
+        ]
+      },
+      "artifacts": [
+        {
+          "id": "01K00000000000000000000003",
+          "type": "scope",
+          "name": "raw",
+          "read_only": false
+        }
+      ],
+      "children": [],
+      "warnings": []
+    }
+  },
+  "log": {
+    "live": {
+      "run_id": "01K00000000000000000000013",
+      "operation": "echo.register",
+      "live": true,
+      "start": 0,
+      "end": 15,
+      "size": 15,
+      "log": "reading orders\n",
+      "warnings": []
+    },
+    "none": {
+      "run_id": "01K00000000000000000000002",
+      "operation": "storage.create",
+      "live": false,
+      "log": null,
+      "note": "it wrote nothing to stderr",
+      "warnings": []
+    },
+    "of_a_child": {
+      "run_id": "01K00000000000000000000004",
+      "operation": "artifacts.register",
+      "live": false,
+      "kept_in": "01K00000000000000000000002",
+      "log": null,
+      "note": "a child run keeps no log of its own: what it wrote is in the log of the call it was part of: toft runs log 01K00000000000000000000002",
+      "warnings": []
+    },
+    "cancelled": {
+      "run_id": "01K00000000000000000000012",
+      "operation": "echo.register",
+      "live": false,
+      "log": null,
+      "note": "no log was kept for it: a job cancelled once its kernel is gone leaves none, nor does any run with RunsConfig.max_log_bytes at 0",
+      "warnings": []
+    }
+  },
+  "sessions": {
+    "sessions": [
+      {
+        "token": "01K00000000000000000000016",
+        "tenant": "acme",
+        "environment": null,
+        "notebook": "load.ipynb",
+        "pid": 1234,
+        "opened_at": "2026-12-22T10:00:00+00:00",
+        "last_call_at": null,
+        "expires_at": "2026-12-23T02:00:00+00:00",
+        "status": "open",
+        "closed_at": null,
+        "opened_by": "notebook",
+        "expired": false,
+        "current": false,
+        "jobs": []
+      },
+      {
+        "token": "01K00000000000000000000014",
+        "tenant": "acme",
+        "environment": null,
+        "notebook": null,
+        "pid": 1234,
+        "opened_at": "2026-12-22T10:00:00+00:00",
+        "last_call_at": "2026-12-22T14:00:00+00:00",
+        "expires_at": "2026-12-23T02:00:00+00:00",
+        "status": "open",
+        "closed_at": null,
+        "opened_by": "console",
+        "expired": false,
+        "current": true,
+        "jobs": []
+      },
+      {
+        "token": "01K00000000000000000000001",
+        "tenant": "acme",
+        "environment": "prod",
+        "notebook": null,
+        "pid": 1234,
+        "opened_at": "2026-12-22T10:00:00+00:00",
+        "last_call_at": "2026-12-22T14:00:00+00:00",
+        "expires_at": "2026-12-23T02:00:00+00:00",
+        "status": "open",
+        "closed_at": null,
+        "opened_by": "script",
+        "expired": false,
+        "current": false,
+        "jobs": [
+          {
+            "run_id": "01K00000000000000000000013",
+            "operation": "echo.register",
+            "worker": "running"
+          }
+        ]
+      }
+    ],
+    "warnings": []
+  },
+  "refused": {
+    "error": {
+      "code": "RUN_NOT_FOUND",
+      "message": "no run 01K00000000000000000000017 in this tenant",
+      "hint": "See the recent runs: toft runs list (or name the last one: @last-run)."
+    }
+  }
+}
