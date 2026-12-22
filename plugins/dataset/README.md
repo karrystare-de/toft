@@ -127,6 +127,11 @@ cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
   `allow_classification`; as a job's step, it is refused while the job is planned.
 - **A table that cannot be read** is left out of the views with a `TABLE_SKIPPED` warning
   naming it and its error's code or type.
+- **What `SHOW TABLES` lists.** Each view reads the table's Arrow data, which DuckDB keeps
+  under a name of its own in its `temp` catalog (`__lake_0`, `__lake_1`, ...): `SHOW TABLES`
+  and `information_schema.tables` list those names, and the views under their lakes'
+  schemas. DuckDB cannot hide them, as each view needs its data by name; query the views
+  (`"alias"."table"`), and list the tables with `toft dataset tables`.
 - **Errors keep no values.** An unknown table hints the closest view
   (`Did you mean "sales"."orders"?`), an unknown function says only DuckDB's built-in
   functions run, and an unknown column points to `toft dataset show`. Any other DuckDB error names its type only,
