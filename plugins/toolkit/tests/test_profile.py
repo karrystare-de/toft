@@ -301,24 +301,25 @@ def test_a_file_named_after_a_secret_is_refused(kits, start, needs):
     left_nothing(s, SECRET)
 
 
+NOT_ONE_EACH = [
+    (SECRET, "holds one text"),
+    (json.dumps([SECRET]), "holds one text"),
+    ("[" * 100_000, "holds one text"),
+    (json.dumps({"token": SECRET}), "needs `other`"),
+    (json.dumps({"other": 5}), "`other` is none"),
+    (json.dumps({"other": "x", SECRET: "x"}), "names 1 other(s)"),
+]
+
+
 @PLACES
-@pytest.mark.parametrize(
-    ("secret", "said"),
-    [
-        (SECRET, "holds one text"),
-        (json.dumps([SECRET]), "holds one text"),
-        ("[" * 100_000, "holds one text"),
-        (json.dumps({"token": SECRET}), "needs `other`"),
-        (json.dumps({"other": 5}), "`other` is none"),
-        (json.dumps({"other": "x", SECRET: "x"}), "names 1 other(s)"),
-    ],
-)
-def test_a_secret_that_is_not_one_for_each_field_is_not_ready(kits, start, needs, secret, said):
+def test_a_secret_that_is_not_one_for_each_field_is_not_ready(kits, start, needs):
     s = send(kits, start, needs, script=TWO)
-    add_profile(s, "p", "send", secret=secret)
-    e = error(s.dispatch("toolkit.send", profile="p"), "KIT_NOT_READY")
-    assert said in e.message and "one JSON object, with a text for each of token, other" in e.hint
-    assert "hunter2" not in f"{e.message}{e.hint}"
+    for number, (secret, said) in enumerate(NOT_ONE_EACH):
+        add_profile(s, f"p{number}", "send", secret=secret)
+        e = error(s.dispatch("toolkit.send", profile=f"p{number}"), "KIT_NOT_READY")
+        assert said in e.message
+        assert "one JSON object, with a text for each of token, other" in e.hint
+        assert "hunter2" not in f"{e.message}{e.hint}"
     left_nothing(s, SECRET)
 
 

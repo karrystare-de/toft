@@ -56,15 +56,18 @@ CHANGES = {
 
 
 @PLACES
-@pytest.mark.parametrize("body", CHANGES.values(), ids=CHANGES)
-def test_a_kit_that_changed_its_input_fails_with_nothing_placed(kits, start, needs, body):
-    make_kit(kits, "reader", reader(body), dependencies=needs, interface=WRITES)
+def test_a_kit_that_changed_its_input_fails_with_nothing_placed(kits, start, needs):
+    for number, body in enumerate(CHANGES.values()):
+        make_kit(kits, f"reader{number}", reader(body), dependencies=needs, interface=WRITES)
     s = start()
-    put(s, "in/a.csv", "one,two")
-    res = s.dispatch("toolkit.reader", scope="raw", dir="in", name="a.csv", to_scope="work")
-    e = error(res, "KIT_CHANGED_INPUT")
-    assert "raw:in/a.csv" in e.message and "another program" in e.hint
-    assert tree(folder(s, "work")) == {} and temp_scopes(s) == []
+    for number, how in enumerate(CHANGES):
+        put(s, "in/a.csv", "one,two")
+        asked = {"scope": "raw", "dir": "in", "name": "a.csv", "to_scope": "work"}
+        res = s.dispatch(f"toolkit.reader{number}", **asked)
+        assert [e.code for e in res.errors] == ["KIT_CHANGED_INPUT"], how
+        (e,) = res.errors
+        assert "raw:in/a.csv" in e.message and "another program" in e.hint, how
+        assert tree(folder(s, "work")) == {} and temp_scopes(s) == [], how
     left_nothing(s, "hunter2")
 
 

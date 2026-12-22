@@ -133,34 +133,35 @@ def test_a_dry_run_says_what_it_would_write_and_runs_nothing(kits, start, needs)
     error(s.dispatch("toolkit.upper", dry_run=True, **asked), "FILE_EXISTS")
 
 
+REFUSED = [
+    ({"scope": "raw", "name": "none.txt"}, "FILE_NOT_FOUND"),
+    ({"scope": "raw", "name": "*.txt"}, "INVALID_PARAMS"),
+    ({"scope": "raw", "name": "in"}, "NOT_A_FILE"),
+    ({"scope": "raw"}, "INVALID_PARAMS"),
+    ({}, "INVALID_PARAMS"),
+    ({"scope": "raw", "dir": "../work", "name": "a.txt"}, "PATH_OUTSIDE_SCOPE"),
+    ({"outside": "no/such/file.txt"}, "FILE_NOT_FOUND"),
+    ({"scope": "raw", "name": "a.txt", "times": "six"}, "INVALID_PARAMS"),
+    ({"scope": "raw", "name": "a.txt", "to_name": "../x"}, "INVALID_PARAMS"),
+    ({"scope": "raw", "name": "a.txt", "to_name": "CON"}, "INVALID_NAME"),
+    ({"scope": "raw", "name": "a.txt", "to_dir": "../.."}, "INVALID_PARAMS"),
+    ({"scope": "raw", "name": "a.txt", "to_scope": "nowhere"}, "SCOPE_NOT_FOUND"),
+    ({"scope": "raw", "name": "a.txt", "to_name": "there.txt"}, "FILE_EXISTS"),
+]
+
+
 @PLACES
-@pytest.mark.parametrize(
-    ("given", "code"),
-    [
-        ({"scope": "raw", "name": "none.txt"}, "FILE_NOT_FOUND"),
-        ({"scope": "raw", "name": "*.txt"}, "INVALID_PARAMS"),
-        ({"scope": "raw", "name": "in"}, "NOT_A_FILE"),
-        ({"scope": "raw"}, "INVALID_PARAMS"),
-        ({}, "INVALID_PARAMS"),
-        ({"scope": "raw", "dir": "../work", "name": "a.txt"}, "PATH_OUTSIDE_SCOPE"),
-        ({"outside": "no/such/file.txt"}, "FILE_NOT_FOUND"),
-        ({"scope": "raw", "name": "a.txt", "times": "six"}, "INVALID_PARAMS"),
-        ({"scope": "raw", "name": "a.txt", "to_name": "../x"}, "INVALID_PARAMS"),
-        ({"scope": "raw", "name": "a.txt", "to_name": "CON"}, "INVALID_NAME"),
-        ({"scope": "raw", "name": "a.txt", "to_dir": "../.."}, "INVALID_PARAMS"),
-        ({"scope": "raw", "name": "a.txt", "to_scope": "nowhere"}, "SCOPE_NOT_FOUND"),
-        ({"scope": "raw", "name": "a.txt", "to_name": "there.txt"}, "FILE_EXISTS"),
-    ],
-)
-def test_what_a_call_may_not_ask_is_refused_before_the_kit_runs(kits, start, needs, given, code):
+def test_what_a_call_may_not_ask_is_refused_before_the_kit_runs(kits, start, needs):
     make_kit(kits, "upper", NEVER, dependencies=needs, interface="writes = true")
     s = start()
     put(s, "a.txt", "abc")
     put(s, "in/b.txt", "abc")
     put(s, "there.txt", "mine", scope="work")
-    asked = {"to_scope": "work", "to_name": "o.txt", **given}
-    error(s.dispatch("toolkit.upper", **asked), code)
-    assert tree(folder(s, "work")) == {"there.txt": "mine"} and temp_scopes(s) == []
+    for given, code in REFUSED:  # in one session: opening one is most of a call's time
+        asked = {"to_scope": "work", "to_name": "o.txt", **given}
+        res = s.dispatch("toolkit.upper", **asked)
+        assert [e.code for e in res.errors] == [code], given
+        assert tree(folder(s, "work")) == {"there.txt": "mine"} and temp_scopes(s) == [], given
 
 
 @PLACES
