@@ -118,6 +118,25 @@ def open_table(found: Located) -> Any:
     return table
 
 
+def refuse_missing_files(found: Located, table: Any) -> None:
+    """TABLE_UNREADABLE when a data file the opened version names is not in the table's
+    folder. A read the log's statistics prune opens no file, so it would find nothing wrong:
+    a `not_null` check of a table whose files are gone would pass."""
+    paths = table.get_add_actions(flatten=True).column("path").to_pylist()
+    gone = sum(1 for path in paths if not (found.path / path).is_file())
+    if gone:
+        ref = found.ref
+        were = "data file of" if gone == 1 else "data files of"
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "TABLE_UNREADABLE",
+            f"{gone} {were} {ref.name} (version {table.version()}) "
+            f"{'is' if gone == 1 else 'are'} missing",
+            "The table's folder was changed outside toft: put its files back from a backup, "
+            f"or read a version whose files are all there (toft dataset history {ref.name}).",
+        )
+
+
 def arrow_value(value: Any) -> pa.Table | pa.RecordBatchReader:
     """The rows a write was given: a Table, a RecordBatch (as a table) or a reader."""
     import pyarrow as pa

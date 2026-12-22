@@ -226,13 +226,37 @@ def test_stats_counts_every_null_exactly(s):
     assert columns["id"]["count"] == 200_001
 
 
-def test_stats_of_a_damaged_table_names_the_error_s_type_only(s):
-    ok(write(s, "sales.orders", orders()))
+GONE_RULES = [
+    {"type": "not_null", "column": "id"},  # the log's statistics alone say: no file is read
+    {"type": "range", "column": "id", "min": 0},
+    {"type": "columns", "expect": {"id": "integer"}},  # no query at all
+    {"type": "row_count", "min": 1},
+]
+
+
+@pytest.mark.parametrize("rule", GONE_RULES, ids=[r["type"] for r in GONE_RULES])
+def test_stats_check_and_reconcile_of_a_table_whose_files_are_gone_fail_alike(s, rule):
+    ok(write(s, "sales.orders", pa.table({"id": [1, 2]})))
     for data in (lake_folder(s) / "orders").glob("*.parquet"):
-        data.unlink()  # the log still names the files: reading them fails inside the driver
-    e = error(stats(s, "sales.orders"))
-    assert e.code != "UNEXPECTED_ERROR"
-    assert_no_host_path(e.message, e.hint)
+        data.unlink()  # the log still names them
+    failed = [
+        error(stats(s, "sales.orders")),
+        error(check(s, "sales.orders", rules=[rule])),
+        error(
+            s.dispatch("dataset.reconcile", left="sales.orders", right="sales.orders", keys=["id"])
+        ),
+    ]
+    assert {(e.code, e.category, e.message, e.hint) for e in failed} == {
+        (
+            "TABLE_UNREADABLE",
+            ErrorCategory.EXTERNAL,
+            "1 data file of sales.orders (version 0) is missing",
+            failed[0].hint,
+        )
+    }
+    assert "backup" in failed[0].hint and "toft dataset history sales.orders" in failed[0].hint
+    for e in failed:
+        assert_no_host_path(e.message, e.hint)
 
 
 def test_stats_and_check_read_version_n(s):

@@ -59,8 +59,10 @@ def sandboxed(spill: ScopedPath) -> Any:
 
 
 def _register(con: Any, found: Located, name: str) -> int:
-    """The table at its version (`@N`, else the latest) as view `name`; that version."""
+    """The table at its version (`@N`, else the latest) as view `name`, every data file it
+    names there (`refuse_missing_files`); that version."""
     table = tables.open_table(found)
+    tables.refuse_missing_files(found, table)
     con.register(name, table.to_pyarrow_dataset())
     return table.version()
 
