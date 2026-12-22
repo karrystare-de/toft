@@ -28,7 +28,7 @@ from toft.dispatch.named import ranges
 from toft_query.binds import matched
 from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
-from toft_query.diff import text_diff
+from toft_query.diff import TextDiff, text_diff
 from toft_query.listing import LINE, found, levels
 from toft_query.params import (
     DiffParams,
@@ -227,9 +227,10 @@ class Diff(QueryHandler):
             "b": p.b,
             "added": diff.added,
             "removed": diff.removed,
+            "coarse": diff.coarse,
             "diff": diff.text,
         }
-        return Outcome(report=report)
+        return Outcome(report=report, warnings=tuple(told_of_diff(diff, p.a, p.b)))
 
 
 class Rename(QueryHandler):
@@ -368,6 +369,23 @@ class QueryFetchMany(QueryFetch):
         at, params = self.call(request)
         call = HandOff(self.operation, params)
         return Outcome(report=self.source(at), value=call)
+
+
+def told_of_diff(diff: TextDiff, a: int, b: int) -> Iterator[Issue]:
+    """What a reader of the diff's text would not see in it."""
+    if diff.coarse:
+        yield Issue(
+            "DIFF_COARSE",
+            "the texts have too many equal lines to compare every pair: the diff is true, but "
+            "its blocks of changed lines hold lines that did not change",
+        )
+    if diff.endings:
+        which = f"line{'s' * (len(diff.endings) > 1)} {ranges(diff.endings)} of revision {b}"
+        differ = "differ" if len(diff.endings) > 1 else "differs"
+        yield Issue(
+            "LINE_ENDINGS",
+            f"{which} {differ} from revision {a}'s only in how a line ends: `\\r\\n` or `\\n`",
+        )
 
 
 def told(name: LevelName, saved: Saved) -> Iterator[Issue]:

@@ -238,13 +238,26 @@ def test_diff_says_what_changed(s):
     refused(s.dispatch("query.diff", name="orders", a=1, b=3), "QUERY_NOT_FOUND")
 
 
-def test_diff_of_two_large_texts_answers(s):
+def test_diff_says_when_its_answer_is_coarse(s):
     save(s, sql="SELECT 1\n" + "-- a\n-- b\n" * 90_000)
     save(s, sql="SELECT 2\n" + "-- b\n-- b\n-- a\n" * 60_000)
     start = time.perf_counter()
-    got = ok(s.dispatch("query.diff", name="orders", a=1, b=2))
-    assert got["added"] > 0 and got["diff"].startswith("--- orders revision 1\n")
+    res = s.dispatch("query.diff", name="orders", a=1, b=2)
     assert time.perf_counter() - start < 30
+    assert res.report["coarse"] is True and res.report["added"] > 0
+    (w,) = res.warnings
+    assert w.code == "DIFF_COARSE" and "hold lines that did not change" in w.message
+
+
+def test_diff_names_the_lines_that_differ_only_in_how_they_end(s):
+    """A terminal shows both of them as the same text."""
+    save(s, sql="SELECT id\r\nFROM orders\r\nWHERE id = 1\r\n")
+    save(s, sql="SELECT id\nFROM orders\nWHERE id = 2\n")
+    res = s.dispatch("query.diff", name="orders", a=1, b=2)
+    (w,) = res.warnings
+    assert w.code == "LINE_ENDINGS" and "lines 1-2 of revision 2" in w.message
+    assert "`\\r\\n`" in w.message
+    assert ok(s.dispatch("query.diff", name="orders", a=1, b=1))["coarse"] is False
 
 
 # -- rename ----------------------------------------------------------------------------------

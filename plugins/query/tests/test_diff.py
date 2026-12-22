@@ -49,6 +49,48 @@ def test_a_diff_applied_to_the_first_text_gives_the_second():
         assert (found.text == "") == (a == b)
 
 
+def unions(n: int) -> list[str]:
+    """One SELECT for each of `n` rows: every second line is the same."""
+    return [x for i in range(n) for x in (f"SELECT {i} AS id FROM dual", "UNION ALL")][:-1]
+
+
+TEXTS = {
+    "unions-599": unions(300),
+    "unions-3999": unions(2000),
+    "columns-7200": [f"  col_{i}," for i in range(7200)],
+    "columns-10000": [f"  col_{i}," for i in range(10_000)],
+    "half-the-same-20000": ["  AND TRUE"] * 10_000 + [f"  AND a > {i}" for i in range(10_000)],
+}
+
+
+@pytest.mark.parametrize("name", TEXTS)
+def test_an_edit_of_the_first_and_the_last_line_is_two_changes_however_long_the_text(name):
+    lines = TEXTS[name]
+    new = [f"{lines[0]} -- edited", *lines[1:-1], f"{lines[-1]} -- edited"]
+    a, b = "\n".join(lines), "\n".join(new)
+    start = time.perf_counter()
+    found = text_diff(a, b, before="a", after="b")
+    assert time.perf_counter() - start < 10
+    assert (found.added, found.removed, found.coarse) == (2, 2, False)
+    assert applied(a, found.text) == b
+
+
+def test_a_diff_with_equal_lines_taken_out_and_put_in_says_it_is_coarse():
+    a, b = "a\nb\n" * 90_000, "b\nb\na\n" * 60_000
+    found = text_diff("x\n" + a, "y\n" + b, before="a", after="b")
+    assert found.coarse and applied("x\n" + a, found.text) == "y\n" + b
+    assert not text_diff("a\n" * 9, "b\n" * 9, before="a", after="b").coarse
+
+
+def test_lines_that_differ_only_in_how_they_end_are_named():
+    a = "SELECT id\r\nFROM orders\r\nWHERE id = 1\r\nORDER BY id"
+    b = "SELECT id\nFROM orders\nWHERE id = 2\r\nORDER BY id\n"
+    found = text_diff(a, b, before="a", after="b")
+    assert found.endings == (1, 2)  # the last has a mark of its own: no newline at the end
+    assert text_diff(b, a, before="b", after="a").endings == (1, 2)
+    assert applied(a, found.text) == b
+
+
 def test_only_a_newline_ends_a_line():
     a, b = "SELECT 'x\x0cy\u2028z'\r\n", "SELECT 'x\x0cy\u2028Z'\n"
     found = text_diff(a, b, before="a", after="b")

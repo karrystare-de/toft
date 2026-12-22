@@ -81,6 +81,11 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   `toft.init(query=QueriesConfig(max_text_bytes=5_000_000))`). A query is written for one engine:
   saving it for another is `ENGINE_MISMATCH`, so give that text another name. Run history
   keeps the revision's number and sha256, never the text or the description.
+- **`diff`** gives a unified diff, which `patch` takes. Lines that differ only in ending with
+  `\r\n` or `\n` look the same in a terminal, so a `LINE_ENDINGS` warning names them. Two long
+  texts of the same few lines over and over are not compared pair by pair: `coarse` is true
+  then, with a `DIFF_COARSE` warning, and the diff, true all the same, takes out and puts in
+  lines that did not change.
 - **What a save refuses:** SQL whose binds can't be read (`SQL_UNREADABLE`: an unended quote or
   comment, a bind with no name such as `?` or `:1`), and SQL that holds a password or a token
   (`SECRET_IN_TEXT`: a query runs with a profile, and a value it needs is a bind). It does not

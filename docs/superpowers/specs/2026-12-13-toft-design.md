@@ -5142,7 +5142,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - `save(name, sql, engine, description=None)`, which registers a `query` artifact;
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
-    latest SQL (as whole words), a name first;
+    latest SQL (as whole words), a name first. A diff is `difflib`'s, within a bound on its
+    steps; past it the report says `coarse`;
   - `doctor(repair=False)`: the search index out of step (repair makes it again), files no row
     names (repair reads them in as revisions), revisions whose file is gone or changed, and
     from a tenant an outdated personal catalog;
