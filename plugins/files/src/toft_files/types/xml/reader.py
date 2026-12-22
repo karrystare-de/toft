@@ -46,6 +46,7 @@ from toft.dispatch import XmlOptions
 from toft.dispatch.files import arrow_type
 from toft_files.configs import FilesConfig
 from toft_files.reading import (
+    MAX_DEPTH,
     CastFailed,
     Tagged,
     Warn,
@@ -64,7 +65,6 @@ if TYPE_CHECKING:
 
 CODE = "XML_UNREADABLE"
 SEEN = 1_000  # the element paths kept, while no record is found, for RECORD_PATH_NOT_FOUND
-MAX_DEPTH = 256  # no data nests deeper; a file that does would cost time and stack per level
 UNSAFE_HINT = (
     "Export the file again without entity declarations (a DTD inside <!DOCTYPE ... [ ]>): "
     "toft never expands XML entities nor fetches outside ones."

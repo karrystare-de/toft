@@ -18,8 +18,9 @@ as CSV's. A key
 first seen after the sample fails with SCHEMA_DRIFT rather than being dropped, and so does a
 value the sample's type cannot hold exactly: text in a column the sample made numeric is never
 cast ("0012" is not 12; text is cast only into a column `types` sets); a key twice in
-one object warns JSON_DUPLICATE_KEY (the last value is kept). Messages name the file, the
-line or record and the column, never a value.
+one object warns JSON_DUPLICATE_KEY (the last value is kept). A document or line nested
+deeper than MAX_DEPTH is JSON_TOO_DEEP, found before it is parsed (parsing recurses once a
+level). Messages name the file, the line or record and the column, never a value.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ import codecs
 import difflib
 import itertools
 import json
+import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, Inexact, InvalidOperation, localcontext
@@ -40,6 +42,7 @@ from toft.dispatch.files import arrow_type
 from toft_files.configs import FilesConfig
 from toft_files.reading import (
     INT64,
+    MAX_DEPTH,
     Tagged,
     Warn,
     chunks,
@@ -53,6 +56,10 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 CODE = "JSON_UNREADABLE"  # a JSON or JSON Lines file that can't be read as JSON, or opened
+# a JSON string (its brackets are text, not nesting), and every byte but a bracket
+_STRING = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL)
+_NOT_BRACKETS = bytes(b for b in range(256) if b not in b"[]{}")
+_STEP = {ord("["): 1, ord("{"): 1, ord("]"): -1, ord("}"): -1}
 
 
 @dataclass(frozen=True)
@@ -109,6 +116,8 @@ def _lines(index: int, item: Input, options: JsonOptions, plan: _Plan) -> Iterat
     with file:
         for number, raw in enumerate(file, 1):
             line = raw.removeprefix(codecs.BOM_UTF8) if number == 1 else raw
+            if _too_deep(line) is not None:
+                raise _deep(item, number)
             try:
                 text = line.decode("utf-8")
                 if not text.strip():
@@ -129,6 +138,8 @@ def _document(index: int, item: Input, options: JsonOptions, plan: _Plan) -> Ite
             data = file.read()
     except OSError as exc:
         raise unreadable(CODE, item.label, exc) from None
+    if (line := _too_deep(data)) is not None:
+        raise _deep(item, line)
     try:
         document = plan.loads(data.decode("utf-8-sig"))
     except UnicodeDecodeError:
@@ -152,6 +163,32 @@ def _document(index: int, item: Input, options: JsonOptions, plan: _Plan) -> Ite
         raise _not_records(item, document, bool(path))
     for number, value in enumerate(document, 1):
         yield _Record(index, f"record {number}", value)
+
+
+def _too_deep(data: bytes) -> int | None:
+    """The line where `data`'s JSON first nests deeper than MAX_DEPTH, or None: brackets
+    counted outside strings, without recursing (UTF-8 never puts a bracket's byte inside
+    another character). The common case, no deeper, costs one pass in C."""
+    stripped = _STRING.sub(b'""', data)
+    brackets = stripped.translate(None, _NOT_BRACKETS)
+    steps = map(_STEP.__getitem__, brackets)
+    if max(itertools.accumulate(steps), default=0) <= MAX_DEPTH:
+        return None
+    depth = 0
+    for found in re.finditer(rb"[\[\]{}]", stripped):
+        depth += _STEP[found.group()[0]]
+        if depth > MAX_DEPTH:
+            return stripped.count(b"\n", 0, found.start()) + 1
+    raise AssertionError("unreachable: the brackets nest deeper than MAX_DEPTH")
+
+
+def _deep(item: Input, line: int) -> HandlerError:
+    return _bad(
+        "JSON_TOO_DEEP",
+        f"{item.label}: line {line} nests more than {MAX_DEPTH} deep, which files does not read",
+        "Data never nests that deep: check that it is the file you meant, or flatten it "
+        "before reading.",
+    )
 
 
 class _Plan:

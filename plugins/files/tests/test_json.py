@@ -246,3 +246,28 @@ def test_the_files_of_a_pattern_share_the_first_file_s_keys(s):
     put(s, "n/c.jsonl", "")
     res = ok(fetch(s, "n/*.jsonl"))
     assert res.value.column_names == ["id", "x"] and res.value.num_rows == 3
+
+
+def test_a_document_nested_past_the_limit_is_refused_naming_the_line(s):
+    """A hostile document nests 100,000 deep: refused before it is parsed (parsing it would
+    recurse), with the file and the line, never as a bug in toft."""
+    put(s, "deep.json", "[\n" + "[" * 100_000 + "]" * 100_000 + "\n]")
+    e = error(fetch(s, "deep.json"))
+    assert e.code == "JSON_TOO_DEEP"
+    assert "deep.json" in e.message and "line 2" in e.message and "256" in e.message
+    put(s, "fine.json", '[{"a": ' + "[" * 250 + "]" * 250 + "}]")  # under the limit: read
+    assert ok(fetch(s, "fine.json", json={"flatten": "none"})).value.num_rows == 1
+    put(s, "objects.json", '[{"a": ' + '{"b": ' * 250 + "1" + "}" * 250 + "}]")
+    for flatten in ("dotted", "struct", "none"):
+        assert ok(fetch(s, "objects.json", json={"flatten": flatten})).value.num_rows == 1
+
+
+def test_brackets_in_text_are_not_nesting(s):
+    put(s, "text.json", '[{"a": "' + "[{" * 1000 + '\\"]"}]')
+    assert ok(fetch(s, "text.json")).value.column("a").to_pylist() == ["[{" * 1000 + '"]']
+
+
+def test_a_line_nested_past_the_limit_is_refused_naming_it(s):
+    put(s, "deep.jsonl", '{"a": 1}\n' + '{"a":' * 100_000 + "1" + "}" * 100_000 + "\n")
+    e = error(fetch(s, "deep.jsonl"))
+    assert e.code == "JSON_TOO_DEEP" and "deep.jsonl" in e.message and "line 2" in e.message

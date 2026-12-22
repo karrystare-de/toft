@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 Warn = Callable[[Issue], None]
 Tagged = Iterator[tuple[int, "pa.RecordBatch"]]
 INT64 = (-(2**63), 2**63 - 1)  # the whole numbers int64 holds
+MAX_DEPTH = 256  # no data nests deeper; a file that does would cost time and stack per level
 # what `unreadable` says to do: about a file held open, one the user may not read, or else
 HELD_OPEN_HINT = (
     "Close the program that has it open (Excel holds a file it shows), then read it again."
