@@ -211,13 +211,14 @@ jobs:
         if: steps.scope.outputs.skip != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
-          node-version: "22.14.0"
+          node-version: "22.18.0"  # the oldest console/package.json takes
           cache: npm
           cache-dependency-path: console/package-lock.json
       - name: Install the locked packages
         if: steps.scope.outputs.skip != 'true'
         working-directory: console
-        run: npm ci --ignore-scripts
+        # strict: a package that takes only a newer Node fails here, not on somebody's machine
+        run: npm ci --ignore-scripts --engine-strict
       - name: Lint, types and tests
         if: steps.scope.outputs.skip != 'true'
         working-directory: console

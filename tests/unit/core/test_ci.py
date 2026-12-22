@@ -253,13 +253,26 @@ def test_the_console_job_holds_the_front_end_to_its_checks_and_its_committed_bui
     ]
     node, install, checks, build = _jobs(CI)["console"][3:]
     assert re.search(r"uses: actions/setup-node@[0-9a-f]{40}  # v", node)
-    assert _run_lines(install) == ["npm ci --ignore-scripts"]
+    assert _run_lines(install) == ["npm ci --ignore-scripts --engine-strict"]
     assert _run_lines(checks) == ["npm run lint", "npm run types", "npm run test"]
     assert _run_lines(build)[0] == "npm run build"
     assert "src/toft/console/web status --porcelain -- ." in build and "exit 1" in build
     assert "working-directory: console" in install and "working-directory: console" in checks
     scripts = json.loads((ROOT / "console" / "package.json").read_text(encoding="utf-8"))["scripts"]
     assert {"lint", "types", "test", "build", "check"} <= scripts.keys()
+
+
+def test_the_console_job_builds_with_the_oldest_node_the_front_end_takes():
+    """And its install fails on a package that takes only a newer one (--engine-strict): npm
+    only warns of it otherwise."""
+    console = ROOT / "console"
+    package = json.loads((console / "package.json").read_text(encoding="utf-8"))
+    oldest = package["engines"]["node"].removeprefix(">=")
+    job = _job_texts(CI)["console"]
+    assert f'node-version: "{oldest}"' in job
+    assert f"Node ({oldest.removesuffix('.0')} or later)" in (console / "README.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_console_job_ends_within_five_minutes():
