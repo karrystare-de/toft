@@ -10,7 +10,7 @@ hostile archive is refused before anything is written.
 
 **Blocked by:** 35 Reading files into Arrow
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "files (`toft-files`)", "Settled when it was built (Task 24a)", "Settled when it
 was built (Task 24b)", "`storage.write_files`", "Writing files (`FileTarget`)", "Who does
