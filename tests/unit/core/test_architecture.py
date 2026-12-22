@@ -331,6 +331,26 @@ def test_a_kits_extra_is_no_feature_package(tmp_path):
     assert arch.feature_packages(tmp_path) == {"mine": (("toolkit", "own"),)}
 
 
+def test_the_toolkit_plugins_own_code_imports_no_kits_package(tmp_path):
+    """Its extra installs one for the kit's script, in a runtime made for that kit: no other
+    call has it. What every install of toft has (pyarrow) is no kit's."""
+    (tmp_path / "toolkit" / "utils" / "pdftools").mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "toft"\ndependencies = ["pyarrow>=17,<27"]\n', encoding="utf-8"
+    )
+    lines = "import segno\nimport pyarrow\n\ndef f():\n    from pypdf import PdfReader\n"
+    for name in ("toolkit", "other"):
+        _plugin(tmp_path, name, "x.py", lines)
+    (tmp_path / "plugins" / "toolkit" / "pyproject.toml").write_text(
+        '[project]\nname = "toft-toolkit"\n[project.optional-dependencies]\n'
+        'pdftools = ["pypdf>=6,<7", "pyarrow>=17,<27", "oracledb>=3,<4"]\nrun = ["segno>=1"]\n',
+        encoding="utf-8",
+    )
+    (found,) = _find(tmp_path)
+    assert _where([found]) == ["plugins/toolkit/src/toft_toolkit/x.py:5: imports pypdf"]
+    assert found.rule is Rule.FEATURE and "kit's own script" in found.fix
+
+
 def test_a_plugin_s_feature_packages_are_imported_only_in_its_engines(tmp_path):
     """What a plugin's extras beyond `run` install (its features), read from its
     pyproject.toml, is imported only in its own `types/<engine>/`, as a driver is: main and
