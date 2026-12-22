@@ -7,7 +7,7 @@ table's contract is evaluated on the merged result before anything commits, and 
 
 **Blocked by:** 83 Pipeline: the runner
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Contracts", "In main", "In a runtime", "Step catalogue", "Settled when it was built
 (Task 18a)"
