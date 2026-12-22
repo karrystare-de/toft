@@ -138,13 +138,23 @@ class ServerDatabase(Database, Protocol):
     file's are `types.sqlite.SqliteRows`, made by the child `db.sqlite`)."""
 
     def query(
-        self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
+        self,
+        sql: str,
+        binds: Mapping[str, Any],
+        warnings: list[Issue],
+        first: int | None = None,
     ) -> Iterator[pa.RecordBatch]:
         """The rows of the caller's query `sql` with `binds`, read-only, as record batches of
         one schema (with no rows, one empty batch with the columns); what it meets on the way
-        (a number read at a scale it did not declare) is added to `warnings`. Closing the
-        iterator ends the query."""
+        (a number read at a scale it did not declare) is added to `warnings`. `first`: how
+        many rows the call reads first (`FetchHandler.first_rows`), so no more are fetched
+        at a time. Closing the iterator ends the query."""
         ...
+
+
+def fetch_size(configured: int, first: int | None) -> int:
+    """The rows to fetch at a time: the config's, but no more than the call reads first."""
+    return configured if first is None else min(configured, first)
 
 
 class Engine(Protocol):

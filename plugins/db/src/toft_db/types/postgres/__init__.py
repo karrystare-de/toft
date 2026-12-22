@@ -38,7 +38,7 @@ from toft.contracts import Issue
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import POSTGRES, PostgresConfig
-from toft_db.engines import Access, Column, DbObject, Login, config_of
+from toft_db.engines import Access, Column, DbObject, Login, config_of, fetch_size
 from toft_db.errors import (
     Refusal,
     driver_missing,
@@ -192,8 +192,13 @@ class PostgresDatabase:
         return name.lower()
 
     def query(
-        self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
+        self,
+        sql: str,
+        binds: Mapping[str, Any],
+        warnings: list[Issue],
+        first: int | None = None,
     ) -> Iterator[pa.RecordBatch]:
+        size = fetch_size(self._config.itersize, first)
         ((superuser,),) = self._rows(_SUPERUSER)
         if superuser:
             raise superuser_login(self._profile)
@@ -205,13 +210,13 @@ class PostgresDatabase:
             conn.cursor(name=f"toft_{uuid.uuid4().hex}") as cur,
         ):
             _as_text(cur)
-            cur.itersize = self._config.itersize
+            cur.itersize = size
             cur.execute(sql, dict(binds) or None)  # DECLARE ... CURSOR FOR, one statement
             scale = self._config.number_scale
             columns = [_column(d, scale, warnings) for d in cur.description or ()]
             arrow.schema_of(columns)  # DUPLICATE_COLUMNS before a row is read
             sent = False
-            while fetched := cur.fetchmany(self._config.itersize):
+            while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
                 sent = True
             if not sent:

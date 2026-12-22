@@ -487,6 +487,49 @@ def test_a_child_call_cannot_open_a_cursor_but_can_fetch_all(stored_runs):
 # -- a module's own source ---------------------------------------------------------------------
 
 
+seen_first: list[int | None] = []
+
+
+class _Sized(FetchHandler):
+    """Records how many rows each call reads first, as a database sets its fetch size."""
+
+    module = "sized"
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        seen_first.append(self.first_rows(params))
+        yield pa.RecordBatch.from_pydict({"x": list(range(30))})
+
+
+@pytest.mark.parametrize(
+    ("verb", "params", "first"),
+    [
+        ("fetch_one", {}, 1),
+        ("fetch_many", {"size": 7}, 7),
+        ("fetch_many", {}, 4),  # the module's fetch_size
+        ("fetch_all", {"max_rows": 9}, 10),  # one more says the source has more
+        ("fetch_all", {}, 13),  # the module's max_rows, and one more
+    ],
+)
+def test_a_source_knows_how_many_rows_its_call_reads_first(verb, params, first):
+    sized = ModuleSpec("sized", FetchConfig, _Sized.verbs())
+    seen_first.clear()
+    config = FetchConfig(max_rows=12, fetch_size=4)
+    with inline_session(modules=(sized,), sized=config) as s:
+        res = s.dispatch(f"sized.{verb}", **params)
+        assert res.ok, res.errors
+    assert seen_first == [first]
+
+
+def test_fetch_all_to_reads_every_row_so_it_bounds_nothing(lake_write, lake_module, monkeypatch):
+    sized = ModuleSpec("sized", FetchConfig, _Sized.verbs())
+    seen_first.clear()
+    monkeypatch.setattr(lake_write, "writes", [])
+    with inline_session(modules=(sized, lake_module)) as s:
+        res = s.dispatch("sized.fetch_all", to="sales.orders")
+        assert res.ok, res.errors
+    assert seen_first == [None]
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Clashing(Params):
     size: int = 1

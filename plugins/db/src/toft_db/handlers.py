@@ -33,6 +33,7 @@ from toft.dispatch import (
     HandlerContext,
     Outcome,
     Request,
+    Returns,
     connector_schema_handler,
 )
 from toft.dispatch.files import (
@@ -188,13 +189,15 @@ class Sqlite(Handler):
     checks while planning (a file in TOFT_HOME or another tenant's is refused). The file alone
     is read, and nothing is made beside it: writes still in its -wal or -journal file are not
     read (DB_WRITES_NOT_READ), and a file changed during the read is DB_CHANGED. For `fetch`
-    its value is the query's rows, open (`SqliteRows`): the caller reads and closes them."""
+    its value is the query's rows, open (`SqliteRows`), which the caller owns: it reads them
+    and closes them (`with done.value as rows:`). The other verbs give a report only."""
 
     name = FILE_OPERATION
     module = MODULE_NAME
     params_cls = FileParams
     safety_tier = "S0"
     runs_in = "runtime"
+    returns = Returns.VALUE  # fetch's open rows
     hidden = True
     child_only = True
 
@@ -214,7 +217,7 @@ class Sqlite(Handler):
         if p.verb == "fetch":
             assert p.sql is not None, "a fetch's file call carries its query"
             rows = sqlite.SqliteRows(p.database, p.profile, p.sql, p.binds)
-            return Outcome(value=rows, warnings=(*((unread,) if unread else ()), *rows.warnings))
+            return Outcome(value=rows, warnings=(unread,) if unread else ())
         with sqlite.opened(p.database, p.profile) as db:
             done = answer(p.verb, db, SQLITE, p)
         return dataclasses.replace(done, warnings=(unread,) if unread else ())
@@ -287,7 +290,8 @@ class DbFetch(FetchHandler):
         self._level = level_of(resolved)
         screen_sql(params.sql, platform.name)
         validate_binds(params.binds, sql=params.sql, platform=platform.name)
-        yield from query_rows(context, params, platform, resolved, self._warnings)
+        first = self.first_rows(params)
+        yield from query_rows(context, params, platform, resolved, self._warnings, first)
 
     def source_report(self) -> Mapping[str, Any]:
         return dict(self._source)
@@ -322,22 +326,21 @@ def query_rows(
     platform: Platform,
     resolved: Mapping[str, Any],
     warnings: list[Issue],
+    first: int | None = None,
 ) -> Iterator[pa.RecordBatch]:
     """The rows of `p.sql` on the profile's database, read-only: a server's through its
-    engine, an SQLite file's through the child `db.sqlite`, which opens the file. Closing
-    the iterator ends the query and closes the connection."""
+    engine, an SQLite file's through the child `db.sqlite`, which opens the file and hands
+    the open rows over. `first`: how many rows the call reads first (None: every row).
+    Closing the iterator ends the query and closes the connection."""
     if not platform.server:
         path = platform.check(p.profile, resolved.get("settings") or {})
         done = context.dispatch(FILE_OPERATION, **file_call("fetch", p, path))
         warnings.extend(done.warnings)
-        rows = done.value
-        try:
-            yield from rows.batches()
-        finally:
-            rows.close()
+        with done.value as rows:  # the child's open rows are this call's to close
+            yield from rows.batches(warnings, first)
         return
     with engine(platform).opened(server_login(context, p, platform, resolved)) as db:
-        yield from db.query(p.sql, p.binds, warnings)
+        yield from db.query(p.sql, p.binds, warnings, first)
 
 
 class Download(Handler):

@@ -36,7 +36,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
 from toft_db.configs import ORACLE, OracleConfig
-from toft_db.engines import Access, Column, DbObject, Login, config_of
+from toft_db.engines import Access, Column, DbObject, Login, config_of, fetch_size
 from toft_db.errors import Refusal, driver_missing, read_only_sql, refused
 
 if TYPE_CHECKING:
@@ -214,15 +214,21 @@ class OracleDatabase:
         ]  # fmt: skip
 
     def query(
-        self, sql: str, binds: Mapping[str, Any], warnings: list[Issue]
+        self,
+        sql: str,
+        binds: Mapping[str, Any],
+        warnings: list[Issue],
+        first: int | None = None,
     ) -> Iterator[pa.RecordBatch]:
         oracledb = _driver()
+        size = fetch_size(self._config.arraysize, first)
         with self._conn.cursor() as begin:  # the transaction's first statement
             begin.execute("SET TRANSACTION READ ONLY")
         cur = self._conn.cursor()
         try:
-            cur.arraysize = self._config.arraysize
-            cur.prefetchrows = self._config.prefetchrows
+            cur.arraysize = size
+            # the first round trip's rows: one more than the call reads says whether it ends
+            cur.prefetchrows = fetch_size(self._config.prefetchrows, first and first + 1)
             cur.execute(sql, dict(binds), fetch_lobs=self._config.fetch_lobs, fetch_decimals=True)
             if cur.description is None:  # it ran, and gave no rows: no query
                 raise read_only_sql("the SQL gave no rows: it is not a query")
@@ -230,7 +236,7 @@ class OracleDatabase:
             columns = [_column(oracledb, d, scale, warnings) for d in cur.description]
             arrow.schema_of(columns)  # DUPLICATE_COLUMNS before a row is read
             sent = False
-            while fetched := cur.fetchmany(self._config.arraysize):
+            while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
                 sent = True
             if not sent:

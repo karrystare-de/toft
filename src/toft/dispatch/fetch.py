@@ -467,6 +467,13 @@ class FetchHandler(Handler):
         """Optional: what the call's report says about the source, asked once it is closed."""
         return {}
 
+    def first_rows(self, params: Params) -> int | None:
+        """How many rows the call reads first, for a source that reads ahead (a database's
+        fetch size, a scan that types the columns) to read no more: fetch_one 1, fetch_many
+        its first batch, fetch_all max_rows and one more (which says the source has more).
+        None: every row (fetch_all(to=)). Set by each verb; fetch_many reads on past it."""
+        return None
+
     def source_warnings(self) -> Sequence[Issue]:
         """Optional: problems the source met without stopping (a part it could not read and
         skipped), asked once it is closed, as `source_report`; the call's warnings. Name
@@ -678,6 +685,9 @@ class FetchOne(_Verb):
     def own_fields(cls) -> list[tuple[str, Any, Any]]:
         return [_allow_classification_field()]
 
+    def first_rows(self, params: Params) -> int | None:
+        return 1
+
     def on_handle(self, request: Request) -> Outcome:
         return self._reading(request, self._first)
 
@@ -705,6 +715,9 @@ class FetchMany(_Verb):
     def validate_params(cls, params: Any) -> None:
         _at_least_one("size", params.size)
         super().validate_params(params)
+
+    def first_rows(self, params: Any) -> int | None:
+        return params.size or self._config().fetch_size
 
     def on_handle(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
@@ -772,6 +785,11 @@ class FetchAll(_Verb):
         planned = cls.planned_classification(params, planner.ask)
         origin = cls.classification_origin(params, planner.ask)
         planner.fetch_targets(params, classification=planned, level_from=origin)
+
+    def first_rows(self, params: Any) -> int | None:
+        if params.to is not None:
+            return None
+        return (params.max_rows or self._config().max_rows) + 1
 
     def on_handle(self, request: Request) -> Outcome:
         if request.params.to is not None:

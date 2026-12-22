@@ -347,12 +347,15 @@ def test_explain_says_when_the_call_would_stop(make_x, storage):
     assert [w.code for w in res.warnings] == ["RUNTIME_BEING_REMOVED"]
 
 
-def test_explaining_a_dry_run_lists_no_writes(x):
-    # the call's own dry run is never granted a write, so explain names none
+def test_explaining_a_dry_run_lists_no_writes_and_no_secret(x):
+    # the call's own dry run is never granted a write, so explain names none; it reads
+    # nothing through its profile either, so it names no secret
     got = ok(explain(x, "fakedb.query", {**QUERY, "dry_run": True}))
     assert got["writes"] == [] and got["children"] == ["fakedb.inner"]
-    assert got["reads"] == ["storage.show", "vault.resolve", "vault.secret"]
-    assert ok(explain(x, "fakedb.query", QUERY))["writes"] == ["artifacts.register"]
+    assert got["reads"] == ["storage.show", "vault.resolve"]
+    real = ok(explain(x, "fakedb.query", QUERY))
+    assert real["writes"] == ["artifacts.register"]
+    assert real["reads"] == ["storage.show", "vault.resolve", "vault.secret"]
 
 
 def test_explain_of_a_main_side_operation_says_so(x, storage):

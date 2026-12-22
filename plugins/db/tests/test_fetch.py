@@ -15,7 +15,7 @@ import pyarrow as pa
 import pytest
 
 from toft.contracts import Status
-from toft.core.errors import ErrorCategory
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
 
@@ -156,7 +156,8 @@ def test_fetch_all_past_max_rows_is_truncated_and_cancels_the_query(s, erp, orac
     assert warning.code == "TRUNCATED"
     assert "db.fetch_many" in warning.hint and "to=" in warning.hint
     (ran,) = oracle.ran
-    assert ran.cancelled and ran.fetches == [10]  # closed with rows left: one fetch only
+    # max_rows and one more, in one fetch (not arraysize), then closed with rows left
+    assert ran.cancelled and ran.fetches == [6]
 
 
 # -- fetch_one -------------------------------------------------------------------------------
@@ -173,9 +174,56 @@ def test_fetch_one_is_the_first_row_and_cancels_the_query(s, erp, shop, oracle, 
     res = ok(s.dispatch("db.fetch_one", profile=profile, sql=sql, binds={"region": "EU"}, **knobs))
     assert res.value.num_rows == 1 and res.value.column(0).to_pylist() == [0]
     (ran,) = server.ran
-    assert ran.cancelled and len(ran.fetches) == 1
+    assert ran.cancelled and ran.fetches == [1]  # one row asked of the server, not arraysize
     if platform == "postgres":
         assert postgres.connections[0].transactions == ["BEGIN READ ONLY", "ROLLBACK"]
+        assert ran.options["itersize"] == 1  # FETCH FORWARD 1
+    else:
+        assert (oracle.cursors[1]["arraysize"], oracle.cursors[1]["prefetchrows"]) == (1, 2)
+
+
+def test_fetch_all_with_max_rows_fetches_no_more_than_it_keeps(s, erp, oracle):
+    oracle.queries[ORA_ORDERS] = ora_orders(25)
+    res = s.dispatch("db.fetch_all", profile=erp, sql=ORA_ORDERS, max_rows=4)
+    assert res.status is Status.PARTIAL and res.value.num_rows == 4
+    assert oracle.cursors[1]["arraysize"] == 5 and oracle.ran[0].fetches == [5]
+
+
+@pytest.fixture
+def mixed_db(app_db) -> Path:
+    """The SQLite file with a column whose first two values are integers, then text."""
+    with sqlite3.connect(app_db) as conn:
+        conn.execute("CREATE TABLE m (v)")
+        conn.executemany("INSERT INTO m (v) VALUES (?)", [(1,), (2,), ("x",)])
+    conn.close()
+    return app_db
+
+
+MIXED = "SELECT v FROM m ORDER BY rowid"
+
+
+def test_sqlite_types_a_bounded_fetch_by_the_rows_it_returns(s, local, mixed_db):
+    """fetch_one reads one row, so it types from that one, not by scanning the table."""
+    res = ok(s.dispatch("db.fetch_one", profile=local, sql=MIXED))
+    assert res.value.schema.field("v").type == pa.int64() and not res.warnings
+    res = s.dispatch("db.fetch_all", profile=local, sql=MIXED, max_rows=1)  # reads 2
+    assert res.status is Status.PARTIAL and res.value.schema.field("v").type == pa.int64()
+
+
+def test_sqlite_types_an_unbounded_read_from_every_row(s, local, mixed_db):
+    res = ok(s.dispatch("db.fetch_all", profile=local, sql=MIXED))
+    assert res.value.column("v").to_pylist() == ["1", "2", "x"]
+    (warning,) = res.warnings
+    assert warning.code == "SQLITE_MIXED_TYPES" and "v:" in warning.message
+
+
+def test_a_sqlite_cursor_types_from_its_first_batch_and_names_a_later_misfit(s, local, mixed_db):
+    cur = s.db.fetch_many(profile=local, sql=MIXED, size=2)
+    assert cur.to_arrow().schema.field("v").type == pa.int64()
+    with pytest.raises(HandlerError) as e:
+        cur.fetch_many()
+    assert e.value.code == "VALUE_DOES_NOT_FIT" and "v" in e.value.message
+    assert "x" not in e.value.message.replace("fit", "")  # never the value
 
 
 def test_fetch_one_of_no_rows_is_an_empty_table_with_the_columns(s, local, app_db):
