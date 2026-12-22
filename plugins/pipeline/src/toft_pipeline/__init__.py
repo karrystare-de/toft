@@ -2,8 +2,8 @@
 as one recorded action. `document` holds a saved pipeline, `validation` says whether it may be
 saved or run, `ops` is the table of what its steps may do, and `saved` keeps the pipelines of a
 level in its catalog. `steps` holds the ops there are (importing this package registers them),
-`runner` runs a document's steps, and `report` holds what a run says of itself. It has no operation yet. Its steps' expressions are
-`toft.core.dsl`'s."""
+`runner` runs a document's steps, and `report` holds what a run says of itself. It has no
+operation yet. Its steps' expressions are `toft.core.dsl`'s."""
 
 from __future__ import annotations
 

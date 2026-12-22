@@ -268,7 +268,7 @@ it, over what the process held before:
 
 - **It grows with how wide a row is, not with how many there are.** DuckDB works on some
   100,000 rows at once, so it needs about 100,000 times the width of a row: with the default
-  2 GiB, rows of up to some 20,000 characters. At 250 MiB, rows of 2,500 characters were at the
+  2 GiB, rows of up to some 10,000 characters. At 250 MiB, rows of 2,500 characters were at the
   edge: one of four runs failed.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
   columns, or to raise `memory_bytes`. Fewer `threads` need less.
