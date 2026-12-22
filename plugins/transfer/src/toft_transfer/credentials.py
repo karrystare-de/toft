@@ -60,7 +60,7 @@ def key_unreadable(profile: str, what: str) -> HandlerError:
         "KEY_UNREADABLE",
         f"profile {profile!r}: its secret {what}",
         "Give it an OpenSSH private key whole, from its first line to its last: toft vault "
-        f"edit {word(profile)} --secret - < id_ed25519. ssh-keygen -t ed25519 makes one, and "
-        "ssh-keygen -p -f FILE writes an older one anew; PuTTYgen exports one (Conversions, "
-        "Export OpenSSH key).",
+        f"edit {word(profile)} --secret -, which takes it pasted, or the key's file piped in. "
+        "ssh-keygen -t ed25519 makes one, and ssh-keygen -p -f FILE writes an older one anew; "
+        "PuTTYgen exports one (Conversions, Export OpenSSH key).",
     )

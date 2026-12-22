@@ -128,7 +128,7 @@ keyring's tool.
   not (some 2,600 at 3,072 bits), so make a new pair with `ssh-keygen -t ed25519`.
 - A private key is a secret like any other, kept as the text of its file. In a terminal,
   `--secret -` takes one pasted whole and then asks for its passphrase; a pipe takes its file
-  (`toft vault edit bank --secret - < id_ed25519`), with the passphrase, if it has one, on
+  (`cat id_ed25519 | toft vault edit bank --secret -`), with the passphrase, if it has one, on
   the line after its last. The file itself is never read again: delete it, or keep it safe.
 - A secret with half of a character in it (a broken paste) is refused with
   `SECRET_NOT_TEXT` on every system: type or paste it again.

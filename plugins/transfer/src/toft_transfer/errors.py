@@ -228,8 +228,10 @@ def list_too_long(profile: str, folder: str, seconds: float) -> HandlerError:
 def too_many_files(profile: str, count: int, most: int) -> HandlerError:
     return invalid(
         "TOO_MANY_FILES",
-        f"profile {profile!r}: {count:_} files match, and one download brings {most:_} at most",
-        "Give a narrower pattern, or raise the transfer config's `max_files`.",
+        f"profile {profile!r}: {count:_} files are to come, and one download brings {most:_} at "
+        "most",
+        "Give a narrower pattern (with --if-exists skip, the files already there don't count), or "
+        "raise the transfer config's `max_files`.",
     )
 
 
@@ -238,7 +240,8 @@ def too_much_data(profile: str, size: int, most: int) -> HandlerError:
         "TOO_MUCH_DATA",
         f"profile {profile!r}: the files come to {human_size(size)}, and one download brings "
         f"{human_size(most)} at most",
-        "Give a narrower pattern, or raise the transfer config's `max_download_bytes`.",
+        "Give a narrower pattern (with --if-exists skip, the files already there don't count), or "
+        "raise the transfer config's `max_download_bytes`.",
     )
 
 

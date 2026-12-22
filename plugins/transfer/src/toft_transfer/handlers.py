@@ -205,13 +205,8 @@ class _Downloading:
 
     def take(self, entries: Sequence[Entry]) -> None:
         """Download `entries`. What can be known of them all is refused before the first byte:
-        too many, too much, two of one name, and the ones already in the scope."""
+        two of one name, the ones already in the scope, and too many or too much of the rest."""
         limits, profile = self._limits, self._remote.profile
-        if len(entries) > limits.max_files:
-            raise errors.too_many_files(profile, len(entries), limits.max_files)
-        said = sum(e.size or 0 for e in entries)
-        if said > limits.max_download_bytes:
-            raise errors.too_much_data(profile, said, limits.max_download_bytes)
         alone = len(entries) == 1
         named: list[tuple[Entry, str]] = []
         for entry in entries:
@@ -222,6 +217,11 @@ class _Downloading:
         there = self._delivery.already_there([name for _, name in named])
         self.skipped = sorted(there)
         wanted = [(entry, name) for entry, name in named if name not in there]
+        if len(wanted) > limits.max_files:
+            raise errors.too_many_files(profile, len(wanted), limits.max_files)
+        said = sum(entry.size or 0 for entry, _ in wanted)
+        if said > limits.max_download_bytes:
+            raise errors.too_much_data(profile, said, limits.max_download_bytes)
         for entry, name in wanted:
             try:
                 self._one(entry, name)

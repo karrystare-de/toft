@@ -9,15 +9,16 @@ from pathlib import Path
 
 import pytest
 
+import toft_transfer
 from toft.contracts import ExecutionResult, Status
 from toft.core.classification import Classification
 from toft.core.shell import word
 from toft.core.tenant import toft_home
 from toft.dispatch import files as dispatch_files
-from toft.testing import add_profile, failed, ok, plan_of
+from toft.testing import add_profile, failed, inline_session, ok, plan_of
 from toft_transfer.server import Entry, Kind, ServerFailed, Trouble
 
-from .conftest import SECRET, SETTINGS
+from .conftest import SECRET, SETTINGS, add_sftp
 from .fakes import NOON, Node
 
 DATA = bytes(range(256)) * 4
@@ -281,6 +282,44 @@ def test_the_caps_on_files_and_bytes_are_said_before_the_first(s, server):
     server.files["out/big.csv"] = Node(b"x", size=11 * 1024**3)
     failed(download(s, "big.csv"), "TOO_MUCH_DATA")
     assert server.sent_bytes == 0 and written() == {}
+
+
+def test_the_caps_count_what_is_still_to_come(s, server):
+    """A folder larger than a cap comes in several calls: what `skip` leaves is not counted."""
+    from toft_transfer.configs import TransferConfig
+
+    server.files = {f"out/{i}.csv": b"12345" for i in range(5)}
+    with inline_session(
+        tenant="few", modules=(toft_transfer.MODULE,), transfer=TransferConfig(max_files=3)
+    ) as few:
+        add_sftp(few, "bank")
+        ok(few.dispatch("storage.create", scope="exports", classification="internal"))
+        failed(download(few, "*", if_exists="skip"), "TOO_MANY_FILES")
+        ok(download(few, "[012].csv"))
+        assert ok(download(few, "*", if_exists="skip")).report["downloaded"] == 2
+    with inline_session(
+        tenant="small",
+        modules=(toft_transfer.MODULE,),
+        transfer=TransferConfig(max_download_bytes=15),
+    ) as small:
+        add_sftp(small, "bank")
+        ok(small.dispatch("storage.create", scope="exports", classification="internal"))
+        failed(download(small, "*", if_exists="skip"), "TOO_MUCH_DATA")
+        ok(download(small, "[012].csv"))
+        assert ok(download(small, "*", if_exists="skip")).report["downloaded"] == 2
+
+
+def test_a_file_that_fails_takes_no_room_while_the_others_come(s, server, monkeypatch):
+    server.files["out/orders_1.csv"] = Node(b"x" * 50, size=99)
+    kept = []
+
+    def chunks():
+        kept.extend(temp_files())
+        yield b"id"
+
+    server.files["out/orders_2.csv"] = Node(size=2, chunks=chunks())
+    assert download(s, "orders_*").status is Status.PARTIAL
+    assert len(kept) == 1  # the one being written
 
 
 # -- a connection that breaks ---------------------------------------------------------------------

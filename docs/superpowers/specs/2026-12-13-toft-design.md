@@ -5201,13 +5201,37 @@ Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
 - **Feature.** `transfer[sftp]` (paramiko) covers the `sftp` platform.
 - **The `local` platform is gone *(call)*.** Outside files have one route, `storage.copy_in`,
   which reads local folders and network shares and already checks the path.
-- **Connector configs** as on main (`SftpConfig`, ...).
+  `vault add` refuses one. A profile can still be on it, left by someone's own plugin that owned
+  the platform, so a call that names one is `PLATFORM_REMOVED` too *(ticket 75)*.
+- **Connector config:** `SftpConfig`, whose one knob is `timeout_s` *(ticket 75)*.
+- **Profile settings** *(ticket 75)*: `host`, `user`, `port` (22), `fingerprint` and `base_dir`.
+- **The server's key is pinned in the profile** *(ticket 75)*. `fingerprint` holds it as
+  ssh-keygen writes it (`SHA256:...`): the old `host_key_sha256`, by a name the vault takes for
+  no secret. It is compared before any login is sent. A profile with none is
+  `HOST_KEY_UNKNOWN`, and `toft vault test` then shows the key the server presents, for the owner
+  to compare with what its administrator says and to keep with `toft vault edit`; another key is
+  `HOST_KEY_CHANGED`. Nothing is trusted on first use, a runtime never asks, and no setting turns
+  it off. The owner's `~/.ssh` (known hosts, keys, config) and ssh agent are never read.
+- **The secret is a password or a private key** *(ticket 75)*, told by its first line, with the
+  key's passphrase on the line after its last. The old `password_env` and key-file settings are
+  not ported: a key is read from memory, and never from or to a file.
+- **A server is untrusted** *(ticket 75)*. The names in a folder, the time its listing takes, the
+  files and the bytes of a download are capped. A size is the open file's own, and one that comes
+  short or grows is `SIZE_MISMATCH`. Links, devices and pipes are never read. An error never
+  repeats the server's words, and a name is shown with `?` for a control character. paramiko's
+  own time limits don't hold against a server that drips, or claims 2^32 attributes in one
+  answer, so each step of it runs in a helper thread with a limit.
 - **Operations:**
   - `connector_schema` (main);
-  - `probe(profile)` (runtime), the old `test`;
-  - `list(profile, dir="", name=None)` (runtime, S0). `name` may be a pattern;
+  - `probe(profile)` (runtime), the old `test`: it compares the key, logs in and opens the
+    folder the profile starts in;
+  - `list(profile, dir="", name=None)` (runtime, S0). `name` may be a pattern. It shows the first
+    1,000 names, and counts them all;
   - `download(profile, dir="", name, +FileTarget)` (runtime, S1), the old `fetch`. `name` may
-    be a pattern, and `to_name` defaults to each remote file's own name;
+    be a pattern, and `to_name` defaults to each remote file's own name. What can be known of
+    all the files is refused before the first byte (`FILE_EXISTS`, two of one name, a cap). One
+    that then fails does not stop the others, and the call is partial; a lost connection does.
+    A dry run asks the server nothing, so it can't say what a pattern matches *(ticket 75)*;
   - `fetch_*(profile, dir="", name, format=None, ...)` (runtime, S0): the shortcut for one
     remote file, with `FileSource`'s read options.
 

@@ -36,5 +36,82 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- (none yet)
+- **Profiles.** A server is a profile on `sftp` in the vault:
+
+  ```sh
+  toft vault add bank --platform sftp --settings host=sftp.bank.example --settings user=ann \
+    --secret -
+  toft vault test bank
+  ```
+
+  | Setting | What it is |
+  |---|---|
+  | `host`, `user` | the server, and who logs in |
+  | `port` | 22 when left out |
+  | `fingerprint` | the server's key, `SHA256:...` (the next note) |
+  | `base_dir` | the folder every `dir` starts from; else the login's own folder |
+
+- **The server's key.** The first `toft vault test bank` ends in `HOST_KEY_UNKNOWN` and shows
+  the key the server presents. Ask the server's administrator for its fingerprint, over another
+  way than this connection, and compare. When they are the same, keep it, with the command the
+  hint gives:
+
+  ```sh
+  toft vault edit bank --settings fingerprint=SHA256:...
+  ```
+
+  From then on each call compares the key before it sends a login. Another key is
+  `HOST_KEY_CHANGED`: ask before you change the setting. A server has one key of each kind
+  (ed25519, ECDSA, RSA), and the error says which kind it presents. No setting turns this off,
+  and no key is ever trusted by itself. toft doesn't read `~/.ssh`: not its known hosts, its keys
+  or its settings, nor an ssh agent.
+- **The secret** is a password or a private key, told by its first line. `--secret -` takes a key
+  whole: pasted in a terminal, or piped in (`cat id_ed25519 | toft vault edit bank --secret -`).
+  A passphrase is asked for in a terminal, and is the line after the key in a pipe. The key is
+  read from memory and never written to a file. OpenSSH's format works, for ed25519, ECDSA and
+  RSA; PuTTYgen exports a `.ppk` to it. Windows' keychain has room for an ed25519 key and not for
+  an RSA one.
+- **List.** `toft transfer list bank out` shows a folder's files, with their size and time (UTC),
+  and its folders; `--name 'orders_*.csv'` keeps the ones that match. `*`, `?` and `[...]` are
+  wildcards, and case counts. The first 1,000 are shown, and `matched` counts them all.
+- **Download.** `toft transfer download bank 'out/orders_*.csv' --to-scope raw` writes every file
+  that matches into a scope (`s.transfer.download("bank", "out", "orders_*.csv",
+  to_scope="raw")` in a notebook). The report's `files` lists each with its `size` and `sha256`.
+  - A folder that begins with `/` is the server's own; any other starts at `base_dir`. In Git
+    Bash on Windows write `//srv/out` for `/srv/out`: it turns `/srv` into a Windows folder.
+  - A file is named as on the server, made safe: only the last part of a name is kept, and
+    characters Windows forbids become `_`. A name no file can have (`CON`, or longer than 255
+    bytes) is `INVALID_NAME`; `--to-name` gives it another.
+  - `--if-exists` is `fail` (nothing is downloaded when one is there already, and all of them are
+    listed), `overwrite` or `skip`. Two files that would have one name here (`A.csv` and `a.csv`
+    on Windows) are refused before the first byte.
+  - One file that can't be read does not stop the others: the run is `partial`, and says which
+    failed and why. A lost connection does stop it; `--if-exists skip` then brings only the rest.
+  - `--dry-run` asks the server nothing and fetches no secret, so it can't say what a pattern
+    matches: `toft transfer list` does.
+- **Read rows.** `toft transfer fetch-all bank out/orders.csv` reads one file as a table, with the
+  files plugin's options (`--csv '{"delimiter": ";"}'`, `--format`), and `--to sales.orders`
+  writes the rows to a lake table. The file is downloaded into the call's own temp scope and is
+  gone afterwards. A pattern may match one file: more is `MULTIPLE_FILES`.
+- **Nothing the server says is trusted.** A file is compared with the size the server gives: one
+  that ends early, or grows while it is read, is `SIZE_MISMATCH` and is not kept. (One still being
+  written may just be early: try again.) Links, devices and pipes are never read; a listing names
+  them in a warning. The server's own words are in no message.
+- **Limits.** Each is a refusal, never a short list: 200,000 names in a folder (`max_names`) and
+  10 minutes for its listing (`max_list_s`), 1,000 files (`max_files`) and 10 GiB
+  (`max_download_bytes`) for one download. Raise one for a session in Python:
+  `toft.init(transfer=TransferConfig(max_files=5_000))`, from `toft_transfer.configs`.
+  `timeout_s` (30) is how long the connection, the login and each answer may take: `toft vault
+  edit bank --connector timeout_s=120`.
+- **What this does not do.**
+  - `base_dir` is where a `dir` starts, not a fence: `/etc` or `..` leads out of it. What a login
+    may read is the server's to limit.
+  - A login with two steps (a key and a password, or a code) is `LOGIN_NEEDS_MORE`.
+  - A file's name that is no UTF-8 text fails its folder's listing (`NAMES_NOT_UTF8`), so a
+    pattern can't be used there. A file named exactly still downloads.
+  - The files are the server's words. toft treats them as data; so should what reads them.
+- **Files over HTTP** are httpapi's: `toft httpapi download`. A profile on `http` is refused here,
+  as is one on the old `local` platform: `toft storage copy-in` brings a local file in.
+- **Integration tests** run a real SFTP server in the test's own process, on 127.0.0.1:
+  `uv run pytest -m "integration and sftp" plugins/transfer`.
 <!-- notes: end -->
