@@ -1,10 +1,16 @@
-"""Write the toolkit plugin's extra for each kit from the kit's own files, so the features a
-runtime installs (`toolkit[fixedwidth]`) cannot drift from what the kits need.
+"""Write what toft holds of the kits from the kits' own files: the toolkit plugin's extra for
+each, so the features a runtime installs (`toolkit[fixedwidth]`) cannot drift from what the
+kits need, and the index toft reads when it starts.
 
-    uv run python scripts/gen_kit_extras.py           # rewrite the two parts below
-    uv run python scripts/gen_kit_extras.py --check   # exit 1 naming each file that differs
+    uv run --no-project python scripts/gen_kit_extras.py           # rewrite the three below
+    uv run --no-project python scripts/gen_kit_extras.py --check   # exit 1 naming what differs
 
-It writes, between markers, and leaves the rest of each file as it is:
+`toolkit/kits.json` is the index: of each kit, a line with what toft needs before the kit is
+used (its title, its packages, its interface), and the hash of the `pyproject.toml` it is from.
+It also names the other plugins' extras: a platform of theirs is no kit's own. toft reads that
+one file, not one a kit; it compares the hash when a kit is used.
+
+It writes the other two between markers, and leaves the rest of each file as it is:
 
 - in `plugins/toolkit/pyproject.toml`, one extra a kit: the `dependencies` of
   `toolkit/<tools|utils>/<kit>/pyproject.toml`;
@@ -14,19 +20,21 @@ It writes, between markers, and leaves the rest of each file as it is:
   they give one package share no version. A clash further down (between what two packages
   need) only uv can see: `uv lock` names the two extras, and `KNOWN_CLASHES` holds them.
 
-After it changed a file, run `uv lock`. Plain Python only: it reads TOML and nothing of toft,
-so the toolkit's own CI runs it too.
+After it changed one of the two, run `uv lock`. Plain Python only: it reads TOML and nothing of
+toft, so the toolkit's own CI runs it too.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import sys
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +42,9 @@ REPO = Path(__file__).resolve().parents[1]
 MAIN = Path("pyproject.toml")
 PLUGIN = Path("plugins", "toolkit", "pyproject.toml")
 KITS = (Path("toolkit", "tools"), Path("toolkit", "utils"))
+INDEX = Path("toolkit", "kits.json")
+INDEX_VERSION = 1  # `toft.core.checkout` reads this one
+INDEXED = ("title", "summary", "engine", "tags", "interface")  # of [tool.kit]: what toft uses
 EXTRAS_BEGIN = "# kits: begin (scripts/gen_kit_extras.py writes these; do not edit)"
 EXTRAS_END = "# kits: end"
 CLASHES_BEGIN = "# kit conflicts: begin (scripts/gen_kit_extras.py writes these; do not edit)"
@@ -65,22 +76,54 @@ def named(requirement: str) -> str:
     return found[0] if found else requirement
 
 
-def _project(repo: Path, file: Path) -> Mapping[str, Any]:
-    """The `[project]` table of `file`, in checkout `repo`."""
+def _tables(repo: Path, file: Path) -> Mapping[str, Any]:
+    """`file` of checkout `repo`, which has a `[project]` table."""
     shown = file.as_posix()
     hint = f"Fix the file, or restore it from git: git checkout -- {shown}"
     try:
-        project = tomllib.loads((repo / file).read_text(encoding="utf-8")).get("project")
+        tables = tomllib.loads((repo / file).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         raise ExtrasError(f"{shown} can't be read ({type(exc).__name__})", hint) from None
-    if not isinstance(project, dict):
+    if not isinstance(tables.get("project"), dict):
         raise ExtrasError(f"{shown} has no [project] table", hint)
-    return project
+    return tables
 
 
-def kits(repo: Path) -> dict[str, list[str]]:
-    """Each kit's dependencies, by its name, as its own pyproject.toml gives them."""
-    found: dict[str, list[str]] = {}
+def _project(repo: Path, file: Path) -> Mapping[str, Any]:
+    return _tables(repo, file)["project"]
+
+
+@dataclass(frozen=True)
+class Kit:
+    """What its `pyproject.toml` says of a kit: its packages, and its line of the index."""
+
+    dependencies: Sequence[str]
+    entry: Mapping[str, Any]
+
+
+def _kit(repo: Path, file: Path) -> Kit:
+    tables = _tables(repo, file)
+    dependencies = [str(d) for d in tables["project"].get("dependencies", [])]
+    tools = tables.get("tool")
+    tool = tools.get("kit") if isinstance(tools, dict) else None
+    if not isinstance(tool, dict):
+        shown = file.as_posix()
+        raise ExtrasError(
+            f"{shown} has no [tool.kit] table", "What it holds: toolkit/tools/README.md."
+        )
+    text = (repo / file).read_bytes().replace(b"\r\n", b"\n")  # git's line ends may be either
+    entry = {
+        "where": file.parent.parent.name,
+        "sha256": hashlib.sha256(text).hexdigest(),
+        "dependencies": dependencies,
+        "tool": {key: tool[key] for key in INDEXED if key in tool},
+    }
+    return Kit(dependencies, entry)
+
+
+def kits(repo: Path) -> dict[str, Kit]:
+    """Each kit of checkout `repo`, by its name."""
+    found: dict[str, Kit] = {}
     for where in KITS:
         folder = repo / where
         for path in sorted(folder.iterdir()) if folder.is_dir() else ():
@@ -92,8 +135,7 @@ def kits(repo: Path) -> dict[str, list[str]]:
                     "extra, or by another kit)",
                     "Rename the kit's folder, its script and its [project] name.",
                 )
-            project = _project(repo, where / path.name / "pyproject.toml")
-            found[path.name] = [str(d) for d in project.get("dependencies", [])]
+            found[path.name] = _kit(repo, where / path.name / "pyproject.toml")
     return dict(sorted(found.items()))
 
 
@@ -172,6 +214,30 @@ def _clashes_text(pairs: Sequence[tuple[Extra, Extra]]) -> str:
     return "conflicts = [\n" + "".join(rows) + "]\n"
 
 
+def _plugin_extras(repo: Path) -> list[str]:
+    """The extras of every other plugin. One is a platform when a profile is on it, so a kit of
+    the name takes that plugin's profiles and declares no platform."""
+    found: set[str] = set()
+    for file in sorted((repo / "plugins").glob("*/pyproject.toml")):
+        shown = file.relative_to(repo)
+        if shown != PLUGIN:
+            found |= set(_project(repo, shown).get("optional-dependencies", {}))
+    return sorted(found)
+
+
+def _index_text(found: Mapping[str, Kit], extras: Sequence[str]) -> str:
+    """The index, a line for each kit, so that two branches that change two kits merge."""
+    rows = (
+        f"  {json.dumps(name)}: {json.dumps(kit.entry, ensure_ascii=False)}"
+        for name, kit in found.items()
+    )
+    about = "Written by scripts/gen_kit_extras.py from each kit's pyproject.toml. Do not edit."
+    return (
+        f'{{\n"about": {json.dumps(about)},\n"schema_version": {INDEX_VERSION},\n'
+        f'"plugin_extras": {json.dumps(extras)},\n"kits": {{\n' + ",\n".join(rows) + "\n}\n}\n"
+    )
+
+
 def _between(file: Path, text: str, begin: str, end: str, new: str) -> str:
     """`text` of `file` with `new` between its markers."""
     start, stop = text.find(begin + "\n"), text.find(end)
@@ -193,7 +259,8 @@ def _write(path: Path, text: str) -> None:
 def sync(repo: Path, *, check: bool) -> list[str]:
     """The files that differ from what the kits say, rewritten unless `check`. Everything is
     worked out before the first is written."""
-    wanted = kits(repo)
+    found = kits(repo)
+    wanted = {name: kit.dependencies for name, kit in found.items()}
     parts = (
         (PLUGIN, EXTRAS_BEGIN, EXTRAS_END, _extras_text(wanted)),
         (MAIN, CLASHES_BEGIN, CLASHES_END, _clashes_text(clashes(repo, wanted))),
@@ -204,6 +271,9 @@ def sync(repo: Path, *, check: bool) -> list[str]:
         text = _between(file, old, begin, end, new)
         if text != old:
             stale[file] = text
+    index = _index_text(found, _plugin_extras(repo))
+    if not (repo / INDEX).is_file() or (repo / INDEX).read_text(encoding="utf-8") != index:
+        stale[INDEX] = index
     if not check:
         for file, text in stale.items():
             _write(repo / file, text)
@@ -222,9 +292,14 @@ def main(argv: Sequence[str] | None = None, repo: Path = REPO) -> int:
         return 2
     for file in stale:
         print(f"{file}: {'differs from the kits' if args.check else 'updated'}")
+    relock = any(file != INDEX.as_posix() for file in stale)  # uv.lock has nothing of the index
     if stale and args.check:
-        print("fix: run `uv run python scripts/gen_kit_extras.py`, then `uv lock`, and commit both")
-    elif stale:
+        then = ", then `uv lock`" if relock else ""
+        print(
+            f"fix: run `uv run --no-project python scripts/gen_kit_extras.py`{then}, and commit "
+            "what changed"
+        )
+    elif relock:
         print("next: run `uv lock`, and commit it too")
     return 1 if args.check and stale else 0
 

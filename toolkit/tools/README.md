@@ -212,9 +212,13 @@ values could be committed.
   `doctor`. It finds kits here when run inside a checkout, or in the copy installed with it.
 - **toft**: the toolkit plugin ([`plugins/toolkit`](../../plugins/toolkit/README.md)) has the same
   commands, and an operation for each kit. It reads this folder, so a new tool needs no code
-  there: only its extra, which a script writes. After you add a kit or change its
-  `dependencies`, run this from the repository's root and commit both files:
+  there: only its extra and its line in `toolkit/kits.json`, the index toft starts from, which a
+  script writes. After you add a kit or change its `pyproject.toml`, run this from the
+  repository's root and commit what it changed (`uv lock` only when the kit's packages did):
 
   ```sh
-  uv run python scripts/gen_kit_extras.py && uv lock
+  uv run --no-project python scripts/gen_kit_extras.py && uv lock
   ```
+
+  Until you do, calling the kit in toft is `KIT_INDEX_STALE` when its packages or its interface
+  changed. The rest of toft, and the kit on its own, work.

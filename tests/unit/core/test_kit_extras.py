@@ -11,7 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from toft.core.checkout import kit_projects
+from toft.core.checkout import (
+    as_it_is,
+    indexed_kits,
+    indexed_plugin_extras,
+    kit_projects,
+)
 from toft.core.packages import normal
 
 ROOT = Path(__file__).parents[3]
@@ -138,8 +143,67 @@ def test_check_names_the_stale_file_and_writes_nothing(repo, capsys):
     assert gen.main(["--check"], repo) == 1
     out = capsys.readouterr().out
     assert "plugins/toolkit/pyproject.toml: differs" in out
-    assert "uv run python scripts/gen_kit_extras.py" in out and "uv lock" in out
+    assert "uv run --no-project python scripts/gen_kit_extras.py" in out and "uv lock" in out
     assert (repo / "plugins" / "toolkit" / "pyproject.toml").read_bytes() == before
+
+
+def test_the_index_says_what_toft_needs_of_each_kit_at_start_up(repo, capsys):
+    kit(repo, "one", "requests>=2")
+    kit(repo, "two", where="tools")
+    (repo / "toolkit" / "utils" / "one" / "pyproject.toml").write_text(
+        """[project]
+name = "kit-one"
+version = "0.1.0"
+dependencies = ["requests>=2"]
+[tool.kit]
+title = "TÃªn má»™t"
+summary = "Does one."
+engine = "data"
+tags = ["a", "b"]
+script = "one.py"
+[tool.kit.interface]
+writes = "fix"
+platform = "one"
+settings = { host = "server" }
+""",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert gen.main([], repo) == 0
+    assert "toolkit/kits.json: updated" in capsys.readouterr().out
+    text = (repo / "toolkit" / "kits.json").read_text(encoding="utf-8")
+    assert sum(line.startswith('  "') for line in text.splitlines()) == 2  # a line each, to merge
+    assert "TÃªn má»™t" in text and text.endswith("\n")
+    one, two = sorted(indexed_kits(repo), key=lambda k: k.name)
+    fresh = {k.name: k for k in kit_projects(repo)}
+    assert one.tool == {k: v for k, v in fresh["one"].tool.items() if k != "script"}
+    assert one.project["dependencies"] == ["requests>=2"] and two.tool == {}
+    assert all(as_it_is(repo, k) is k for k in (one, two))
+
+
+def test_the_index_names_the_other_plugins_extras(repo):
+    (repo / "plugins" / "db").mkdir()
+    (repo / "plugins" / "db" / "pyproject.toml").write_text(
+        '[project]\nname = "toft-db"\n[project.optional-dependencies]\noracle = []\nrun = []\n',
+        encoding="utf-8",
+    )
+    kit(repo, "one")
+    assert gen.main([], repo) == 0
+    assert indexed_plugin_extras(repo, but="toolkit") == {"oracle", "run"}
+
+
+def test_check_refuses_an_index_of_a_kit_that_changed_since(repo, capsys):
+    kit(repo, "one")
+    assert gen.main([], repo) == 0 == gen.main(["--check"], repo)
+    file = repo / "toolkit" / "utils" / "one" / "pyproject.toml"
+    file.write_bytes(file.read_bytes().replace(b"\n", b"\r\n"))  # as git may write it on Windows
+    assert gen.main(["--check"], repo) == 0
+    file.write_text(file.read_text(encoding="utf-8") + "# mine\n", encoding="utf-8")
+    capsys.readouterr()
+    assert gen.main(["--check"], repo) == 1
+    out = capsys.readouterr().out
+    assert "toolkit/kits.json: differs" in out and "uv run --no-project python scripts" in out
+    assert "uv lock" not in out  # it holds nothing of the index
 
 
 def test_kits_whose_bounds_share_no_version_are_declared_to_uv(repo):

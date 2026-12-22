@@ -281,7 +281,7 @@ QoL as a finding.**
 uv sync --all-packages --extra all                                             # main plus every plugin, no kit's packages
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/architecture.py && uv run python scripts/gen_plugin_readmes.py --check
-uv run python scripts/gen_kit_extras.py --check                                # the toolkit plugin's extra for each kit
+uv run python scripts/gen_kit_extras.py --check                                # each kit's extra, and the index of the kits
 sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   uv run pytest -m "not integration and not e2e" -n logical --dist worksteal $sel  # while you work
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     # every unit test

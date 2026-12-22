@@ -85,8 +85,9 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
     an extra for each of the toolkit's kits.
 - `plugins/toolkit` alone imports `toft_kit`, the toolkit's own package, for `bundle`, `verify`
   and `cache`. `scripts/gen_kit_extras.py` writes its extras from the kits' `pyproject.toml`
-  files, and the ones that clash into the root's `[tool.uv] conflicts`; CI runs it with
-  `--check`.
+  files, the ones that clash into the root's `[tool.uv] conflicts`, and `toolkit/kits.json`, one
+  index of the kits, which toft reads when it starts (and with it the extras of the other
+  plugins: run it after you add one). CI runs it with `--check`.
 
 ## The README
 
