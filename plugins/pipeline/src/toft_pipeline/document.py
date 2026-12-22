@@ -23,7 +23,7 @@ import heapq
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, ClassVar, NoReturn, Self
@@ -47,6 +47,11 @@ _SHAPE = (
     "and steps, and may have description, vars and runtime. Each step has an op, and may have "
     "an id, inputs (a list of step ids) and args (an object)."
 )
+
+
+# a document's fields and a step's, as their JSON names them
+_FIELDS = ("schema_version", "name", "description", "vars", "runtime", "steps")
+_STEP_FIELDS = ("id", "op", "inputs", "args")
 
 
 class _AsJson:
@@ -144,8 +149,10 @@ class PipelineDocument(_AsJson):
         return hashlib.sha256(self.to_json().encode("utf-8")).hexdigest()
 
     @classmethod
-    def from_dict(cls, data: Any) -> Self:
-        """Read a document, ignoring a field it does not know. Another schema version is
+    def from_dict(cls, data: Any, *, strict: bool = False) -> Self:
+        """Read a document, ignoring a field it does not know; `strict`, for one given to be
+        saved, refuses it (INVALID_PIPELINE, naming the close one): it would be written back
+        without what it was meant to say. Another schema version is
         UNSUPPORTED_SCHEMA_VERSION; a document of another shape is INVALID_PIPELINE. Its steps
         are not validated yet: `validate` does that."""
         if not isinstance(data, Mapping):
@@ -155,6 +162,8 @@ class PipelineDocument(_AsJson):
             raise refused("`schema_version` is missing or no whole number", _SHAPE)
         _refuse_unkept(version, "`schema_version`")
         refuse_other_version(dict(data), PIPELINE_SCHEMA_VERSION, WHERE)
+        for unknown in unknown_fields(data) if strict else ():
+            raise unknown.refusal()
         for name in ("name", "steps"):
             if name not in data:
                 raise refused(f"the {WHERE} has no `{name}`", _SHAPE)
@@ -165,27 +174,8 @@ class PipelineDocument(_AsJson):
 
     @classmethod
     def from_json(cls, text: str) -> Self:
-        """Read a document's JSON. Text that is no JSON, or that would come back as something
-        else (a key written twice, a NaN, a number of too many digits), is INVALID_PIPELINE."""
-        if len(text) > MAX_DOCUMENT_BYTES:
-            raise too_big()
-        why = "is not JSON"
-        try:
-            data = json.loads(
-                text,
-                object_pairs_hook=_object,
-                parse_constant=_no_constant,
-                parse_int=_whole,
-                parse_float=_fraction,
-            )
-        except json.JSONDecodeError as exc:
-            why += f" at line {exc.lineno}, column {exc.colno}"
-        except RecursionError:
-            why = f"nests lists or objects deeper than {MAX_NESTING}"
-        else:
-            return cls.from_dict(data)
-        # outside the handler: a JSONDecodeError holds the whole text
-        raise refused(f"the {WHERE} {why}", _SHAPE)
+        """Read a document's JSON text: `from_dict` of what `read_json` gives."""
+        return cls.from_dict(read_json(text))
 
     # -- its order ---------------------------------------------------------------------------
 
@@ -258,6 +248,69 @@ class PipelineDocument(_AsJson):
 
 
 # -- making and reading ---------------------------------------------------------------------
+
+
+def read_json(text: str) -> Any:
+    """What a document's JSON text holds, before it is read as a document. Text that is no
+    JSON, or that would come back as something else (a key written twice, a NaN, a number of
+    too many digits), is INVALID_PIPELINE."""
+    if len(text) > MAX_DOCUMENT_BYTES:
+        raise too_big()
+    why = "is not JSON"
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_object,
+            parse_constant=_no_constant,
+            parse_int=_whole,
+            parse_float=_fraction,
+        )
+    except json.JSONDecodeError as exc:
+        why += f" at line {exc.lineno}, column {exc.colno}"
+    except RecursionError:
+        why = f"nests lists or objects deeper than {MAX_NESTING}"
+    # outside the handler: a JSONDecodeError holds the whole text
+    raise refused(f"the {WHERE} {why}", _SHAPE)
+
+
+@dataclass(frozen=True)
+class UnknownField:
+    """A field this toft does not know, in a document's JSON or in one of its steps (`step`,
+    its place from 1). `shown` is its name, or its place (`field 3`) when the name breaks the
+    name rule: it may be a value typed in the wrong place."""
+
+    key: object
+    shown: str
+    step: int | None = None
+
+    def refusal(self) -> HandlerError:
+        """INVALID_PIPELINE, naming the close field."""
+        of, known = ("a step", _STEP_FIELDS) if self.step else (f"a {WHERE}", _FIELDS)
+        near = did_you_mean(self.key, known) if isinstance(self.key, str) else ""
+        fields = f"The fields of {of} are {', '.join(known)}."
+        who = f"step {self.step}" if self.step else ""
+        return refused(f"{self.shown} is no field of {of}", f"{near} {fields}".lstrip(), who)
+
+    def __str__(self) -> str:
+        return f"{self.shown} of step {self.step}" if self.step else self.shown
+
+
+def unknown_fields(data: Mapping[str, Any]) -> Iterator[UnknownField]:
+    """Each field of a document's JSON (`read_json`'s, or a caller's) that this toft does not
+    know: a mistake in a document given to be saved, or what a newer toft added."""
+    for shown, key in _unknown(data, _FIELDS):
+        yield UnknownField(key, shown)
+    steps = data.get("steps")
+    for n, step in enumerate(steps if isinstance(steps, list | tuple) else (), 1):
+        if isinstance(step, Mapping):
+            for shown, key in _unknown(step, _STEP_FIELDS):
+                yield UnknownField(key, shown, n)
+
+
+def _unknown(data: Mapping[Any, Any], known: Iterable[str]) -> Iterator[tuple[str, object]]:
+    for n, key in enumerate(data, 1):
+        if key not in known:
+            yield (f"`{key}`" if isinstance(key, str) and is_name(key) else f"field {n}"), key
 
 
 def _refuse_types(made: Step | PipelineDocument, **kinds: Any) -> None:
