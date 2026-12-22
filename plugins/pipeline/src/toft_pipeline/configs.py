@@ -13,7 +13,7 @@ LEAST_MEMORY_BYTES = 128 * 2**20  # below it DuckDB can't write one step's file
 
 @dataclass(frozen=True, kw_only=True)
 class PipelineConfig(ModuleConfig):
-    """How much of each source a dry run reads, and what a run's DuckDB may take."""
+    """How much of each source a dry run reads, and what a step's DuckDB may take."""
 
     dry_run_rows: int = field(
         default=DRY_RUN_ROWS,
@@ -25,14 +25,14 @@ class PipelineConfig(ModuleConfig):
     memory_bytes: int = field(
         default=MEMORY_BYTES,
         metadata={
-            "help": "The most memory a run's DuckDB takes (128 MiB or more); a sort, a join or "
+            "help": "The most memory a step's DuckDB takes (128 MiB or more); a sort, a join or "
             "a group-by that needs more goes on in the run's temp folder."
         },
     )
     threads: int = field(
         default=4,
         metadata={
-            "help": "The most threads a run's DuckDB uses (1 or more), and never more than the "
+            "help": "The most threads a step's DuckDB uses (1 or more), and never more than the "
             "machine has. Each holds rows of its own, so more threads need more memory."
         },
     )

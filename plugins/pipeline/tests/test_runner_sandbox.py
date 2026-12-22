@@ -16,13 +16,19 @@ import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 import pytest
 
-from toft.core.tenant import toft_home
+from toft.core.dsl import Compiled
+from toft.core.errors import HandlerError
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch.values import temp_scope
 from toft.testing import LINK_KINDS, folder_link
+from toft_pipeline.types.duckdb import engine
 
 from .conftest import ok, refused
-from .running import Look, lake_files, run, temp_scopes
+from .running import Look, lake_files, orders, run, temp_scopes
 
 SECRET = "SECRET-SENTINEL-19ad"
+# the run's temp scope, as a query can find it out
+RUN_FOLDER = r"regexp_extract(current_setting('temp_directory'), '^.*scopes[\\/][^\\/]+')"
 LAKE = ("lake", {"table": "sales.orders"})
 
 
@@ -139,8 +145,12 @@ def test_no_other_statement_runs_and_no_setting_changes(lakes, outside, statemen
     for name, place in places.items():
         statement = statement.replace(f"{{{name}}}", str(place).replace("\\", "/"))
     before = sorted(p.name for p in outside.iterdir())
-    for sql in (statement, f"SELECT 1 AS a) TO 'x.parquet' (FORMAT parquet); {statement}; --"):
-        assert tried(lakes, sql) <= {"SQL_ERROR", "READ_ONLY_SQL"}  # before it runs
+    assert tried(lakes, statement) == {"READ_ONLY_SQL"}
+    for sql in (
+        f"SELECT 1 AS a) TO 'x.parquet' (FORMAT parquet); {statement}; --",  # the COPY's
+        f"SELECT 1 AS a); {statement}; SELECT (1",  # the DESCRIBE's
+    ):
+        assert tried(lakes, sql) == {"SQL_ERROR"}  # by itself it is no SQL
     assert sorted(p.name for p in outside.iterdir()) == before
     ok(run(lakes, LAKE))  # nothing it did is left for the next run
 
@@ -149,10 +159,80 @@ def test_a_step_writes_no_file_but_its_own(lakes, outside):
     """Closing the runner's bracket to give COPY another target, in the run's scope or not."""
     before = lake_files(lakes)
     for target in (f"{outside}/mine.parquet", "mine.parquet"):
-        sql = f"SELECT 1 AS a) TO '{target}' (FORMAT parquet) --"
-        assert tried(lakes, sql) <= {"SQL_ERROR", "READ_ONLY_SQL"}  # before it runs
+        for sql in (
+            f"SELECT 1 AS a) TO '{target}' (FORMAT parquet) --",
+            f"SELECT 1 AS a); COPY (SELECT 2 AS b) TO '{target}' (FORMAT parquet); SELECT (1",
+        ):
+            assert tried(lakes, sql) == {"SQL_ERROR"}
     assert not (outside / "mine.parquet").exists() and not Path("mine.parquet").exists()
     assert lake_files(lakes) == before
+
+
+def test_no_statement_before_the_step_s_own_runs(tmp_path):
+    """The engine's own SQL would run a smuggled one if the text were not read by itself first:
+    here it could write the step's own file, the one place it may."""
+    folder = temp_scope(str(tmp_path), writable=True)
+    (tmp_path / "s1.parquet").unlink(missing_ok=True)
+    smuggled = f"COPY (SELECT 2 AS b) TO '{tmp_path / 's1.parquet'}' (FORMAT parquet)"
+    with engine.opened(folder, memory_bytes=2**28, threads=1) as files:
+        with pytest.raises(HandlerError) as e:
+            files.make(Compiled(f"SELECT 1 AS a); {smuggled}; SELECT (1"), {}, "s1.parquet", ())
+        assert e.value.code == "SQL_ERROR" and not (tmp_path / "s1.parquet").exists()
+
+
+# -- the files of others -----------------------------------------------------------------------
+
+
+def test_another_run_s_temp_scope_is_not_read(lakes):
+    """It lies beside this one's, in the folder of all of them."""
+    others = TenantContext.at(toft_home(), "t").temp / "scopes"
+    other = others / "another-run"
+    other.mkdir(parents=True)
+    pq.write_table(pa.table({"secret": [SECRET]}), other / "s1.parquet")
+    (other / "own.txt").write_text(SECRET, encoding="utf-8")
+    for sql in (
+        f"SELECT * FROM read_parquet('{other}/s1.parquet')",
+        f"SELECT * FROM read_text('{other}/own.txt')",
+        f"SELECT * FROM glob('{others}/*/*')",
+        f"SELECT * FROM read_parquet({RUN_FOLDER} || '/../another-run/s1.parquet')",
+    ):
+        res = raw(lakes, sql)
+        refused(res, "SQL_SANDBOX_REFUSED")
+        assert SECRET not in json.dumps(res.to_dict())
+
+
+FIRST = {"id": "first", "op": "lake", "args": {"table": "hr.orders"}, "inputs": []}
+OTHER = {"id": "other", "op": "lake", "args": {"table": "sales.orders"}, "inputs": []}
+
+
+def asks(sql: str, *inputs: str) -> dict[str, Any]:
+    return {"id": "asks", "op": "raw", "args": {"sql": sql}, "inputs": list(inputs)}
+
+
+def test_a_step_sees_only_the_inputs_it_declares(lakes):
+    """Its rows are as strict as its inputs' levels say, so it can have no others: not by the
+    other step's name, not by its file, whose folder a query can find out."""
+    ok(lakes.dispatch("dataset.write", orders(3), table="hr.orders"))
+    for sql, code in (
+        ("SELECT * FROM first", "SQL_ERROR"),
+        (f"SELECT * FROM read_parquet({RUN_FOLDER} || '/first.parquet')", "SQL_SANDBOX_REFUSED"),
+        (f"SELECT * FROM glob({RUN_FOLDER} || '/*')", "SQL_SANDBOX_REFUSED"),
+        (f"SELECT * FROM parquet_schema({RUN_FOLDER} || '/first.parquet')", "SQL_SANDBOX_REFUSED"),
+    ):
+        for inputs in ((), ("other",)):
+            res = run(lakes, FIRST, OTHER, asks(sql, *inputs))
+            assert refused(res, code).message.startswith("step `asks`"), sql
+    views = "SELECT view_name FROM duckdb_views() WHERE NOT internal"
+    seen = ok(run(lakes, FIRST, OTHER, asks(views, "other"), dry_run=True))
+    assert seen["samples"]["asks"] == [{"view_name": "other"}]
+    ok(
+        run(
+            lakes,
+            FIRST,
+            OTHER,
+            asks("SELECT id FROM other JOIN first USING (id)", "other", "first"),
+        )
+    )
 
 
 @pytest.mark.parametrize("kind", LINK_KINDS)

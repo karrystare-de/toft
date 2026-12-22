@@ -3,7 +3,7 @@
 Each step's rows are a Parquet file, `<step-id>.parquet`, in the run's temp scope; memory holds
 only what a later step needs to know of it (`_Output`). A source brings its rows in through its
 own operation, which streams them into the file (`fetch_all`'s `to_parquet`); an SQL step's
-file is written by the run's DuckDB as it reads its inputs' files; and a write gives the file
+file is written by DuckDB as it reads its inputs' files, and no others; and a write gives the file
 to `dataset.write`. All of it are children of the one call that runs the pipeline, so a run in
 main is one dispatch and one recorded run, with what its steps ran recorded under it.
 
@@ -41,7 +41,7 @@ from toft_pipeline.ops import OPS, Call, Input, Op, OpKind, StepFile, child_call
 from toft_pipeline.validation import read_args, variable_kinds
 
 if TYPE_CHECKING:
-    from toft_pipeline.types.duckdb.engine import StepRows
+    from toft_pipeline.types.duckdb.engine import StepFiles
 
 SAMPLE_ROWS = 5  # of each step's, in a dry run's report
 
@@ -163,7 +163,7 @@ class _Run:
         request: Request,
         document: PipelineDocument,
         kinds: Mapping[str, VariableKind],
-        db: StepRows,
+        db: StepFiles,
         cap: int | None,
     ) -> None:
         self.context, self.request, self.document = context, request, document
@@ -290,7 +290,7 @@ class _Run:
             for name, given in zip(ready.step.inputs, inputs, strict=True)
         )
         query, file = ready.op.select(ready.args, views, self.kinds), file_name(ready.id)
-        count = self.db.make(query, self.document.vars, file)
+        count = self.db.make(query, self.document.vars, file, ready.step.inputs)
         columns = self.db.show(ready.id, file)
         level = strictest(*(given.file.level for given in inputs))
         level_from = next(

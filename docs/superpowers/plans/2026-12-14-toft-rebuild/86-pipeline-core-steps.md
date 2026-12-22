@@ -26,7 +26,7 @@ limits", "Quality rules", "SQL"
       on a missing key with "toft pipeline: a lookup has no entry for a source key", never the
       key's value.
 - [ ] `check(rules)` compiles the rules with `toft.core.rules` and runs them on the step's
-      Parquet with the run's DuckDB, in the run's process, with no child and no dataset call;
+      Parquet with a DuckDB of the step's, in the run's process, with no child and no dataset call;
       an error-level failure stops the run with `CHECK_FAILED` and the verdicts, and the same
       rules on the same rows give the same verdicts as `dataset.check`.
 - [ ] `sql("select ... from input")` sees its inputs as views named by step id and allows
@@ -54,10 +54,10 @@ limits", "Quality rules", "SQL"
   `{new: old}`, in its docstring, the README and a test. The design doesn't, and either
   reads as right.
 - 2026-12-23, from ticket 83's review:
-  - **The `sql` step's level.** Its views are its declared inputs' alone, but its text can name
-    the file of any step before it, in the run's temp scope. So its rows take the strictest
-    level of all the steps that have run, not of its inputs. Test it with a `confidential` step
-    that is no input.
+  - **The `sql` step's level.** It is its declared inputs' strictest, as for any step: the
+    step's DuckDB has a view for each of them and opens no other step's file
+    (`engine.StepFiles.make`). Test it with a `confidential` step that is no input, as
+    `test_a_step_sees_only_the_inputs_it_declares` does with a stand-in op.
   - **A null variable filters out everything.** `day >= :since` with `since` null is null for
     every row, so the filter keeps none and the run succeeds. A variable that is null in the
     document is meant to be given when it runs: say so when it is not, or say in the README what

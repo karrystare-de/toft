@@ -243,19 +243,20 @@ kept, its run gives this report:
   new table can't be registered. It is then in `writes`, and the hint says that its rows are
   there: running the pipeline again would add them again.
 - **What is left.** A run that ends in any way but a killed process takes its files with it.
-  Ctrl-C stops a query within a second; the run is recorded as cancelled, with its writes under
-  it. A second Ctrl-C, pressed while the run removes its files, leaves them until the session
+  Ctrl-C stops a query within a second, however often it is pressed; the run is recorded as
+  cancelled, with its writes under it. A second Ctrl-C, pressed while the run removes its files, leaves them until the session
   closes. The files of a killed process go when the next session opens.
 - **Refused before a row is read:** a document that does not validate, a list variable
   (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run
   (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
   their step runs.
 
-**What a step's SQL can reach.** Each run has one DuckDB, in memory, with the sandbox that
-`dataset.fetch_all(sql=...)` has: its only files are those in the run's temp scope, it loads no extension, attaches
-no database and changes no setting, and a step's SQL is read as exactly one SELECT. It can read
-the files of the run's other steps, by their path in that temp scope. An op that takes free SQL
-must count their levels too.
+**What a step's SQL can reach.** Each step's SELECT runs on a DuckDB of its own, in memory, with
+the sandbox that `dataset.fetch_all(sql=...)` has: it loads no extension, attaches no database
+and changes no setting, and the SQL is read as exactly one SELECT. It sees the inputs the step
+declares, each as a view named for its step, and no other step's rows: not by a name, and not by
+a file, since DuckDB opens only the inputs' files and the step's own. So the level that comes
+from the declared inputs is right for free SQL too.
 
 **Memory.** Measured on Windows with 16 threads, reading a lake table, filtering it and writing
 it, over what the process held before:
@@ -294,7 +295,7 @@ keeps it: the lower of it and a dry run's cap holds.
 
 **Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 * 2**30, threads=4)`: the most
 rows a dry run reads from each source when it is given no `rows` of its own, and the most
-memory (128 MiB or more) and threads a run's DuckDB takes. Anything lower is `INVALID_CONFIG`.
+memory (128 MiB or more) and threads a step's DuckDB takes. Anything lower is `INVALID_CONFIG`.
 
 **Expressions.** A step's values and conditions (`map`, `filter`) are written in toft's
 expression language, the same one a check's `expect` rule uses: columns, literals,

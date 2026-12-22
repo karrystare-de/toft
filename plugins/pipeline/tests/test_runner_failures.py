@@ -4,12 +4,10 @@ a literal of an expression, a row."""
 
 from __future__ import annotations
 
-import _thread
 import json
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +17,7 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.tenant import TenantContext, toft_home
+from toft.testing import ctrl_c
 
 from .conftest import ok, real_session, refused
 from .running import Look, Numbers, chain, ids, lake_files, orders, run, temp_scopes
@@ -220,7 +219,7 @@ def test_a_sort_that_does_not_fit_in_memory_spills_into_the_run_s_scope(lakes, m
     def watch() -> None:
         while not done.wait(0.01):
             for folder in scope_folders():
-                seen.append({p.name for p in folder.glob("duckdb/*")})
+                seen.append({p.name for p in folder.glob("*/duckdb/*")})
 
     watcher = threading.Thread(target=watch)
     watcher.start()
@@ -257,6 +256,7 @@ def test_a_source_whose_file_cannot_be_written(lakes, monkeypatch):
 # -- it is stopped -----------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("presses", [1, 3])
 @pytest.mark.parametrize(
     "sql",
     [
@@ -264,35 +264,27 @@ def test_a_source_whose_file_cannot_be_written(lakes, monkeypatch):
         "SELECT i, md5(i::VARCHAR) AS h FROM range(3000000000) t(i) ORDER BY h",
     ],
 )
-def test_ctrl_c_in_a_query_cancels_the_run(lakes, monkeypatch, sql):
+def test_ctrl_c_in_a_query_cancels_the_run(lakes, monkeypatch, sql, presses):
     """DuckDB's own answer to Ctrl-C comes between two of its tasks, which may be never. The
     run is cancelled at once, what it wrote is under it in run history, and the next works."""
     limited(monkeypatch, memory_limit="500MB")
-    forever, pressed = ("raw", {"sql": sql}), []
+    forever = ("raw", {"sql": sql})
 
-    def press() -> None:
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            if any("s3" in p.name for folder in scope_folders() for p in folder.iterdir()):
-                break
-            time.sleep(0.02)
-        pressed.append(time.monotonic())
-        _thread.interrupt_main()
+    def running() -> bool:
+        return any("s3" in p.name for folder in scope_folders() for p in folder.iterdir())
 
-    presser = threading.Thread(target=press)
-    presser.start()
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            run(lakes, LAKE, write("sales.a"), forever, write("sales.b"))
-    finally:
-        presser.join()
-    assert time.monotonic() - pressed[0] < 15  # seconds, on a loaded machine
+    with ctrl_c(running, presses) as stopped:
+        run(lakes, LAKE, write("sales.a"), forever, write("sales.b"))
+    assert stopped.after < 15  # seconds, on a loaded machine
+    assert not [t for t in threading.enumerate() if t.name == "toft-duckdb" and t.is_alive()]
     runs = ok(lakes.dispatch("runs.list", limit=20))["runs"]
-    (stopped,) = [r for r in runs if r["operation"] == "pipeline.run"]
-    assert stopped["status"] == "cancelled" and nothing_left(lakes)
-    shown = ok(lakes.dispatch("runs.show", run_id=stopped["run_id"]))
+    (run_,) = [r for r in runs if r["operation"] == "pipeline.run"]
+    assert run_["status"] == "cancelled"
+    shown = ok(lakes.dispatch("runs.show", run_id=run_["run_id"]))
     assert "dataset.write" in [child["operation"] for child in shown["children"]]
     assert ids(lakes, "sales.a") == list(range(6))
+    if presses == 1:  # one more can come while the run removes its files
+        assert nothing_left(lakes)
     ok(run(lakes, LAKE, write("sales.a")))
 
 

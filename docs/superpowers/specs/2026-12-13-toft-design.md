@@ -561,10 +561,14 @@ toft code a module or plugin may import.
       `OSError` (Arrow's, for a failure while a result streams) names DuckDB's kind from the
       start of its text instead, when the kind is on `STREAM_ERROR_KINDS` (Conversion,
       Invalid Input, Out of Range, Out of Memory, IO); nothing after the kind is kept.
-    - `sandboxed(connect, temp, allowed)`: a new connection from the driver's `connect`,
-      locked in by `sandbox_statements`' `SET`s before anything else runs on it (see "SQL").
+    - `sandboxed(connect, temp, allowed=(), files=())`: a new connection from the driver's
+      `connect`, locked in by `sandbox_statements`' `SET`s before anything else runs on it (see
+      "SQL"). It opens files in the folders `allowed`, and the files `files` themselves.
+    - `Stoppable(con)` *(ticket 83's review)*: the same connection, whose queries stop within a
+      second of Ctrl-C. DuckDB's client looks for it only between two of its tasks, which for a
+      long sort is minutes.
 
-    `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all three.
+    `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all of them.
   - **`toft.core.dsl`** (plan Task 20): the expression language, from the old
     `src/debox/mapping/dsl.py` (see "Expressions"): `parse(expr)` (syntax only),
     `to_sql(expr, columns, *, variables={}) -> Compiled(sql, scalars, lists)`, `VariableKind`,
@@ -5808,10 +5812,9 @@ Every step is also a direct function.
 ### Execution
 
 - A run plans the steps in topological order. DuckDB-only stretches are compiled into SQL over
-  views of their inputs and run in one sandboxed in-memory DuckDB per run. Sources, XML steps
-  and writes run as their own operations through the Dispatcher (sources and writes as the
-  planned children of the run, in the pipeline's runtime, or in
-  main).
+  views of their inputs and run in a sandboxed in-memory DuckDB, one per step *(ticket 83)*.
+  Sources, XML steps and writes run as their own operations through the Dispatcher (sources and
+  writes as the planned children of the run, in the pipeline's runtime, or in main).
 - **Nothing is held in memory between steps (decided by the owner).** Every step's output
   (tables, slices, list variables) is written to a Parquet file in the run's temp
   scope, `<step-id>.parquet` *(owner: a pipeline has no folder)*. Memory holds only references:
@@ -5844,9 +5847,15 @@ Every step is also a direct function.
       lake read streams its files, and a write reads a step's file about 16 MiB at a time and
       waits for the writer. A dataset scanner over a step's file does neither: a step in
       Python needs the same care.
-    - **The run's DuckDB has a memory limit of its own** (`memory_bytes`): its default is most of
-      the machine's memory, and for wide rows it uses what it may.
-    - **A query runs on a thread of its own,** so Ctrl-C stops it at once.
+    - **Each SQL step gets a DuckDB of its own,** which may open its declared inputs' files, its
+      own and its spill files (`allowed_paths`). A step's level comes from its inputs, so free SQL
+      must reach no others; on one connection for the run a query could find the other steps'
+      files (`duckdb_views()`, `glob`). It costs some 40 ms a step.
+    - **It has a memory limit** (`memory_bytes`): DuckDB's default is most of the machine's
+      memory, and for wide rows it uses what it may. *(`threads` limits it too.)*
+    - **A query runs on a thread of its own,** so Ctrl-C stops it within a second, however often
+      it is pressed (`toft.core.sql.Stoppable`). dataset's queries (`fetch_*(sql=)`, a write's
+      contract, `check`, `stats`, `reconcile`) run the same way.
     - **A refused write in a dry run is a finding.** The steps after it still run, on the rows
       the write was given: a failed contract, a level (`CLASSIFICATION_BLOCKED`), other columns
       (`SCHEMA_MISMATCH`) or a lake that isn't there changed nothing, whichever it is. The dry
@@ -5906,7 +5915,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 | `api(...)` source | profile; `child httpapi.fetch_all` |
 | `file(scope, path, format)` | `child files.fetch_all` |
 | lake read | `child dataset.fetch_all` |
-| `check(rules)` | no child: the rules, compiled by `toft.core.rules`, run on the step's Parquet with the run's DuckDB, in the run's process |
+| `check(rules)` | no child: the rules, compiled by `toft.core.rules`, run on the step's Parquet with a DuckDB of the step's, in the run's process |
 | `write(table, mode)` | `child dataset.write`, without a write answer when `dry_run` |
 | step files | the call's temp scope (a run in main gets one of its own) |
 | lookups in expressions | `ask lookups.get` |
@@ -5960,7 +5969,7 @@ can, otherwise in their own runtime.
 
 - **Feature.** `pipeline`: pyarrow, duckdb, and defusedxml for the XML steps.
 - **Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 GiB, threads=4)`: the last two
-  are the most a run's DuckDB takes.
+  are the most a step's DuckDB takes.
 - **Storage.** `PipelineCatalog` holds documents, revisions and the run index. A pipeline
   has no scope *(owner)*.
 - **Artifacts.** Pipelines are artifacts, and runs link to them with `produced_by`.
