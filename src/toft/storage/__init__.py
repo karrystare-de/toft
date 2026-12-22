@@ -3,6 +3,8 @@ scoped paths inside them (see README.md). Its operations are `storage.<operation
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from toft.dispatch import ModuleSpec, NameSource
 from toft.storage import (
     copying,
@@ -14,6 +16,7 @@ from toft.storage import (
     reading,
     updating,
     writing,
+    writing_many,
 )
 from toft.storage.catalog import ARTIFACT_TYPES
 from toft.storage.configs import StorageConfig
@@ -21,6 +24,7 @@ from toft.storage.configs import StorageConfig
 HANDLERS = (
     handlers.HANDLERS
     + writing.HANDLERS
+    + writing_many.HANDLERS
     + reading.HANDLERS
     + copying.HANDLERS
     + projects.HANDLERS
@@ -31,12 +35,18 @@ HANDLERS = (
 )
 
 # what the shell completes and a terminal lists for a scope field, a project's and its tasks,
-# and a file in the scope typed before it (by its path in the scope: DIR/NAME)
+# and a place in the scope typed before it, under the `dir` typed before it: a file (DIR/NAME),
+# any path a folder at a time, or the name of an entry of `dir`
+_ENTRIES = NameSource(
+    "storage.entries", key="entries", field="path", given=("scope",), maybe=("dir",), typed="typed"
+)
 NAMES = {
     "scope": NameSource("storage.list", key="scopes"),
     "project": NameSource("storage.list", key="scopes", where={"kind": "project"}),
     "task": NameSource("storage.tasks", key="tasks", given=("scope",)),
-    "file": NameSource("storage.search", key="matches", field="path", given=("scope",)),
+    "file": replace(_ENTRIES, params={"deep": True}),
+    "scope_path": _ENTRIES,
+    "dir_entry": replace(_ENTRIES, field="name"),
 }
 
 MODULE = ModuleSpec(

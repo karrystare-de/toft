@@ -418,7 +418,7 @@ class Download(Handler):
         rows = query_rows(self.context, p, profile, warnings)
         try:
             with staged.open("wb") as sink:
-                count = downloads.write_rows(p, rows, sink)
+                count = downloads.write_rows(p, profile.platform, rows, sink)
         finally:
             rows.close()
         self._write(request, staged, planned, level)

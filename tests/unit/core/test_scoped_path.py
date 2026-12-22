@@ -4,10 +4,12 @@ platform; a link is tried as a symlink and, on Windows, as a junction too."""
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import stat
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -319,15 +321,64 @@ def test_replace_from_moves_a_staged_file_or_folder_into_place(work, tmp_path):
     assert (work / "copied/in").is_dir() and not folder.exists()
 
 
-def test_replace_from_never_moves_out_of_the_scope_or_into_a_path_given_to_read(
-    work, outside, tmp_path, link, link_kind
+@pytest.mark.parametrize("move", ["replace_from", "create_from"])
+def test_a_move_never_leaves_the_scope_or_goes_into_a_path_given_to_read(
+    work, outside, tmp_path, link, link_kind, move
 ):
     link(work / "out", outside, link_kind)
     staged = tmp_path / "staged.csv"
     staged.write_bytes(b"new")
-    refused("PATH_OUTSIDE_SCOPE", (scoped(work) / "out/x.csv").replace_from, staged)
-    refused("PATH_READ_ONLY", scoped(work, "raw/b.csv", writable=False).replace_from, staged)
+    refused("PATH_OUTSIDE_SCOPE", getattr(scoped(work) / "out/x.csv", move), staged)
+    refused("PATH_READ_ONLY", getattr(scoped(work, "raw/b.csv", writable=False), move), staged)
     assert staged.exists() and sorted(os.listdir(outside)) == ["secret.txt"]
+
+
+def test_create_from_moves_only_where_nothing_is(work, tmp_path, link):
+    staged = tmp_path / "staged.csv"
+    staged.write_bytes(b"new")
+    link(work / "nowhere.csv", work / "raw/gone.csv")
+    (work / "folder").mkdir()
+    for taken in ("raw/a.csv", "folder", "nowhere.csv"):
+        with pytest.raises(FileExistsError):
+            scoped(work, taken).create_from(staged)
+    assert (work / "raw/a.csv").read_bytes() == b"id\n1\n" and staged.exists()
+    scoped(work, "raw/b.csv").create_from(staged)
+    assert (work / "raw/b.csv").read_bytes() == b"new" and not staged.exists()
+    assert scoped(work, "raw/b.csv").read_bytes() == b"new"  # and it is no hard link
+    folder = tmp_path / "made"
+    (folder / "in").mkdir(parents=True)
+    scoped(work, "copied").create_from(folder)
+    assert (work / "copied/in").is_dir() and not folder.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows' rename never replaces")
+def test_create_from_works_on_a_volume_without_hard_links(work, tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", refuse)
+    staged = tmp_path / "staged.csv"
+    staged.write_bytes(b"new")
+    with pytest.raises(FileExistsError):
+        scoped(work, "raw/a.csv").create_from(staged)
+    scoped(work, "raw/b.csv").create_from(staged)
+    assert (work / "raw/b.csv").read_bytes() == b"new" and not staged.exists()
+
+
+def test_a_file_opened_with_x_is_written_only_where_nothing_is(work, monkeypatch):
+    with pytest.raises(FileExistsError):
+        scoped(work, "raw/a.csv").open("xb")
+    with scoped(work, "raw/b.csv").open("x") as fh:
+        fh.write("new")
+    assert (work / "raw/b.csv").read_bytes() == b"new"
+    with (
+        pytest.raises(FileExistsError),
+        scoped(work, "raw/c.csv").open("xb") as fh,  # one comes while it is written
+    ):
+        fh.write(b"mine")
+        (work / "raw/c.csv").write_bytes(b"theirs")
+    assert (work / "raw/c.csv").read_bytes() == b"theirs"
+    assert listing(work) == ["raw", "raw/a.csv", "raw/b.csv", "raw/c.csv"]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
@@ -411,7 +462,7 @@ def test_a_library_gets_one_form_to_read_and_one_to_write_only_where_it_may(work
     assert not hasattr(writer, "os_path")  # one form to read, one to write: no third
 
 
-@pytest.mark.parametrize("mode", ["a", "ab", "r+", "w+b", "x"])
+@pytest.mark.parametrize("mode", ["a", "ab", "r+", "w+b", "x+b"])
 def test_an_update_in_place_is_refused(work, mode):
     refused("WRITE_MODE_UNSUPPORTED", scoped(work, "raw/a.csv").open, mode)
 
@@ -457,6 +508,26 @@ def test_a_read_only_path_refuses_every_write_and_reads(home):
     with (root / "files/kept.txt").open() as fh:
         assert fh.read() == "kept"
     assert sorted(p.name for p in root.iterdir()) == ["catalogs", "files", "temp"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a pipe is a file on POSIX only")
+def test_a_pipe_is_refused_without_waiting_for_its_writer(work):
+    """Opened plainly, a pipe waits for a writer that may never come."""
+    os.mkfifo(work / "a.csv")
+    waited = []
+
+    def write_nothing() -> None:  # lets a reader that waits go on, so this test ends
+        waited.append(True)
+        os.close(os.open(work / "a.csv", os.O_WRONLY | os.O_NONBLOCK))
+
+    late = threading.Timer(10, write_nothing)
+    late.start()
+    try:
+        refused("NOT_A_FILE", scoped(work, "a.csv").open, "rb")
+    finally:
+        late.cancel()
+        late.join()
+    assert not waited
 
 
 def test_a_hard_linked_file_in_a_scope_is_not_read(home, work):

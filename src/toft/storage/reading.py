@@ -1,6 +1,7 @@
 """Reading across scopes: `storage.search` finds files by name and text in any scope, lakes
-and module scopes included. It walks each scope through scoped paths: a folder link or
-junction is never entered, and a file link is read only when it stays in its scope.
+and module scopes included, and `storage.entries` lists a folder's for the shell's Tab. Both
+walk a scope through scoped paths: a folder link or junction is never entered, and a file link
+is read only when it stays in its scope.
 
 A search of the whole tenant leaves out runtimes and the store (installed code, not data);
 naming one still searches it. A temp scope is storage's, and never searched."""
@@ -8,6 +9,7 @@ naming one still searches it. A temp scope is storage's, and never searched."""
 from __future__ import annotations
 
 import fnmatch
+import itertools
 import os
 import stat
 from collections.abc import Iterator
@@ -18,11 +20,11 @@ from typing import Any
 from toft.core.ages import parse_age
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ScopedPath, unservable
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Outcome, Request
-from toft.storage.base import StorageHandler
+from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import ScopeRow, StorageCatalog, read_catalog
 from toft.storage.scopes import Requester, find_scope, refuse_temp, scoped
 
@@ -30,6 +32,7 @@ TEXT_MAX_BYTES = 10 * 2**20  # a text search skips bigger files
 LINES_PER_FILE = 5
 LINE_CHARS = 200
 BINARY_PROBE = 8192  # a NUL byte in this much of a file makes it binary
+MAX_ENTRIES = 200  # more is no list to pick from
 SKIP_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})  # rebuildable, or git's
 
 
@@ -214,4 +217,84 @@ class Search(StorageHandler):
         return Outcome(report=report)
 
 
-HANDLERS = (Search,)
+@dataclass(frozen=True, kw_only=True)
+class EntriesParams(Params):
+    scope: str = field(metadata=SCOPE_FIELD)
+    dir: str = field(
+        default="", metadata={"help": "The folder in the scope the paths are under, or `.`."}
+    )
+    typed: str = field(
+        default="", metadata={"help": "What each path starts with: a folder in it is listed."}
+    )
+    deep: bool = field(
+        default=False,
+        metadata={"help": "Every file below the folder, rather than what is right in it."},
+    )
+
+
+class Entries(StorageHandler):
+    """The paths in a folder of a scope that start with what is typed so far (for the shell's
+    Tab), at most 200. A folder's path ends in `/`; a link that leaves the scope is left out."""
+
+    name = "storage.entries"
+    params_cls = EntriesParams
+    safety_tier = "S0"
+    hidden = True
+    history_keys = ("truncated",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: EntriesParams = request.params
+        inside, _, start = p.typed.rpartition("/")
+        with read_catalog(self.tenant) as cat:
+            row = find_scope(cat, p.scope, self.requester(request).reserved)
+            refuse_temp(row, "listing its files")
+        base = scoped(self.tenant, row, "" if p.dir == "." else p.dir.strip("/"), writable=False)
+        folder = base / inside if inside else base
+        found: list[dict[str, str]] = []
+        if folder.is_dir():
+            paths = _files_below(folder, start) if p.deep else _entries(folder, start)
+            under = f"{base.relative}/" if base.relative else ""
+            for path, kind in itertools.islice(paths, MAX_ENTRIES + 1):
+                shown = path.relative.removeprefix(under) + ("/" if kind == "folder" else "")
+                found.append({"path": shown, "name": path.name, "kind": kind})
+        return Outcome(
+            report={"entries": found[:MAX_ENTRIES], "truncated": len(found) > MAX_ENTRIES}
+        )
+
+
+def _entries(folder: ScopedPath, start: str) -> Iterator[tuple[ScopedPath, str]]:
+    """What is right in `folder` with a name that starts with `start`, by name, and whether it
+    is a file or a folder; a dotted name only when `start` has its dot."""
+    with os.scandir(folder.os_path_to_read()) as listing:
+        entries = sorted(
+            (e.name, e.is_dir(follow_symlinks=False) and not e.is_junction())
+            for e in listing
+            if e.name.startswith(start) and (start or not e.name.startswith("."))
+        )
+    for name, is_folder in entries:
+        if unservable(name):
+            continue
+        if is_folder:
+            yield folder / name, "folder"
+        elif _is_file(folder / name):
+            yield folder / name, "file"
+
+
+def _files_below(folder: ScopedPath, start: str) -> Iterator[tuple[ScopedPath, str]]:
+    """The files below `folder`, as a search walks them, whose path in it starts with
+    `start`."""
+    under = len(folder.relative) + 1 if folder.relative else 0
+    for path in walk(folder):
+        if path.relative[under:].startswith(start) and _is_file(path):
+            yield path, "file"
+
+
+def _is_file(path: ScopedPath) -> bool:
+    """Whether a read of `path` finds a file: no pipe, no link out of the scope, not gone."""
+    try:
+        return stat.S_ISREG(os.stat(path.os_path_to_read()).st_mode)
+    except (HandlerError, FileNotFoundError):
+        return False
+
+
+HANDLERS = (Search, Entries)

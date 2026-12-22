@@ -217,13 +217,9 @@ class PostgresDatabase:
             cur.execute(sql, dict(binds) or None)  # DECLARE ... CURSOR FOR, one statement
             scale = self._config.number_scale
             columns = [_column(d, scale, warnings) for d in cur.description or ()]
-            arrow.schema_of(columns)  # DUPLICATE_COLUMNS before a row is read
-            sent = False
+            yield arrow.columns_batch(columns)
             while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
-                sent = True
-            if not sent:
-                yield arrow.empty_batch(columns)
         # closing it early leaves the block too: psycopg closes the cursor and rolls back
 
     def default_schema(self) -> str:

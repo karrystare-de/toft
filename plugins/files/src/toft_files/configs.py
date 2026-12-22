@@ -10,15 +10,16 @@ from toft.dispatch import FetchConfig
 
 @dataclass(frozen=True, kw_only=True)
 class FilesConfig(FetchConfig):
-    """The fetch verbs' limits (`max_rows`, `fetch_size`, `cursor_idle_s`), how much a
-    workbook (a zip of XML) may unpack to (one past either limit is refused before it is
-    opened), and how long and how wide a CSV file's rows may be."""
+    """The fetch verbs' limits (`max_rows`, `fetch_size`, `cursor_idle_s`), how much an
+    archive or a workbook (a zip of XML) may unpack to (one past a limit is refused before
+    any of it is unpacked), and how long and how wide a CSV file's rows may be."""
 
     max_unpack_bytes: int = field(
         default=10 * 2**30,
         metadata={
-            "help": "The bytes a workbook's parts may declare in all (default 10 GiB): one "
-            "that declares more is WORKBOOK_TOO_LARGE before openpyxl opens it."
+            "help": "The bytes an archive's members, or a workbook's parts, may declare in "
+            "all (default 10 GiB): more is ARCHIVE_TOO_LARGE or WORKBOOK_TOO_LARGE, before "
+            "any is unpacked. files.pack holds a new zip to it too."
         },
     )
     max_shared_strings_bytes: int = field(

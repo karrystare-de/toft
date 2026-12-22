@@ -156,11 +156,13 @@ def render(
     as_json: bool,
     fields: Sequence[FieldInfo] = (),
     value: pyarrow.Table | None = None,
+    preview: bool = False,
 ) -> int:
     """Print a result, its warnings and its errors; its exit code. With `as_json` stdout gets
     the result contract and nothing else. Params errors name the CLI's flags either way.
-    `value` is a fetched table: plain output shows it instead of the report, and JSON adds
-    its rows as `value` (readers ignore a field they do not know)."""
+    `value` is a fetched table: plain output shows it instead of the report, or after it when
+    it is a `preview`, and JSON adds its rows as `value` (readers ignore a field they do not
+    know)."""
     result = as_cli(result, fields)
     if as_json:
         data = result.to_dict()
@@ -171,10 +173,10 @@ def render(
     report, shape = result.report, result.own_report()
     if not result.ok:  # nor a cursor's bookkeeping nor where it ran mean anything now
         report = shape = {k: v for k, v in shape.items() if k not in CURSOR_KEYS}
-    if value is not None:
-        print(table_text(value))
-    elif report:
+    if report and (value is None or preview):
         print(plain(report, shape))
+    if value is not None:
+        print(("\n" if preview else "") + table_text(value))
     return issues(result)
 
 

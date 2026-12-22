@@ -105,7 +105,14 @@ OUTSIDE_HINT = (
 )
 _DRIVE_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 _READ_MODES = frozenset({"r", "rb", "rt"})
-_WRITE_MODES = frozenset({"w", "wb", "wt"})
+_READING = (  # never through a link, never waiting for a pipe's writer (each where there is one)
+    os.O_RDONLY
+    | getattr(os, "O_BINARY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+)
+_NEW_MODES = frozenset({"x", "xb", "xt"})  # as Python's: only where nothing is
+_WRITE_MODES = frozenset({"w", "wb", "wt"}) | _NEW_MODES
 
 
 def _outside_scope(message: str, hint: str = OUTSIDE_HINT) -> HandlerError:
@@ -187,6 +194,15 @@ def _hard_link_refusal() -> HandlerError:
     )
 
 
+def _special_file_refusal() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "NOT_A_FILE",
+        "the path is a pipe or a device, not a regular file",
+        "Copy what it gives into a regular file, and use that.",
+    )
+
+
 # -- a folder held while toft acts in it --------------------------------------------------------
 
 # where the system acts relative to a folder handle (POSIX: openat, renameat, unlinkat, mkdirat)
@@ -194,6 +210,11 @@ _BY_HANDLE = all(
     call in os.supports_dir_fd for call in (os.open, os.rename, os.unlink, os.rmdir, os.mkdir)
 )
 _WINDOWS = sys.platform == "win32"
+# what a volume, or a folder, that takes no hard link answers `os.link` with
+_NO_HARD_LINK = frozenset(
+    getattr(errno, name) for name in ("EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EMLINK")
+)
+_NAME_SURROGATE = 0x20000000  # the bit of a reparse tag that leads elsewhere: a link, a junction
 _FILE_TRAVERSE = 0x20  # an access that takes part in sharing, unlike FILE_READ_ATTRIBUTES alone
 _SHARE_READ_WRITE = 0x1 | 0x2  # and never FILE_SHARE_DELETE: nobody moves or removes it
 _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # what opening a folder takes
@@ -361,6 +382,14 @@ class _Held:
         """`name` in the held folder, as the system takes it: next to the handle, or by path."""
         return name if self.fd is not None else self.folder / name
 
+    def create(self, name: str) -> int:
+        """A new file `name` here (mode 0600), open to write and checked to be here
+        (`check_made`): FileExistsError when anything is there."""
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(self.at(name), flags | getattr(os, "O_BINARY", 0), 0o600, dir_fd=self.fd)
+        self.check_made(fd, name)
+        return fd
+
     def check_made(self, fd: int, name: str) -> None:
         """Check a file just made as `name` (open as `fd`) is in the held folder; if it is not,
         close it, drop it where it is, by the path its handle gives, and refuse."""
@@ -374,9 +403,32 @@ class _Held:
             raise self._refuse
 
     def check_still(self) -> None:
-        """Refuse when the folder no longer lies where it was held: a junction made of it."""
-        if self.fd is None and not _same_path(os.path.realpath(self.folder), self.folder):
+        """Refuse when the folder no longer lies where it was held: a junction made of it. On
+        Windows one look at the folder itself says so: while it is held, nothing puts another
+        in its place, and a folder above it, never empty, can't be made a junction."""
+        if self.fd is not None:
+            return
+        if self._pin is not None:
+            tag = getattr(os.lstat(self.folder), "st_reparse_tag", 0)
+            moved = bool(tag & _NAME_SURROGATE)
+        else:
+            moved = not _same_path(os.path.realpath(self.folder), self.folder)
+        if moved:
             raise self._refuse
+
+    def move_in(
+        self, source: str | os.PathLike[str], name: str, *, new: bool, here: bool = False
+    ) -> None:
+        """Move `source` (with `here`, a name in this folder) to `name` here: over what is
+        there, or with `new` only where nothing is, also when something came a moment before
+        (FileExistsError)."""
+        from_fd = self.fd if here else None
+        if here:
+            source = self.at(os.fspath(source))
+        if new:
+            _move_new(source, self.at(name), from_fd, self.fd)
+        else:
+            os.replace(source, self.at(name), src_dir_fd=from_fd, dst_dir_fd=self.fd)
 
     def close(self) -> None:
         if self.fd is not None:
@@ -393,6 +445,32 @@ class _Held:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+
+def _move_new(
+    source: str | os.PathLike[str], to: str | Path, from_fd: int | None, to_fd: int | None
+) -> None:
+    """Move `source` to `to` (each in the folder its handle holds, if any), never over
+    anything: FileExistsError. Windows' rename refuses what is there. POSIX's replaces it, so
+    a file is given its new name as a hard link, which never replaces, and then loses the old
+    one. A folder, and a file on a volume without hard links, is renamed after one more look:
+    there alone, what comes between the look and the rename is replaced (by a folder, only an
+    empty one)."""
+    if _WINDOWS:
+        os.rename(source, to)
+        return
+    try:
+        os.link(source, to, src_dir_fd=from_fd, dst_dir_fd=to_fd, follow_symlinks=False)
+    except OSError as e:
+        if e.errno not in _NO_HARD_LINK:
+            raise
+    else:
+        os.unlink(source, dir_fd=from_fd)
+        return
+    with contextlib.suppress(FileNotFoundError):
+        os.stat(to, dir_fd=to_fd, follow_symlinks=False)
+        raise FileExistsError(errno.EEXIST, "something is there", os.fspath(to))
+    os.rename(source, to, src_dir_fd=from_fd, dst_dir_fd=to_fd)
 
 
 @dataclass(frozen=True)
@@ -431,9 +509,9 @@ class _Guarded:
     A library that opens a path itself gets one of two forms of it, checked now: the read form
     (`os_path_to_read()`, a `ReadOnlyPath`) and the write form (`os_path_to_write()`, refused
     unless this path may be written). Writes of its own are atomic: a file is written to a
-    staged file beside it, then moved into place with `os.replace`, so a reader never sees
-    half of it and a hard link is replaced, never written through. Updating a file in place
-    (`a`, `r+`) is WRITE_MODE_UNSUPPORTED."""
+    staged file beside it, then moved into place, so a reader never sees half of it and a hard
+    link is replaced, never written through. Updating a file in place (`a`, `r+`) is
+    WRITE_MODE_UNSUPPORTED."""
 
     __slots__ = ("_folder", "_parts", "_root", "note")
     _folder: Path
@@ -595,8 +673,10 @@ class _Guarded:
 
     def open(self, mode: str = "r", *, encoding: str = "utf-8") -> IO[Any]:
         """Open the file to read (`r`, `rb`), or to write it whole (`w`, `wb`): written to a
-        staged file that replaces it when closed, and is dropped if the block raises. Text is
-        UTF-8 unless `encoding` says otherwise, whatever the system's locale."""
+        staged file that replaces it when closed, and is dropped if the block raises. `x` and
+        `xb` write it only where nothing is: FileExistsError now, or when it is closed if one
+        came meanwhile. Text is UTF-8 unless `encoding` says otherwise, whatever the system's
+        locale."""
         if mode in _READ_MODES:
             fd = self._open_to_read(self._real())
             return os.fdopen(fd, mode, encoding=None if "b" in mode else encoding)
@@ -609,27 +689,33 @@ class _Guarded:
                 "half of it.",
             )
         self._may_write("writing it")
+        if mode in _NEW_MODES and self.lexists():
+            raise FileExistsError(errno.EEXIST, "something is there", self.name)
         return _StagedWrite(self, mode, encoding)  # type: ignore[return-value]
 
     def _open_to_read(self, real: Path) -> int:
         """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
         held folder without following a link, on Windows checked by the path its handle
-        gives, so a link swapped in after `_real()` is refused, never read through."""
+        gives, so a link swapped in after `_real()` is refused, never read through. A pipe is
+        opened without waiting for whoever writes to it, and refused, as a device is."""
         if _BY_HANDLE:
             with _Held(self._root, real.parent, self._led_out()) as held:
                 try:
-                    fd = os.open(real.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=held.fd)
+                    fd = os.open(real.name, _READING, dir_fd=held.fd)
                 except OSError as e:
                     if e.errno == errno.ELOOP:
                         raise self._led_out() from None
                     raise
         else:
-            fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+            fd = os.open(real, _READING)
             if _WINDOWS and not _same_path(_final_path_of_file(fd), real):
                 os.close(fd)
                 raise self._led_out()
         try:
-            if hard_link_refused(os.fstat(fd), self._home_device()):
+            found = os.fstat(fd)
+            if not (stat.S_ISREG(found.st_mode) or stat.S_ISDIR(found.st_mode)):
+                raise _special_file_refusal()  # a folder is the opener's IsADirectoryError
+            if hard_link_refused(found, self._home_device()):
                 raise _hard_link_refusal()
         except BaseException:
             os.close(fd)
@@ -679,21 +765,26 @@ class _Guarded:
 
     def replace_from(self, source: str | os.PathLike[str]) -> None:
         """Move `source`, a file or folder toft staged on this volume (a temp scope's), to
-        this path with `os.replace`: a file at this name is replaced, a link at it as the
-        link. The folder holding it is held while it moves, as a staged write's is, so a link
-        swapped in for it meanwhile sends nothing out of the root: what went through a
-        junction made of it is moved back to `source`, and refused."""
+        this path: a file at this name is replaced, a link at it as the link. The folder
+        holding it is held while it moves (`HeldFolder`)."""
+        self._move_in(source, new=False)
+
+    def create_from(self, source: str | os.PathLike[str]) -> None:
+        """`replace_from`, only where nothing is: FileExistsError for a file, a folder or a
+        link at this name, one that came a moment ago too, which stays as it is."""
+        self._move_in(source, new=True)
+
+    def _move_in(self, source: str | os.PathLike[str], *, new: bool) -> None:
         self._may_write("moving a file into it")
         folder, name = self._parent_real()
-        with _Held(self._root, folder, self._led_out()) as held:
-            held.check_still()
-            os.replace(source, held.at(name), dst_dir_fd=held.fd)
-            try:
-                held.check_still()
-            except HandlerError:
-                with contextlib.suppress(OSError):
-                    os.replace(Path(os.path.realpath(held.folder), name), source)
-                raise
+        with HeldFolder(self, folder) as held:
+            held.move_in(source, name, new=new)
+
+    def held(self) -> HeldFolder:
+        """This folder held while many files are made in it or moved into it, its real place
+        found once."""
+        self._may_write("writing files into it")
+        return HeldFolder(self, self._real())
 
     def unlink(self, *, missing_ok: bool = False, read_only_too: bool = False) -> None:
         """Delete this file, or a link at its name (never what the link leads to). Windows
@@ -724,24 +815,89 @@ class _Guarded:
             os.rmdir(held.at(name), dir_fd=held.fd)
 
 
+class HeldFolder:
+    """Real folder `real`, in the root of `path`, held while files are made in it, or files
+    toft staged on this volume are moved into it (`HeldFolders`, for many; `replace_from` and
+    `create_from`, for one). A link swapped in for it meanwhile sends nothing out of the
+    root: what went through a junction made of it is removed there, or moved back to where it
+    came from, and refused. A `name` is one name in this folder, already tested: a scoped
+    path's `name`."""
+
+    def __init__(self, path: _Guarded, real: Path) -> None:
+        self._held = _Held(path._root, real, path._led_out())
+
+    def move_in(self, source: str | os.PathLike[str], name: str, *, new: bool) -> None:
+        """Move `source` to `name`: over a file or a link there, or with `new` only where
+        nothing is (FileExistsError)."""
+        held = self._held
+        held.check_still()
+        held.move_in(source, name, new=new)
+        try:
+            held.check_still()
+        except HandlerError:
+            with contextlib.suppress(OSError):
+                os.replace(Path(os.path.realpath(held.folder), name), source)
+            raise
+
+    def create(self, name: str) -> IO[bytes]:
+        """A new file `name`, open to write its bytes in place: for a temp scope, where nobody
+        reads it before it is whole. FileExistsError when anything is there."""
+        return os.fdopen(self._held.create(name), "wb")
+
+    def close(self) -> None:
+        self._held.close()
+
+    def __enter__(self) -> HeldFolder:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class HeldFolders:
+    """The folder of each file of many, held from one file to the next: most files of a call go
+    to few folders, and finding and holding a folder's real place takes longer than writing a
+    small file or moving one."""
+
+    def __init__(self) -> None:
+        self._folder: _Guarded | None = None
+        self._held: HeldFolder | None = None
+
+    def of(self, path: _Guarded) -> HeldFolder:
+        """The folder holding `path`, which is there, held until another is asked for."""
+        folder = path.parent
+        if self._held is None or folder != self._folder:
+            self.close()
+            self._folder, self._held = folder, folder.held()
+        return self._held
+
+    def close(self) -> None:
+        if self._held is not None:
+            self._held.close()
+            self._held = None
+
+    def __enter__(self) -> HeldFolders:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
 class _StagedWrite:
     """A file being written whole: a staged file beside the target, which `close()` moves into
-    place with `os.replace` once the target is checked again, and which an error drops. The
-    target's folder is held from first to last (`_Held`), and the staged file is checked to be
-    in it as soon as it is made, so neither a staged file nor the file lands outside the
-    folder checked, and one dropped is dropped where it is."""
+    place once the target is checked again (`x`: only where nothing is), and which an error
+    drops. The target's folder is held from first to last (`_Held`), and the staged file is
+    checked to be in it as soon as it is made, so neither a staged file nor the file lands
+    outside the folder checked, and one dropped is dropped where it is."""
 
     def __init__(self, target: _Guarded, mode: str, encoding: str) -> None:
         real = target._real()
-        self._target, self._real = target, real
+        self._target, self._real, self._new = target, real, mode in _NEW_MODES
         # `.<id>.tmp`, never `.NAME.<id>.tmp`: a name near the 255-byte limit leaves no room
         self._staged = f".{new_id()}.tmp"
         self._held = _Held(target._root, real.parent, target._led_out())
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         try:
-            fd = os.open(self._held.at(self._staged), flags | getattr(os, "O_BINARY", 0),
-                         0o600, dir_fd=self._held.fd)  # fmt: skip
-            self._held.check_made(fd, self._staged)
+            fd = self._held.create(self._staged)
         except BaseException:
             self._held.close()
             raise
@@ -777,8 +933,7 @@ class _StagedWrite:
             self._file.close()
             if not self._unmoved():
                 raise _outside_scope("the path now leads somewhere else through a link")
-            os.replace(held.at(self._staged), held.at(self._real.name),
-                       src_dir_fd=held.fd, dst_dir_fd=held.fd)  # fmt: skip
+            held.move_in(self._staged, self._real.name, new=self._new, here=True)
         except BaseException:
             self._drop()
             raise

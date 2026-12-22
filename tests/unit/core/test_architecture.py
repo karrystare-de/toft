@@ -1219,6 +1219,24 @@ PASSES = {
         "        raw = stack.enter_context(opened(item, 'X'))\n"
         "        zipfile.ZipFile(raw).namelist()\n"
     ),
+    "an open file a function is given, and one in memory": (
+        "from typing import IO, BinaryIO\n"
+        "class Writer:\n"
+        "    def __init__(self, sink: IO[bytes], other: BinaryIO | None) -> None:\n"
+        "        self.z = zipfile.ZipFile(sink, 'w')\n"
+        "        tarfile.open(fileobj=other)\n"
+        "def f() -> None:\n"
+        "    made = io.BytesIO()\n"
+        "    zipfile.ZipFile(made, 'w').close()\n"
+        "    bounded: IO[bytes] = Bounded(made)\n"
+        "    zipfile.ZipFile(bounded).close()\n"
+        "    gzip.GzipFile(fileobj=bounded).read()\n"
+    ),
+    "a library's open file named in an annotation": (
+        "def f(z: zipfile.ZipFile, t: tarfile.TarFile | None = None) -> zipfile.ZipFile:\n"
+        "    kept: list[tarfile.TarFile] = [t]\n"
+        "    return z\n"
+    ),
     "a file a ScopedPath opened, given to a library": (
         "def f(src: ScopedPath) -> None:\n"
         "    with src.open('rb') as fh:\n"
