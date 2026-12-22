@@ -79,6 +79,17 @@ def test_the_readme_is_written_from_tool_toft_and_the_modules_operations(tmp_pat
     assert b"\r" not in (plugins / "echo" / "README.md").read_bytes()
 
 
+def test_a_plugin_with_no_operations_yet_says_so_instead_of_an_empty_table(tmp_path):
+    """The pipeline plugin's MODULE has its config and no operation yet."""
+    folder = tmp_path / "plugins" / "pipeline"
+    folder.mkdir(parents=True)
+    shutil.copy(ROOT / "plugins" / "pipeline" / "pyproject.toml", folder / "pyproject.toml")
+    gen.sync(tmp_path / "plugins", check=False)
+    readme = (folder / "README.md").read_text(encoding="utf-8")
+    assert "## Operations\n\nNone yet.\n\n## Features" in readme
+    assert "| Operation |" not in readme
+
+
 def test_the_features_get_a_table(tmp_path):
     plugins = _copy_echo(tmp_path)
     toml = plugins / "echo" / "pyproject.toml"

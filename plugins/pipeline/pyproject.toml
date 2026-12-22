@@ -1,0 +1,34 @@
+[project]
+name = "toft-pipeline"
+version = "0.1.0"
+description = "Pipelines: saved chains of steps that read a source, reshape the data and write it."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = [
+    # pyarrow and duckdb come with dataset's feature, at its bounds: one place for each
+    # driver's bounds (plugins/README.md)
+    "toft-dataset[run]>=0.1",
+    "defusedxml>=0.7.1,<0.8",  # the XML steps (pure Python)
+]
+
+[tool.uv.sources]
+toft = { workspace = true }
+toft-dataset = { workspace = true }
+
+[tool.toft]
+title = "Pipeline"
+summary = "Saved chains of steps (read a source, reshape the data, write it) that run as one recorded action, with the expressions their steps are written in."
+module = "pipeline"
+tags = ["pipeline", "transform", "expressions"]
+
+[tool.toft.features]
+run = "installs pyarrow and duckdb (with the dataset feature, at its bounds) and defusedxml: the pipeline's DuckDB and XML steps"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_pipeline"]
