@@ -709,6 +709,8 @@ with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
     d.register(MODULE)
     res = d.session_call("storage.temp_sweep", session=d.session_id, closing=True)
     print(res.status.value, len(res.warnings), len(res.errors))
+    for issue in (*res.warnings, *res.errors):  # what a failure shows
+        print(issue.code, issue.message, issue.hint, file=sys.stderr)
 """
 
 
@@ -745,6 +747,29 @@ def test_two_sessions_sweeping_at_once_remove_everything_once(home, tmp_path):
         assert out.split() == ["success", "0", "0"], (out, errs)
     assert os.listdir(scopes_folder(home)) == [] and catalog_rows(home) == []
     assert os.listdir(lock_of(home, "x").parent) == []
+
+
+def test_a_sweep_leaves_alone_what_another_one_is_removing(home, monkeypatch):
+    """One sweep is stopped as it deletes a folder in a leftover, while it holds the folder
+    around it (on Windows nobody else can delete that one then), and another sweep runs
+    whole. The other says nothing of the leftover: the first removes it."""
+    leftover = scopes_folder(home) / new_id().lower()
+    (leftover / "sub").mkdir(parents=True)
+    real, meanwhile = os.rmdir, []
+
+    def rmdir(path, *args, **kwargs):
+        if Path(path).name == "sub" and not meanwhile:
+            meanwhile.append(None)  # once: the other sweep's own deletions are let through
+            with dispatcher(home) as other:
+                meanwhile[0] = sweep(other, closing=True)
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rmdir", rmdir)
+    with dispatcher(home) as me:
+        mine = sweep(me, closing=True)
+    for swept in (mine, *meanwhile):
+        assert ok(swept) and swept.warnings == ()
+    assert os.listdir(scopes_folder(home)) == []
 
 
 def test_an_interrupted_sweep_is_finished_by_the_next(home, monkeypatch):

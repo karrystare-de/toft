@@ -151,8 +151,8 @@ def _take(tenant: TenantContext, path: Path, session: str) -> IO[bytes]:
 
 
 def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
-    """The lock on `path` in `temp/sessions/`, or None when someone holds it. Release it with
-    `toft.core.locks.drop`."""
+    """The lock on `path` in `temp/` (a session's, or `temp/leftovers.lock`), or None when
+    someone holds it. Release it with `toft.core.locks.drop`."""
     try:
         temp_folders.made(tenant, SESSIONS)
         # the temp scopes' folder too, as the session starts: a call's temp scope made and

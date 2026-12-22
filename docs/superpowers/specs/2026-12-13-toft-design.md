@@ -1299,7 +1299,9 @@ after it.
     row is committed (its first commit runs in `storage.create`), so the sweep reads the
     projects under the catalog's write lock, waiting for a project being made *(call)*. A
     link there is removed as a link, never followed. What it can't remove, `storage.doctor`
-    lists (`TEMP_LEFTOVER`).
+    lists (`TEMP_LEFTOVER`). One sweep at a time removes what no row owns, holding
+    `temp/leftovers.lock`; another at the same moment leaves it to that one, as two that
+    empty one folder each fail on what the other holds *(ticket 104, call)*.
   - The executor asks storage for a call's temp scope, as it asks storage for everything else.
     A crashed session's leftovers go at the next session's sweep.
 - **Windows.** A value file that is still memory-mapped can't be deleted. A failed discard

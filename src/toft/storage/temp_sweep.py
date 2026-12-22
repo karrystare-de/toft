@@ -12,7 +12,9 @@ It also removes what no row owns: anything in `temp/scopes/` without a row, by a
 row is written before its folder and deleted after it, so nothing will claim it; toft puts
 nothing else there), each through the guarded delete, a link as a link; the lock files of
 sessions that ended with nothing left, and `temp/inline/`, where earlier versions kept a
-call's files.
+call's files. No session's lock covers what no row owns, so one sweep at a time removes it,
+holding `temp/leftovers.lock`: two that empty one folder at once each fail on what the other
+holds or has just removed (on Windows), and would warn of a leftover that goes all the same.
 
 Every sweep keeps the temp scopes of the jobs still running (`keep`: the sessions catalog
 lists them), whatever session made them: a job outlives the kernel that started it.
@@ -38,7 +40,15 @@ from toft.core.tenant import TenantContext
 from toft.storage import temp_folders, temp_locks, tree
 from toft.storage.catalog import StorageCatalog, TempRow, now
 from toft.storage.temp import discard
-from toft.storage.temp_folders import BACKLOG, INLINE, PROJECTS, SCOPES, SESSION, SESSIONS
+from toft.storage.temp_folders import (
+    BACKLOG,
+    INLINE,
+    LEFTOVERS_LOCK,
+    PROJECTS,
+    SCOPES,
+    SESSION,
+    SESSIONS,
+)
 from toft.storage.temp_problems import NOT_REMOVED, leftover_not_removed, not_removed, problem_of
 
 OPEN_BUDGET_S = 1.0  # how long the sweep when a session opens may take
@@ -210,43 +220,63 @@ def _remove_free_locks(tenant: TenantContext, known: set[str]) -> None:
             drop(handle, path)
 
 
+@dataclass(frozen=True)
+class _Leftover:
+    """Something no row owns: `name` in the folder `holder`, which is `temp/<where>`."""
+
+    holder: ScopedPath
+    name: str
+    where: str
+
+
 def _remove_leftovers(tenant: TenantContext, deadline: tree.Deadline) -> list[Issue]:
-    """What no row owns: anything in `temp/scopes/` that no temp scope's row names, anything
-    in `temp/projects/` that no project's row names, and `temp/inline/`."""
+    """Remove what no row owns: anything in `temp/scopes/` that no temp scope's row names,
+    anything in `temp/projects/` that no project's row names, and `temp/inline/`. While
+    another sweep removes leftovers they are that one's, and so is what it says of them."""
     issues: list[Issue] = []
+    found: list[_Leftover] = []
     for name, owners in ((SCOPES, _temp_scopes), (PROJECTS, _projects)):
-        issues += _remove_unowned(tenant, name, owners, deadline)
+        try:
+            root = temp_folders.folder(tenant, name)
+        except HandlerError as exc:  # it leads elsewhere: nothing is removed through it
+            link = temp_folders.link_on_the_way(tenant, name)
+            message = f"nothing in temp/{name} was removed ({exc.code}): {exc.message}"
+            hint = exc.hint if link is None else temp_folders.remove_link(link)
+            issues.append(Issue(NOT_REMOVED, message, hint))
+            continue
+        if root is not None:
+            found += _unowned(tenant, root, name, owners)
     top = temp_folders.folder(tenant)
     if top is not None and os.path.lexists(tenant.temp / INLINE):
-        issues += _removed_or_issue(top, INLINE, INLINE, deadline)
+        found.append(_Leftover(top, INLINE, INLINE))
+    if not found:
+        return issues
+    path = tenant.temp / LEFTOVERS_LOCK
+    handle = temp_locks.take_free(tenant, path)
+    if handle is None:
+        return issues
+    try:
+        for leftover in found:
+            issues += _removed_or_issue(leftover, deadline)
+    finally:
+        drop(handle, path)
     return issues
 
 
-def _remove_unowned(
+def _unowned(
     tenant: TenantContext,
+    root: ScopedPath,
     name: str,
     owners: Callable[[TenantContext], list[str]],
-    deadline: tree.Deadline,
-) -> list[Issue]:
-    """Remove what is in `temp/<name>/` that no row owns, by any name. The rows are read
-    after the folder is listed: a row is there before its folder and goes after it, so what
-    is listed first and then found without a row is nobody's."""
-    try:
-        root = temp_folders.folder(tenant, name)
-    except HandlerError as exc:  # it leads elsewhere: nothing is removed through it
-        link = temp_folders.link_on_the_way(tenant, name)
-        message = f"nothing in temp/{name} was removed ({exc.code}): {exc.message}"
-        hint = exc.hint if link is None else temp_folders.remove_link(link)
-        return [Issue(NOT_REMOVED, message, hint)]
-    if root is None:
-        return []
+) -> list[_Leftover]:
+    """What is in `root`, `temp/<name>/`, that no row owns, by any name. The rows are read
+    after the folder is listed: a row is there before its folder and goes after it, so what is
+    listed first and then found without a row is nobody's, and stays nobody's."""
     listed = sorted(os.listdir(root.os_path_to_read()))
     if not listed:
         return []
-    issues: list[Issue] = []
-    for entry in temp_folders.unowned(listed, owners(tenant)):
-        issues += _removed_or_issue(root, entry, f"{name}/{entry}", deadline)
-    return issues
+    unowned = temp_folders.unowned(listed, owners(tenant))
+    return [_Leftover(root, entry, f"{name}/{entry}") for entry in unowned]
 
 
 def _temp_scopes(tenant: TenantContext) -> list[str]:
@@ -269,11 +299,9 @@ def _projects(tenant: TenantContext) -> list[str]:
         return [row.id for row in cat.scopes(kind="project")]
 
 
-def _removed_or_issue(
-    holder: ScopedPath, name: str, where: str, deadline: tree.Deadline
-) -> list[Issue]:
+def _removed_or_issue(leftover: _Leftover, deadline: tree.Deadline) -> list[Issue]:
     try:
-        tree.remove_tree(holder, name, deadline)
+        tree.remove_tree(leftover.holder, leftover.name, deadline)
     except (OSError, HandlerError) as exc:
-        return [leftover_not_removed(where, problem_of(exc))]
+        return [leftover_not_removed(leftover.where, problem_of(exc))]
     return []

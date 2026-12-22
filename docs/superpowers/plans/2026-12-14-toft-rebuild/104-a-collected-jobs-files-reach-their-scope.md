@@ -41,3 +41,17 @@ runs to its end, and then its files are refused and swept away.
   session") and the scope has no file. The refusal is `in_temp` in
   `src/toft/storage/writing.py` (`row.session_id != session`): the collecting session has its
   own id, and nothing hands the job's scope over. `collect` is in `src/toft/runtimes/jobs.py`.
+- 2026-12-23, the flaky `test_two_sessions_sweeping_at_once_remove_everything_once` (CI run
+  51128200740, Windows, part 6: `('success 1 0', '')`), fixed here in a commit of its own. The
+  warning was `TEMP_NOT_REMOVED`: "the leftover temp/scopes/<id> was not removed (TEMP_BUSY)".
+  A row's temp scope is discarded under its gone session's lock, so by one sweep only; what no
+  row owns was removed under no lock, so two sweeps emptied one folder at once. On Windows
+  each holds the folder it empties against a swap, so the other's `rmdir` of it is refused
+  (error 32: TEMP_BUSY), or its path no longer resolves (PATH_OUTSIDE_SCOPE). Now one sweep at
+  a time removes what no row owns, holding `temp/leftovers.lock`; another leaves it to that
+  one and says nothing of it. The other option, to look again after a refusal, depends on how
+  long the first takes, so it was not taken. Two sweepers over 5 leftovers, 60 rounds: 17
+  rounds warned before, none after (nor three sweepers over 6, 100 rounds). The CI test, 100
+  rounds with 4 busy processes, passes before and after (its race never came up here), so
+  `test_a_sweep_leaves_alone_what_another_one_is_removing` makes the moment itself: it failed
+  with that very warning before. The CI test's sweepers now print each warning they give.

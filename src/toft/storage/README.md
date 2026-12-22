@@ -569,7 +569,10 @@ once the calls it still runs on other threads have ended (never in the middle of
 lock another process holds is a session that is open there, so its temp scopes stay. The
 sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
 name (a link as a link); anything in `temp/projects/` that names no project (one a trash
-could not remove, or a crash left); and the `temp/inline/` folder of earlier versions.
+could not remove, or a crash left); and the `temp/inline/` folder of earlier versions. No
+session's lock covers these, so one sweep at a time removes them (it holds
+`temp/leftovers.lock`): another that runs at once leaves them to it, and never warns of a
+folder the first one is removing.
 
 Every sweep skips the temp scope of a job the `sessions` catalog lists as running, whichever
 session made it: a job outlives the kernel that started it, and works in its temp scope to
