@@ -100,7 +100,7 @@ def levels(tenant: str) -> list[tuple[bool, list[str] | None, str | None]]:
     holds (None: it has none open), and the code it was left out with."""
     context = TenantContext.at(toft_home(), tenant)
     found = []
-    for level in read_levels(Probe, context, UPGRADE):
+    for level in read_levels(Probe, context, UPGRADE, "probes"):
         held = level.catalog and [r["v"] for r in level.catalog.query("SELECT v FROM a")]
         found.append((level.personal, held, level.left_out and level.left_out.code))
     return found
@@ -124,3 +124,7 @@ def test_an_outdated_personal_is_left_out_with_why_and_the_tenant_s_own_still_re
     put(PERSONAL, "mine")
     monkeypatch.setattr(Probe, "MIGRATIONS", (*Probe.MIGRATIONS, "CREATE TABLE later (x)"))
     assert levels("acme") == [(False, ["ours"], None), (True, None, OUTDATED)]
+    *_, theirs = read_levels(Probe, TenantContext.at(toft_home(), "acme"), UPGRADE, "probes")
+    assert theirs.left_out is not None and UPGRADE in (theirs.left_out.hint or "")
+    message = theirs.left_out.message
+    assert message.startswith("personal's probes are left out: personal's probe catalog is older")

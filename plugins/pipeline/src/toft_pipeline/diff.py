@@ -1,9 +1,9 @@
 """What changed between two revisions of a pipeline, step by step.
 
 It compares the documents' JSON as it is stored, not the documents read from it, so a field a
-newer toft added shows too, and `1`, `1.0` and `"1"` are three values. Two different texts
-always differ here in something. Steps are matched by their id: a step no one named is called
-by its place, so one put in the middle renames, and changes, each such step after it."""
+newer toft added shows too, and `1`, `1.0` and `"1"` are three values. Steps are matched by
+their id: a step no one named is called by its place, so one put in the middle renames, and
+changes, each such step after it."""
 
 from __future__ import annotations
 
@@ -28,8 +28,9 @@ class Change:
 
 
 def changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> tuple[Change, ...]:
-    """What changed from one stored document to another: the pipeline's own fields, the order
-    of its steps, then each step in the order it had, and the new ones."""
+    """What changed from one stored document's JSON to another's, each step with its id: the
+    pipeline's own fields, the order of its steps, then each step in the order it had, and
+    the new ones."""
     one, other = _by_id(before), _by_id(after)
     found = [*_fields(None, _without(before, "steps"), _without(after, "steps"))]
     was, now = [i for i in one if i in other], [i for i in other if i in one]

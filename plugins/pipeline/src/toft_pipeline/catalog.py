@@ -22,16 +22,19 @@ from toft_pipeline.document import PipelineDocument, digest
 
 DESCRIPTION_CHARS = 200  # of a description, in a listing; the document has all of it
 
+# SQLite keeps a text in an INTEGER column, and calls it greater than any number
+_NUMBER = "INTEGER NOT NULL CHECK (typeof({0}) = 'integer' AND {0} > 0)"
+
 MIGRATIONS = (
-    """
+    f"""
     CREATE TABLE pipelines (
         id TEXT PRIMARY KEY,
-        latest INTEGER NOT NULL,
+        latest {_NUMBER.format("latest")},
         created_at TEXT NOT NULL
     );
     CREATE TABLE revisions (
         pipeline_id TEXT NOT NULL REFERENCES pipelines (id),
-        rev INTEGER NOT NULL CHECK (rev > 0),
+        rev {_NUMBER.format("rev")},
         sha256 TEXT NOT NULL,
         saved_at TEXT NOT NULL,
         schema_version INTEGER NOT NULL,

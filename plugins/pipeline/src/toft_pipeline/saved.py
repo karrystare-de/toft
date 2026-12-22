@@ -66,7 +66,6 @@ FIND = "toft artifacts find --type pipeline"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} pipeline list"
 _EVERY = 1_000_000  # artifacts.find's limit: every pipeline a level has
-_SHOWN_RANGES = 20  # of a pipeline's revision numbers, in a hint
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -236,11 +235,9 @@ class SavedPipelines:
         archived or superseded one is left out, as artifacts leaves it out."""
         lines: list[PipelineLine] = []
         warnings: list[Issue] = []
-        for level in read_levels(PipelineCatalog, self.tenant, UPGRADE):
-            if level.left_out is not None:
-                why = level.left_out
-                what = f"personal's pipelines are left out: {why.message}"
-                warnings.append(Issue(why.code, what, why.hint))
+        for level in read_levels(PipelineCatalog, self.tenant, UPGRADE, "pipelines"):
+            if why := level.left_out:
+                warnings.append(Issue(why.code, why.message, why.hint))
                 continue
             held = self._artifacts(LevelName("", level.personal), status="active", into=warnings)
             rows = level.catalog.every_latest() if level.catalog is not None else {}
@@ -274,7 +271,7 @@ class SavedPipelines:
         pipeline_id = self._found(at)
         with self._catalog(at, pipeline_id) as catalog:
             rows = [self._revision(catalog, at, pipeline_id, rev) for rev in (a, b)]
-            before, after = (_read(catalog, row, at.shown)[0] for row in rows)
+            before, after = (_with_ids(*_read(catalog, row, at.shown)) for row in rows)
         return PipelineDiff(id=pipeline_id, name=at.shown, a=a, b=b, changes=changes(before, after))
 
     # -- which pipeline ------------------------------------------------------------------------
@@ -401,6 +398,12 @@ def _read(
         return data, PipelineDocument.from_dict(data)
 
 
+def _with_ids(data: dict[str, Any], document: PipelineDocument) -> dict[str, Any]:
+    """The JSON with the id of every step: a save always writes them, a hand may not."""
+    pairs = zip(data["steps"], document.steps, strict=True)
+    return {**data, "steps": [{**step, "id": read.id} for step, read in pairs]}
+
+
 def _text(stored: bytes) -> str | None:
     try:
         return stored.decode("utf-8")
@@ -457,7 +460,7 @@ def _line(artifact: Mapping[str, Any], held: tuple[int, RevisionRow | None] | No
 def _problem(latest: int | None, row: RevisionRow | None) -> str | None:
     """Why the latest revision can't be loaded, as far as its columns tell."""
     if latest is None:
-        return "it has no revision (its first save did not finish): save it again"
+        return "it has no revision (its first save has not finished): save it again"
     if row is None:
         return _gone(latest)
     if row.schema_version != PIPELINE_SCHEMA_VERSION:
@@ -528,19 +531,18 @@ def _inactive(at: LevelName, artifact: Mapping[str, Any]) -> HandlerError:
 def _no_revision(at: LevelName, pipeline_id: str) -> HandlerError:
     change = "toft --tenant personal artifacts" if at.personal else "toft artifacts"
     return _not_found(
-        f"the pipeline `{at.shown}` has no revision: its first save did not finish",
+        f"the pipeline `{at.shown}` has no revision: its first save has not finished",
         "Save it again, which completes it, or archive it: "
         f"{change} set_status {_bare(pipeline_id)} archived",
     )
 
 
 def _ranges(numbers: Iterable[int]) -> str:
-    """Revision numbers in a few words: `1-7, 9`; past `_SHOWN_RANGES`, only the last ones."""
+    """Revision numbers in a few words: `1-7, 9`."""
     runs: list[list[int]] = []
     for number in numbers:
         if runs and number == runs[-1][1] + 1:
             runs[-1][1] = number
         else:
             runs.append([number, number])
-    shown = [f"{a}-{b}" if b > a else str(a) for a, b in runs[-_SHOWN_RANGES:]]
-    return ("..., " if len(runs) > _SHOWN_RANGES else "") + ", ".join(shown)
+    return ", ".join(f"{a}-{b}" if b > a else str(a) for a, b in runs)

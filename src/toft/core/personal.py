@@ -131,12 +131,12 @@ class LevelRead[C: Catalog]:
 
 
 def read_levels[C: Catalog](
-    cls: type[C], tenant: TenantContext, upgrade: str
+    cls: type[C], tenant: TenantContext, upgrade: str, what: str
 ) -> Iterator[LevelRead[C]]:
     """Each level a list or a search from `tenant` reads: its own, then, from a tenant,
-    personal's. An outdated personal is left out (`left_out`, CATALOG_OUTDATED with the
-    command that brings it in), for the caller to say as a warning. Each catalog is open for
-    its turn only."""
+    personal's. An outdated personal is left out: `left_out` says so of `what` ("lookups"),
+    as CATALOG_OUTDATED with the command that brings it in, for the caller to give as a
+    warning. Each catalog is open for its turn only."""
     for personal in (False, True) if from_tenant(tenant) else (False,):
         catalog, left_out = None, None
         try:
@@ -144,7 +144,8 @@ def read_levels[C: Catalog](
         except HandlerError as exc:
             if not personal or exc.code != OUTDATED:
                 raise
-            left_out = exc
+            message = f"personal's {what} are left out: {exc.message}"
+            left_out = HandlerError(exc.category, exc.code, message, exc.hint)
         if catalog is None:
             yield LevelRead(personal, None, left_out)
             continue

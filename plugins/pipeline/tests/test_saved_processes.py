@@ -147,7 +147,7 @@ def test_a_save_that_dies_before_its_revision_is_listed_and_the_next_one_complet
     lines = {p["name"]: p for p in ok(s.dispatch("pipeline.list"))["pipelines"]}
     assert lines["customers"]["problem"] is None
     half = lines["orders"]
-    assert half["rev"] is None and "its first save did not finish" in half["problem"]
+    assert half["rev"] is None and "its first save has not finished" in half["problem"]
     for operation, more in (("load", {}), ("show", {}), ("diff", {"a": 1, "b": 1})):
         result = s.dispatch(f"pipeline.{operation}", name="orders", **more)
         error = refused(result, "PIPELINE_NOT_FOUND")

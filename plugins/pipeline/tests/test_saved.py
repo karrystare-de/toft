@@ -331,6 +331,15 @@ def test_a_revision_whose_number_was_changed_is_found_by_the_new_one(s):
     assert ok(load(s))["rev"] == 8
 
 
+@pytest.mark.parametrize("number", ["two", 1.5, 0, None])
+def test_the_catalog_takes_no_number_that_is_none(s, number):
+    save(s)
+    for column in ("revisions SET rev", "pipelines SET latest"):
+        with pytest.raises(sqlite3.IntegrityError):
+            edit(f"UPDATE {column} = ?", number)
+    assert ok(load(s))["rev"] == 1
+
+
 # -- what another toft saved --------------------------------------------------------------------
 
 
@@ -403,6 +412,26 @@ def test_a_field_this_toft_does_not_know_is_loaded_with_a_warning(s):
         (None, "owner", None),
         ("big", "timeout_s", None),
     ]
+
+
+def test_the_warning_names_a_few_fields_and_no_value_typed_as_one(s):
+    save(s)
+
+    def newer(data: dict[str, Any]) -> None:
+        data[f"a {MARKER}"] = 1
+        data.update({f"later_{n}": n for n in range(50)})
+
+    as_another_toft(newer)
+    (warning,) = load(s).warnings
+    assert MARKER not in warning.message and warning.message.endswith("`later_11`, ...")
+
+
+def test_a_listing_does_not_repeat_what_was_typed_as_an_op(s):
+    save(s)
+    edit("UPDATE revisions SET ops = ?", f"fake_read {MARKER}")
+    problem = listed(s)["orders"]["problem"]
+    assert problem == "it uses ops this toft does not have"
+    assert ok(load(s))["rev"] == 1  # the document itself is whole
 
 
 # -- listing and showing ------------------------------------------------------------------------
@@ -515,6 +544,24 @@ def test_a_diff_says_when_only_the_order_of_the_steps_changed(s):
     assert diff(s, document(), after) == [
         (None, "the order of steps", '["read","big"]', '["big","read"]')
     ]
+
+
+def test_a_step_stored_without_an_id_is_compared_by_its_place(s):
+    """No save leaves one out, and a document changed by hand, its sha256 too, may."""
+    given = document()
+    del given["steps"][0]["id"]
+    given["steps"][1]["inputs"] = ["s1"]
+    ok(s.dispatch("pipeline.save", document=given))
+
+    def without(data: dict[str, Any]) -> None:
+        del data["steps"][0]["id"]
+
+    as_another_toft(without)
+    assert ok(load(s))["document"]["steps"][0]["id"] == "s1"
+    given["steps"][0]["args"]["rows"] = 5
+    ok(s.dispatch("pipeline.save", document=given))
+    changes = ok(s.dispatch("pipeline.diff", name="orders", a=1, b=2))["changes"]
+    assert [(c["step"], c["what"]) for c in changes] == [("s1", "args.rows")]
 
 
 # -- renamed, archived, superseded --------------------------------------------------------------

@@ -74,11 +74,9 @@ class LookupHandler(Handler):
         """Each catalog a list or a search reads, opened, with whether it is personal's read
         from a tenant: the call's own, then, from a tenant, personal's. An outdated personal
         is left out, with a warning in `warnings` that says how to bring it in."""
-        for level in read_levels(LookupCatalog, self.tenant, UPGRADE):
-            if level.left_out is not None:
-                why = level.left_out
-                what = f"personal's lookups are left out: {why.message}"
-                warnings.append(Issue(why.code, what, why.hint))
+        for level in read_levels(LookupCatalog, self.tenant, UPGRADE, "lookups"):
+            if why := level.left_out:
+                warnings.append(Issue(why.code, why.message, why.hint))
             if level.catalog is not None:
                 yield level.personal, level.catalog
 
