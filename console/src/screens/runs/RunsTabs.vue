@@ -4,9 +4,10 @@
 import { shallowRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
+import { countOf, type Counts } from '../../counts'
+import { pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
-import { countOf, type Counts } from './counts'
 import type { Session } from './shapes'
 
 const props = defineProps<{ level: string; runs?: number | null; sessions?: number | null }>()
@@ -29,7 +30,7 @@ usePoll({
 
 <template>
   <div class="tabs">
-    <RouterLink :to="`/l/${encodeURIComponent(level)}/runs`">Runs <span class="count">{{ runs ?? found.runs ?? '' }}</span></RouterLink>
-    <RouterLink :to="`/l/${encodeURIComponent(level)}/sessions`">Open sessions <span class="count">{{ sessions ?? found.sessions ?? '' }}</span></RouterLink>
+    <RouterLink :to="pageIn(level, 'runs')">Runs <span class="count">{{ runs ?? found.runs ?? '' }}</span></RouterLink>
+    <RouterLink :to="pageIn(level, 'sessions')">Open sessions <span class="count">{{ sessions ?? found.sessions ?? '' }}</span></RouterLink>
   </div>
 </template>

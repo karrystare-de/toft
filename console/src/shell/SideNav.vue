@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { pageIn } from '../levels'
 import { GLOBAL, GROUPS, RUNS, type Screen, screenAt } from '../screens'
 import { running } from './running'
 
 const props = defineProps<{ level: string | null }>()
 const route = useRoute()
 
-/** Where this screen's address starts: in the level, or in Global, which says to pick one. */
-const base = computed(() => (props.level ? `/l/${encodeURIComponent(props.level)}` : '/global'))
 const open = computed(() => {
   const path = route.path.startsWith('/global')
     ? route.path.split('/').slice(2).join('/') || GLOBAL.path
@@ -16,7 +15,8 @@ const open = computed(() => {
   return screenAt(path)
 })
 const groups = [...GROUPS, { name: 'Global', open: true, screens: [GLOBAL] }]
-const address = (screen: Screen) => (screen === GLOBAL ? '/global' : `${base.value}/${screen.path}`)
+/** A screen in the level, or in Global, which says to pick one. */
+const address = (screen: Screen) => (screen === GLOBAL ? pageIn(null) : pageIn(props.level, screen.path))
 </script>
 
 <template>

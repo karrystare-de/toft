@@ -23,11 +23,14 @@ CI builds the page again and fails when it is not what is committed.
 | `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages. |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
 | `src/shell/` | What is around every page: the navigation, the header, Global. |
+| `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`). |
+| `src/filters.ts` | `useFilters`: a list screen's filters, kept in the address, and typed text that waits for a pause. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
+| `src/counts.ts`, `src/time.ts` | What `runs.counts` says; moments and today, in the reader's own time. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers. |
@@ -73,6 +76,23 @@ Its server part comes first: "Add a screen" in the server's README. Then:
      </section>
    </template>
    ```
+
+   A list with filters takes both from the shell, so back gives the reader the same filters,
+   rows and place:
+
+   ```ts
+   const { filters, filtered, clear, one, typing } = useFilters(['text', 'type'])
+   const text = typing('text') // v-model of a text field; one('type') of a ChoiceRow
+   const { rows, more, loadOlder } = useList<Row, typeof filters.value>({
+     question: () => filters.value,
+     ask: (of, before, signal) => get(inLevel(props.level, 'artifacts'), { ...of, before }, signal),
+     id: (row) => row.id,
+     every: () => 5000,
+   })
+   ```
+
+   The server answers `{rows, more}`, 50 rows or so at a time. `tests/parts.test.ts` has such a
+   screen whole.
 
 2. Give the screen's line in `src/screens.ts` its `pages`, as `RUNS` has them:
 

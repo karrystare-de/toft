@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Screen 28: a level's runs, live and past, newest first, with filters.
-import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, shallowRef, useTemplateRef} from 'vue'
+import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -12,47 +12,33 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import WarningList from '../../components/WarningList.vue'
+import { type Count, countOf, type Counts } from '../../counts'
+import { useFilters } from '../../filters'
 import { useKey } from '../../keys'
-import { labelOf } from '../../levels'
+import { labelOf, pageIn } from '../../levels'
 import { useList } from '../../list'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
-import { type Count, countOf, type Counts } from './counts'
-import { addressOf, askedOf, choicesOf, FACETS, type Filters, filtersOf, ranIn, STARTED } from './filters'
+import { askedOf, choicesOf, FACETS, type Filters, NAMES, ranIn, STARTED } from './filters'
 import RunsTabs from './RunsTabs.vue'
 import type { RunPage, RunRow } from './shapes'
 import StartedFrom from './StartedFrom.vue'
 
 const props = defineProps<{ level: string }>()
-const route = useRoute()
-const router = useRouter()
 const name = computed(() => visible(labelOf(props.level)))
 
-const filters = computed(() => filtersOf(route.query))
-const filtered = computed(() => Object.keys(addressOf(filters.value)).length > 0)
-const pick = (picked: Partial<Filters>, how: 'push' | 'replace' = 'push') =>
-  router[how]({ query: addressOf({ ...filters.value, ...picked }) })
-const facet = (filter: keyof Filters) =>
-  computed({ get: () => filters.value[filter], set: (value) => void pick({ [filter]: value }) })
-const chosen = Object.fromEntries(FACETS.map((f) => [f.filter, facet(f.filter)]))
-const started = facet('started')
-const children = computed({ get: () => !!filters.value.children, set: (on) => void pick({ children: on ? '1' : '' }) })
+const { filters, filtered, clear, one, typing } = useFilters(NAMES)
+const chosen = Object.fromEntries(FACETS.map((f) => [f.filter, one(f.filter)]))
+const started = one('started')
+const withChildren = one('children')
+const children = computed({ get: () => !!withChildren.value, set: (on) => { withChildren.value = on ? '1' : '' } })
 const childrenBox = useTemplateRef('childrenBox')
 useKey(() => 'Alt+K', () => childrenBox.value?.click())
-
-// typed text waits for a pause, and is one step back
-const text = ref(filters.value.text)
+const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
-let typing: number | undefined
-watch(() => filters.value.text, (now) => { if (now !== text.value.trim()) text.value = now })
-onBeforeUnmount(() => clearTimeout(typing))
-function typed(): void {
-  clearTimeout(typing)
-  typing = window.setTimeout(() => void pick({ text: text.value.trim() }, filters.value.text ? 'replace' : 'push'), 300)
-}
 
 const { rows, more, warnings, failure, loading, loadOlder, olderLoading, olderFailure } = useList<RunRow, Filters>({
   question: () => filters.value,
@@ -73,7 +59,6 @@ usePoll<Counts>({
   key: () => filters.value,
 })
 const total = computed(() => (counts.value.length ? countOf(counts.value, 'total') : null))
-const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/${encodeURIComponent(id)}`
 </script>
 
 <template>
@@ -100,13 +85,13 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
             <input
               ref="textBox" v-model="text" type="search" aria-label="Filter runs" maxlength="500"
               placeholder="Filter by operation, artifact or run id"
-              title="Or by a param that run history keeps: table=sales.orders" @input="typed"
+              title="Or by a param that run history keeps: table=sales.orders"
             >
             <KeyHint keys="Alt+Q" />
           </label>
           <ChoiceRow v-model="started" name="Started" keys="Alt+W" :choices="STARTED" chips />
           <label class="check"><input ref="childrenBox" v-model="children" type="checkbox">Show child runs <KeyHint keys="Alt+K" /></label>
-          <KeyButton v-if="filtered" keys="Alt+X" @press="router.push({ query: {} })">Clear filters</KeyButton>
+          <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
         </div>
         <WarningList :warnings="warnings" />
         <div v-if="rows.length" class="scroll">
@@ -123,7 +108,7 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
                 <td><StatusPill :status="run.status" /></td>
                 <td>
                   <span v-if="run.parent" class="muted" aria-hidden="true">└ </span>
-                  <RouterLink class="mono strong" :to="runAddress(run.run_id)">{{ visible(run.operation) }}</RouterLink>
+                  <RouterLink class="mono strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.operation) }}</RouterLink>
                   <div v-if="run.about || run.parent" class="muted under">
                     {{ visible(run.about ?? '') }}
                     <template v-if="run.parent"> in {{ visible(run.parent_operation ?? 'another run') }}</template>

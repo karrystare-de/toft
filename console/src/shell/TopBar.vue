@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
-import { labelOf, start } from '../levels'
-import { screenAt } from '../screens'
+import { labelOf, pageIn, start } from '../levels'
+import { FIRST, screenAt } from '../screens'
 import { visible } from '../text'
 import RunningNow from './RunningNow.vue'
 
@@ -26,8 +26,7 @@ const levels = computed(() => start.value?.levels ?? [])
 function go(level: string | null): void {
   const path = route.path.split('/').slice(level === null || route.path.startsWith('/l/') ? 3 : 2)
   const screen = screenAt(path.join('/'))
-  const to = screen?.path ?? 'runs'
-  void router.push(level === null ? `/global/${to}` : `/l/${encodeURIComponent(level)}/${to}`)
+  void router.push(pageIn(level, (screen ?? FIRST).path))
 }
 </script>
 

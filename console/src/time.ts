@@ -17,12 +17,16 @@ export function startedAt(iso: string | null | undefined, now = new Date()): str
   return at.toDateString() === now.toDateString() ? `${time}:${two(at.getSeconds())}` : `${day} ${time}`
 }
 
+const dayOf = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
+
+/** The start of today here, as an operation's `since` takes it. */
+export const midnight = (now = new Date()): string => dayOf(now)
+
 /** The whole moment, for a title. */
 export function wholeMoment(iso: string | null | undefined): string {
   const at = read(iso)
   if (!at) return NONE
-  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
-  return `${day} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
+  return `${dayOf(at)} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
 }
 
 /** How long until `iso`. */

@@ -3,9 +3,9 @@
 import { computed, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../api'
-import { labelOf } from '../levels'
+import { countOf, type Counts } from '../counts'
+import { labelOf, pageIn } from '../levels'
 import { usePoll } from '../poll'
-import { countOf, type Counts } from '../screens/runs/counts'
 import { visible } from '../text'
 import { running } from './running'
 
@@ -26,7 +26,7 @@ const said = computed(() => {
 </script>
 
 <template>
-  <RouterLink class="running" :to="`/l/${encodeURIComponent(level)}/runs?status=running`">
+  <RouterLink class="running" :to="{ path: pageIn(level, 'runs'), query: { status: 'running' } }">
     <span class="dot" :class="{ on: running && !failure }" />{{ said }}
   </RouterLink>
 </template>

@@ -2,6 +2,7 @@
 // Where a screen that is not built yet will be.
 import { RouterLink, useRouter } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
+import { pageIn } from '../levels'
 import { FIRST, type Screen } from '../screens'
 
 defineProps<{ level: string; screen: Screen }>()
@@ -17,7 +18,7 @@ const router = useRouter()
       <p class="muted">What it is for: {{ screen.about }}</p>
       <div class="row">
         <KeyButton keys="Alt+B" @press="router.back()">Back</KeyButton>
-        <RouterLink :to="`/l/${encodeURIComponent(level)}/${FIRST.path}`">{{ FIRST.label }}</RouterLink>
+        <RouterLink :to="pageIn(level, FIRST.path)">{{ FIRST.label }}</RouterLink>
       </div>
     </div>
   </section>

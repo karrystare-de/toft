@@ -1,13 +1,12 @@
-// What the runs shown must be: kept in the page's address, so that back, forward and a reload
-// bring them back, and sent to the server, which reads and refuses them.
-import type { LocationQuery } from 'vue-router'
+// What the runs shown must be (`useFilters`), as the page shows it and the server takes it.
 import type { Query } from '../../api'
 import type { Choice } from '../../components/ChoiceRow.vue'
+import type { Count } from '../../counts'
 import { STATUSES, statusLabel } from '../../status'
-import { midnight, type Count } from './counts'
+import { midnight } from '../../time'
 
 export type Filters = Record<(typeof NAMES)[number], string>
-const NAMES = [
+export const NAMES = [
   'text', 'started', 'children', 'status', 'runtime', 'module', 'in_environment', 'opened_by',
 ] as const
 
@@ -23,18 +22,6 @@ export const FACETS = [
   { filter: 'opened_by', name: 'Started from', keys: 'Alt+O' },
 ] as const
 const NONE = '-'
-
-export function filtersOf(query: LocationQuery): Filters {
-  const one = (name: string) => {
-    const given = query[name]
-    return (Array.isArray(given) ? given[0] : given) ?? ''
-  }
-  return Object.fromEntries(NAMES.map((name) => [name, one(name)])) as Filters
-}
-
-/** The filters as the address keeps them: only those that are set. */
-export const addressOf = (filters: Filters): Record<string, string> =>
-  Object.fromEntries(Object.entries(filters).filter(([, value]) => value))
 
 /** The filters as `runs.list` and `runs.counts` take them. Text with `=` in it is a key that
  * run history keeps and its value (`table=sales.orders`); any other is looked for in the

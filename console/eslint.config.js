@@ -17,6 +17,13 @@ export default ts.config(
           message: 'Show text as text (textContent, {{ }}).',
         })),
       ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'TemplateElement[value.raw=/^\\/(l|global)\\//]',
+          message: 'Use pageIn(level, ...): it encodes each part of a page’s address.',
+        },
+      ],
       'no-eval': 'error',
       // the page's Content-Security-Policy refuses a style attribute in the markup
       'vue/no-static-inline-styles': 'error',
@@ -36,5 +43,6 @@ export default ts.config(
       'vue/multiline-html-element-content-newline': 'off',
     },
   },
+  { files: ['src/levels.ts', 'src/router.ts', 'tests/**'], rules: { 'no-restricted-syntax': 'off' } },
   { files: ['src/components/KeyButton.vue'], rules: { 'vue/no-restricted-html-elements': 'off' } },
 )

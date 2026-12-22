@@ -27,4 +27,9 @@ export async function loadStart(signal?: AbortSignal): Promise<Start> {
 export const firstLevel = ({ levels, selected }: Start): string | null =>
   selected ?? levels.find((l) => l.current)?.name ?? levels[0]?.name ?? null
 
+/** The address of a page of `level`, or of Global (null): `pageIn('acme', 'runs', id)`. Every
+ * address in the page is made here, as a name may hold what an address reads as its own. */
+export const pageIn = (level: string | null, ...path: string[]): string =>
+  [level === null ? '/global' : `/l/${encodeURIComponent(level)}`, ...path.map(encodeURIComponent)].join('/')
+
 export const labelOf = (level: string): string => (level === 'personal' ? 'Personal' : level)

@@ -9,6 +9,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
+import { pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -30,7 +31,6 @@ const { failure, now } = usePoll<Run>({
 })
 useTitle(() => run.value?.operation)
 
-const inThisLevel = (...path: string[]) => ['/l', ...[props.level, ...path].map(encodeURIComponent)].join('/')
 const running = computed(() => run.value?.status === 'running')
 const report = computed(() => run.value?.result?.report ?? {})
 const errors = computed(() => run.value?.result?.errors ?? [])
@@ -62,9 +62,9 @@ async function cancel(): Promise<void> {
 <template>
   <section class="page">
     <div class="crumbs">
-      <RouterLink :to="inThisLevel('runs')">Runs and jobs</RouterLink><span>›</span>
+      <RouterLink :to="pageIn(level, 'runs')">Runs and jobs</RouterLink><span>›</span>
       <template v-if="run?.parent_run_id">
-        <RouterLink :to="inThisLevel('runs', run.parent_run_id)">the run it is part of</RouterLink><span>›</span>
+        <RouterLink :to="pageIn(level, 'runs', run.parent_run_id)">the run it is part of</RouterLink><span>›</span>
       </template>
       <span class="mono">run {{ visible(runId) }}</span>
     </div>
@@ -95,7 +95,7 @@ async function cancel(): Promise<void> {
             <dt>Started from</dt><dd><StartedFrom :of="run" /></dd>
             <dt>Session</dt>
             <dd>
-              <RouterLink v-if="run.session_id" :to="inThisLevel('sessions')">{{ visible(run.session_id) }}</RouterLink>
+              <RouterLink v-if="run.session_id" :to="pageIn(level, 'sessions')">{{ visible(run.session_id) }}</RouterLink>
               <template v-else>none</template>
             </dd>
           </dl>
@@ -130,7 +130,7 @@ async function cancel(): Promise<void> {
                 <tr v-for="child in run.children" :key="child.run_id">
                   <td><StatusPill :status="child.status" /></td>
                   <td>
-                    <RouterLink class="mono strong" :to="inThisLevel('runs', child.run_id)">{{ visible(child.operation) }}</RouterLink>
+                    <RouterLink class="mono strong" :to="pageIn(level, 'runs', child.run_id)">{{ visible(child.operation) }}</RouterLink>
                     <div v-if="child.about" class="muted under">{{ visible(child.about) }}</div>
                   </td>
                   <td>{{ visible(ranIn(child)) }}</td>

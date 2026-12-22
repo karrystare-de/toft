@@ -3,10 +3,11 @@
 import { computed, onBeforeUnmount, reactive } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, failureOf, inLevel } from '../api'
-import { labelOf, start } from '../levels'
+import { countOf, type Counts } from '../counts'
+import { labelOf, pageIn, start } from '../levels'
 import { FIRST, GLOBAL, screenAt } from '../screens'
-import { countOf, type Counts, midnight } from '../screens/runs/counts'
 import { visible } from '../text'
+import { midnight } from '../time'
 
 const props = defineProps<{ path?: string }>()
 const screen = computed(() => screenAt(props.path || GLOBAL.path) ?? GLOBAL)
@@ -53,7 +54,7 @@ void count()
       <div class="levels">
         <RouterLink
           v-for="level in start?.levels" :key="level.name" class="button level"
-          :to="`/l/${encodeURIComponent(level.name)}/${there.path}`"
+          :to="pageIn(level.name, there.path)"
         >
           <b>{{ visible(labelOf(level.name)) }}</b><span class="muted">{{ said[level.name] ?? '…' }}</span>
         </RouterLink>

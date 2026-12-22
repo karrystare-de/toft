@@ -7,7 +7,8 @@ import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
 
 export interface Page {
-  /** Its address after `/l/LEVEL/`; a `:name` part is a prop of the view, as `level` is. */
+  /** Its address after `/l/LEVEL/` (Global's own begin with `global`); a `:name` part is a prop
+   * of the view, as `level` is. */
   path: string
   view: Component
   title: string

@@ -6,7 +6,7 @@ import { get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
-import { labelOf } from '../../levels'
+import { labelOf, pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { fileName, visible } from '../../text'
@@ -63,7 +63,7 @@ async function finish(): Promise<void> {
               <td>{{ visible(one.environment ?? '–') }}</td>
               <td>
                 <div v-for="job in one.jobs" :key="job.run_id">
-                  <RouterLink class="mono" :to="`/l/${encodeURIComponent(level)}/runs/${encodeURIComponent(job.run_id)}`">{{ visible(job.operation) }}</RouterLink>
+                  <RouterLink class="mono" :to="pageIn(level, 'runs', job.run_id)">{{ visible(job.operation) }}</RouterLink>
                 </div>
                 <span v-if="!one.jobs.length" class="muted">none running</span>
               </td>

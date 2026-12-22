@@ -1,0 +1,97 @@
+// What the shell gives every screen: a list with filters made of `useList` and `useFilters`
+// alone, and Global's own pages.
+import { afterEach, describe, expect, it } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { get, inLevel } from '../src/api'
+import { useFilters } from '../src/filters'
+import { pageIn } from '../src/levels'
+import { useList } from '../src/list'
+import { GLOBAL, GROUPS, type Page } from '../src/screens'
+import { type Asked, close, later, open, settled } from './page'
+
+const ARTIFACTS = GROUPS.flatMap((g) => g.screens).find((s) => s.number === 29) ?? GLOBAL
+afterEach(() => {
+  close()
+  delete ARTIFACTS.pages
+  delete GLOBAL.pages
+})
+const page = (path: string, view: Page['view']): [Page] => [{ path, view, title: path }]
+
+interface Row { id: string }
+const Artifacts = defineComponent({
+  props: { level: { type: String, required: true } },
+  setup(props) {
+    const { filters, filtered, pick, clear, typing } = useFilters(['text', 'type'])
+    const text = typing('text')
+    const list = useList<Row, typeof filters.value>({
+      question: () => filters.value,
+      ask: (of, before, signal) => get(inLevel(props.level, 'artifacts'), { ...of, before }, signal),
+      id: (row) => row.id,
+      every: () => 5000,
+    })
+    return () => [
+      h('input', { type: 'search', 'aria-label': 'Find', value: text.value, onInput: (e: Event) => { text.value = (e.target as HTMLInputElement).value } }),
+      h('b', { onClick: () => void pick({ type: 'lake' }) }, 'lakes'),
+      h('b', { onClick: () => void clear() }, filtered.value ? 'clear' : 'all'),
+      h('b', { onClick: () => void list.loadOlder() }, 'older'),
+      h('ol', list.rows.value.map((row) => h('li', row.id))),
+    ]
+  },
+})
+
+describe('a list screen', () => {
+  const answers = {
+    '/api/levels/acme/artifacts': ({ query }: Asked) => {
+      const of = [...'FEDCBA'].filter((id) => !query.before || id < query.before)
+      return { rows: of.slice(0, 2).map((id) => ({ id: `${query.type ?? ''}${query.text ?? ''}${id}` })), more: true }
+    },
+  }
+  const rows = (shown: { all: (s: string) => HTMLElement[] }) => shown.all('li').map((li) => li.textContent)
+
+  it('keeps its filters in the address, and back gives them with their rows', async () => {
+    ARTIFACTS.pages = page('artifacts', Artifacts)
+    const shown = await open('/l/acme/artifacts?type=nothing+it+knows&other=1', answers)
+    await shown.click(shown.the('b', 'clear'))
+    expect(location.search).toBe('')
+    expect(rows(shown)).toEqual(['F', 'E'])
+    await shown.click(shown.the('b', 'older'))
+    await shown.click(shown.the('b', 'lakes'))
+    expect([location.search, rows(shown)]).toEqual(['?type=lake', ['lakeF', 'lakeE']])
+    history.back()
+    await settled()
+    expect([location.search, rows(shown)]).toEqual(['', ['F', 'E', 'D', 'C']])
+  })
+  it('asks once for what is typed, after a pause, and it is one step back', async () => {
+    ARTIFACTS.pages = page('artifacts', Artifacts)
+    const shown = await open('/l/acme/artifacts', answers)
+    const steps = history.length
+    const field = shown.the('input[type=search]', 'Find') as HTMLInputElement
+    for (const text of ['o', 'or', 'ord ']) {
+      field.value = text
+      field.dispatchEvent(new Event('input'))
+      await later(100)
+    }
+    await later(1000)
+    expect(shown.of('/artifacts').map((a) => a.query.text).filter(Boolean)).toEqual(['ord'])
+    await shown.type('Find', 'orders')
+    expect(location.search).toBe('?text=orders')
+    expect(history.length).toBe(steps + 1)
+    history.back()
+    await settled()
+    expect(field.value).toBe('')
+  })
+})
+
+it('Global opens its own page once it has one, and the others still ask for a level', async () => {
+  GLOBAL.pages = page(GLOBAL.path, defineComponent(() => () => h('h1', 'Every level')))
+  const shown = await open('/global')
+  expect(shown.the('h1', '').textContent).toBe('Every level')
+  close()
+  expect((await open('/global/vault')).the('h1', '').textContent).toBe('Vault: pick a level')
+})
+
+it('a page’s address holds any name as one part of it', () => {
+  expect(pageIn('acme', 'runs', 'a/b?c#d')).toBe('/l/acme/runs/a%2Fb%3Fc%23d')
+  expect(pageIn(null, 'vault')).toBe('/global/vault')
+  expect(pageIn(null)).toBe('/global')
+})

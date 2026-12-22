@@ -6,6 +6,7 @@ import { RouterLink } from 'vue-router'
 import { Failure, failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { pageIn } from '../../levels'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -114,7 +115,7 @@ const said = computed(() => {
       <pre v-for="part in held" :key="part.start" v-memo="[part.text]">{{ visible(part.text) }}</pre>
       <div v-if="last && !held.length" class="log-note">
         {{ visible(last.note ?? 'It wrote nothing yet.') }}
-        <RouterLink v-if="last.kept_in" :to="`/l/${encodeURIComponent(level)}/runs/${encodeURIComponent(last.kept_in)}`">Open that run</RouterLink>
+        <RouterLink v-if="last.kept_in" :to="pageIn(level, 'runs', last.kept_in)">Open that run</RouterLink>
       </div>
     </div>
     <p class="muted small log-foot">

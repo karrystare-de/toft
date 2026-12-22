@@ -4,12 +4,12 @@ import { computed } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import EmptyState from '../components/EmptyState.vue'
 import TypedCommand from '../components/TypedCommand.vue'
-import { firstLevel, start } from '../levels'
+import { firstLevel, pageIn, start } from '../levels'
 import { FIRST } from '../screens'
 
 const props = defineProps<{ lost?: boolean }>()
 const level = computed(() => start.value && firstLevel(start.value))
-const first = computed(() => `/l/${encodeURIComponent(level.value ?? '')}/${FIRST.path}`)
+const first = computed(() => pageIn(level.value ?? '', FIRST.path))
 if (!props.lost && level.value) void useRouter().replace(first.value)
 </script>
 
