@@ -1,5 +1,8 @@
 {
+ "plugins/dataset/tests/test_checked_writes.py": 139.5,
  "plugins/dataset/tests/test_cli.py": 29.77,
+ "plugins/dataset/tests/test_contracts.py": 70.2,
+ "plugins/dataset/tests/test_doctor.py": 85.0,
  "plugins/dataset/tests/test_facade.py": 6.55,
  "plugins/dataset/tests/test_jobs.py": 31.95,
  "plugins/dataset/tests/test_jobs_quality.py": 11.84,
@@ -9,6 +12,8 @@
  "plugins/dataset/tests/test_reconcile.py": 59.02,
  "plugins/dataset/tests/test_refs.py": 1.56,
  "plugins/dataset/tests/test_sql.py": 83.4,
+ "plugins/dataset/tests/test_table_locks.py": 63.6,
+ "plugins/dataset/tests/test_write_lock.py": 32.1,
  "plugins/dataset/tests/test_write_read.py": 182.34,
  "plugins/db/tests/test_cli.py": 12.52,
  "plugins/db/tests/test_connectors.py": 9.3,
