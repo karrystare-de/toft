@@ -12,6 +12,9 @@ import pytest
 from toft.core.errors import HandlerError
 from toft.core.packages import download_command
 from toft.testing import add_profile, plan_of
+from toft_db.configs import OracleConfig, PostgresConfig
+from toft_db.engines import Login, engine
+from toft_db.platforms import PLATFORMS
 
 from .conftest import SECRET, failed, ok
 from .fakes import OracleDatabaseError, PgError, PgOperationalError
@@ -174,6 +177,40 @@ def test_every_cursor_is_closed_after_a_call_that_succeeds(s, erp, shop, oracle,
     ok(s.dispatch("db.show", profile=erp, object="SCOTT.EMP"))
     ok(s.dispatch("db.show", profile=shop, object="public.orders"))
     assert _all_closed(oracle.connections) and _all_closed(postgres.connections)
+
+
+@pytest.mark.parametrize(
+    ("platform", "settings", "other"),
+    [
+        ("oracle", {"dsn": "db1:1521/ORCL", "user": "scott"}, PostgresConfig()),
+        ("postgres", {"host": "db2", "database": "shop", "user": "app"}, OracleConfig()),
+    ],
+)
+def test_an_engine_given_another_platforms_config_refuses_it_before_it_connects(
+    oracle, postgres, platform, settings, other
+):
+    login = Login(profile="erp", settings=settings, secret=SECRET, config=other)
+    with pytest.raises(HandlerError) as caught, engine(PLATFORMS[platform]).opened(login):
+        pass
+    assert caught.value.code == "WRONG_CONNECTOR_CONFIG"
+    assert caught.value.hint and type(other).__name__ in caught.value.message
+    assert not oracle.logins and not postgres.logins
+
+
+def test_a_probes_run_history_keeps_no_login_name(s, erp, shop):
+    """Probe reports who the database says is logged in; run history keeps the platform,
+    whether it answered and its server, never the login (a login is sensitive, as in a
+    dsn)."""
+    for profile in (erp, shop):
+        ok(s.dispatch("db.probe", profile=profile))
+    runs = ok(s.dispatch("runs.list", limit=10)).report["runs"]
+    shown = [ok(s.dispatch("runs.show", run_id=r["run_id"])).report for r in runs]
+    probes = [r for r in shown if r["operation"] == "db.probe"]
+    assert len(probes) == 2
+    for run in probes:
+        assert set(run["result"]["report"]) == {"platform", "ok", "server"}
+    held = json.dumps(shown, default=str)
+    assert "SCOTT" not in held and '"app"' not in held
 
 
 def test_a_refused_login_is_login_failed_with_a_hint(s, erp, oracle):

@@ -17,7 +17,7 @@ from typing import Any
 
 from toft_db import settings as profile_settings
 from toft_db.configs import POSTGRES, PostgresConfig
-from toft_db.engines import Access, Column, DbObject, Login
+from toft_db.engines import Access, Column, DbObject, Login, config_of
 from toft_db.errors import Refusal, driver_missing, refused
 
 # SQLSTATE -> what kind of refusal it is, and the engine's words for it
@@ -84,8 +84,7 @@ def opened(login: Login) -> Iterator[PostgresDatabase]:
     psycopg = _driver()
     settings = profile_settings.postgres(login.profile, login.settings)
     password = profile_settings.secret_of(login.profile, login.secret)
-    config = login.config
-    assert isinstance(config, PostgresConfig)
+    config = config_of(login, PostgresConfig)
     options = ["-c default_transaction_read_only=on"]
     if config.statement_timeout_ms is not None:
         options.append(f"-c statement_timeout={config.statement_timeout_ms}")

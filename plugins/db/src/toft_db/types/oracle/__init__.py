@@ -16,7 +16,7 @@ from typing import Any
 
 from toft_db import settings as profile_settings
 from toft_db.configs import ORACLE, OracleConfig
-from toft_db.engines import Access, Column, DbObject, Login
+from toft_db.engines import Access, Column, DbObject, Login, config_of
 from toft_db.errors import Refusal, driver_missing, refused
 
 _CODE = re.compile(r"\b(ORA|DPY|TNS)-(\d+)")
@@ -99,8 +99,7 @@ def opened(login: Login) -> Iterator[OracleDatabase]:
     oracledb = _driver()
     settings = profile_settings.oracle(login.profile, login.settings)
     password = profile_settings.secret_of(login.profile, login.secret)
-    config = login.config
-    assert isinstance(config, OracleConfig)
+    config = config_of(login, OracleConfig)
     try:
         conn = oracledb.connect(
             user=settings.user,

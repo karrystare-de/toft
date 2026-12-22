@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from toft.core.config import ConnectorConfig
+from toft.core.errors import ErrorCategory, HandlerError
 
 if TYPE_CHECKING:
     from toft_db.platforms import Platform
@@ -33,6 +34,21 @@ class Login:
     settings: Mapping[str, Any]
     secret: str | None = field(repr=False)
     config: ConnectorConfig
+
+
+def config_of[C: ConnectorConfig](login: Login, cls: type[C]) -> C:
+    """`login`'s connector config as the engine's own class `cls`. Another platform's is a
+    bug in db (the job layers the profile's platform's), so WRONG_CONNECTOR_CONFIG, before
+    anything connects."""
+    if isinstance(login.config, cls):
+        return login.config
+    raise HandlerError(
+        ErrorCategory.INTERNAL,
+        "WRONG_CONNECTOR_CONFIG",
+        f"profile {login.profile!r} came with a {type(login.config).__name__}, not the "
+        f"{cls.__name__} its engine reads",
+        "This is a bug in toft-db, not in the profile: report it with the command you ran.",
+    )
 
 
 @dataclass(frozen=True)
