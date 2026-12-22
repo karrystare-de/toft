@@ -9,7 +9,8 @@ reviewed and merged like any other change.
 - The plan is the index: `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`, one table row per
   ticket with its blockers, linking to the ticket's file.
 - Tickets are one file each at `docs/superpowers/plans/YYYY-MM-DD-<topic>/NN-<slug>.md`,
-  numbered from `01` in dependency order (blockers first), never a single combined file.
+  numbered from `01` in dependency order (blockers first), never a single combined file. A ticket split later keeps its number for the
+  part others wait for; the rest takes the next free numbers, listed after it in the plan.
 - Each ticket has a `**Blocked by:**` line (ticket numbers and titles) and a `**Status:**`
   line holding a role from `triage-labels.md`, or `claimed` while someone works on it, or
   `done` once it has merged.

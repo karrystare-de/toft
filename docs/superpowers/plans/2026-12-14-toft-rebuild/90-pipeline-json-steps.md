@@ -5,7 +5,7 @@ keys into columns, and `json_explode` turns an array into rows. Both run in Duck
 saved steps and as direct functions, and a row with broken JSON gives NULL instead of failing
 the run.
 
-**Blocked by:** 86 Pipeline: core steps and sources
+**Blocked by:** 86 Pipeline: core steps
 
 **Status:** ready-for-agent
 

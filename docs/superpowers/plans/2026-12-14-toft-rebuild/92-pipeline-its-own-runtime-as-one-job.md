@@ -6,8 +6,8 @@ document needs and which nothing else uses, so a change to `default` or to anoth
 never changes what it runs with. `toft pipeline prepare NAME` builds that runtime before the
 first run. A pipeline whose every step runs in main still runs in main and gets no runtime.
 
-**Blocked by:** 28 Runtime maintenance, explain and Doctor, 30 Jobs outlive their kernel, 86
-Pipeline: core steps and sources
+**Blocked by:** 28 Runtime maintenance, explain and Doctor, 30 Jobs outlive their kernel, 85
+Pipeline: handlers, run plan and CLI, 103 Pipeline: sources
 
 **Status:** ready-for-agent
 

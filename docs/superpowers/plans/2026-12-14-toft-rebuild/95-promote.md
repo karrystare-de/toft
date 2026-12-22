@@ -8,7 +8,7 @@ open, and leaves no trace of the tenant. The `tenants` module owns it through a
 `TenantGateway`, and screen 31 is its console page.
 
 **Blocked by:** 13 Artifacts, 37 The connected project template, 51 Documents, 68 Re-run and
-presets, 72 The query plugin and the Queries screen, 82 Pipeline: the catalog, 94 Tenant settings
+presets, 72 The query plugin, 82 Pipeline: the catalog, 94 Tenant settings
 and the Tenants screen
 
 **Status:** ready-for-agent
