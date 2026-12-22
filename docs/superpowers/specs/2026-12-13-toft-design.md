@@ -5324,11 +5324,21 @@ dc3289409f21:src/debox/modules/transfer/types/owa.py`).
   while it ran; that half is gone, and its commands are in the plugin's README. The other settings
   are `mailbox`, `tenant_id`, `client_id`, and `login_url` and `graph_url` for Microsoft's other
   clouds. On `ews` they are `mailbox`, `server` and `user`, and the secret is a password, over
-  NTLM and TLS alone; Exchange Online is refused there, as Microsoft is turning it off.
+  NTLM and TLS alone; Exchange Online is refused there, as Microsoft is turning it off. An app
+  that signs in for itself is held to one mailbox by a role in Exchange Online with a scope, and
+  no `Mail.Read` in Entra ID, which would add every mailbox: the README gives the commands.
 - **Only read** *(ticket 76)*. Every request to Graph is a GET. exchangelib can also delete and
   answer, so each request of its is looked at just before it leaves: one that is not of the five
   operations that read, or goes to another server than the profile's, is not sent. The same guard
-  counts an answer as it comes.
+  counts an answer as it comes, and hands exchangelib only whole ones: it would read what it can
+  of a page that broke off. Where exchangelib is built otherwise than the guard knows, nothing is
+  sent.
+- **Which messages have attachments** *(ticket 76)*. The server's word for it is never taken: it
+  says no of a message whose attachments are all marked as part of its text, as some programs mark
+  a PDF. Graph brings each message's attachments along, a hundred messages a request, or is asked
+  for each message's where it does not. On `ews` a search gives neither them nor a sender's
+  address, so each page of a hundred messages is asked for again by their ids. A message that can't
+  be read is listed with what is known of it, and a warning says so.
 - **What a file is called** *(ticket 76)*. Two messages can each hold `invoice.pdf`, so a file is
   named after its attachment and its message: `invoice_20261204-3fa9c1d2.pdf`, the day it came and
   a short form of its id; the second of a name in one message ends in `-2`. It is always so, not

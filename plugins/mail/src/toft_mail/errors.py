@@ -85,10 +85,10 @@ def password_refused(profile: str, server: str) -> HandlerError:
 def _access_denied(profile: str, settings: OwaSettings, said: str) -> HandlerError:
     if settings.login is LoginKind.OAUTH_CLIENT:
         fix = (
-            "Ask the administrator of your organisation's Entra ID for exactly this: the app "
-            "registration needs Microsoft Graph's application permission Mail.Read, with "
-            "administrator consent, and, where they limit which mailboxes an app may open, this "
-            "mailbox among them."
+            "Ask an Exchange administrator of your organisation for exactly this: RBAC for "
+            "Applications in Exchange Online, the role `Application Mail.Read` for the app with a "
+            "scope that holds this mailbox. Such a change takes up to 2 hours to hold. It needs no "
+            f"Mail.Read in Entra ID, which would open every mailbox. {_SIGN_IN}"
         )
     else:
         fix = (

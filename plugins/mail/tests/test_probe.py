@@ -79,8 +79,10 @@ def test_what_the_organisation_must_allow_is_said_exactly(s, server, status):
     server.on(server.path("mailFolders", "inbox"), http_answer({"error": {}}, status))
     add_owa(s, "app")
     error = failed(s.dispatch("vault.test", name="app"), "ACCESS_DENIED")
-    assert "application permission Mail.Read" in error.hint
-    assert "administrator consent" in error.hint
+    assert "RBAC for Applications" in error.hint and "`Application Mail.Read`" in error.hint
+    assert "scope that holds this mailbox" in error.hint and "2 hours" in error.hint
+    # Entra ID's own grant adds up with the scoped one, and would open every mailbox
+    assert "no Mail.Read in Entra ID" in error.hint and "consent" not in error.hint
     add_owa(s, "me", login="oauth_device")
     error = failed(s.dispatch("vault.test", name="me"), "ACCESS_DENIED")
     assert "delegated permission Mail.Read" in error.hint and "Mail.Read.Shared" in error.hint

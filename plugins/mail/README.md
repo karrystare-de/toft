@@ -42,8 +42,7 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
   once*.
 
   ```sh
-  toft vault add ann --platform owa --settings mailbox=ann@example.com \
-    --settings tenant_id=TENANT_ID --settings client_id=CLIENT_ID --secret -
+  toft vault add ann --platform owa --settings mailbox=ann@example.com --settings tenant_id=TENANT_ID --settings client_id=CLIENT_ID --secret -
   toft vault test ann
   ```
 
@@ -52,46 +51,84 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
   | `mailbox` | the mailbox's whole address |
   | `tenant_id` | your organisation's directory in Entra ID: its id, or its domain |
   | `client_id` | the app registered there for toft (its application id) |
-  | `login` | `oauth_client` (when left out) or `oauth_device`: the next note |
+  | `login` | `oauth_client` (when left out) or `oauth_device`: see *Sign in once* |
   | `login_url`, `graph_url` | Microsoft's own, unless your organisation is in another of its clouds |
 
 - **Exchange on your own servers** is a profile on `ews` (Exchange Web Services), with a user and
   a password. Exchange Online is refused there: Microsoft is turning that way in off.
 
   ```sh
-  toft vault add office --platform ews --settings mailbox=ann@example.com \
-    --settings server=mail.example.com --settings 'user=CORP\ann' --secret -
+  toft vault add office --platform ews --settings mailbox=ann@example.com --settings server=mail.example.com --settings 'user=CORP\ann' --secret -
   ```
 
   `server` is the host that answers `https://HOST/EWS/Exchange.asmx` (`HOST:PORT` for another port
   than 443). The login is NTLM, over TLS alone. A server that takes only Kerberos or a plain
   password is not supported.
+- **Quotes in PowerShell.** The commands here run as they are in PowerShell 7 and in bash.
+  Windows PowerShell 5.1 (`powershell`) drops a double quote inside single ones, so
+  `--query '"march 2026"'` would look for two words. There, put `--%` before the option, and write
+  each inner quote as `\"`: `toft mail list ann --% --query "\"march 2026\""`. The same goes for
+  `--csv '{"delimiter": ";"}'`.
 - **Sign in once** (Exchange Online). toft never asks while a call runs, so what it signs in with
   is the profile's secret. There are two ways, and your organisation has a part in both: an
   administrator registers an app for toft in Entra ID and tells you `tenant_id` and `client_id`.
   1. **`oauth_client`: the app signs in for itself.** Nobody needs to be there, today or in a
-     year, so this is the one for work that runs by itself. Ask the administrator for: an app
-     registration with Microsoft Graph's *application* permission `Mail.Read`, administrator
-     consent for it, and a client secret (its value, not its id). **That permission opens every
-     mailbox of the organisation**: ask them to limit the app to yours (*RBAC for Applications*
-     in Exchange Online). Then `toft vault edit ann --secret -`, and paste the client secret. It
-     runs out on the day the administrator chose.
-  2. **`oauth_device`: you sign in, and toft uses that again.** Ask the administrator for: an app
-     registration with Microsoft Graph's *delegated* permission `Mail.Read` that *allows public
-     client flows* (for a mailbox that is not yours, `Mail.Read.Shared` instead, below too). Make
-     the profile with `--settings login=oauth_device` and no secret, then sign in, in PowerShell
-     (Windows, or `pwsh` elsewhere):
+     year, so this is the one for work that runs by itself. The administrator makes a client
+     secret for the app (you need its value, not its id), and chooses what the app may read:
+     - **Your mailbox and no other**, with *RBAC for Applications* in Exchange Online: the app gets
+       the Exchange role `Application Mail.Read`, for a scope that holds your mailbox. It must have
+       **no `Mail.Read` in Entra ID**. The two add up, so with that one the app opens every mailbox,
+       whatever the scope says; where it is there already, remove it (*App registrations*, the app,
+       *API permissions*). An Exchange administrator runs this in PowerShell, with the
+       ExchangeOnlineManagement module:
+
+       ```powershell
+       Connect-ExchangeOnline
+       New-ServicePrincipal -AppId CLIENT_ID -ObjectId OBJECT_ID -DisplayName toft
+       New-ManagementScope -Name "toft ann" -RecipientRestrictionFilter "EmailAddresses -eq 'ann@example.com'"
+       New-ManagementRoleAssignment -App OBJECT_ID -Role "Application Mail.Read" -CustomResourceScope "toft ann"
+       Test-ServicePrincipalAuthorization -Identity OBJECT_ID -Resource ann@example.com
+       Test-ServicePrincipalAuthorization -Identity OBJECT_ID -Resource someone.else@example.com
+       ```
+
+       `OBJECT_ID` is the app's object id under *Enterprise applications*; the one under *App
+       registrations* is another. `InScope` must be `True` for your mailbox and `False` for the
+       other. That test leaves out what Entra ID allows, so look there too. A change takes from 30
+       minutes to 2 hours to hold: until then a call may be `ACCESS_DENIED`, or open more than it
+       should.
+     - **Every mailbox of the organisation**, with Microsoft Graph's *application* permission
+       `Mail.Read` in Entra ID and administrator consent. Whoever has the client secret can then
+       read everyone's mail, from any computer. Choose it only for an app that is meant to.
+
+     Then `toft vault edit ann --secret -`, and paste the client secret. It runs out on the day the
+     administrator chose.
+  2. **`oauth_device`: you sign in, and toft uses that again.** Many organisations block this kind
+     of sign-in (*device code flow*), as Microsoft advises them to: ask first. Where yours allows
+     it, ask the administrator for an app registration with Microsoft Graph's *delegated* permission
+     `Mail.Read` that *allows public client flows* (for a mailbox that is not yours,
+     `Mail.Read.Shared` instead, below too). Make the profile with `--settings login=oauth_device`
+     and no secret. Then put your ids and the profile's name into this, and paste it whole into
+     PowerShell (Windows, or `pwsh` elsewhere). It waits while you sign in:
 
      ```powershell
-     $at = "https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0"
-     $app = @{ client_id = "CLIENT_ID" }
-     $ask = Invoke-RestMethod "$at/devicecode" -Method Post -Body ($app + @{
-       scope = "https://graph.microsoft.com/Mail.Read offline_access" })
-     $ask.message   # open the page it names, type the code, sign in; then go on
-     $got = Invoke-RestMethod "$at/token" -Method Post -Body ($app + @{
-       grant_type = "urn:ietf:params:oauth:grant-type:device_code"
-       device_code = $ask.device_code })
-     $got.refresh_token | toft vault edit ann --secret -
+     & {
+       $at = "https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0"
+       $app = @{ client_id = "CLIENT_ID" }
+       $ask = Invoke-RestMethod "$at/devicecode" -Method Post -Body ($app + @{
+         scope = "https://graph.microsoft.com/Mail.Read offline_access" })
+       Write-Host $ask.message
+       do {
+         Start-Sleep $ask.interval
+         try {
+           $got = Invoke-RestMethod "$at/token" -Method Post -Body ($app + @{
+             grant_type = "urn:ietf:params:oauth:grant-type:device_code"
+             device_code = $ask.device_code })
+         } catch {
+           if ("$_" -notmatch "authorization_pending|slow_down") { throw }
+         }
+       } until ($got)
+       $got.refresh_token | toft vault edit ann --secret -
+     }
      ```
 
      It lasts 90 days at most, and ends sooner when you change your password or an administrator
@@ -155,8 +192,8 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
   `owa`, 60 on `ews`) is how long the connection and each part of an answer may take, and `retries`
   (2, `owa` alone) how often a request is sent again: `toft vault edit ann --connector timeout_s=120`.
 - **What this does not do.**
-  - It does not limit what the app or the user may read: with *application* permission that is every
-    mailbox, until an administrator limits it, and whoever has the secret can use it elsewhere.
+  - It does not limit what the app or the user may read: that is what your organisation grants them
+    (*Sign in once*), and whoever has the secret can use it elsewhere.
   - It does not look for viruses, and a sender can write any name and any address into a message.
     An attachment is someone else's file; so should what reads it treat it.
   - Mail that is deleted or moved while a call lists the messages can hide another from that call: the
