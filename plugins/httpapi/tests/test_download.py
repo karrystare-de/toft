@@ -114,6 +114,15 @@ def test_a_name_that_can_be_no_file_s_is_refused_before_the_file_is_read(s, serv
     assert row["to_name"] == "mine.csv"
 
 
+def test_a_pattern_that_makes_a_name_too_long_is_refused_before_the_file_is_read(
+    s, server, crm, out
+):
+    header = f'attachment; filename="{"x" * 240}.csv"'  # a good name by itself
+    server.on("/base/r", FakeAnswer(200, {"Content-Disposition": header}, [DATA]))
+    failed(download(s, crm, "/r", to_name="{stem}_{date}_{time}.csv"), "INVALID_NAME")
+    assert server.answers[0].read_bytes == 0
+
+
 def test_a_path_with_no_last_part_and_no_name_asks_for_one(s, server, crm, out):
     server.on("/base", answer(b"x"))
     failed(download(s, crm, "/"), "INVALID_NAME")

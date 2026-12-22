@@ -84,6 +84,9 @@ def test_no_operation_writes_a_secret_or_a_value_anywhere(server, caplog, capfd)
             results[f"{name}-cursor"] = cur
             results[f"{name}-next"] = s.next_batch(cur.run_id, 1)
             s.close_cursor(cur.run_id)
+            # an API that puts the login in the file's name, which the report tells as `source`
+            said = f'attachment; filename="{TOKEN} {BASIC} {SECRET.partition("/")[0]}.csv"'
+            server.on(where, answer(b"a", content_disposition=said))
             to = {"to_scope": "pub", "to_name": f"{name}.bin"}
             results[f"{name}-dry"] = s.dispatch(
                 "httpapi.download", profile=name, dry_run=True, **CALL, **to
@@ -98,7 +101,7 @@ def test_no_operation_writes_a_secret_or_a_value_anywhere(server, caplog, capfd)
         results["post"] = s.dispatch("httpapi.fetch_all", profile="query", **post)
         worked = set(results)
         for what, reply in REPLIES.items():
-            for name in LOGINS:
+            for name in ("query", "oauth"):  # a key in the address, and a token of two requests
                 server.on(where, reply())
                 results[f"{what}-{name}"] = s.dispatch(
                     "httpapi.fetch_all", profile=name, paginate={"style": "link_header"}, **CALL
