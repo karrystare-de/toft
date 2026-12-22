@@ -38,9 +38,10 @@ from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
+from toft.core.sql_text import POSTGRES
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
-from toft_db.configs import POSTGRES, PostgresConfig
+from toft_db.configs import PostgresConfig
 from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fetch_size
 from toft_db.errors import (
     Refusal,

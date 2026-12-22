@@ -49,6 +49,9 @@ class ExplainParams(Params):
 
 
 MAIN_NOTE = "{operation} runs in main, in this process: it uses no runtime, so nothing is planned."
+CALLS_NOTE = (
+    "{operation} runs in main, and runs {called} in a runtime: this is what that call needs. "
+)
 NOTE = (
     "Planned only: nothing was made, installed, locked or fetched. Names only, never values. "
     "What it would do can change before it runs (another call can install or make a runtime)."
@@ -70,14 +73,16 @@ class Explain(Handler):
         if plan is None:
             note = MAIN_NOTE.format(operation=handler.name)
             return Outcome(report={"operation": handler.name, "runs_in": "main", "note": note})
-        report: dict[str, Any] = {
-            "operation": handler.name,
-            "runs_in": "runtime",
-            "features": list(plan.features),
-        }
+        asked = self.context.dispatcher.handler_for(p.operation)
+        report: dict[str, Any] = {"operation": asked.name, "runs_in": asked.runs_in}
+        note = NOTE
+        if handler is not asked:
+            report["calls"] = handler.name
+            note = CALLS_NOTE.format(operation=asked.name, called=handler.name) + NOTE
+        report["features"] = list(plan.features)
         runtime, warnings = self.runtime_of(plan)
         report.update(runtime)
-        report.update(granted(self.context.dispatcher, plan), note=NOTE)
+        report.update(granted(self.context.dispatcher, plan), note=note)
         return Outcome(report=report, warnings=warnings)
 
     def runtime_of(self, plan: Plan) -> tuple[Mapping[str, Any], tuple[Issue, ...]]:
