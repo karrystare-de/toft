@@ -85,7 +85,18 @@ toft --tenant acme artifacts find --text "q3 review" --status all
 toft --tenant acme artifacts find --stage researching
 toft --tenant acme artifacts find --unsorted               # the inbox (--no-unsorted: the rest)
 toft --tenant acme artifacts recent --limit 5              # what the latest runs touched
+toft --tenant acme artifacts find --level all --sort=-stage --wide   # personal's too, sorted
+toft --tenant acme artifacts counts --level all --tags finance       # how many each filter leaves
 ```
+
+`find` takes search's filters too (`--type`, `--kind`, `--tags`, `--stage`, `--since`,
+`--before`, `--date`). It lists the level the command runs at; `--level all` adds personal's from a
+tenant, and `--level personal` lists only those. `--sort COLUMN` sorts by any column an artifact
+has, and `--sort=-COLUMN` the last first; what has no value there goes last both ways, and a
+stage goes by its place in the list above. `--wide` adds the kind, the level, the classification,
+how many links it has and whether one of its own is broken. `counts` says how many artifacts each
+value of each filter would leave, given the other filters: what the console's Artifacts screen
+shows beside its list.
 
 **`@last`** in a field that takes an artifact names the last artifact the tenant's runs
 touched (its id); in a scope field, the last scope, project or lake (its name); in a
@@ -144,6 +155,10 @@ Filters combine, and every status is searched (the result says which). `--limit`
 first 20 unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example. From a
 tenant, its matches and personal's are merged by rank, each ranked against its own level's
 artifacts, so the order across the two is close, not exact.
+
+`--part` matches while you type: a word may be only the start of one (`orch` finds `orchard`), and
+a name also matches by any part of it (`dger` finds `walnut_ledger`), after every match by the
+start of a word. The console's Ctrl+K searches so.
 
 The text is only ever words. Each one is searched as it is, so FTS5's own syntax (`"`, `*`,
 `-`, `NEAR`, `AND`, `name:`) is plain text and never a syntax error: `-draft` finds `draft`,
@@ -252,15 +267,34 @@ Status and stage move together, so they never disagree: stage `archived` is stat
 `set_status ID archived` moves a stage to `archived` too, and `set_status ID active` returns
 the stage it had before (an artifact with no stage keeps none).
 
+## Undo
+
+`tag`, `untag`, `describe`, `set_stage`, `set_status`, `sort`, `link` and `unlink` give back
+`undo`, the run's id, when they changed something. `undo RUN_ID` takes that change back:
+
+```sh
+toft --tenant acme artifacts tag work/q3 draft       # undo: 01K...
+toft --tenant acme artifacts undo 01K...
+```
+
+It takes back that change and no other. Tags added since stay, and a dropped link comes back as
+it was, with its id. A description, stage or status that was changed again since is
+`CHANGED_SINCE`, and nothing happens: undoing it would take the later change back too. The
+catalog keeps what the last 100 changes of a level replaced, each until it is undone; run history
+never holds it. What a module changed for a call of its own (a trashed scope's artifact is
+archived) is taken back by that module (`storage restore`), so it is not kept.
+
 ## Views, pins and recent artifacts
 
 `artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a
 list shows), pinned artifacts, and the 20 artifacts opened last. A view whose filter `find`
-would refuse is refused, so a saved one always runs; saving a name again replaces it.
+would refuse is refused, so a saved one always runs; saving a name again replaces it. `pin NAME`
+pins a view (it goes before the others), `pin --id ID` an artifact.
 
 ```sh
 toft --tenant acme artifacts views save weekly --filter type=scope --filter tags=finance \
   --columns name --columns stage --sort=-updated_at
+toft --tenant acme artifacts views pin weekly
 toft --tenant acme artifacts views pin --id work/q3
 toft --tenant acme artifacts views visit --id work/q3
 toft --tenant acme artifacts views                         # views, pins, recent
@@ -316,6 +350,7 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 | `SECRET_IN_TEXT` | A name, description, tag or view that looks like it holds a secret. |
 | `SELF_LINK`, `SUPERSEDES_CYCLE` | A link to itself; a supersedes chain that would loop. |
 | `LINK_NOT_FOUND`, `LINK_ID_AMBIGUOUS` | `unlink` of no link, or of a first part several share. |
+| `CHANGE_NOT_FOUND`, `CHANGED_SINCE` | `undo` of a run whose change is not kept (it changed nothing, was undone, or is older than the last 100), or of one a later change went over. |
 | `VIEW_NOT_FOUND` | `views delete` or `unpin` of what is not there. |
 | `PERSONAL_READ_ONLY`, `TENANT_ARCHIVED` | A change to personal from a tenant, or in an archived tenant. |
 | `INVALID_PARAMS` | A type, stage, status, tag, column or filter it does not take; the hint has the closest. A name, tag or description with a character that shows nothing (a zero-width space). |

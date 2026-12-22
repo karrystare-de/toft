@@ -140,6 +140,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `--since AGE` | Runs started within an age (`90s`, `30m`, `1h`, `2d`) or after a time (`2026-12-01`, `2026-12-01T09:30`, local time unless it names a zone). |
 | `--all` | Child runs too. |
 | `--where KEY=VALUE` | Runs whose history kept VALUE under KEY. Compared as text (`--where rows=3`); `true` and `false`, in any case, match a yes/no value (`--where dry_run=true`). `toft runs show ID` lists a run's keys under `result.report`. |
+| `--artifact ID` | Runs that touched this artifact: its whole id, or `@last`. |
 | `--find TEXT` | Runs with TEXT in the operation or in a param's value (any case, no wildcards), or whose id, or an artifact's they touched, starts with it. |
 | `--module MODULE` | Runs of this module's operations. |
 | `--in-environment NAME` | Runs made in this environment, or `-` for those in none. (`--environment` before `runs` picks the session's own.) |

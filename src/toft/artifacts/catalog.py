@@ -1,18 +1,23 @@
 """The artifacts catalog (`catalogs/artifacts.sqlite`): one row per artifact, the typed links
 between artifacts (and from an artifact to a run or a personal artifact), the saved views,
-pins and recent artifacts of the level it belongs to, and the search index over the
-artifacts' names, descriptions and tags. Every statement on its tables is a method here.
+pins and recent artifacts of the level it belongs to, the owner's last changes with what they
+replaced (`artifacts.undo`), and the search index over the artifacts' names, descriptions and
+tags. Every statement on its tables is a method here.
 
 A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
 `report` are one name, unique per type among active artifacts."""
 
 from __future__ import annotations
 
+import functools
 import json
-from dataclasses import dataclass, fields
+import sqlite3
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
+from toft.artifacts.fields import has_tags
 from toft.core.ages import stamp
 from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
 
@@ -37,16 +42,17 @@ STAGES: tuple[str, ...] = get_args(Stage)
 LINK_TYPES: tuple[str, ...] = get_args(LinkType)
 OWNER = "owner"  # a link's `written_by` when the owner wrote it, not a module
 MAIN = "main"  # `made_in` for what was made in main, not in a project
+CHANGES_KEPT = 100  # the owner's last changes a level keeps, to undo
 
-# The search index (migration 2) is an FTS5 table of each artifact's name, description, tags
-# (as text: `a, b/c`, JSON's escapes read) and name_key, under the artifact's rowid, kept in
-# step by triggers: every write to a row writes the index in the same statement, so no crash
-# can fall between the two. It keeps its own copy of the text (an external-content table
-# would read the tags through json_each, which FTS5 may not run), so a snippet needs nothing
-# else. name_key is indexed too, so a name matches casefolded (STRASSE finds Straße), as
-# `find` compares names; unicode61 folds a description's or tag's case letter by letter, so
-# there ß and ss stay apart. Only a VACUUM could renumber the rowids, and toft never runs one
-# on a catalog.
+# The search index (migration 2; migration 3 made it quick for the start of a word) is an FTS5
+# table of each artifact's name, description, tags (as text: `a, b/c`, JSON's escapes read) and
+# name_key, under the artifact's rowid, kept in step by triggers: every write to a row writes
+# the index in the same statement, so no crash can fall between the two. It keeps its own copy
+# of the text (an external-content table would read the tags through json_each, which FTS5 may
+# not run), so a snippet needs nothing else. name_key is indexed too, so a name matches
+# casefolded (STRASSE finds Straße), as `find` compares names; unicode61 folds a description's
+# or tag's case letter by letter, so there ß and ss stay apart. Only a VACUUM could renumber the
+# rowids, and toft never runs one on a catalog.
 _TAGS = "(SELECT group_concat(value, ', ') FROM json_each({0}.tags))"
 # How much a match counts in each indexed column (bm25), in the index's order: the name most,
 # then a tag, then the description. name_key counts as the name, as each name is in both.
@@ -61,12 +67,20 @@ def _indexed(row: str) -> str:
 
 SEARCH = "artifacts_search"
 TRIGGERS = ("artifacts_search_add", "artifacts_search_drop", "artifacts_search_change")
-# The search index and what keeps it in step, filled from the rows: migration 2 makes it, and
-# `rebuild_index` makes it again.
-SEARCH_INDEX = (
-    f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
-        {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'
+
+
+def _index_table(options: str = "") -> tuple[str, str]:
+    """The index's table, and what fills it from the rows."""
+    return (
+        f"""CREATE VIRTUAL TABLE {SEARCH} USING fts5(
+        {_INDEXED}, tokenize = 'unicode61 remove_diacritics 2'{options}
     )""",
+        f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
+        SELECT rowid, {_indexed("artifacts")} FROM artifacts""",
+    )
+
+
+_KEPT_IN_STEP = (
     f"""CREATE TRIGGER {TRIGGERS[0]} AFTER INSERT ON artifacts BEGIN
         INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
     END""",
@@ -78,9 +92,13 @@ SEARCH_INDEX = (
         DELETE FROM {SEARCH} WHERE rowid = old.rowid;
         INSERT INTO {SEARCH} (rowid, {_INDEXED}) VALUES (new.rowid, {_indexed("new")});
     END""",
-    f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
-        SELECT rowid, {_indexed("artifacts")} FROM artifacts""",
 )
+_TABLE, _FILL = _index_table()
+# with an index of its own for the first one to three letters of each word: search as you type
+# asks for words that start so
+_QUICK_TABLE, _ = _index_table(", prefix = '1 2 3'")
+# The search index and what keeps it in step, filled from the rows: what `rebuild_index` makes.
+SEARCH_INDEX = (_QUICK_TABLE, *_KEPT_IN_STEP, _FILL)
 INDEX_BROKEN = INDEX_STALE  # the search index is out of step, damaged or gone
 # how a person rebuilds the index of their level, and of personal from a tenant
 REPAIR = "toft artifacts doctor --repair"
@@ -152,7 +170,26 @@ MIGRATIONS = (
     CREATE UNIQUE INDEX views_artifact ON views (kind, artifact) WHERE kind != 'view'
     """,
     # 2: an artifact's kind (a document's note or design), and the search index
-    ";\n".join(("ALTER TABLE artifacts ADD COLUMN kind TEXT", *SEARCH_INDEX)),
+    ";\n".join(("ALTER TABLE artifacts ADD COLUMN kind TEXT", _TABLE, *_KEPT_IN_STEP, _FILL)),
+    # 3: what the console's Artifacts screen and its search need: a search index that is quick
+    # for the start of a word, an index with every column a filter tells artifacts apart by (to
+    # count them without their rows) and one in the order a list has (its first page is read
+    # alone), a view that can be pinned, and what the owner's last changes replaced, for undo
+    f"""
+    DROP TABLE {SEARCH};
+    {_QUICK_TABLE};
+    {_FILL};
+    CREATE INDEX artifacts_told_apart ON artifacts (type, kind, stage, status, tags);
+    CREATE INDEX artifacts_newest ON artifacts (updated_at, id);
+    ALTER TABLE views ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1));
+    CREATE TABLE changes (
+        run_id TEXT PRIMARY KEY,
+        operation TEXT NOT NULL,
+        artifact TEXT NOT NULL,
+        made_at TEXT NOT NULL,
+        what TEXT NOT NULL
+    )
+    """,
 )
 
 
@@ -237,6 +274,41 @@ class ViewRow:
     sort: str | None
     created_at: str
     updated_at: str
+    pinned: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "pinned", bool(self.pinned))
+
+
+@dataclass
+class Journal:
+    """What a change replaced: per artifact, each column it set with its value before and after
+    (as the row stores them), and the links it added and dropped."""
+
+    rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    added: list[dict[str, Any]] = field(default_factory=list)
+    dropped: list[dict[str, Any]] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        """Whether anything is another than it was."""
+        moved = any(was != now for row in self.rows.values() for was, now in row.values())
+        return moved or bool(self.added or self.dropped)
+
+
+@dataclass(frozen=True)
+class ChangeRow:
+    """One of the owner's last changes: the run that made it, and what it replaced (`what`, a
+    `Journal`)."""
+
+    run_id: str
+    operation: str
+    artifact: str
+    made_at: str
+    what: str
+
+    @property
+    def journal(self) -> Journal:
+        return Journal(**json.loads(self.what))
 
 
 @dataclass(frozen=True)
@@ -244,12 +316,18 @@ class Filter:
     """What the catalog narrows artifacts on: a type, a whole name (its `name_key`), a status
     (None: every one), a stage, whether it waits in the inbox, a time it was last changed
     (`date` updated) or made (created) at or `since` and `before` (as `stamp` writes them),
-    and only these ids. Each None takes every artifact."""
+    a kind, each of these parts in its name, and a text in its name, description or tags (all
+    casefolded), all of `tags` (one nested under it counts), and only these ids. Each None, and
+    each empty one, takes every artifact."""
 
     type: str | None = None
     name_key: str | None = None
     status: str | None = "active"
     stage: str | None = None
+    kind: str | None = None
+    name_parts: tuple[str, ...] = ()
+    text: str | None = None
+    tags: tuple[str, ...] = ()
     unsorted: bool | None = None
     since: str | None = None
     before: str | None = None
@@ -270,13 +348,100 @@ class Filter:
             (f"{at} >= ?", self.since),
             (f"{at} < ?", self.before),
             (f"{a}id IN (SELECT value FROM json_each(?))", _listed(self.ids)),
+            (f"folded({a}kind) = ?", self.kind),
+            *((f"instr({a}name_key, ?)", part) for part in self.name_parts),
+            (f"holds_tags({a}tags, ?)", _listed(self.tags or None)),
+            (f"holds_text({a}name_key, {a}description, {a}tags, ?)", self.text or None),
         )
         kept = [(sql, value) for sql, value in parts if value is not None]
         return " AND ".join(sql for sql, _ in kept) or "1", tuple(v for _, v in kept)
 
+    @property
+    def counted(self) -> str:
+        """The table to count in: by the index that holds each column this filter asks, when
+        one does; else row by row, as they lie."""
+        rows = (self.name_key, self.unsorted, self.since, self.before, self.ids, self.text)
+        if self.name_parts or any(value is not None for value in rows):
+            return "artifacts NOT INDEXED"
+        return "artifacts INDEXED BY artifacts_told_apart"
 
-def _listed(ids: tuple[str, ...] | None) -> str | None:
-    return None if ids is None else json.dumps(list(ids))
+
+def _listed(values: tuple[str, ...] | None) -> str | None:
+    return None if values is None else json.dumps(list(values))
+
+
+# What SQLite can't compare by itself: any case (its own knows ASCII's only), and a tag nested
+# under the one asked for. `ArtifactCatalog` gives them to its connection, by these names.
+
+
+@functools.lru_cache(maxsize=4096)
+def _read(tags: str) -> tuple[str, ...]:
+    return tuple(json.loads(tags))
+
+
+def _folded(text: str | None) -> str | None:
+    return None if text is None else text.casefold()
+
+
+def _holds_tags(tags: str, wanted: str) -> bool:
+    return has_tags(_read(tags), _read(wanted))
+
+
+def _holds_text(name_key: str, description: str | None, tags: str, text: str) -> bool:
+    return (
+        text in name_key
+        or text in (description or "").casefold()
+        or any(text in tag.casefold() for tag in _read(tags))
+    )
+
+
+MAY_BE_NONE = (
+    "kind", "description", "classification", "superseded_by", "archived_because", "stage",
+)  # fmt: skip
+FUNCTIONS = (("folded", 1, _folded), ("holds_tags", 2, _holds_tags), ("holds_text", 4, _holds_text))
+
+
+@dataclass(frozen=True)
+class Sort:
+    """What a list is sorted by: a column a person sees, or, for `stage`, a stage's place in
+    `STAGES`. What has no value goes last, both ways, and a tie is settled by the id."""
+
+    column: str = "updated_at"
+    down: bool = True
+
+    @classmethod
+    def of(cls, text: str) -> Sort:
+        """`name`, or `-updated_at` for the last first."""
+        return cls(text.removeprefix("-"), text.startswith("-"))
+
+    @property
+    def sql(self) -> str:
+        """What a row is sorted by, as an expression on its columns."""
+        if self.column == "name":
+            return "name_key"
+        if self.column == "stage":
+            places = " ".join(f"WHEN '{stage}' THEN {at}" for at, stage in enumerate(STAGES))
+            return f"CASE stage {places} END"
+        if self.column not in SHOWN:
+            raise ValueError("no such column")  # its caller refuses it before
+        return self.column
+
+    @property
+    def order(self) -> str:
+        way = " DESC" if self.down else ""
+        # said only where a value may be missing: an index gives the order of the others
+        last = f"({self.sql}) IS NULL, " if self.column in MAY_BE_NONE else ""
+        return f"ORDER BY {last}{self.sql}{way}, id{way}"
+
+    def merged[T](self, rows: list[T], key: Callable[[T], tuple[Any, str]]) -> list[T]:
+        """The rows of two levels, each in this order, as one list: `key` gives what a row is
+        sorted by, and its id."""
+        none = [r for r in rows if key(r)[0] is None]
+        some = [r for r in rows if key(r)[0] is not None]
+        return [
+            *sorted(some, key=key, reverse=self.down),
+            *sorted(none, key=lambda r: key(r)[1], reverse=self.down),
+        ]
 
 
 _SELECT = f"SELECT {', '.join(COLUMNS)} FROM artifacts"
@@ -302,10 +467,29 @@ class SearchHit:
     tags: str | None
 
 
+@dataclass(frozen=True)
+class Listed:
+    """An artifact of a sorted list, and what it is sorted by."""
+
+    row: ArtifactRow
+    by: Any
+
+
+def _row(found: Mapping[str, Any]) -> ArtifactRow:
+    return ArtifactRow(**{c: found[c] for c in COLUMNS})
+
+
 class ArtifactCatalog(IndexedCatalog):
     NAME = "artifacts"
     MIGRATIONS = MIGRATIONS
     INDEX = INDEX
+    # what the call replaces, while one keeps it (`artifacts.undo`): every write below adds to it
+    journal: Journal | None = None
+
+    def _prepare(self, con: sqlite3.Connection) -> None:
+        for name, takes, function in FUNCTIONS:
+            con.create_function(name, takes, function, deterministic=True)
+        super()._prepare(con)
 
     # -- artifacts ----------------------------------------------------------------------------
 
@@ -332,33 +516,72 @@ class ArtifactCatalog(IndexedCatalog):
         """The artifacts `f` narrows to, the newest change first."""
         return self._rows(*f.where())
 
-    def matching(self, query: str, f: Filter) -> list[SearchHit]:
-        """The artifacts an FTS5 `query` matches that `f` narrows to, the best first (then
-        the newest change)."""
-        weights = ", ".join(str(w) for w in WEIGHTS.values())
-        marks = (MATCH_START, MATCH_END)
-        cut = (*marks, CUT, SNIPPET_WORDS)
-        narrowed, values = f.where("a")
+    def listed(self, f: Filter, sort: Sort, limit: int, *, rare: bool = False) -> list[Listed]:
+        """At most `limit` of the artifacts `f` narrows to, sorted, each with what it is
+        sorted by. `rare`: few are expected, so the rows are read as they lie, not in the
+        list's order until there are enough."""
+        where, values = f.where()
+        scan = " NOT INDEXED" if rare else ""
         rows = self.query(
-            f"SELECT {', '.join(f'a.{c}' for c in COLUMNS)}, "
-            f"bm25(artifacts_search, {weights}) AS search_rank, "
-            "highlight(artifacts_search, 0, ?, ?) AS search_name, "
-            "snippet(artifacts_search, 1, ?, ?, ?, ?) AS search_description, "
-            "snippet(artifacts_search, 2, ?, ?, ?, ?) AS search_tags "
+            f"SELECT {', '.join(COLUMNS)}, {sort.sql} AS sorted_by FROM artifacts{scan} "
+            f"WHERE {where} {sort.order} LIMIT ?",
+            (*values, limit),
+        )
+        return [Listed(_row(r), r["sorted_by"]) for r in rows]
+
+    def count(self, f: Filter) -> int:
+        """How many artifacts `f` narrows to."""
+        where, values = f.where()
+        found = self.one(f"SELECT count(*) AS n FROM {f.counted} WHERE {where}", values)
+        return 0 if found is None else int(found["n"])
+
+    def told_apart(self, f: Filter) -> list[dict[str, Any]]:
+        """How many artifacts `f` narrows to have each type, kind, stage and status."""
+        where, values = f.where()
+        return self.query(
+            f"SELECT type, kind, stage, status, count(*) AS artifacts FROM {f.counted} "
+            f"WHERE {where} GROUP BY type, kind, stage, status",
+            values,
+        )
+
+    def tagged(self, f: Filter) -> list[tuple[tuple[str, ...], int]]:
+        """How many artifacts `f` narrows to have each set of tags."""
+        where, values = f.where()
+        rows = self.query(
+            f"SELECT tags, count(*) AS n FROM {f.counted} WHERE {where} AND tags != '[]' "
+            "GROUP BY tags",
+            values,
+        )
+        return [(_read(r["tags"]), int(r["n"])) for r in rows]
+
+    def matching(self, query: str, f: Filter, limit: int) -> list[SearchHit]:
+        """At most `limit` of the artifacts an FTS5 `query` matches that `f` narrows to, the
+        best first (then the newest change). They are ranked first, and only those kept have
+        their text marked: to mark every match of a common word takes seconds in a large
+        catalog."""
+        narrowed, values = f.where("a")
+        weights = ", ".join(str(w) for w in WEIGHTS.values())
+        best = self.query(
+            f"SELECT a.rowid AS place, {', '.join(f'a.{c}' for c in COLUMNS)}, "
+            f"bm25(artifacts_search, {weights}) AS search_rank "
             "FROM artifacts_search JOIN artifacts AS a ON a.rowid = artifacts_search.rowid "
             f"WHERE artifacts_search MATCH ? AND {narrowed} "
-            "ORDER BY search_rank, a.updated_at DESC, a.id DESC",
-            (*marks, *cut, *cut, query, *values),
+            "ORDER BY search_rank, a.updated_at DESC, a.id DESC LIMIT ?",
+            (query, *values, limit),
         )
-        return [
-            SearchHit(
-                ArtifactRow(**{c: r[c] for c in COLUMNS}),
-                r["search_rank"],
-                r["search_name"],
-                r["search_description"],
-                r["search_tags"],
-            )
-            for r in rows
+        marks = (MATCH_START, MATCH_END)
+        cut = (*marks, CUT, SNIPPET_WORDS)
+        marked = self.query(
+            "SELECT rowid AS place, highlight(artifacts_search, 0, ?, ?) AS name, "
+            "snippet(artifacts_search, 1, ?, ?, ?, ?) AS description, "
+            "snippet(artifacts_search, 2, ?, ?, ?, ?) AS tags FROM artifacts_search "
+            "WHERE artifacts_search MATCH ? AND rowid IN (SELECT value FROM json_each(?))",
+            (*marks, *cut, *cut, query, json.dumps([r["place"] for r in best])),
+        )
+        text = {r["place"]: (r["name"], r["description"], r["tags"]) for r in marked}
+        return [  # one another process changed since is shown by its name
+            SearchHit(_row(r), r["search_rank"], *text.get(r["place"], (r["name"], None, None)))
+            for r in best
         ]
 
     def of_module(self, module: str) -> list[ArtifactRow]:
@@ -386,6 +609,11 @@ class ArtifactCatalog(IndexedCatalog):
             changes["tags"] = json.dumps(list(changes["tags"]))
         if "unsorted" in changes:
             changes["unsorted"] = int(changes["unsorted"])
+        if self.journal is not None and (row := self.artifact(artifact_id)) is not None:
+            before = row.stored()
+            kept = self.journal.rows.setdefault(artifact_id, {})
+            for column, value in changes.items():
+                kept[column] = [kept[column][0] if column in kept else before[column], value]
         sets = ", ".join(f"{column} = ?" for column in changes)
         self.execute(
             f"UPDATE artifacts SET {sets}, updated_at = ? WHERE id = ?",
@@ -393,7 +621,9 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def delete(self, artifact_id: str) -> None:
-        """Remove the artifact, the links it makes, and its pin and recent rows."""
+        """Remove the artifact, the links it makes, its pin and recent rows, and what its last
+        changes replaced."""
+        self.execute("DELETE FROM changes WHERE instr(what, ?)", (json.dumps(artifact_id),))
         self.execute("DELETE FROM links WHERE source_id = ?", (artifact_id,))
         self.execute("DELETE FROM views WHERE artifact = ?", (artifact_id,))
         self.execute("DELETE FROM artifacts WHERE id = ?", (artifact_id,))
@@ -406,6 +636,10 @@ class ArtifactCatalog(IndexedCatalog):
 
     def _links(self, where: str, args: tuple[Any, ...] = ()) -> list[LinkRow]:
         return self.query(f"SELECT * FROM links WHERE {where} ORDER BY id", args, row=LinkRow)
+
+    def link(self, link_id: str) -> LinkRow | None:
+        found = self._links("id = ?", (link_id,))
+        return found[0] if found else None
 
     def links_from(self, source_id: str) -> list[LinkRow]:
         return self._links("source_id = ?", (source_id,))
@@ -425,6 +659,8 @@ class ArtifactCatalog(IndexedCatalog):
         return self._links("substr(id, 1, ?) = ?", (len(prefix), prefix))
 
     def add_link(self, row: LinkRow) -> None:
+        if self.journal is not None:
+            self.journal.added.append(asdict(row))
         self.execute(
             "INSERT INTO links (id, source_id, type, target, created_at, written_by) "
             "VALUES (?, ?, ?, ?, ?, ?)",
@@ -432,16 +668,23 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     def drop_link(self, link_id: str) -> None:
-        self.execute("DELETE FROM links WHERE id = ?", (link_id,))
+        self._drop_links("id = ?", (link_id,))
+
+    def _drop_links(self, where: str, args: tuple[Any, ...]) -> None:
+        if self.journal is not None:
+            self.journal.dropped += [asdict(link) for link in self._links(where, args)]
+        self.execute(f"DELETE FROM links WHERE {where}", args)
 
     def drop_supersedes_to(self, target: str) -> None:
         """Drop the `supersedes` links to `target`: it is superseded by none of them now."""
-        self.execute("DELETE FROM links WHERE type = 'supersedes' AND target = ?", (target,))
+        self._drop_links("type = 'supersedes' AND target = ?", (target,))
 
     # -- views, pins and recent artifacts -----------------------------------------------------
 
     def views(self, kind: ViewKind) -> list[ViewRow]:
-        order = "name" if kind == "view" else "id DESC"  # ids sort in the order made
+        """The rows of `kind`: the views by name, the pinned ones first; the pins and the recent
+        artifacts by when they were made, the newest first."""
+        order = "pinned DESC, name" if kind == "view" else "id DESC"  # ids sort as made
         return self.query(
             f"SELECT * FROM views WHERE kind = ? ORDER BY {order}", (kind,), row=ViewRow
         )
@@ -475,3 +718,24 @@ class ArtifactCatalog(IndexedCatalog):
             "ORDER BY id DESC LIMIT ?)",
             (kind, kind, keep),
         )
+
+    # -- the owner's last changes, for undo -----------------------------------------------------
+
+    def keep_change(self, run_id: str, operation: str, artifact: str, what: Journal) -> None:
+        """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`."""
+        self.execute(
+            "INSERT INTO changes (run_id, operation, artifact, made_at, what) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (run_id, operation, artifact, now(), json.dumps(asdict(what))),
+        )
+        self.execute(
+            "DELETE FROM changes WHERE run_id NOT IN "
+            "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # ids are in time's order
+            (CHANGES_KEPT,),
+        )
+
+    def kept_change(self, run_id: str) -> ChangeRow | None:
+        return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)
+
+    def drop_change(self, run_id: str) -> None:
+        self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

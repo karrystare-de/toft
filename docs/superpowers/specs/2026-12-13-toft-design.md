@@ -1415,10 +1415,16 @@ after it.
   - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`,
     `remove`, `set_classification`;
   - **open:** `get`, `find` (type, part of a name or with `exact` the whole name, tags,
-    text), `search`, `recent`, `related` (both directions), `graph` (nodes and links for a
+    text; search's filters, both levels and sorted *(ticket 47)*), `counts` (how many each
+    filter of `find` would leave *(ticket 47)*), `search`, `recent`, `related` (both
+    directions), `graph` (nodes and links for a
     filter, or an artifact's neighbours to a depth), `tag`, `untag`, `describe`, `set_status`
-    (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`,
+    (archive, supersede), `set_stage`, `sort` (clears `unsorted`), `link`, `unlink`, `undo`,
     `views` and `doctor`.
+  - **Undo *(call, ticket 47)*.** Each of those changes keeps what it replaced, in the catalog
+    and under its run's id, the last 100 of a level. `artifacts.undo` puts it back in one
+    transaction, and is `CHANGED_SINCE` once a later change set the same thing: it takes back
+    one change, never two.
 - **Types registered by modules:**
   - `scope`, `project`, `lake` (storage);
   - `lake_table` (dataset);

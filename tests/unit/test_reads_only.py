@@ -20,14 +20,16 @@ from toft.session import Session, TenantCommands
 # each operation that sets `reads_only`, with params that make it read what the level has:
 # {artifact} is one of its artifacts, {run} a run that ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
-    "artifacts.find": {"text": "raw", "status": "all"},
+    "artifacts.counts": {"level": "all", "tags": ["star"]},
+    "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
     "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
     "artifacts.names": {},
     "artifacts.recent": {},
     "artifacts.related": {"id": "{artifact}", "depth": 2},
-    "artifacts.search": {"text": "raw"},
+    "artifacts.saved": {"counted": True},
+    "artifacts.search": {"text": "raw", "part": True},
     "artifacts.types": {},
     "runs.counts": {"all": True},
     "runs.list": {"all": True, "wide": True},
@@ -97,6 +99,8 @@ def test_it_changes_nothing(level, operation):
     [
         ("artifacts.doctor", {"repair": True}),
         ("artifacts.doctor", {}),
+        ("artifacts.views", {}),
+        ("artifacts.visit", {"id": "x"}),
         ("notebook.stop", {}),
         ("sessions.finish", {"token": "x"}),
         ("storage.open", {"scope": "raw"}),

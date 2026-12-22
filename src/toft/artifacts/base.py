@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from toft.artifacts.catalog import OWNER, ArtifactCatalog, ArtifactRow, LinkRow, now
+from toft.artifacts.catalog import OWNER, ArtifactCatalog, ArtifactRow, Journal, LinkRow, now
 from toft.artifacts.fields import name_key
 from toft.artifacts.levels import Found, Levels
 from toft.contracts import Status
@@ -42,6 +42,9 @@ class ArtifactsHandler(Handler):
     safety_tier = "S1"
     history_keys: ClassVar[tuple[str, ...]] = ("id",)
     touches: ClassVar[bool] = True
+    # whether what the owner changes with it is kept, for `artifacts.undo`: it then runs in one
+    # transaction, with what it kept
+    undoable: ClassVar[bool] = False
 
     def changes(self, params: Any) -> bool:
         return self.safety_tier != "S0"
@@ -57,7 +60,10 @@ class ArtifactsHandler(Handler):
             own.open()
         levels = Levels(tenant, own)
         try:
-            report = self.run(levels, request.params, request)
+            if self.undoable:
+                report = self.kept(levels, request)
+            else:
+                report = self.run(levels, request.params, request)
         finally:
             levels.close()
             if own is not None:
@@ -67,6 +73,20 @@ class ArtifactsHandler(Handler):
         touched = (report["id"],) if self.touches and "id" in report else ()
         status = Status.PARTIAL if errors else Status.SUCCESS
         return Outcome(status, report, warnings, errors, artifacts=touched)
+
+    def kept(self, levels: Levels, r: Request) -> Report:
+        """`run` in one transaction, with what it replaced: its report's `undo` is the run id
+        `artifacts.undo` takes, when it changed something and the owner made the change."""
+        cat = self.catalog(levels)
+        with cat.transaction():
+            if r.caller is not None:  # its module's operation is what takes it back
+                return self.run(levels, r.params, r)
+            cat.journal = journal = Journal()
+            report = self.run(levels, r.params, r)
+            if journal:
+                cat.keep_change(r.run_id, self.name, str(report["id"]), journal)
+                report["undo"] = r.run_id
+        return report
 
     def run(self, levels: Levels, p: Any, r: Request) -> Report:
         raise NotImplementedError

@@ -15,6 +15,7 @@ from typing import Any
 
 from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
+from toft.core.personal import personal_part
 from toft.dispatch import Level, OpenedBy
 from toft.runs.catalog import LIVE, RUNNING, ListedRow, RunCatalog, RunRow, RunStatus, live_status
 from toft.runs.reading import (
@@ -71,6 +72,13 @@ class RunFilters(Params):
         metadata={
             "help": "Text in the operation or a param (any case), or the first part of the "
             "run's id or of an artifact's it touched."
+        },
+    )
+    artifact: str | None = field(
+        default=None,
+        metadata={
+            "help": "Only runs that touched this artifact: its whole id (or @last).",
+            "complete": "artifact",
         },
     )
     module: str | None = field(default=None, metadata={"help": "Only runs of this module."})
@@ -154,6 +162,8 @@ def scope(p: RunFilters) -> list[Clause]:
         key, value = _key_and_value(p.where)  # one still running has no result yet: no match
         path = f"$.report.{key}"
         found.append(Clause(WHERE_SQL, (path, value, value, path, value)))
+    if p.artifact is not None:
+        found.append(Clause("instr(artifacts_json, ?)", (_artifact(p.artifact),)))
     if text := (p.find or "").strip():
         # as json.dumps wrote the params: a quote and a letter beyond ASCII are escaped
         stored = json.dumps(text)[1:-1].lower()
@@ -165,6 +175,18 @@ def scope(p: RunFilters) -> list[Clause]:
             )
         )
     return found
+
+
+def _artifact(text: str) -> str:
+    """An artifact's id as a run's list of them ends it. One of personal's is found with or
+    without `personal:`: a tenant's runs that read it are in the tenant's history."""
+    key = (personal_part(text.strip()) or text.strip()).upper()
+    if not RUN_ID.fullmatch(key):
+        raise invalid(
+            "`artifact` is not an artifact's id",
+            "Pass its whole id: toft artifacts find lists them.",
+        )
+    return f'{key}"'
 
 
 def _key_and_value(text: str) -> tuple[str, str]:

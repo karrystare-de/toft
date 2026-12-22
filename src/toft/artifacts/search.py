@@ -6,11 +6,11 @@ The text is the owner's: run history keeps its length only, and no refusal repea
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from toft.artifacts import fields
 from toft.artifacts.base import Report
-from toft.artifacts.catalog import INDEX_BROKEN, MATCH_END, MATCH_START, SearchHit
+from toft.artifacts.catalog import INDEX_BROKEN, MATCH_END, MATCH_START, SearchHit, Sort
 from toft.artifacts.filters import FilterParams, Narrow, known_types
 from toft.artifacts.levels import Found, Levels, Where
 from toft.artifacts.reads import Read
@@ -21,6 +21,7 @@ from toft.core.search import HIGHLIGHT
 from toft.dispatch import Request
 
 EXAMPLE = 'toft artifacts search "q3 revenue"'
+AFTER_ALL = 0.0  # a rank after every match's: bm25 gives a match less than nothing
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,25 +34,34 @@ class SearchParams(FilterParams):
             "unrecorded": True,
         }
     )
+    part: bool = field(
+        default=False,
+        metadata={
+            "help": "Match parts too, as while you type: the start of a word, or any part of a "
+            "name."
+        },
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
 
 
-def fts_query(text: str) -> str:
+def fts_query(text: str, *, part: bool = False) -> str:
     """`text` as an FTS5 query that holds no syntax (`toft.core.search.fts_query`), the text
     read in NFC, as artifacts keep theirs.
 
     A word that casefolds to other letters than its lower case (`Straße` to `strasse`) may
     also match casefolded in the names' `name_key`, so a name matches both ways, as `find`
     compares names; the index folds case letter by letter, so `STRASSE` finds `Straße`'s
-    key already."""
+    key already. With `part`, a word may be only the start of one."""
+    if part:
+        return search.fts_query(text, EXAMPLE, term=lambda word: _word(word, "*"))
     return search.fts_query(text, EXAMPLE, term=_word)
 
 
-def _word(word: str) -> str:
-    typed, key = search.phrase(word), fields.name_key(word)
+def _word(word: str, start: str = "") -> str:
+    typed, key = search.phrase(word) + start, fields.name_key(word)
     if key == word.lower():
         return typed
-    return f"({typed} OR name_key : {search.phrase(key)})"
+    return f"({typed} OR name_key : {search.phrase(key)}{start})"
 
 
 def snippet(hit: SearchHit) -> str:
@@ -73,30 +83,40 @@ class Search(Read):
     tables = {"artifacts": dict.fromkeys(("id", "type", "name", "level", "status", "snippet"), str)}
 
     def run(self, levels: Levels, p: SearchParams, r: Request) -> Report:
-        query = fts_query(p.text)
+        query = fts_query(p.text, part=p.part)
         search.check_limit(p.limit)
         narrow = Narrow.of(p, known_types(self.context.dispatcher), levels.from_tenant)
         found: list[tuple[SearchHit, Found]] = []
         for at in levels.readable(narrow.level):
-            kept = 0
-            for hit in self.hits(levels, at, query, narrow):
-                artifact = Found(hit.row, personal=at.personal)
-                if narrow.keeps(levels, artifact):
-                    found.append((hit, artifact))
-                    kept += 1
-                    if kept == p.limit:
-                        break
+            hits = self.hits(levels, at, query, narrow, p.limit)
+            if p.part and len(hits) < p.limit:
+                hits += self.by_name(at, p.text, narrow, hits, p.limit - len(hits))
+            found += [(hit, Found(hit.row, personal=at.personal)) for hit in hits]
         # each level's index ranks its own artifacts; merged, a tie goes to the newer change
         found.sort(key=lambda pair: (pair[0].row.updated_at, pair[0].row.id), reverse=True)
         found.sort(key=lambda pair: pair[0].rank)
         return {"artifacts": [self.line(levels, hit, at) for hit, at in found[: p.limit]]}
 
     @staticmethod
-    def hits(levels: Levels, at: Where, query: str, narrow: Narrow) -> list[SearchHit]:
+    def by_name(
+        at: Where, text: str, narrow: Narrow, had: list[SearchHit], limit: int
+    ) -> list[SearchHit]:
+        """The artifacts whose name holds each word of `text` inside another word, after every
+        match of the index (which knows only how a word starts)."""
+        parts = tuple(fields.name_key(word) for word in text.split())
+        known = {hit.row.id for hit in had}
+        rows = at.catalog.listed(
+            replace(narrow.filter, name_parts=parts), Sort(), limit + len(known), rare=True
+        )
+        fresh = [one.row for one in rows if one.row.id not in known][:limit]
+        return [SearchHit(row, AFTER_ALL, row.name, None, None) for row in fresh]
+
+    @staticmethod
+    def hits(levels: Levels, at: Where, query: str, narrow: Narrow, limit: int) -> list[SearchHit]:
         """The catalog's matches; none from personal's, read from a tenant, when its index is
         broken: it is left out with a warning, as an outdated one is."""
         try:
-            return at.catalog.matching(query, narrow.filter)
+            return at.catalog.matching(query, narrow.filter, limit)
         except HandlerError as exc:
             if not at.personal or exc.code != INDEX_BROKEN:
                 raise
