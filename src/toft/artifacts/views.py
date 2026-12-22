@@ -43,6 +43,7 @@ class ViewsParams(Params):
             "help": "list (the default), save or delete a view, pin or unpin a view (NAME) or an "
             "artifact (--id), or visit an artifact (it goes first among the recent ones).",
             "positional": True,
+            "asks_first": {"delete": "The saved view is deleted, and toft keeps no copy of it."},
         },
     )
     name: str | None = field(

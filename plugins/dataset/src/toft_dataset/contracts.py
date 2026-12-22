@@ -77,6 +77,9 @@ class Contract(DatasetHandler):
     `toft dataset check TABLE --rules ...`."""
 
     name = "dataset.contract"
+    asks_first = (
+        "The rules the table's contract has now are replaced, and toft keeps no copy of them."
+    )
     params_cls = ContractParams
     safety_tier = "S1"
     history_keys = ("table", "rules", "replaced", "cleared")

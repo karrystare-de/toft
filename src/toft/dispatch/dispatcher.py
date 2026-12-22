@@ -1468,6 +1468,7 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         tables={name: dict(columns) for name, columns in handler.tables.items()},
         returns=handler.returns,
         value_required=handler.value_required,
+        asks_first=handler.asks_first,
     )
 
 

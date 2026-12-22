@@ -206,6 +206,19 @@ def test_an_artifacts_runs_are_those_that_touched_it(home, reader):
     assert "toft artifacts find" in e.hint and "orders" not in e.message
 
 
+def test_a_sessions_runs_are_those_it_made(home, reader):
+    token = new_id()
+    mine = [record(home, session_id=token) for _ in range(2)]
+    record(home)
+
+    def of(session: str, **more: Any) -> list[str]:
+        return [r["run_id"] for r in ok(reader.read("runs.list", session=session, **more))["runs"]]
+
+    assert of(token) == mine[::-1]
+    assert of(token.lower(), limit=1) == mine[1:]
+    assert of(new_id()) == []
+
+
 def test_find_reads_text_history_keeps_escaped(home, reader):
     named = record(home, params={"name": 'Größe "42" \\ x'})
     record(home, params={"name": "other"})

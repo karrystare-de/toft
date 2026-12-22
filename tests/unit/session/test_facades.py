@@ -167,6 +167,15 @@ def test_the_tenant_commands_have_no_facade_and_say_where_they_run(home):
             get()
 
 
+def test_a_session_lists_the_operations_a_call_of_it_may_name(home):
+    with Session("acme") as s:
+        listed = {o.name: o for o in s.operations()}
+    assert {name.partition(".")[0] for name in listed} == s.groups
+    assert "storage.create" in listed and listed["storage.gc"].asks_first
+    assert not any(o.hidden or o.child_only or not o.needs_tenant for o in listed.values())
+    assert "tenant.list" not in listed and "storage.entries" not in listed
+
+
 def test_without_a_session_the_tenant_group_says_where_it_runs_too():
     with pytest.raises(AttributeError, match="toft tenant --help"):
         toft.tenant  # noqa: B018

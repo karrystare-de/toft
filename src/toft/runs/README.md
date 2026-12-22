@@ -145,6 +145,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `--module MODULE` | Runs of this module's operations. |
 | `--in-environment NAME` | Runs made in this environment, or `-` for those in none. (`--environment` before `runs` picks the session's own.) |
 | `--runtime NAME` | Runs that ran in this runtime, or `main`. |
+| `--session TOKEN` | Runs of that session (`toft sessions list` has its token). |
 | `--opened-by KIND` | Runs whose session was opened by a `notebook`, a `script`, the `cli` or the `console`. |
 | `--before RUN_ID` | Runs older than this one: the last id of a page gives the next page. |
 | `--wide` | More columns: what it was about (its first text param), module, where it ran, environment, what opened its session, the UTC start, the parent's operation. |

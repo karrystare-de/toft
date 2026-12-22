@@ -99,6 +99,13 @@ class RunFilters(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class ListParams(RunFilters):
+    session: str | None = field(
+        default=None,
+        metadata={
+            "help": "Only runs of the session with this token (toft sessions list).",
+            "complete": "session",
+        },
+    )
     before: str | None = field(
         default=None,
         metadata={"help": "Only runs older than this one: the last run id of the page before."},
@@ -252,6 +259,8 @@ class ListRuns(Read):
         if not p.all:
             # the + keeps SQLite from the index on it: a page is read by id, newest first
             clauses.append(Clause("+parent_run_id IS NULL"))
+        if p.session is not None:
+            clauses.append(Clause("session_id = ?", (p.session.strip().upper(),)))
         if p.before is not None:
             clauses.append(Clause("id < ?", (_run_id(p.before),)))
         if cat is None:

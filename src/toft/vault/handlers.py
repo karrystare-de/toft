@@ -445,6 +445,10 @@ class Edit(ProfileHandler):
     classification."""
 
     name = "vault.edit"
+    asks_first = (
+        "What you give replaces what the profile has now. toft keeps no copy of that, nor of "
+        "a secret it replaces."
+    )
     params_cls = EditParams
     safety_tier = "S1"
     history_keys = ("name", "environment", "artifact_id")
@@ -585,6 +589,9 @@ class Archive(ProfileHandler):
     the OS keyring."""
 
     name = "vault.archive"
+    asks_first = (
+        "No call can use the profile any more, and its secret is deleted from the OS keyring."
+    )
     safety_tier = "S1"
 
     def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:
