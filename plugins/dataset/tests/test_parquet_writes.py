@@ -5,6 +5,7 @@ is a made-up module, `maker`, which makes the file and dispatches the write."""
 from __future__ import annotations
 
 import os
+import tracemalloc
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -21,7 +22,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request
 from toft.dispatch.calls import own_temp
 from toft.session import Session
-from toft.testing import folder_link, inline_session
+from toft.testing import ArrowHeld, folder_link, inline_session
 from toft_dataset.types.delta import tables as delta_tables
 from toft_dataset.types.duckdb import engine
 
@@ -166,6 +167,66 @@ def test_a_dry_run_counts_them_and_writes_nothing(m, operation):
     assert shown(m)["version"] == 0
     ok(m.dispatch(operation, table="sales.lines", dry_run=True))
     assert lake_table_artifacts(m) == ["sales.orders"]
+
+
+WIDE = 80_000  # rows, of 4,000 characters each: 320 MB
+A_FEW_PIECES = 160_000_000  # bytes. A piece is 5,000 rows, 20 MB: three wait, one is read
+A_FEW_BATCHES = 240_000_000  # and a read holds the batches and row groups on both sides of it
+
+
+def wide(folder: ScopedPath) -> None:
+    schema = pa.schema({"id": pa.int64(), "note": pa.string()})
+    with (folder / FILE).open("wb") as sink, pq.ParquetWriter(sink, schema) as out:
+        for start in range(0, WIDE, 5000):
+            numbers = range(start, start + 5000)
+            notes = [f"{i:08d}" * 500 for i in numbers]
+            out.write_table(pa.table({"id": list(numbers), "note": notes}, schema=schema))
+
+
+@pytest.mark.parametrize("rules", [None, UNIQUE])
+def test_wide_rows_are_written_and_read_a_piece_at_a_time(m, monkeypatch, rules):
+    """A batch is a number of rows, so wide ones make it big; and deltalake gathers batches of
+    4,096 rows or fewer until it has some 130,000 rows, which here is the whole file."""
+    ok(m.dispatch("maker.main", table="sales.wide", mode="overwrite", dry_run=False))
+    if rules is not None:
+        ok(contract(m, "sales.wide", rules=rules))
+    makes(monkeypatch, wide)
+    with ArrowHeld() as written:
+        res = ok(m.dispatch("maker.main", table="sales.wide", mode="overwrite"))
+    assert res.report["rows"] == WIDE and written.most < A_FEW_PIECES
+    groups = [g for f in (lake_folder(m) / "wide").glob("*.parquet") for g in row_groups(f)]
+    assert max(groups) <= 5000 and sum(groups) == WIDE + 3  # and the version before it
+    with ArrowHeld() as seen, m.dataset.fetch_many(table="sales.wide", size=5000) as cur:
+        rows = cur.to_arrow().num_rows
+        while not cur.done:
+            rows += cur.fetch_many().num_rows
+    assert rows == WIDE and seen.most < A_FEW_BATCHES
+
+
+def test_what_was_read_of_the_file_is_let_go(m, monkeypatch):
+    """pyarrow keeps the bytes of each row group it has read until the file is closed, unless
+    told not to; they are Python's, which Arrow does not count."""
+    notes = [os.urandom(1000).hex() for _ in range(20_000)]  # 40 MB that no codec makes less
+    rows = pa.table({"id": list(range(20_000)), "note": notes})
+
+    def fill(folder: ScopedPath) -> None:
+        with (folder / FILE).open("wb") as sink:
+            pq.write_table(rows, sink, row_group_size=1000)
+
+    makes(monkeypatch, fill)
+    ok(m.dispatch("maker.main", table="sales.wide"))  # everything it imports
+    tracemalloc.start()
+    try:
+        ok(m.dispatch("maker.main", table="sales.wide"))
+        _, most = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert most < 20_000_000
+
+
+def row_groups(file: Any) -> list[int]:
+    held = pq.read_metadata(file)
+    return [held.row_group(i).num_rows for i in range(held.num_row_groups)]
 
 
 def test_the_file_is_never_read_whole(m, monkeypatch):

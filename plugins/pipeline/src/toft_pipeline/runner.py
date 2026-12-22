@@ -74,9 +74,11 @@ def run_pipeline(
         cap = config.dry_run_rows if rows is None else rows
     from toft_pipeline.types.duckdb import engine
 
-    with own_temp(context, request, purpose="pipeline") as temp, engine.opened(temp.folder) as held:
-        run = _Run(context, request, document, kinds, held, cap)
-        outcome = run.outcome(steps)
+    with (
+        own_temp(context, request, purpose="pipeline") as temp,
+        engine.opened(temp.folder, memory_bytes=config.memory_bytes, threads=config.threads) as db,
+    ):
+        outcome = _Run(context, request, document, kinds, db, cap).outcome(steps)
     return dataclasses.replace(outcome, warnings=(*outcome.warnings, *temp.left))
 
 

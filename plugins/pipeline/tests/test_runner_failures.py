@@ -103,8 +103,8 @@ def test_the_columns_a_filter_can_t_find_are_named_with_the_close_one(lakes):
 
 def limited(monkeypatch: pytest.MonkeyPatch, **config: Any) -> None:
     """Every DuckDB opened from here on has these limits, as a small machine would."""
-    real, given = duckdb.connect, {name: str(value) for name, value in config.items()}
-    monkeypatch.setattr(duckdb, "connect", lambda: real(config=given))
+    real, less = duckdb.connect, {name: str(value) for name, value in config.items()}
+    monkeypatch.setattr(duckdb, "connect", lambda config: real(config={**config, **less}))
 
 
 WIDE_SORT = ("raw", {"sql": "SELECT i, md5(i::VARCHAR) AS h FROM range(2000000) t(i) ORDER BY h"})
@@ -117,6 +117,7 @@ def test_duckdb_out_of_memory_and_disk(lakes, monkeypatch):
     error = refused(res, "SQL_ERROR")
     assert error.message.startswith("step `s3` (raw)") and "OutOfMemory" in error.message
     assert "sales.a version 0" in error.hint and nothing_left(lakes)
+    assert "toft.init(pipeline=PipelineConfig(memory_bytes=N))" in error.hint
     ok(run(lakes, LAKE, WIDE_SORT, write("sales.b")))
 
 

@@ -16,6 +16,7 @@ import pytest
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core import sql
+from toft.core.config import ModuleConfig
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session, TenantCommands
@@ -98,10 +99,11 @@ def lakes(monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
         yield session
 
 
-def real_session() -> Session:
+def real_session(**more: ModuleConfig) -> Session:
     configs = {
         "vault": VaultConfig(secret_store=MemorySecrets()),  # never the keychain
         "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
+        **more,
     }
     return Session("t", configs=configs)
 

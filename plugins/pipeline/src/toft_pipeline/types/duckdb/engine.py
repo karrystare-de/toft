@@ -8,6 +8,7 @@ step reads it (`read_parquet`), so no step is held in memory."""
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
@@ -27,16 +28,28 @@ _IN_MAIN_OR_A_RUNTIME = (
     "(toft runtimes install RUNTIME pipeline)."
 )
 _LOOK_S = 0.05  # how often a waiting call looks for Ctrl-C
+# A step's file: a row group ends at this many bytes of rows, as its reader holds one at a time
+_AS_PARQUET = "(FORMAT parquet, ROW_GROUP_SIZE_BYTES '16MiB')"
+_MORE_MEMORY = (
+    "The pipeline's DuckDB ran out of memory, or the disk with the run's temp folder is full. "
+    "Read fewer or narrower columns before this step, or give it more memory: "
+    "toft.init(pipeline=PipelineConfig(memory_bytes=N))."
+)
 
 
 @contextmanager
-def opened(folder: ScopedPath) -> Iterator[StepRows]:
+def opened(folder: ScopedPath, *, memory_bytes: int, threads: int) -> Iterator[StepRows]:
     """The run's DuckDB, over `folder`, its temp scope; closed when the block ends, on every
-    path, so Windows can remove the files."""
+    path, so Windows can remove the files. It takes `memory_bytes` and `threads` at most: its
+    own limit is most of the machine's memory, and for wide rows it uses what it may."""
     with needs("duckdb", "a pipeline cannot run", _IN_MAIN_OR_A_RUNTIME):
         import duckdb
     path = folder.os_path_to_write()
-    with closing(sandboxed(duckdb.connect, path, [path])) as con:
+    limits = {
+        "memory_limit": f"{memory_bytes // 2**20}MiB",
+        "threads": str(min(threads, os.cpu_count() or threads)),
+    }
+    with closing(sandboxed(lambda: duckdb.connect(config=limits), path, [path])) as con:
         yield StepRows(con, folder)
 
 
@@ -53,7 +66,7 @@ class StepRows:
         SELECT first, so no text a step takes from its owner ends the COPY round it."""
         target = literal(str((self._folder / file).os_path_to_write()))
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
-        copy = f"COPY (\n{query.sql}\n) TO {target} (FORMAT parquet)"
+        copy = f"COPY (\n{query.sql}\n) TO {target} {_AS_PARQUET}"
         single_select(self._con, query.sql)
         bound = {name: values[name] for name in query.scalars}
         _, made = self._ran(f"DESCRIBE (\n{query.sql}\n)", bound)
@@ -109,7 +122,10 @@ class StepRows:
         if not failed:
             return ran[0]
         if isinstance(failed[0], duckdb.Error):
-            raise sql_error(failed[0]) from None
+            error = sql_error(failed[0])
+            if isinstance(failed[0], duckdb.OutOfMemoryException):
+                error.hint = _MORE_MEMORY
+            raise error from None
         raise failed[0]
 
 

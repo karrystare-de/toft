@@ -28,9 +28,9 @@ None yet.
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 **So far.** The plugin is installed with main and registered in every session, with its
-config, the pipeline document, the table of ops its steps may name, and the catalog of saved
-pipelines. It has no operations and no ops yet: nothing calls the catalog, and no document
-validates, until the first ones are added.
+config, the pipeline document, the catalog of saved pipelines, the runner, and the first three
+ops: `lake`, `filter` and `write`. It has no operations yet, so only code can save or run a
+pipeline until they are added.
 
 **The document.** A saved pipeline is one JSON document, `PipelineDocument`:
 
@@ -153,15 +153,79 @@ folder and no file.
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant reads personal's catalog
   read-only, so an older one is left out of a listing with a `CATALOG_OUTDATED` warning.
 
+**Running a pipeline.** `toft_pipeline.runner.run_pipeline(self.context, request, document)` is
+what the run operation calls; `dry_run=True` and `rows=N` make it a dry run. It runs the steps
+in order, in the process it is called in. With these ops that is main: no runtime starts, and
+run history holds one run, with a child run for each read and write (`toft runs show`).
+
+| Op | Args | What it does |
+|---|---|---|
+| `lake` | `table` | Reads a lake table: `sales.orders`, or `sales.orders@3` for version 3. |
+| `filter` | `expr` | Keeps the rows for which the expression is true. |
+| `write` | `table`, `mode` | Appends its input's rows to a lake table (`mode="append"`), or replaces the table with them (`"overwrite"`). Steps after it take the same rows. |
+
+- **Each step's rows are a file,** `<step id>.parquet`, in a temp scope the run gets and gives
+  back. Memory holds a step's file name, columns, row count and level, never its rows.
+- **The report** has the pipeline's `name`, `dry_run`, each step's id, op, rows, columns with
+  their types, seconds, findings (the contract rules a write failed) and error, `failed` (the
+  first step that did), each variable's name and kind, and each write's table, version and
+  rows. A variable's value is never in it.
+- **A dry run** reads at most `rows` rows of each source (`dry_run_rows` by default), runs every
+  step, tests each target's contract, and writes nothing. Its report also has five sample rows
+  of each step, with long values cut. A failed contract is a finding: the steps after it still
+  run, and the dry run ends as failed. A step that reads a table the same pipeline writes sees
+  it as it was. Keep `steps` out of run history: it holds those rows (`history_keys`).
+- **Levels.** A step's rows are as strict as its strictest input, and so is the report. A write
+  into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is written.
+- **When a step fails,** the steps after it don't run. The error starts with the step
+  (``step `big` (filter): ...``), and its hint lists what was written before it. Those writes
+  stay: there is no transaction over several tables.
+- **What is left.** A run that ends in any way but a killed process takes its files with it.
+  Ctrl-C stops a query within a second; the run is recorded as cancelled, with its writes under
+  it. The files of a killed process go when the next session opens.
+- **Refused before a row is read:** a document that does not validate, a list variable
+  (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run
+  (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
+  their step runs.
+
+**What a step's SQL can reach.** Each run has one DuckDB, in memory, with the sandbox of
+`dataset.sql`: its only files are those in the run's temp scope, it loads no extension, attaches
+no database and changes no setting, and a step's SQL is read as exactly one SELECT. It can read
+the files of the run's other steps, by their path in that temp scope. An op that takes free SQL
+must count their levels too.
+
+**Memory.** Measured on Windows with 16 threads, reading a lake table, filtering it and writing
+it, over what the process held before:
+
+| Rows | As one Arrow table | DuckDB's limit | Most memory |
+|---|---|---|---|
+| 5,000,000 of 48 bytes | 229 MiB | 2 GiB | 396 MiB |
+| 100,000 of 2,500 characters | 241 MiB | 250 MiB | 376 MiB |
+| 400,000 of 2,500 characters | 964 MiB | 250 MiB | 494 MiB |
+
+- **It grows with how wide a row is, not with how many there are.** DuckDB works on some
+  100,000 rows at once, so it needs about 100,000 times the width of a row: with the default
+  2 GiB, rows of up to some 20,000 characters. At 250 MiB, rows of 2,500 characters were at the
+  edge: one of four runs failed.
+- **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
+  columns, or to raise `memory_bytes`. Fewer `threads` need less.
+- **Reads and writes** go on in batches of some 16 MiB, and of 5,000 rows at least.
+- **What isn't capped:** a target's contract with a rule on a wide column. DuckDB reads that
+  column of all the new rows ahead.
+
 **Ops.** `toft_pipeline.ops.OPS` holds every op a step may name. A module that builds steps
 adds each with `register(Op(...))`: its name, its kind (`source`, `sql`, `python`, `check`,
 `write` or `slice`), its args (a `Params` class), which of them hold expressions
 (`expressions=("expr",)`) and how many inputs it takes. A name taken already is `OP_EXISTS`;
 a kind that is no `OpKind`, or an expression arg the op doesn't have, is `INVALID_OP`.
 `sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives. `columns` gives an op's output columns from its args, for the steps after it.
+How it runs is one of two functions: an SQL op's `select` gives a SELECT over its inputs' views,
+and a source's or a write's `call` gives the operation to dispatch and its params. The other
+kind's function is `INVALID_OP`. An op with neither can be saved, and not run yet.
 
-**Config.** `PipelineConfig(dry_run_rows=1000)`: the most rows a dry run reads from each
-source when it is given no `rows` of its own. Below 1 is `INVALID_CONFIG`.
+**Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 * 2**30, threads=4)`: the most
+rows a dry run reads from each source when it is given no `rows` of its own, and the most
+memory (128 MiB or more) and threads a run's DuckDB takes. Anything lower is `INVALID_CONFIG`.
 
 **Expressions.** A step's values and conditions (`map`, `filter`) are written in toft's
 expression language, the same one a check's `expect` rule uses: columns, literals,

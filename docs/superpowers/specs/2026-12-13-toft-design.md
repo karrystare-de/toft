@@ -5721,8 +5721,8 @@ recorded run.
   `map` and `add` steps need them.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
-  into SQL. The dry run shows each variable's value, with lists truncated to 20 items and a
-  count.
+  into SQL. A run's report gives each variable's name and kind, not its value: no bound value
+  reaches run history *(ticket 83)*. Whether a dry run may show one, and where, is ticket 89's.
 
 ### Step catalogue
 
@@ -5775,6 +5775,17 @@ Every step is also a direct function.
     once as it ends, failed or not, so a run that fails early still records itself.
   - **A dry run's step files** are in its temp scope too. A dry run defers nothing, so it
     records no run.
+  - **Settled when it was built *(ticket 83)*.**
+    - **A batch is counted in bytes too.** pyarrow keeps what it has read of a file until the
+      file is closed, and a scan reads ahead by rows; deltalake queues what it is given. So a
+      lake read streams its files, and a write reads a step's file about 16 MiB at a time and
+      waits for the writer. A dataset scanner over a step's file does neither: a step in
+      Python needs the same care.
+    - **The run's DuckDB has a memory limit of its own** (`memory_bytes`): its default is most of
+      the machine's memory, and for wide rows it uses what it may.
+    - **A query runs on a thread of its own,** so Ctrl-C stops it at once.
+    - **A failed contract in a dry run is a finding.** The steps after it still run.
+    - **Two columns of one name** are `DUPLICATE_COLUMNS`: DuckDB would rename the second.
   - **Direct functions** (`pipeline.trim(table)`) still take and return Arrow tables, because
     the caller passed one in.
 - A run report lists each step's row count, timing and findings, plus each write's table and
@@ -5872,7 +5883,8 @@ can, otherwise in their own runtime.
 ### Config, operations and artifacts
 
 - **Feature.** `pipeline`: pyarrow, duckdb, and defusedxml for the XML steps.
-- **Config.** `PipelineConfig(dry_run_rows=1000)`.
+- **Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 GiB, threads=4)`: the last two
+  are the most a run's DuckDB takes.
 - **Storage.** `PipelineCatalog` holds documents, revisions and the run index. A pipeline
   has no scope *(owner)*.
 - **Artifacts.** Pipelines are artifacts, and runs link to them with `produced_by`.

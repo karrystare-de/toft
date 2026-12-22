@@ -17,7 +17,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from toft.core.tenant import toft_home
-from toft.testing import folder_link
+from toft.testing import LINK_KINDS, folder_link
 
 from .conftest import ok, refused
 from .running import Look, lake_files, run, temp_scopes
@@ -155,7 +155,7 @@ def test_a_step_writes_no_file_but_its_own(lakes, outside):
     assert lake_files(lakes) == before
 
 
-@pytest.mark.parametrize("kind", ["symlink", "junction"])
+@pytest.mark.parametrize("kind", LINK_KINDS)
 def test_a_link_in_the_temp_scope_leads_nowhere(lakes, outside, kind):
     """Something else on the machine puts a link there while the run goes on: DuckDB reads and
     writes nothing through it."""

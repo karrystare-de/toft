@@ -85,7 +85,9 @@ toft dataset restore TRASH_ID
 
 - **Rows in a file.** An operation that has made too many rows to pass as a value (a pipeline's
   write step) gives them as `parquet`: a Parquet file inside its own run's temp scope, read a
-  batch at a time. Every rule here holds for them too, the contract's test over the file
+  batch at a time: `write_batch_rows` rows, or about 16 MiB of wide ones. The next batch waits
+  while three are still to be written, so a large file takes no more memory than a small one.
+  Every rule here holds for them too, the contract's test over the file
   included. A path that leaves that temp scope, a link, a folder and a file that is not Parquet
   are refused, and a person can't pass it at all (`INVALID_PARAMS`), nor the rows' level
   (`classification`): both are the calling operation's to set.

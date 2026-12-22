@@ -19,7 +19,8 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 `RemoteBox` is a plugin with files somewhere else, for tests of a download and a shortcut, and
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
-place, to fail a move or to make what came meanwhile.
+place, to fail a move or to make what came meanwhile. `ArrowHeld` says how much Arrow held
+while a block ran, for a test that rows are never all in memory.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
@@ -63,6 +65,10 @@ from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
 VAULT_MODULE = "vault"
+# the links to a folder this system makes (`folder_link`): a planted one of each must be caught
+LINK_KINDS: tuple[Literal["symlink", "junction"], ...] = (
+    ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
+)
 
 
 def folder_link(path: Path, target: Path, kind: Literal["symlink", "junction"] = "symlink") -> None:
@@ -265,6 +271,29 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
             _real(source, target, *args, **kwargs)
 
         monkeypatch.setattr(os, call, move)
+
+
+class ArrowHeld:
+    """How many bytes Arrow holds of its own while a `with` block runs: `most`, over what it
+    held before. It looks every millisecond, so it can miss a short peak and never adds one."""
+
+    def __enter__(self) -> ArrowHeld:
+        import pyarrow as pa
+
+        self._held = pa.total_allocated_bytes
+        self._before, self.most = self._held(), 0
+        self._over = threading.Event()
+        self._watcher = threading.Thread(target=self._watch, daemon=True)
+        self._watcher.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._over.set()
+        self._watcher.join()
+
+    def _watch(self) -> None:
+        while not self._over.wait(0.001):
+            self.most = max(self.most, self._held() - self._before)
 
 
 def held_open() -> PermissionError:

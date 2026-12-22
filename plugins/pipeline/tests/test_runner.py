@@ -7,6 +7,8 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import json
+import os
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -14,9 +16,10 @@ import pyarrow.parquet as pq
 import pytest
 
 from toft.session import Session
+from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.ops import OPS, OpKind
 
-from .conftest import ok, refused
+from .conftest import ok, real_session, refused
 from .running import Look, Numbers, chain, ids, lake_files, orders, run, temp_scopes
 
 LAKE = ("lake", {"table": "sales.orders"})
@@ -178,6 +181,33 @@ def test_no_step_reads_a_whole_table(lakes, monkeypatch):
 
 
 # -- in main, as one recorded run ----------------------------------------------------------------
+
+
+SETTINGS = "SELECT current_setting('memory_limit') AS memory, current_setting('threads') AS threads"
+
+
+def test_its_duckdb_takes_no_more_memory_than_its_config_says(lakes):
+    """DuckDB's own limit is most of the machine's memory, and it uses what it may."""
+    ok(run(lakes, ("raw", {"sql": SETTINGS}), ("look", {})))
+    with real_session(pipeline=PipelineConfig(memory_bytes=300 * 2**20, threads=2)) as small:
+        ok(run(small, ("raw", {"sql": SETTINGS}), ("look", {})))
+    default, less = (seen.rows[0] for seen in Look.seen)
+    assert default == {"memory": "2.0 GiB", "threads": min(4, os.cpu_count() or 4)}
+    assert less == {"memory": "300.0 MiB", "threads": 2}
+
+
+def test_wide_rows_are_kept_in_small_row_groups(lakes):
+    """A reader holds a row group at a time, and DuckDB's own is 122,880 rows however wide."""
+    groups: list[int] = []
+
+    def count(folder: Path) -> None:
+        held = pq.read_metadata(folder / "s1.parquet")
+        groups.extend(held.row_group(i).num_rows for i in range(held.num_row_groups))
+
+    Look.act = count
+    wide = "SELECT i, repeat(md5(i::VARCHAR), 250) AS note FROM range(10000) t(i)"  # 80 MB
+    ok(run(lakes, ("raw", {"sql": wide}), ("look", {})))
+    assert sum(groups) == 10_000 and max(groups) <= 5000
 
 
 def test_it_is_one_dispatch_and_one_recorded_run_in_main(lakes, capfd):
