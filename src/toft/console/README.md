@@ -42,6 +42,39 @@ as open until they expire, or until **Finish now**.
   level (`/l/acme/runs`), and everything a page asks is asked of that level's session. A personal
   artifact seen from a tenant says `personal, read-only`. Global shows counts, never a tenant's
   runs.
+- **Ctrl+K**, on every page, opens any artifact or screen by part of its name, and any operation.
+  Before you type it has the level's pinned views and artifacts and those opened last. The arrows
+  move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
+  Start with `>` for operations only. In Global it says how many match in each level, never which.
+- **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
+  best 200 matches, and its filters count those.
+- **An operation's page** is a form of its params, with the command line's defaults, rules and
+  names, each beside the flag or the word it is there (`--kind`, `SCOPE`). A wrong or missing
+  value is said on its field with its fix, and nothing starts until every value is valid. A field
+  left empty is not given; two quote marks (`''`) are an empty text, which clears what an operation
+  lets you clear. JSON may be pasted with a shell's quotes around it, as the help shows it. What
+  deletes or replaces something says so and asks first, naming what it is about; a change of the
+  form takes the question back. **Dry run** says what it would do. The call goes on when you leave
+  the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
+  its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
+  rows of each table, and none over 512 KiB. An operation that takes rows or gives them
+  (`dataset.fetch_all`) is for a notebook, and is not offered.
+- **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a
+  tenant. Filter by type, kind, stage, level, status, tag, date, text or a broken link, pick the
+  columns, sort by one, and **save the view** by a name; a pinned view is in Ctrl+K too. Five views
+  are there from the start: all, building, lake tables, changed this week, and broken links. A view is
+  `toft artifacts views`, so the command line has it as well. A date is an age (7 days), so that a
+  saved view means the same tomorrow. A list stops at 1,000.
+- **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,
+  describe it, move its stage, archive or supersede it, link or unlink it: each is a run, and
+  **Undo** takes back that one change, or says that it was changed again since. It is on the notice
+  for 6 seconds, and `toft artifacts undo RUN_ID` does it for an hour. Until then what the change
+  replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
+  "Undo" in [artifacts](../artifacts/README.md)).
+- **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
+  itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
+  the side you are in. The tabs of a level show in that level only. They are in the page's memory:
+  a reload leaves the page you are on.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
   status, where a run ran, module, environment, what started it and when; or type part of an
   operation, of what it was about, or of a run id. Text with `=` is a param that run history
@@ -62,10 +95,11 @@ as open until they expire, or until **Finish now**.
 
 ## What is recorded
 
-What changes something is a recorded run, with **the console** as what started it. What the page
-only reads (a list, a run, a log that is followed) is read with recording off (`Session.read`), so
-looking around adds nothing to `toft runs list`. Reading does count as use: a level's session does
-not expire while its page is open.
+What changes something is a recorded run, with **the console** as what started it. So is every
+call you start from a form, also one that only reads, as the same command would be. Search as you
+type is not. What the page only reads (a list, a run, a log that is followed) is read with
+recording off (`Session.read`), so looking around adds nothing to `toft runs list`. Reading does
+count as use: a level's session does not expire while its page is open.
 
 A level's session opens when you first open a page of that level. As `toft.init()` does, that
 finishes the level's expired sessions. Global opens none: it counts each level's runs through a
@@ -101,8 +135,13 @@ The page itself may run only the console's own files (`Content-Security-Policy`)
 may frame it. All a run stored is shown as text: HTML stays as it was typed, a terminal code shows
 as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202E⟩`.
 
+A secret typed in a form is typed hidden. It is in the page's memory until the call starts, and in
+the request's body: never in an address, the browser's storage, a tab, an answer or run history.
+
 **What this does not stop:**
 
+- *A browser that offers to save a password.* The form asks it not to (`autocomplete`), and some
+  offer all the same: say no.
 - *Whoever opens the link before you do*, in any browser of this machine. Yours then says
   `NO_TOKEN`: if a link you never opened was used, stop the console. A link is printed only to a
   terminal, or when the browser was not opened.
@@ -119,9 +158,11 @@ as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202
 
 ## Limits
 
-One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`. Levels
-do not wait for each other. A request's body is at most 1 MiB and its headers 32 KiB; a client has
-15 s to send a request and as long to read the answer; 100 connections at once (`Limits` in
+One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`.
+Levels do not wait for each other. A call started from a form has a session of its own and holds
+up nothing: 20 may run at once, and the answers of the last 50 that ended are kept (`starts.py`).
+A request's body is at most 1 MiB and its headers 32 KiB; a client has 15 s to send a request and
+as long to read the answer; 100 connections at once (`Limits` in
 `server.py`). A log comes in parts of 128 KiB, and the page holds about a million characters of it.
 
 ## Add a screen
@@ -132,36 +173,41 @@ A screen has two parts, and one line in a table ties it to the navigation.
 their `ROUTES`, and add those to `ROUTES` in `screens/__init__.py`:
 
 ```python
-"""Screen 29, Artifacts: find artifacts, tag one."""
+"""Screen 19, Lakes: list the lakes, tag one."""
 
 from toft.console.screens.base import Action, Asked, Report, Route
 
 
 def find(asked: Asked) -> Report:
-    return asked.read("artifacts.find", **asked.given)
+    return {"lakes": asked.read("artifacts.find", type="lake", **asked.given)["artifacts"]}
 
 
 def tag(asked: Action) -> Report:
     return asked.do("artifacts.tag", id=asked.path["id"], **asked.given)
 
 
-def untag(asked: Action) -> Report:
-    return asked.do("artifacts.untag", id=asked.path["id"], **asked.given)
-
-
 ROUTES = (
-    Route("GET", "artifacts", find, takes=("text", "type")),
-    Route("POST", "artifacts/{id}/tag", tag, takes=("tags",)),
-    Route("POST", "artifacts/{id}/untag", untag, takes=("tags",)),
+    Route("GET", "lakes", find, takes=("text",)),
+    Route("POST", "lakes/{id}/tag", tag, takes=("tags",)),
 )
 ```
+
+The first route that fits an address answers it: `lakes/counts` goes before `lakes/{id}`, or it is
+the lake named `counts`. A change of an artifact needs no route that takes it back: its report's
+`undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
+(`screens/artifacts.py`), as `useChanges` does.
 
 A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
 of a level that has none.
 
 A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
-`NOT_A_READ`. A `POST` can `do` (a recorded run).
+`NOT_A_READ`. A `POST` can `do` (a recorded run), or `start` one that the page does not wait for.
+A screen needs no form of its own for an operation: link to its page
+(`pageIn(level, 'commands', 'storage.create')`).
+
+It imports no module's code (`scripts/architecture.py` says so): the values a field may have are
+those `describe` gives for the operation's params, as `words` in `screens/artifacts.py` reads them.
 Both only call operations: a screen that needs something no operation gives needs an operation, in
 the module that owns the data. An unknown name in a request is refused before the function runs;
 what the names hold is the operation's to parse, as the command line's words are. An operation's
@@ -193,6 +239,17 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
+| `GET …/search`, `…/search/matches` | `artifacts.search`: the matches; how many, up to 100 |
+| `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
+| `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
+| `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
+| `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
+| `POST …/links/LINK_ID/unlink`, `…/changes/RUN_ID/undo` | `artifacts.unlink`, `artifacts.undo` |
+| `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
+| `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
+| `GET …/commands/OPERATION/names` | what the command line completes a field with |
+| `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
+| `GET …/started/ID` | how a started call goes, and its answer |
 
 It is for the console's own page, which is built with it, and changes with it.
 
@@ -205,6 +262,10 @@ It is for the console's own page, which is built with it, and changes with it.
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
 | `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. |
+| `OPERATION_NOT_OFFERED` | It takes or gives rows for code: run it in a notebook or a terminal, as the hint says. |
+| `UNKNOWN_OPERATION` | Pick one with Ctrl+K. |
+| `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
+| `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
@@ -220,6 +281,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
 | `guard.py` | Which requests are answered, the link and the cookie. |
 | `levels.py` | A session and a thread for each level. |
+| `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path. |
 | `web/` | The built page. Never edit it: build it from `console/`. |

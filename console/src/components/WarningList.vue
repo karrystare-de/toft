@@ -9,7 +9,7 @@ defineProps<{ warnings: Issue[] }>()
   <ul v-if="warnings.length" class="warnings">
     <li v-for="(warning, at) in warnings" :key="at">
       <span class="code">{{ visible(warning.code) }}</span> {{ visible(warning.message) }}
-      <template v-if="warning.hint"> {{ visible(warning.hint) }}</template>
+      <div v-if="warning.hint" class="fix"><b>How to fix:</b> {{ visible(warning.hint) }}</div>
     </li>
   </ul>
 </template>

@@ -60,7 +60,7 @@ describe('the level switcher', () => {
   it('opens on the level that was asked for', async () => {
     const page = await open('/')
     expect(at()).toBe('/l/acme/runs')
-    expect(page.button('acme').getAttribute('aria-pressed')).toBe('true')
+    expect(page.button('acme').getAttribute('aria-current')).toBe('true')
     expect(document.title).toBe('Runs and jobs · acme · toft')
   })
   it('opens on the level its shell is in, or on personal, when none was', async () => {
@@ -178,14 +178,13 @@ describe('every button', () => {
   })
   it('says why it can’t be pressed when it can’t, and does nothing', async () => {
     const page = await open('/l/acme/runs')
-    const search = page.button('Search and commands')
-    expect(search.getAttribute('aria-disabled')).toBe('true')
-    expect(search.textContent).toContain('Not built yet')
+    const capture = page.button('Capture')
+    expect(capture.getAttribute('aria-disabled')).toBe('true')
+    expect(capture.textContent).toContain('Not built yet')
     const before = page.text
-    await page.press('Ctrl+K')
-    await page.click(search)
+    await page.press('Ctrl+Shift+Space')
+    await page.click(capture)
     expect(page.text).toBe(before)
-    expect(page.button('Capture').textContent).toContain('Not built yet')
   })
 })
 

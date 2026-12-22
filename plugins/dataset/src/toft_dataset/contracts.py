@@ -47,6 +47,7 @@ class Annotate(DatasetHandler):
     name = "dataset.annotate"
     params_cls = AnnotateParams
     safety_tier = "S1"
+    asks_first = "A note the table has now is replaced, and toft keeps no copy of it."
     history_keys = ("table", "updated_at")
 
     def on_handle(self, request: Request) -> Outcome:
@@ -77,6 +78,9 @@ class Contract(DatasetHandler):
     `toft dataset check TABLE --rules ...`."""
 
     name = "dataset.contract"
+    asks_first = (
+        "The rules the table's contract has now are replaced, and toft keeps no copy of them."
+    )
     params_cls = ContractParams
     safety_tier = "S1"
     history_keys = ("table", "rules", "replaced", "cleared")
