@@ -2831,7 +2831,7 @@ to select which package to install")*.
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
-| pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
+| pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | none | none | documents, templates, versions, search, library, context, doctor | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
@@ -5450,11 +5450,15 @@ recorded run.
 - **Settled when it was built *(ticket 82)*.**
   - **The latest revision is the one saved last.** Saving a document the pipeline has kept
     before stores nothing and makes that revision the latest again.
+  - **One `UPDATE` touches a revision:** saving a document whose sha256 is recorded puts back
+    what was changed by hand in that row, so its text is the one that sha256 is of.
+  - **A number is never used twice.** The next is one more than the highest of the latest,
+    the revisions and the run index, so a recorded run never comes to mean another document.
   - **A pipeline is kept under its artifact's id,** and its name is only the artifact's, so a
     rename changes one catalog. A document is given back under the pipeline's name now.
-  - **The artifact first, then the revision,** under the pipeline catalog's write lock. A save
-    that dies between them leaves an artifact with no revision: listed as such, and completed
-    by the next save of that name.
+  - **The artifact first, then the revision,** under the pipeline catalog's write lock. A
+    first save that fails takes its artifact back. One whose process dies between them leaves
+    an artifact with no revision: listed as such, and completed by the next save of that name.
   - **The stored text is hashed before it is read.** Another text is `PIPELINE_CORRUPT`. The
     hash does not cover the row's other columns, nor a text and a sha256 changed to match.
   - **A listing reads no document:** the schema version, the ops and the start of the
@@ -5661,6 +5665,8 @@ can, otherwise in their own runtime.
   - `save`, which validates the document and its DSL expressions (plain Python) and pins the
     saved queries it names (see "The pipeline document");
   - `load`, `list`, `show` (the step graph as text) and `diff`;
+  - `rename(name, to)` (S1), in the artifacts catalog: revisions and runs stay as they are
+    *(ticket 82)*;
   - `prepare(name, rev=None, dry_run=False)` (S1): builds or updates the pipeline's own
     runtime for that revision, through `runtimes` (and so through storage), so the first run
     doesn't wait for an install. `dry_run` lists what it would install;

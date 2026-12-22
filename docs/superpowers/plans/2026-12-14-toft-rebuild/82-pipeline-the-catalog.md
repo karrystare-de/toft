@@ -34,8 +34,9 @@ rows, not files in a `pipeline` scope. Names follow the old query name rule
 - [x] Listing shows each pipeline with its latest revision and description; showing one lists
       its revisions with step summaries (op and inputs); a diff of two revisions lists what
       changed, step by step.
-- [x] A saved `source` step keeps only the profile's name and its SQL text with its sha256:
-      the stored document has no keys beyond the document's own, and no credential.
+- [x] A saved `source` step keeps only the profile's name and its SQL text, whose sha256
+      `show` computes: the stored document has no keys beyond the document's own, and no
+      credential.
 - [x] Renaming, archiving and superseding a pipeline go through the artifacts catalog, and
       loading by the new name finds the same revisions.
 - [x] From a tenant session, personal's pipelines can be listed and loaded with the

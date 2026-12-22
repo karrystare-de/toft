@@ -23,7 +23,7 @@ writing the tickets"
       the personal original (`personal:<id>`).
 - [ ] The copy keeps the original's name unless that name is taken in the tenant; then the
       owner is asked for a new one, with a close-name suggestion.
-- [ ] Running a personal item directly from a tenant is refused (`PERSONAL_READ_ONLY`) with a
+- [ ] Running a personal item directly from a tenant is refused (`PERSONAL_NOT_COPIED`) with a
       hint that names "Use here".
 - [ ] A tenant run, job or ticket never names a personal path: the copy's own records are used.
 - [ ] Changing or deleting the personal original leaves the tenant's copy and its results
@@ -34,3 +34,11 @@ writing the tickets"
 - [ ] The console shows "Use here" on every personal item of these types inside a tenant.
 - [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
+
+## Comments
+
+- 2026-12-22, from ticket 82's review: running a personal thing directly is
+  `PERSONAL_NOT_COPIED`, the code lookups gives a tenant's run that asks for one, not
+  `PERSONAL_READ_ONLY`, which is for changing one. Its hint names `toft use personal:NAME`.
+  `pipeline.run` (ticket 85) says to load, rename and save it until this ticket: change that
+  hint here.
