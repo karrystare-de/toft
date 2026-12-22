@@ -1402,8 +1402,11 @@ def test_pinned(spec, is_pinned):
 
 # -- env_spawn --------------------------------------------------------------------------------
 
+# it waits for stdin's end first, as a worker waits for its ticket: it still runs when the
+# report reads its start time (on macOS a process already ended is a zombie, with none to read)
 DUMP = (
     "import json, os, sys; "
+    "sys.stdin.read()\n"
     "found = True\n"
     "try:\n    import toft_probe\nexcept ImportError:\n    found = False\n"
     "print(json.dumps({'env': dict(os.environ), 'path': sys.path, 'cwd': os.getcwd(), "

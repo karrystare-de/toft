@@ -113,12 +113,14 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
     updates or deletes), from the query as DuckDB serializes it; and one DuckDB cannot
     serialize, as nothing then shows it changes nothing."""
     try:
-        row = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchone()
+        # read to its end: DuckDB 2 refuses other work on a connection whose last result is
+        # not, and the caller's query runs on it next (a fetch's, unwrapped)
+        rows = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchall()
     except (AttributeError, TypeError):  # the caller's bug, not the SQL's: let it show
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
         raise sql_error(exc) from None
-    tree = json.loads(row[0]) if row else {"error": True}
+    tree = json.loads(rows[0][0]) if rows else {"error": True}
     if tree.get("error", True):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -180,8 +182,8 @@ def sql_error(exc: BaseException) -> HandlerError:
         f"the query failed ({_stream_kind(exc) or kind}); DuckDB's message is not kept, as it "
         "can hold row values",
         "Compare the query's casts, conversions and functions with the columns' types, and "
-        "narrow it to the rows that fail. If the runtime ran out of memory or disk, read fewer "
-        "rows or columns, or free disk space for the runtime's temp folder.",
+        "narrow it to the rows that fail. If DuckDB ran out of memory or disk, read fewer "
+        "rows or columns, or free disk space for the call's temp folder.",
     )
 
 

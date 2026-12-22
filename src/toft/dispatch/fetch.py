@@ -440,12 +440,28 @@ class FetchHandler(Handler):
     safety_tier = "S0"
     returns = Returns.VALUE
     source_cls: ClassVar[type[Params]] = Params
+    _request: Request | None = None  # the call being read, while its verb runs
+
+    @property
+    def request(self) -> Request:
+        """The call being read: set by its verb before `batches` runs, and cleared when the
+        call ends. What a source finds by the call's own params needs it
+        (`files.staged_file(self.request, params.outside)`). REQUEST_OUTSIDE_A_CALL outside
+        a call: a value kept from an earlier call would be another call's."""
+        if self._request is None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "REQUEST_OUTSIDE_A_CALL",
+                f"{type(self).__name__}.request was read outside a call",
+                "Read it in batches(), which a verb runs while its call reads the source.",
+            )
+        return self._request
 
     @abstractmethod
     def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         """Yield the source's rows as record batches with one schema; with no rows, one
         empty batch with the schema. Release what you open in a `finally`: closing the
-        generator is how a verb cancels the source."""
+        generator is how a verb cancels the source. The call is `self.request`."""
 
     def source_report(self) -> Mapping[str, Any]:
         """Optional: what the call's report says about the source, asked once it is closed."""
@@ -456,6 +472,11 @@ class FetchHandler(Handler):
         skipped), asked once it is closed, as `source_report`; the call's warnings. Name
         what was skipped and the error's type, never its message: it can hold values."""
         return ()
+
+    def refuse_write(self, params: Params, write: Mapping[str, Any]) -> None:
+        """Optional: refuse `to=`'s write (`write`: its params, the rows' planned level in
+        them) before any row is read, when the source can tell it would be refused (a lake
+        source knows the lakes' levels): raise its HandlerError. The write checks again."""
 
     def source_classification(self, params: Params) -> Classification | None:
         """Optional: the level of the data the source gives (the scope's or the lake's, the
@@ -548,18 +569,22 @@ class _Verb(FetchHandler):
         self._config()  # every verb refuses a module without a FetchConfig, alike
         return BatchReader(self.batches(params, self.context))
 
-    def _reading(self, params: Params, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
-        """Open the source and `read` it. A source error fails the call with the source
-        closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
-        self.validate_params(params)
-        reader = self._open(params)
+    def _reading(self, request: Request, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
+        """Open the source of `request` and `read` it. A source error fails the call with the
+        source closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
+        self._request, params = request, request.params
         try:
-            return read(params, reader)
-        except HandlerError as exc:
-            return self._failed(exc, reader)
-        except BaseException:
-            self._abort(reader)
-            raise
+            self.validate_params(params)
+            reader = self._open(params)
+            try:
+                return read(params, reader)
+            except HandlerError as exc:
+                return self._failed(exc, reader)
+            except BaseException:
+                self._abort(reader)
+                raise
+        finally:
+            self._request = None
 
     def _failed(
         self,
@@ -654,7 +679,7 @@ class FetchOne(_Verb):
         return [_allow_classification_field()]
 
     def on_handle(self, request: Request) -> Outcome:
-        return self._reading(request.params, self._first)
+        return self._reading(request, self._first)
 
     def _first(self, params: Params, reader: BatchReader) -> Outcome:
         table = reader.take(1)
@@ -683,7 +708,7 @@ class FetchMany(_Verb):
 
     def on_handle(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
-        return self._reading(request.params, functools.partial(self._cursor, size=size))
+        return self._reading(request, functools.partial(self._cursor, size=size))
 
     def _cursor(self, params: Params, reader: BatchReader, *, size: int) -> Outcome:
         first = reader.take(size)
@@ -750,14 +775,15 @@ class FetchAll(_Verb):
 
     def on_handle(self, request: Request) -> Outcome:
         if request.params.to is not None:
-            return self._reading(request.params, self._write)
+            return self._reading(request, self._write)
         cap = request.params.max_rows or self._config().max_rows
-        return self._reading(request.params, functools.partial(self._all, cap=cap))
+        return self._reading(request, functools.partial(self._all, cap=cap))
 
     def _write(self, params: Any, reader: BatchReader) -> Outcome:
         """Every row to the lake table `to`, through the `dataset.write` child the plan
-        declared, with the same params (`lake_write_params`), so it is the one granted. The
-        rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
+        declared, with the same params (`lake_write_params`), so it is the one granted. A
+        write the source can tell is refused (`refuse_write`) is refused before a row is read.
+        The rows go as a `pyarrow.RecordBatchReader`: the first batch is read now, for the schema
         and the level the source reports, the rest as the write reads them. A level stricter
         than the planned one is CLASSIFICATION_NOT_PLANNED, and a first batch with no
         columns writes nothing (NO_RECORDS), both before the write is dispatched. A source
@@ -768,6 +794,8 @@ class FetchAll(_Verb):
         ask = Asking(self.context)
         planned = self.planned_classification(params, ask)
         origin = self.classification_origin(params, ask)
+        write = lake_write_params(params, planned, origin)
+        self.refuse_write(params, write)  # known now: a refused write reads nothing
         batches = reader.batches()
         first = next(batches, None)
         level = self.source_classification(params)
@@ -780,7 +808,6 @@ class FetchAll(_Verb):
         rows = pa.RecordBatchReader.from_batches(
             reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
         )
-        write = lake_write_params(params, planned, origin)
         try:
             done = self.context.dispatch(LAKE_WRITE, rows, **write)
         except HandlerError:

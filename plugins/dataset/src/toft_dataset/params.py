@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,15 +29,63 @@ class TableParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
-    """What the fetch verbs read: one lake table, at its latest version or at `@N`."""
+    """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
+    SELECT over every active lake's tables. Exactly one of the two, refused otherwise as the
+    params parse: in main, and while a job is planned, before any runtime starts."""
 
-    table: str = field(
+    table: str | None = field(
+        default=None,
         metadata={
-            "help": f"{_TABLE}; alias.table@3 reads version 3 (default: the latest).",
+            "help": f"{_TABLE}; alias.table@3 reads version 3 (default: the latest). Not with sql.",
             "positional": True,
             "complete": LAKE_TABLE,
-        }
+            "ask": True,  # a terminal asks for the table, as when it was required
+            "ask_unless": ("sql",),  # but not when a query stands in for it
+        },
     )
+    sql: str | None = field(
+        default=None,
+        metadata={
+            "help": "One SELECT over every active lake's tables, each a view "
+            '"alias"."table" (e.g. SELECT * FROM sales.orders); it reads no file, extension or '
+            "database, and timestamps come back in UTC. The result is as strict as the "
+            "strictest active lake. Not with table. Run history keeps it, with any token, "
+            "password or connection string in it hidden.",
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if (self.table is None) == (self.sql is None):
+            raise table_or_sql(self)
+        if self.sql is not None and not self.sql.strip():
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`sql` is empty",
+                "Pass one SELECT, e.g. sql='SELECT * FROM sales.orders', or read a table with "
+                "table=.",
+            )
+
+
+def table_or_sql(params: RowsParams) -> HandlerError:
+    """TABLE_OR_SQL: both a table and a query, or neither; the hint names the verb called."""
+    verb = _command(params)
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "TABLE_OR_SQL",
+        "pass table or sql, not both"
+        if params.table is not None
+        else "pass a table or an SQL query to read",
+        f"Read one table with table= (toft dataset {verb} sales.orders), or query the lakes "
+        f"with sql= (toft dataset {verb} --sql 'SELECT * FROM sales.orders').",
+    )
+
+
+def _command(params: RowsParams) -> str:
+    """The CLI verb whose params these are, for a hint: toft.dispatch.fetch names each verb's
+    params after the verb (FetchOneParams: fetch-one)."""
+    verb = re.sub(r"(?<!^)(?=[A-Z])", "-", type(params).__name__.removesuffix("Params")).lower()
+    return verb if verb.startswith("fetch-") else "fetch-all"
 
 
 @dataclass(frozen=True, kw_only=True)

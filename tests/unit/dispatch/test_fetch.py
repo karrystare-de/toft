@@ -225,6 +225,12 @@ class CountedParams(Params):
     planned: Classification | None = dataclasses.field(
         default=None, metadata={"help": "The level its plan says the rows will be."}
     )
+    refuse: bool = dataclasses.field(
+        default=False, metadata={"help": "Refuse to= before a row is read (refuse_write)."}
+    )
+
+
+REFUSED: list[dict[str, Any]] = []  # the write params each refuse_write was given
 
 
 class Counted(FetchHandler):
@@ -242,6 +248,11 @@ class Counted(FetchHandler):
 
     def source_classification(self, params: CountedParams) -> Classification | None:
         return params.level
+
+    def refuse_write(self, params: CountedParams, write: Mapping[str, Any]) -> None:
+        if params.refuse:
+            REFUSED.append(dict(write))
+            raise HandlerError(ErrorCategory.PERMISSION, "WRITE_REFUSED", "refused", "Don't.")
 
     @classmethod
     def planned_classification(cls, params: CountedParams, ask) -> Classification | None:
@@ -351,6 +362,19 @@ def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake):
     res = lake.dispatch("count.fetch_all", level="internal", planned="restricted", to="t.o")
     assert res.ok, res.errors
     assert WRITES[0]["classification"] == Classification.RESTRICTED
+
+
+def test_a_write_the_source_refuses_is_refused_before_a_row_is_read(lake):
+    """refuse_write gets the write's params, the planned level in them, before the source
+    makes a batch: a write it refuses reads nothing and writes nothing."""
+    REFUSED.clear()
+    res = lake.dispatch("count.fetch_all", planned="confidential", refuse=True, to="sales.o")
+    assert res.status is Status.FAILED
+    assert [e.code for e in res.errors] == ["WRITE_REFUSED"]
+    assert MADE == [] and WRITES == []
+    (write,) = REFUSED
+    assert (write["table"], write["classification"]) == ("sales.o", "confidential")
+    assert write["level_from"] == "the counted batches' own level"
 
 
 @pytest.mark.parametrize("planned", [None, "internal"])
@@ -640,3 +664,35 @@ def test_a_cursors_ticket_is_served_in_batches_and_any_other_once(ticket_of):
     assert run.batch() == BatchMessage(0, None, True)
     error = run.close().outcome.errors[0]
     assert error.code == "CURSOR_MISMATCH" and "result()" in error.hint
+
+
+# -- FetchHandler.request: the call being read ------------------------------------------------
+
+SEEN: list[Any] = []  # what each source saw of its call, and its handler
+
+
+class _Asking(FetchHandler):
+    module = "asking"
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        SEEN.append((self.request.operation, self))
+        yield pa.RecordBatch.from_pydict({"x": [1]})
+
+
+ASKING = ModuleSpec("asking", FetchConfig, _Asking.verbs())
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_many", "fetch_all"])
+def test_a_source_reads_its_call_and_none_is_held_once_it_ends(verb):
+    """A source's `batches` reads `self.request`, the call its verb set; once the call ends
+    it is cleared, and reading it is REQUEST_OUTSIDE_A_CALL saying where it can be read."""
+    SEEN.clear()
+    with inline_session(modules=(ASKING,)) as s:
+        res = s.dispatch(f"asking.{verb}")
+        assert res.status is Status.SUCCESS, res.errors
+    ((operation, handler),) = SEEN
+    assert operation == f"asking.{verb}"
+    with pytest.raises(HandlerError) as outside:
+        handler.request  # noqa: B018  # the property's refusal is what is tested
+    assert outside.value.code == "REQUEST_OUTSIDE_A_CALL"
+    assert "batches" in outside.value.hint
