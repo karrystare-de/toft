@@ -3,15 +3,20 @@ result, and the check that no cell value reached a message, a hint or run histor
 
 from __future__ import annotations
 
+import contextlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+import toft_files
 from toft.contracts import Issue, Status
 from toft.session import Session
+from toft.testing import inline_session
+from toft_files.configs import FilesConfig
 
 
 def ok(res: Any) -> Any:
@@ -24,6 +29,16 @@ def error(res: Any) -> Issue:
     (e,) = res.errors
     assert e.hint, e.code
     return e
+
+
+@contextlib.contextmanager
+def capped(**limits: int) -> Iterator[Session]:
+    """A session whose files module has these limits, with the scope `raw` (made by the
+    first session of a test)."""
+    with inline_session(modules=(toft_files.MODULE,), files=FilesConfig(**limits)) as s:
+        made = s.dispatch("storage.create", scope="raw")
+        assert made.status is Status.SUCCESS or made.errors[0].code == "SCOPE_EXISTS"
+        yield s
 
 
 def folder(s: Session, scope: str = "raw") -> Path:

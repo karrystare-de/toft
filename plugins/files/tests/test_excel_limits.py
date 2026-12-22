@@ -5,7 +5,6 @@ would hold, never naming a cell's value."""
 
 from __future__ import annotations
 
-import contextlib
 import zipfile
 from pathlib import Path
 
@@ -13,12 +12,10 @@ import openpyxl
 import pytest
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
-import toft_files
 from toft.core.errors import ErrorCategory
-from toft.testing import inline_session
 from toft_files.configs import FilesConfig
 
-from .files_helpers import error, fetch, never_shown, ok
+from .files_helpers import capped, error, fetch, never_shown, ok
 from .test_excel import book, rewrite
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -28,14 +25,6 @@ SHARED = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStri
 def test_the_limits_default_to_10_gib_unpacked_and_512_mib_of_shared_strings():
     config = FilesConfig()
     assert (config.max_unpack_bytes, config.max_shared_strings_bytes) == (10 * 2**30, 512 * 2**20)
-
-
-@contextlib.contextmanager
-def capped(**limits: int):
-    """A session whose files module has these limits."""
-    with inline_session(modules=(toft_files.MODULE,), files=FilesConfig(**limits)) as s:
-        ok(s.dispatch("storage.create", scope="raw"))
-        yield s
 
 
 def shared(path: Path, strings: str, part: str = "xl/sharedStrings.xml") -> Path:

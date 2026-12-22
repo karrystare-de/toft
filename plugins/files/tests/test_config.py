@@ -28,10 +28,13 @@ def test_the_config_adds_the_workbook_limits_to_the_fetch_limits():
     assert isinstance(config, FetchConfig)
     assert config.max_unpack_bytes == 10 * 2**30  # 10 GiB
     assert config.max_shared_strings_bytes == 512 * 2**20  # 512 MiB
+    assert config.max_csv_row_bytes == 64 * 2**20  # 64 MiB
     assert FilesConfig.from_dict({"max_unpack_bytes": 2**20}).max_unpack_bytes == 2**20
 
 
-@pytest.mark.parametrize("name", ["max_unpack_bytes", "max_shared_strings_bytes"])
+@pytest.mark.parametrize(
+    "name", ["max_unpack_bytes", "max_shared_strings_bytes", "max_csv_row_bytes"]
+)
 def test_a_limit_below_one_byte_is_invalid_config(name):
     with pytest.raises(HandlerError) as caught:
         FilesConfig(**{name: 0})

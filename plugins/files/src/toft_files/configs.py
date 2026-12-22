@@ -10,9 +10,9 @@ from toft.dispatch import FetchConfig
 
 @dataclass(frozen=True, kw_only=True)
 class FilesConfig(FetchConfig):
-    """The fetch verbs' limits (`max_rows`, `fetch_size`, `cursor_idle_s`), and how much a
-    workbook (a zip of XML) may unpack to: one past either limit is refused before it is
-    opened."""
+    """The fetch verbs' limits (`max_rows`, `fetch_size`, `cursor_idle_s`), how much a
+    workbook (a zip of XML) may unpack to (one past either limit is refused before it is
+    opened), and how long a CSV row may be."""
 
     max_unpack_bytes: int = field(
         default=10 * 2**30,
@@ -28,10 +28,18 @@ class FilesConfig(FetchConfig):
             "openpyxl holds them whole, so more is WORKBOOK_TOO_LARGE before it opens it."
         },
     )
+    max_csv_row_bytes: int = field(
+        default=64 * 2**20,
+        metadata={
+            "help": "The bytes one CSV row may hold (default 64 MiB): pyarrow parses a block "
+            "at a time, which grows from 1 MiB to hold a longer row, up to this; a longer row "
+            "is CSV_ROW_TOO_LONG."
+        },
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        for name in ("max_unpack_bytes", "max_shared_strings_bytes"):
+        for name in ("max_unpack_bytes", "max_shared_strings_bytes", "max_csv_row_bytes"):
             if getattr(self, name) < 1:
                 raise HandlerError(
                     ErrorCategory.INVALID_INPUT,

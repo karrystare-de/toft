@@ -12,7 +12,7 @@ import pytest
 
 from toft.core.errors import ErrorCategory
 
-from .files_helpers import error, fetch, never_shown, ok, put
+from .files_helpers import capped, error, fetch, never_shown, ok, put
 
 
 def codes(res) -> list[str]:
@@ -163,12 +163,45 @@ def test_csv_types_naming_a_missing_column_suggests_one(s):
     never_shown(s, res, "70707")
 
 
-def test_csv_parser_failure_gives_the_error_s_type_only(s):
-    put(s, "huge.csv", "id,v\n1,a\n2," + "hunter2" * 300_000 + "\n")  # a row past a block
+def test_csv_parser_failure_gives_the_error_s_type_only(s, monkeypatch):
+    """pyarrow's messages can quote the file: only the error's type is named."""
+    import pyarrow.csv
+
+    put(s, "huge.csv", "id,v\n1,a\n")
+
+    def fails(*args, **kwargs):
+        raise pa.ArrowInvalid("CSV parse error: row 2 holds 'hunter2'")
+
+    monkeypatch.setattr(pyarrow.csv, "open_csv", fails)
     res = fetch(s, "huge.csv")
     e = error(res)
     assert (e.code, e.message) == ("CSV_UNREADABLE", "huge.csv could not be read (ArrowInvalid)")
     never_shown(s, res, "hunter2")
+
+
+def test_a_row_longer_than_a_block_is_read(s):
+    """pyarrow parses a block at a time (1 MiB) and fails on a longer row: the block grows."""
+    put(s, "long.csv", "id,v\n1,a\n2," + "hunter2" * 750_000 + "\n3,c\n")  # a 5 MB value
+    table = ok(fetch(s, "long.csv")).value
+    assert table.column("id").to_pylist() == [1, 2, 3]
+    assert len(table.column("v")[1].as_py()) == 5_250_000
+    put(s, "head.csv", "h" * 3_000_000 + ",b\n1,2\n")  # a 3 MB header
+    assert ok(fetch(s, "head.csv")).value.to_pylist() == [{"h" * 3_000_000: 1, "b": 2}]
+    put(s, "lines.csv", 'id,v\n1,"' + "x\n" * 1_500_000 + '"\n2,b\n')  # 3 MB of lines, quoted
+    assert ok(fetch(s, "lines.csv")).value.column("id").to_pylist() == [1, 2]
+
+
+def test_a_row_past_the_limit_names_the_row_and_the_limit():
+    with capped(max_csv_row_bytes=2**21) as s:
+        put(s, "long.csv", "id,v\n1,a\n2," + "hunter2" * 750_000 + "\n")
+        res = fetch(s, "long.csv")
+        e = error(res)
+        assert e.code == "CSV_ROW_TOO_LONG" and "long.csv, row 3" in e.message
+        assert "2.0 MiB" in e.message and "FilesConfig(max_csv_row_bytes=" in e.hint
+        never_shown(s, res, "hunter2")
+        put(s, "head.csv", "h" * 3_000_000 + ",b\n1,2\n")
+        e = error(fetch(s, "head.csv"))
+        assert e.code == "CSV_ROW_TOO_LONG" and "head.csv, row 1" in e.message
 
 
 def test_csv_wrong_encoding_is_reported(s):
@@ -349,3 +382,15 @@ def test_csv_quote_scan_skips_lines_however_they_end(text):
         scan.feed(text[:cut], final=False)
         scan.feed(text[cut:], final=True)
         assert scan.open is False, cut
+
+
+def test_a_quote_left_open_over_many_blocks_names_its_row():
+    """The open value holds the rest of the file: past a block, and past the limit."""
+    rest = "hunter2 " * 400_000  # 3.2 MB after the quote
+    for limit in (64 * 2**20, 2**21):
+        with capped(max_csv_row_bytes=limit) as s:
+            put(s, "cut.csv", 'id,v\n1,a\n2,b\n3,"' + rest + "\n")
+            res = fetch(s, "cut.csv")
+            e = error(res)
+            assert e.code == "CSV_UNTERMINATED_QUOTE" and "cut.csv, row 4" in e.message, limit
+            never_shown(s, res, "hunter2")

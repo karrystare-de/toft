@@ -32,6 +32,7 @@ from typing import IO, TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.sizes import human_size
 from toft.dispatch import CsvOptions
 from toft.dispatch.files import arrow_type
 from toft_files.configs import FilesConfig
@@ -53,7 +54,10 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 CHUNK = 1 << 20  # bytes decoded at a time while checking the encoding
-BLOCK = 1 << 20  # bytes pyarrow parses at a time
+BLOCK = 1 << 20  # bytes pyarrow parses at a time, at first: it grows for a longer row
+# what pyarrow says of a row longer than its block: in the middle, or as the first row
+LONG_ROW = ("straddling object", "CSV parse error: Empty CSV file or block")
+UTF8_MAX = 4  # the most UTF-8 bytes pyarrow's transcoding makes of one byte of the file
 BLANK = " \t\r\n﻿"  # what an empty file may still hold
 DELIMITERS = (",", ";", "\t", "|")
 # what every (trimmed) value of a column of each kind looks like, any case
@@ -75,7 +79,7 @@ def read(inputs: Sequence[Input], options: CsvOptions, config: FilesConfig, warn
     first file's columns in its order (SCHEMA_MISMATCH when a file has others)."""
     import pyarrow as pa
 
-    files = [_File(item, options) for item in inputs]
+    files = [_File(item, options, config.max_csv_row_bytes) for item in inputs]
     first = files[0]
     for other in files[1:]:
         same_columns(
@@ -112,11 +116,22 @@ class _Reader:
             self._raw.close()
 
 
-class _File:
-    """One CSV file: its bytes checked, its header read; its rows given as text."""
+class _RowTooLong(Exception):
+    """A row longer than the block grows to: `row`, counted as the messages count rows."""
 
-    def __init__(self, item: Input, options: CsvOptions) -> None:
-        self.item, self.options = item, options
+    def __init__(self, row: int) -> None:
+        super().__init__(row)
+        self.row = row
+
+
+class _File:
+    """One CSV file: its bytes checked, its header read; its rows given as text. pyarrow
+    parses a block at a time, which grows (doubling, up to `limit` bytes) when a row is
+    longer: a read that met one starts again, past the rows it gave."""
+
+    def __init__(self, item: Input, options: CsvOptions, limit: int) -> None:
+        self.item, self.options, self.limit = item, options, limit
+        self.block = min(BLOCK, limit)
         unclosed = _check_decoding(item, options)
         name = codecs.lookup(options.encoding).name
         # pyarrow reads UTF-8 itself (a BOM included); other encodings through Python's codec
@@ -143,32 +158,66 @@ class _File:
                 row += batch.num_rows
 
     def _text(self) -> Iterator[pa.RecordBatch]:
-        import pyarrow as pa
-
         bad: list[Any] = []
 
         def skip(row: Any) -> str:  # pyarrow ignores what a handler raises: note it, then fail
             bad.append(row)
             return "skip"
 
-        reader = self._open({f"f{i}": pa.string() for i in range(self.count)}, skip)
         try:
-            while True:
-                try:
-                    batch = reader.read_next_batch()
-                except StopIteration:
-                    break
-                except pa.ArrowException as exc:
-                    raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
+            for batch in self._parsed(skip):
                 if bad:
                     raise self._bad_row(bad[0])
                 yield batch
-        finally:
-            reader.close()
+        except _RowTooLong as long:
+            raise self._too_long(long.row) from None
+
+    def _parsed(self, on_bad: Any) -> Iterator[pa.RecordBatch]:
+        """pyarrow's batches of every row as text. A row longer than the block grows it and
+        the file is read again, past the rows given; one longer than `limit` is _RowTooLong."""
+        import pyarrow as pa
+
+        types = {f"f{i}": pa.string() for i in range(self.count)}
+        given = 0  # the rows given so far, from the first row read
+        while True:
+            reader, skip = self._open(types, on_bad), given
+            try:
+                while True:
+                    try:
+                        batch = reader.read_next_batch()
+                    except StopIteration:
+                        return
+                    except pa.ArrowException as exc:
+                        if self._grown(exc, self.options.skip_rows + given + 1):
+                            break
+                        raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
+                    if skip:  # given before the block grew
+                        cut = min(skip, batch.num_rows)
+                        batch, skip = batch.slice(cut), skip - cut
+                        if not batch.num_rows:
+                            continue
+                    given += batch.num_rows
+                    yield batch
+            finally:
+                reader.close()
+
+    def _grown(self, exc: BaseException, row: int) -> bool:
+        """Whether pyarrow failed on a row longer than its block (`row` the first one it had
+        not given), and the block grew to read it; _RowTooLong when it is at `limit`. A block
+        that held the whole file, as UTF-8, held every row: the failure is another."""
+        if not str(exc).startswith(LONG_ROW) or self.block > UTF8_MAX * self.item.bytes:
+            return False
+        if self.block >= self.limit:
+            raise _RowTooLong(row)
+        self.block = min(2 * self.block, self.limit)
+        return True
 
     def _count(self) -> int:
         """How many columns the first row has (pyarrow's own guess at the types is dropped)."""
-        reader = self._open({}, lambda row: "skip")
+        try:
+            reader = self._open({}, lambda row: "skip")
+        except _RowTooLong as long:
+            raise self._too_long(long.row) from None
         try:
             return len(reader.schema)
         finally:
@@ -184,48 +233,55 @@ class _File:
 
     def _open(self, types: dict[str, Any], on_bad: Any) -> _Reader:
         """pyarrow's reader of the file, opened through its scoped path (so a link swapped
-        in is refused): closing it closes the file."""
+        in is refused): closing it closes the file. A first row longer than the block grows
+        it (`_grown`), and the file is opened again."""
         import pyarrow as pa
+
+        o = self.options
+        while True:
+            try:
+                raw = self.item.open()
+            except OSError as exc:
+                raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
+            try:
+                return _Reader(self._csv(raw, types, on_bad), raw)
+            except pa.ArrowException as exc:
+                raw.close()
+                if not self._grown(exc, o.skip_rows + 1):  # the first block holds no row
+                    raise self._unopened(exc) from None
+            except OSError as exc:
+                raw.close()
+                raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
+            except BaseException:
+                raw.close()
+                raise
+
+    def _csv(self, raw: IO[bytes], types: dict[str, Any], on_bad: Any) -> Any:
         from pyarrow import csv
 
         o = self.options
-        try:
-            raw = self.item.open()
-        except OSError as exc:
-            raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
-        try:
-            reader = csv.open_csv(
-                raw,
-                read_options=csv.ReadOptions(
-                    encoding=self.encoding,
-                    skip_rows=o.skip_rows,
-                    autogenerate_column_names=True,  # the header is read as a row, then named
-                    use_threads=False,  # rows numbered in order, for the messages
-                    block_size=BLOCK,
-                ),
-                parse_options=csv.ParseOptions(
-                    delimiter=o.delimiter,
-                    quote_char=o.quote,
-                    newlines_in_values=True,
-                    invalid_row_handler=on_bad,
-                ),
-                convert_options=csv.ConvertOptions(
-                    column_types=types,
-                    strings_can_be_null=False,  # `null_values` are applied here, as given
-                    quoted_strings_can_be_null=False,
-                    null_values=[],
-                ),
-            )
-        except pa.ArrowException as exc:
-            raw.close()
-            raise self._unopened(exc) from None
-        except OSError as exc:
-            raw.close()
-            raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
-        except BaseException:
-            raw.close()
-            raise
-        return _Reader(reader, raw)
+        return csv.open_csv(
+            raw,
+            read_options=csv.ReadOptions(
+                encoding=self.encoding,
+                skip_rows=o.skip_rows,
+                autogenerate_column_names=True,  # the header is read as a row, then named
+                use_threads=False,  # rows numbered in order, for the messages
+                block_size=self.block,
+            ),
+            parse_options=csv.ParseOptions(
+                delimiter=o.delimiter,
+                quote_char=o.quote,
+                newlines_in_values=True,
+                invalid_row_handler=on_bad,
+            ),
+            convert_options=csv.ConvertOptions(
+                column_types=types,
+                strings_can_be_null=False,  # `null_values` are applied here, as given
+                quoted_strings_can_be_null=False,
+                null_values=[],
+            ),
+        )
 
     def _nulls(self, column: pa.Array) -> pa.Array:
         import pyarrow as pa
@@ -251,34 +307,36 @@ class _File:
     def _unclosed(self) -> HandlerError:
         """CSV_UNTERMINATED_QUOTE naming the row the quote opened on: pyarrow reads the rest
         of the file into that value, so it is the last row pyarrow reads."""
-        import pyarrow as pa
-
-        rows = 0
+        bad: set[int] = set()  # the rows of the wrong width, by number: a block that grows
+        rows = 0  # reads some again
 
         def count(row: Any) -> str:
-            nonlocal rows
-            rows += 1
+            bad.add(row.number if row.number is not None else -len(bad))
             return "skip"
 
-        reader = self._open({f"f{i}": pa.string() for i in range(self.count)}, count)
         try:
-            while True:
-                try:
-                    rows += reader.read_next_batch().num_rows
-                except StopIteration:
-                    break
-                except pa.ArrowException as exc:
-                    raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
-        finally:
-            reader.close()
+            for batch in self._parsed(count):
+                rows += batch.num_rows
+            row = self.options.skip_rows + rows + len(bad)
+        except _RowTooLong as long:  # the open value runs on past the limit
+            row = long.row
         return HandlerError(
             ErrorCategory.INVALID_INPUT,
             "CSV_UNTERMINATED_QUOTE",
-            f"{self.item.label}, row {self.options.skip_rows + rows}: a quoted value opens "
-            "there and never closes",
+            f"{self.item.label}, row {row}: a quoted value opens there and never closes",
             "The file may be cut short: copy it again. If its values are quoted with another "
             "character, say which: csv={'quote': \"'\"} (a quote inside a quoted value is "
             "written twice).",
+        )
+
+    def _too_long(self, row: int) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "CSV_ROW_TOO_LONG",
+            f"{self.item.label}, row {row}: longer than {human_size(self.limit)}, the most "
+            "FilesConfig max_csv_row_bytes lets a row hold",
+            "Check that the file is the one you meant (a CSV row is rarely that long); to read "
+            "it, raise the limit: toft.init(files=FilesConfig(max_csv_row_bytes=N)).",
         )
 
     def _bad_row(self, row: Any) -> HandlerError:
