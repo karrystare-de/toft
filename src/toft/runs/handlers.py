@@ -8,20 +8,16 @@ personal: they are in the tenant's, and finding nothing there says so (`elsewher
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
 
 from toft.contracts import Issue
-from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.sizes import human_size
 from toft.dispatch import (
     Handler,
-    Level,
     Outcome,
     Request,
     refuse_unless_caller,
@@ -30,15 +26,12 @@ from toft.dispatch import (
 from toft.dispatch.jobs import JobReport
 from toft.runs.catalog import (
     INTERRUPTED,
-    LIVE,
     RUNNING,
-    ListedRow,
     LogRow,
     RunCatalog,
     RunHistory,
     RunRow,
     RunsConfig,
-    RunStatus,
     TreeRow,
     end_session,
     job_running,
@@ -46,50 +39,10 @@ from toft.runs.catalog import (
     status_of,
     utc_now,
 )
+from toft.runs.listing import CountRuns, ListRuns
+from toft.runs.reading import Read, Report, duration, find, limit_field, line, refuse_below_one
 
-HISTORY_KEY = re.compile(r"[a-z_][a-z0-9_]*")  # history keys are report keys: identifiers
 RUN = {"help": "A run's id, the first part of one, or @last-run.", "positional": True}
-
-type Report = dict[str, Any]
-# where a tenant session's runs at personal are, for one that looks in personal's history
-ELSEWHERE = (
-    "Runs made through s.personal are kept in the session's tenant's history, not "
-    'personal\'s: s.runs.list(level="personal").'
-)
-
-
-def _limit(default: int) -> Any:
-    return field(default=default, metadata={"help": f"At most this many (default {default})."})
-
-
-@dataclass(frozen=True, kw_only=True)
-class ListParams(Params):
-    operation: str | None = field(
-        default=None,
-        metadata={
-            "help": "Only runs of this operation, or of those it starts: storage.",
-            "positional": True,
-        },
-    )
-    level: Level | None = field(
-        default=None,
-        metadata={"help": "Only runs at this level: personal (through s.personal) or tenant."},
-    )
-    status: RunStatus | None = field(default=None, metadata={"help": "Only runs with this status."})
-    failed: bool = field(default=False, metadata={"help": "Only failed runs (--status failed)."})
-    since: str | None = field(
-        default=None,
-        metadata={"help": "Only runs started within an age (1h, 2d) or after an ISO time."},
-    )
-    all: bool = field(default=False, metadata={"help": "Child runs too."})
-    where: str | None = field(
-        default=None,
-        metadata={
-            "help": "KEY=VALUE: only runs whose history kept VALUE under KEY (compared as text; "
-            "true or false match a yes/no value), e.g. dry_run=true."
-        },
-    )
-    limit: int = _limit(50)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -99,206 +52,11 @@ class RunParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RecentParams(Params):
-    limit: int = _limit(10)
+    limit: int = limit_field(10)
     top_level: bool = field(default=False, metadata={"help": "Leave child runs out."})
 
 
-def _invalid(message: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
-
-
-def _refuse_below_one(limit: int) -> None:
-    if limit < 1:
-        raise _invalid("`limit` is below 1", "Pass 1 or more, e.g. --limit 20.")
-
-
-# A history value is compared as text, but SQLite reads a JSON true or false as 1 or 0, so a
-# yes/no value is matched by `true` or `false` (in any case) instead.
-WHERE_SQL = (
-    "CASE json_type(result_json, ?)"
-    " WHEN 'true' THEN lower(?) = 'true'"
-    " WHEN 'false' THEN lower(?) = 'false'"
-    " ELSE CAST(json_extract(result_json, ?) AS TEXT) = ? END"
-)
-
-
-def _where(text: str) -> tuple[str, str]:
-    """`KEY=VALUE` as (key, value). The key goes into a JSON path, so only an identifier."""
-    key, eq, value = text.partition("=")
-    if not eq or not HISTORY_KEY.fullmatch(key):
-        raise _invalid(
-            "`where` is not KEY=VALUE with a key run history keeps",
-            "Pass KEY=VALUE, KEY a report key run history keeps (toft runs show ID lists "
-            "them under result.report), e.g. --where dry_run=true.",
-        )
-    return key, value
-
-
-def _since(text: str) -> str:
-    return stamp(parse_moment(text, "since"))
-
-
-def _duration(row: RunRow, status: str) -> str | None:
-    if status == INTERRUPTED:
-        return None
-    end = datetime.fromisoformat(row.finished_at) if row.finished_at else datetime.now(UTC)
-    s = (end - datetime.fromisoformat(row.started_at)).total_seconds()
-    if s < 1:
-        return f"{s * 1000:.0f}ms"
-    if s < 60:
-        return f"{s:.2f}s" if s < 10 else f"{s:.0f}s"
-    if s < 3600:
-        return f"{int(s // 60)}m{int(s % 60):02d}s"
-    return f"{int(s // 3600)}h{int(s % 3600 // 60):02d}m"
-
-
-def _local(stamp: str) -> str:
-    return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _line(row: RunRow) -> Report:
-    status = status_of(row)
-    return {
-        "run_id": row.id,
-        "operation": row.operation,
-        "level": row.level,
-        "status": status,
-        "started": _local(row.started_at),
-        "duration": _duration(row, status),
-    }
-
-
-def find(cat: RunCatalog | None, run_id: str, *, elsewhere: bool = False) -> RunRow:
-    """A run by its id or a unique first part of it (ids are upper case). `elsewhere`: the
-    history read is personal's from a tenant session, so a miss says where to look."""
-    key = run_id.strip().upper()
-    if not key:
-        raise _invalid("`run_id` is empty", "Pass a run id (toft runs list) or @last-run.")
-    if cat is not None:
-        if row := cat.one("SELECT * FROM runs WHERE id = ?", (key,), row=RunRow):
-            return row
-        rows = cat.query(
-            "SELECT * FROM runs WHERE substr(id, 1, ?) = ? ORDER BY id DESC LIMIT 6",
-            (len(key), key),
-            row=RunRow,
-        )
-        if len(rows) == 1:
-            return rows[0]
-        if rows:
-            shown = ", ".join(r.id for r in rows[:5]) + (", ..." if len(rows) > 5 else "")
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "RUN_ID_AMBIGUOUS",
-                f"several runs start with {key}: {shown}",
-                "Type more of the id, enough to name one of them.",
-            )
-    raise HandlerError(
-        ErrorCategory.NOT_FOUND,
-        "RUN_NOT_FOUND",
-        f"no run {key} in this tenant",
-        ELSEWHERE
-        if elsewhere
-        else "See the recent runs: toft runs list (or name the last one: @last-run).",
-    )
-
-
-def no_runs(message: str, hint: str, *, elsewhere: bool = False) -> HandlerError:
-    """NO_RUNS: nothing recorded here; read from a tenant session, where they are."""
-    return HandlerError(
-        ErrorCategory.NOT_FOUND, "NO_RUNS", message, ELSEWHERE if elsewhere else hint
-    )
-
-
-class _Runs(Handler):
-    module = "runs"
-    safety_tier = "S0"
-    recorded = False
-
-    @property
-    def elsewhere(self) -> bool:
-        """Whether this reads personal's history from a tenant session, which keeps the
-        session's runs at personal in its own."""
-        tenant = self.context.tenant
-        return tenant is not None and tenant.read_only
-
-    def on_handle(self, request: Request) -> Outcome:
-        cat = RunCatalog.existing(self.context.tenant)
-        if cat is None:  # nothing recorded yet: nothing to read, and nothing is made
-            return Outcome(report=self.run(None, request.params))
-        with cat:
-            return Outcome(report=self.run(cat, request.params))
-
-    def run(self, cat: RunCatalog | None, p: Any) -> Report:
-        raise NotImplementedError
-
-    def _found(self, runs: list[Report]) -> Report:
-        """`runs` as the report; from personal read from a tenant session, none is NO_RUNS
-        naming where they are."""
-        if not runs and self.elsewhere:
-            raise no_runs("personal's own history holds no such run", "", elsewhere=True)
-        return {"runs": runs}
-
-
-class ListRuns(_Runs):
-    """List runs, newest first, with status and duration."""
-
-    name = "runs.list"
-    params_cls = ListParams
-
-    def run(self, cat: RunCatalog | None, p: ListParams) -> Report:
-        _refuse_below_one(p.limit)
-        if p.failed and p.status not in (None, "failed"):
-            raise _invalid(
-                f"--failed and --status {p.status} ask for different runs",
-                "Pass one of them: --failed is --status failed.",
-            )
-        status = "failed" if p.failed else p.status
-        where, args = self._filters(p, status)
-        if cat is None:
-            return self._found([])
-        sql = (
-            "SELECT *, (SELECT count(*) FROM runs c WHERE c.parent_run_id = runs.id) AS children"
-            " FROM runs" + (" WHERE " + " AND ".join(where) if where else "")
-        )
-        sql += " ORDER BY id DESC"  # ids are time-ordered
-        if status not in LIVE:  # live rows are told apart below, so fetch them all
-            sql += " LIMIT ?"
-            args.append(p.limit)
-        lines = [
-            {**_line(r), "children": r.children, "parent": r.parent_run_id}
-            for r in cat.query(sql, args, row=ListedRow)
-        ]
-        if status:
-            lines = [x for x in lines if x["status"] == status]
-        return self._found(lines[: p.limit])
-
-    def _filters(self, p: ListParams, status: str | None) -> tuple[list[str], list[Any]]:
-        """The WHERE clauses and their values; a bad `since` or `where` refused first."""
-        where: list[str] = []
-        args: list[Any] = []
-        if not p.all:
-            where.append("parent_run_id IS NULL")
-        if p.operation:
-            where.append("substr(operation, 1, ?) = ?")
-            args += [len(p.operation), p.operation]
-        if p.level:
-            where.append("level = ?")
-            args.append(p.level)
-        if status:
-            where.append("status = ?")
-            args.append(RUNNING if status in LIVE else status)
-        if p.since is not None:
-            where.append("started_at >= ?")
-            args.append(_since(p.since))
-        if p.where is not None:
-            key, value = _where(p.where)  # a run still running has no result yet: no match
-            where.append(WHERE_SQL)
-            path = f"$.report.{key}"
-            args += [path, value, value, path, value]
-        return where, args
-
-
-class Show(_Runs):
+class Show(Read):
     """Show one run: its params, result, artifacts and child runs as a tree."""
 
     name = "runs.show"
@@ -319,9 +77,9 @@ class Show(_Runs):
         )  # path sorts depth-first: ids are fixed-width and time-ordered
         children = []
         for k in kids:
-            line = _line(k)
-            line["operation"] = "  " * (k.depth - 1) + line["operation"]  # the tree
-            children.append(line)
+            shown = line(k)
+            shown["operation"] = "  " * (k.depth - 1) + shown["operation"]  # the tree
+            children.append(shown)
         return {
             "run_id": row.id,
             "operation": row.operation,
@@ -335,7 +93,7 @@ class Show(_Runs):
             "session_id": row.session_id,
             "started_at": row.started_at,
             "finished_at": row.finished_at,
-            "duration": _duration(row, status),
+            "duration": duration(row, status),
             "params": json.loads(row.params_json),
             "result": json.loads(row.result_json) if row.result_json else None,
             "artifacts": json.loads(row.artifacts_json),
@@ -343,21 +101,21 @@ class Show(_Runs):
         }
 
 
-class Recent(_Runs):
+class Recent(Read):
     """The latest runs with the artifacts they touched (what @last-run names)."""
 
     name = "runs.recent"
     params_cls = RecentParams
 
     def run(self, cat: RunCatalog | None, p: RecentParams) -> Report:
-        _refuse_below_one(p.limit)
+        refuse_below_one(p.limit)
         if cat is None:
-            return self._found([])
+            return self.found([])
         top = " WHERE parent_run_id IS NULL" if p.top_level else ""
         rows = cat.query(
             f"SELECT * FROM runs{top} ORDER BY id DESC LIMIT ?", (p.limit,), row=RunRow
         )
-        return self._found(
+        return self.found(
             [
                 {
                     "run_id": r.id,
@@ -372,7 +130,7 @@ class Recent(_Runs):
         )
 
 
-class Log(_Runs):
+class Log(Read):
     """Print what a run wrote to stderr: its log, redacted, the end kept."""
 
     name = "runs.log"
@@ -517,6 +275,7 @@ class Cancel(Handler):
 class JobRunParams(Params):
     run_id: str = field(metadata={"help": "The job's run."})
     pid: int = field(metadata={"help": "Its worker's pid."})
+    runtime: str | None = field(default=None, metadata={"help": "The runtime it runs in."})
 
 
 class JobRunning(Handler):
@@ -544,7 +303,7 @@ class JobRunning(Handler):
         if cat is None or self.context.tenant.read_only:  # no history kept here
             return Outcome(report={"run_id": p.run_id, "running": False})
         with cat:
-            running = job_running(cat, p.run_id, p.pid)
+            running = job_running(cat, p.run_id, p.pid, p.runtime)
         return Outcome(report={"run_id": p.run_id, "running": running})
 
 
@@ -568,5 +327,6 @@ def _not_cancelled(row: RunRow, refused: Issue) -> HandlerError:
     )
 
 
-HANDLERS: tuple[type[Handler], ...] = (ListRuns, Show, Recent, Log, Cancel, SessionFinished)
-HANDLERS += (JobRunning,)
+HANDLERS: tuple[type[Handler], ...] = (
+    ListRuns, CountRuns, Show, Recent, Log, Cancel, SessionFinished, JobRunning,
+)  # fmt: skip

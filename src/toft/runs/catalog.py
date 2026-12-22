@@ -24,7 +24,7 @@ from toft.core.ages import stamp
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import Level, RunLog, RunStart, failed_result
+from toft.dispatch import Level, OpenedBy, RunLog, RunStart, failed_result
 
 # A run's status as readers show it. A row stores every one but `interrupted`: a `running`
 # row whose process is gone, or that ended with its session (`status_of`).
@@ -75,6 +75,19 @@ MIGRATIONS = (
         kept_at TEXT NOT NULL
     );
     CREATE INDEX logs_kept_at ON logs (kept_at)
+    """,
+    # what opened the run's session, and the runtime it ran in (its ticket's: an operation of
+    # its own may report a `runtime` too), each to filter on and count
+    """
+    ALTER TABLE runs ADD COLUMN opened_by TEXT;
+    ALTER TABLE runs ADD COLUMN notebook TEXT;
+    ALTER TABLE runs ADD COLUMN runtime TEXT;
+    UPDATE runs SET runtime = json_extract(result_json, '$.report.runtime')
+        WHERE json_valid(result_json)
+        AND json_extract(result_json, '$.report.ticket_id') IS NOT NULL;
+    CREATE INDEX runs_told_apart ON runs (parent_run_id, status, module, environment,
+        runtime, opened_by, pid, finished_at, started_at);
+    CREATE INDEX runs_by_status ON runs (status, id)
     """,
 )
 
@@ -137,13 +150,18 @@ class RunRow:
     result_json: str | None
     artifacts_json: str
     log_written: int | None
+    opened_by: OpenedBy | None
+    notebook: str | None
+    runtime: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
 class ListedRow(RunRow):
-    """A run as `runs.list` reads it: with how many child runs it has."""
+    """A run as `runs.list` reads it: with how many child runs it has, and the operation of
+    the run it is a child of."""
 
     children: int
+    parent_operation: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -219,11 +237,13 @@ class RunHistory:
         return stamp(self._clock())
 
     def started(self, run: RunStart) -> None:
+        opener = run.opener
         with RunCatalog.for_tenant(self.tenant) as cat:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
-                "params_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "params_json, opened_by, notebook) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run.run_id,
                     run.operation,
@@ -239,6 +259,8 @@ class RunHistory:
                     os.getpid(),
                     stamp(run.started_at) if run.started_at else self._now(),
                     json.dumps(_fit(run.params), default=str),
+                    opener.kind if opener else None,
+                    opener.notebook if opener else None,
                 ),
             )
 
@@ -253,6 +275,8 @@ class RunHistory:
             json.dumps(list(result.artifacts)),
             log,
             at,
+            # where an executor ran it, never a `runtime` the operation reports of its own
+            result.report.get("runtime") if "runtime" in result.executor_keys else None,
         )
 
     def cancelled(
@@ -268,7 +292,8 @@ class RunHistory:
         it all the same (where a job ran). One cancelled already stays as it is; a log kept
         before stays when `log` is None."""
         body = {"status": "cancelled", "reason": reason, **({"report": report} if report else {})}
-        self._ended(run_id, "cancelled", json.dumps(body), None, log, at)
+        runtime = (report or {}).get("runtime")
+        self._ended(run_id, "cancelled", json.dumps(body), None, log, at, runtime)
 
     def _ended(
         self,
@@ -278,9 +303,10 @@ class RunHistory:
         artifacts_json: str | None,
         log: RunLog | None,
         at: datetime | None,
+        runtime: str | None,
     ) -> None:
         moment = self._clock()  # the run's end, unless it came with its own; prunes logs
-        ended = (run_id, status, result_json, artifacts_json, at or moment)
+        ended = (run_id, status, result_json, artifacts_json, runtime, at or moment)
         with RunCatalog.for_tenant(self.tenant) as cat:
             with cat.transaction():
                 pruned = self._update(cat, *ended, log, moment)
@@ -294,6 +320,7 @@ class RunHistory:
         status: str,
         result_json: str,
         artifacts_json: str | None,
+        runtime: str | None,
         finished_at: datetime,
         log: RunLog | None,
         moment: datetime,
@@ -302,13 +329,15 @@ class RunHistory:
         cancelled already (`toft runs cancel`) stays cancelled: only its log is kept."""
         cat.execute(
             "UPDATE runs SET status = ?, finished_at = ?, result_json = ?, "
-            "artifacts_json = coalesce(?, artifacts_json), log_written = coalesce(?, log_written) "
+            "artifacts_json = coalesce(?, artifacts_json), runtime = coalesce(?, runtime), "
+            "log_written = coalesce(?, log_written) "
             "WHERE id = ? AND status != 'cancelled'",
             (
                 status,
                 stamp(finished_at),
                 result_json,
                 artifacts_json,
+                runtime,
                 log.written if log is not None else None,
                 run_id,
             ),
@@ -334,9 +363,14 @@ class RunHistory:
 def status_of(row: RunRow) -> str:
     """The stored status, or `interrupted` for a `running` row that ended with its session
     (it has an end) or whose process is gone."""
-    if row.status == RUNNING and (row.finished_at is not None or not pid_alive(row.pid or 0)):
-        return INTERRUPTED
+    if row.status == RUNNING:
+        return live_status(row.pid, row.finished_at is not None)
     return row.status
+
+
+def live_status(pid: int | None, ended: bool) -> str:
+    """What a stored `running` is, by its process and whether it has an end."""
+    return INTERRUPTED if ended or not pid_alive(pid or 0) else RUNNING
 
 
 # the result of a run its finished session left running
@@ -372,12 +406,13 @@ def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[
     return len(left)
 
 
-def job_running(cat: RunCatalog, run_id: str, pid: int) -> bool:
-    """Run `run_id` is a job, run by worker `pid`: it shows as running while that process
-    lives, though main, which started it, is gone. Whether it was running."""
+def job_running(cat: RunCatalog, run_id: str, pid: int, runtime: str | None = None) -> bool:
+    """Run `run_id` is a job, run by worker `pid` in `runtime`: it shows as running while that
+    process lives, though main, which started it, is gone. Whether it was running."""
     found = cat.execute(
-        "UPDATE runs SET pid = ? WHERE id = ? AND status = ? RETURNING id",
-        (pid, run_id, RUNNING),
+        "UPDATE runs SET pid = ?, runtime = coalesce(?, runtime) WHERE id = ? AND status = ? "
+        "RETURNING id",
+        (pid, runtime, run_id, RUNNING),
     )
     return bool(found)
 

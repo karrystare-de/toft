@@ -149,6 +149,17 @@ ENDED_KEPT = 256  # why a released cursor ended is kept for this many cursors, t
 
 
 Level = Literal["tenant", "personal"]
+# what opened the session a run was made in: a CLI command's session records only its runs
+OpenedBy = Literal["notebook", "script", "cli", "console"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Opener:
+    """What opened the session a Dispatcher runs for, as its runs keep it: `notebook` is the
+    notebook's file name (never the folders above it), for a notebook's."""
+
+    kind: OpenedBy
+    notebook: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -159,7 +170,8 @@ class RunStart:
     or read from a tenant session (`s.personal`), else `tenant`. `session_id` is the
     session's (its token, for a notebook's or a script's). `started_at` is when it started
     (the Dispatcher's clock; a run a runtime sent back keeps the runtime's), None for now
-    by the store's own clock."""
+    by the store's own clock. `opener` is what opened the session, None when the
+    Dispatcher was not told."""
 
     run_id: str
     operation: str
@@ -173,6 +185,7 @@ class RunStart:
     session_id: str
     params: dict[str, Any]
     started_at: datetime | None = None
+    opener: Opener | None = None
 
 
 class RunStore(Protocol):
@@ -349,10 +362,12 @@ class Dispatcher:
         run_store: RunStore,
         *,
         session_id: str | None = None,
+        opener: Opener | None = None,
         grants: Grants | None = None,
     ) -> None:
         self.tenant = tenant
         self.session_id = session_id or new_id()  # the session's token, or an id of its own
+        self._opener = opener  # what opened the session: each of its runs keeps it
         # what this Dispatcher allows: main's rules, or one ticket's grants (worker mode)
         self._rules: CallRules = IN_MAIN if grants is None else grants
         self._configs = dict(configs)
@@ -681,6 +696,7 @@ class Dispatcher:
             session_id=self.session_id,
             params=sanitize(params, scrub=Scrubber(call.secrets).scrub),
             started_at=started,
+            opener=self._opener,
         )
         note = self._record("started", lambda: self._store.started(start))
         try:
@@ -1152,6 +1168,7 @@ class Dispatcher:
             session_id=self.session_id,
             params=_plain(params, Scrubber(secrets).scrub),
             started_at=began,
+            opener=self._opener,
         )
         finished_at = max(_clamped(ended, *window), began)
         sent = record.get("result")

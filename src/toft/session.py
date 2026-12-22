@@ -90,6 +90,8 @@ from toft.dispatch import (
     Dispatcher,
     ModuleSpec,
     NullRunStore,
+    OpenedBy,
+    Opener,
     OperationInfo,
     RunStore,
     Shortcut,
@@ -167,6 +169,16 @@ def notebook_path() -> str | None:
     if isinstance(found, str) and found:
         return found
     return os.environ.get(JUPYTERLAB_NOTEBOOK) or None
+
+
+def _opener(opened_by: OpenedBy | None, notebook: str | None, *, record: bool) -> Opener:
+    """What a session's runs keep of what opened it: a CLI command's session, which does not
+    record itself, is the CLI's, also from a terminal in a notebook."""
+    if opened_by is None:
+        opened_by = "cli" if not record else "notebook" if notebook else "script"
+    # split at both separators: VS Code may name a notebook on a remote of another system
+    name = re.split(r"[/\\]", notebook)[-1] if notebook and opened_by == "notebook" else None
+    return Opener(kind=opened_by, notebook=name)
 
 
 def notebook_tenant(home: Path, notebook: str | None) -> str | None:
@@ -508,7 +520,12 @@ class Session(_Facades):
 
     `resume` names the session this one carries on from: a token, or `@last` for the
     tenant's most recent one; None takes the notebook's own open session, if its kernel is
-    gone. Its tenant and environment carry over (an environment named here wins)."""
+    gone. Its tenant and environment carry over (an environment named here wins).
+
+    `opened_by="console"` is the console's: it is no notebook's, though the console was
+    started from one, so it resumes none. By default what opened it is the notebook the
+    kernel names, else a script (a CLI command, with `record=False`). Its record and each of
+    its runs keep it."""
 
     def __init__(
         self,
@@ -520,6 +537,7 @@ class Session(_Facades):
         runs: bool = True,
         specs: Sequence[ModuleSpec] | None = None,
         resume: str | None = None,
+        opened_by: OpenedBy | None = None,
     ) -> None:
         named_environment = environment is not None  # it wins over the one carried on from
         if environment is None:
@@ -535,7 +553,8 @@ class Session(_Facades):
         self._ops = {o.name: o for o in ops}
         self._shortcuts = shortcuts_of(self._specs)
         super().__init__(SessionGroups.of(ops, self._specs))
-        self._notebook = notebook_path()
+        self._notebook = None if opened_by == "console" else notebook_path()
+        self._opener = _opener(opened_by, self._notebook, record=record)
         self._belongs_to = notebook_tenant(self._home, self._notebook)  # its folder's tenant
         self._lock = threading.RLock()
         self._called = False  # set by the first call: the tenant is fixed from then on
@@ -913,7 +932,9 @@ class Session(_Facades):
     def _build(self, context: TenantContext, token: str | None, store: RunStore) -> Dispatcher:
         """A Dispatcher for `context` with every module, under the session's token. Its runs
         go to the session's tenant's history, also when `context` is personal read from it."""
-        dispatcher = Dispatcher(context, self._configs, store, session_id=token)
+        dispatcher = Dispatcher(
+            context, self._configs, store, session_id=token, opener=self._opener
+        )
         try:
             for spec in self._specs:
                 dispatcher.register(spec)
@@ -965,7 +986,9 @@ class Session(_Facades):
         itself). A failure closes the Dispatcher and raises."""
         if not self._records:
             return None
-        result = dispatcher.session_call("sessions.open", notebook=self._notebook)
+        result = dispatcher.session_call(
+            "sessions.open", notebook=self._notebook, opened_by=self._opener.kind
+        )
         if not result.ok:
             _close_quietly(dispatcher)
             result.raise_for_error()

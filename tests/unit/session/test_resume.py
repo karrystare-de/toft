@@ -72,7 +72,12 @@ class Dead:
 
 
 def dead_kernel(
-    home: Path, tenant: str = "acme", *, notebook: str | None = None, environment: str | None = None
+    home: Path,
+    tenant: str = "acme",
+    *,
+    notebook: str | None = None,
+    environment: str | None = None,
+    opened_by: str | None = None,
 ) -> Dead:
     """A notebook's session whose kernel died: it opened, made a temp scope, and its process
     went without closing it, so its record stays open, its temp scope stays, and the OS let
@@ -81,7 +86,8 @@ def dead_kernel(
     d = Dispatcher(context, {}, NullRunStore(), session_id=new_id())
     for spec in (SESSIONS, STORAGE, SCRATCH):
         d.register(spec)
-    d.session_call("sessions.open", notebook=notebook).raise_for_error()
+    opened = d.session_call("sessions.open", notebook=notebook, opened_by=opened_by)
+    opened.raise_for_error()
     scope = d.dispatch("scratch.make").raise_for_error().report["scope"]
     d.close()
     return Dead(str(d.session_id), str(scope))
@@ -200,6 +206,36 @@ def test_init_last_takes_the_tenants_most_recent_session(home, clock, notebook):
     s = toft.init("@last")
     assert s.context.environment == "prod" and s.resumed == newer.token
     assert statuses(home)[older.token] == "open"
+
+
+def test_init_last_passes_over_a_console_that_ended(home, clock):
+    """A console killed with a session open is no work to carry on from."""
+    work = dead_kernel(home, notebook="a.ipynb", environment="dev")
+    clock.passes(minutes=1)
+    console = dead_kernel(home, environment="prod", opened_by="console")
+    assert toft.init("@last").resumed == work.token
+    assert statuses(home)[console.token] == "open"
+    clock.passes(hours=13)
+    Session("acme", opened_by="console").close()  # it expired: the next session finishes it
+    assert statuses(home)[console.token] == "finished"
+
+
+def test_the_consoles_session_is_no_notebooks_whatever_started_the_process(home, clock, notebook):
+    """A console started from a kernel's process: the kernel's variables name a notebook."""
+    dead = dead_kernel(home, notebook=notebook, environment="dev")
+    with Session("acme", opened_by="console") as s:
+        assert s.resumed is None and s.context.environment is None
+        mine = record(home, str(s.token))
+        assert (mine["opened_by"], mine["notebook"]) == ("console", None)
+        assert statuses(home)[dead.token] == "open"  # still there for its notebook to resume
+
+
+def test_a_session_records_what_opened_it(home, clock, monkeypatch):
+    with Session("acme") as s:
+        assert record(home, str(s.token))["opened_by"] == "script"
+    monkeypatch.setenv("JPY_SESSION_NAME", str(home / "work" / "orders.ipynb"))
+    with Session("acme") as s:
+        assert record(home, str(s.token))["opened_by"] == "notebook"
 
 
 def test_a_resume_that_is_refused_opens_nothing(home, clock):

@@ -19,6 +19,7 @@ import toft
 from toft.cli import main
 from toft.runs import RunsConfig
 from toft.runs.catalog import RunCatalog, pid_alive
+from toft.session import Session
 
 from .conftest import LEAK, MARKER, VAULT_SECRET, Login, catalog_bytes, err, ok, rows, runs, show
 
@@ -128,6 +129,24 @@ def test_a_cli_command_records_its_run_without_a_session_token(home, capsys):
     (row,) = rows(home)
     assert row["operation"] == "probe.ok" and row["status"] == "success"
     assert row["session_id"]  # the command's own session, which keeps no record of itself
+
+
+def test_each_run_keeps_what_its_session_was_opened_by(home, capsys, monkeypatch):
+    with Session("acme", opened_by="console") as console:
+        ok(console.dispatch("probe.parent"))
+    with Session("acme") as script:
+        ok(script.dispatch("probe.ok"))
+    assert main(["--tenant", "acme", "probe", "ok"]) == 0
+    monkeypatch.setenv("JPY_SESSION_NAME", str(home / "secret-client" / "orders.ipynb"))
+    with Session("acme") as notebook:
+        ok(notebook.dispatch("probe.ok"))
+    kept = [(r["opened_by"], r["notebook"]) for r in rows(home)]
+    assert kept == [
+        *[("console", None)] * 4,  # its child runs too
+        ("script", None),
+        ("cli", None),
+        ("notebook", "orders.ipynb"),  # its file's name, never the folders above it
+    ]
 
 
 def test_tenant_commands_and_completion_record_no_run(home, capsys):

@@ -62,7 +62,13 @@ def record_started(
     )
     # its run shows as running while its worker lives, main gone or not; where no run
     # history is kept (no runs module) there is no run to show
-    context.dispatch(JOB_RUNNING, check=False, run_id=ticket.run_id, pid=int(spawned["pid"]))
+    context.dispatch(
+        JOB_RUNNING,
+        check=False,
+        run_id=ticket.run_id,
+        pid=int(spawned["pid"]),
+        runtime=ticket.runtime or None,
+    )
 
 
 def take_end(context: HandlerContext, ticket_id: str, status: str) -> bool:
