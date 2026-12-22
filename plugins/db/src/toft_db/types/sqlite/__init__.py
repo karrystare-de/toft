@@ -75,21 +75,38 @@ def opened(database: OutsidePath, profile: str) -> Iterator[SqliteDatabase]:
     """Open profile `profile`'s database file read-only and immutable; it closes however the
     block ends. A file changed by the time the block is done is DB_CHANGED, whatever the
     block made of it: a page read mid-write can look damaged, or hide an object."""
-    path = database.os_path_to_read()
-    before = _stamp(path)
+    watch = _Watch(database, profile)
     conn = _connect(database, profile)
     try:
         yield SqliteDatabase(conn)
     except (sqlite3.Error, HandlerError) as exc:
-        if _stamp(path) != before:
-            raise _changed(profile) from None
-        if isinstance(exc, HandlerError):
-            raise
-        raise _refused(profile, exc) from None
+        raise watch.failed(exc) from None
     finally:
         conn.close()
-    if _stamp(path) != before:
-        raise _changed(profile)
+    watch.check()
+
+
+class _Watch:
+    """Profile `profile`'s database file, stamped (`_stamp`) when a read of it starts: a
+    failure or the read's end that finds it changed is DB_CHANGED, as what was read may mix
+    old and new pages. `opened` and `SqliteRows` share it."""
+
+    def __init__(self, database: OutsidePath, profile: str) -> None:
+        self.path = database.os_path_to_read()
+        self.profile = profile
+        self._before = _stamp(self.path)
+
+    def check(self) -> None:
+        """DB_CHANGED when the file changed since the read started."""
+        if _stamp(self.path) != self._before:
+            raise _changed(self.profile)
+
+    def failed(self, exc: sqlite3.Error | HandlerError) -> HandlerError:
+        """What a read's failure is: DB_CHANGED when the file changed, else the error
+        itself, or SQLite's turned into the call's (`_refused`)."""
+        if _stamp(self.path) != self._before:
+            return _changed(self.profile)
+        return exc if isinstance(exc, HandlerError) else _refused(self.profile, exc)
 
 
 def _connect(
@@ -126,17 +143,15 @@ class SqliteRows:
     def __init__(
         self, database: OutsidePath, profile: str, sql: str, binds: Mapping[str, Any]
     ) -> None:
-        self._path = database.os_path_to_read()
-        self._profile = profile
+        self._watch = _Watch(database, profile)
         self._binds = dict(binds)
         self._sql = sql.rstrip().rstrip(";")
-        self._before = _stamp(self._path)
         self._conn: sqlite3.Connection | None = _connect(database, profile, any_thread=True)
         try:
             self._names = self._named()
         except sqlite3.Error as exc:
             self.close()
-            raise self._failed(exc) from None
+            raise self._watch.failed(exc) from None
         except BaseException:
             self.close()
             raise
@@ -165,12 +180,11 @@ class SqliteRows:
                 yield arrow.empty_batch(columns)
             done = True
         except sqlite3.Error as exc:
-            raise self._failed(exc) from None
+            raise self._watch.failed(exc) from None
         finally:
             if not done and self._conn is not None:
                 self._conn.interrupt()  # an early close: stop the query where it is
-        if _stamp(self._path) != self._before:
-            raise _changed(self._profile)
+        self._watch.check()
 
     def close(self) -> None:
         if self._conn is not None:
@@ -211,11 +225,6 @@ class SqliteRows:
             select.append(f"CAST({q} AS TEXT) AS {q}" if as_text else q)
             columns.append(arrow.Column(name, kind, float if kind == pa.float64() else None))
         return f"SELECT {', '.join(select)} FROM {source}", columns
-
-    def _failed(self, exc: sqlite3.Error) -> HandlerError:
-        if _stamp(self._path) != self._before:
-            return _changed(self._profile)
-        return _refused(self._profile, exc)
 
 
 def _kind(pa: Any, kinds: set[str]) -> tuple[Any, bool]:

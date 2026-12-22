@@ -3159,18 +3159,29 @@ also be called on its own.
   classification=<the rows' level>)`. In the runtime `fetch_all` dispatches that child with
   the source as a `pyarrow.RecordBatchReader` and returns the write's report, never the rows
   it was told to write (see "Settled when it was built (Task 18b)").
-- **`planner.download_targets(params, classification=...)`:** checks that the scope
-  exists (`ask storage.show`) and that the filled `to_dir` is a folder a grant can match, then
+- **`planner.download_targets(params, classification=..., sources=())`:** checks that the
+  scope exists (`ask storage.show`) and that the filled `to_dir` is a folder a grant can match, then
   `defer("storage.write_file", scope=to_scope, path=to_dir, path_under=to_dir,
   if_exists=if_exists, classification=<the source's level>,
-  allow_classification=...)`. It returns the filled `to_dir`. `{date}` and `{time}` take the
+  allow_classification=...)`. It returns the filled `to_dir`. With `sources`, the source
+  names of the files when the plan knows them (`db.download`'s objects), each is named as
+  the job will name it (`files.target_name`): two of one name (`a.csv` and `d/a.csv`, or
+  `a.csv` and `A.CSV` where file names fold case, `files.NAMES_FOLD_CASE`) are
+  `INVALID_PARAMS`, and under `if_exists="fail"` every one already there is `FILE_EXISTS`,
+  listed together, before any runtime starts *(ticket 71's review)*. `{date}` and `{time}` take the
   plan's time (`planner.planned_at`; a test patches `planner._local_now`). In the
   runtime, `planned_dir(params, request)` fills `to_dir` with the plan's run id and time
   (`request.planned`, from the ticket), so the handler writes under the granted folder,
   never one filled with the runtime's clock; `planned_name(params, request, source_name)`
   fills `to_name` the same way, and `planned_path(params, request, source_name)` joins them
-  into the `storage.write_file` path (just the name when `to_dir` is empty). All raise
-  `NOT_PLANNED` outside a planned call. The run-time `storage.write_file` repeats `if_exists`,
+  into the `storage.write_file` path (just the name when `to_dir` is empty).
+  `staging_file(request, name)` is where the call stages a file before that write: a
+  writable path in its temp scope, `name` made safe. All raise `NOT_PLANNED` outside a
+  planned call. `files.write_rows(fmt, batches, sink, csv=, parquet=)` writes record
+  batches to a staged file as Parquet or CSV as they come; `CsvOptions.validate_for_writing`
+  refuses the read-only CSV options (`skip_rows`, `null_values`, `types`, a quote other
+  than `"`) and `ParquetOptions` a codec Parquet lacks, both `INVALID_CONFIG`
+  *(ticket 71's review)*. The run-time `storage.write_file` repeats `if_exists`,
   `classification` and `allow_classification` exactly; only `path` and `staged` (or
   `from_file`) differ, per file.
 - **`planner.stage(path)`:** copy an outside file into the call's temp scope before the call.

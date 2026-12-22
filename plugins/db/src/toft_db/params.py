@@ -101,15 +101,14 @@ class SourceParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class DownloadParams(FileTarget):
-    """`db.download`'s: the rows of a query, or the DDL of objects, as files in a scope."""
+class DownloadParams(SourceParams, FileTarget):
+    """`db.download`'s: the rows of a query, or the DDL of objects, as files in a scope (a
+    query's params with `sql` optional, and a `FileTarget`)."""
 
-    profile: str = field(metadata=PROFILE)
-    sql: str | None = field(
+    sql: str | None = field(  # type: ignore[assignment]  # optional: objects need none
         default=None,
         metadata={"help": "The query whose rows to write (parquet or csv). " + SQL_HELP},
     )
-    binds: Mapping[str, Any] = field(default_factory=dict, metadata={"help": BINDS_HELP})
     objects: tuple[str, ...] = field(
         default=(),
         metadata={
@@ -142,8 +141,6 @@ class DownloadParams(FileTarget):
         default=None,
         metadata={"help": "Let the scope take files up to this level, for this call."},
     )
-    oracle: Mapping[str, Any] = _call_values("oracle", query=True)
-    postgres: Mapping[str, Any] = _call_values("postgres", query=True)
 
 
 @dataclass(frozen=True, kw_only=True)

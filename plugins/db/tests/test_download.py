@@ -19,10 +19,10 @@ import pytest
 import toft_db
 from toft.contracts import Status
 from toft.core.tenant import toft_home
+from toft.dispatch import files
 from toft.session import TenantCommands
 from toft.testing import MemorySecrets, add_profile, inline_session, plan_of
 from toft.vault.configs import VaultConfig
-from toft_db import downloads
 
 from .conftest import SECRET, failed, ok
 from .fakes import ORACLE_TYPES, PgColumn, Result
@@ -119,9 +119,6 @@ def test_a_rows_to_name_cannot_name_a_source_it_does_not_have(s, erp, oracle, ou
     [
         ({"format": "sql"}, "format"),
         ({"objects": ("orders",)}, "one source"),
-        ({"format": "csv", "csv": {"skip_rows": 2}}, "skip_rows"),
-        ({"format": "csv", "csv": {"quote": "'"}}, "quote"),
-        ({"parquet": {"compression": "lzma"}}, "compression"),
         ({"format": "csv", "parquet": {"compression": "gzip"}}, "parquet"),
     ],
 )
@@ -130,6 +127,24 @@ def test_params_that_cannot_hold_are_invalid_params_while_planning(
 ):
     e = failed(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="o.x", **params),
                "INVALID_PARAMS")  # fmt: skip
+    assert word in e.message + e.hint
+    assert not oracle.connections
+
+
+@pytest.mark.parametrize(
+    ("params", "word"),
+    [
+        ({"format": "csv", "csv": {"skip_rows": 2}}, "skip_rows"),
+        ({"format": "csv", "csv": {"quote": "'"}}, "quote"),
+        ({"parquet": {"compression": "lzma"}}, "compression"),
+    ],
+)
+def test_file_options_a_written_file_cannot_have_are_invalid_config_while_planning(
+    s, erp, oracle, out, params, word
+):
+    """The option blocks' own checks (`CsvOptions.validate_for_writing`, `ParquetOptions`)."""
+    e = failed(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name="o.x", **params),
+               "INVALID_CONFIG")  # fmt: skip
     assert word in e.message + e.hint
     assert not oracle.connections
 
@@ -194,17 +209,17 @@ def test_one_fixed_to_name_for_several_objects_is_invalid_params(s, shop, postgr
 def test_objects_written_to_one_file_are_invalid_params_while_planning(
     s, shop, postgres, out, monkeypatch, objects, to_name, folds
 ):
-    monkeypatch.setattr(downloads, "FOLDS_CASE", folds)
+    monkeypatch.setattr(files, "NAMES_FOLD_CASE", folds)
     res = download(s, profile=shop, objects=objects, format="sql", to_scope=out, to_name=to_name)
     e = failed(res, "INVALID_PARAMS")
-    assert "objects 1 and 2" in e.message and "to_name" in e.hint
+    assert "files 1 and 2" in e.message and "to_name" in e.hint
     assert not postgres.connections
 
 
 def test_objects_that_differ_in_case_are_two_files_where_names_keep_case(
     s, shop, postgres, out, monkeypatch
 ):
-    monkeypatch.setattr(downloads, "FOLDS_CASE", False)
+    monkeypatch.setattr(files, "NAMES_FOLD_CASE", False)
     res = ok(download(s, profile=shop, objects=("orders", '"ORDERS"'), format="sql",
                       to_scope=out, dry_run=True))  # fmt: skip
     assert [f["to_name"] for f in res.report["would_write"]] == ["orders.sql", "ORDERS.sql"]

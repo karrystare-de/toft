@@ -36,15 +36,7 @@ from toft.dispatch import (
     Returns,
     connector_schema_handler,
 )
-from toft.dispatch.files import (
-    fill_name_template,
-    path_in_folder,
-    planned_dir,
-    planned_name,
-    planned_path,
-    safe_name,
-)
-from toft.dispatch.values import temp_scope
+from toft.dispatch.files import planned_dir, planned_name, planned_path, staging_file
 from toft_db import downloads, reports
 from toft_db import settings as profile_settings
 from toft_db.configs import SQLITE
@@ -64,6 +56,7 @@ from toft_db.queries import screen_sql, validate_binds
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from toft.core.scoped_paths import ScopedPath
     from toft.dispatch import Planner
     from toft.dispatch.fetch import Ask
 
@@ -363,14 +356,14 @@ class Download(Handler):
     def plan(cls, params: DownloadParams, planner: Planner) -> None:
         dry_run = params.dry_run or planner.call_dry_run
         platform, checked = planned_profile(params, planner, dry_run=dry_run)
-        downloads.check(params, run_id=planner.run_id, now=planner.planned_at)
+        downloads.validate(params, run_id=planner.run_id, now=planner.planned_at)
         if params.sql is not None:
             screen_sql(params.sql, platform.name)
         validate_binds(params.binds, sql=params.sql, platform=platform.name)
         level = level_of(planner.ask(RESOLVE, name=params.profile))
-        folder = planner.download_targets(params, classification=level)
+        sources = [f.source_name for f in downloads.planned_files(params)]
+        planner.download_targets(params, classification=level, sources=sources)
         _refuse_level(params, planner, level)
-        _refuse_existing(params, planner, folder)
         if platform.server or dry_run:
             return
         if params.sql is not None:
@@ -401,7 +394,7 @@ class Download(Handler):
         platform: Platform,
         resolved: Mapping[str, Any],
         level: Classification,
-        planned: downloads.Planned,
+        planned: downloads.PlannedFile,
     ) -> Outcome:
         p: DownloadParams = request.params
         warnings: list[Issue] = []
@@ -423,7 +416,7 @@ class Download(Handler):
         platform: Platform,
         resolved: Mapping[str, Any],
         level: Classification,
-        files: list[downloads.Planned],
+        files: list[downloads.PlannedFile],
     ) -> Outcome:
         p: DownloadParams = request.params
         texts = _ddl_texts(self.context, p, platform, resolved)
@@ -437,7 +430,11 @@ class Download(Handler):
         return Outcome(report=report, metrics={"objects": len(files)}, classification=level)
 
     def _write(
-        self, request: Request, staged: Any, planned: downloads.Planned, level: Classification
+        self,
+        request: Request,
+        staged: ScopedPath,
+        planned: downloads.PlannedFile,
+        level: Classification,
     ) -> None:
         """Ask main to move `staged` into place: the deferred write the plan granted, with
         its exact if_exists and levels; only the path, the staged file and its source vary."""
@@ -454,19 +451,10 @@ class Download(Handler):
         )
 
 
-def _staging(request: Request, index: int, planned: downloads.Planned) -> Any:
-    """Where a download's file is staged: its own name in the call's temp scope."""
-    folder = request.planned.temp if request.planned is not None else None
-    if folder is None:
-        raise HandlerError(
-            ErrorCategory.INTERNAL,
-            "NOT_PLANNED",
-            "db.download has no temp scope to stage its files in",
-            "Run it through the Dispatcher, which plans it (in tests, use "
-            "toft.testing.inline_session).",
-        )
+def _staging(request: Request, index: int, planned: downloads.PlannedFile) -> ScopedPath:
+    """Where a download stages its file `index`: its name in the call's temp scope."""
     name = planned_name(request.params, request, planned.source_name)
-    return temp_scope(folder, writable=True) / f"download-{index}-{name}"
+    return staging_file(request, f"download-{index}-{name}")
 
 
 def _ddl_texts(
@@ -488,17 +476,6 @@ def _show_call(profile: str, path: str, obj: str) -> dict[str, Any]:
     return {"profile": profile, "database": path, "verb": "show", "object": obj}
 
 
-def _planned_name(p: DownloadParams, planner: Planner, planned: downloads.Planned) -> str:
-    """The name the job will give a planned file (`files.planned_name`'s rule), filled with
-    the plan's run id and time."""
-    source = safe_name(planned.source_name)
-    if p.to_name is None:
-        return source
-    return fill_name_template(
-        p.to_name, source_name=source, run_id=planner.run_id, now=planner.planned_at
-    )
-
-
 def _refuse_level(params: DownloadParams, planner: Planner, level: Classification) -> None:
     """CLASSIFICATION_BLOCKED while planning, from the profile's level and the scope's, so
     nothing is read for a file storage would refuse; storage's own gate rules again as it
@@ -509,29 +486,6 @@ def _refuse_level(params: DownloadParams, planner: Planner, level: Classificatio
     except HandlerError as exc:
         why = f"The rows are {level} because of profile {params.profile!r}, where they are read. "
         raise HandlerError(exc.category, exc.code, exc.message, why + (exc.hint or "")) from None
-
-
-def _refuse_existing(p: DownloadParams, planner: Planner, folder: str) -> None:
-    """FILE_EXISTS while planning, listing every file of the download already there, when
-    `if_exists` is fail: nothing runs, and nothing is asked twice."""
-    if p.if_exists != "fail":
-        return
-    there = []
-    for planned in downloads.planned_files(p):
-        name = _planned_name(p, planner, planned)
-        path = planner.path(p.to_scope, path_in_folder(folder, name))
-        if path.lexists():
-            there.append(path_in_folder(folder, name))
-    if there:
-        listed = ", ".join(there)
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "FILE_EXISTS",
-            f"{len(there)} file(s) of this download already exist in scope {p.to_scope!r}: "
-            f"{listed}",
-            "Pass --if-exists overwrite (if_exists='overwrite') to replace them, --if-exists "
-            "skip to keep them, or give to_dir or to_name another name.",
-        )
 
 
 def _connector(resolved: Mapping[str, Any]) -> Mapping[str, Any]:

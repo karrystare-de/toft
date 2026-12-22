@@ -18,19 +18,23 @@ storage resolves each one to a `ScopedPath`.
 
 In the runtime, `planned_dir`, `planned_name` and `planned_path` fill `to_dir` and `to_name`
 exactly as main planned them: with the plan's run id and time (`Request.planned`), never the
-runtime's clock.
+runtime's clock (`target_name` is the rule, for a plan too). A call stages each file it
+writes in its temp scope (`staging_file`) before storage moves it into place; `write_rows`
+writes record batches into one as Parquet or CSV.
 """
 
 from __future__ import annotations
 
 import codecs
+import itertools
 import re
+import sys
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
+from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, get_args
 
 from toft.core.classification import Classification
 from toft.core.config import Config
@@ -47,6 +51,8 @@ from toft.core.scoped_paths import OutsidePath, ScopedPath, relative_parts, scop
 from toft.dispatch.values import temp_scope
 
 if TYPE_CHECKING:
+    import pyarrow as pa
+
     from toft.dispatch.handler import Planned, Request
 
 FileFormat = Literal["csv", "json", "jsonl", "parquet", "xlsx", "xml"]
@@ -80,6 +86,10 @@ _WILDCARDS = frozenset("*?[")
 # a source's name and its parts, as `check_name_template` stands in for them while planning
 _SOURCE_STAND_IN = "x.y"
 FOLDER_EXAMPLE = "orders/2026"
+# the codecs Parquet writes with ("none": uncompressed)
+PARQUET_CODECS = ("none", "snappy", "gzip", "brotli", "lz4", "zstd")
+# whether one file name is another in another case: Windows' and macOS's file systems
+NAMES_FOLD_CASE = sys.platform in ("win32", "darwin")
 
 
 def _invalid(message: str, hint: str, code: str = "INVALID_PARAMS") -> HandlerError:
@@ -219,6 +229,27 @@ class CsvOptions(Config):
                 ),
             )
         _check_types("CsvOptions", self.types)
+
+    def validate_for_writing(self) -> None:
+        """INVALID_CONFIG for the options that say how a CSV file is read, which a written
+        one can't follow: `skip_rows`, `null_values`, `types`, and a `quote` other than `"`
+        (Arrow's writer quotes with it alone)."""
+        read_only = [
+            name
+            for name, given in (
+                ("skip_rows", self.skip_rows != 0),
+                ("null_values", self.null_values != ("",)),
+                ("types", bool(self.types)),
+                ("quote", self.quote != '"'),
+            )
+            if given
+        ]
+        if read_only:
+            raise _bad_option(
+                f"CsvOptions.{read_only[0]} says how a CSV file is read, not how one is written",
+                f"Drop {', '.join(read_only)}: a written CSV file has its header first, an "
+                'empty field for null, and the quote ".',
+            )
 
 
 def is_text_encoding(name: str) -> bool:
@@ -414,9 +445,24 @@ def _records_unsupported(records: str, part: str) -> HandlerError:
 
 @dataclass(frozen=True, kw_only=True)
 class ParquetOptions(Config):
-    """Parquet, when a file is written: its compression codec."""
+    """Parquet, when a file is written: its compression codec (`PARQUET_CODECS`)."""
 
     compression: str = "zstd"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.compression not in PARQUET_CODECS:
+            raise _bad_option(
+                "ParquetOptions.compression is not a codec Parquet writes with",
+                " ".join(
+                    part
+                    for part in (
+                        did_you_mean(self.compression, list(PARQUET_CODECS)),
+                        f"Use one of: {', '.join(PARQUET_CODECS)}.",
+                    )
+                    if part
+                ),
+            )
 
 
 _BLOCK_CLASSES: dict[str, type[Config]] = {
@@ -746,18 +792,26 @@ def planned_dir(params: FileTarget, request: Request) -> str:
 
 
 def planned_name(params: FileTarget, request: Request, source_name: str) -> str:
-    """The name to write the file `source_name` as: the source's own name made safe
-    (`safe_name`), or `to_name` filled as `planned_dir` fills the folder, its `{name}`,
-    `{stem}` and `{ext}` taken from that safe name. The caller's own text is never rewritten:
-    one that is not a plain name is refused here as the plan refused it."""
+    """The name to write the file `source_name` as, filled as `planned_dir` fills the folder
+    (`target_name`)."""
     planned = _planned(request)
+    return target_name(params, source_name, run_id=planned.run_id, now=planned.at)
+
+
+def target_name(
+    params: FileTarget | DownloadTarget, source_name: str, *, run_id: str, now: datetime
+) -> str:
+    """The name the file `source_name` is written as, filled with a plan's run id and time:
+    the source's own name made safe (`safe_name`), or `to_name` with its `{name}`, `{stem}`
+    and `{ext}` taken from that safe name. The caller's own text is never rewritten: one
+    that is not a plain name is refused here as the plan refused it. A plan compares these
+    (`Planner.download_targets`' `sources`), and the job writes them (`planned_name`)."""
     source = safe_name(source_name)
     if params.to_name is None:
         return source
-    filled = fill_name_template(
-        params.to_name, source_name=source, run_id=planned.run_id, now=planned.at
+    return _plain_name(
+        fill_name_template(params.to_name, source_name=source, run_id=run_id, now=now)
     )
-    return _plain_name(filled)
 
 
 def planned_path(params: FileTarget, request: Request, source_name: str) -> str:
@@ -801,17 +855,28 @@ def staged_file(request: Request, path: OutsidePath) -> ScopedPath:
     """The copy of the outside file `path` that main staged for this call
     (`Planner.stage`), found from the call's own params, never a path of the handler's: a
     read-only path in the call's temp scope. NOT_PLANNED outside a planned call."""
+    return temp_scope(_temp_of(request), writable=False) / staged_name(path)
+
+
+def staging_file(request: Request, name: str) -> ScopedPath:
+    """Where the call stages a file it writes, before `storage.write_file` moves it into
+    place: `name` made safe (`safe_name`), writable, in the call's temp scope. Give each
+    file of a call a name of its own. NOT_PLANNED outside a planned call."""
+    return temp_scope(_temp_of(request), writable=True) / safe_name(name)
+
+
+def _temp_of(request: Request) -> str:
+    """The folder of the call's temp scope; NOT_PLANNED when it has none."""
     planned = _planned(request)
     if planned.temp is None:
         raise HandlerError(
             ErrorCategory.INTERNAL,
             "NOT_PLANNED",
-            f"{request.operation} has no temp scope, so nothing was staged for it",
-            "Run the call through the Dispatcher: main plans it, stages its outside files in "
-            "its temp scope and hands the runtime the ticket (in tests, use "
-            "toft.testing.inline_session).",
+            f"{request.operation} has no temp scope, so nothing is staged there",
+            "Run the call through the Dispatcher: main plans it, makes its temp scope and "
+            "hands the runtime the ticket (in tests, use toft.testing.inline_session).",
         )
-    return temp_scope(planned.temp, writable=False) / staged_name(path)
+    return planned.temp
 
 
 def _planned(request: Request) -> Planned:
@@ -880,6 +945,82 @@ def split_dir_name(text: str) -> tuple[str, str]:
     return folder, leaf
 
 
+# -- writing rows ---------------------------------------------------------------------------------
+
+
+def write_rows(
+    fmt: Literal["parquet", "csv"],
+    batches: Iterator[pa.RecordBatch],
+    sink: IO[bytes],
+    *,
+    csv: CsvOptions | None = None,
+    parquet: ParquetOptions | None = None,
+) -> int:
+    """Write record batches of one schema to `sink` as `fmt`, as they come (none is held);
+    how many rows. CSV in `csv`'s delimiter, header and encoding (refused first if it says
+    how a file is read: `CsvOptions.validate_for_writing`); Parquet with `parquet`'s codec.
+    A value the encoding lacks is ENCODING_FAILED, naming the encoding only. There must be
+    one batch at least (a source with no rows gives one empty batch)."""
+    csv, parquet = csv or CsvOptions(), parquet or ParquetOptions()
+    if fmt == "csv":
+        csv.validate_for_writing()
+    first = next(batches)
+    rows, writer = 0, _writer(fmt, first.schema, sink, csv, parquet)
+    try:
+        for batch in itertools.chain((first,), batches):
+            writer.write_batch(batch)
+            rows += batch.num_rows
+    finally:
+        writer.close()
+    return rows
+
+
+def _writer(
+    fmt: str, schema: pa.Schema, sink: IO[bytes], csv: CsvOptions, parquet: ParquetOptions
+) -> Any:
+    if fmt == "parquet":
+        import pyarrow.parquet as pq
+
+        codec = parquet.compression
+        return pq.ParquetWriter(sink, schema, compression=None if codec == "none" else codec)
+    import pyarrow.csv as pacsv
+
+    out = sink if codecs.lookup(csv.encoding).name == "utf-8" else _Transcoded(sink, csv.encoding)
+    write = pacsv.WriteOptions(include_header=csv.header, delimiter=csv.delimiter)
+    return pacsv.CSVWriter(out, schema, write_options=write)
+
+
+class _Transcoded:
+    """A sink for Arrow's CSV writer, which writes UTF-8: each write re-encoded into
+    `encoding` (a character it lacks is ENCODING_FAILED, naming the encoding only)."""
+
+    def __init__(self, sink: IO[bytes], encoding: str) -> None:
+        self._sink = sink
+        self._encoding = encoding
+        self._decoder = codecs.getincrementaldecoder("utf-8")()
+        self.closed = False
+
+    def write(self, data: Any) -> int:
+        text = self._decoder.decode(bytes(data))
+        try:
+            self._sink.write(text.encode(self._encoding))
+        except UnicodeEncodeError:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "ENCODING_FAILED",
+                f"a value holds a character {self._encoding} cannot write",
+                "Write the file as utf-8 (the default), or as an encoding that has every "
+                "character of the rows.",
+            ) from None
+        return len(data)
+
+    def flush(self) -> None:
+        self._sink.flush()
+
+    def close(self) -> None:
+        self.closed = True
+
+
 # -- the files of a call's report ----------------------------------------------------------------
 
 
@@ -946,4 +1087,7 @@ __all__ = [
     "split_dir_name",
     "staged_file",
     "staged_name",
+    "staging_file",
+    "target_name",
+    "write_rows",
 ]
