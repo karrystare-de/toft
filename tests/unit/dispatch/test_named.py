@@ -40,7 +40,10 @@ class Box(Handler):
         p = request.params
         notes = NamedArtifacts(self.context, "note", "NOTE_NOT_FOUND", "toft box list")
         if p.act == "register":
-            return Outcome(report={"id": notes.register(p.name, p.text)})
+            made = self.context.dispatch(
+                "artifacts.register", type="note", name=p.name, description=p.text
+            )
+            return Outcome(report={"id": made.report["id"]})
         if p.act in ("every", "personal"):
             found, warnings = notes.every(personal=p.act == "personal")
             return Outcome(report={"names": [n.name.shown for n in found]}, warnings=warnings)
@@ -55,7 +58,7 @@ class Box(Handler):
             return Outcome(report={"id": None if one is None else one.id})
         one = notes.found(name)
         if p.act == "describe":
-            notes.describe(one, p.text or "")
+            return Outcome(report={"id": one.id}, warnings=notes.describe(one, p.text))
         said = {"id": one.id, "shown_id": one.shown_id, "status": one.status, "where": one.where}
         said |= {"name": one.name.shown, "description": one.description, "tags": list(one.tags)}
         return Outcome(report=said)
@@ -124,8 +127,8 @@ def test_a_save_registers_the_name_when_there_is_none_and_then_finds_it(s):
 def test_a_first_save_that_fails_leaves_the_name_and_says_so(s):
     error = failed(s.dispatch("box.do", act="fail", name="orders"), "FULL")
     id_ = do(s, "found", "orders")["id"]
-    left = f"The note `orders` has its artifact, {id_}, and no revision yet: saving it again"
-    assert error.hint == f"Free some. {left} completes it."
+    left = f"The note `orders` is registered all the same, as artifact {id_}"
+    assert error.hint == f"Free some. {left}: saving it again completes it."
     assert do(s, "save", "orders")["id"] == id_
     assert failed(s.dispatch("box.do", act="fail", name="orders"), "FULL").hint == "Free some."
 

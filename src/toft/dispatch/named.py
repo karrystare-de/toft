@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from toft.contracts import Issue
+from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
 from toft.core.personal import OUTDATED, PERSONAL, PREFIX, LevelName, from_tenant, personal_part
 from toft.core.tenant import TenantContext
@@ -121,22 +122,25 @@ class NamedArtifacts:
         return HandlerError(ErrorCategory.NOT_FOUND, self.code, message, hint)
 
     @contextmanager
-    def for_save(self, name: LevelName, description: str | None = None) -> Iterator[NamedArtifact]:
+    def for_save(self, name: LevelName, text: str | None = None) -> Iterator[NamedArtifact]:
         """The active one called `name`, for the block to keep a revision under: when there is
-        none, one is registered with `description`. An error from the block then says that the
-        name stays, with no revision, and what completes it."""
-        found, made = self._find_or_register(name, description)
+        none, one is registered with the description `text`. A text no artifact takes is refused
+        before that. An error from the block then says that the name stays registered, and what
+        completes it. Call `describe` after the block: only a save that kept something may
+        change what is said of one that was there."""
+        found, made = self._find_or_register(name, description(text))
         try:
             yield found
         except HandlerError as exc:
             if made:
-                left = f"The {self.type} `{found.name.name}` has its artifact, {found.id}, and no "
-                add_hint(exc, f"{left}revision yet: saving it again completes it.")
+                add_hint(
+                    exc,
+                    f"The {self.type} `{name.name}` is registered all the same, as artifact "
+                    f"{found.id}: saving it again completes it.",
+                )
             raise
 
-    def _find_or_register(
-        self, name: LevelName, description: str | None
-    ) -> tuple[NamedArtifact, bool]:
+    def _find_or_register(self, name: LevelName, text: str | None) -> tuple[NamedArtifact, bool]:
         """The active one called `name`, and whether this call registered it. When another call
         takes the name between the two steps (a save, a rename), that one is it."""
         for last in range(_REGISTER_TRIES - 1, -1, -1):
@@ -144,31 +148,33 @@ class NamedArtifacts:
             if found is not None:
                 return found, False
             try:
-                made = self.register(name.name, description)
+                made = self.context.dispatch(
+                    "artifacts.register", type=self.type, name=name.name, description=text
+                )
+                break
             except HandlerError as exc:
                 if exc.code != "ARTIFACT_EXISTS" or not last:
                     raise
-            else:
-                break
-        return NamedArtifact(
-            id=made, name=name, status="active", description=description, tags=()
-        ), True
+        id_ = str(made.report["id"])
+        return NamedArtifact(id=id_, name=name, status="active", description=text, tags=()), True
 
-    def register(self, name: str, description: str | None) -> str:
-        """Register a new one; its id."""
-        made = self.context.dispatch(
-            "artifacts.register", type=self.type, name=name, description=description
-        )
-        return str(made.report["id"])
-
-    def describe(self, one: NamedArtifact, text: str) -> None:
-        """Say what it is for ('' clears it), unless it says so already."""
-        if text != (one.description or ""):
+    def describe(self, one: NamedArtifact, text: str | None) -> tuple[Issue, ...]:
+        """Say what `one`, just saved, is for ('' clears it, None leaves it), unless it says so
+        already. What was saved stays when that fails: the failure is a warning."""
+        if text is None or (description(text) or "") == (one.description or ""):
+            return ()
+        try:
             self.context.dispatch("artifacts.describe", id=one.id, text=text)
-
-    def take_back(self, made: str) -> None:
-        """Remove the artifact a first save `made` and then failed."""
-        self.context.dispatch("artifacts.remove", id=made)
+        except HandlerError as exc:
+            return (
+                Issue(
+                    "DESCRIPTION_NOT_KEPT",
+                    f"the {self.type} `{one.name.shown}` is saved, but its description is not "
+                    f"changed: {exc.message}",
+                    f"Give it once more: {one.artifacts} describe {one.id} TEXT",
+                ),
+            )
+        return ()
 
     def _find(self, **options: Any) -> Found:
         found = self.context.dispatch(

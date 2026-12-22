@@ -11,6 +11,7 @@ from toft.artifacts.base import ID, REPAIR, ArtifactsHandler, Report, change, ex
 from toft.artifacts.catalog import MAIN, ArtifactRow, Stage, now
 from toft.artifacts.levels import Levels
 from toft.core.classification import Classification
+from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -98,7 +99,7 @@ class Register(ArtifactsHandler):
         row = ArtifactRow(
             id=p.id or new_id(), type=p.type, kind=fields.kind(p.kind), module=r.caller, name=name,
             name_key=fields.name_key(name), made_in=self.made_in(p.made_in),
-            description=fields.description(p.description),
+            description=description(p.description),
             tags=tuple(fields.tags(p.tags)) if p.tags is not None else (),
             classification=p.classification, status="archived" if archived else "active",
             superseded_by=None, archived_because="chosen" if archived else None, stage=p.stage,

@@ -12,11 +12,11 @@ import pytest
 import toft_query
 from toft.contracts import Status
 from toft.core.errors import HandlerError
-from toft.testing import fill_disk, inline_session
+from toft.testing import act_before, fill_disk, inline_session
 from toft_db.platforms import PLATFORMS
+from toft_query.catalog import QueryCatalog
 from toft_query.configs import QueriesConfig
 from toft_query.params import Engine
-from toft_query.saving import Saving
 
 from .conftest import MODULES, ORDERS, files, folder, names, ok, refused, save
 
@@ -191,18 +191,18 @@ def test_a_text_with_a_credential_in_it_is_refused_and_never_repeated(s):
 def test_a_failed_first_save_takes_back_no_artifact_another_save_completed(s, monkeypatch):
     """The write lock is let go between the failure and the undoing: another process's save of
     the name finds the artifact there, and gives it its first revision."""
-    undo, others = Saving._take_back, []
+    others: list[dict] = []
+    with inline_session(modules=MODULES) as other, monkeypatch.context() as disk:
 
-    with monkeypatch.context() as disk:
-        fill_disk(disk, ends=".sql")
-
-        def later(self, exc):
+        def later() -> None:  # before the failed save takes the lock again
             disk.undo()  # there is room again
-            with inline_session(modules=MODULES) as other:
-                others.append(save(other, sql="SELECT 'theirs'"))
-            undo(self, exc)
+            others.append(save(other, sql="SELECT 'theirs'"))
 
-        monkeypatch.setattr(Saving, "_take_back", later)
+        fill_disk(disk, ends=".sql")
+        act_before(
+            monkeypatch, QueryCatalog, "transaction",
+            lambda: act_before(monkeypatch, QueryCatalog, "transaction", later),
+        )  # fmt: skip
         refused(s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite"), "DISK_FULL")
     kept = ok(s.dispatch("query.show", name="orders"))
     assert (kept["id"], kept["sql"]) == (others[0]["id"], "SELECT 'theirs'")
@@ -271,16 +271,20 @@ def test_history_keeps_what_was_saved_but_never_its_text(s):
     assert (kept["name"], kept["rev"], kept["new"]) == ("orders", 1, True)
 
 
-def test_a_first_save_whose_file_cannot_be_written_leaves_nothing(s, monkeypatch):
+def test_a_first_save_whose_file_cannot_be_written_leaves_its_name_for_the_next(s, monkeypatch):
     with monkeypatch.context() as m:
         fill_disk(m, ends=".sql")
         res = s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite")
     e = refused(res, "DISK_FULL")
-    assert "Free space" in e.hint
-    assert files() == {} and names(s.dispatch("query.list")) == []
-    found = ok(s.dispatch("artifacts.find", type="query", status="all"))
-    assert found["artifacts"] == []
-    assert save(s)["rev"] == 1
+    left = artifact(s)["id"]
+    assert e.hint.startswith("Free space")
+    assert f"The query `orders` is registered all the same, as artifact {left}" in e.hint
+    assert files() == {}
+    listed = s.dispatch("query.list")
+    assert [(q["name"], q["rev"]) for q in listed.report["queries"]] == [("orders", None)]
+    assert ["its first save has not finished" in w.message for w in listed.warnings] == [True]
+    made = save(s)
+    assert (made["id"], made["rev"], made["new"]) == (left, 1, True)
 
 
 def test_a_later_save_whose_file_cannot_be_written_changes_nothing(s, monkeypatch):

@@ -1,11 +1,14 @@
-"""One save of a query, whole or not at all.
+"""One save of a query, each step whole.
 
-A save holds the query catalog's write lock over its three places: it registers the artifact (a
-first save), writes the revision's file, and then the row that makes it count. A process that
-dies on the way leaves an artifact with no revision, or a file no row names; the next save of
-that name completes the one, and never writes over the other: it takes the file's number when it
-holds the same text, and a later number when it does not (`toft_query.doctor` reads such a file
-in as a revision). A save that fails takes back what it made.
+A save finds the query's artifact, or registers it (a first save), and then holds the query
+catalog's write lock over the two places that are its own: it writes the revision's file, and
+then the row that makes it count. The description comes last. A process that dies on the way
+leaves an artifact with no revision, or a file no row names; the next save of that name completes
+the one, and never writes over the other: it takes the file's number when it holds the same text,
+and a later number when it does not (`toft_query.doctor` reads such a file in as a revision).
+
+A save that fails takes back its file, under the lock, and never the artifact: another save may
+have just found it (`toft.dispatch.named`).
 
 **A broken search index stops no save.** SQLite fails a write to one in several ways, some only
 when the transaction is committed, so the whole change is made again without it; the save then
@@ -13,9 +16,12 @@ says that a search does not find the text until the search index is made again."
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 from dataclasses import dataclass
 
-from toft.core.errors import ErrorCategory, HandlerError, add_hint
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName
 from toft.dispatch.named import NamedArtifact, NamedArtifacts
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest, may_be_the_index
@@ -27,7 +33,8 @@ class Saved:
     """What a save kept: the query's id, the revision that holds the text, and the query's
     latest one. `new`: the save made the revision. `restored`: it was there with its file
     damaged, and the save put the file back. `indexed`: a search finds the text. `unlisted`:
-    the query's files that no row names, which the save left as they are."""
+    the query's files that no row names, which the save left as they are. `undescribed`: why the
+    description was not changed."""
 
     id: str
     revision: RevisionRow
@@ -36,6 +43,7 @@ class Saved:
     restored: bool = False
     indexed: bool = True
     unlisted: tuple[int, ...] = ()
+    undescribed: tuple[Issue, ...] = ()
 
 
 class Saving:
@@ -55,38 +63,36 @@ class Saving:
         self.named, self.catalog, self.files = named, catalog, files
         self.name, self.engine, self.text, self.description = name, engine, text, description
         self.sha256 = digest(text)
-        self._made: str | None = None  # the artifact
         self._wrote: tuple[str, int] | None = None  # the file: a query's id and a number
         self._restored = False  # a damaged file is put back, by whichever attempt
 
     def run(self) -> Saved:
-        try:
+        with self.named.for_save(self.name, self.description) as artifact:
             try:
-                return self._keep(indexed=True)
-            except HandlerError as exc:
-                if not may_be_the_index(exc):
-                    raise
-                return self._keep(indexed=False)
-        except BaseException as exc:  # Ctrl-C too: no artifact stays without a revision
-            self._take_back(exc)
-            raise
+                saved = self._keep(artifact)
+            except BaseException:  # Ctrl-C too
+                self._take_back()
+                raise
+        undescribed = self.named.describe(artifact, self.description)
+        return dataclasses.replace(saved, undescribed=undescribed)
 
-    def _keep(self, *, indexed: bool) -> Saved:
+    def _keep(self, artifact: NamedArtifact) -> Saved:
+        try:
+            return self._keep_once(artifact, indexed=True)
+        except HandlerError as exc:
+            if not may_be_the_index(exc):
+                raise
+            return self._keep_once(artifact, indexed=False)
+
+    def _keep_once(self, artifact: NamedArtifact, *, indexed: bool) -> Saved:
         with self.catalog.transaction():
-            # the lock first: another save of this name waits, and then finds the artifact
-            held = self.named.active(self.name)
-            query = None if held is None else self.catalog.entry(held.id)
-            if held is not None and query is not None and query.engine != self.engine:
-                raise _other_engine(held, query, self.engine)
-            if held is None:
-                self._made = self.named.register(self.name.name, self.description)
-            saved = self._revision(self._made if held is None else held.id, query, indexed)
-            if held is not None and self.description is not None:
-                self.named.describe(held, self.description)
-        return saved
+            # read here, also for an artifact just made: another save may have completed it
+            query = self.catalog.entry(artifact.id)
+            if query is not None and query.engine != self.engine:
+                raise _other_engine(artifact, query, self.engine)
+            return self._revision(artifact.id, query, indexed)
 
-    def _revision(self, query_id: str | None, query: QueryRow | None, indexed: bool) -> Saved:
-        assert query_id is not None  # registered, or found
+    def _revision(self, query_id: str, query: QueryRow | None, indexed: bool) -> Saved:
         kept = self.catalog.holding(query_id, self.sha256)
         if kept is not None and self.files.read(kept) is None:
             self.files.write(query_id, kept.rev, self.text)
@@ -119,24 +125,15 @@ class Saving:
         self.files.write(query_id, rev, self.text)
         return rev
 
-    def _take_back(self, exc: BaseException) -> None:
-        """Undo the file and the artifact of a save that failed with `exc`, unless another save
-        has taken them over since the lock was let go; when that fails too, `exc` says so."""
-        if self._made is None and self._wrote is None:
+    def _take_back(self) -> None:
+        """Remove the file of a save that failed, unless another save has made it a revision
+        since the lock was let go. One that can't be removed is as a dead save's: no row names
+        it, and the next save leaves it as it is and says so."""
+        if self._wrote is None:
             return
-        try:
-            with self.catalog.transaction():
-                if self._wrote is not None and self.catalog.revision(*self._wrote) is None:
-                    self.files.discard(*self._wrote)
-                if self._made is not None and self.catalog.entry(self._made) is None:
-                    self.named.take_back(self._made)
-        except HandlerError:
-            if self._made is not None:
-                add_hint(
-                    exc,
-                    f"Its artifact {self._made} is left: saving `{self.name.name}` again "
-                    "completes it.",
-                )
+        with contextlib.suppress(HandlerError), self.catalog.transaction():
+            if self.catalog.revision(*self._wrote) is None:
+                self.files.discard(*self._wrote)
 
 
 def _other_engine(held: NamedArtifact, query: QueryRow, engine: str) -> HandlerError:

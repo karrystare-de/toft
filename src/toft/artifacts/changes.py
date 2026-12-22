@@ -19,6 +19,7 @@ from toft.artifacts.catalog import (
     now,
 )
 from toft.artifacts.levels import RUN, Levels
+from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
@@ -159,7 +160,7 @@ class Describe(Change):
 
     def run(self, levels: Levels, p: DescribeParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
-        text = fields.description(p.text)
+        text = description(p.text)
         change(self.catalog(levels), row, description=text)
         return {"id": row.id, "description": text}
 

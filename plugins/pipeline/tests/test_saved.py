@@ -169,7 +169,7 @@ def test_a_first_save_that_fails_says_that_it_left_the_name_and_the_next_one_com
     by_hand(FAILS.format("INSERT ON revisions"))
     hint = refused(s.dispatch("pipeline.save", document=document()), "CATALOG_CONSTRAINT").hint
     (left,) = artifacts(s)
-    assert "The pipeline `orders` has its artifact" in hint and left["id"] in hint
+    assert "The pipeline `orders` is registered all the same" in hint and left["id"] in hint
     line = listed(s)["orders"]
     assert line["rev"] is None
     assert "its first save has not finished" in problem(line, "PIPELINE_NOT_FOUND")
