@@ -6,7 +6,7 @@ given, and child-dispatches the same verb on db, which runs as a job. Its screen
 
 **Blocked by:** 71 db: `fetch_*` and `download`
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "query (`toft-query`)", "The fetch verbs work like a DB-API cursor", "Artifacts
 (module `artifacts`)", "Personal, tenant and global"
