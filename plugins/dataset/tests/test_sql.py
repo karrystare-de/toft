@@ -484,6 +484,38 @@ def test_fetch_all_sql_to_carries_the_level_into_the_write(lakes):
     assert ok(sql(lakes, "SELECT * FROM sales.orders", to="crm.orders")).ok
 
 
+def test_a_write_into_a_laxer_lake_is_refused_before_a_row_is_read(lakes, monkeypatch):
+    """From main, fetch_all(to=)'s level is known from the lake list before anything is read:
+    a write it would refuse is refused first, so no temp scope is made, no table is opened
+    and no query runs; a table fetch's too."""
+    import deltalake
+
+    opened: list[str] = []
+    real = deltalake.DeltaTable.__init__
+
+    def table(self, path, *args, **kwargs):
+        opened.append(str(path))
+        real(self, path, *args, **kwargs)
+
+    monkeypatch.setattr(deltalake.DeltaTable, "__init__", table)
+    temp_root = TenantContext.at(toft_home(), "t").temp
+    before = sorted(temp_root.rglob("*")) if temp_root.is_dir() else []
+    for res in (
+        sql(lakes, "SELECT count(*) AS n FROM range(300000000) t(i)", to="sales.copy"),
+        sql(lakes, "SELECT * FROM crm.customer", to="sales.copy"),
+        read(lakes, "crm.customer", to="sales.copy"),
+    ):
+        e = error(res)
+        assert (e.code, e.category) == ("CLASSIFICATION_BLOCKED", ErrorCategory.PERMISSION)
+        assert "--allow-classification confidential" in e.hint
+    assert opened == []
+    assert (sorted(temp_root.rglob("*")) if temp_root.is_dir() else []) == before
+    made = [r["operation"] for r in ok(lakes.dispatch("runs.recent")).report["runs"]]
+    assert "storage.temp_create" not in made and "dataset.write" not in made
+    e = error(read(lakes, "crm.customer", to="nolake.copy"))  # nor into a lake that is not
+    assert e.code == "LAKE_NOT_FOUND" and opened == []
+
+
 def test_the_sandbox_locks_every_setting(tmp_path):
     """Lifecycle, on the engine's own connection: once it is open, no setting changes, so a
     later statement (a pipeline's, a rule's) cannot undo the sandbox."""

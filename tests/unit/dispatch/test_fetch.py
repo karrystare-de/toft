@@ -225,6 +225,12 @@ class CountedParams(Params):
     planned: Classification | None = dataclasses.field(
         default=None, metadata={"help": "The level its plan says the rows will be."}
     )
+    refuse: bool = dataclasses.field(
+        default=False, metadata={"help": "Refuse to= before a row is read (refuse_write)."}
+    )
+
+
+REFUSED: list[dict[str, Any]] = []  # the write params each refuse_write was given
 
 
 class Counted(FetchHandler):
@@ -242,6 +248,11 @@ class Counted(FetchHandler):
 
     def source_classification(self, params: CountedParams) -> Classification | None:
         return params.level
+
+    def refuse_write(self, params: CountedParams, write: Mapping[str, Any]) -> None:
+        if params.refuse:
+            REFUSED.append(dict(write))
+            raise HandlerError(ErrorCategory.PERMISSION, "WRITE_REFUSED", "refused", "Don't.")
 
     @classmethod
     def planned_classification(cls, params: CountedParams, ask) -> Classification | None:
@@ -351,6 +362,19 @@ def test_the_rows_level_reaches_the_write_as_the_plan_planned_it(lake):
     res = lake.dispatch("count.fetch_all", level="internal", planned="restricted", to="t.o")
     assert res.ok, res.errors
     assert WRITES[0]["classification"] == Classification.RESTRICTED
+
+
+def test_a_write_the_source_refuses_is_refused_before_a_row_is_read(lake):
+    """refuse_write gets the write's params, the planned level in them, before the source
+    makes a batch: a write it refuses reads nothing and writes nothing."""
+    REFUSED.clear()
+    res = lake.dispatch("count.fetch_all", planned="confidential", refuse=True, to="sales.o")
+    assert res.status is Status.FAILED
+    assert [e.code for e in res.errors] == ["WRITE_REFUSED"]
+    assert MADE == [] and WRITES == []
+    (write,) = REFUSED
+    assert (write["table"], write["classification"]) == ("sales.o", "confidential")
+    assert write["level_from"] == "the counted batches' own level"
 
 
 @pytest.mark.parametrize("planned", [None, "internal"])

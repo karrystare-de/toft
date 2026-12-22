@@ -233,7 +233,7 @@ def _truncated_warning(ref: refs.TableRef, cut: Mapping[str, int]) -> Issue:
     )
 
 
-def _allowed_level(params: WriteParams, found: refs.Located) -> dict[str, str] | None:
+def _allowed_level(params: WriteParams, found: refs.Located | refs.Lake) -> dict[str, str] | None:
     """The rows' level (their producer's, else a top-level value's) against the lake's:
     CLASSIFICATION_BLOCKED, whose hint starts with what set the rows' level, or the
     override `allow_classification` records."""
@@ -437,6 +437,12 @@ class Rows(FetchHandler):
     def source_warnings(self) -> Sequence[Issue]:
         skipped = () if self._query is None else tuple(self._query.skipped)
         return (*skipped, *(() if self._spill is None else self._spill.left))
+
+    def refuse_write(self, params: RowsParams, write: Mapping[str, Any]) -> None:
+        """`to=`'s write from the lake list alone, the rows' level known before a row is read
+        (in a job the plan refused it already): CLASSIFICATION_BLOCKED, or LAKE_NOT_FOUND."""
+        target = WriteParams(**write)
+        _allowed_level(target, refs.lake_of(Asking(self.context), _target(target)))
 
     def source_classification(self, params: RowsParams) -> Classification | None:
         return self._level  # the table's lake's effective level, or the strictest lake's
