@@ -7,7 +7,7 @@ re-hashes the stored document, so a changed row is caught before anything runs.
 
 **Blocked by:** 13 Artifacts, 81 Pipeline: document model and op registry
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The pipeline document", "Config, operations and artifacts", "Artifacts (module
 `artifacts`)", "Personal, tenant and global"
