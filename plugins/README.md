@@ -279,8 +279,8 @@ class Download(Handler):
 before the first byte it does (two files written to one name, the ones already in the scope),
 and one that fails does not stop the others unless its code is in `last`. The report's `files`
 rows are main's to add. Where two files of the source may have one name, `take(..., label=...)`
-says what each is part of (`plugins/mail/`). A call that brings one file whose name the source gives only as it
-answers (a web server) uses `Delivery` itself: see
+says what each is part of (`plugins/mail/`). A call that brings one file whose name the source
+gives only as it answers (a web server) uses `Delivery` itself: see
 [the dispatch README](../src/toft/dispatch/README.md), "Files: sources and targets", and
 `plugins/httpapi/src/toft_httpapi/handlers.py`; `plugins/transfer/` is the example of many.
 

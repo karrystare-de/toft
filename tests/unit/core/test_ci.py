@@ -189,12 +189,13 @@ def test_each_part_runs_its_own_tests_and_checks_its_own_state():
     assert "matrix.part == 1" not in _step("test", "No state written into the repository")
 
 
-def test_linux_runs_the_sftp_tests_through_the_driver():
+def test_linux_runs_the_sftp_and_exchange_tests_through_the_drivers():
     """No unit test loads an adapter, so without them one that is broken outright passes."""
-    step = _step("test", "SFTP integration tests")
+    step = _step("test", "SFTP and Exchange integration tests")
     assert "matrix.os == 'ubuntu-latest'" in step and "continue-on-error" not in step
     assert " ".join(_run_lines(step)) == (
-        'uv run pytest plugins/transfer -m "integration and sftp" -n logical --dist worksteal'
+        'uv run pytest plugins/transfer plugins/mail -m "integration and (sftp or ews)" '
+        "-n logical --dist worksteal"
     )
 
 

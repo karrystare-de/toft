@@ -171,7 +171,7 @@ QoL as a finding.**
   refactor, commit.
 - Unit tests in `tests/unit/` (mirroring the package), integration tests in
   `tests/integration/` marked `integration` plus the engine marker (`oracle`, `postgres`,
-  `sftp`). A toolkit tool's or utility's tests live in its own `tests/` folder; the kit's own
+  `sftp`, `ews`). A toolkit tool's or utility's tests live in its own `tests/` folder; the kit's own
   tests and the shared harness live in `toolkit/tests/`. A plugin's tests live in
   `plugins/<name>/tests/`. The console's front end has its own tests in `console/`.
 - Unit tests need no network, no database and no driver: inject fake adapters or fake

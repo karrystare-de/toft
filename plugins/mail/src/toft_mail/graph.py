@@ -1,0 +1,257 @@
+"""A mailbox in Exchange Online, read through Microsoft Graph (light: `toft.dispatch.http` sends
+the requests).
+
+- **Only GET.** Every request to Graph is a GET, which changes nothing in a mailbox: a message
+  stays unread, and where it is. The one POST a job sends asks for its token, at `login_url`.
+- **One place.** A page's link to the next (`@odata.nextLink`) is followed on Graph's own address
+  only, and no page twice.
+- **What comes is held to its limits and its shape**: an answer of too many bytes, or that is not
+  what Graph's documentation says, is refused, and an id is sent back only when it can be one.
+- A message's id is asked for as one that stays the same wherever the message is moved in the
+  mailbox (`Prefer: IdType="ImmutableId"`), for its files are named after it.
+
+Ported from debox dc3289409f21 (`modules/transfer/types/owa.py`), which asked the person for a
+code while it ran and searched with Graph's `$search`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Iterator, Mapping
+from datetime import UTC, datetime
+from typing import IO, Any
+from urllib.parse import quote
+
+from toft.core.errors import HandlerError
+from toft.dispatch.http import Answer, Body, Call, HttpClient
+from toft_mail import errors
+from toft_mail.mailbox import (
+    Attachment,
+    Folder,
+    Kind,
+    Message,
+    WellKnown,
+    cut,
+    kept,
+    named_address,
+)
+
+IMMUTABLE_IDS = ("Prefer", 'IdType="ImmutableId"')
+FOLDERS_A_PAGE = 100
+MESSAGES_A_PAGE = 500  # Graph takes 1,000 at most
+MAX_PAGES = 10_000  # of one list: more than any mailbox a call may look through has
+_ID = re.compile(r"[A-Za-z0-9_=+/-]{1,2048}")
+_KINDS = {"file": Kind.FILE, "item": Kind.MESSAGE, "reference": Kind.LINK}
+_LONG_AGO = datetime(1900, 1, 1, tzinfo=UTC)
+
+
+class GraphMailbox:
+    """One mailbox, through `client`, whose requests all go to Graph's address. `tick` is
+    called before each request that lists something, and raises once the call has taken too
+    long."""
+
+    def __init__(
+        self,
+        client: HttpClient,
+        address: str,
+        *,
+        server: str,
+        max_page_bytes: int,
+        tick: Callable[[], None],
+    ) -> None:
+        self._client, self._server, self._tick = client, server, tick
+        self._most = max_page_bytes
+        self._user = f"/users/{quote(address, safe='')}"
+
+    @property
+    def _profile(self) -> str:
+        return self._client.profile
+
+    # -- the seam (`toft_mail.mailbox.Mailbox`) ----------------------------------------------
+
+    def well_known(self, name: WellKnown) -> Folder:
+        query = (("$select", "id,displayName"),)
+        target = self._client.target(f"{self._user}/mailFolders/{name}", query)
+        try:
+            return self._folder(self._get(target, "the mailbox"), "the mailbox")
+        except HandlerError as exc:
+            raise self._no_mailbox(exc) from None
+
+    def folders(self, parent: Folder | None) -> Iterator[Folder]:
+        path, place = f"{self._user}/mailFolders", "the mailbox's folders"
+        if parent is not None:
+            path = f"{path}/{_quoted(parent.key)}/childFolders"
+        query = (("$select", "id,displayName"), ("$top", str(FOLDERS_A_PAGE)))
+        try:
+            for record in self._records(path, query, place):
+                yield self._folder(record, place)
+        except HandlerError as exc:
+            raise (self._no_mailbox(exc) if parent is None else exc) from None
+
+    def messages(
+        self,
+        folder: Folder,
+        *,
+        since: datetime | None,
+        until: datetime | None,
+        with_attachments: bool,
+    ) -> Iterator[Message]:
+        # Graph sorts by what the filter names first, and by nothing else (InefficientFilter)
+        wanted = [f"receivedDateTime ge {_second(since or _LONG_AGO)}"]
+        if until is not None:
+            wanted.append(f"receivedDateTime lt {_second(until)}")
+        if with_attachments:
+            wanted.append("hasAttachments eq true")
+        query = (
+            ("$filter", " and ".join(wanted)),
+            ("$orderby", "receivedDateTime desc"),
+            ("$select", "id,subject,from,receivedDateTime,hasAttachments"),
+            ("$top", str(MESSAGES_A_PAGE)),
+        )
+        path, place = f"{self._user}/mailFolders/{_quoted(folder.key)}/messages", "the messages"
+        for record in self._records(path, query, place):
+            yield Message(
+                key=self._id(record, place),
+                subject=_text(record.get("subject")),
+                sender=_sender(record.get("from")),
+                received=self._moment(record.get("receivedDateTime"), place),
+                has_attachments=record.get("hasAttachments") is True,
+            )
+
+    def attachments(self, message: Message) -> Iterator[Attachment]:
+        path, place = f"{self._message(message)}/attachments", "a message's attachments"
+        # without $select each comes with its bytes
+        query = (("$select", "id,name,size,contentType,isInline"),)
+        for record in self._records(path, query, place):
+            yield Attachment(
+                key=self._id(record, place),
+                name=_text(record.get("name")),
+                size=_size(record.get("size")),
+                kind=_kind(record.get("@odata.type")),
+                picture=record.get("isInline") is True
+                and _text(record.get("contentType")).lower().startswith("image/"),
+            )
+
+    def read(self, message: Message, attachment: Attachment, sink: IO[bytes], room: int) -> int:
+        path = f"{self._message(message)}/attachments/{_quoted(attachment.key)}/$value"
+
+        def save(answer: Answer, body: Body) -> int:
+            sink.seek(0)  # a try that broke off left its beginning
+            sink.truncate()
+            for piece in body.chunks():
+                sink.write(piece)
+            return body.size
+
+        call = Call(method="GET", target=self._client.target(path), accept="*/*")
+        return self._client.exchange(
+            call,
+            save,
+            place=f"`{cut(attachment.name)}`",
+            limit=room,
+            raised_by="max_download_bytes",
+            seconds=None,
+        )
+
+    def close(self) -> None:
+        """Each request has a connection of its own."""
+
+    # -- one request ---------------------------------------------------------------------------
+
+    def _message(self, message: Message) -> str:
+        return f"{self._user}/messages/{_quoted(message.key)}"
+
+    def _records(
+        self, path: str, query: tuple[tuple[str, str], ...], place: str
+    ) -> Iterator[Mapping[str, Any]]:
+        """The records of every page, asked for one at a time."""
+        target, seen = self._client.target(path, query), set[str]()
+        while True:
+            seen.add(target)
+            page = self._get(target, place)
+            records = page.get("value")
+            if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+                raise errors.unreadable(self._profile, place, "holds no list")
+            yield from records
+            link = page.get("@odata.nextLink")
+            if link is None:
+                return
+            if not isinstance(link, str):
+                raise errors.unreadable(self._profile, place, "has a next page that is no address")
+            target = self._client.same_site(link, target, place, "a next page")
+            if target in seen or len(seen) >= MAX_PAGES:
+                raise errors.no_last_page(self._profile, place)
+
+    def _get(self, target: str, place: str) -> Mapping[str, Any]:
+        self._tick()
+        data = self._client.exchange(
+            Call(method="GET", target=target),
+            lambda answer, body: body.read(),
+            place=place,
+            limit=self._most,
+            raised_by="max_page_bytes",
+        )
+        try:
+            document = json.loads(data)
+        except (ValueError, RecursionError):
+            document = None
+        if not isinstance(document, dict):
+            raise errors.unreadable(self._profile, place, "is no JSON object")
+        return document
+
+    def _no_mailbox(self, exc: HandlerError) -> HandlerError:
+        """The error for a mailbox's own address that is not there, or `exc` for any other."""
+        if exc.code != "MAIL_NOT_FOUND":
+            return exc
+        return errors.mailbox_not_found(self._profile, self._server)
+
+    # -- one record ----------------------------------------------------------------------------
+
+    def _folder(self, record: Mapping[str, Any], place: str) -> Folder:
+        return Folder(self._id(record, place), _text(record.get("displayName")))
+
+    def _id(self, record: Mapping[str, Any], place: str) -> str:
+        """A record's id, which goes into the next request's address."""
+        given = record.get("id")
+        if not isinstance(given, str) or not _ID.fullmatch(given):
+            raise errors.unreadable(self._profile, place, "holds one without a usable id")
+        return given
+
+    def _moment(self, value: Any, place: str) -> datetime:
+        try:
+            moment = datetime.fromisoformat(value)
+            return moment.replace(tzinfo=moment.tzinfo or UTC).astimezone(UTC)
+        except (TypeError, ValueError, OverflowError):
+            raise errors.unreadable(
+                self._profile, place, "holds one that does not say when it came"
+            ) from None
+
+
+def _quoted(key: str) -> str:
+    return quote(key, safe="")
+
+
+def _second(moment: datetime) -> str:
+    """The second `moment` is in, as Graph's filter takes it."""
+    return moment.astimezone(UTC).replace(microsecond=0, tzinfo=None).isoformat() + "Z"
+
+
+def _text(value: Any) -> str:
+    return kept(value) if isinstance(value, str) else ""
+
+
+def _size(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _kind(value: Any) -> Kind:
+    """`#microsoft.graph.fileAttachment`, with or without its #."""
+    name = _text(value).rpartition(".")[2]
+    return _KINDS.get(name.removesuffix("Attachment"), Kind.OTHER)
+
+
+def _sender(value: Any) -> str:
+    address = value.get("emailAddress") if isinstance(value, dict) else None
+    if not isinstance(address, dict):
+        return ""
+    return named_address(_text(address.get("name")), _text(address.get("address")))
