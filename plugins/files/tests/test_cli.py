@@ -10,6 +10,8 @@ from decimal import Decimal
 
 import pytest
 
+from toft.cli import main
+
 from .files_helpers import ok, put
 
 
@@ -42,6 +44,23 @@ def test_fetch_all_to_writes_the_file_into_a_lake_table(s, cli, landing):
     assert back.column("amount").to_pylist() == [Decimal("1.50"), Decimal("2.25")]
     written = ok(s.dispatch("dataset.show", table="sales.orders")).report
     assert written["rows"] == 2
+
+
+def test_tab_completes_a_file_s_name_from_its_scope_and_no_outside_path(s, cli, landing, capsys):
+    """NAME completes from the files in the scope typed before it (`storage.search`), DIR/NAME
+    as it is given; --outside gets no names, so the shell completes a path itself."""
+    put(s, "2026/12/orders.csv", "id\n1\n", scope="landing")
+    put(s, "notes.txt", "x\n", scope="landing")
+
+    def offered(*words: str) -> list[str]:
+        assert main(["_complete", "--tenant", "t", *words]) == 0
+        out, err = capsys.readouterr()
+        assert err == ""
+        return out.split()
+
+    assert offered("files", "fetch-all", "landing", "") == ["2026/12/orders.csv", "notes.txt"]
+    assert offered("files", "fetch-one", "landing", "2026/") == ["2026/12/orders.csv"]
+    assert offered("files", "fetch-all", "--outside", "") == []
 
 
 def test_a_pattern_s_format_is_asked_for_in_a_terminal(s, cli, monkeypatch):

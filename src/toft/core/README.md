@@ -172,7 +172,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
 | `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`; a number is one), never the items. None stays None. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
-| `complete` | What the shell completes for it: `profile`, `scope` or `operation`. |
+| `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope) or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |

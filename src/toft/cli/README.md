@@ -221,7 +221,11 @@ where it is filled. A module lists the names of a type with `ModuleSpec.names`
 (`NameSource("tenant.list", key="tenants")`, see the dispatch README); completion dispatches
 that operation in a session that records no run and nothing of itself, and opens one only
 when a name list needs a tenant. A name list that cannot run (no tenant yet, say) offers no
-names. Completion never prints a traceback: a bug is one line on stderr, `toft _complete:
+names. A file in a scope completes by its path in the scope typed before it
+(`toft files fetch-all landing 2026/<Tab>` offers `2026/12/orders.csv`, from
+`storage.search`). A value with no names, such as an outside path (`--outside`, copy-in's
+SOURCE), gets the shell's own path completion: bash's `-o default`, zsh's `_files` and
+PowerShell's own. Completion never prints a traceback: a bug is one line on stderr, `toft _complete:
 RuntimeError at complete.py:212`, which the scripts drop, and exit 1. Its lines end in `\n`
 alone on every OS, so Git Bash keeps no `\r` in a candidate.
 

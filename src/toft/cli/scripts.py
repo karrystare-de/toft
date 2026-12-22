@@ -25,7 +25,9 @@ complete -o default -F _toft toft
 _toft() {
     local -a c
     c=("${(@f)$(toft _complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
-    compadd -a c
+    c=(${c:#})  # no line is no name
+    # none (an outside path): the shell completes a path, as bash's -o default does
+    (( ${#c} )) && compadd -a c || _files
 }
 compdef _toft toft
 """,

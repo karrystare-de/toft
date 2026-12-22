@@ -460,6 +460,7 @@ class FileSource(Params):
         metadata={
             "help": "The file name, a pattern (orders_*.csv), or DIR/NAME.",
             "positional": True,
+            "complete": "file",  # the scope's files, by their paths in it
         },
     )
     outside: OutsidePath | None = field(

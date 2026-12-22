@@ -30,11 +30,13 @@ HANDLERS = (
     + updating.HANDLERS
 )
 
-# what the shell completes and a terminal lists for a scope field, a project's and its tasks
+# what the shell completes and a terminal lists for a scope field, a project's and its tasks,
+# and a file in the scope typed before it (by its path in the scope: DIR/NAME)
 NAMES = {
     "scope": NameSource("storage.list", key="scopes"),
     "project": NameSource("storage.list", key="scopes", where={"kind": "project"}),
     "task": NameSource("storage.tasks", key="tasks", given=("scope",)),
+    "file": NameSource("storage.search", key="matches", field="path", given=("scope",)),
 }
 
 MODULE = ModuleSpec(
