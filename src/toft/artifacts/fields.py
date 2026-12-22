@@ -157,9 +157,3 @@ def tag_matches(wanted: str, tag: str) -> bool:
 def has_tags(have: Sequence[str], wanted: Sequence[str]) -> bool:
     """Whether `have` holds each tag `wanted`, itself or one nested under it, in any case."""
     return all(any(tag_matches(w, t) for t in have) for w in wanted)
-
-
-def check_limit(limit: int) -> None:
-    """INVALID_PARAMS for a `limit` below 1: a list of at most no rows is a mistake."""
-    if limit < 1:
-        raise invalid("`limit` is below 1", "Pass --limit 1 or more.")

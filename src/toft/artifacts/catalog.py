@@ -9,14 +9,12 @@ A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `R
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
 from toft.core.ages import stamp
-from toft.core.catalog import Catalog, CatalogPaths
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.search import INDEX_STALE, IndexedCatalog, SearchIndex
 
 ArtifactStatus = Literal["active", "archived", "superseded"]
 Stage = Literal[
@@ -83,10 +81,21 @@ SEARCH_INDEX = (
     f"""INSERT INTO {SEARCH} (rowid, {_INDEXED})
         SELECT rowid, {_indexed("artifacts")} FROM artifacts""",
 )
-INDEX_BROKEN = "SEARCH_INDEX_STALE"  # the search index is out of step, damaged or gone
+INDEX_BROKEN = INDEX_STALE  # the search index is out of step, damaged or gone
 # how a person rebuilds the index of their level, and of personal from a tenant
 REPAIR = "toft artifacts doctor --repair"
 PERSONAL_REPAIR = "toft --tenant personal artifacts doctor --repair"
+INDEX = SearchIndex(
+    name=SEARCH,
+    rows="artifacts",
+    what="the artifacts",
+    columns=tuple(WEIGHTS),
+    values=_indexed,
+    triggers=TRIGGERS,
+    statements=SEARCH_INDEX,
+    repair=REPAIR,
+    personal_repair=PERSONAL_REPAIR,
+)
 
 
 MIGRATIONS = (
@@ -293,16 +302,10 @@ class SearchHit:
     tags: str | None
 
 
-class ArtifactCatalog(Catalog):
+class ArtifactCatalog(IndexedCatalog):
     NAME = "artifacts"
     MIGRATIONS = MIGRATIONS
-
-    @classmethod
-    def existing(cls, tenant: CatalogPaths) -> ArtifactCatalog | None:
-        """The tenant's artifacts catalog, or None when it has none yet: a read makes
-        nothing, so a read of personal from a tenant session leaves personal as it was."""
-        catalog = cls.for_tenant(tenant)
-        return catalog if catalog.path.exists() else None
+    INDEX = INDEX
 
     # -- artifacts ----------------------------------------------------------------------------
 
@@ -357,77 +360,6 @@ class ArtifactCatalog(Catalog):
             )
             for r in rows
         ]
-
-    # -- the search index -----------------------------------------------------------------
-
-    def index_problem(self) -> str | None:
-        """What is wrong with the search index, or None when it is whole and in step: it is
-        missing, a trigger that keeps it in step is gone, FTS5's integrity check fails (a
-        damaged block), or it holds other text than the rows (a VACUUM renumbered them)."""
-        held = self.query("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")
-        missing = {SEARCH, *TRIGGERS} - {r["name"] for r in held}
-        if SEARCH in missing:
-            return "the search index is missing"
-        if missing:
-            return "changes no longer reach the search index: a trigger is missing"
-        try:
-            self.execute(f"INSERT INTO {SEARCH} ({SEARCH}) VALUES ('integrity-check')")
-        except HandlerError as exc:
-            if exc.code != INDEX_BROKEN:
-                raise
-            return "the search index is damaged"
-        text = self.query(f"SELECT rowid, {_INDEXED} FROM {SEARCH} ORDER BY rowid")
-        rows = self.query(f"SELECT rowid, {_indexed('artifacts')} FROM artifacts ORDER BY rowid")
-        if [tuple(r.values()) for r in text] != [tuple(r.values()) for r in rows]:
-            return "the search index holds other text than the artifacts"
-        return None
-
-    def rebuild_index(self) -> None:
-        """Make the search index and its triggers again, from the rows: dropping it reads
-        none of it, so a damaged one goes too."""
-        with self.transaction():
-            for trigger in TRIGGERS:
-                self.execute(f"DROP TRIGGER IF EXISTS {trigger}")
-            self.execute(f"DROP TABLE IF EXISTS {SEARCH}")
-            for statement in SEARCH_INDEX:
-                self.execute(statement)
-
-    def _damaged(self, name: str) -> HandlerError:
-        """A damaged virtual table is the search index (the catalog's only one): the rows are
-        whole, so it is rebuilt from them, never restored from a backup."""
-        if name != "SQLITE_CORRUPT_VTAB":
-            return super()._damaged(name)
-        return self._index_broken("is damaged")
-
-    def _statement_failed(self, code: int, name: str) -> HandlerError:
-        """A statement that failed while the search index is gone (a trigger writes to it)
-        failed for that."""
-        if code == sqlite3.SQLITE_ERROR and self._index_gone():
-            return self._index_broken("is missing")
-        return super()._statement_failed(code, name)
-
-    def _index_gone(self) -> bool:
-        """Whether the search index's table is gone, asked of the open connection itself:
-        a refusal is being chosen, so nothing here may fail into another."""
-        con = self._con
-        if con is None:
-            return False
-        try:
-            found = con.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (SEARCH,)
-            ).fetchone()
-        except sqlite3.Error:
-            return False
-        return found is None
-
-    def _index_broken(self, what: str) -> HandlerError:
-        repair = PERSONAL_REPAIR if self.read_only else REPAIR
-        return HandlerError(
-            ErrorCategory.RESOURCE,
-            INDEX_BROKEN,
-            f"the search index in {self.path.name} {what}; the artifacts are whole",
-            f"Make it again from the artifacts: {repair}",
-        )
 
     def of_module(self, module: str) -> list[ArtifactRow]:
         return self._rows("module = ?", (module,))

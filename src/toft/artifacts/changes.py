@@ -17,11 +17,11 @@ from toft.artifacts.catalog import (
     Stage,
     now,
 )
-from toft.artifacts.levels import RUN, Levels, personal_part
+from toft.artifacts.levels import RUN, Levels
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
-from toft.core.personal import PERSONAL, personal_read_only
+from toft.core.personal import PERSONAL, personal_part, personal_read_only
 from toft.dispatch import Request
 
 TAGS = {

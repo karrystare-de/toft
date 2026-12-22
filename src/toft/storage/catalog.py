@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Literal, Self
+from typing import Any, Literal
 
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.classification import Classification
@@ -191,13 +191,6 @@ class StorageCatalog(Catalog):
             port INTEGER NOT NULL UNIQUE
         )""",
     )
-
-    @classmethod
-    def existing(cls, tenant: CatalogPaths) -> Self | None:
-        """The tenant's storage catalog, or None when it has none yet: reading makes nothing,
-        so a read of personal from a tenant session leaves personal as it was."""
-        catalog = cls.for_tenant(tenant)
-        return catalog if catalog.path.exists() else None
 
     def scope(self, name: str) -> ScopeRow | None:
         return self.one(f"SELECT {SCOPE_COLUMNS} FROM scopes WHERE name = ?", (name,), row=ScopeRow)

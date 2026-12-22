@@ -28,9 +28,10 @@ A module's own record store: what that module knows about its things.
 _Avoid_: database, registry, index
 
 **Search index**:
-The full-text index of the artifacts' names, descriptions and tags that search reads. It lives
-inside the artifacts catalog, changes in the same step as each artifact, and is rebuilt from
-the artifacts whenever it is out of step or damaged; it is never a catalog of its own.
+The full-text index a catalog's search reads: of the artifacts' names, descriptions and tags
+in the artifacts catalog, and of the lookups' names, descriptions, tags and values in the
+lookups catalog. Each lives inside its catalog, changes in the same step as each row, and is
+rebuilt from the rows whenever it is out of step or damaged; it is never a catalog of its own.
 _Avoid_: index (alone), FTS table
 
 **Artifact**:

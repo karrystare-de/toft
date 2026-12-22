@@ -26,10 +26,12 @@ from toft.core.params import (
     global_flag_clashes,
     is_option_block,
     list_type,
+    nested_too_deep,
     pairs_type,
     parse,
     sanitize,
     secret_values,
+    too_deep,
 )
 from toft.core.scoped_paths import OutsidePath
 
@@ -423,6 +425,20 @@ def test_sanitize_keeps_an_unrecorded_field_that_is_none():
     """An optional batch left out is recorded as None, not counted (None has no length)."""
     assert sanitize(parse(MaybeBatch, {})) == {"names": None}
     assert sanitize(parse(MaybeBatch, {"names": ["a"]})) == {"names": "<1 not recorded>"}
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnyValue(Params):
+    data: str | int | float | bool | Sequence[Any] = field(metadata={"unrecorded": True})
+
+
+@pytest.mark.parametrize("data", [7, 2.5, True])
+def test_an_unrecorded_value_with_no_length_counts_as_one(data):
+    """A field that takes a number too (a lookup's value) is still never recorded: a value
+    with no length is one item."""
+    p = parse(AnyValue, {"data": data})
+    assert sanitize(p) == {"data": "<1 not recorded>"}
+    assert repr(data) not in repr(p)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -862,6 +878,18 @@ def test_a_value_nested_deeper_than_the_bound_is_invalid_params_never_a_recursio
         assert f"at most {MAX_NESTING}" in e.hint
     e = err({"holder": Holder(data={"v": _nested(5000, wrap)})}, Held)  # a config: a level
     assert "`holder`: lists or mappings nested deeper than" in e.message
+
+
+def test_an_operation_refuses_a_value_it_reads_from_text_as_parse_refuses_one_too_deep():
+    """JSON an operation was given as text (lookups' --json-value) is text to `parse`: the
+    operation checks what it reads with `nested_too_deep` and refuses it with `too_deep`, in
+    `parse`'s own words."""
+    assert not nested_too_deep(_nested(MAX_NESTING, _in_list))
+    assert nested_too_deep(_nested(MAX_NESTING + 1, _in_list))
+    by_parse = err({"anything": _nested(MAX_NESTING + 1, _in_list)}, Pairs)
+    mine = too_deep(Pairs, "anything")
+    assert (mine.code, mine.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT)
+    assert mine.message == by_parse.message and by_parse.hint.startswith(mine.hint)
 
 
 def test_a_value_that_holds_itself_is_nested_too_deep():

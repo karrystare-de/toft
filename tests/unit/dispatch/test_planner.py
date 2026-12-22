@@ -965,6 +965,88 @@ def test_a_ticket_names_mains_version_of_each_plugin_its_calls_name(d):
     assert dict(t.plugin_versions) == {"echo": metadata.version("toft-echo")}
 
 
+# -- the plugins a plan's answers and writes name -------------------------------------------
+
+
+class Look(Handler):
+    """A plugin's main-side read (`echo` has a `toft-echo` distribution, as a plugin has)."""
+
+    name = "echo.look"
+    module = "echo"
+    params_cls = NameParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"name": request.params.name})
+
+
+class Note(Handler):
+    """A plugin's main-side write."""
+
+    name = "echo.note"
+    module = "echo"
+    params_cls = NameParams
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:  # pragma: no cover - deferred only
+        return Outcome()
+
+
+class AsksEcho(RuntimeOp):
+    """Reads with a plugin's operation and a managing module's, and names no feature."""
+
+    name = "reader.asks"
+    module = "reader"
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        planner.ask("echo.look", name="a")
+        planner.ask("storage.path")
+
+
+class NotesEcho(RuntimeOp):
+    """Defers a plugin's write, and names no feature."""
+
+    name = "reader.notes"
+    module = "reader"
+    safety_tier = "S1"
+
+    @classmethod
+    def plan(cls, params: Params, planner: Planner) -> None:
+        planner.defer("echo.note", name="a")
+
+
+@pytest.fixture
+def with_echo(d) -> Dispatcher:
+    for spec in (
+        ModuleSpec("echo", ModuleConfig, (Look, Note)),
+        ModuleSpec("reader", ModuleConfig, (AsksEcho, NotesEcho)),
+    ):
+        d.register(spec)
+    return d
+
+
+def test_a_plugin_an_answer_names_is_a_feature_the_worker_needs_to_load_it(with_echo):
+    """The worker loads every module the ticket's answers name: a runtime without the plugin
+    fails PLUGIN_NOT_INSTALLED. A managing module (storage) comes with toft."""
+    plan = planner(with_echo, "reader", temp_scope="t1").plan(AsksEcho, QueryParams())
+    assert ops(plan) == ["echo.look", "storage.path"]
+    assert plan.features == ("reader", "echo")
+    t = plan.ticket(operation="reader.asks", params={}, configs={})
+    assert t.features == ("reader", "echo")
+    assert dict(t.plugin_versions) == {"echo": metadata.version("toft-echo")}
+
+
+def test_a_plugin_a_deferred_write_names_is_a_feature_unless_nothing_is_granted(with_echo):
+    plan = planner(with_echo, "reader").plan(NotesEcho, QueryParams())
+    assert [g.call.operation for g in plan.deferred] == ["echo.note"]
+    assert plan.features == ("reader", "echo")
+    explained = explainer(with_echo, "reader").plan(NotesEcho, QueryParams())
+    assert explained.features == ("reader", "echo")  # what the call would need
+    dry = planner(with_echo, "reader", dry_run=True).plan(NotesEcho, QueryParams())
+    assert (dry.deferred, dry.features) == ((), ("reader",))  # no write: the worker needs none
+
+
 @dataclass(frozen=True, kw_only=True)
 class TokenParams(Params):
     name: str
