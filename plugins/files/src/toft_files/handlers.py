@@ -113,7 +113,6 @@ class Read(FetchHandler):
     def batches(self, params: SourceParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         self._found, self._warnings = None, []
         if params.outside is not None:
-            assert self.request is not None  # a verb sets it before it reads
             found = sources.staged(params, self.request)
         else:
             found = sources.in_scope(params, Locating(context))
