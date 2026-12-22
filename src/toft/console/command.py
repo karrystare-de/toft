@@ -31,9 +31,10 @@ COMMAND = "console"
 HELP = "start the console, toft's web app, and open it in your browser"
 DESCRIPTION = """\
 Start the console, toft's web app, and open it in your browser. It answers on 127.0.0.1 only, on
-a port the system picks, and only a browser that was let in by its link. Each link works once,
-and the terminal shows a fresh one when it was used. --tenant picks the level it opens at; the switcher in its page has every other.
-Ctrl-C stops it and closes its sessions; jobs it started go on. More: src/toft/console/README.md.
+a port the system picks, and only a browser that was let in by its link. Each link works once, and
+the terminal shows a fresh one when it was used. --tenant picks the level it opens at; the switcher
+in its page has every other. Ctrl-C stops it and closes its sessions; jobs it started go on. More:
+src/toft/console/README.md.
 """
 OPENED = "It is open in your browser. Ctrl-C stops it."
 IF_CLOSED = (
