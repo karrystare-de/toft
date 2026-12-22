@@ -66,15 +66,15 @@ def rows(
     file_column: str | None,
 ) -> Iterator[pa.RecordBatch]:
     """The reader's batches with only `columns` (all when None), in that order, and a
-    `file_column` naming each row's file. The names are checked against the first batch:
+    `file_column` naming each row's file. The names are validated against the first batch:
     COLUMN_NOT_FOUND with close names, FILE_COLUMN_CLASH when the data has the file column."""
     import pyarrow as pa
 
-    checked = False
+    named = False
     for index, batch in tagged:
-        if not checked:
-            _check_names(batch.schema.names, columns, file_column, inputs[index].label)
-            checked = True
+        if not named:
+            _validate_names(batch.schema.names, columns, file_column, inputs[index].label)
+            named = True
         if columns is not None:
             batch = batch.select(list(columns))
         if file_column is not None:
@@ -83,7 +83,7 @@ def rows(
         yield batch
 
 
-def _check_names(
+def _validate_names(
     names: Sequence[str], columns: Sequence[str] | None, file_column: str | None, label: str
 ) -> None:
     for name in columns or ():

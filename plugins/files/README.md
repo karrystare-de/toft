@@ -114,8 +114,8 @@ toft files fetch-all --outside D:/drop/orders.csv
 ```
 
 Main copies the file into the call's temp scope (`storage.copy_in`), and the runtime reads the
-copy; the original is untouched. It is copied last, once every check of the call has passed
-(a `--to` table's too), so a refused call copies nothing, and explain or a dry run never
+copy; the original is untouched. It is copied last, once nothing else in the call is refused
+(a `--to` table's params too), so a refused call copies nothing, and explain or a dry run never
 copies. The rows are internal. A `READ_FROM_OUTSIDE` warning says how to read the file more
 than once: copy it in once with `toft storage copy-in SCOPE PATH`.
 

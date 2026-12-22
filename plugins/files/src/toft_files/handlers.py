@@ -20,7 +20,7 @@ from toft.core.config import Config
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, HandlerContext
 from toft.dispatch.fetch import Ask, Asking
-from toft.dispatch.files import check_outside
+from toft.dispatch.files import validate_outside
 from toft.dispatch.wire import to_json
 from toft_files import reading, sources
 from toft_files.params import SourceParams
@@ -91,16 +91,16 @@ class Read(FetchHandler):
 
     @classmethod
     def plan(cls, params: SourceParams, planner: Planner) -> None:
-        sources.check(params)
+        sources.validate(params)
         if params.outside is not None:
-            check_outside(params.outside)  # where it is, before what it holds
+            validate_outside(params.outside)  # where it is, before what it holds
             fmt = params.source_format()  # before anything is copied
         else:
             fmt = sources.in_scope(params, Planning(planner)).format
         sources.options(params, fmt)
-        extra = sources.FEATURES.get(fmt)
-        if extra is not None:  # the packages that read it, which a runtime installs then
-            planner.feature(feature_text(cls.module, [extra]))
+        feature = sources.FEATURES.get(fmt)
+        if feature is not None:  # the packages that read it, which a runtime installs then
+            planner.feature(feature_text(cls.module, [feature]))
         super().plan(params, planner)
 
     @classmethod

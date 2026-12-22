@@ -549,7 +549,7 @@ class Planner:
         is SOURCE_CHANGED, so a torn copy is never read. OUTSIDE_NOT_A_FILE for a folder and
         FILE_NOT_FOUND for no file, even in a dry run or explain, which copy nothing;
         STAGE_WITHOUT_TEMP for a call with no temp scope and NO_EXECUTOR with no executor."""
-        files.check_outside(path)
+        files.validate_outside(path)
         name = files.staged_name(path)
         if self.dry_run:
             return name

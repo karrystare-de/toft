@@ -31,7 +31,7 @@ from toft.dispatch.fetch import Ask
 from toft.dispatch.files import FileFormat, format_of, path_in_folder, staged_file, staged_name
 from toft_files.params import SourceParams
 
-# the plugin's extra a format needs in the runtime, beyond pyarrow (`files[excel]`)
+# the plugin's feature a format needs in the runtime, beyond pyarrow (`files[excel]`)
 FEATURES = {"xlsx": "excel", "xml": "xml"}
 # a file name's kind, for FORMAT_MIXED: how many extensions are named before "N more"
 SHOWN_KINDS = 5
@@ -115,7 +115,7 @@ def _invalid(message: str, hint: str, code: str = "INVALID_PARAMS") -> HandlerEr
     return HandlerError(ErrorCategory.INVALID_INPUT, code, message, hint)
 
 
-def check(params: SourceParams) -> None:
+def validate(params: SourceParams) -> None:
     """`FileSource.check` and what this plugin adds: `columns` and `add_file_column` that name
     something, and no Excel 97-2003 workbook (`.xls`) read by its extension."""
     params.check()

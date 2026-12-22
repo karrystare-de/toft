@@ -764,11 +764,11 @@ def planned_path(params: FileTarget, request: Request, source_name: str) -> str:
     return path_in_folder(folder, planned_name(params, request, source_name))
 
 
-def check_outside(path: OutsidePath) -> None:
+def validate_outside(path: OutsidePath) -> None:
     """Refuse an `outside` file no read can take, even in a dry run or explain, which copy
     nothing: OUTSIDE_NOT_A_FILE for a folder, FILE_NOT_FOUND for no file (one written like
-    SCOPE:PATH is told to read it by scope and name). `Planner.stage` checks it, and a
-    reader before it looks at the file's format. Where it lies (TOFT_HOME, another tenant)
+    SCOPE:PATH is told to read it by scope and name). `Planner.stage` validates it, and
+    a reader before it looks at the file's format. Where it lies (TOFT_HOME, another tenant)
     the Dispatcher checked when it bound it."""
     if path.is_dir():
         raise _invalid(
@@ -928,7 +928,7 @@ __all__ = [
     "arrow_type",
     "check_folder",
     "check_name_template",
-    "check_outside",
+    "validate_outside",
     "download_report",
     "fill_dir_template",
     "fill_name_template",

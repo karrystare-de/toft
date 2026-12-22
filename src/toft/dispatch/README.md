@@ -902,7 +902,7 @@ change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a h
   `HARD_LINKED_FILE`) and copy_in checks it again. The file's identity, size and change time
   are compared before and after the copy: a file written to or replaced meanwhile is
   `SOURCE_CHANGED`, never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
-  `FILE_NOT_FOUND` (`files.check_outside`, which a plugin's `plan()` calls too, so a dry run
+  `FILE_NOT_FOUND` (`files.validate_outside`, which a plugin's `plan()` calls too, so a dry run
   or explain, which copy nothing, refuse them alike), no executor the Dispatcher's own
   `NO_EXECUTOR`. A fetch source stages in `stage_source`.
 - `planner.download_targets(params, classification=...)` checks `to_name`

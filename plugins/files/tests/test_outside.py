@@ -90,7 +90,7 @@ def test_outside_folder_is_refused(s, tmp_path):
         assert e.code == "OUTSIDE_NOT_A_FILE" and "copy-in" in e.hint
 
 
-def test_outside_format_is_checked_before_copying(s, tmp_path):
+def test_outside_format_is_validated_before_copying(s, tmp_path):
     """What the format needs is checked before anything is copied: an XML file's records, a
     file's format, an Excel 97-2003 workbook."""
     source = tmp_path / "feed.xml"
@@ -114,7 +114,7 @@ def test_outside_without_an_extension_reads_with_format(s, tmp_path):
     assert res.value.num_rows == 1
 
 
-def test_outside_to_is_checked_before_copying(s, tmp_path):
+def test_outside_to_is_validated_before_copying(s, tmp_path):
     """The call's own `to=` write is planned before the file is copied, so a refused write
     copies nothing: a missing lake, or a lake looser than the rows."""
     source = tmp_path / "orders.csv"

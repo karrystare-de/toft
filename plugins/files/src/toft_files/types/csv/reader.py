@@ -523,9 +523,6 @@ class _Stats:
     scale: int = 0  # the widest fraction
     nanos: bool = False  # a time with more than 6 digits of fraction
 
-    def _checked(self) -> dict[str, pa.DataType]:
-        return _time_types(self.nanos)
-
     def decide(self) -> tuple[pa.DataType, bool]:
         """The column's type, and whether it is text only because no exact type holds it."""
         import pyarrow as pa
@@ -545,7 +542,8 @@ class _Stats:
             return pa.string(), True
         if "number" in kinds:
             return pa.string(), True
-        return next((t for k, t in self._checked().items() if k in kinds), pa.string()), False
+        times = _time_types(self.nanos)
+        return next((t for k, t in times.items() if k in kinds), pa.string()), False
 
 
 class _Plan:
