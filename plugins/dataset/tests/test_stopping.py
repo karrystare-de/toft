@@ -56,21 +56,29 @@ def test_ctrl_c_in_a_merge_leaves_a_whole_table_that_the_same_merge_completes(
     t, monkeypatch, presses
 ):
     """The run is recorded as cancelled, though the merge may have gone through: deltalake looks
-    for no Ctrl-C while it merges."""
-    real, begun = deltalake.DeltaTable.merge, threading.Event()
+    for no Ctrl-C while it merges. It gets no row before Ctrl-C is pressed, so that it can't be
+    done by then."""
+    real = deltalake.DeltaTable.merge
+    begun, pressed = threading.Event(), threading.Event()
 
     def merging(self: Any, source: Any, *args: Any, **kwargs: Any) -> Any:
         def rows() -> Any:
             for batch in source:
                 begun.set()
+                assert pressed.wait(30)
                 yield batch
 
         given = pa.RecordBatchReader.from_batches(source.schema, rows())
         return real(self, given, *args, **kwargs)
 
+    def merges() -> bool:
+        if begun.is_set():
+            pressed.set()
+        return begun.is_set()
+
     monkeypatch.setattr(deltalake.DeltaTable, "merge", merging)
     how = {"mode": "merge", "keys": ["id"]}
-    with ctrl_c(begun.is_set, presses):
+    with ctrl_c(merges, presses):
         write(t, "sales.orders", with_ids(*range(1, 20_000)), **how)
     (run, *_) = ok(t.dispatch("runs.list", limit=1)).report["runs"]
     assert (run["operation"], run["status"]) == ("dataset.write", "cancelled")
