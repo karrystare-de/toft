@@ -90,7 +90,7 @@ def _lines(index: int, item: Input, plan: JsonRows) -> Iterator[Record]:
                 text = line.decode("utf-8")
                 if not text.strip():
                     continue
-                value = plan.loads(text)
+                value = plan.loads(text, f"{item.label}, line {number}")
             except (UnicodeDecodeError, json.JSONDecodeError):
                 raise bad(
                     "JSON_BAD_LINE",
@@ -106,7 +106,7 @@ def _document(index: int, item: Input, plan: JsonRows) -> Iterator[Record]:
     if (line := too_deep(data)) is not None:
         raise deep(item.label, line)
     try:
-        document = plan.loads(data.decode("utf-8-sig"))
+        document = plan.loads(data.decode("utf-8-sig"), item.label)
     except UnicodeDecodeError:
         raise bad(
             CODE,

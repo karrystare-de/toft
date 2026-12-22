@@ -24,7 +24,7 @@ def table(
     options = JsonOptions(**more.pop("options", {}))
     found = [] if warnings is None else warnings
     rows = JsonRows(options, found.append, ["the answer"], **more)
-    values = rows.records(rows.loads(document), "the answer")
+    values = rows.records(rows.loads(document, "the answer"), "the answer")
     records = [Record(0, f"record {n}", v) for n, v in enumerate(values, 1)]
     schema = rows.infer(records[:sample])
     return pa.Table.from_batches([rows.batch(records, schema)] if records else [], schema=schema)
@@ -197,6 +197,40 @@ def test_a_type_set_by_the_caller_holds_a_number_or_refuses_it(type_, value, got
     else:
         column = table(document, options={"types": {"v": type_}}).column("v")
         assert column.to_pylist() == [got]
+
+
+# -- text cut in the middle of a character -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("escaped", "read"),
+    [
+        (r"cut \ud83d", "cut \ufffd"),  # half of an emoji: Arrow takes no such text
+        (r"\uDE00 cut", "\ufffd cut"),
+        (r"\ud83d\ud83d\ude00", "\ufffd\U0001f600"),
+        (r"\ud83dx\ude00", "\ufffdx\ufffd"),
+        (r"\ud83d\ude00", "\U0001f600"),  # whole
+        (r"C:\\ud83d", r"C:\ud83d"),  # an escaped backslash, and letters
+    ],
+)
+def test_half_a_character_is_read_as_the_replacement_character(escaped, read):
+    for document in (f'[{{"v": "{escaped}"}}]', f'[{{"{escaped}": "x"}}]'):
+        for flatten in ("dotted", "struct", "none"):
+            warnings: list[Issue] = []
+            got = str(table(document, warnings, options={"flatten": flatten}).to_pylist()[0])
+            assert read.replace("\\", "") in got.replace("\\", "")
+            told = [w.code for w in warnings]
+            assert told == (["JSON_BROKEN_TEXT"] if "\ufffd" in read else [])
+
+
+def test_broken_text_is_told_once_with_its_place_and_never_shown():
+    warnings: list[Issue] = []
+    rows = JsonRows(JsonOptions(), warnings.append, ["a.jsonl"])
+    for number in (4, 5):
+        assert rows.loads(r'"secret \ud83d"', f"a.jsonl, line {number}") == "secret \ufffd"
+    (told,) = warnings
+    assert told.message.startswith("a.jsonl, line 4: ") and told.hint
+    assert "secret" not in f"{told.message} {told.hint}"
 
 
 # -- the limits --------------------------------------------------------------------------------

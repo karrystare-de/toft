@@ -4348,7 +4348,8 @@ Excel and XML came with Task 23b (below).
   which DuckDB guessed, stay text: the order cannot be told from the values.
 - **JSON.** The old reader, with `types` setting single columns (an unknown one is
   `COLUMN_NOT_FOUND`) rather than the whole schema, `JSON_TYPE_WIDENED` naming the column in
-  its message (one code), `NaN` and `Infinity` kept as text, and no message quoting a value.
+  its message (one code), `NaN` and `Infinity` kept as text, half a character read as U+FFFD
+  with `JSON_BROKEN_TEXT`, and no message quoting a value.
   Text is cast only into a column `types` sets: in a column the sample made a number or a
   bool it is `SCHEMA_DRIFT` naming its record, so `"0012"` never becomes 12. Decimals are
   `decimal128(38, widest scale)`, as CSV's *(PR 7a1 final review: a precision from the

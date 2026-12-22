@@ -105,6 +105,15 @@ def test_a_document_that_is_no_list_of_records_says_where_the_lists_are(s):
     assert error(fetch(s, "scalars.jsonl")).code == "NOT_RECORDS"
 
 
+def test_half_a_character_is_read_with_a_warning_naming_the_line(s):
+    put(s, "cut.jsonl", '{"a": "ok"}\n{"a": "hunter2 \\ud83d"}\n')
+    res = ok(fetch(s, "cut.jsonl"))
+    assert res.value.column("a").to_pylist() == ["ok", "hunter2 \ufffd"]
+    (told,) = res.warnings
+    assert told.code == "JSON_BROKEN_TEXT" and "cut.jsonl, line 2" in told.message
+    assert "hunter2" not in f"{told.message} {told.hint}"
+
+
 def test_unreadable_json_names_the_line_never_the_content(s):
     put(s, "broken.json", '[{"a": 1},\n {"a": hunter2}]')
     res = fetch(s, "broken.json")

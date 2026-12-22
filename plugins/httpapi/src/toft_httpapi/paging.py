@@ -193,7 +193,7 @@ class Pages:
                 "Check that `path` is the data's own endpoint.",
             )
         try:
-            return self._rows.loads(data.decode("utf-8-sig"))
+            return self._rows.loads(data.decode("utf-8-sig"), label)
         except UnicodeDecodeError:
             why = "is not UTF-8 text"
         except json.JSONDecodeError as exc:

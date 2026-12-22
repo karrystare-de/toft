@@ -205,7 +205,8 @@ list of records (or whose `records` names none), or a record that is not an obje
 - A pattern's files need the keys of the first file with records, each in some record
   (`SCHEMA_MISMATCH` otherwise); a file with no records adds nothing.
 - A bad line is `JSON_BAD_LINE` with its number; a key twice in one object warns
-  `JSON_DUPLICATE_KEY` (the last value is kept).
+  `JSON_DUPLICATE_KEY` (the last value is kept). Text cut in the middle of a character (a lone
+  `\ud83d`) is read with the replacement character there, and warns `JSON_BROKEN_TEXT`.
 - A document or line that nests more than 256 deep is `JSON_TOO_DEEP`, found before it is
   parsed: no data nests that deep, and parsing costs time and stack for each level.
 

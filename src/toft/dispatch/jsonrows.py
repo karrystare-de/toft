@@ -6,7 +6,8 @@ become `a.b.c` columns, lists and empty objects JSON text), `struct` (Arrow stru
 (one `json` text column). The types come from the sample its caller gives `infer`; `types`
 sets a column's instead. Numbers never pass through float: `loads` parses with `Decimal` and
 Python's exact integers, and a number neither holds (thousands of digits, an exponent of
-billions) stays text. A record after the sample is held to its types: a value one of them would
+billions) stays text. Half a character is read as the replacement character, with a
+JSON_BROKEN_TEXT warning. A record after the sample is held to its types: a value one of them would
 change, or a key the sample had not at any depth, is SCHEMA_DRIFT (`toft.dispatch.jsonvalues`
 says which pyarrow would change quietly); a text column takes another kind's text, with the
 JSON_TYPE_WIDENED warning the sample would have given.
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -43,6 +45,15 @@ SameColumns = Callable[[int, int, Sequence[str], Sequence[str]], None]
 INT64 = (-(2**63), 2**63 - 1)  # the whole numbers int64 holds
 MAX_DEPTH = 256  # no data nests deeper; a document that does would cost time and stack per level
 _DIGITS = 4000  # a whole number longer is a Decimal: int() refuses one past 4300 digits
+# half of a character JSON writes as two (`\ud83d\ude00`), or either half of a whole one; then
+# every escape, a whole character's pair as one, `half` for a half alone
+_MAY_BE_HALF = re.compile(r"\\u[dD][89a-fA-F]")
+_HEX = "[0-9a-fA-F]"
+_ESCAPES = re.compile(
+    rf"\\(?:u[dD][89abAB]{_HEX}{{2}}\\u[dD][c-fC-F]{_HEX}{{2}}"
+    rf"|(?P<half>u[dD][89a-fA-F]{_HEX}{{2}})|.)",
+    re.DOTALL,
+)
 _LOOK = 64 * 1024  # bytes of a document looked at at a time
 _NOT_BRACKETS = bytes(b for b in range(256) if b not in b"[]{}")
 _STEP = {ord("["): 1, ord("{"): 1, ord("]"): -1, ord("}"): -1}
@@ -153,6 +164,7 @@ class JsonRows:
         self.options, self.warn, self.labels = options, warn, labels
         self.flatten = options.flatten
         self._same_columns, self._limits, self._name_keys = same_columns, limits, name_keys
+        self._broken_text = False  # half a character was told of
         self._twice: set[str] = set()  # duplicate keys warned about, once each
         self.first = 0  # the input the columns come from: the first with records
         self.names: list[str] = []
@@ -164,7 +176,12 @@ class JsonRows:
         self._text: dict[str, Set[str]] = {}  # the kinds each text column takes unsaid
         self._sampled = 0  # the records the types came from
 
-    def loads(self, text: str) -> Any:
+    def loads(self, text: str, where: str) -> Any:
+        """The JSON value `text` is; `where` names its place in a warning. Text cut in the
+        middle of a character holds the replacement character there: no Arrow text can hold
+        half of one, and one cut name is no reason to lose the rest."""
+        if _MAY_BE_HALF.search(text):
+            text = self._whole_characters(text, where)
         # NaN and Infinity (not JSON, yet written by some tools) stay text, never a float
         hooks: dict[str, Any] = {"parse_constant": str, "object_pairs_hook": self._pairs}
         try:
@@ -173,6 +190,30 @@ class JsonRows:
             raise
         except (ValueError, InvalidOperation):  # a number int or Decimal can't hold
             return json.loads(text, parse_float=_decimal, parse_int=_whole, **hooks)
+
+    def _whole_characters(self, text: str, where: str) -> str:
+        halves = 0
+
+        def escape(found: re.Match[str]) -> str:
+            nonlocal halves
+            if found["half"] is None:
+                return found[0]
+            halves += 1
+            return r"\ufffd"
+
+        text = _ESCAPES.sub(escape, text)
+        if halves and not self._broken_text:
+            self._broken_text = True
+            self.warn(
+                Issue(
+                    "JSON_BROKEN_TEXT",
+                    f"{where}: a text holds half of a character, read as the replacement "
+                    "character (U+FFFD)",
+                    "It was cut in the middle of a character (an emoji, often) where the JSON "
+                    "was made: fix it there if that text matters. Said once for a read.",
+                )
+            )
+        return text
 
     def records(self, document: Any, label: str) -> list[Any]:
         """The records of a whole document: its top-level list, or the list at `records`."""

@@ -200,6 +200,15 @@ def test_a_later_decimal_never_loses_its_fraction(s, server, crm):
     assert res.value.column("price").to_pylist()[-1] == Decimal("0.99")
 
 
+def test_half_an_emoji_is_read_and_told_as_the_answer_s_fault(s, server, crm):
+    server.on("/base/o", answer(rb'[{"id": 1, "text": "hunter2 \ud83d"}]'))
+    res = ok(s.dispatch("httpapi.fetch_all", profile=crm, path="o"))
+    assert res.value.to_pylist() == [{"id": 1, "text": "hunter2 \ufffd"}]
+    (told,) = res.warnings
+    assert told.code == "JSON_BROKEN_TEXT" and "page 1" in told.message
+    assert "hunter2" not in f"{told.message} {told.hint}"
+
+
 def test_a_nested_key_first_seen_on_a_later_page_is_never_dropped(s, server, crm):
     first = answer({"items": [{"a": {"b": 1}}], "meta": {"next": "c"}})
     late = answer({"items": [{"a": {"b": 2, "hunter2": 3}}], "meta": {}})
