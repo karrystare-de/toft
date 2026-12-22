@@ -29,7 +29,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.recent": {},
     "artifacts.related": {"id": "{artifact}", "depth": 2},
     "artifacts.saved": {"counted": True},
-    "artifacts.search": {"text": "raw", "part": True},
+    "artifacts.search": {"text": "raw", "part": True, "wide": True},
     "artifacts.types": {},
     "runs.counts": {"all": True},
     "runs.list": {"all": True, "wide": True},

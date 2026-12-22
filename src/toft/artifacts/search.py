@@ -41,6 +41,10 @@ class SearchParams(FilterParams):
             "name."
         },
     )
+    wide: bool = field(
+        default=False,
+        metadata={"help": "More columns: kind, stage, tags, when it changed, and read-only."},
+    )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
 
 
@@ -95,7 +99,11 @@ class Search(Read):
         # each level's index ranks its own artifacts; merged, a tie goes to the newer change
         found.sort(key=lambda pair: (pair[0].row.updated_at, pair[0].row.id), reverse=True)
         found.sort(key=lambda pair: pair[0].rank)
-        return {"artifacts": [self.line(levels, hit, at) for hit, at in found[: p.limit]]}
+        lines = [
+            self.line(levels, hit, at) | (more(at) if p.wide else {})
+            for hit, at in found[: p.limit]
+        ]
+        return {"artifacts": lines}
 
     @staticmethod
     def by_name(
@@ -134,6 +142,17 @@ class Search(Read):
             "status": hit.row.status,
             "snippet": snippet(hit),
         }
+
+
+def more(at: Found) -> Report:
+    """What a wide search adds to a hit's line."""
+    return {
+        "kind": at.row.kind,
+        "stage": at.row.stage,
+        "tags": ", ".join(at.row.tags),
+        "updated_at": at.row.updated_at,
+        "read_only": at.personal,
+    }
 
 
 HANDLERS = (Search,)

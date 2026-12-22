@@ -434,6 +434,14 @@ def test_a_name_that_holds_it_inside_comes_after_every_match_and_once(s):
     assert names(s, "straS", part=True) == names(s, "STRASS", part=True) == ["Straße"]
 
 
+def test_a_wide_search_says_what_a_result_is(s):
+    aid = reg(s, "ledger", "note", tags=["ops"], kind="design", stage="building")
+    (hit,) = hits(s, "ledger", wide=True)
+    assert (hit["id"], hit["kind"], hit["stage"], hit["tags"]) == (aid, "design", "building", "ops")
+    assert hit["updated_at"].endswith("+00:00") and hit["read_only"] is False
+    assert "kind" not in hits(s, "ledger")[0]
+
+
 def test_part_keeps_to_the_filters_and_the_levels(home):
     with Session("personal") as me:
         reg(me, "ledger mine")

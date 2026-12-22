@@ -18,6 +18,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 import urllib.parse
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -31,7 +32,8 @@ from toft import __version__
 from toft.console.guard import HERE, Guard, Refusal
 from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession
 from toft.console.pages import Pages
-from toft.console.screens import ROUTES, Action, Asked, Route
+from toft.console.screens import ROUTES, Action, Asked, Place, Route
+from toft.console.starts import Starts
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -107,6 +109,8 @@ class Console:
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
         self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
+        self.starts = Starts(open_session)
+        self._open_reader = open_reader
         self.link_used: Callable[[], None] = _nothing
         self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -169,9 +173,15 @@ class Console:
             self._loop.call_soon_threadsafe(self._stopped.set)
 
     def close(self) -> None:
-        """Close the socket and every level's session: `serve` does as it ends."""
+        """Close the socket and every session: `serve` does as it ends."""
         self._socket.close()
+        by = time.monotonic() + self.limits.close_s
+        self.starts.stop()
         self.levels.close(self.limits.close_s)
+        self.starts.closed(by)
+
+    def place(self, level: str) -> Place:
+        return Place(level, self._open_reader, self.starts)
 
 
 def _listen() -> socket.socket:
@@ -369,7 +379,7 @@ class _Handler(RequestHandler):
 
         def work(session: LevelSession) -> dict[str, Any]:
             kind = Asked if route.method == "GET" else Action
-            asked = kind(session, named, given)
+            asked = kind(session, named, given, self.console.place(level))
             report = route.answer(asked)
             return {**report, "warnings": [_shown(w) for w in asked.warnings]}
 

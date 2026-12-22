@@ -1,0 +1,458 @@
+"""Every operation as a form (ticket 47, criterion 3): which ones a page offers, the fields they
+have, what keeps a call from starting, and a call that is started: once, in a session of its
+own, with its run and its answer to ask for."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import pytest
+
+from toft.cli.main import main
+from toft.console import starts
+from toft.console.screens import commands
+from toft.console.server import Limits
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import cli_value, describe
+from toft.core.tenant import toft_home
+from toft.dispatch import OperationInfo
+from toft.session import Session, operations
+from toft.testing import MemorySecrets
+from toft.vault.configs import VaultConfig
+
+from .conftest import (
+    START_S,
+    Browser,
+    FakeSession,
+    Setup,
+    failed,
+    make_tenants,
+    over_own_sessions,
+    result,
+)
+
+ACME = "/api/levels/acme/"
+MARKER = "Zq7-plum-orchard-9931"
+OFFERED = [
+    o for o in operations()
+    if not (o.hidden or o.child_only) and o.needs_tenant and commands.why_not(o) is None
+]  # fmt: skip
+
+
+def until[T](find: Callable[[], T | None]) -> T:
+    """What `find` finds, asked again until it does."""
+    by = time.monotonic() + START_S
+    while (found := find()) is None:
+        assert time.monotonic() < by, "it did not come"
+        time.sleep(0.02)
+    return found
+
+
+def begin(browser: Browser, operation: str, once: str = "k1", confirmed=None, **params: Any):
+    body = {"params": params, "once": once, "confirmed": confirmed}
+    return browser.post(f"{ACME}commands/{operation}/start", body)
+
+
+def ended(browser: Browser, started_id: str) -> dict[str, Any]:
+    """The answer of a started call, once it has ended."""
+
+    def ask() -> dict[str, Any] | None:
+        said = browser.get(f"{ACME}started/{started_id}").json()
+        assert "error" not in said, said
+        return said if said["ended"] else None
+
+    return until(ask)
+
+
+def ran(up: Setup, operation: str) -> list[dict[str, Any]]:
+    return [params for _, name, params in up.calls if name == operation]
+
+
+# -- which operations -----------------------------------------------------------------------------
+
+
+def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(start):
+    listed = start().browser.get(f"{ACME}commands").json()["operations"]
+    assert [o["name"] for o in listed] == sorted(o.name for o in OFFERED)
+    by_name = {o["name"]: o for o in listed}
+    assert by_name["db.download"]["in"] == "runtime"
+    assert "archived" not in by_name["storage.gc"]["help"] and by_name["storage.gc"]["tier"] == "S1"
+    for left_out in ("db.fetch_all", "files.fetch_many", "dataset.write", "storage.entries",
+                     "vault.secret", "sessions.open", "tenant.create"):  # fmt: skip
+        assert left_out not in by_name
+
+
+@pytest.mark.parametrize(
+    ("operation", "code", "says"),
+    [
+        ("db.fetch_all", "OPERATION_NOT_OFFERED", "s.db.fetch_all(...)"),
+        ("db.fetch_many", "OPERATION_NOT_OFFERED", "toft db fetch_many"),
+        ("dataset.write", "OPERATION_NOT_OFFERED", "s.dataset.write(...)"),
+        ("artifacts.fnd", "UNKNOWN_OPERATION", "artifacts.find"),
+        ("vault.secret", "UNKNOWN_OPERATION", "toft --help"),
+        ("artifacts.register", "UNKNOWN_OPERATION", "toft --help"),
+        ("sessions.cancel_job", "UNKNOWN_OPERATION", "toft --help"),
+        ("tenant.archive", "UNKNOWN_OPERATION", "toft --help"),
+    ],
+)
+def test_one_a_page_does_not_offer_is_refused_by_the_server_too(start, operation, code, says):
+    up = start()
+    replies = [
+        up.browser.get(f"{ACME}commands/{operation}"),
+        up.browser.get(f"{ACME}commands/{operation}/names?field=id"),
+        begin(up.browser, operation),
+    ]
+    for reply in replies:
+        assert reply.error["code"] == code and says in reply.error["hint"]
+    assert up.calls == []
+
+
+# -- its form -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("info", OFFERED, ids=lambda o: o.name)
+def test_a_form_has_the_fields_and_defaults_the_cli_has(start, info: OperationInfo):
+    form = start().browser.get(f"{ACME}commands/{info.name}").json()
+    assert (form["name"], form["help"], form["tier"]) == (info.name, info.help, info.safety_tier)
+    fields = describe(info.params_cls)
+    assert [f["name"] for f in form["fields"]] == [f.name for f in fields]
+    for shown, f in zip(form["fields"], fields, strict=True):
+        assert shown["kind"] in ("text", "choice", "flag", "list", "pairs")
+        assert (shown["required"], shown["secret"], shown["help"]) == (f.required, f.secret, f.help)
+        assert shown["asked"] or not (f.required or f.ask)
+        # giving a default is giving nothing: it is read as the default itself
+        if shown["default"] is not None and shown["kind"] in ("text", "choice"):
+            assert cli_value(shown["default"], f.type) == f.default
+
+
+def test_a_field_is_typed_as_it_is_read(start):
+    def fields(operation: str) -> dict[str, dict[str, Any]]:
+        form = start().browser.get(f"{ACME}commands/{operation}").json()
+        return {f["name"]: f for f in form["fields"]}
+
+    find = fields("artifacts.find")
+    assert find["limit"]["kind"] == "text" and find["limit"]["default"] == "100"
+    assert find["exact"]["kind"] == "flag" and find["exact"]["default"] == "no"
+    assert find["unsorted"]["kind"] == "choice" and find["unsorted"]["choices"] == ["yes", "no"]
+    assert find["tags"]["kind"] == "list" and find["type"]["names"]
+    assert "researching" in find["stage"]["choices"] and find["stage"]["default"] is None
+    download = fields("db.download")
+    assert download["binds"]["kind"] == "pairs" and download["csv"]["kind"] == "text"
+    assert download["to_name"]["asked"] and not download["to_name"]["required"]
+    add = fields("vault.add")
+    assert add["secret"]["secret"] and add["secret"]["asked"]
+    assert fields("vault.export")["passphrase"]["confirm"]
+    run = fields("storage.run")
+    assert run["task"]["names"] and run["task"]["names_need"] == ["scope"]
+
+
+def test_a_field_offers_the_names_the_shell_completes(real):
+    with Session("acme") as s:
+        for scope in ("raw/orders", "raw/stock", "ledger"):
+            s.dispatch("storage.create", scope=scope, kind="folder").raise_for_error()
+        before = len(s.dispatch("runs.list", limit=100).report["runs"])
+
+        def names(operation: str, **query: str) -> list[str]:
+            text = "&".join(f"{k}={v}" for k, v in query.items())
+            return real.get(f"{ACME}commands/{operation}/names?{text}").json()["names"]
+
+        assert names("storage.trash", field="scope", typed="ra") == ["raw/orders", "raw/stock"]
+        assert names("storage.trash", field="scope", typed="ORDER") == ["raw/orders"]
+        assert names("artifacts.tag", field="id", typed="edg") == ["ledger"]
+        assert names("artifacts.tag", field="id") == ["ledger", "raw/stock", "raw/orders"]
+        assert "artifacts.find" in names("runtimes.explain", field="operation", typed="artifacts.")
+        assert names("storage.run", field="task") == []  # a project's tasks need the project
+        assert len(s.dispatch("runs.list", limit=100).report["runs"]) == before
+    no_field = real.get(f"{ACME}commands/vault.add/names?field=secret")
+    assert no_field.error["code"] == "INVALID_REQUEST"
+
+
+# -- what keeps it from starting -------------------------------------------------------------------
+
+
+def test_each_wrong_or_missing_value_is_said_on_its_field_and_nothing_runs(start, capsys):
+    up = start()
+    said = begin(up.browser, "artifacts.find", limit="many", stage="buildng", sise="1").json()
+    assert said["started"] is None
+    problems = {p["field"]: p for p in said["problems"]}
+    assert problems.keys() == {"limit", "stage", "sise"}
+    assert "--limit 100" in problems["limit"]["hint"] and "building" in problems["stage"]["hint"]
+    missing = begin(up.browser, "artifacts.link", source="a").json()["problems"]
+    assert {p["field"] for p in missing} == {"type", "target"}
+    assert up.calls == [] and [s.level for s in up.opened] == ["acme"]
+    # as the CLI says it
+    make_tenants("acme")
+    main(["--tenant", "acme", "artifacts", "find", "--limit", "many", "--json"])
+    (error,) = json.loads(capsys.readouterr().out)["errors"]
+    assert problems["limit"]["message"].split(": ")[1] in error["message"]
+
+
+def test_a_value_is_read_as_the_command_lines_words(start):
+    up = start()
+    said = begin(
+        up.browser, "artifacts.find", limit="5", exact="yes", name="x", tags=["a", "b/c"]
+    ).json()
+    assert said["problems"] == [] and ended(up.browser, said["started"])["status"] == "success"
+    (given,) = ran(up, "artifacts.find")
+    assert given == {"limit": "5", "exact": "yes", "name": "x", "tags": ["a", "b/c"]}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"params": {}},
+        {"params": [], "once": "k"},
+        {"params": {}, "once": ""},
+        {"params": {}, "once": 7},
+        {"params": {}, "once": "k" * 65},
+    ],
+)
+def test_a_start_without_its_params_and_its_key_is_refused(start, body):
+    up = start()
+    reply = up.browser.post(f"{ACME}commands/artifacts.types/start", body)
+    assert reply.error["code"] == "INVALID_REQUEST" and up.calls == []
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "says"),
+    [
+        ("storage.gc", {}, ["deleted for good"]),
+        ("storage.command", {"scope": "p", "args": ["x"]}, ["can't take back"]),
+        ("runtimes.remove", {"name": "etl"}, ["goes to the trash"]),
+        ("files.pack", {"scope": "a", "names": ["b"], "to_scope": "c", "if_exists": "overwrite"},
+         ["is replaced"]),
+        ("artifacts.views", {"action": "delete", "name": "v"}, ["saved view is deleted"]),
+        ("vault.archive", {"name": "erp"}, ["its secret is deleted"]),
+    ],
+)  # fmt: skip
+def test_what_deletes_or_replaces_asks_first_with_what_it_does(start, operation, params, says):
+    up = start()
+    first = begin(up.browser, operation, **params).json()
+    assert first["started"] is None and first["problems"] == []
+    assert len(first["asks"]) == len(says)
+    for sentence, part in zip(first["asks"], says, strict=True):
+        assert part in sentence
+    # what was confirmed is what this call does: another sentence, or none, is asked again
+    assert begin(up.browser, operation, confirmed=["Something else."], **params).json() == first
+    assert begin(up.browser, operation, confirmed=True, **params).json() == first
+    assert up.calls == []
+    said = begin(up.browser, operation, confirmed=first["asks"], **params).json()
+    ended(up.browser, said["started"])
+    assert len(ran(up, operation)) == 1
+
+
+def test_a_dry_run_and_what_can_be_undone_ask_nothing(start):
+    up = start()
+    assert begin(up.browser, "storage.gc", "a", dry_run="yes").json()["started"]
+    assert begin(up.browser, "artifacts.tag", "b", id="x", tags=["y"]).json()["started"]
+
+
+# -- a started call -------------------------------------------------------------------------------
+
+
+def test_a_double_click_starts_it_once(start):
+    up = start()
+    together = threading.Barrier(4, timeout=START_S)
+
+    def click() -> str:
+        together.wait()
+        return begin(up.browser, "storage.create", "k1", scope="raw").json()["started"]
+
+    with ThreadPoolExecutor(4) as pool:
+        ids = {f.result() for f in [pool.submit(click) for _ in range(4)]}
+    ended(up.browser, ids.pop())
+    assert ids == set() and len(ran(up, "storage.create")) == 1
+    again = begin(up.browser, "storage.create", "k2", scope="raw").json()["started"]
+    ended(up.browser, again)
+    assert len(ran(up, "storage.create")) == 2
+
+
+def test_the_same_key_in_another_level_is_another_call(start):
+    up = start()
+    body = {"params": {}, "once": "k1"}
+    acme = up.browser.post(f"{ACME}commands/artifacts.types/start", body).json()["started"]
+    beta = up.browser.post("/api/levels/beta/commands/artifacts.types/start", body)
+    assert acme != beta.json()["started"]
+    # and no page of another level is told of it
+    gone = up.browser.get(f"/api/levels/beta/started/{acme}")
+    assert gone.error["code"] == "STARTED_NOT_FOUND" and "Runs and jobs" in gone.error["hint"]
+
+
+@pytest.fixture
+def slow() -> Iterator[tuple[threading.Event, threading.Event, Callable[..., Any]]]:
+    """An operation's answer that waits: (it runs, let it end, the answer)."""
+    runs, go = threading.Event(), threading.Event()
+
+    def answer(session, **params):
+        runs.set()
+        assert go.wait(START_S)
+        return {"made": "raw"}
+
+    yield runs, go, answer
+    go.set()
+
+
+def test_a_long_call_holds_up_nothing_else_of_its_level(start, slow):
+    runs, go, answer = slow
+    listed = {"runs": [{"run_id": "R1"}]}
+    up = start({"storage.create": answer, "runs.list": listed}, limits=Limits(busy_s=5))
+    started = begin(up.browser, "storage.create", scope="raw").json()["started"]
+    assert runs.wait(START_S)
+    assert up.browser.get(f"{ACME}sessions").status == 200  # while it runs
+    said = up.browser.get(f"{ACME}started/{started}").json()
+    assert (said["ended"], said["run_id"]) == (False, "R1")
+    own = next(s for s in up.opened if ("dispatch", "storage.create", {"scope": "raw"}) in s.calls)
+    asked = [p for _, name, p in up.opened[0].calls if name == "runs.list"]
+    assert own is not up.opened[0] and asked[-1] == {"session": own.token, "limit": 1}
+    go.set()
+    assert ended(up.browser, started)["report"] == {"made": "raw"}
+    until(lambda: own.closed or None)  # and its session closes
+
+
+def test_the_console_stops_with_a_call_that_runs(start, slow):
+    runs, _, answer = slow
+    up = start({"storage.create": answer}, limits=Limits(close_s=0.2))
+    begin(up.browser, "storage.create", scope="raw")
+    assert runs.wait(START_S)
+    up.stop()
+    assert all(s.closed for s in up.opened)
+
+
+def test_only_so_many_run_at_once(start, slow, monkeypatch):
+    monkeypatch.setattr(starts, "AT_ONCE", 2)
+    _, go, answer = slow
+    up = start({"storage.create": answer})
+    first = [begin(up.browser, "storage.create", k, scope="raw").json()["started"] for k in "ab"]
+    refused = begin(up.browser, "storage.create", "c", scope="raw")
+    assert refused.error["code"] == "TOO_MANY_STARTED" and refused.status == 500
+    go.set()
+    for one in first:
+        ended(up.browser, one)
+    until(lambda: begin(up.browser, "storage.create", "c", scope="raw").json().get("started"))
+
+
+def test_a_session_that_does_not_open_is_said_and_the_next_start_tries_again(start):
+    opened: list[FakeSession] = []
+
+    def open_session(level: str) -> FakeSession:
+        if len(opened) == 1:
+            opened.append(FakeSession(level, {}))
+            raise HandlerError(ErrorCategory.CONFLICT, "TENANT_LOCKED", "held", "Unset it.")
+        opened.append(FakeSession(level, {}))
+        return opened[-1]
+
+    up = start(open_session=open_session)
+    said = begin(up.browser, "artifacts.types").json()
+
+    def refused() -> dict[str, Any] | None:
+        reply = up.browser.get(f"{ACME}started/{said['started']}")
+        return None if reply.status == 200 else reply.error
+
+    assert until(refused) == {"code": "TENANT_LOCKED", "message": "held", "hint": "Unset it."}
+    again = begin(up.browser, "artifacts.types", "k2").json()["started"]
+    assert ended(up.browser, again)["status"] == "success"
+
+
+def test_a_refusal_goes_to_the_field_it_is_about(start):
+    needs = failed("files.show", "INVALID_PARAMS", ErrorCategory.INVALID_INPUT, "`dir` is not one")
+    up = start({"files.show": needs, "storage.show": failed(
+        "storage.show", "SCOPE_NOT_FOUND", ErrorCategory.NOT_FOUND)})  # fmt: skip
+    one = ended(up.browser, begin(up.browser, "files.show", scope="a", name="b").json()["started"])
+    assert (one["status"], one["errors"][0]["field"]) == ("failed", "dir")
+    two = ended(up.browser, begin(up.browser, "storage.show", "k2", scope="a").json()["started"])
+    assert two["errors"][0]["field"] is None and two["errors"][0]["hint"] == "Do this."
+    fields = describe(next(o for o in operations() if o.name == "files.fetch_all").params_cls)
+    assert commands.blamed(Issue("FORMAT_REQUIRED", "which?"), fields) == "format"
+
+
+def test_a_long_report_is_cut_and_one_too_large_is_left_out(start):
+    rows = [{"n": n} for n in range(500)]
+    up = start({"artifacts.types": {"types": rows}, "artifacts.recent": {"text": "x" * 600_000}})
+    one = ended(up.browser, begin(up.browser, "artifacts.types").json()["started"])
+    assert len(one["report"]["types"]) == 200 and one["cut"] == {"types": 500}
+    two = ended(up.browser, begin(up.browser, "artifacts.recent", "k2").json()["started"])
+    assert two["report"] is None
+
+
+def test_a_reports_text_that_looks_like_a_secret_is_hidden(start):
+    up = start({"storage.run": {"output": [f"password={MARKER}"], "more": {"a": f"pwd={MARKER}"}}})
+    started = begin(up.browser, "storage.run", scope="p", task="t").json()["started"]
+    assert MARKER not in json.dumps(ended(up.browser, started))
+
+
+# -- over toft's own sessions ----------------------------------------------------------------------
+
+
+def test_a_started_call_is_a_recorded_run_that_history_shows(real):
+    started = begin(real, "storage.create", scope="raw", kind="folder").json()["started"]
+    said = ended(real, started)
+    assert said["status"] == "success" and said["report"]["name"] == "raw"
+    run = real.get(f"{ACME}runs/{said['run_id']}").json()
+    assert (run["operation"], run["opened_by"]) == ("storage.create", "console")
+    refused = ended(real, begin(real, "storage.show", "k2", scope="rwa").json()["started"])
+    assert "raw" in refused["errors"][0]["hint"]  # the close name, as the CLI says it
+    # an operation that history leaves out has no run to open
+    assert ended(real, begin(real, "runs.list", "k3").json()["started"])["run_id"] is None
+
+
+def test_a_secret_typed_in_a_form_is_in_no_answer_and_no_file(acme_and_beta, capfd):
+    secrets = MemorySecrets()
+    configs = {"vault": VaultConfig(secret_store=secrets)}
+    with over_own_sessions(
+        open_session=lambda level: Session(level, configs=configs, opened_by="console")
+    ) as browser:
+        params = {"name": "erp", "platform": "postgres", "secret": MARKER,
+                  "settings": ["host=db1", "database=x", "user=u"]}  # fmt: skip
+        wrong = begin(browser, "vault.add", **{**params, "classification": MARKER})
+        assert wrong.json()["problems"]
+        first = begin(browser, "vault.add", **params)
+        said = ended(browser, first.json()["started"])
+        assert said["status"] == "success", said["errors"]
+        again = begin(browser, "vault.add", "k2", **params)  # refused: the name is taken
+        taken = ended(browser, again.json()["started"])
+        assert taken["status"] == "failed"
+        shown = [
+            browser.get(f"{ACME}{path}").text
+            for path in ("commands/vault.add", "runs", f"runs/{said['run_id']}",
+                         f"runs/{taken['run_id']}", f"runs/{said['run_id']}/log")
+        ]  # fmt: skip
+    for text in (wrong.text, first.text, json.dumps(said), again.text, json.dumps(taken), *shown):
+        assert MARKER not in text
+    assert [*secrets.entries.values()] == [MARKER]  # it did reach the store
+    out = capfd.readouterr()
+    assert MARKER not in out.out + out.err
+    kept = [p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock"]
+    assert kept and not any(MARKER.encode() in p.read_bytes() for p in kept)
+
+
+def test_a_runtime_operation_started_here_is_a_job_on_the_runs_screen(acme_and_beta, start_job):
+    class Runs(Session):
+        def dispatch(self, operation, /, value=None, **params):
+            if operation != "db.probe":
+                return super().dispatch(operation, value, **params)
+            jobs.append(start_job(self))
+            assert go.wait(START_S)
+            return result(operation, {"ok": True})
+
+    jobs: list[Any] = []
+    go = threading.Event()
+    with over_own_sessions(open_session=lambda level: Runs(level, opened_by="console")) as browser:
+        try:
+            started = begin(browser, "db.probe", profile="erp").json()["started"]
+            run_id = until(lambda: browser.get(f"{ACME}started/{started}").json()["run_id"])
+            assert run_id == until(lambda: jobs[0].run_id if jobs else None)
+            listed = browser.get(f"{ACME}runs?status=running").json()["runs"]
+            assert [(r["run_id"], r["runs_in"]) for r in listed] == [(run_id, "etl")]
+            open_ = browser.get(f"{ACME}sessions").json()["sessions"]
+            assert [s["opened_by"] for s in open_ if run_id in json.dumps(s["jobs"])] == ["console"]
+            assert browser.post(f"{ACME}runs/{run_id}/cancel").status == 200
+        finally:
+            go.set()
+        ended(browser, started)
