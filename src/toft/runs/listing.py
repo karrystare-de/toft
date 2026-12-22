@@ -33,6 +33,8 @@ HISTORY_KEY = re.compile(r"[a-z_][a-z0-9_]*")  # history keys are report keys: i
 RUN_ID = re.compile(r"[0-9A-Za-z]{26}")
 NONE = "-"  # a filter's value for a run that has none: no environment, nothing kept
 ABOUT_MAX = 80  # the most characters of what a run was about that a wide list shows
+# what `toft.core.params.sanitize` writes for what it leaves out: `<redacted>`, `<3 not recorded>`
+NOT_WHOLE = re.compile(r"<redacted>|^<\d+ not recorded>$")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -278,9 +280,10 @@ def wide(row: RunRow, in_runtime: frozenset[str]) -> Report:
 
 def about(params: Mapping[str, Any]) -> str | None:
     """What a run was about, in a few words: the first text among its params, as history keeps
-    them, that is whole (nothing redacted in it); None when there is none."""
+    them, that is whole (nothing redacted in it, nor the count history keeps instead of a
+    field's values); None when there is none."""
     for value in params.values():
-        if isinstance(value, str) and value.strip() and "<redacted>" not in value:
+        if isinstance(value, str) and value.strip() and not NOT_WHOLE.search(value):
             text = " ".join(value.split())
             return text if len(text) <= ABOUT_MAX else text[: ABOUT_MAX - 1] + "…"
     return None

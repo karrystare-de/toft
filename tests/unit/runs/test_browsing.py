@@ -131,6 +131,12 @@ def test_wide_shows_no_redacted_value_and_cuts_a_long_one(s):
     assert runs(s, wide=True)[0]["about"] is None
 
 
+def test_wide_passes_over_what_history_left_out_of_the_params(s):
+    """`artifacts.find` keeps how many tags it was given, never which: that names no run."""
+    ok(s.dispatch("artifacts.find", tags=["pay"], text="orders"))
+    assert runs(s, wide=True)[0]["about"] == "orders"
+
+
 def test_wide_names_the_operation_a_child_run_is_part_of(home, reader):
     top = record(home, "etl.load")
     child = record(home, "storage.path", parent_run_id=top)
