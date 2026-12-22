@@ -59,6 +59,15 @@ def test_find_by_type_part_of_a_name_tags_text_and_status(s):
     assert "Did you mean `archived`?" in e.hint
 
 
+def test_find_gives_what_each_artifact_is_for(s):
+    """A module that lists its own artifacts (saved queries) shows their descriptions from one
+    `find`, not from a `get` of each."""
+    a, b = reg(s, "Sales Report"), reg(s, "notes 1")
+    ok(s.dispatch("artifacts.describe", id=a, text="Weekly, for Lan"))
+    found = ok(s.dispatch("artifacts.find"))["artifacts"]
+    assert {r["id"]: r["description"] for r in found} == {a: "Weekly, for Lan", b: None}
+
+
 def test_a_nested_tag_is_found_by_its_parent(s):
     a = reg(s, "awr", tags=["oracle/performance"])
     b = reg(s, "plan", tags=["oracle"])

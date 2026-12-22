@@ -5,6 +5,7 @@ Each opens the tenant's storage catalog for the call; a read opens it only if it
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -19,9 +20,17 @@ from toft.core.classification import DEFAULT_LEVEL, Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_segment
 from toft.core.params import Params
-from toft.core.personal import personal_read_only
+from toft.core.personal import (
+    PERSONAL,
+    PREFIX,
+    from_tenant,
+    personal_catalog,
+    personal_part,
+    personal_read_only,
+    refuse_change,
+)
 from toft.core.scoped_paths import ScopedPath
-from toft.core.tenant import TenantContext
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import (
     HandlerContext,
     Outcome,
@@ -47,6 +56,9 @@ from toft.storage.temp_problems import not_removed
 from toft.storage.trash import gc, restore, trash, trash_list
 
 type Report = dict[str, Any]
+
+# opens personal's catalog where it can be written, which brings it up to date
+UPGRADE = f"toft --tenant {PERSONAL} storage list"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -457,7 +469,9 @@ class ResolvePath(StorageHandler):
     """Give a scoped path inside a scope: to read, or (`--write`) to write for its owner. The
     report says the scope's kind and level (`scope_level`), and the level of what is under
     the path (`level`): no scope lies inside another, so they are one level, a scope nobody
-    classified (and a temp scope) internal. A reader rates its rows by them."""
+    classified (and a temp scope) internal. A reader rates its rows by them.
+
+    From a tenant, a module also reads its own scope of personal's (`personal:<its scope>`)."""
 
     name = "storage.path"
     params_cls = PathParams
@@ -465,10 +479,13 @@ class ResolvePath(StorageHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: PathParams = request.params
+        who = self.requester(request)
+        theirs = personal_part(p.scope) if from_tenant(self.tenant) else None
+        if request.caller is not None and who.reserved.get(theirs or "") == request.caller:
+            return self.in_personal(theirs or "", p, who)
         scope = scopes.validate_scope_name(p.scope)
         if p.write:
             self.refuse_changes(f"{self.name} --write")
-        who = self.requester(request)
         module = who.reserved.get(scope)
         warnings: tuple[Issue, ...] = ()
         if p.write and module is not None and module == request.caller:
@@ -494,6 +511,21 @@ class ResolvePath(StorageHandler):
         folder = scopes.named_folder(self.tenant.files_root, row.name)
         report = _where(row.name, row.kind, strictest(row.classification), path, folder)
         return Outcome(report=report, value=path, warnings=warnings)
+
+    def in_personal(self, scope: str, p: PathParams, who: scopes.Requester) -> Outcome:
+        """The calling module's own scope of personal, read from a tenant: for what the module
+        shows the tenant of personal's (a saved query's SQL). Any other scope of personal's
+        stays INVALID_NAME, so a param that names a scope never takes personal's files into
+        a tenant's job."""
+        refuse_change(p.write, f"{self.name} --write")
+        personal = TenantContext.at(toft_home(), PERSONAL, read_only=True)
+        catalog = personal_catalog(StorageCatalog, UPGRADE)
+        with catalog or contextlib.nullcontext() as cat:
+            row = scopes.find_scope(cat, scope, who.reserved)
+        path = scopes.scoped(personal, row, p.relative, writable=False)
+        folder = scopes.named_folder(personal.files_root, row.name)
+        level = strictest(row.classification)
+        return Outcome(report=_where(PREFIX + row.name, row.kind, level, path, folder), value=path)
 
     def in_temp(self, held: TempRow, p: PathParams, request: Request) -> tuple[ScopedPath, Path]:
         """A path in a temp scope, and its folder: only for the module it was made for, in its

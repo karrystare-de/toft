@@ -29,9 +29,11 @@ _Avoid_: database, registry, index
 
 **Search index**:
 The full-text index a catalog's search reads: of the artifacts' names, descriptions and tags
-in the artifacts catalog, and of the lookups' names, descriptions, tags and values in the
-lookups catalog. Each lives inside its catalog, changes in the same step as each row, and is
-rebuilt from the rows whenever it is out of step or damaged; it is never a catalog of its own.
+in the artifacts catalog, of the lookups' names, descriptions, tags and values in the lookups
+catalog, and of each saved query's latest SQL in the query catalog. Each lives inside its
+catalog, changes in the same step as each row, and is rebuilt from the rows (the SQL's from its
+files) by the module's doctor whenever it is out of step or damaged; it is never a catalog of
+its own.
 _Avoid_: index (alone), FTS table
 
 **Artifact**:

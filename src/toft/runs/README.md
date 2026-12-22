@@ -37,6 +37,7 @@ completion record nothing.
 | `tenant`, `environment` | Where it ran. `tenant` is `personal` for a read of personal from a tenant session; such a run is kept in the tenant's history, never personal's. |
 | `level` | `personal` for a run at personal (through `s.personal`, or in a personal session), else `tenant`. `runs list` shows it and filters on it. |
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
+| `handed_by`, `handed_to` | A saved query's `fetch_many` is two runs, neither the other's child: `query.fetch_many`, which finds the SQL, and the `db.fetch_many` it opens, whose id is the cursor. Each names the other here, and the second is `about` what the first was asked for. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
 | `opened_by`, `notebook` | What opened that session: `notebook`, `script`, `cli` or `console`; and a notebook's file name, never its folder. Empty for a run older than this was kept. |
 | `runtime` | The runtime it ran in; empty for a run in main. `runs show` and `runs list --wide` give it as `runs_in`, with `main` for main. |

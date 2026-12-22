@@ -314,9 +314,9 @@ def test_history_kept_before_toft_said_where_a_run_ran_is_read_from_its_result(h
     own = record(home, "runtimes.install")  # its own report names a runtime; it ran in main
     acme = home / "tenants" / "acme" / "catalogs" / "runs.sqlite"
     with closing(sqlite3.connect(acme)) as con:  # as schema version 1 left it
-        for index in ("runs_told_apart", "runs_by_status"):
+        for index in ("runs_told_apart", "runs_by_status", "runs_handed_by"):
             con.execute(f"DROP INDEX {index}")
-        for column in ("opened_by", "notebook", "runtime"):
+        for column in ("opened_by", "notebook", "runtime", "handed_by"):
             con.execute(f"ALTER TABLE runs DROP COLUMN {column}")
         report = json.dumps({"report": {"runtime": "other"}})
         con.execute("UPDATE runs SET result_json = ? WHERE id = ?", (report, own))
