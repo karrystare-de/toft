@@ -10,7 +10,7 @@ jobs, with the profile's secret only in the ticket.
 install, expiry, locks and the runtime executor, 31 Lake tables, read and written in main, 35
 Reading files into Arrow, 73 The lookups plugin
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "httpapi (`toft-httpapi`)", "The same verbs for every module that connects to
 something", "Shortcuts: the flows, combined", "Writing files (`FileTarget`)", "The download
