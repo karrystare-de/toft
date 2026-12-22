@@ -165,3 +165,18 @@ def test_a_declared_list_column_is_a_list_of_strings_in_arrow():
     assert table.column("features").to_pylist() == [["db[oracle]", "dataset"]]
     empty = wrap(result({"runtimes": []}), declared).to_arrow()
     assert empty.schema == table.schema and empty.num_rows == 0
+
+
+def test_a_declared_dict_column_is_compact_json_text_in_arrow():
+    """A record keyed by columns a call names (a reconcile's `key`, `{"id": 7}`) has no fixed
+    fields to type: Arrow holds it as text, and the rows still show it as given."""
+    declared = {"mismatches": {"key": dict, "column": str}}
+    rows = wrap(
+        result({"mismatches": [{"key": {"id": 7, "region": "EU"}, "column": "x"}]}), declared
+    )
+    table = rows.to_arrow()
+    assert table.schema == pa.schema([("key", pa.string()), ("column", pa.string())])
+    assert table.column("key").to_pylist() == ['{"id":7,"region":"EU"}']
+    assert rows[0]["key"] == {"id": 7, "region": "EU"}
+    empty = wrap(result({"mismatches": []}), declared).to_arrow()
+    assert empty.schema == table.schema and empty.num_rows == 0

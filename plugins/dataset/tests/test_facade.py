@@ -58,6 +58,9 @@ def test_show_s_columns_are_typed_rows(s):
 
 def test_the_facades_signatures_are_the_operations_params(s):
     for handler in toft_dataset.MODULE.handlers:
+        if handler.hidden:  # no method: dataset.read_rules
+            assert not hasattr(s.dataset, handler.name.partition(".")[2]), handler.name
+            continue
         method = getattr(s.dataset, handler.name.partition(".")[2])
         names = list(inspect.signature(method).parameters)
         want = [f.name for f in describe(handler.params_cls)]
