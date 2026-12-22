@@ -183,6 +183,44 @@ def test_a_folder_grant_allows_only_storage_write_file(make_ticket):
     assert e.value.code == "NOT_GRANTED"
 
 
+def test_a_grant_to_write_many_files_covers_exactly_the_files_it_names(make_ticket):
+    """`storage.write_files` is granted by its params, names included: one name more, fewer or
+    other, another folder, rule or level is another call. No folder grant allows it."""
+    op = "storage.write_files"
+    planned = {
+        "scope": "in",
+        "dir": "out",
+        "names": ["a.csv", "d/b.csv"],
+        "staged": "/temp/unpacked",
+        "if_exists": "fail",
+        "classification": "internal",
+        "allow_classification": None,
+        "dry_run": False,
+    }
+    grants = Grants.from_ticket(
+        make_ticket("dl.get", deferred=(DeferredGrant(Call("dl", op, planned)),))
+    )
+    for other in (
+        {"names": ["a.csv", "d/b.csv", "c.csv"]},
+        {"names": ["a.csv"]},
+        {"names": ["a.csv", "d/c.csv"]},
+        {"names": ["a.csv", "../b.csv"]},
+        {"dir": ""},
+        {"scope": "hr"},
+        {"staged": "/elsewhere"},
+        {"if_exists": "overwrite"},
+        {"classification": "public"},
+        {"allow_classification": "restricted"},
+    ):
+        refused(grants, "dl", op, {**planned, **other})
+    grants.use(Call("dl", op, planned))
+    assert "already used" in refused(grants, "dl", op, planned).hint
+
+    folder = DeferredGrant(Call("dl", op, planned), path_under="out")
+    grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder,)))
+    refused(grants, "dl", op, {**planned, "names": ["c.csv"]})
+
+
 def test_a_folder_grant_planned_to_fail_writes_each_file_once(make_ticket):
     grants = Grants.from_ticket(make_ticket("dl.get", deferred=(folder_grant(),)))
     grants.use(Call("dl", WRITE, write("out/a.csv")))

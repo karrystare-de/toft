@@ -3,6 +3,7 @@ name order as one table, and written to a lake table with fetch_all(to=)."""
 
 from __future__ import annotations
 
+import errno
 import os
 import sys
 from decimal import Decimal
@@ -14,6 +15,7 @@ from .files_helpers import (
     as_json,
     error,
     explain,
+    failing_look,
     fetch,
     folder,
     never_shown,
@@ -313,3 +315,17 @@ def test_a_pattern_s_small_files_are_typed_together(s, monkeypatch):
     assert table.column("v").to_pylist() == ["1", "2", "x"]
     assert table.schema.field("id").type == pa.int64()
     assert len(stacks) == 1, stacks
+
+
+def test_a_file_whose_path_is_too_long_is_never_left_out_without_a_word(s, monkeypatch):
+    """With long paths off, Windows says such a file is not there: the table would lack its
+    rows."""
+    put(s, "in/a.csv", "id\n1\n")
+    put(s, "in/b.csv", "id\n2\n")
+    gone = FileNotFoundError(errno.ENOENT, "The system cannot find the path specified")
+    gone.winerror = 3
+    failing_look(monkeypatch, "b.csv", gone)
+    assert ok(fetch(s, "in/*.csv")).value.num_rows == 1  # deleted since the folder was listed
+    monkeypatch.setattr("toft.core.paths.MAX_PATH", 10)
+    e = error(fetch(s, "in/*.csv"))
+    assert e.code == "PATH_TOO_LONG" and "b.csv" in e.message and "LongPathsEnabled" in e.hint

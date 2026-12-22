@@ -15,7 +15,8 @@ profile through `vault.add`, as a person would. `folder_link` and `remove_folder
 and remove a link to a folder, as a test of a planted link needs, on every system. `run_cli`
 runs the CLI in the test's process, as a terminal or not; `answer_prompts` types a terminal's
 answers, and `row_ids` reads a printed table's ids. `refused_imports` makes packages
-missing for a block, as a runtime without a plugin's driver has them.
+missing for a block, as a runtime without a plugin's driver has them. `on_each_move` acts
+just before each file is moved into place, to fail a move or to make what came meanwhile.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -173,6 +174,28 @@ def answer_prompts(monkeypatch: Any, *typed: str) -> list[str]:
 
     monkeypatch.setattr(builtins, "input", answer)
     return asked
+
+
+def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
+    """Run `act(source, target)`, their names, just before each file or folder is moved into
+    place, whichever call of the system moves it: `os.replace`, or for a move that never
+    replaces what is there `os.rename` on Windows and `os.link` elsewhere. What `act` raises
+    fails that move; what it makes at the target is what came at the last moment."""
+    for call in ("replace", "rename", "link"):
+        real = getattr(os, call)
+
+        def move(source: Any, target: Any, *args: Any, _real: Any = real, **kwargs: Any) -> None:
+            act(Path(source).name, Path(target).name)
+            _real(source, target, *args, **kwargs)
+
+        monkeypatch.setattr(os, call, move)
+
+
+def held_open() -> PermissionError:
+    """What Windows raises for a file another program holds open."""
+    exc = PermissionError(13, "in use")
+    exc.winerror = 32  # type: ignore[attr-defined]
+    return exc
 
 
 def row_ids(out: str) -> list[int]:

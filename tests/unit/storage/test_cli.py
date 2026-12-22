@@ -8,6 +8,7 @@ import sys
 import pytest
 
 from toft.cli import main
+from toft.core.tenant import toft_home
 
 
 @pytest.fixture
@@ -73,6 +74,32 @@ def test_the_shell_completes_scope_names(run):
         assert offered("storage", op, "e") == ["erp"]
     assert offered("storage", "list", "--under", "") == ["erp", "work/q3", "work/q4", "@last"]
     assert "create" in offered("storage", "")
+
+
+def test_the_shell_completes_a_path_a_folder_at_a_time(run):
+    """A folder ends in `/`, so the next Tab lists what is in it; a dotted name comes once
+    its dot is typed."""
+    assert run("storage", "create", "work")[0] == 0
+    for path in ("raw/2026/a.csv", "raw/b.csv", "raw x.csv", ".hidden/c.csv"):
+        file = toft_home() / "tenants/acme/files/work" / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"1")
+
+    def offered(*words: str) -> list[str]:
+        code, out, err = run("_complete", *words)
+        assert code == 0 and err == ""
+        return [line for line in out.splitlines() if line]
+
+    for op in ("path", "write-file", "mkdir"):
+        assert offered("storage", op, "work", "") == ["raw x.csv", "raw/"]
+        assert offered("storage", op, "work", "raw/") == ["raw/2026/", "raw/b.csv"]
+        assert offered("storage", op, "work", "raw/2") == ["raw/2026/"]
+        assert offered("storage", op, "work", ".") == [".hidden/"]
+    assert offered("storage", "trash", "work", "raw/b") == ["raw/b.csv"]
+    assert offered("storage", "copy-in", "work", "a.csv", "--path", "raw/2") == ["raw/2026/"]
+    for bad in ("nope/", "../", "raw/b.csv/", "/"):
+        assert offered("storage", "path", "work", bad) == []
+    assert offered("storage", "path", "nope", "") == []
 
 
 def test_every_storage_config_field_has_help():

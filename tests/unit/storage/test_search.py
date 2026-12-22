@@ -42,6 +42,51 @@ def test_any_scope_reads_for_anyone_lakes_and_module_scopes_too(d, tree):
             assert ok(got) and got.value.exists()
 
 
+def entries(d, scope="work", **params):
+    return [e["path"] for e in ok(d.dispatch("storage.entries", scope=scope, **params))["entries"]]
+
+
+def test_entries_are_a_folder_s_by_their_paths_under_dir(d, tree):
+    assert entries(d) == ["blob.bin", "notes.txt", "raw/"]
+    assert entries(d, typed="n") == ["notes.txt"]
+    assert entries(d, typed="raw/O") == ["raw/Orders.CSV"]
+    for top in ("raw", "raw/"):
+        assert entries(d, dir=top) == ["Orders.CSV"]
+    assert entries(d, dir=".") == entries(d)
+    assert entries(d, dir="nope") == entries(d, typed="raw/Orders.CSV/") == []
+    assert entries(d, deep=True) == ["blob.bin", "notes.txt", "raw/Orders.CSV"]
+    assert entries(d, deep=True, typed="raw/") == ["raw/Orders.CSV"]
+    assert entries(d, deep=True, dir="raw") == ["Orders.CSV"]
+    (raw,) = ok(d.dispatch("storage.entries", scope="work", typed="ra"))["entries"]
+    assert raw == {"path": "raw/", "name": "raw", "kind": "folder"}
+
+
+def test_entries_are_capped_after_what_is_typed(d, tree, monkeypatch):
+    """The cap counts names that fit: in a folder of thousands, typing more still finds one."""
+    monkeypatch.setattr(reading, "MAX_ENTRIES", 2)
+    for n in range(5):
+        (tree / f"work/raw/{n}.csv").write_bytes(b"")
+    for deep in (False, True):
+        got = ok(d.dispatch("storage.entries", scope="work", typed="raw/", deep=deep))
+        assert [e["path"] for e in got["entries"]] == ["raw/0.csv", "raw/1.csv"]
+        assert got["truncated"] is True
+        assert entries(d, typed="raw/4", deep=deep) == ["raw/4.csv"]
+
+
+def test_entries_leave_out_links_and_refuse_a_temp_scope(d, tree, tmp_path, link, link_kind):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_bytes(b"1")
+    link(tree / "work/out", outside, link_kind)
+    assert entries(d) == ["blob.bin", "notes.txt", "raw/"]
+    assert entries(d, deep=True) == ["blob.bin", "notes.txt", "raw/Orders.CSV"]
+    assert "secret.txt" not in str(d.dispatch("storage.entries", scope="work", typed="out/"))
+    made = as_(d, "notes", "storage.temp_create", purpose="test", session=d.session_id)
+    held = ok(made)["scope"]
+    err(d.dispatch("storage.entries", scope=held), "TEMP_MANAGED")
+    err(d.dispatch("storage.entries", scope="work", dir="../x"), "PATH_OUTSIDE_SCOPE")
+
+
 def test_search_by_name_is_a_glob_or_a_part_in_any_case(d, tree):
     found = search(d, name="*.csv")["matches"]
     assert found == [{"scope": "work", "path": "raw/Orders.CSV", "bytes": 30}]

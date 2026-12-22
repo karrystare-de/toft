@@ -71,7 +71,9 @@ def stand_in(name: str, *, owns_scope: bool) -> ModuleSpec:
         def on_handle(self, request: Request) -> Outcome:
             p = request.params
             result = self.context.dispatch(p.op, **p.args)
-            return Outcome(report=result.report, value=result.value)
+            return Outcome(
+                status=result.status, report=result.report, errors=result.errors, value=result.value
+            )
 
     class Write(Handler):
         module = name

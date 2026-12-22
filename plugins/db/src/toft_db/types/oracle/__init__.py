@@ -234,13 +234,9 @@ class OracleDatabase:
                 raise read_only_sql("the SQL gave no rows: it is not a query")
             scale = self._config.number_scale
             columns = [_column(oracledb, d, scale, warnings) for d in cur.description]
-            arrow.schema_of(columns)  # DUPLICATE_COLUMNS before a row is read
-            sent = False
+            yield arrow.columns_batch(columns)
             while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
-                sent = True
-            if not sent:
-                yield arrow.empty_batch(columns)
         finally:  # closing the cursor ends the query; the rollback, its transaction
             with contextlib.suppress(oracledb.Error):
                 cur.close()

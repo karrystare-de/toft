@@ -8,7 +8,7 @@ facades here (`toft.init()`, then `toft.<group>.<operation>(...)`); see
 | File | What it gives |
 |---|---|
 | `__init__.py` | `Facade`, `facade_method`, `method_name`, `command_groups`, `wrap` and `facade_result` (what a facade returns, by `OperationInfo.returns`), and the names it takes from the other files. |
-| `rows.py` | `Item` and `Rows`, the results, with a plain table, an HTML table, Arrow and pandas; `is_table`, `text_table`, `table_text` (an Arrow table as text), `html_table`, `heading` (a column name, escaped), `cell` and `visible`. |
+| `rows.py` | `Item`, `Previewed` and `Rows`, the results, with a plain table, an HTML table, Arrow and pandas; `is_table`, `text_table`, `table_text` (an Arrow table as text), `html_table`, `heading` (a column name, escaped), `cell` and `visible`. |
 | `cursor.py` | `Cursor`, what `<module>.fetch_many` returns, and `CursorSteps`, what its steps go through. |
 | `errors.py` | `OperationError`, raised by a failed call, and `raise_or_warn`. |
 
@@ -45,7 +45,8 @@ print(s.sessions)  # each operation, its signature and its help
 s.close()
 ```
 
-A name that is no operation gets the closest one and the full list (`AttributeError`).
+A name that is no operation gets the closest one and the full list (`AttributeError`); one
+debox had and toft moved says where it went (`s.storage.write_parquet`: use `s.files.write`).
 
 A module may wrap its facade (`ModuleSpec.facade`): the session builds the generic one and
 gives what the wrapper returns. The dataset plugin's adds `s.dataset["sales.orders"]` (the
@@ -75,6 +76,10 @@ escaped, so a value can never be markup; control characters in a value show as e
 (`\n`, `\x1b`), so a value cannot break a table or recolor a terminal. `to_arrow()` gives a
 `pyarrow.Table` (an `Item` is one row), and `to_pandas()` a `pandas.DataFrame`; without
 pandas it is `NOT_INSTALLED`, with the hint to use `to_arrow()` or install it.
+
+An operation whose report comes with a preview (`Returns.PREVIEW`: `s.files.show`) gives a
+`Previewed`: the report's `Item`, with the preview's rows shown below it (in a notebook too).
+Its `to_arrow()` and `to_pandas()` give the preview, or None when there was nothing to show.
 
 An operation declares the tables its report holds, with each column's type
 (`Handler.tables`): `artifacts.graph` declares `nodes` and `links`. In an `Item`, each

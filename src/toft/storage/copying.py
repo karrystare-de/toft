@@ -90,7 +90,10 @@ class CopyInParams(Params):
     )
     path: str | None = field(
         default=None,
-        metadata={"help": "Where in the scope (default: the source's own name), e.g. in/a.csv."},
+        metadata={
+            "help": "Where in the scope (default: the source's own name), e.g. in/a.csv.",
+            "complete": "scope_path",
+        },
     )
     allow_classification: Classification | None = field(
         default=None,

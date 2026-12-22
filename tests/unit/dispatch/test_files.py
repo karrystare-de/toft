@@ -8,15 +8,17 @@ import dataclasses
 import json
 import typing
 import unicodedata
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from toft.contracts import ErrorCategory
 from toft.core.errors import HandlerError
 from toft.core.names import WINDOWS_NAME_RULE
-from toft.core.params import describe, parse
+from toft.core.params import Params, describe, parse
 from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import IF_EXISTS_FIELD, IfExists, Planned, Request, call_of
 from toft.dispatch.files import (
@@ -34,6 +36,7 @@ from toft.dispatch.files import (
     fill_dir_template,
     fill_name_template,
     format_of,
+    options_for_writing,
     planned_dir,
     planned_name,
     planned_path,
@@ -41,8 +44,8 @@ from toft.dispatch.files import (
     split_dir_name,
     staging_file,
     target_name,
-    write_rows,
 )
+from toft.dispatch.row_files import row_format
 from toft.dispatch.wire import fields_from_json, fields_to_json
 
 NOW = datetime(2026, 12, 7, 9, 5, 3)
@@ -197,14 +200,101 @@ def test_a_parquet_compression_parquet_does_not_know_is_invalid_config():
 
 @pytest.mark.parametrize(
     ("options", "word"),
-    [({"skip_rows": 2}, "skip_rows"), ({"null_values": ["NA"]}, "null_values"),
-     ({"quote": "'"}, "quote"), ({"types": {"id": "int64"}}, "types")],
+    [({"skip_rows": 2}, "skip_rows"), ({"quote": "'"}, "quote"),
+     ({"types": {"id": "int64"}}, "types")],
 )  # fmt: skip
 def test_csv_options_that_say_how_a_file_is_read_are_refused_for_writing(options, word):
-    options = CsvOptions.from_dict(options)
-    e = refused(options.validate_for_writing)
+    e = refused(CsvOptions.from_dict(options).validate_for_writing)
     assert e.code == "INVALID_CONFIG" and word in e.message + e.hint
     CsvOptions(delimiter=";", encoding="cp1252", header=False).validate_for_writing()
+    CsvOptions(null_values=("NA", ""), delimiter="\t", encoding="utf-8-sig").validate_for_writing()
+
+
+@pytest.mark.parametrize(
+    "delimiter", ['"', "\n", "\r", "\0", " ", ".", "-", "+", ":", "1", "e", "§"]
+)
+def test_a_delimiter_that_would_break_a_written_csv_is_refused(delimiter):
+    """A number, a date or a time is written without quotes: a delimiter that can be in one
+    would split it in two."""
+    e = refused(CsvOptions(delimiter=delimiter).validate_for_writing)
+    assert e.code == "INVALID_CONFIG" and "delimiter" in e.message and "';'" in e.hint
+
+
+@pytest.mark.parametrize("null", ['"NA"', "N\nA", "N\rA", "N;A"])
+def test_a_null_text_that_would_break_a_written_csv_is_refused(null):
+    e = refused(CsvOptions(delimiter=";", null_values=(null,)).validate_for_writing)
+    assert e.code == "INVALID_CONFIG" and "null_values" in e.message + e.hint
+
+
+@dataclass(frozen=True, kw_only=True)
+class Blocks(Params):
+    """A write's option blocks, as files.write has them."""
+
+    csv: CsvOptions | dict[str, Any] = field(default_factory=dict)
+    parquet: ParquetOptions | dict[str, Any] = field(default_factory=dict)
+    json: JsonOptions | dict[str, Any] = field(default_factory=dict)
+    xml: XmlOptions | dict[str, Any] = field(default_factory=dict)
+    excel: ExcelOptions | dict[str, Any] = field(default_factory=dict)
+
+
+def test_a_written_format_takes_its_own_options():
+    got = options_for_writing(Blocks(csv={"delimiter": ";"}), "csv")
+    assert got == CsvOptions(delimiter=";")
+    assert options_for_writing(Blocks(parquet=ParquetOptions(compression="gzip")), "parquet") == (
+        ParquetOptions(compression="gzip")
+    )
+    assert options_for_writing(Blocks(json={"records": "a.b"}), "json").records == "a.b"
+    assert options_for_writing(Blocks(xml={"records": "a/b"}), "xml").records == "a/b"
+    assert options_for_writing(Blocks(), "xml") == XmlOptions(records="rows/row")
+    assert options_for_writing(Blocks(excel={"sheet": "Q1"}), "xlsx").sheet == "Q1"
+    # a block of defaults asks for nothing
+    assert options_for_writing(Blocks(csv=CsvOptions(), json={}), "jsonl") == JsonOptions()
+
+
+@pytest.mark.parametrize(
+    ("fmt", "given", "words"),
+    [
+        ("csv", {"parquet": {"compression": "gzip"}}, ("`parquet`", "csv={...}")),
+        ("parquet", {"csv": {"delimiter": ";"}}, ("`csv`", "parquet={...}")),
+        ("json", {"xml": {"records": "a/b"}}, ("`xml`", "json={...}")),
+        ("xml", {"json": {"records": "a"}}, ("`json`", "xml={...}")),
+        ("xlsx", {"csv": {"header": False}}, ("`csv`", "excel={...}")),
+        ("jsonl", {"json": {"records": "a"}}, ("records", "JSON Lines")),
+    ],
+)
+def test_another_formats_options_are_refused_for_writing(fmt, given, words):
+    e = refused(lambda: options_for_writing(Blocks(**given), fmt))
+    assert e.code == "INVALID_PARAMS"
+    for word in words:
+        assert word in e.message + e.hint
+
+
+@pytest.mark.parametrize(
+    ("fmt", "given", "word"),
+    [
+        ("csv", {"csv": {"skip_rows": 1}}, "skip_rows"),
+        ("json", {"json": {"flatten": "struct"}}, "flatten"),
+        ("json", {"json": {"sample_rows": 5}}, "sample_rows"),
+        ("json", {"json": {"types": {"a": "string"}}}, "types"),
+        ("json", {"json": {"records": "a..b"}}, "records"),
+        ("xml", {"xml": {"records": "a/b", "types": {"a": "string"}}}, "types"),
+        ("xml", {"xml": {"records": "//b"}}, "root"),
+        ("xml", {"xml": {"records": "b"}}, "root"),
+        ("xlsx", {"excel": {"header_row": 3}}, "header_row"),
+        ("xlsx", {"excel": {"range": "A1:B2"}}, "range"),
+        ("xlsx", {"excel": {"skip_rows": 3}}, "skip_rows"),
+        ("xlsx", {"excel": {"types": {"a": "string"}}}, "types"),
+        ("xlsx", {"excel": {"sheet": 1}}, "name"),
+        ("xlsx", {"excel": {"sheet": "a/b"}}, "sheet"),
+        ("xlsx", {"excel": {"sheet": "'a"}}, "sheet"),
+        ("xlsx", {"excel": {"sheet": "a\x01"}}, "sheet"),
+        ("xlsx", {"excel": {"sheet": "history"}}, "sheet"),
+        ("xlsx", {"excel": {"sheet": "x" * 32}}, "31"),
+    ],
+)
+def test_an_option_only_a_read_has_a_use_for_is_refused_for_writing(fmt, given, word):
+    e = refused(lambda: options_for_writing(Blocks(**given), fmt))
+    assert e.code == "INVALID_CONFIG" and word in e.message + e.hint
 
 
 def _batches(*ids: list[int]):
@@ -214,16 +304,16 @@ def _batches(*ids: list[int]):
     return iter([pa.record_batch([i, [f"é{n}" for n in i]], schema=schema) for i in ids])
 
 
-def test_write_rows_writes_batches_as_they_come_as_parquet_or_csv(tmp_path):
+def test_batches_are_written_as_they_come_as_parquet_or_csv(tmp_path):
     import pyarrow.csv as pacsv
     import pyarrow.parquet as pq
 
     with (tmp_path / "a.parquet").open("wb") as sink:
-        assert write_rows("parquet", _batches([1, 2], [3]), sink) == 3
+        assert row_format("parquet", ParquetOptions()).write(_batches([1, 2], [3]), sink) == 3
     assert pq.read_table(tmp_path / "a.parquet").column("id").to_pylist() == [1, 2, 3]
     csv = CsvOptions(delimiter=";", encoding="cp1252")
     with (tmp_path / "a.csv").open("wb") as sink:
-        assert write_rows("csv", _batches([1], [2]), sink, csv=csv) == 2
+        assert row_format("csv", csv).write(_batches([1], [2]), sink) == 2
     text = (tmp_path / "a.csv").read_bytes().decode("cp1252")
     assert text.splitlines() == ['"id";"name"', '1;"é1"', '2;"é2"']
     read = pacsv.read_csv(tmp_path / "a.csv", read_options=pacsv.ReadOptions(encoding="cp1252"),
@@ -233,9 +323,8 @@ def test_write_rows_writes_batches_as_they_come_as_parquet_or_csv(tmp_path):
 
 def test_a_value_the_csv_encoding_lacks_is_encoding_failed_naming_only_the_encoding(tmp_path):
     with (tmp_path / "a.csv").open("wb") as sink:
-        e = refused(
-            lambda: write_rows("csv", _batches([1]), sink, csv=CsvOptions(encoding="ascii"))
-        )
+        ascii_ = row_format("csv", CsvOptions(encoding="ascii"))
+        e = refused(lambda: ascii_.write(_batches([1]), sink))
     assert e.code == "ENCODING_FAILED" and "ascii" in e.message and "é" not in e.message
 
 
