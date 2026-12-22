@@ -58,7 +58,13 @@ STATUS = {
     ErrorCategory.NOT_FOUND: 404,
     ErrorCategory.CONFLICT: 409,
 }  # any other: 500
-STATUS_OF_CODE = {"LEVEL_BUSY": 503, "METHOD_NOT_ALLOWED": 405, "BODY_TOO_LARGE": 413}
+STATUS_OF_CODE = {
+    "LEVEL_BUSY": 503,
+    "CONSOLE_STOPPING": 503,
+    "METHOD_NOT_ALLOWED": 405,
+    "BODY_TOO_LARGE": 413,
+}
+LAST_ANSWERS_S = 1.0  # for the answers that are ready when the sessions are closed, to be sent
 
 
 @dataclass(frozen=True)
@@ -99,6 +105,7 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         self.levels = Levels(open_session, open_commands, busy_s=limits.busy_s)
         self.link_used: Callable[[], None] = _nothing
+        self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stopped = asyncio.Event()
 
@@ -147,6 +154,8 @@ class Console:
             finally:
                 server.stop()
                 self.close()  # an interrupt awaits nothing more, so this waits here
+                if self.answering:
+                    await asyncio.wait(self.answering, timeout=LAST_ANSWERS_S)
                 await server.close_all_connections()
 
     def stop(self) -> None:
@@ -272,6 +281,9 @@ class _Handler(RequestHandler):
         return None
 
     async def prepare(self) -> None:
+        if (task := asyncio.current_task()) is not None:
+            self.console.answering.add(task)
+            task.add_done_callback(self.console.answering.discard)
         request, guard = self.request, self.console.guard
         assert request.method is not None and request.uri is not None
         refusal = guard.refusal(request.method, request.uri, request.headers)

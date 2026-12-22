@@ -7,6 +7,8 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -20,6 +22,14 @@ from toft.session import Session, TenantCommands, current_session
 from toft.sessions import catalog as sessions_catalog
 
 from .conftest import PAGES, START_S, Browser, FakeSession, failed, running
+
+
+def until(true: Callable[[], bool]) -> bool:
+    """Whether `true` comes to say so in time."""
+    by = time.monotonic() + START_S
+    while not (said := true()) and time.monotonic() < by:
+        time.sleep(0.01)
+    return said
 
 
 def runs(level: str) -> str:
@@ -140,6 +150,36 @@ def test_a_busy_level_says_how_to_see_what_runs_without_the_console(start, capsy
     assert main([*command, "--json"]) == 0
     said = json.loads(capsys.readouterr().out)
     assert said["operation"] == "runs.list" and said["report"]["runs"] == []
+
+
+def test_requests_still_there_when_the_console_stops_are_answered(start):
+    """One that runs gets its answer; one that waits for its turn was not done, and says so."""
+    began, go = threading.Event(), threading.Event()
+
+    def answer(session, **params):
+        began.set()
+        assert go.wait(START_S)
+        return {"runs": []}
+
+    up = start({"runs.list": answer})
+    with ThreadPoolExecutor(7) as pool:
+        runs_now = pool.submit(up.browser.get, runs("acme"))
+        try:
+            assert began.wait(START_S)
+            waiting = [pool.submit(up.browser.post, f"{runs('acme')}/R1/cancel") for _ in range(5)]
+            worker = up.console.levels._workers["acme"]
+            assert until(lambda: worker._asked.qsize() == len(waiting))
+            stopping = pool.submit(up.stop)
+            assert until(lambda: worker._stopping)
+        finally:
+            go.set()
+        stopping.result(START_S)
+        assert runs_now.result(START_S).status == 200
+        for one in waiting:
+            reply = one.result(START_S)
+            assert reply.status == 503 and reply.error["code"] == "CONSOLE_STOPPING"
+            assert "not done" in reply.error["message"] and "toft console" in reply.error["hint"]
+    assert [op for _, op, _ in up.calls] == ["runs.list"]
 
 
 def test_a_session_that_does_not_open_says_why_and_is_tried_again(start):

@@ -23,6 +23,15 @@ from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 
 
+def _stopping() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "CONSOLE_STOPPING",
+        "the console is stopping, so this was not done",
+        "Start it again with toft console (or run.bat, run.sh), then do it again.",
+    )
+
+
 class Calls(Protocol):
     """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
 
@@ -54,7 +63,8 @@ class Worker[S: Calls]:
         self._thread.start()
 
     def ask[T](self, work: Callable[[S], T]) -> Future[T]:
-        """Run `work` with the session, after what was asked before it."""
+        """Run `work` with the session, after what was asked before it. What waits when the
+        console stops is CONSOLE_STOPPING, and was not done."""
         future: Future[T] = Future()
         self._asked.put((future, work))
         return future
@@ -62,11 +72,11 @@ class Worker[S: Calls]:
     def _run(self) -> None:
         while (asked := self._asked.get()) is not None:
             future, work = asked
-            if self._stopping:
-                future.cancel()
             if not future.set_running_or_notify_cancel():
                 continue
             try:
+                if self._stopping:
+                    raise _stopping()
                 answer = work(self._opened())
             except Exception as exc:  # a boundary: the request that asked gets it
                 future.set_exception(exc)
@@ -103,6 +113,7 @@ class Levels:
         self._busy_s = busy_s
         self._commands = Worker("tenants", open_commands)
         self._workers: dict[str, Worker[LevelSession]] = {}
+        self._closed = False
 
     async def listed(self) -> list[dict[str, Any]]:
         """Personal and every tenant, as `tenant.list` gives them: read again each time, as a
@@ -120,6 +131,8 @@ class Levels:
                     "no level has that name",
                     "Pick personal or a tenant in the switcher: toft tenant list shows them.",
                 )
+            if self._closed:  # meanwhile: no session opens any more
+                raise _stopping()
             if level not in self._workers:  # another request may have made it meanwhile
                 self._workers[level] = Worker(level, lambda: self._open_session(level))
         return await self._answer(self._workers[level], work, of=f"--tenant {level} ")
@@ -127,6 +140,8 @@ class Levels:
     async def _answer[S: Calls, T](
         self, worker: Worker[S], work: Callable[[S], T], of: str = ""
     ) -> T:
+        if self._closed:
+            raise _stopping()
         future = worker.ask(work)
         answer = asyncio.wrap_future(future)
         await asyncio.wait({answer}, timeout=self._busy_s)
@@ -142,6 +157,7 @@ class Levels:
 
     def close(self, within_s: float) -> None:
         """Close every session. Closing again does nothing more."""
+        self._closed = True
         workers = [*self._workers.values(), self._commands]
         for worker in workers:
             worker.stop()

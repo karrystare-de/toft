@@ -193,6 +193,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `NO_TOKEN` | The link was used before, or the browser was closed and its cookie is gone. Open the newest link in the terminal the console runs in, or start it again. |
 | `NOT_THIS_ADDRESS`, `ANOTHER_SITE` | Use the address the console printed, not `localhost`. |
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
+| `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
 | `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
