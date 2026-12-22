@@ -64,6 +64,17 @@ def run(s: Session, *steps: Any, dry_run: bool = False, **more: Any) -> Executio
     return s.dispatch("pipeline.run", document=chain(*steps, **more), dry_run=dry_run, **rows)
 
 
+def run_over(s: Session, table: pa.Table, *steps: Any) -> pa.Table:
+    """The rows the last of `steps` has in a run whose source gives `table`: its step's file,
+    as whatever writes them to a lake reads it."""
+    Numbers.table = table
+    try:
+        run(s, ("numbers", {"n": 0}), *steps, ("look", {})).raise_for_error()
+    finally:
+        Numbers.table = None
+    return Look.seen[-1].table
+
+
 def ids(s: Session, table: str) -> list[int]:
     """The ids of a lake table's rows, in the order they are read."""
     read = s.dispatch("dataset.fetch_all", table=table).raise_for_error()
@@ -92,15 +103,21 @@ class NumberParams(Params):
 
 
 class Numbers(FetchHandler):
-    """The numbers from 0, ten a batch, however few are asked for."""
+    """The numbers from 0, ten a batch, however few are asked for; or the rows of `table`, when
+    a test gives it one."""
 
     module = "probe"
     source_cls = NumberParams
     runs_in = "main"
     given: ClassVar[list[int]] = []  # the rows of each batch
     closed: ClassVar[list[bool]] = []
+    table: ClassVar[pa.Table | None] = None
 
     def batches(self, params: NumberParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        if self.table is not None:
+            nothing = pa.RecordBatch.from_pylist([], self.table.schema)
+            yield from self.table.to_batches() or [nothing]
+            return
         try:
             for start in range(0, max(params.n, 1), 10):
                 rows = orders(min(10, params.n - start), start=start)
@@ -132,7 +149,11 @@ class Seen:
     params: LookParams
     folder: Path
     files: dict[str, int]
-    rows: list[dict[str, Any]]
+    table: pa.Table
+
+    @property
+    def rows(self) -> list[dict[str, Any]]:
+        return self.table.to_pylist()
 
 
 class Look(Handler):
@@ -149,15 +170,14 @@ class Look(Handler):
         p: LookParams = request.params
         file = shared_file(self.context, request, str(p.parquet))
         folder = Path(file.os_path_to_read()).parent
-        rows = pq.ParquetFile(folder / file.name)
-        with rows:
-            held = rows.read().to_pylist()
+        with pq.ParquetFile(folder / file.name) as rows:
+            held = rows.read()
         files = {f.name: f.stat().st_size for f in folder.iterdir() if f.is_file()}
         self.seen.append(Seen(p, folder, files, held))
         act = type(self).act
         if act is not None:
             act(folder)
-        return Outcome(report={"table": "probe", "version": 0, "rows": len(held)})
+        return Outcome(report={"table": "probe", "version": 0, "rows": held.num_rows})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -195,6 +215,7 @@ def forget_probes() -> None:
     for kept in (Numbers.given, Numbers.closed, Look.seen):
         kept.clear()
     Look.act = None
+    Numbers.table = None
 
 
 # -- the ops -----------------------------------------------------------------------------------

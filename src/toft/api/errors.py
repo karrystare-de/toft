@@ -3,6 +3,7 @@ for each of its warnings otherwise."""
 
 from __future__ import annotations
 
+import sys
 import warnings
 
 from toft.contracts import ExecutionResult
@@ -41,12 +42,22 @@ class OperationError(HandlerError):
 def raise_or_warn(result: ExecutionResult, *, stacklevel: int) -> ExecutionResult:
     """`result`, after raising OperationError when it failed and warning about each of its
     warnings. `stacklevel` counts from the caller of `raise_or_warn`, as for
-    `warnings.warn`."""
+    `warnings.warn`; from there on, a module's own face over a facade is no caller: Python
+    shows a warning once for each line, and that line would be toft's for every call."""
     if not result.ok:
         raise OperationError.from_result(result)
+    if result.warnings:
+        frame = sys._getframe(stacklevel)
+        while frame.f_back is not None and _is_toft(frame.f_globals.get("__name__", "")):
+            frame, stacklevel = frame.f_back, stacklevel + 1
     for w in result.warnings:
         warnings.warn(
             f"{w.code}: {w.message}" + (f" (hint: {w.hint})" if w.hint else ""),
             stacklevel=stacklevel + 1,
         )
     return result
+
+
+def _is_toft(module: str) -> bool:
+    package = module.partition(".")[0]
+    return package == "toft" or package.startswith("toft_")

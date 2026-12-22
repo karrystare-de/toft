@@ -1,0 +1,268 @@
+"""A pipeline as it is built in a notebook, `toft.pipeline.Pipeline(name)`: in a list of steps,
+in a chain, or with the steps held in variables. All three make one document.
+
+    pl = toft.pipeline
+    pl.Pipeline("daily", [pl.lake("raw.orders"), pl.filter("amount > 0"), pl.write("sales.big")])
+
+    pl.Pipeline("daily").lake("raw.orders").filter("amount > 0").write("sales.big")
+
+    p = pl.Pipeline("daily")
+    rows = p.lake("raw.orders")
+    p.write(p.filter(rows, "amount > 0"), "sales.big")
+
+A step is looked at as it is added (`toft_pipeline.validation`), so what is wrong with it shows at
+the line that wrote it. `Pipeline` holds the document and never a row: `save` and `run` go through
+the operations of those names, as any caller's do.
+
+Light: no driver."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, Self
+
+from toft.core.errors import with_names
+from toft_pipeline.calls import HANDLE, bad_call, hinted, is_table, method, read_call
+from toft_pipeline.document import PipelineDocument, Step
+from toft_pipeline.ops import OPS, Columns, Op
+from toft_pipeline.validation import validate_step, variable_kinds
+
+_NOTE = (
+    "Adds a step and returns its handle. It takes the rows of the handles given{own}, and "
+    "without any those of the last step."
+)
+_SOURCE_NOTE = "Adds a step and returns its handle. It brings rows in, so it takes no handle."
+
+
+@dataclass(frozen=True)
+class _Saved:
+    """The revision a pipeline was saved as, and the sha256 its document had then."""
+
+    rev: int
+    sha256: str
+
+
+class Pipeline:
+    """A pipeline being built. Every op of toft's is a method, `p.filter("amount > 0")`, that adds
+    a step and returns its handle.
+
+    - `p.document` is the document so far (`toft_pipeline.document.PipelineDocument`).
+    - `p.save()` keeps it as a new revision of the pipeline called `name`.
+    - `p.dry_run(rows=None)` runs every step on the first rows of each source, writes nothing and
+      returns the report. It works before the pipeline is saved.
+    - `p.run(**vars)` runs the saved pipeline, with these values for its variables.
+
+    `steps` is the list form: each takes the rows of the one before it. `vars` holds the
+    variables expressions may name (`:since`), each with its value, or None for one that is given
+    when it runs. `operations` is what the last three go through: the pipeline's command group."""
+
+    def __init__(
+        self,
+        name: str,
+        steps: Iterable[Step] = (),
+        *,
+        vars: Mapping[str, Any] | None = None,
+        description: str | None = None,
+        runtime: str | None = None,
+        operations: Any = None,
+    ) -> None:
+        with hinted():
+            self._start(
+                PipelineDocument(
+                    name=name, vars=dict(vars or {}), description=description, runtime=runtime
+                ),
+                operations,
+            )
+            for place, step in enumerate(steps, 1):
+                if not isinstance(step, Step):
+                    raise bad_call(
+                        f"`steps`: number {place} is a {type(step).__name__}, and no step",
+                        "Make a step as toft.pipeline.filter('amount > 0') does: without a table.",
+                    )
+                if not step.inputs:
+                    step = dataclasses.replace(step, inputs=self._usual(OPS.get(step.op)))
+                self._add(step)
+
+    def _start(self, document: PipelineDocument, operations: Any) -> None:
+        self._operations = operations
+        self._document = document
+        self._kinds = variable_kinds(document.vars)
+        self._columns: dict[str, Columns] = {}  # of each step's output, by its id
+        self._saved: _Saved | None = None
+
+    @classmethod
+    def of_revision(cls, document: PipelineDocument, rev: int, operations: Any) -> Self:
+        """The saved revision `rev`, to run it as it is or to go on from."""
+        made = cls.__new__(cls)
+        made._start(document, operations)
+        for step in document.order():
+            made._columns[step.id] = made._validated(step)
+        made._saved = _Saved(rev, document.sha256())
+        return made
+
+    # -- its steps -----------------------------------------------------------------------------
+
+    @property
+    def name(self) -> str:
+        """The name it is saved under. Another one makes another pipeline of it, as for one of
+        personal's that is kept in a tenant."""
+        return self._document.name
+
+    @name.setter
+    def name(self, name: str) -> None:
+        with hinted():
+            self._document = dataclasses.replace(self._document, name=name)
+
+    @property
+    def document(self) -> PipelineDocument:
+        """The document so far. It never changes: a step more is another document."""
+        return self._document
+
+    def __getattr__(self, name: str) -> Any:
+        op = _op(self, name, "_document")
+        if op is None:
+            what = f"a pipeline has no op {name!r}."
+            raise AttributeError(with_names(what, name, OPS, "Ops"))
+        return _step_method(op, partial(self._take, op), own="")
+
+    def __dir__(self) -> list[str]:
+        return [*super().__dir__(), *OPS]
+
+    def _take(self, op: Op, /, *given: Any, **named: Any) -> Handle:
+        """Add a step of `op`, as a call of its method asks for it."""
+        with hinted():
+            asked = read_call(op, given, named, is_input)
+            inputs = tuple(self._id_of(n, handle) for n, handle in enumerate(asked.inputs, 1))
+            step = Step(op=op.name, inputs=inputs or self._usual(op), args=asked.args, id=asked.id)
+            return self._add(step)
+
+    def _usual(self, op: Op | None) -> tuple[str, ...]:
+        """What a step of `op` takes when its call names nothing: the step added last."""
+        if op is not None and op.max_inputs == 0:
+            return ()
+        return tuple(step.id for step in self._document.steps[-1:])
+
+    def _id_of(self, place: int, given: Any) -> str:
+        if not isinstance(given, Handle):
+            raise bad_call(
+                f"input {place} is a {type(given).__name__}, and a step takes handles",
+                "A pipeline reads its rows itself, each time it runs: start it with a source, "
+                "such as lake('sales.orders'). For a table you hold, call toft.pipeline.<op>"
+                "(table, ...).",
+            )
+        if given.pipeline is not self:
+            raise bad_call(
+                f"input {place} is a handle of another pipeline (`{given.pipeline.name}`)",
+                "Add the step it stands for to this pipeline, and give that one's handle.",
+            )
+        return given.id
+
+    def _add(self, step: Step) -> Handle:
+        steps = (*self._document.steps, step)
+        document = dataclasses.replace(self._document, steps=steps)
+        document.order()  # its id is one, and taken by no other step; its inputs are steps
+        added = document.steps[-1]
+        columns = self._validated(added)
+        self._document = document
+        self._columns = {**self._columns, added.id: columns}  # a copy of the pipeline has its own
+        return Handle(self, added.id)
+
+    def _validated(self, step: Step) -> Columns:
+        return validate_step(step, self._kinds, [self._columns[i] for i in step.inputs])
+
+    # -- saved and run -------------------------------------------------------------------------
+
+    @property
+    def _draft(self) -> bool:
+        """Whether it holds what no revision it knows of does."""
+        return self._saved is None or self._saved.sha256 != self._document.sha256()
+
+    def save(self) -> Any:
+        """Keep the pipeline as a new revision, through `pipeline.save`: the report, with its
+        `name`, `rev` and `sha256`. A document that is the latest revision's already makes no
+        new one."""
+        document = self._document
+        kept = self._operations.save(document=document.to_dict())
+        self._saved = _Saved(kept["rev"], document.sha256())
+        return kept
+
+    def dry_run(self, rows: int | None = None) -> Any:
+        """Run every step on the first `rows` rows of each source (`PipelineConfig.dry_run_rows`
+        without it) through `pipeline.run`, and write nothing. The report says of each step how
+        many rows it made, its columns, what it took and what is wrong; a notebook shows it as a
+        table. A pipeline with unsaved changes runs as it is now."""
+        return self._operations.run(**self._what_runs(), dry_run=True, rows=rows)
+
+    def run(self, /, **vars: Any) -> Any:
+        """Run the saved pipeline through `pipeline.run`, with `vars` for its variables: the
+        report. One with unsaved changes is refused: what runs is always a revision."""
+        if self._draft:
+            with hinted():
+                what = "was never saved" if self._saved is None else "has unsaved changes"
+                raise bad_call(
+                    f"the pipeline {what}, and only a saved one runs",
+                    "Save it first: p.save(). To try it as it is: p.dry_run().",
+                )
+        return self._operations.run(**self._what_runs(), vars=vars)
+
+    def _what_runs(self) -> dict[str, Any]:
+        if self._saved is None or self._draft:
+            return {"document": self._document.to_dict()}
+        return {"name": self.name, "rev": self._saved.rev}
+
+    def __repr__(self) -> str:
+        """Its steps by id, with what each takes. No arg is shown: it may hold a value."""
+        state = "unsaved" if self._saved is None else f"revision {self._saved.rev}"
+        if self._saved is not None and self._draft:
+            state += ", with unsaved changes"
+        lines = [f"pipeline {self.name!r} ({state})"]
+        for step in self._document.steps:
+            taken = f" <- {', '.join(step.inputs)}" if step.inputs else ""
+            lines.append(f"  {step.id}: {step.op}{taken}")
+        return "\n".join(lines)
+
+
+class Handle:
+    """A step of a pipeline, as what comes after it takes it. Every op is a method that adds a
+    step on this one's rows, so steps chain; `pipeline` is the pipeline, and what a pipeline has
+    (`save`, `dry_run`, `run`, `document`) is here too, for the end of a chain."""
+
+    def __init__(self, pipeline: Pipeline, id: str) -> None:
+        self.pipeline = pipeline
+        self.id = id
+
+    def __getattr__(self, name: str) -> Any:
+        op = _op(self, name, "pipeline")
+        if op is None:
+            return getattr(self.pipeline, name)
+        take = partial(self.pipeline._take, op)
+        if op.max_inputs == 0:  # it takes no rows, this step's neither
+            return _step_method(op, take, own="")
+        return _step_method(op, partial(take, self), own=" after this one's")
+
+    def __dir__(self) -> list[str]:
+        return [*super().__dir__(), *dir(self.pipeline)]
+
+    def __repr__(self) -> str:
+        return f"<step {self.id!r} of pipeline {self.pipeline.name!r}>"
+
+
+def _op(owner: Any, name: str, made: str) -> Op | None:
+    """The op `name`, for an attribute `owner` does not have. Asked for by copy or pickle, before
+    it has `made`, it has none."""
+    if name.startswith("_") or made not in owner.__dict__:
+        raise AttributeError(name)
+    return OPS.get(name)
+
+
+def _step_method(op: Op, call: Callable[..., Handle], own: str) -> Callable[..., Handle]:
+    note = _SOURCE_NOTE if op.max_inputs == 0 else _NOTE.format(own=own)
+    return method(op, call, takes=HANDLE, of=Handle, returns=Handle, note=note, named=True)
+
+
+def is_input(value: Any) -> bool:
+    """Whether `value` is what an op works on, and no arg: a handle, or a table."""
+    return isinstance(value, Handle) or is_table(value)

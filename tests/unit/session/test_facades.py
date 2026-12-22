@@ -19,6 +19,7 @@ from toft import modules
 from toft.api import Item, OperationError, Previewed, Rows
 from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
+from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.dispatch import (
     Handler,
@@ -363,6 +364,26 @@ def test_a_module_s_facade_hook_wraps_its_group_once_for_the_session_and_toft(ho
     assert {"keep", "give"} <= set(dir(generic))
     assert s.shelf["x"] == ["x"]  # the wrapper's own, through the generic facade
     assert not isinstance(s.picks, Shelf)  # a group with no hook keeps the generic facade
+
+
+def test_a_module_s_own_face_is_given_the_module_s_config(home, shelf):
+    """For what it does itself, with no operation; the personal level's has the same."""
+    given = ModuleConfig()
+    s = toft.init(shelf=given)
+    assert s.shelf.module_config is given and s.personal.shelf.module_config is given
+    assert "module_config" not in dir(WRAPPED[0])
+    s.close()
+    assert toft.init().shelf.module_config == ModuleConfig()
+
+
+def test_a_module_with_a_face_has_a_group_before_it_has_an_operation(home, monkeypatch):
+    bare = ModuleSpec("bare", ModuleConfig, (), facade=Shelf)
+    monkeypatch.setattr(modules, "MODULES", (*MANAGING, PROBE, bare), raising=False)
+    with pytest.raises(HandlerError) as e:
+        toft.bare  # noqa: B018
+    assert e.value.code == "NO_SESSION"
+    s = toft.init()
+    assert isinstance(s.bare, Shelf) and toft.bare is s.bare and "bare" in dir(s)
 
 
 def test_an_operation_that_needs_a_value_takes_it_as_a_keyword(home, shelf):

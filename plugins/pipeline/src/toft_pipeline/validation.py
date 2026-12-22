@@ -18,8 +18,8 @@ from __future__ import annotations
 import ast
 import dataclasses
 import re
-from collections.abc import Iterator, Mapping
-from typing import TYPE_CHECKING
+from collections.abc import Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 from toft.contracts import json_value
 from toft.core.config import field_types
@@ -50,9 +50,41 @@ _VAULT = (
 )
 
 
-def read_args(op: Op, step: Step) -> Params:
-    """The step's args as its op declares them."""
-    return parse_params(op.args, json_value(step.args))
+def read_args(op: Op, args: Mapping[str, Any]) -> Params:
+    """A step's args, or a direct function's, as the op declares them."""
+    return parse_params(op.args, json_value(args))
+
+
+def validate_step(
+    step: Step, kinds: Mapping[str, VariableKind], inputs: Sequence[Columns]
+) -> Columns:
+    """Refuse a step that may not be in a document whose variables are of these `kinds`; the
+    columns of its output. `inputs` are those of its inputs."""
+    return _StepValidator(step, kinds).columns(list(inputs))
+
+
+def takes(op: Op) -> str:
+    """How many inputs a step of `op` takes, in words: `1 input`, `2 or more inputs`."""
+    least, most = op.min_inputs, op.max_inputs
+    if most is None:
+        return f"{least} or more inputs"
+    if most == 0:
+        return "no input"
+    if least == most:
+        return "1 input" if most == 1 else f"{most} inputs"
+    return f"{least} to {most} inputs"
+
+
+def expressions(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    """Each expression in an op's `args`, after where it is: `` `columns`, `total` ``."""
+    for name in op.expressions:
+        value = args.get(name)
+        if isinstance(value, str):
+            yield f"`{name}`", value
+        elif value is not None:
+            for n, (key, text) in enumerate(entries(value), 1):
+                named = key is not None and is_name(key)
+                yield f"`{name}`, {f'`{key}`' if named else f'entry {n}'}", text
 
 
 def validate(document: PipelineDocument) -> None:
@@ -70,7 +102,7 @@ def validate(document: PipelineDocument) -> None:
         raise refused("the pipeline has no steps", "Give it at least one step.")
     columns: dict[str, Columns] = {}
     for step in document.order():
-        columns[step.id] = _StepValidator(step, kinds).columns([columns[i] for i in step.inputs])
+        columns[step.id] = validate_step(step, kinds, [columns[i] for i in step.inputs])
 
 
 def _credential(what: str, why: str = _HOLDS, more: str = "", who: str = "") -> HandlerError:
@@ -168,16 +200,8 @@ class _StepValidator:
         least, most = self.op.min_inputs, self.op.max_inputs
         if count >= least and (most is None or count <= most):
             return
-        if most is None:
-            takes = f"{least} or more inputs"
-        elif most == 0:
-            takes = "no input"
-        elif least == most:
-            takes = "1 input" if most == 1 else f"{most} inputs"
-        else:
-            takes = f"{least} to {most} inputs"
         raise self._refused(
-            f"it takes {takes}, and has {count:,}",
+            f"it takes {takes(self.op)}, and has {count:,}",
             "`inputs` lists the ids of the steps whose rows it takes.",
         )
 
@@ -186,10 +210,10 @@ class _StepValidator:
         args = self.op.args
         for n, name in enumerate(self.step.args, 1):
             if not is_name(name):
-                takes = ", ".join(f"`{f.name}`" for f in dataclasses.fields(args)) or "no args"
-                raise self._refused(f"arg {n} is none `{self.op.name}` takes", f"It takes {takes}.")
+                known = ", ".join(f"`{f.name}`" for f in dataclasses.fields(args)) or "no args"
+                raise self._refused(f"arg {n} is none `{self.op.name}` takes", f"It takes {known}.")
         try:
-            return read_args(self.op, self.step)
+            return read_args(self.op, self.step.args)
         except HandlerError as exc:
             raise self._refused(exc.message.removeprefix(f"{args.__name__}: "), exc.hint) from None
 
@@ -221,22 +245,11 @@ class _StepValidator:
                     raise _credential(f"`{name}`", why, who=self.who)
 
     def _refuse_expressions(self, columns: Columns) -> None:
-        for place, text in self._expressions():
+        for place, text in expressions(self.op, self.step.args):
             try:
                 self._refuse_expression(text, columns)
             except HandlerError as exc:
                 raise self._refused(f"{place}: {exc.message}", exc.hint) from None
-
-    def _expressions(self) -> Iterator[tuple[str, str]]:
-        """Each expression in the step's args, after where it is: `` `columns`, `total` ``."""
-        for name in self.op.expressions:
-            value = self.step.args.get(name)
-            if isinstance(value, str):
-                yield f"`{name}`", value
-            elif value is not None:
-                for n, (key, text) in enumerate(entries(value), 1):
-                    named = key is not None and is_name(key)
-                    yield f"`{name}`, {f'`{key}`' if named else f'entry {n}'}", text
 
     def _refuse_expression(self, text: str, columns: Columns) -> None:
         """Refuse `text` unless DuckDB SQL can be made from it. With `columns` not known yet,

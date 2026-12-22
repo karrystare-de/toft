@@ -51,7 +51,10 @@ debox had and toft moved says where it went (`s.storage.write_parquet`: use `s.f
 A module may wrap its facade (`ModuleSpec.facade`): the session builds the generic one and
 gives what the wrapper returns. The dataset plugin's adds `s.dataset["sales.orders"]` (the
 table's rows, as `fetch_all` returns them) and takes the table first in
-`s.dataset.write("sales.orders", value=table)`.
+`s.dataset.write("sales.orders", value=table)`. A face that does something by itself reads the
+module's config of this session from the generic one, `facade.module_config`: the pipeline
+plugin's direct functions (`toft.pipeline.filter(table, "a > 1")`) run with it. A module with a
+face has a group before it has any operation.
 
 A field marked `complete` takes `@last` (and a run field `@last-run`), as the CLI does: the
 newest name of its type at the call's own level, which the artifacts and runs modules fill

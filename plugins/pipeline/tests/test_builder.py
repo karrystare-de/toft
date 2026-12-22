@@ -1,0 +1,470 @@
+"""A pipeline built in Python: in a list, in a chain, or with its steps in variables. The three
+make one document; saving and running go through `pipeline.save` and `pipeline.run`."""
+
+from __future__ import annotations
+
+import copy
+import inspect
+import warnings
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from toft.api import Item, OperationError
+from toft.core.dsl import Compiled
+from toft.core.errors import HandlerError
+from toft.core.params import Params
+from toft.dispatch import Dispatcher
+from toft_pipeline.builder import Handle, Pipeline
+from toft_pipeline.document import PipelineDocument, Step
+from toft_pipeline.ops import OPS, OWN_NAMES, Input, Op, OpKind, register
+
+from .conftest import ok, refused
+from .fakes import CsvOptions, ReadArgs
+from .operations import document
+from .running import ids, lake_files, orders
+
+SECRET = "SECRET-SENTINEL-84"
+
+
+def refusal(call: Any, code: str) -> HandlerError:
+    with pytest.raises(HandlerError) as e:
+        call()
+    assert e.value.code == code, e.value
+    assert e.value.hint and SECRET not in str(e.value) + e.value.hint
+    return e.value
+
+
+def small(pl: Any, name: str = "big") -> Pipeline:
+    """A pipeline that keeps the orders above 2."""
+    p = pl.Pipeline(name)
+    p.lake("sales.orders").filter("amount > 2").write("sales.big")
+    return p
+
+
+@pytest.fixture
+def pl(lakes: Any) -> Any:
+    return lakes.pipeline
+
+
+# -- three forms, one document -----------------------------------------------------------------
+
+
+def test_the_three_forms_give_one_document(pl):
+    listed = pl.Pipeline(
+        "orders_daily",
+        [pl.lake("sales.orders"), pl.filter("amount > 2"), pl.filter("id < 9"), pl.write("a.b")],
+    )
+    chained = (
+        pl.Pipeline("orders_daily")
+        .lake("sales.orders")
+        .filter("amount > 2")
+        .filter("id < 9")
+        .write("a.b")
+    ).pipeline
+    held = pl.Pipeline("orders_daily")
+    rows = held.lake(table="sales.orders")
+    big = held.filter(rows, expr="amount > 2")
+    held.write(held.filter(big, "id < 9"), "a.b")
+    assert listed.document.to_json() == chained.document.to_json() == held.document.to_json()
+    assert [step.to_dict() for step in listed.document.steps] == [
+        {"id": "s1", "op": "lake", "inputs": [], "args": {"table": "sales.orders"}},
+        {"id": "s2", "op": "filter", "inputs": ["s1"], "args": {"expr": "amount > 2"}},
+        {"id": "s3", "op": "filter", "inputs": ["s2"], "args": {"expr": "id < 9"}},
+        {"id": "s4", "op": "write", "inputs": ["s3"], "args": {"table": "a.b"}},
+    ]
+    assert listed.document.sha256() == held.document.sha256()
+
+
+def test_the_document_has_what_the_pipeline_was_given(pl):
+    p = pl.Pipeline("x", vars={"since": None}, description="Daily.", runtime="erp")
+    p.lake("sales.orders", id="read").filter("day >= :since")
+    assert p.document == PipelineDocument(
+        name="x",
+        vars={"since": None},
+        description="Daily.",
+        runtime="erp",
+        steps=(
+            Step(op="lake", args={"table": "sales.orders"}, id="read"),
+            Step(op="filter", args={"expr": "day >= :since"}, inputs=("read",), id="s2"),
+        ),
+    )
+
+
+def test_a_step_with_no_handle_takes_the_last_step_s_rows(pl):
+    p = pl.Pipeline("x")
+    p.lake("a.b")
+    p.filter("id > 1")
+    assert p.document.steps[1].inputs == ("s1",)
+    p.lake("a.c")  # a source takes no rows, and is the last step now
+    assert p.document.steps[2].inputs == ()
+    p.filter("id > 2")
+    assert p.document.steps[3].inputs == ("s3",)
+
+
+def test_fan_in_and_fan_out(pl):
+    p = pl.Pipeline("x")
+    new, old = p.lake("sales.new"), p.lake("sales.old")
+    both = p.stack(new, old)
+    assert both.filter("id > 1").id == "s4" and both.filter("id < 1").id == "s5"
+    assert new.stack(old, both).id == "s6"
+    assert [step.inputs for step in p.document.steps] == [
+        *((), (), ("s1", "s2"), ("s3",), ("s3",), ("s1", "s2", "s3")),
+    ]
+    listed = pl.Pipeline(
+        "y", [pl.lake("a.b", id="b"), pl.lake("a.c"), Step(op="stack", inputs=("b", "s2"))]
+    )
+    assert listed.document.steps[2].inputs == ("b", "s2")
+
+
+def test_a_fan_in_and_a_fan_out_run(lakes, pl):
+    p = pl.Pipeline("x")
+    rows = p.lake("sales.orders")
+    low, high = rows.filter("id < 2"), rows.filter("id > 4")
+    p.stack(high, low).write("sales.both", mode="overwrite")
+    p.save()
+    p.run()
+    assert sorted(ids(lakes, "sales.both")) == [0, 1, 5]
+
+
+# -- its methods come from OPS -----------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class FirstArgs(Params):
+    """Keep the first rows."""
+
+    column: str = "id"
+    n: int
+
+
+def _first(args: FirstArgs, inputs: tuple[Input, ...], kinds: Mapping[str, Any]) -> Compiled:
+    return Compiled(f'SELECT * FROM {inputs[0].view} ORDER BY "{args.column}" LIMIT {args.n}')
+
+
+def test_an_op_registered_later_is_a_method_of_pipelines_and_handles(lakes, pl):
+    p = pl.Pipeline("x")
+    rows = p.lake("sales.orders")
+    assert not hasattr(p, "first") and not hasattr(rows, "first")
+    register(Op("first", OpKind.SQL, FirstArgs, select=_first))
+    for method in (p.first, rows.first):
+        assert str(inspect.signature(method)).startswith("(*handles: ")
+        assert list(inspect.signature(method).parameters) == ["handles", "n", "column", "id"]
+        assert method.__doc__.startswith("Keep the first rows.\n\nAdds a step")
+    assert "first" in dir(p) and "first" in dir(rows) and "save" in dir(rows)
+    rows.first(2).write("sales.first")
+    p.save()
+    p.run()
+    assert ids(lakes, "sales.first") == [0, 1]
+    assert p.document.steps[1].args == {"n": 2}
+
+
+def test_every_op_has_a_method_with_a_real_signature(pl):
+    p = pl.Pipeline("x")
+    handle = p.lake("a.b")
+    for name in OPS:
+        for owner in (p, handle):
+            method = getattr(owner, name)
+            assert method.__name__ == name and method.__doc__, name
+            assert inspect.signature(method).return_annotation is Handle
+
+
+def test_no_op_can_take_a_name_a_pipeline_or_a_handle_uses():
+    own = {name for kind in (Pipeline, Handle) for name in vars(kind) if not name.startswith("_")}
+    assert own - {"of_revision"} <= OWN_NAMES
+    assert {"pipeline", "id"} <= OWN_NAMES  # a handle's own attributes
+
+
+def test_an_option_block_is_held_as_the_fields_that_say_something(pl):
+    register(Op("fake_file", OpKind.SOURCE, ReadArgs, min_inputs=0, max_inputs=0))
+    p = pl.Pipeline("x")
+    p.fake_file("a", csv=CsvOptions(delimiter=";"))
+    assert p.document.to_dict()["steps"][0]["args"] == {"table": "a", "csv": {"delimiter": ";"}}
+
+
+# -- what is wrong shows where it was written ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("build", "code", "said"),
+    [
+        (lambda p: p.filter("id > 1"), "INVALID_PIPELINE", "it takes 1 input, and has 0"),
+        (lambda p: p.lake("a.b").filter("id >"), "INVALID_PIPELINE", "step `s2` (filter): `expr`"),
+        (lambda p: p.lake("a.b").filter("id > :n"), "INVALID_PIPELINE", "`n` is no variable here"),
+        (lambda p: p.lake("a.b").filter(), "INVALID_PIPELINE", "missing required parameter `expr`"),
+        (lambda p: p.lake("a.b", tabel="c"), "INVALID_PIPELINE", "unknown parameter `tabel`"),
+        (lambda p: p.lake("a.b", id="A"), "INVALID_PIPELINE", "its id breaks the rule for ids"),
+        (lambda p: p.lake("a", id="x").filter("b > 1", id="x"), "INVALID_PIPELINE", "both called"),
+        (lambda p: p.lake("a.b").filter("id > 1", 2), "INVALID_PARAMS", "1 args at most"),
+        (lambda p: p.filter(orders(1), "id > 1"), "INVALID_PARAMS", "a Table, and a step takes"),
+        (lambda p: p.lake(p.lake("a.b"), "a.c"), "INVALID_PIPELINE", "it takes no input"),
+    ],
+)
+def test_a_wrong_step_is_refused_as_it_is_added(pl, build, code, said):
+    p = pl.Pipeline("x")
+    before = p.document
+    error = refusal(lambda: build(p), code)
+    assert said in error.message and error.__notes__ == [f"hint: {error.hint}"]
+    assert len(p.document.steps) - len(before.steps) <= 1  # what was right before it stays
+
+
+def test_a_refused_step_is_not_in_the_pipeline(pl):
+    p = pl.Pipeline("x")
+    rows = p.lake("a.b")
+    refusal(lambda: rows.filter("id >"), "INVALID_PIPELINE")
+    assert rows.filter("id > 1").id == "s2"
+
+
+def test_a_handle_of_another_pipeline_is_refused(pl):
+    p, other = pl.Pipeline("x"), pl.Pipeline("y")
+    rows = other.lake("a.b")
+    assert (
+        "of another pipeline (`y`)"
+        in refusal(lambda: p.filter(rows, "a > 1"), "INVALID_PARAMS").message
+    )
+
+
+def test_a_list_holds_steps_only(pl):
+    for wrong in (orders(1), "lake", {"op": "lake"}, pl.Pipeline("y").lake("a.b")):
+        error = refusal(lambda wrong=wrong: pl.Pipeline("x", [wrong]), "INVALID_PARAMS")
+        assert f"number 1 is a {type(wrong).__name__}" in error.message
+    refusal(lambda: pl.Pipeline("x", [Step(op="fliter")]), "INVALID_PIPELINE")
+
+
+def test_a_name_that_is_nothing_gets_the_closest_op(pl):
+    p = pl.Pipeline("x")
+    for owner in (p, p.lake("a.b")):
+        with pytest.raises(AttributeError, match="Did you mean `filter`"):
+            owner.filtr  # noqa: B018
+
+
+# -- saved and run -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    """Every operation a caller dispatches, with its params."""
+    made: list[tuple[str, dict[str, Any]]] = []
+    dispatch = Dispatcher.dispatch
+
+    def watched(self: Dispatcher, operation: str, *args: Any, **params: Any) -> Any:
+        given = {k: v for k, v in params.items() if v is not None and not k.startswith("_")}
+        made.append((operation, given))
+        return dispatch(self, operation, *args, **params)
+
+    monkeypatch.setattr(Dispatcher, "dispatch", watched)
+    return made
+
+
+def test_save_dispatches_the_document_and_run_the_revision(lakes, pl):
+    p = small(pl)
+    kept = p.save()
+    assert (kept["name"], kept["rev"], kept["sha256"]) == ("big", 1, p.document.sha256())
+    report = p.run()
+    assert isinstance(report, Item) and report.name == "big" and not report.dry_run
+    assert ids(lakes, "sales.big") == [3, 4, 5]
+    last = lakes.dispatch("runs.list", limit=5).raise_for_error().report["runs"]
+    assert "pipeline.run" in [r["operation"] for r in last]
+
+
+def test_run_gives_the_variables(lakes, pl):
+    p = pl.Pipeline("x", vars={"least": 2, "self": 1})
+    p.lake("sales.orders").filter("id >= :least and id != :self").write("sales.v")
+    p.save()
+    p.run(least=5)
+    assert ids(lakes, "sales.v") == [5]
+    p.run(least=0, self=5)
+    assert sorted(ids(lakes, "sales.v")) == [0, 1, 2, 3, 4, 5]
+
+
+def test_run_on_a_draft_is_refused_and_dispatches_nothing(lakes, pl):
+    p = small(pl)
+    before = lake_files(lakes)
+    ran = len(lakes.dispatch("runs.list", limit=100).raise_for_error().report["runs"])
+    error = refusal(p.run, "INVALID_PARAMS")
+    assert "never saved" in error.message and "p.save()" in error.hint
+    p.save()
+    p.filter("id > 3")
+    error = refusal(p.run, "INVALID_PARAMS")
+    assert "unsaved changes" in error.message and "p.save()" in error.hint
+    after = lakes.dispatch("runs.list", limit=100).raise_for_error().report["runs"]
+    assert lake_files(lakes) == before and len(after) <= ran + 2  # the save, and the listing
+    assert "pipeline.run" not in [r["operation"] for r in after]
+
+
+def test_a_dry_run_of_a_draft_passes_the_document_and_writes_nothing(lakes, pl):
+    p = small(pl)
+    before = lake_files(lakes)
+    report = p.dry_run()
+    assert report.dry_run and [line["rows"] for line in report.steps] == [6, 3, 3]
+    assert lake_files(lakes) == before
+    refused(lakes.dispatch("pipeline.load", name="big"), "PIPELINE_NOT_FOUND")
+    p.save()
+    assert p.dry_run().steps.to_arrow().column("rows").to_pylist() == [6, 3, 3]
+    p.filter("id > 3")  # changed since: what runs is the draft
+    assert [line["rows"] for line in p.dry_run().steps] == [6, 3, 3, 2]
+
+
+def test_what_a_dry_run_runs(pl):
+    class Operations:
+        def __init__(self) -> None:
+            self.made: list[tuple[str, dict[str, Any]]] = []
+
+        def save(self, **params: Any) -> dict[str, Any]:
+            self.made.append(("save", params))
+            return {"rev": 7}
+
+        def run(self, **params: Any) -> str:
+            self.made.append(("run", params))
+            return "report"
+
+    ops = Operations()
+    p = Pipeline("x", [Step(op="lake", args={"table": "a.b"})], operations=ops)
+    draft = p.document.to_dict()
+    assert p.dry_run(rows=3) == "report"
+    p.save()
+    p.dry_run()
+    p.run(since="2026-01-01")
+    p.filter("id > 1")
+    p.dry_run()
+    assert ops.made == [
+        ("run", {"document": draft, "dry_run": True, "rows": 3}),
+        ("save", {"document": draft}),
+        ("run", {"name": "x", "rev": 7, "dry_run": True, "rows": None}),
+        ("run", {"name": "x", "rev": 7, "vars": {"since": "2026-01-01"}}),
+        ("run", {"document": p.document.to_dict(), "dry_run": True, "rows": None}),
+    ]
+
+
+def test_the_end_of_a_chain_runs_saves_and_tells_its_document(lakes, pl):
+    end = pl.Pipeline("x").lake("sales.orders").filter("id > 3").write("sales.end")
+    assert end.pipeline.dry_run().dry_run and end.dry_run(rows=50).steps[0]["rows"] == 6
+    assert end.pipeline.save()["rev"] == 1 and end.save()["rev"] == 1
+    end.run()
+    assert ids(lakes, "sales.end") == [4, 5]
+    assert end.document is end.pipeline.document
+
+
+def test_a_dry_run_shows_a_table_of_its_steps(pl):
+    report = small(pl).dry_run()
+    assert isinstance(report, Item)
+    page = report._repr_html_()
+    assert "<p>steps</p>" in page
+    for cell in ("<th>op</th>", "<td>lake</td>", "<td>filter</td>", "<td>write</td>"):
+        assert cell in page
+    assert "filter" in repr(report)
+
+
+def test_each_dry_run_warns_at_the_line_that_ran_it(pl):
+    """It is no place of toft's own, where Python would show the warning once and never again."""
+    p = small(pl)
+    for _ in range(2):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("default")
+            p.dry_run(rows=2)
+        (first_rows,) = seen
+        assert "FIRST_ROWS_ONLY" in str(first_rows.message)
+        assert first_rows.filename == __file__
+
+
+def test_a_failed_save_or_run_is_the_operation_s_own_error(pl):
+    p = pl.Pipeline("Not A Name")
+    p.lake("sales.orders")
+    with pytest.raises(OperationError) as e:
+        p.save()
+    assert e.value.result.operation == "pipeline.save"
+    q = pl.Pipeline("x")
+    q.lake("sales.missing")
+    with pytest.raises(OperationError) as e:
+        q.dry_run()
+    assert e.value.result.report["failed"] == "s1"
+
+
+# -- loaded -----------------------------------------------------------------------------------
+
+
+def test_a_loaded_pipeline_runs_and_goes_on(lakes, pl):
+    small(pl).save()
+    p = pl.load("big")
+    assert isinstance(p, Pipeline) and p.document == small(pl).document
+    p.run()
+    assert ids(lakes, "sales.big") == [3, 4, 5]
+    p.filter("id > 4")
+    refusal(p.run, "INVALID_PARAMS")
+    assert p.save()["rev"] == 2
+    assert len(pl.load("big", rev=1).document.steps) == 3
+    assert len(pl.load("big").document.steps) == 4
+    with pytest.raises(OperationError) as e:
+        pl.load("bgi")
+    assert e.value.code == "PIPELINE_NOT_FOUND"
+
+
+def test_a_pipeline_of_personal_is_copied_into_a_tenant_under_a_name_of_its_own(s, personal):
+    ok(personal.dispatch("pipeline.save", document=document("theirs")))
+    p = s.pipeline.load("personal:theirs")
+    with pytest.raises(OperationError) as e:
+        p.save()
+    assert e.value.code == "PERSONAL_READ_ONLY"
+    p.name = "mine"
+    refusal(p.run, "INVALID_PARAMS")  # what was loaded has another name
+    assert p.save()["name"] == "mine" and s.pipeline.load("mine").document == p.document
+
+
+def test_a_loaded_pipeline_s_steps_may_be_in_any_order(lakes, pl):
+    steps = [
+        {"id": "keep", "op": "filter", "args": {"expr": "id > 1"}, "inputs": ["read"]},
+        {"id": "read", "op": "lake", "args": {"table": "sales.orders"}, "inputs": []},
+    ]
+    given = {"schema_version": 1, "name": "x", "steps": steps}
+    ok(lakes.dispatch("pipeline.save", document=given))
+    p = pl.load("x")
+    assert p.filter("id > 2").pipeline.document.steps[2].inputs == ("read",)
+
+
+# -- an op and an operation of one name ----------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class RenameArgs(Params):
+    """Give columns other names."""
+
+    columns: Mapping[str, str]
+
+
+def _renamed(args: RenameArgs, inputs: tuple[Input, ...], kinds: Mapping[str, Any]) -> Compiled:
+    new = ", ".join(f'"{old}" AS "{to}"' for old, to in args.columns.items())
+    return Compiled(f"SELECT {new} FROM {inputs[0].view}")
+
+
+def test_rename_is_the_op_and_with_its_params_the_operation(lakes, pl):
+    small(pl).save()
+    register(Op("rename", OpKind.SQL, RenameArgs, select=_renamed))
+    assert pl.rename(orders(2), {"id": "n"}).to_pydict() == {"n": [0, 1]}
+    assert pl.rename({"id": "n"}) == Step(op="rename", args={"columns": {"id": "n"}})
+    assert pl.rename(name="big", to="bigger")["id"]
+    assert pl.load("bigger").name == "bigger"
+    assert "Give columns other names." in pl.rename.__doc__ and "to: " in pl.rename.__doc__
+
+
+# -- in a notebook ----------------------------------------------------------------------------
+
+
+def test_its_text_shows_the_steps_and_no_arg(pl):
+    p = pl.Pipeline("x")
+    end = p.lake("sales.orders").filter(f"note == '{SECRET}'")
+    assert repr(p) == "pipeline 'x' (unsaved)\n  s1: lake\n  s2: filter <- s1"
+    assert repr(end) == "<step 's2' of pipeline 'x'>"
+    p.save()
+    assert "(revision 1)" in repr(p)
+    p.write("sales.x")
+    assert "(revision 1, with unsaved changes)" in repr(p)
+    assert SECRET not in repr(p.document) + repr(pl.filter(f"note == '{SECRET}'"))
+
+
+def test_a_copy_goes_its_own_way(pl):
+    p = small(pl)
+    other = copy.copy(p)
+    other.filter("id > 1")
+    assert (len(p.document.steps), len(other.document.steps)) == (3, 4)

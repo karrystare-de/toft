@@ -19,6 +19,23 @@ from toft.core.errors import HandlerError
 from toft.dispatch.handler import with_child_run
 from toft_pipeline.ops import StepFile
 
+# The report's tables, for the operation that gives it (`Handler.tables`): a notebook shows each
+# as one, and `.to_arrow()` types them. A line's `findings` are records too, which no type of a
+# table's column is: they show, and are left out of the Arrow table.
+TABLES: Mapping[str, Mapping[str, type]] = {
+    "steps": {
+        "id": str,
+        "op": str,
+        "rows": int,
+        "columns": dict,
+        "first_rows": int,
+        "seconds": float,
+        "error": dict,
+    },
+    "variables": {"name": str, "kind": str},
+    "writes": {"step": str, "table": str, "version": int, "rows": int},
+}
+
 _SHOWN = 10  # the most writes, or steps, an issue names
 _CONTRACT = ("CONTRACT_FAILED", "CONTRACT_WARNING")  # what comes from a rule and rows
 _NOTHING = "Nothing was written."  # how dataset's hints begin, of the one write they know

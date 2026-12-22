@@ -1,0 +1,468 @@
+"""Direct functions, `s.pipeline.<op>(table, ...)`: a step on an Arrow table the notebook holds.
+They are the saved step's own SQL, so the rows are those a run gives, whatever is in the table;
+they dispatch nothing, open no file, and say no value when they fail."""
+
+from __future__ import annotations
+
+import datetime as dt
+import decimal
+import inspect
+import math
+import subprocess
+import sys
+import threading
+from dataclasses import dataclass
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from toft.core.dsl import Compiled
+from toft.core.errors import HandlerError
+from toft.core.params import Params
+from toft.dispatch import Dispatcher
+from toft.testing import ctrl_c
+from toft_pipeline.configs import PipelineConfig
+from toft_pipeline.document import Step
+from toft_pipeline.ops import Check, Op, OpKind, register
+
+from .conftest import real_session, tenant_command
+from .running import orders, run_over
+
+NAN = math.nan
+SECRET = "SECRET-SENTINEL-84"
+
+
+def shown(table: pa.Table) -> list[tuple[str, pa.DataType, str]]:
+    """Each column with its type and its values as text: NaN, -0.0 and a nanosecond differ from
+    what is near them, which `==` on Python values would not say."""
+    columns = zip(table.schema, table.columns, strict=True)
+    return [
+        (f.name, f.type, c.combine_chunks().to_string(window=10**6, container_window=10**6))
+        for f, c in columns
+    ]
+
+
+def same(s: Any, table: pa.Table, op: str, **args: Any) -> pa.Table:
+    """The rows of the direct function, once they are those of the same step in a run."""
+    direct = getattr(s.pipeline, op)(table, **args)
+    assert shown(direct) == shown(run_over(s, table, (op, args)))
+    return direct
+
+
+def refusal(call: Any) -> HandlerError:
+    with pytest.raises(HandlerError) as e:
+        call()
+    assert SECRET not in str(e.value) + (e.value.hint or "")
+    return e.value
+
+
+# -- what it gives -------------------------------------------------------------------------------
+
+
+def test_a_filter_gives_the_matching_rows_as_an_arrow_table(lakes):
+    got = lakes.pipeline.filter(pa.table({"a": [1, 2, 3], "b": ["x", "y", None]}), "a > 1")
+    assert isinstance(got, pa.Table)
+    assert got.to_pydict() == {"a": [2, 3], "b": ["y", None]}
+
+
+def test_it_takes_a_record_batch_and_an_arg_by_its_name(lakes):
+    batch = pa.record_batch({"a": [1, 2]})
+    assert lakes.pipeline.filter(batch, expr="a > 1").to_pydict() == {"a": [2]}
+
+
+# -- the same rows as a run -----------------------------------------------------------------------
+
+AT = [0, 1, -1, 1_700_000_000_123_456_789, None]
+PLAIN = {
+    "float": pa.array([NAN, -0.0, 0.0, math.inf, None]),
+    "float32": pa.array([NAN, -0.0, 0.1, None], pa.float32()),
+    "half": pa.array([1.5, NAN, -0.0, None], pa.float16()),
+    "int": pa.array([1, -(2**63), None]),
+    "uint64": pa.array([2**64 - 1, 0, None], pa.uint64()),
+    "bool": pa.array([True, False, None]),
+    "null": pa.nulls(3),
+    "text": pa.array(["", "a", "ß" * 5000, None]),
+    "large text": pa.array(["a", None], pa.large_string()),
+    "text view": pa.array(["a", "b" * 40, None], pa.string_view()),
+    "dictionary": pa.array(["b", "a", None, "b"]).dictionary_encode(),
+    "dictionary of ints": pa.array([2, 1, None, 2]).dictionary_encode(),
+    "binary": pa.array([b"\x00a", b"", None]),
+    "fixed binary": pa.array([b"ab", None], pa.binary(2)),
+    "decimal": pa.array([decimal.Decimal("1.10"), None], pa.decimal128(38, 2)),
+    "small decimal": pa.array([decimal.Decimal("1.10"), None], pa.decimal32(5, 2)),
+    "wide decimal": pa.array([decimal.Decimal("1.10"), None], pa.decimal256(50, 2)),
+    "decimal256 of few digits": pa.array([decimal.Decimal("1.10"), None], pa.decimal256(20, 2)),
+    "ns": pa.array(AT, pa.timestamp("ns")),
+    "ns zoned": pa.array(AT, pa.timestamp("ns", "Europe/Paris")),
+    "us zoned": pa.array([1, None], pa.timestamp("us", "America/New_York")),
+    "ms": pa.array([1, -1, None], pa.timestamp("ms")),
+    "s": pa.array([1, -1, None], pa.timestamp("s")),
+    "s zoned": pa.array([1, None], pa.timestamp("s", "UTC")),
+    "date": pa.array([dt.date(1, 1, 1), dt.date(2026, 3, 1), None]),
+    "date64": pa.array([dt.date(2026, 3, 1), None], pa.date64()),
+    "time": pa.array([1, None], pa.time32("s")),
+    "time ns": pa.array([1001, None], pa.time64("ns")),
+    "duration": pa.array([1, -1, None], pa.duration("s")),
+    "uuid": pa.array([b"0" * 16, None], pa.uuid()),
+    "json": pa.array(['{"a": 1}', None], pa.json_()),
+    "bool8": pa.ExtensionArray.from_storage(pa.bool8(), pa.array([1, 0, None], pa.int8())),
+    "list": pa.array([[1, None], [], None]),
+    "large list": pa.array([[1, None], None], pa.large_list(pa.int64())),
+    "fixed list": pa.array([[1, 2], None], pa.list_(pa.int64(), 2)),
+    "list view": pa.array([[1, None], None], pa.list_view(pa.int64())),
+    "struct": pa.array([{"x": NAN, "y": "a"}, {"x": None, "y": None}, None]),
+    "map": pa.array([[("a", 1), ("b", None)], None], pa.map_(pa.string(), pa.int64())),
+    "durations in a list": pa.array([[1, None], None], pa.list_(pa.duration("us"))),
+    "halves in a struct": pa.array([{"x": 1.5}, None], pa.struct([("x", pa.float16())])),
+    "dictionary in a list": pa.array(
+        [["a", "b"], None], pa.list_(pa.dictionary(pa.int32(), pa.string()))
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", PLAIN)
+def test_a_column_of_any_type_comes_out_as_a_run_gives_it(lakes, kind):
+    table = pa.table({"n": range(len(PLAIN[kind])), "c": PLAIN[kind]})
+    same(lakes, table, "raw", sql="SELECT * FROM {0} WHERE n >= 0")
+    same(lakes, table.slice(1), "raw", sql="SELECT * FROM {0}")
+    same(lakes, table.schema.empty_table(), "raw", sql="SELECT * FROM {0}")
+
+
+@pytest.mark.parametrize(
+    "made",
+    [
+        "sum(n)",  # a HUGEINT, which a Parquet file has no type for
+        "[sum(n)]",
+        "{'a': sum(n), 'b': 'x'}",
+        "map {'a': sum(n)}",
+        "sum(n)::UHUGEINT",
+        "avg(n)",
+        "count(*)",
+        "'a'::ENUM ('a', 'b')",
+        "['a'::ENUM ('a', 'b')]",
+        "[1, 2]::INTEGER[2]",
+        "TIMESTAMP_S '2026-01-01 10:00:00'",
+        "TIMESTAMP_MS '2026-01-01 10:00:00.123'",
+        "TIMESTAMP_NS '2026-01-01 10:00:00.123456789'",
+        "TIMESTAMPTZ '2026-01-01 10:00:00+02'",
+        "TIME '10:00:00.000001'",
+        "TIMETZ '10:00:00+01'",
+        "'10'::BIT",
+        "12345678901234567890123456789012345678901234567890::BIGNUM",
+        "'00000000-0000-0000-0000-00000000000a'::UUID",
+        """'{"a": 1}'::JSON""",
+        "true",
+        "[true, NULL]",
+        "NULL",
+        "1.5::DECIMAL(4, 1)",
+        "sum(n::DECIMAL(10, 2))",
+        "'a'::BLOB",
+    ],
+)
+def test_what_sql_makes_comes_out_as_a_run_gives_it(lakes, made):
+    table = pa.table({"n": [1, 2, 3]})
+    same(lakes, table, "raw", sql=f"SELECT {made} AS c, max(n) AS n FROM {{0}}")
+
+
+@pytest.mark.parametrize(
+    "expr",
+    ["f > 1", "f != 5", "not (f == 5)", "f == 0", "f in (0, 5)", "is_null(f)", "not is_null(f)"],
+)
+def test_a_filter_keeps_the_rows_a_run_keeps(lakes, expr):
+    held = [NAN, -0.0, 0.0, 5.0, None, math.inf]
+    for kind in (pa.float64(), pa.float32()):
+        table = pa.table({"id": range(6), "f": pa.array(held, kind)})
+        same(lakes, table, "filter", expr=expr)
+
+
+def test_a_filter_on_a_dictionary_a_date_or_a_zoned_moment(lakes):
+    table = pa.table(
+        {
+            "status": pa.array(["new", None, "paid"]).dictionary_encode(),
+            "at": pa.array(AT[1:4], pa.timestamp("ns", "Europe/Paris")),
+            "price": pa.array([decimal.Decimal("1.10"), None, decimal.Decimal("2.5")]),
+        }
+    )
+    assert same(lakes, table, "filter", expr="status == 'new'").num_rows == 1
+    assert same(lakes, table, "filter", expr="at >= '1970-01-01T00:00:00Z'").num_rows == 2
+    assert same(lakes, table, "filter", expr="price > 1.1").num_rows == 1
+
+
+def test_the_rows_keep_their_order_over_chunks_and_threads(lakes):
+    parts = [orders(50_000, start=n * 50_000) for n in range(6)]
+    table = pa.concat_tables([*parts, orders(0)])
+    assert table.column(0).num_chunks > 5
+    got = same(lakes, table, "filter", expr="id >= 10")
+    assert got.column("id").to_pylist() == list(range(10, 300_000))
+
+
+def test_a_column_may_be_named_like_anything(lakes):
+    """Like a variable, the view, a keyword, or nothing at all."""
+    names = [":since", "$since", "input", "select", 'a "quoted" one', "é", "a\nb", " "]
+    table = pa.table({name: [n, n + 1] for n, name in enumerate(names)})
+    assert same(lakes, table, "raw", sql="SELECT * FROM {0}").column_names == names
+    since = pa.table({"since": [1, 2]})
+    assert same(lakes, since, "filter", expr="since > 1").to_pydict() == {"since": [2]}
+    same(lakes, pa.table({"": [1], "a": [2]}), "raw", sql="SELECT * FROM {0}")
+
+
+def test_two_columns_whose_names_differ_only_in_case_are_refused_as_in_a_run(lakes):
+    """DuckDB would call the second `A_1`, without a word."""
+    table = pa.table({"a": [1], "A": [2]})
+    direct = refusal(lambda: lakes.pipeline.filter(table, "a > 0"))
+    with pytest.raises(HandlerError) as run:
+        run_over(lakes, table, ("filter", {"expr": "a > 0"}))
+    assert (direct.code, run.value.code) == ("DUPLICATE_COLUMNS", "DUPLICATE_COLUMNS")
+    made = refusal(lambda: lakes.pipeline.raw(pa.table({"a": [1]}), sql="SELECT a, a FROM {0}"))
+    assert made.code == "DUPLICATE_COLUMNS"
+
+
+def test_a_table_with_no_columns_has_nothing_to_shape(lakes):
+    assert refusal(lambda: lakes.pipeline.raw(pa.table({}), sql="SELECT 1 AS a")).code == (
+        "INVALID_PARAMS"
+    )
+
+
+# -- it dispatches nothing, and opens nothing --------------------------------------------------
+
+
+def test_it_dispatches_nothing_and_records_no_run(lakes, monkeypatch):
+    before = lakes.dispatch("runs.list", limit=100).raise_for_error().report["runs"]
+    called = []
+    with monkeypatch.context() as watched:
+        watched.setattr(Dispatcher, "dispatch", lambda *a, **k: called.append(a))
+        watched.setattr(subprocess, "Popen", lambda *a, **k: called.append(a))
+        lakes.pipeline.filter(orders(3), "id > 1")
+    assert called == []
+    after = lakes.dispatch("runs.list", limit=100).raise_for_error().report["runs"]
+    assert [r["run_id"] for r in after if r["operation"] != "runs.list"] == [
+        r["run_id"] for r in before if r["operation"] != "runs.list"
+    ]
+
+
+IMPORTS = """
+import sys
+import toft
+from toft.testing import MemorySecrets
+from toft.vault.configs import VaultConfig
+
+drivers = ("duckdb", "pyarrow", "deltalake")
+with toft.init(vault=VaultConfig(secret_store=MemorySecrets())):
+    f = toft.pipeline.filter
+    print(dir(toft.pipeline), f.__doc__, toft.pipeline)
+    toft.pipeline.Pipeline("p", [toft.pipeline.lake("a.b"), f("x > 1")])
+    assert not [d for d in drivers if d in sys.modules], sys.modules.keys() & set(drivers)
+    import pyarrow as pa
+    print(f(pa.table({"x": [1, 2]}), "x > 1").to_pydict())
+    assert "duckdb" in sys.modules and "deltalake" not in sys.modules
+"""
+
+
+def test_the_facade_imports_no_duckdb_until_one_runs(tmp_path):
+    """In a session as a notebook opens it, with the pipeline module as main registers it."""
+    tenant_command("tenant.create", name="t")
+    done = subprocess.run(
+        [sys.executable, "-c", IMPORTS], capture_output=True, text=True, cwd=tmp_path
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.endswith("{'x': [2]}\n")
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM read_text('{file}')",
+        "SELECT * FROM read_text('own.txt')",
+        "SELECT * FROM '{file}'",
+        "SELECT * FROM glob('{folder}/*')",
+        "SELECT * FROM read_text('~/own.txt')",
+        "SELECT getenv('TOFT_SECRET_PROBE') AS a",
+        "SELECT * FROM table_of_mine",
+        "COPY (SELECT 1) TO '{folder}/new.txt'",
+        "SET lock_configuration = false",
+        "SELECT 1 AS a; SELECT 2 AS a",
+        "SELECT 1 AS a) TO 'x' (FORMAT csv); --",
+    ],
+)
+def test_its_sql_reaches_its_tables_and_nothing_else(lakes, tmp_path, monkeypatch, sql):
+    folder = tmp_path / "own"
+    folder.mkdir()
+    (folder / "own.txt").write_text(SECRET, encoding="utf-8")
+    monkeypatch.chdir(folder)
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(folder))
+    monkeypatch.setenv("TOFT_SECRET_PROBE", SECRET)
+    table_of_mine = pa.table({"a": [SECRET]})  # noqa: F841 (a Python variable is no table)
+    text = sql.format(file=(folder / "own.txt").as_posix(), folder=folder.as_posix())
+    error = refusal(lambda: lakes.pipeline.raw(orders(1), sql=text))
+    assert error.code in ("SQL_ERROR", "SQL_SANDBOX_REFUSED", "READ_ONLY_SQL")
+    assert [p.name for p in folder.iterdir()] == ["own.txt"]
+
+
+# -- when it fails ---------------------------------------------------------------------------------
+
+
+def test_its_errors_hold_no_value_and_no_literal(lakes):
+    table = pa.table({"note": ["1", SECRET], "n": [1, 2]})
+    for sql in (
+        "SELECT note::INT AS a FROM {0}",
+        f"SELECT nope FROM {{0}} WHERE note = '{SECRET}'",
+        f"SELECT '{SECRET}'::DATE AS a FROM {{0}}",
+    ):
+        assert refusal(lambda sql=sql: lakes.pipeline.raw(table, sql=sql)).code == "SQL_ERROR"
+    error = refusal(lambda: lakes.pipeline.filter(table, f"nope == '{SECRET}'"))
+    assert error.code == "EXPRESSION_INVALID" and "pipeline.filter: 'nope'" in error.message
+    assert error.__notes__ == [f"hint: {error.hint}"]  # as a notebook's traceback shows it
+
+
+def test_a_value_that_fails_late_fails_safely(lakes):
+    """DuckDB has given rows by then, so its error comes through Arrow."""
+    table = pa.table({"note": ["1"] * 300_000 + [SECRET]})
+    error = refusal(lambda: lakes.pipeline.raw(table, sql="SELECT note::INT AS a FROM {0}"))
+    assert error.code == "SQL_ERROR" and "Conversion" in error.message
+
+
+def test_a_column_a_file_could_not_hold_is_refused_without_its_value(lakes):
+    far = pa.table({"at": pa.array([2**62], pa.timestamp("s"))})
+    error = refusal(lambda: lakes.pipeline.raw(far, sql="SELECT * FROM {0}"))
+    assert error.code == "COLUMN_NOT_READ" and str(2**62) not in str(error)
+    seconds = pa.array([[1, 2], [5]], pa.list_view(pa.duration("s")))
+    assert refusal(lambda: lakes.pipeline.raw(pa.table({"a": seconds}), sql="SELECT 1")).hint
+
+
+def test_ctrl_c_stops_it(lakes):
+    def working() -> list[threading.Thread]:
+        return [t for t in threading.enumerate() if t.name == "toft-duckdb"]
+
+    sql = "SELECT i FROM range(100000000000) t(i) WHERE i % 1000003 = 7"
+    with ctrl_c(lambda: bool(working())) as stopped:
+        lakes.pipeline.raw(orders(1), sql=sql)
+    assert stopped.after < 15  # seconds, on a loaded machine
+    for thread in working():
+        thread.join(5)
+    assert working() == []
+    assert lakes.pipeline.filter(orders(3), "id > 1").num_rows == 1
+
+
+def test_it_takes_the_memory_the_session_s_config_gives_it(lakes):
+    """It has nowhere to spill, so what does not fit fails, and the hint says what to do."""
+    lakes.close()
+    wide = pa.table({"i": range(300_000), "t": [f"{n:0800}" for n in range(300_000)]})
+    sql = "SELECT * FROM {0} ORDER BY t DESC, i"
+    with real_session(pipeline=PipelineConfig(memory_bytes=128 * 2**20, threads=1)) as small:
+        error = refusal(lambda: small.pipeline.raw(wide, sql=sql))
+        assert error.code == "SQL_ERROR" and "PipelineConfig(memory_bytes=N)" in error.hint
+    with real_session() as usual:
+        assert usual.pipeline.raw(wide, sql=sql).num_rows == 300_000
+
+
+# -- how it is called ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class DoubledArgs(Params):
+    """Keep the rows whose number, twice over, is at most a limit."""
+
+    column: str
+    note: str = "x"
+    most: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class RulesArgs(Params):
+    """Test the rows against rules."""
+
+    column: str
+
+
+def _tested(args: RulesArgs) -> Check:
+    return Check(({"type": "not_null", "column": args.column}, {"type": "row_count", "min": 1}), 5)
+
+
+def _doubled(args: DoubledArgs, inputs: Any, kinds: Any) -> Compiled:
+    return Compiled(f'SELECT * FROM {inputs[0].view} WHERE "{args.column}" * 2 <= {args.most}')
+
+
+def test_an_op_registered_later_has_a_direct_function_with_a_signature_and_help(lakes):
+    assert not hasattr(lakes.pipeline, "doubled")
+    register(Op("doubled", OpKind.SQL, DoubledArgs, select=_doubled))
+    doubled = lakes.pipeline.doubled
+    assert str(inspect.signature(doubled)) == (
+        "(table: 'pyarrow.Table', /, column: str, most: int, note: str = 'x') -> 'pyarrow.Table'"
+    )
+    assert doubled.__name__ == "doubled" and "doubled" in dir(lakes.pipeline)
+    assert doubled.__doc__.startswith("Keep the rows whose number, twice over, is at most a limit.")
+    assert "    note: - (default: 'x')" in doubled.__doc__
+    assert "  doubled(table: 'pyarrow.Table', /, column: str" in repr(lakes.pipeline)
+    table = pa.table({"n": [1, 2, 3]})
+    same(lakes, table, "doubled", column="n", most=4)
+    assert doubled(table, "n", 4).to_pydict() == {"n": [1, 2]}  # those it needs come first
+
+
+def test_a_check_gives_its_findings_and_no_table(lakes):
+    register(Op("tested", OpKind.CHECK, RulesArgs, check=_tested))
+    signature = inspect.signature(lakes.pipeline.tested)
+    assert "Verdict" in str(signature.return_annotation)
+    nulls, count = lakes.pipeline.tested(pa.table({"a": [1, None, None]}), "a")
+    assert (nulls.type, nulls.passed, nulls.violations) == ("not_null", False, 2)
+    assert nulls.sample == [{"a": None}, {"a": None}] and count.passed
+
+
+def test_an_op_on_several_tables_takes_them_first(lakes):
+    stack = lakes.pipeline.stack
+    assert str(inspect.signature(stack)) == "(*tables: 'pyarrow.Table') -> 'pyarrow.Table'"
+    one, two = pa.table({"a": [1]}), pa.table({"a": [2]})
+    assert stack(one, two, one).to_pydict() == {"a": [1, 2, 1]}
+    register(Op("pair", OpKind.SQL, RulesArgs, min_inputs=2, max_inputs=2, select=_paired))
+    assert str(inspect.signature(lakes.pipeline.pair)).startswith("(table_1: 'pyarrow.Table', ")
+    assert lakes.pipeline.pair(one, two, "a").to_pydict() == {"a": [1], "b": [2]}
+    assert "2 inputs, and was given 1" in refusal(lambda: lakes.pipeline.pair(one, "a")).message
+
+
+def _paired(args: RulesArgs, inputs: Any, kinds: Any) -> Compiled:
+    left, right = (f'(SELECT "{args.column}" FROM {given.view})' for given in inputs)
+    return Compiled(f"SELECT {left} AS a, {right} AS b")
+
+
+def test_without_a_table_it_is_a_step_for_a_pipeline(lakes):
+    """A source and a write always are: each works by an operation only a run may call for it."""
+    pl = lakes.pipeline
+    assert pl.lake("sales.orders") == Step(op="lake", args={"table": "sales.orders"})
+    assert pl.filter("a > 1", id="big") == Step(op="filter", args={"expr": "a > 1"}, id="big")
+    assert inspect.signature(pl.lake).return_annotation is Step
+    assert list(inspect.signature(pl.write).parameters) == ["table", "mode", "id"]
+    for call, operation in (
+        (lambda: pl.write(orders(1), "sales.x"), "toft.dataset.write"),
+        (lambda: pl.lake(orders(1), "sales.x"), "toft.dataset.fetch_all"),
+    ):
+        error = refusal(call)
+        assert error.code == "INVALID_PARAMS" and operation in error.hint
+
+
+@pytest.mark.parametrize(
+    ("call", "said"),
+    [
+        (lambda pl, t: pl.filter(t), "missing required parameter `expr`"),
+        (lambda pl, t: pl.filter(), "missing required parameter `expr`"),
+        (lambda pl, t: pl.filter(t, "id > 1", exp="x"), "unknown parameter `exp`"),
+        (lambda pl, t: pl.filter(t, "id > 1", "id > 2"), "1 args at most, and was given 2"),
+        (lambda pl, t: pl.filter(t, "id > 1", expr="id > 2"), "`expr` was given twice"),
+        (lambda pl, t: pl.filter(t, 5), "`expr`"),
+        (lambda pl, t: pl.filter("id > 1", t), "comes after an arg"),
+        (lambda pl, t: pl.filter(expr=t), "comes after an arg"),
+        (lambda pl, t: pl.filter(t, t, "id > 1"), "1 input, and was given 2"),
+        (lambda pl, t: pl.filter(t.to_reader(), "id > 1"), "input 1 is a RecordBatchReader"),
+        (lambda pl, t: pl.filter(t, "id > 1", id="big"), "`id` names a step"),
+        (lambda pl, t: pl.filter(t, "id > :since"), "the variable `since`"),
+        (lambda pl, t: pl.later(t), "not run it yet"),
+    ],
+)
+def test_a_call_that_is_wrong_says_how_it_should_be(lakes, call, said):
+    error = refusal(lambda: call(lakes.pipeline, orders(2)))
+    assert said in error.message and error.hint, error.message
+
+
+def test_a_name_that_is_nothing_gets_the_closest_op(lakes):
+    with pytest.raises(AttributeError, match="Did you mean `filter`"):
+        lakes.pipeline.filtr  # noqa: B018

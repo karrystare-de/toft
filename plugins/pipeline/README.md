@@ -27,10 +27,106 @@ None yet.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-**So far.** The plugin is installed with main and registered in every session, with its
-config, the pipeline document, the catalog of saved pipelines, the runner, and the first three
-ops: `lake`, `filter` and `write`. It has no operations yet, so only code can save or run a
-pipeline until they are added.
+**So far.** The plugin is installed with main and registered in every session: `toft.pipeline`
+has the direct functions and `Pipeline`, with the first three ops, `lake`, `filter` and `write`.
+The operations are not made yet, so `p.save()`, `p.run()`, `p.dry_run()` and
+`toft.pipeline.load()` fail with an `AttributeError` until they are.
+
+**Direct functions.** Every op is a function in `toft.pipeline` that takes an Arrow table and
+returns one:
+
+```python
+import pyarrow as pa
+import toft
+
+toft.init()
+orders = pa.table({"id": [1, 2, 3], "status": ["new", "paid", "new"], "amount": [0.5, 2.0, 3.0]})
+new = toft.pipeline.filter(orders, "status == 'new' and amount > 1")
+print(new.to_pydict())
+```
+
+```text
+{'id': [3], 'status': ['new'], 'amount': [3.0]}
+```
+
+- **It does what the step does.** The same SQL makes the rows, on the same columns, so a step
+  tried out on a table gives those rows in a pipeline too. A step's rows go through a Parquet
+  file there, which has fewer types than Arrow: a duration comes back as its number, and a sum
+  of whole numbers as a `DOUBLE`. A direct function gives them so as well.
+- **It takes tables first, then the op's args,** by place or by name: those the op needs, then the
+  others. `help(toft.pipeline.filter)` lists them. It takes `pyarrow.Table` and `RecordBatch`; for
+  anything else, a data frame or a reader, `pyarrow.table(data)` makes one.
+- **It is no run.** It dispatches nothing, starts no process and is not in run history. It runs
+  in the notebook's process, in a DuckDB of its own that opens no file.
+- **Its rows stay in memory,** and DuckDB has nowhere to spill, so a sort or a join too big for
+  `memory_bytes` fails with `SQL_ERROR`. Raise it with `toft.init(pipeline=PipelineConfig(
+  memory_bytes=N))`, or save a pipeline: a run spills to disk.
+- **An expression has no variables.** Write the value itself: `amount > 1`, not `amount > :least`.
+- **A check** returns its findings, a `Verdict` for each rule, and no table.
+- **Without a table it is a step,** for a pipeline's list (below). A source and a write always
+  are: `toft.pipeline.lake("sales.orders")`. For a table you hold, or want to, call
+  `toft.dataset.write` and `toft.dataset.fetch_all`.
+
+**Building a pipeline.** There are three ways, and they make the same document:
+
+```python
+pl = toft.pipeline
+
+# a list: each step takes the rows of the one before it
+p = pl.Pipeline(
+    "big_orders", [pl.lake("sales.orders"), pl.filter("amount >= 3"), pl.write("sales.big")]
+)
+
+# a chain
+p = pl.Pipeline("big_orders").lake("sales.orders").filter("amount >= 3").write("sales.big")
+
+# handles in variables, for a step that takes two inputs, or two that take the same one
+p = pl.Pipeline("big_orders")
+orders = p.lake("sales.orders")
+big = p.filter(orders, "amount >= 3")
+p.write(big, "sales.big")
+```
+
+`p.dry_run()` runs every step on the first rows of each source and writes nothing. In a notebook
+the report shows its steps as a table:
+
+```python
+report = p.dry_run()
+print(report.steps)
+print(report.samples["s2"][0])
+```
+
+```text
+id  op      rows  columns                                   first_rows  seconds  findings  error
+s1  lake    6     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.542    []        -
+s2  filter  3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.202    []        -
+s3  write   3     {"id":"BIGINT","amount":"DOUBLE","day":…  -           0.299    []        -
+{'id': 4, 'amount': 3.0, 'day': '2026-03-04', 'status': None}
+```
+
+`p.save()` keeps it as a revision, and `p.run()` runs that one:
+
+```python
+p.save()
+p.run()
+again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
+```
+
+- **Every op is a method** of a pipeline and of a handle. It adds a step and returns its handle.
+  The step takes the rows of the handles it is given: `p.filter(orders, ...)`, or
+  `orders.filter(...)`. With none it takes those of the step added last. `id="orders"` names a
+  step; others are `s1`, `s2`, by their place.
+- **What is wrong shows at the line that wrote it.** Each step is validated as it is added, and
+  one that is refused is not added.
+- **A handle does what its pipeline does,** so a chain can end in `.save()` or `.dry_run()`;
+  `handle.pipeline` is the pipeline, and `p.document` its document.
+- **`p.name = "mine"`** gives it another name, and saving it then makes another pipeline. That is
+  how one of personal's is kept in a tenant: `p = toft.pipeline.load("personal:big_orders")`.
+- **Variables** are given with the pipeline: `pl.Pipeline("x", vars={"since": None})`, null for
+  one that is given as it runs, `p.run(since="2026-03-01")`.
+- **`p.run()` runs a saved revision, never a draft.** After a change it is refused until
+  `p.save()`. `p.dry_run()` takes the draft as it is.
+- **`print(p)`** shows its steps and what each takes, and none of their args.
 
 **The document.** A saved pipeline is one JSON document, `PipelineDocument`:
 
@@ -249,7 +345,7 @@ kept, its run gives this report:
 - **Refused before a row is read:** a document that does not validate, a list variable
   (`LIST_VARIABLE_NOT_RUNNABLE`), and a step this toft can save and not run
   (`STEP_NOT_RUNNABLE`). Two columns of one name, in any case, are `DUPLICATE_COLUMNS` when
-  their step runs.
+  their step runs, in what a source gives too.
 
 **What a step's SQL can reach.** Each step's SELECT runs on a DuckDB of its own, in memory, with
 the sandbox that `dataset.fetch_all(sql=...)` has: it loads no extension, attaches no database
@@ -284,16 +380,25 @@ don't compress: those that do hold less, and say little. Each line is three runs
 - **What isn't capped:** a target's contract with a rule on a wide column. DuckDB reads that
   column of all the new rows ahead.
 
-**Ops.** `toft_pipeline.ops.OPS` holds every op a step may name. A module that builds steps
-adds each with `register(Op(...))`: its name, its kind (`source`, `sql`, `python`, `check`,
+**Ops.** `toft_pipeline.ops.OPS` holds every op a step may name, and an op's methods and direct
+function are made from what it holds. A module that builds steps adds each with
+`register(Op(...))`: its name, its kind (`source`, `sql`, `python`, `check`,
 `write` or `slice`), its args (a `Params` class), which of them hold expressions
 (`expressions=("expr",)`) and how many inputs it takes. A name taken already is `OP_EXISTS`;
 a kind that is no `OpKind`, or an expression arg the op doesn't have, is `INVALID_OP`.
 `sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives. `columns` gives an op's output columns from its args, for the steps after it.
-How it runs is one of two functions: an SQL op's `select` gives a SELECT over its inputs' views,
-and a source's or a write's `call` gives the operation to dispatch and its params. The other
-kind's function is `INVALID_OP`. An op with neither can be saved, and not run yet, and so can one
-of a kind the runner does not know (`python`, `check` and `slice`).
+An op's name can be none a pipeline has for itself (`save`, `run`, `document`, ...), and no arg is
+called `id`.
+
+How it runs is one of three functions: an SQL op's `select` gives a SELECT over its inputs' views,
+a check's `check` gives the rules to test its input against, and a source's or a write's `call`
+gives the operation to dispatch and its params. Another kind's function is `INVALID_OP`. An op
+with none can be saved, and not run yet, and so can one of a kind the runner does not know
+(`python`, `check` and `slice`); a direct function runs a check already.
+
+The docstring of its `Params` class is the op's help. In a direct function its inputs' views are
+called `input`, or `input_1`, `input_2` when it takes several; in a run, by their steps' ids. So a
+SELECT takes a view's name from what it is given, never a fixed one.
 
 `toft_pipeline.ops.child_call` makes a source's or a write's whole call from that: with the file
 its rows go to or come from, their level, and what a dry run changes. The run dispatches what it

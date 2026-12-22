@@ -27,12 +27,14 @@ from toft.api.rows import (
 )
 from toft.contracts import ExecutionResult
 from toft.core.errors import with_names
-from toft.core.params import describe
+from toft.core.params import describe, help_lines, parameters
 from toft.dispatch import OperationInfo, Returns, moved_hint
 from toft.dispatch.fetch import WRITE_TO
 
 if TYPE_CHECKING:
     import pyarrow
+
+    from toft.core.config import ModuleConfig
 
 __all__ = [
     "Cursor",
@@ -129,22 +131,10 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     def method(**params: Any) -> Any:
         return run(operation, **params)
 
-    keyword = inspect.Parameter.KEYWORD_ONLY
-    signature = [
-        inspect.Parameter(
-            f.name,
-            keyword,
-            default=inspect.Parameter.empty if f.required else f.default,
-            annotation=f.type,
-        )
-        for f in fields
-    ]
-    lines = [
-        f"    {f.name}: {f.help or '-'}" + ("" if f.required else f" (default: {f.default!r})")
-        for f in fields
-    ]
+    signature, lines = parameters(fields), help_lines(fields)
     if info.value_required:
-        signature.append(inspect.Parameter("value", keyword, annotation=Any))
+        only = inspect.Parameter.KEYWORD_ONLY
+        signature.append(inspect.Parameter("value", only, annotation=Any))
         lines.append("    value: The data it takes (a pyarrow.Table for a write).")
     method.__name__ = method.__qualname__ = method_name(operation)
     writes = info.returns is Returns.VALUE and any(f.name == WRITE_TO for f in fields)
@@ -176,9 +166,19 @@ def _returns(info: OperationInfo, writes: bool) -> Any:
 class Facade:
     """The operations of one command group, as methods: `s.sessions.list()`. A method runs its
     operation through the session: it returns `Item` or `Rows`, raises `OperationError` (code,
-    message, hint) when the call failed, and warns about each of its warnings."""
+    message, hint) when the call failed, and warns about each of its warnings.
 
-    def __init__(self, group: str, ops: Iterable[OperationInfo], run: Run) -> None:
+    `module_config` is the module's config in this session, for what a module's own face
+    (`ModuleSpec.facade`) does itself, with no operation."""
+
+    def __init__(
+        self,
+        group: str,
+        ops: Iterable[OperationInfo],
+        run: Run,
+        module_config: ModuleConfig | None = None,
+    ) -> None:
+        self.module_config = module_config
         methods = {method_name(o.name): facade_method(o, run) for o in ops}
         self.__dict__.update(methods)
         self._group = group

@@ -8,7 +8,7 @@ tenant a call runs in:
 | File | What it gives |
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory`, `add_hint` (what an undo left behind, in the error's hint), `did_you_mean` and `with_names`. |
-| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
+| `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, what a method made from them shows (`parameters`, `help_lines`), and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
 | `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out; `holds_credential`: whether text holds what `redact` hides, for what refuses it; `holds_unmistakable_credential`: whether it holds a credential beyond doubt, for text that may be SQL or a sentence. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |

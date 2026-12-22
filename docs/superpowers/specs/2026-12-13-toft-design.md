@@ -5678,7 +5678,9 @@ project's venv and variables.
   o = p.source(...); c = p.source(...); p.write(p.join(o, c, on="ID"), "x.y")          # handles
   ```
   In the list and chain forms each step takes the previous step's output. Handles allow
-  fan-in, fan-out and joins.
+  fan-in, fan-out and joins. The names are `toft.pipeline`'s: `toft.pipeline.Pipeline`, and in a
+  list `toft.pipeline.trim()`, as a direct function called without a table is a step
+  *(ticket 84)*.
 - **`p.dry_run(rows=None)`** reads at most `rows` from each source (by default
   `PipelineConfig.dry_run_rows`, 1000) and runs every step. It computes variables and
   evaluates checks and contracts, and writes nothing. For each step it reports the row count,
@@ -5920,7 +5922,8 @@ Every step is also a direct function.
       committed, and the run stops.
     - **Two columns of one name** are `DUPLICATE_COLUMNS`: DuckDB would rename the second.
   - **Direct functions** (`pipeline.trim(table)`) still take and return Arrow tables, because
-    the caller passed one in.
+    the caller passed one in. They keep their rows in memory and spill nothing: with no call
+    dispatched there is no temp scope to spill to *(ticket 84)*.
 - A run report lists each step's row count, timing and findings, plus each write's table and
   new Delta version. It is recorded in run history like any operation. Dry runs are labelled
   `dry_run` and never counted as real runs.
@@ -6013,11 +6016,33 @@ defusedxml, all in main (defusedxml is pure Python). No process starts per call.
 code lives in the plugin's `types/`, imported lazily. Saved pipelines run in main when every step
 can, otherwise in their own runtime.
 
+**Settled when it was built *(ticket 84)*.**
+- **One op, one implementation.** An op's `select` makes the SELECT for a run's step and for the
+  direct function; the engine's checks of it are shared too. `OPS` alone gives an op its methods
+  and its direct function, with a signature and help from its `Params` class.
+- **A table in memory is made what a step's file would hold.** Parquet has fewer types than
+  Arrow and DuckDB, so a direct function changes those columns as the file does, going in and
+  coming out: a duration is its number, a HUGEINT (a sum of whole numbers) a DOUBLE, an ENUM
+  text. Without that a step would give other types, and sometimes other values, than its direct
+  function.
+- **Two columns of one name in any case** are refused in what a source gives, not only in what a
+  SELECT makes: DuckDB calls the second `A_1` as it reads them, in a run and directly.
+- **A source and a write have no direct function that works on a table.** Each runs another
+  module's operation, which is a dispatch. `toft.pipeline.lake(...)` and `write(...)` are steps
+  for a list, and with a table they are refused, naming `toft.dataset.fetch_all` or
+  `toft.dataset.write`.
+- **An expression in a direct function has no variables:** `:since` is refused, with the hint to
+  write the value.
+- **An op and an operation may share a name** (`rename`): called with only the operation's own
+  params, by name, it is the operation, and else the op.
+- **Its DuckDB takes the session's `PipelineConfig`,** which the session gives the plugin's face
+  (`Facade.module_config`).
+
 ### Config, operations and artifacts
 
 - **Feature.** `pipeline`: pyarrow, duckdb, and defusedxml for the XML steps.
 - **Config.** `PipelineConfig(dry_run_rows=1000, memory_bytes=2 GiB, threads=4)`: the last two
-  are the most a step's DuckDB takes.
+  are the most a step's DuckDB takes, and a direct function's.
 - **Storage.** `PipelineCatalog` holds documents, revisions and the run index. A pipeline
   has no scope *(owner)*.
 - **Artifacts.** Pipelines are artifacts, and runs link to them with `produced_by`.

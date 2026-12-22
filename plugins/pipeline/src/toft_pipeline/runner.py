@@ -142,7 +142,7 @@ def _refuse_lists(kinds: Mapping[str, VariableKind]) -> None:
 
 def _runnable(step: Step) -> _Runnable:
     op = OPS[step.op]
-    ready = _Runnable(step, op, read_args(op, step))
+    ready = _Runnable(step, op, read_args(op, step.args))
     if op.kind not in _RUNNERS or (op.select is None and op.call is None):
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
