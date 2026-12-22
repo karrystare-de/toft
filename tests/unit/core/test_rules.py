@@ -15,11 +15,10 @@ import pytest
 from toft.core.dsl import ExpressionError
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.rules import (
-    FAMILIES,
     RULES,
+    Family,
     Query,
     Verdict,
-    compatible,
     compile_rule,
     evaluate,
     family,
@@ -179,12 +178,10 @@ def test_an_unknown_function_names_the_allowed_ones():
     assert "trim" in exc.value.hint and "coalesce" in exc.value.hint
 
 
-def test_family_and_compatible():
-    assert family("DECIMAL(12,2)") == "decimal" and family("VARCHAR") == "string"
-    assert family(None) == "other" and family("STRUCT") == "other"
-    assert compatible("integer", "float") and not compatible("string", "integer")
-    assert compatible("integer", "string") and not compatible("binary", "string")
-    assert "integer" in FAMILIES
+def test_family_names_a_type_s_family_or_none():
+    assert family("DECIMAL(12,2)") is Family.DECIMAL and family("VARCHAR") is Family.STRING
+    assert family(None) is None and family("STRUCT") is None
+    assert "integer" in Family and "other" not in Family
 
 
 # -- TOML ---------------------------------------------------------------------------------

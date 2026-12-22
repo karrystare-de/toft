@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -65,7 +65,9 @@ class Statements(Protocol):
 
     def extract_statements(self, sql: str, /) -> Sequence[Statement]: ...
 
-    def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> Cursor: ...
+    def execute(
+        self, sql: str, parameters: Sequence[Any] | Mapping[str, Any] = (), /
+    ) -> Cursor: ...
 
 
 # the parts DuckDB builds a SELECT of; any other (INSERT_QUERY_NODE, ...) is a WITH that

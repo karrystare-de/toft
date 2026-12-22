@@ -25,10 +25,11 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.rules import Connection
 from toft.core.sql import SQL_ERROR, ident, literal, sql_error
 
 LEFT, RIGHT = "__left", "__right"
@@ -37,13 +38,55 @@ _FLOAT = ("FLOAT", "DOUBLE", "REAL")
 _ROW = "<row>"  # the `column` of a key only one side has
 _LISTED = 10  # the most columns a hint lists
 
-_SIDES = (("l", "left"), ("r", "right"))
 _CL, _CR, _CM, _CG = "__toft_cl", "__toft_cr", "__toft_cm", "__toft_cg"
+
+
+class Column(NamedTuple):
+    """A column as DuckDB describes it: its own name (the match is by its lower-case name)
+    and its type."""
+
+    name: str
+    type: str
+
+
+Columns = Mapping[str, Column]  # lower-case name -> the column
+
+
+@dataclass(frozen=True, kw_only=True)
+class Summary:
+    """What a comparison counted, over every row (never a sample)."""
+
+    left_rows: int
+    right_rows: int
+    left_duplicate_keys: int
+    right_duplicate_keys: int
+    only_left: int
+    only_right: int
+    matched_keys: int
+    mismatched_values: int
+    group_differences: int
+    float_columns: str | None  # compared within the tolerance, by name
+    excluded_columns: str | None
+
+    @property
+    def differs(self) -> bool:
+        """Whether anything differs: a value, a key one side lacks, a group's sum or a
+        duplicate key."""
+        return any(
+            (
+                self.mismatched_values,
+                self.only_left,
+                self.only_right,
+                self.group_differences,
+                self.left_duplicate_keys,
+                self.right_duplicate_keys,
+            )
+        )
 
 
 @dataclass(frozen=True)
 class Comparison:
-    summary: dict[str, Any]
+    summary: Summary
     duplicate_keys: dict[str, list[dict[str, Any]]]
     mismatches: list[dict[str, Any]]
     groups: list[dict[str, Any]]
@@ -65,7 +108,7 @@ class Plan:
 
 
 def compare(
-    con: Any,
+    con: Connection,
     *,
     keys: Sequence[str],
     group_by: Sequence[str],
@@ -103,8 +146,8 @@ def _failed(exc: BaseException) -> HandlerError:
 
 
 def _plan(
-    lt: Mapping[str, tuple[str, str]],
-    rt: Mapping[str, tuple[str, str]],
+    lt: Columns,
+    rt: Columns,
     keys: Sequence[str],
     group_by: Sequence[str],
     measures: Sequence[str],
@@ -118,10 +161,10 @@ def _plan(
     skip = {c.lower() for c in exclude}
     scales = {}
     for c in shared:
-        ls, rs = _scale(lt[c][1]), _scale(rt[c][1])
+        ls, rs = _scale(lt[c].type), _scale(rt[c].type)
         if ls is not None and rs is not None:
             scales[c] = max(ls, rs)
-    floats = [c for c in shared if c not in skip and _is_float(lt[c][1], rt[c][1])]
+    floats = [c for c in shared if c not in skip and _is_float(lt[c].type, rt[c].type)]
     exact = [c for c in shared if c not in skip and c not in floats]
     for measure in measures:
         if measure.lower() not in scales:
@@ -162,9 +205,9 @@ def _unknown(missing: Sequence[str], shared: Sequence[str]) -> HandlerError:
 
 
 def _compare(
-    con: Any,
-    lt: Mapping[str, tuple[str, str]],
-    rt: Mapping[str, tuple[str, str]],
+    con: Connection,
+    lt: Columns,
+    rt: Columns,
     plan: Plan,
     exclude: Sequence[str],
     tolerance: float,
@@ -173,7 +216,9 @@ def _compare(
     for temp, view, types in ((_CL, LEFT, lt), (_CR, RIGHT, rt)):
         con.execute(f"CREATE TEMP TABLE {temp} AS {_side(view, types, plan)}")
     counts = {s: _one(con, f"SELECT count(*) FROM {t}") for s, t in (("l", _CL), ("r", _CR))}
-    dupes = {s: _duplicates(con, t, sample) for s, t in (("l", _CL), ("r", _CR))}
+    (left_dupes, left_keys), (right_dupes, right_keys) = (
+        _duplicates(con, t, sample) for t in (_CL, _CR)
+    )
     for temp in (_CL, _CR):  # duplicate keys are reported, then left out of the comparison
         con.execute(
             f"DELETE FROM {temp} WHERE k IN (SELECT k FROM {temp} GROUP BY k HAVING count(*) > 1)"
@@ -181,23 +226,26 @@ def _compare(
     only_left = _one(con, f"SELECT count(*) FROM {_CL} ANTI JOIN {_CR} USING (k)")
     only_right = _one(con, f"SELECT count(*) FROM {_CR} ANTI JOIN {_CL} USING (k)")
     both = _one(con, f"SELECT count(*) FROM {_CL} JOIN {_CR} USING (k)")
-    values = _mismatches(con, plan, tolerance, sample)
-    groups = _groups(con, lt, rt, plan, sample) if plan.measures else ([], 0)
-    summary = {
-        "left_rows": counts["l"],
-        "right_rows": counts["r"],
-        "left_duplicate_keys": dupes["l"][0],
-        "right_duplicate_keys": dupes["r"][0],
-        "only_left": only_left,
-        "only_right": only_right,
-        "matched_keys": both,
-        "mismatched_values": values[1],
-        "group_differences": groups[1],
-        "float_columns": ", ".join(plan.floats) or None,
-        "excluded_columns": ", ".join(sorted(plan.skip & set(plan.shared))) or None,
+    mismatches, mismatched = _mismatches(con, plan, tolerance, sample)
+    groups, group_differences = _groups(con, lt, rt, plan, sample) if plan.measures else ([], 0)
+    summary = Summary(
+        left_rows=counts["l"],
+        right_rows=counts["r"],
+        left_duplicate_keys=left_dupes,
+        right_duplicate_keys=right_dupes,
+        only_left=only_left,
+        only_right=only_right,
+        matched_keys=both,
+        mismatched_values=mismatched,
+        group_differences=group_differences,
+        float_columns=", ".join(plan.floats) or None,
+        excluded_columns=", ".join(sorted(plan.skip & set(plan.shared))) or None,
+    )
+    named = {
+        side: [_key_of(k, plan.keys) for k in keys]
+        for side, keys in (("left", left_keys), ("right", right_keys))
     }
-    named = {side: [_key_of(k, plan.keys) for k in dupes[s][1]] for s, side in _SIDES}
-    return Comparison(summary, named, values[0], groups[0], _unknown_excludes(exclude, plan))
+    return Comparison(summary, named, mismatches, groups, _unknown_excludes(exclude, plan))
 
 
 def _unknown_excludes(exclude: Sequence[str], plan: Plan) -> list[Issue]:
@@ -219,11 +267,11 @@ def _unknown_excludes(exclude: Sequence[str], plan: Plan) -> list[Issue]:
     ]
 
 
-def _side(view: str, types: Mapping[str, tuple[str, str]], plan: Plan) -> str:
+def _side(view: str, types: Columns, plan: Plan) -> str:
     canon = _canon(types, plan)
     fields = ", ".join(f"{canon[c]} AS {ident('c_' + c)}" for c in plan.exact)
     floats = "".join(
-        f", CAST({ident(types[c][0])} AS DOUBLE) AS {ident('f_' + c)}" for c in plan.floats
+        f", CAST({ident(types[c].name)} AS DOUBLE) AS {ident('f_' + c)}" for c in plan.floats
     )
     key = "to_json([" + ", ".join(canon[k] for k in plan.keys) + "])"
     row = "md5(to_json([" + ", ".join(canon[c] for c in plan.exact) + "]))"
@@ -232,13 +280,13 @@ def _side(view: str, types: Mapping[str, tuple[str, str]], plan: Plan) -> str:
     )
 
 
-def _canon(types: Mapping[str, tuple[str, str]], plan: Plan) -> dict[str, str]:
+def _canon(types: Columns, plan: Plan) -> dict[str, str]:
     """Each column's canonical text, for every column a key or the row hash may use."""
     used = dict.fromkeys([*plan.keys, *plan.exact])
-    return {c: _canonical(types[c][0], types[c][1], plan.scales.get(c)) for c in used}
+    return {c: _canonical(types[c], plan.scales.get(c)) for c in used}
 
 
-def _duplicates(con: Any, table: str, sample: int) -> tuple[int, list[str]]:
+def _duplicates(con: Connection, table: str, sample: int) -> tuple[int, list[str]]:
     having = f"FROM {table} GROUP BY k HAVING count(*) > 1"
     count = _one(con, f"SELECT count(*) FROM (SELECT k {having})")
     rows = con.execute(f"SELECT k {having} ORDER BY k LIMIT {sample}").fetchall()
@@ -246,7 +294,7 @@ def _duplicates(con: Any, table: str, sample: int) -> tuple[int, list[str]]:
 
 
 def _mismatches(
-    con: Any, plan: Plan, tolerance: float, sample: int
+    con: Connection, plan: Plan, tolerance: float, sample: int
 ) -> tuple[list[dict[str, Any]], int]:
     """The value mismatches (ordered first) then the keys one side lacks: the first `sample`
     of them, and the number of value mismatches (every one, not only the first few)."""
@@ -284,9 +332,9 @@ def _mismatches(
 
 
 def _groups(
-    con: Any,
-    lt: Mapping[str, tuple[str, str]],
-    rt: Mapping[str, tuple[str, str]],
+    con: Connection,
+    lt: Columns,
+    rt: Columns,
     plan: Plan,
     sample: int,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -325,14 +373,11 @@ def _groups(
     ], count
 
 
-def _summed(
-    view: str, types: Mapping[str, tuple[str, str]], plan: Plan, measure: str, scale: int
-) -> str:
+def _summed(view: str, types: Columns, plan: Plan, measure: str, scale: int) -> str:
     dims = ", ".join(
-        f"{_canonical(types[g][0], types[g][1], plan.scales.get(g))} AS {ident('g_' + g)}"
-        for g in plan.group_by
+        f"{_canonical(types[g], plan.scales.get(g))} AS {ident('g_' + g)}" for g in plan.group_by
     )
-    total = f"sum(CAST({ident(types[measure][0])} AS DECIMAL(38,{scale})))"
+    total = f"sum(CAST({ident(types[measure].name)} AS DECIMAL(38,{scale})))"
     return f"SELECT {dims}, {total} AS total, count(*) AS n FROM {ident(view)} GROUP BY ALL"
 
 
@@ -340,10 +385,10 @@ def _key_of(text: str, names: Sequence[str]) -> dict[str, Any]:
     return dict(zip(names, json.loads(text), strict=True))
 
 
-def _types(con: Any, view: str) -> dict[str, tuple[str, str]]:
-    """lower name -> (native name, DuckDB type)."""
+def _types(con: Connection, view: str) -> dict[str, Column]:
+    """lower-case name -> the column, as DESCRIBE names it."""
     rows = con.execute(f"DESCRIBE SELECT * FROM {ident(view)}").fetchall()
-    return {r[0].lower(): (r[0], r[1]) for r in rows}
+    return {r[0].lower(): Column(r[0], r[1]) for r in rows}
 
 
 def _scale(duck_type: str) -> int | None:
@@ -357,9 +402,9 @@ def _is_float(left: str, right: str) -> bool:
     return left.upper() in _FLOAT or right.upper() in _FLOAT
 
 
-def _canonical(column: str, duck_type: str, scale: int | None) -> str:
-    ref = ident(column)
-    upper = duck_type.upper()
+def _canonical(column: Column, scale: int | None) -> str:
+    ref = ident(column.name)
+    upper = column.type.upper()
     if scale is not None:
         return f"CAST(CAST({ref} AS DECIMAL(38,{scale})) AS VARCHAR)"
     if upper.startswith("TIMESTAMP WITH TIME ZONE"):
@@ -373,5 +418,5 @@ def _canonical(column: str, duck_type: str, scale: int | None) -> str:
     return f"CAST({ref} AS VARCHAR)"
 
 
-def _one(con: Any, sql: str) -> int:
+def _one(con: Connection, sql: str) -> int:
     return int(con.execute(sql).fetchall()[0][0])

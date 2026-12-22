@@ -319,7 +319,7 @@ def test_the_temp_tables_it_makes_are_all_named_toft(s):
         got = sql.compare(
             con, keys=["id"], group_by=["id"], measures=["m"], exclude=[], tolerance=0.0, sample=5
         )
-        assert got.summary["only_left"] == 1
+        assert got.summary.only_left == 1
         made = [r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()]
         assert "cl" in made and sorted(m for m in made if m != "cl") == [
             "__toft_cg",

@@ -17,6 +17,7 @@ sample rows) survive in the report; so is a reconcile that finds differences.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -34,6 +35,7 @@ from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, S
 
 if TYPE_CHECKING:
     from toft.dispatch import Planner
+    from toft_dataset.types.duckdb.reconcile import Summary
 
 MAX_RULES_BYTES = 1024 * 1024  # a rules file is a list of [[rules]] tables: 1 MiB is plenty
 _SHOWN = 5  # the failed rules a message names; the report's verdicts hold them all
@@ -162,7 +164,7 @@ class Reconcile(DatasetHandler):
             sample=self.context.config.sample_rows,
         )
         summary = got.summary
-        differs = _differs(summary)
+        differs = summary.differs
         report = core_rules.json_safe(
             {
                 "left": left.ref.name,
@@ -170,7 +172,7 @@ class Reconcile(DatasetHandler):
                 "right": right.ref.name,
                 "right_version": right_version,
                 "matched": not differs,
-                "summary": summary,
+                "summary": asdict(summary),
                 "duplicate_keys": got.duplicate_keys,
                 "mismatches": got.mismatches,
                 "groups": got.groups,
@@ -181,7 +183,7 @@ class Reconcile(DatasetHandler):
             report=report,
             errors=(_tables_differ(summary),) if differs else (),
             warnings=got.warnings,
-            metrics={k: v for k, v in summary.items() if isinstance(v, int)},
+            metrics={k: v for k, v in asdict(summary).items() if isinstance(v, int)},
             classification=strictest(left.level, right.level),
         )
 
@@ -444,28 +446,14 @@ def _refuse_bad_params(params: ReconcileParams) -> None:
         )
 
 
-_DIFFERENCES = (
-    "mismatched_values",
-    "only_left",
-    "only_right",
-    "group_differences",
-    "left_duplicate_keys",
-    "right_duplicate_keys",
-)
-
-
-def _differs(summary: Mapping[str, Any]) -> bool:
-    return any(summary[k] for k in _DIFFERENCES)
-
-
-def _tables_differ(s: Mapping[str, Any]) -> Issue:
+def _tables_differ(s: Summary) -> Issue:
     """The counts of what differs: numbers only, never a key or a value."""
     return Issue(
         "TABLES_DIFFER",
-        f"the tables differ: {s['mismatched_values']} value, {s['only_left'] + s['only_right']} "
-        f"key-only ({s['only_left']} left, {s['only_right']} right) and "
-        f"{s['group_differences']} group differences; duplicate keys: "
-        f"{s['left_duplicate_keys']} left, {s['right_duplicate_keys']} right",
+        f"the tables differ: {s.mismatched_values} value, {s.only_left + s.only_right} "
+        f"key-only ({s.only_left} left, {s.only_right} right) and "
+        f"{s.group_differences} group differences; duplicate keys: "
+        f"{s.left_duplicate_keys} left, {s.right_duplicate_keys} right",
         "The report's `mismatches`, `groups` and `duplicate_keys` hold up to `sample_rows` "
         "of each (--json shows them). Skip columns that differ by design with exclude, "
         "or fix the data.",

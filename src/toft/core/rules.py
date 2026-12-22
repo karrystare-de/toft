@@ -88,38 +88,46 @@ RULES: dict[RuleType, tuple[set[str], set[str]]] = {
     RuleType.EXPECT: ({"expr"}, set()),
 }
 COMMON_FIELDS = {"name", "level"}
-FAMILIES = {"boolean", "integer", "decimal", "float", "string", "date", "timestamp", "binary"}
-# source family -> target families it converts to without an explicit cast
-WIDENS = {
-    "integer": {"decimal", "float"},
-    "decimal": {"float"},
-    "date": {"timestamp"},
-}
+
+
+class Family(StrEnum):
+    """A column type's family, as a `columns` rule's `expect` names it (`id = 'integer'`)."""
+
+    BOOLEAN = "boolean"
+    INTEGER = "integer"
+    DECIMAL = "decimal"
+    FLOAT = "float"
+    STRING = "string"
+    DATE = "date"
+    TIMESTAMP = "timestamp"
+    BINARY = "binary"
+
+
 _FAMILY_PREFIXES = (
-    ("bool", "boolean"),
-    ("int", "integer"),
-    ("uint", "integer"),
-    ("bigint", "integer"),
-    ("smallint", "integer"),
-    ("tinyint", "integer"),
-    ("decimal", "decimal"),
-    ("numeric", "decimal"),
-    ("number", "decimal"),
-    ("float", "float"),
-    ("double", "float"),
-    ("real", "float"),
-    ("halffloat", "float"),
-    ("string", "string"),
-    ("large_string", "string"),
+    ("bool", Family.BOOLEAN),
+    ("int", Family.INTEGER),
+    ("uint", Family.INTEGER),
+    ("bigint", Family.INTEGER),
+    ("smallint", Family.INTEGER),
+    ("tinyint", Family.INTEGER),
+    ("decimal", Family.DECIMAL),
+    ("numeric", Family.DECIMAL),
+    ("number", Family.DECIMAL),
+    ("float", Family.FLOAT),
+    ("double", Family.FLOAT),
+    ("real", Family.FLOAT),
+    ("halffloat", Family.FLOAT),
+    ("string", Family.STRING),
+    ("large_string", Family.STRING),
     ("utf8", "string"),
-    ("varchar", "string"),
-    ("char", "string"),
-    ("text", "string"),
-    ("date", "date"),
-    ("timestamp", "timestamp"),
-    ("binary", "binary"),
-    ("large_binary", "binary"),
-    ("bytea", "binary"),
+    ("varchar", Family.STRING),
+    ("char", Family.STRING),
+    ("text", Family.STRING),
+    ("date", Family.DATE),
+    ("timestamp", Family.TIMESTAMP),
+    ("binary", Family.BINARY),
+    ("large_binary", Family.BINARY),
+    ("bytea", Family.BINARY),
 )
 _RULE_HINTS = {
     RuleType.SQL: "A sql rule reads the table as `data` and selects the rows that break the rule.",
@@ -129,22 +137,13 @@ _NOT_FOUND = re.compile(r'column "([^"]+)"', re.IGNORECASE)
 _UNIT_HINT = "Ages look like 7d, 12h, 30m or 90s (at most 5 digits: write 604800s as 7d)."
 
 
-def family(type_name: Any) -> str:
-    """A column type's family (`DECIMAL(12,2)` is decimal), `other` when it has none."""
+def family(type_name: Any) -> Family | None:
+    """A column type's family (`DECIMAL(12,2)` is decimal), None when it has none."""
     t = str(type_name or "").lower()
     for prefix, fam in _FAMILY_PREFIXES:
         if t.startswith(prefix):
             return fam
-    return "other"
-
-
-def compatible(source: str, target: str) -> bool:
-    """Whether a `source` family converts to `target` without an explicit cast."""
-    if "other" in (source, target) or source == target:
-        return True
-    if target == "string":
-        return source != "binary"
-    return target in WIDENS.get(source, set())
+    return None
 
 
 # -- reading and validating ---------------------------------------------------------------
@@ -318,14 +317,14 @@ def _validate_columns(who: str, rule: Mapping[str, Any]) -> None:
         ok = bool(expect) and all(isinstance(x, str) for x in expect)
     elif isinstance(expect, Mapping):
         ok = bool(expect) and all(
-            isinstance(k, str) and isinstance(v, str) and v in FAMILIES for k, v in expect.items()
+            isinstance(k, str) and isinstance(v, str) and v in Family for k, v in expect.items()
         )
     else:
         ok = False
     if not ok:
         raise _invalid(
             f"{who}: expect must be a non-empty list of names or a mapping of name -> type family",
-            f"The families are {', '.join(sorted(FAMILIES))}. Write expect = ['id', 'name'] "
+            f"The families are {', '.join(sorted(Family))}. Write expect = ['id', 'name'] "
             "or expect = { id = 'integer' }.",
         )
 
@@ -438,17 +437,9 @@ def _relationship_sql(rule: Mapping[str, Any], src: str, views: Mapping[str, str
 # -- evaluating ---------------------------------------------------------------------------
 
 
-class Cursor(Protocol):
-    @property
-    def description(self) -> Sequence[Sequence[Any]]: ...
-
-    def fetchall(self) -> Sequence[Sequence[Any]]: ...
-
-
 class Connection(Statements, Protocol):
-    """What `evaluate` needs of a connection: a DuckDB connection has it."""
-
-    def execute(self, sql: str, params: Sequence[Any] = ..., /) -> Cursor: ...
+    """What `evaluate` needs of a connection (what `single_select` does): a DuckDB connection
+    has it."""
 
 
 @dataclass(frozen=True)
@@ -578,9 +569,10 @@ def _column_problems(expect: Any, columns: Mapping[str, str]) -> list[dict[str, 
     for name, fam in wanted.items():
         if name not in columns:
             problems.append({"column": name, "problem": "missing"})
-        elif fam is not None and family(columns[name]) != fam:
-            found = family(columns[name])
-            problems.append({"column": name, "problem": f"expected {fam}, found {found}"})
+        elif fam is not None and (found := family(columns[name])) != fam:
+            problems.append(
+                {"column": name, "problem": f"expected {fam}, found {found or 'other'}"}
+            )
     return problems
 
 
