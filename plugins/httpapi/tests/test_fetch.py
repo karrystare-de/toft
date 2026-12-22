@@ -11,6 +11,7 @@ import pytest
 import toft_httpapi
 from toft.contracts import Status
 from toft.core.config import ConnectorConfig, ModuleConfig
+from toft.core.errors import HandlerError
 from toft.dispatch import ModuleSpec, connector_schema_handler
 from toft.testing import add_profile, inline_session, plan_of
 from toft_httpapi.configs import HttpApiConfig
@@ -176,6 +177,36 @@ def test_a_later_page_that_does_not_fit_says_how_to_read_it(s, server, crm):
     error = failed(s.dispatch("httpapi.fetch_all", profile=crm, **params), "SCHEMA_DRIFT")
     assert "page 2, record 1" in error.message and "hunter2" not in str(error)
     assert "types" in error.hint and "sample_rows" in error.hint
+
+
+def test_a_later_decimal_never_loses_its_fraction(s, server, crm):
+    """pyarrow alone reads 10.75 into a column of whole numbers as 10."""
+    prices = [{"price": 10}, {"price": 20}], [{"price": 10.75}, {"price": 99.99}]
+    first = answer({"items": prices[0], "meta": {"next": "c"}})
+    server.on("/base/items", first, answer({"items": prices[1], "meta": {}}))
+    cur = s.httpapi.fetch_many(profile=crm, size=2, **CURSOR)
+    assert cur.to_arrow().to_pylist() == prices[0]
+    with pytest.raises(HandlerError) as caught:
+        cur.fetch_many()
+    said = f"{caught.value.message} {caught.value.hint}"
+    assert caught.value.code == "SCHEMA_DRIFT" and "page 2, record 1: column 1" in said
+    assert "json={'types': {NAME: 'decimal128(38, 2)'}}" in said and "size" in said
+    # in one answer, past the records the types come from
+    server.on("/base/o", answer([{"price": n} for n in range(10_000)] + [{"price": 0.99}]))
+    error = failed(s.dispatch("httpapi.fetch_all", profile=crm, path="o"), "SCHEMA_DRIFT")
+    assert "record 10001" in error.message and "0.99" not in str(error)
+    typed = {"types": {"price": "decimal128(38, 2)"}}
+    res = ok(s.dispatch("httpapi.fetch_all", profile=crm, path="o", json=typed))
+    assert res.value.column("price").to_pylist()[-1] == Decimal("0.99")
+
+
+def test_a_nested_key_first_seen_on_a_later_page_is_never_dropped(s, server, crm):
+    first = answer({"items": [{"a": {"b": 1}}], "meta": {"next": "c"}})
+    late = answer({"items": [{"a": {"b": 2, "hunter2": 3}}], "meta": {}})
+    server.on("/base/items", first, late)
+    params = {**CURSOR, "json": {"records": "items", "flatten": "struct", "sample_rows": 1}}
+    error = failed(s.dispatch("httpapi.fetch_all", profile=crm, **params), "SCHEMA_DRIFT")
+    assert "page 2, record 1: a key is not" in error.message and "hunter2" not in str(error)
 
 
 # -- the plan ----------------------------------------------------------------------------------

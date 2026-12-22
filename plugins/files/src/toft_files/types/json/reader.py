@@ -15,13 +15,13 @@ the same keys (SCHEMA_MISMATCH otherwise). The types come from the first `sample
 records (of every file read, in order); `types` sets a column's instead. Widening warns
 JSON_TYPE_WIDENED naming the column: whole numbers and decimals mixed become decimal, a whole
 number past int64 decimal, other mixes text. Decimals are decimal128(38, the widest scale),
-as CSV's. A key
-first seen after the sample fails with SCHEMA_DRIFT rather than being dropped, and so does a
-value the sample's type cannot hold exactly: text in a column the sample made numeric is never
-cast ("0012" is not 12; text is cast only into a column `types` sets); a key twice in
-one object warns JSON_DUPLICATE_KEY (the last value is kept). A document or line nested
-deeper than MAX_DEPTH is JSON_TOO_DEEP, found before it is parsed (parsing recurses once a
-level). Messages name the file, the line or record and the column, never a value.
+as CSV's. A key first seen after the sample fails with SCHEMA_DRIFT rather than being dropped,
+and so does a value the sample's type cannot hold exactly: text in a column the sample made
+numeric is never cast ("0012" is not 12; text is cast only into a column `types` sets), and
+10.75 is not 10. A key twice in one object warns JSON_DUPLICATE_KEY (the last value is kept).
+A document or line nested deeper than MAX_DEPTH is JSON_TOO_DEEP, found before it is parsed
+(parsing recurses once a level). Messages name the file, the line or record and the column,
+never a value.
 """
 
 from __future__ import annotations

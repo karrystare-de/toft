@@ -6,7 +6,10 @@ become `a.b.c` columns, lists and empty objects JSON text), `struct` (Arrow stru
 (one `json` text column). The types come from the sample its caller gives `infer`; `types`
 sets a column's instead. Numbers never pass through float: `loads` parses with `Decimal` and
 Python's exact integers, and a number neither holds (thousands of digits, an exponent of
-billions) stays text.
+billions) stays text. A record after the sample is held to its types: a value one of them would
+change, or a key the sample had not at any depth, is SCHEMA_DRIFT (`toft.dispatch.jsonvalues`
+says which pyarrow would change quietly); a text column takes another kind's text, with the
+JSON_TYPE_WIDENED warning the sample would have given.
 
 An answer from outside may be made to hurt its reader. `too_deep` finds a document nested past
 MAX_DEPTH before it is parsed (parsing recurses once a level), and `Limits` caps how many
@@ -22,14 +25,15 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass
-from decimal import Decimal, Inexact, InvalidOperation, localcontext
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Protocol
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.dispatch.files import JsonOptions, arrow_type
+from toft.dispatch.jsonvalues import ANY_KIND, DIGITS, Unfit, array, fitting, kind, kinds, unfit
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -144,6 +148,8 @@ class JsonRows:
         self._seen: dict[str, str] = {}  # every column's name, one text for all the records
         self._fields: dict[str, Any] = {}  # struct records' fields, nested as they nest
         self._field_count = 0
+        self._text: dict[str, Set[str]] = {}  # the kinds each text column takes unsaid
+        self._sampled = 0  # the records the types came from
 
     def loads(self, text: str) -> Any:
         # NaN and Infinity (not JSON, yet written by some tools) stay text, never a float
@@ -247,6 +253,7 @@ class JsonRows:
         if not sample:  # no records: no columns
             return pa.schema([])
         self.first = sample[0].index
+        self._sampled = len(sample)
         label = self.labels[self.first]
         rows = [self.row(r) for r in sample]
         pairs = list(zip(sample, rows, strict=True))
@@ -271,7 +278,13 @@ class JsonRows:
             types = [self._column_type(n, [r.get(n) for r in rows]) for n in names]
             schema = pa.schema(list(zip(names, types, strict=True)))
         self.names = schema.names
-        return self._typed(schema, label)
+        typed = self._typed(schema, label)
+        for field in typed:
+            if pa.types.is_string(field.type) and field.name not in self.options.types:
+                found = kinds([r.get(field.name) for r in rows])
+                # mixed: said already; with no value: text, or a nested value's, is no surprise
+                self._text[field.name] = ANY_KIND if len(found) > 1 else found or {"str", "nested"}
+        return typed
 
     def _same_keys(self, index: int, row: dict[str, Any], names: Sequence[str]) -> None:
         """A later input's record may not have a key the first one lacks."""
@@ -308,33 +321,32 @@ class JsonRows:
     def _column_type(self, name: str, values: list[Any]) -> pa.DataType:
         import pyarrow as pa
 
-        kinds = {_kind(v) for v in values if v is not None}
-        if not kinds:
+        found = kinds(values)
+        if not found:
             return pa.string()
-        if kinds == {"bool"}:
+        if found == {"bool"}:
             return pa.bool_()
-        if kinds <= {"int", "decimal"}:
-            ints = [v for v in values if _kind(v) == "int"]
-            if kinds == {"int"} and all(INT64[0] <= v <= INT64[1] for v in ints):
+        if found <= {"int", "decimal"}:
+            ints = [v for v in values if kind(v) == "int"]
+            if found == {"int"} and all(INT64[0] <= v <= INT64[1] for v in ints):
                 return pa.int64()
             # 38 digits, as CSV's: only the scale comes from the values, so one recurring
             # load's days give one type (a precision from the day's values would not append)
             decimals = [Decimal(v) for v in values if v is not None]
             scale = max(0, max(-d.as_tuple().exponent for d in decimals))
             digits = max(len(d.as_tuple().digits) + d.as_tuple().exponent for d in decimals)
-            if max(digits, 1) + scale > 38:
-                self._widened(name, "more than 38 digits; read as text")
+            if max(digits, 1) + scale > DIGITS:
+                self._widened(name, f"more than {DIGITS} digits; read as text")
                 return pa.string()
-            if kinds != {"decimal"}:
+            if found != {"decimal"}:
                 self._widened(
                     name,
                     "whole numbers and decimals (or whole numbers past int64); read as "
-                    f"decimal128(38, {scale})",
+                    f"decimal128({DIGITS}, {scale})",
                 )
-            return pa.decimal128(38, scale)
-        if kinds in ({"str"}, {"nested"}):  # lists and objects are read as JSON text
-            return pa.string()
-        self._widened(name, f"mixed {', '.join(sorted(kinds))}; read as text")
+            return pa.decimal128(DIGITS, scale)
+        if found not in ({"str"}, {"nested"}):  # lists and objects are read as JSON text
+            self._widened(name, f"mixed {', '.join(sorted(found))}; read as text")
         return pa.string()
 
     def _widened(self, name: str, what: str) -> None:
@@ -361,31 +373,23 @@ class JsonRows:
             keys.update(dict.fromkeys(row))
             extra = sorted(set(row) - names)
             if extra:
-                raise bad(
-                    "SCHEMA_DRIFT",
-                    f"{label}, {record.where}: {self._strange(extra)} not in the records the "
-                    "types were taken from",
-                    f"Raise json={{'sample_rows': ...}} (now {self.options.sample_rows:_}) so "
-                    "the sample holds every key.",
-                )
-        if self.flatten == "struct":
-            try:
-                return pa.RecordBatch.from_pylist(rows, schema=schema)
-            except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
-                pairs = zip(records, rows, strict=True)
-                odd = next((r for r, row in pairs if not _fits(row, schema)), records[0])
-                raise self._drift(label, odd, None) from None
+                raise self._new_key(label, record, extra)
         arrays = []
         for field in schema:
             values = [row.get(field.name) for row in rows]
-            text = field.name in self.options.types  # only a type set from text is cast
-            try:
-                arrays.append(_array(values, field.type, text))
-            except (pa.ArrowException, OverflowError):
-                pairs = zip(records, values, strict=True)
-                odd = next((r for r, v in pairs if not _fits_one(v, field, text)), records[0])
-                raise self._drift(label, odd, field) from None
+            try:  # only a type set by the caller is cast from text
+                arrays.append(array(values, field.type, text=field.name in self.options.types))
+            except Unfit:
+                raise self._drift(label, records, values, field) from None
+            self._still_text(field.name, values)
         return pa.RecordBatch.from_arrays(arrays, schema=schema)
+
+    def _still_text(self, name: str, values: Sequence[Any]) -> None:
+        """Say once that a text column took another kind of value than the sample had. One of
+        another type, or text by the caller's own `types`, takes what it holds."""
+        if new := kinds(values) - self._text.get(name, ANY_KIND):
+            self._widened(name, f"{', '.join(sorted(new))} after the sample; read as text")
+            self._text[name] = ANY_KIND
 
     # -- words ---------------------------------------------------------------------------
 
@@ -394,19 +398,48 @@ class JsonRows:
         return f"`{name}`" if self._name_keys else f"column {self._place.get(name, 0)}"
 
     def _strange(self, extra: Sequence[str]) -> str:
-        """The keys the sample had not."""
+        """The keys the sample had not, and their verb."""
+        verb = "is" if len(extra) == 1 else "are"
         if self._name_keys:
-            return ", ".join(f"`{k}`" for k in extra[:10])
-        return "a key" if len(extra) == 1 else f"{len(extra)} keys"
+            return ", ".join(f"`{k}`" for k in extra[:10]) + f" {verb}"
+        return f"a key {verb}" if len(extra) == 1 else f"{len(extra)} keys {verb}"
 
-    def _drift(self, label: str, record: Record, field: pa.Field | None) -> HandlerError:
-        what = "a value" if field is None else self._column(field.name)
+    def _drift(
+        self, label: str, records: Sequence[Record], values: Sequence[Any], field: pa.Field
+    ) -> HandlerError:
+        """The first of `values` that does not fit the column, and how to read it."""
+        text = field.name in self.options.types
+        pairs = zip(records, values, strict=True)
+        record, value, why = next(
+            (record, value, why)
+            for record, value in pairs
+            if (why := unfit(value, field.type, text=text)) is not None
+        )
+        if why.key is not None:
+            return self._new_key(label, record, [f"{field.name}.{why.key}"])
+        source = "json types names" if text else "taken from the sample"
+        named = repr(field.name) if self._name_keys else "NAME"
         return bad(
             "SCHEMA_DRIFT",
-            f"{label}, {record.where}: {what} does not fit the type taken from the sample"
-            + ("" if field is None else f" ({field.type})"),
-            "Raise json={'sample_rows': ...} so the sample holds such values, or set the type "
-            "with json={'types': {...}} ('string' reads anything).",
+            f"{label}, {record.where}: {self._column(field.name)} does not fit the type {source}"
+            f" ({_short(field.type)})",
+            f"Set its type: json={{'types': {{{named}: '{fitting(value, field.type)}'}}}} "
+            "('string' reads anything)"
+            + (
+                "."
+                if text
+                else f", or raise json={{'sample_rows': ...}}: the types came from the first "
+                f"{self._sampled:_} records."
+            ),
+        )
+
+    def _new_key(self, label: str, record: Record, keys: Sequence[str]) -> HandlerError:
+        return bad(
+            "SCHEMA_DRIFT",
+            f"{label}, {record.where}: {self._strange(keys)} not in the records the types were "
+            "taken from",
+            f"Raise json={{'sample_rows': ...}} so the sample holds every key: the types came "
+            f"from the first {self._sampled:_} records.",
         )
 
     def _too_wide(self, record: Record) -> HandlerError:
@@ -461,77 +494,13 @@ def _whole(text: str) -> int | Decimal:
     return int(text) if len(text) <= _DIGITS else Decimal(text)
 
 
-def _array(values: list[Any], type_: pa.DataType, text: bool) -> pa.Array:
-    """`values` as an Arrow array of `type_`: text for a text column (nested values as JSON),
-    exact decimals (one that would round fails). Text is cast to another type only when
-    `text` (the column's type was set with `types`, e.g. dates written as text): a column
-    the sample made numeric never turns "0012" into 12."""
-    import pyarrow as pa
-    import pyarrow.compute as pc
-
-    converted = [_convert(v, type_) for v in values]
-    try:
-        return pa.array(converted, type=type_)
-    except (pa.ArrowInvalid, pa.ArrowTypeError):
-        if not text or not all(isinstance(v, str) for v in converted if v is not None):
-            raise
-        return pc.cast(pa.array(converted, pa.string()), type_)
-
-
-def _fits_one(value: Any, field: pa.Field, text: bool) -> bool:
+def _short(type_: pa.DataType) -> str:
+    """A type in a message: a nested one by its kind alone, for its fields are keys."""
     import pyarrow as pa
 
-    try:
-        _array([value], field.type, text)
-    except (pa.ArrowException, OverflowError):
-        return False
-    return True
-
-
-def _fits(row: dict[str, Any], schema: pa.Schema) -> bool:
-    import pyarrow as pa
-
-    try:
-        pa.RecordBatch.from_pylist([row], schema=schema)
-    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
-        return False
-    return True
-
-
-def _convert(value: Any, type_: pa.DataType) -> Any:
-    import pyarrow as pa
-
-    if value is None:
-        return None
-    if pa.types.is_string(type_):
-        if isinstance(value, str):
-            return value
-        if isinstance(value, Decimal | int) and not isinstance(value, bool):
-            return str(value)
-        return json.dumps(value, ensure_ascii=False, default=str)
-    if pa.types.is_decimal(type_) and _kind(value) in ("int", "decimal"):
-        quantum = Decimal(1).scaleb(-type_.scale)
-        # the column's own precision (up to 38 digits; the default context has 28), and a
-        # value that would round or needs more digits fails: it does not fit the column
-        try:
-            with localcontext(prec=type_.precision) as exact:
-                exact.traps[Inexact] = True
-                return Decimal(value).quantize(quantum)
-        except (InvalidOperation, Inexact):
-            raise OverflowError("does not fit") from None
-    return value
-
-
-def _kind(value: Any) -> str:
-    if isinstance(value, bool):
-        return "bool"
-    if isinstance(value, int):
-        return "int"
-    if isinstance(value, Decimal):
-        return "decimal"
-    if isinstance(value, str):
-        return "str"
-    return "nested"
+    if pa.types.is_struct(type_):
+        return "an object"
+    return "a list" if pa.types.is_list(type_) else str(type_)
 
 
 def _lists(document: Any, prefix: str = "", depth: int = 0) -> list[str]:

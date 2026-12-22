@@ -70,8 +70,9 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   a list as JSON text, exact numbers; `json={"types": {...}}` sets a column's type. `fetch-one`
   gives the first row, `fetch-many --size 1000` a cursor, and `--to sales.orders` writes every
   row to a lake table, with the profile's classification. The types come from the first
-  `sample_rows` records, or from the first page for a cursor; a later one that does not fit is
-  `SCHEMA_DRIFT`.
+  `sample_rows` records, or from the first page for a cursor. A later value they cannot hold
+  exactly (10.75 after whole numbers) is `SCHEMA_DRIFT`, never rounded, and its hint gives the
+  type to set.
 - **Write a path without its first `/`** in a terminal: Git Bash on Windows turns `/orders` into
   a Windows folder before toft reads it (then the call is `INVALID_PATH`). toft takes both.
 - **Values go in as values.** `{{name}}` in `path`, `params` and `body` is filled from `binds`,

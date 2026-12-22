@@ -4353,7 +4353,11 @@ Excel and XML came with Task 23b (below).
   bool it is `SCHEMA_DRIFT` naming its record, so `"0012"` never becomes 12. Decimals are
   `decimal128(38, widest scale)`, as CSV's *(PR 7a1 final review: a precision from the
   day's values made each day's file a new type, so a recurring `to=` load broke)*, and
-  quantized at their column's scale; a value that does not fit is `SCHEMA_DRIFT`. A pattern's columns are the keys of its first file with records; a later
+  quantized at their column's scale; a value that does not fit is `SCHEMA_DRIFT`. So is every
+  value after the sample that the column's type would change, and a key it has not, at any
+  depth *(ticket 74's review: pyarrow alone read 10.75 into an int64 column as 10, and left a
+  struct's new key out)*; a later number in a text column is its text, with
+  `JSON_TYPE_WIDENED`. A pattern's columns are the keys of its first file with records; a later
   file with another key, or without one in any record, is `SCHEMA_MISMATCH` (A3); a file of no
   records adds nothing. `dotted` refuses a key `a.b` beside a nested `a: {b}`
   (`JSON_KEY_COLLISION`); a column of lists or objects is JSON text without a warning;

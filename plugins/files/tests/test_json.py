@@ -170,6 +170,25 @@ def test_text_in_a_numeric_column_is_found_in_a_mixed_batch():
         assert e.code == "SCHEMA_DRIFT" and "line 2" in e.message
 
 
+def test_a_later_value_is_never_changed_to_fit_the_sample_s_type(s):
+    """pyarrow alone reads 10.75 into a column of whole numbers as 10, and leaves a struct's
+    new key out."""
+    put(s, "p.jsonl", '{"id": 1, "price": 10}\n{"id": 2, "price": 10.75}\n')
+    res = fetch(s, "p.jsonl", json={"sample_rows": 1})
+    e = error(res)
+    assert e.code == "SCHEMA_DRIFT" and "p.jsonl, line 2: `price`" in e.message
+    assert "json={'types': {'price': 'decimal128(38, 2)'}}" in e.hint
+    never_shown(s, res, "10.75")
+    typed = {"sample_rows": 1, "types": {"price": "decimal128(38, 2)"}}
+    res = ok(fetch(s, "p.jsonl", json=typed))
+    assert res.value.column("price").to_pylist() == [Decimal("10.00"), Decimal("10.75")]
+    put(s, "n.jsonl", '{"a": {"b": 1}}\n{"a": {"b": 2, "late": "hunter3"}}\n')
+    res = fetch(s, "n.jsonl", json={"sample_rows": 1, "flatten": "struct"})
+    e = error(res)
+    assert e.code == "SCHEMA_DRIFT" and "line 2: `a.late` is not" in e.message
+    never_shown(s, res, "hunter3")
+
+
 def test_decimals_of_29_to_38_digits_read_exactly(s):
     put(s, "w.json", '[{"a": 1234567890123456789.1234567890}, {"a": 1.5}]')
     res = ok(fetch(s, "w.json"))

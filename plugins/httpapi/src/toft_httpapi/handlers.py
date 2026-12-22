@@ -242,10 +242,8 @@ def _shaped(
     except HandlerError as exc:
         if exc.code == "SCHEMA_DRIFT":
             exc.hint = (
-                f"The types came from the first {len(sample):_} records. Set the column's own "
-                "with json={'types': {...}} ('string' reads anything), read more records first "
-                "(json={'sample_rows': ...}; for a cursor, a larger size too), or read each record "
-                "as text: json={'flatten': 'none'}."
+                f"{exc.hint} A cursor takes them from its first batch's pages: give it a larger "
+                "size too. json={'flatten': 'none'} reads each record as text."
             )
         raise
     if not given:

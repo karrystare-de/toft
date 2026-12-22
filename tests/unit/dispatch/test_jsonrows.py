@@ -51,6 +51,154 @@ def test_an_ordinary_number_is_exact_beside_one_no_type_holds():
     assert str(got["amount"]) == "0.1" and got["id"] == 7
 
 
+# -- values after the sample: read unchanged, or refused ------------------------------------------
+
+
+def later(first: str, value: str, **more: Any) -> pa.Table:
+    """A column whose type the sample took from `first`, then a record with `value`."""
+    return table(f'[{{"id": 1, "v": {first}}}, {{"id": 2, "v": {value}}}]', sample=1, **more)
+
+
+@pytest.mark.parametrize(
+    ("first", "value"),
+    [
+        ("10", "10.75"),  # pyarrow alone makes these 10, 0 and -1
+        ("10", "0.99"),
+        ("10", "-1.5"),
+        ("10", "12345678901234567.89"),
+        ("10", "1e30"),
+        ("10", "1e999999999"),  # never made an int of a billion digits
+        ("10", "9223372036854775808"),
+        ("10", "true"),
+        ("10", '"0012"'),
+        ("1.5", "1.25"),
+        ("1.5", "true"),
+        ("true", "1"),
+        ("true", "0.5"),
+        ("true", '"yes"'),
+    ],
+)
+def test_a_value_its_column_s_type_would_change_is_refused(first, value):
+    for flatten in ("dotted", "struct"):
+        with pytest.raises(HandlerError) as caught:
+            later(first, value, options={"flatten": flatten})
+        error = caught.value
+        assert error.code == "SCHEMA_DRIFT" and "record 2: `v` does not fit" in error.message
+        assert "json={'types': {'v': " in error.hint
+
+
+@pytest.mark.parametrize(
+    ("first", "value", "type_"),
+    [("10", "10.75", "decimal128(38, 2)"), ("1.5", "1.12345", "decimal128(38, 5)")]
+    + [("10", '"x"', "string"), ("true", "2", "string"), ("10", "1e30", "decimal128(38, 2)")],
+)
+def test_the_type_a_drift_names_reads_the_value(first, value, type_):
+    with pytest.raises(HandlerError) as caught:
+        later(first, value)
+    assert f"json={{'types': {{'v': '{type_}'}}}}" in caught.value.hint
+    got = later(first, value, options={"types": {"v": type_}})
+    assert got.num_rows == 2 and str(got.schema.field("v").type) == type_
+
+
+@pytest.mark.parametrize(
+    ("first", "value", "got"),
+    [("10", "11.0", 11), ("10", "1e3", 1000), ("1.5", "2", 2), ("10", "null", None)],
+)
+def test_a_value_the_type_holds_unchanged_is_read(first, value, got):
+    assert later(first, value).column("v").to_pylist()[1] == got
+
+
+@pytest.mark.parametrize(
+    ("first", "value"),
+    [
+        ('{"b": 1}', '{"b": 2, "c": "lost"}'),  # a key pyarrow leaves out
+        ('{"b": {"c": 1}}', '{"b": {"c": 1, "d": 2}}'),
+        ('[{"b": 1}]', '[{"b": 1}, {"c": 2}]'),
+        ('{"b": 1}', '{"b": 1.5}'),
+        ("[1]", "[1, 2.5]"),
+        ('["ab"]', '"ab"'),  # a list of letters
+        ('{"b": 1}', "[]"),  # an object of nulls
+        ('{"b": 1}', "7"),
+        ('{"b": "x"}', '{"b": 5}'),
+    ],
+)
+def test_what_a_struct_s_type_would_lose_is_refused(first, value):
+    with pytest.raises(HandlerError) as caught:
+        later(first, value, options={"flatten": "struct"})
+    error = caught.value
+    assert error.code == "SCHEMA_DRIFT" and "record 2: `v" in error.message and error.hint
+    assert "lost" not in f"{error.message} {error.hint}"
+
+
+def test_a_nested_key_the_sample_had_not_is_named():
+    error = refused(
+        '[{"a": {"b": {"x": 1}}}, {"a": {"b": {"x": 1, "late": 2}}}]',
+        sample=1,
+        options={"flatten": "struct"},
+    )
+    assert "record 2: `a.b.late` is not in the records" in error.message
+    assert "sample_rows" in error.hint
+    unnamed = refused(
+        '[{"a": {"b": 1}}, {"a": {"b": 1, "late": 2}}]',
+        sample=1,
+        options={"flatten": "struct"},
+        name_keys=False,
+    )
+    assert unnamed.code == "SCHEMA_DRIFT" and "late" not in f"{unnamed.message} {unnamed.hint}"
+
+
+@pytest.mark.parametrize("value", ["5", "true", "[1]", "2.50"])
+def test_another_kind_in_a_text_column_is_text_with_a_warning(value):
+    """A text column holds it unchanged, as text; the sample would have said it is mixed."""
+    warnings: list[Issue] = []
+    got = later('"x"', value, warnings=warnings)
+    assert got.column("v").to_pylist() == ["x", value]
+    assert [w.code for w in warnings] == ["JSON_TYPE_WIDENED"] and "`v`" in warnings[0].message
+    warnings.clear()  # set as text, it is what was asked for
+    assert later('"x"', value, warnings=warnings, options={"types": {"v": "string"}}).num_rows == 2
+    assert warnings == []
+
+
+def test_a_text_column_warns_once_and_not_for_what_the_sample_said():
+    warnings: list[Issue] = []
+    table('[{"v": "x"}, {"v": 1}, {"v": 2}, {"v": 3}]', warnings, sample=1)
+    table('[{"v": null}, {"v": 1}]', warnings, sample=1)  # no value to type it by
+    table('[{"v": "x"}, {"v": 1}, {"v": 2.5}, {"v": 3}]', warnings, sample=2)  # mixed: said
+    table('[{"v": null}, {"v": "x"}, {"v": [1]}]', warnings, sample=1)
+    assert [w.code for w in warnings] == ["JSON_TYPE_WIDENED"] * 3
+
+
+@pytest.mark.parametrize(
+    ("type_", "value", "got"),
+    [
+        ("double", "0.1", 0.1),  # the nearest double, which is what the type means
+        ("double", "3.3333333333333333", 10 / 3),
+        ("double", "1e400", None),
+        ("double", "9007199254740993", None),
+        ("double", "true", None),
+        ("float", "0.5", 0.5),
+        ("float", "1e39", None),
+        ("int32", "7.0", 7),
+        ("int32", "7.5", None),
+        ("int32", "4294967296", None),
+        ("timestamp[ms]", "0.5", None),
+        ("date32", "1.5", None),
+        ("time64[us]", "1.5", None),
+        ("time64[us]", "-1", None),
+        ("time64[us]", "86400000000", None),
+        ("decimal128(38, 2)", "1.555", None),
+        ("bool", "1", None),
+    ],
+)
+def test_a_type_set_by_the_caller_holds_a_number_or_refuses_it(type_, value, got):
+    document = f'[{{"v": {value}}}]'
+    if got is None:
+        assert refused(document, options={"types": {"v": type_}}).code == "SCHEMA_DRIFT"
+    else:
+        column = table(document, options={"types": {"v": type_}}).column("v")
+        assert column.to_pylist() == [got]
+
+
 # -- the limits --------------------------------------------------------------------------------
 
 LIMITS = Limits(columns=10, name=20)
