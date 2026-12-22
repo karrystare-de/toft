@@ -6,7 +6,7 @@ wait 5 seconds for a catalog the others are making, and fail with `CATALOG_BUSY`
 
 **Blocked by:** none
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Catalogs"
 
