@@ -5,12 +5,15 @@ never a value."""
 from __future__ import annotations
 
 import datetime as dt
+import io
+import threading
 from decimal import Decimal
 
 import pyarrow as pa
 import pytest
 
 from toft.core.errors import ErrorCategory
+from toft_files.types.csv.reader import HandleView
 
 from .files_helpers import capped, error, fetch, never_shown, ok, put
 
@@ -101,6 +104,39 @@ def test_csv_types_a_column_from_all_its_values_not_the_first_block(s):
     assert table.schema.field("code").type == pa.string()
     assert table.column("amount").to_pylist()[-1] == Decimal("1.5")
     assert table.column("code").to_pylist()[-1] == "007" and table.num_rows == 120_000
+
+
+def test_a_reader_given_up_on_never_moves_the_next_one():
+    """Every pyarrow reader of a file reads one handle, and pyarrow reads ahead on a thread
+    of its own: a reader the column count had given up on still read after the next had
+    started from the top, which moved the handle they shared, so the next began mid-file
+    (a 3 MB file's header read as one field, a run in twelve). Each reader's view keeps
+    its own place in the file."""
+    raw = io.BytesIO(b"amount,code,note\n1,1,x\n")
+    lock = threading.Lock()
+    old, new = HandleView(raw, lock), HandleView(raw, lock)  # the next starts from the top
+    assert old.read(7) == b"amount,"  # the late read of the one given up on
+    assert new.read(6) == b"amount"
+    assert old.read(4) == b"code" and (old.tell(), new.tell()) == (11, 6)
+    assert new.seek(0, io.SEEK_END) == len(raw.getvalue()) and new.read() == b""
+
+
+def test_two_readers_reading_at_once_each_read_the_whole_file():
+    """The read-ahead and the next reader at once, a byte at a time: each reads the file."""
+    data = bytes(range(256)) * 8
+    raw, lock = io.BytesIO(data), threading.Lock()
+    got: list[bytes] = []
+
+    def read_all() -> None:
+        view = HandleView(raw, lock)
+        got.append(b"".join(iter(lambda: view.read(1), b"")))
+
+    threads = [threading.Thread(target=read_all) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert got == [data, data]
 
 
 def test_csv_mixed_decimals_read_exactly_or_kept_as_text(s):

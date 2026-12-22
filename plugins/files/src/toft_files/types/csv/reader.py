@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import io
 import re
+import threading
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import IO, TYPE_CHECKING, Any
@@ -149,22 +151,35 @@ class _Kept:
         return self._files.get(file)
 
 
-class _View:
-    """The file's handle, from its start, as pyarrow reads it: closing a reader leaves the
-    handle open for the next pass."""
+class HandleView:
+    """One reader's view of the held file's handle, from its start, at a place of its own.
+    Every pyarrow reader of a file reads the one handle, and pyarrow reads ahead on a thread
+    of its own: a reader given up on (a column count's probe) can still read after the next
+    has started from the top. So each read goes to the view's own place, the seek and the
+    read together under the handle's `lock`, and no view moves another. Closing a reader
+    leaves the handle open for the next pass."""
 
-    def __init__(self, raw: IO[bytes]) -> None:
-        self._raw = raw
-        raw.seek(0)
+    def __init__(self, raw: IO[bytes], lock: threading.Lock) -> None:
+        self._raw, self._lock, self._at = raw, lock, 0
 
     def read(self, size: int = -1) -> bytes:
-        return self._raw.read(size)
+        with self._lock:
+            self._raw.seek(self._at)
+            data = self._raw.read(size)
+        self._at += len(data)
+        return data
 
-    def seek(self, offset: int, whence: int = 0) -> int:
-        return self._raw.seek(offset, whence)
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        if whence == io.SEEK_CUR:
+            offset += self._at
+        elif whence == io.SEEK_END:
+            with self._lock:
+                offset += self._raw.seek(0, io.SEEK_END)
+        self._at = offset
+        return offset
 
     def tell(self) -> int:
-        return self._raw.tell()
+        return self._at
 
     def readable(self) -> bool:
         return True
@@ -205,6 +220,7 @@ class _File:
         self.names: list[str] = []
         self.renamed: list[str] = []
         self._raw: IO[bytes] | None = None
+        self._lock = threading.Lock()  # each view's seek and read of `_raw`, together
         self._going: tuple[pa.RecordBatch | None, Iterator[pa.RecordBatch]] | None = None
 
     @contextlib.contextmanager
@@ -234,9 +250,9 @@ class _File:
         self.header = self._header() if self.options.header else None
         self.names, self.renamed = column_names(self.header, self.count)
 
-    def _view(self) -> _View:
+    def _view(self) -> HandleView:
         assert self._raw is not None, "a pass reads the file while it is held"
-        return _View(self._raw)
+        return HandleView(self._raw, self._lock)
 
     def batches(self) -> Iterator[tuple[int, pa.RecordBatch]]:
         """The data rows as text (null where `null_values` says), named, each batch with the
@@ -387,7 +403,9 @@ class _File:
             except OSError as exc:
                 raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
 
-    def _csv(self, raw: _View, types: dict[str, Any], on_bad: Any, names: list[str] | None) -> Any:
+    def _csv(
+        self, raw: HandleView, types: dict[str, Any], on_bad: Any, names: list[str] | None
+    ) -> Any:
         from pyarrow import csv
 
         o = self.options
@@ -828,7 +846,7 @@ class QuoteScan:
         self._before, self._held = text[end - 1], text[end:]
 
 
-def _decode_strictly(item: Input, file: _View, options: CsvOptions) -> bool:
+def _decode_strictly(item: Input, file: HandleView, options: CsvOptions) -> bool:
     """Every byte of `file` (`item`'s, held) decodes as the encoding (ENCODING_MISMATCH with
     the offset of the first that does not), and the file holds more than blanks (CSV_EMPTY).
     Returns whether the text ends inside a quoted value."""
