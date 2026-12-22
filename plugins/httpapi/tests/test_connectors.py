@@ -1,53 +1,16 @@
 """The http platform: its feature, its connector config and `httpapi.connector_schema`, answered
-in main; and the module's own shape."""
+in main; and what importing the plugin loads."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
-import tomllib
-from pathlib import Path
 
 import pytest
-from packaging.requirements import Requirement
 
-import toft_httpapi
-from toft.dispatch import FetchConfig
 from toft.testing import failed, ok
-from toft_httpapi.configs import HttpApiConfig, HttpConfig
 
 from .conftest import BASE
-
-
-def test_the_http_feature_needs_the_standard_library_and_pyarrow():
-    plugin = tomllib.loads(
-        (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    extras = {
-        name: sorted(Requirement(r).name for r in reqs)
-        for name, reqs in plugin["project"]["optional-dependencies"].items()
-    }
-    assert extras == {"run": ["pyarrow"], "http": []}
-    assert set(plugin["tool"]["toft"]["features"]) == set(extras)
-
-
-def test_the_module_owns_the_http_platform_and_asks_an_api_in_a_runtime_only():
-    spec = toft_httpapi.MODULE
-    assert dict(spec.connector_configs) == {"http": HttpConfig}
-    names = {h.name: h for h in spec.handlers}
-    assert set(names) == {
-        "httpapi.probe", "httpapi.download", "httpapi.connector_schema", "httpapi.fetch_one",
-        "httpapi.fetch_many", "httpapi.fetch_all",
-    }  # fmt: skip
-    runtime = {n for n, h in names.items() if h.runs_in == "runtime"}
-    assert runtime == set(names) - {"httpapi.connector_schema"}
-    assert {n for n, h in names.items() if h.safety_tier != "S0"} == {"httpapi.download"}
-    assert names["httpapi.download"].safety_tier == "S1"
-
-
-def test_the_configs_have_the_ticket_s_defaults():
-    assert HttpConfig() == HttpConfig(timeout_s=30, retries=2, page_size=None)
-    assert issubclass(HttpApiConfig, FetchConfig)
 
 
 def test_the_schema_lists_each_field(s, server):

@@ -24,9 +24,12 @@ def temp_scopes() -> list[str]:
     return [p.name for p in toft_home().rglob("temp/scopes/*")]
 
 
-def parquet(rows: int) -> bytes:
+TABLE = pa.table({"id": list(range(50))})
+
+
+def parquet(table: pa.Table) -> bytes:
     sink = io.BytesIO()
-    pq.write_table(pa.table({"id": list(range(rows))}), sink)
+    pq.write_table(table, sink)
     return sink.getvalue()
 
 
@@ -58,17 +61,18 @@ def test_the_plan_names_both_children_and_files_own_features(s, server, crm):
 
 @pytest.mark.parametrize("verb", ["fetch_one", "fetch_many", "fetch_all"])
 def test_every_verb_reads_the_file_with_one_download(s, server, crm, verb):
-    server.on("/base/o", answer(parquet(50)))
-    more = {"size": 7} if verb == "fetch_many" else {}
-    res = s.dispatch(f"httpapi.{verb}", profile=crm, path="/o", format="parquet", **more)
+    server.on("/base/o", answer(parquet(TABLE)))
+    call = {"profile": crm, "path": "/o", "format": "parquet"}
     if verb == "fetch_many":
-        got = pa.table(res.value).num_rows if hasattr(res.value, "num_rows") else 0
-        while not s.next_batch(res.run_id, 20).report.get("done", True):
-            pass
-        assert got == 7
-        s.close_cursor(res.run_id)
+        cur = s.httpapi.fetch_many(size=7, **call)
+        batches = [cur.to_arrow()]
+        while not cur.done:
+            batches.append(cur.fetch_many())
+        assert [b.num_rows for b in batches] == [7] * 7 + [1]
+        got = pa.concat_tables(batches)
     else:
-        assert ok(res).value.num_rows == (1 if verb == "fetch_one" else 50)
+        got = ok(s.dispatch(f"httpapi.{verb}", **call)).value
+    assert got.equals(TABLE.slice(0, 1) if verb == "fetch_one" else TABLE)
     assert len(server.sent) == 1 and temp_scopes() == []
 
 

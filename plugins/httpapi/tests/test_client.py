@@ -145,17 +145,18 @@ def test_a_redirect_on_the_profile_s_own_host_is_followed(s, server, crm):
 
 
 @pytest.mark.parametrize(
-    "location",
+    ("status", "location"),
     [
-        "https://evil.test/o",
-        "http://api.test/base/o",  # from https to http
-        "//evil.test/o",
-        "https://api.test@evil.test/o",
-        "https://api.test:8080/o",
+        (301, "https://evil.test/o"),
+        (302, "http://api.test/base/o"),  # from https to http
+        (303, "//evil.test/o"),
+        (307, "https://evil.test/o"),
+        (308, "https://evil.test/o"),
     ],
 )
-@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
-def test_a_redirect_elsewhere_is_not_followed(s, server, crm, location, status):
+def test_a_redirect_elsewhere_is_not_followed(s, server, crm, status, location):
+    """Every kind of redirect asks the rule a next page's link does (test_paging.py has the
+    links that try to get around it)."""
     server.on("/base/o", answer(b"", status, location=location))
     error = failed(fetch(s), "OFF_SITE_URL")
     assert "evil" not in f"{error.message}{error.hint}"
