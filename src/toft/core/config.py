@@ -382,3 +382,9 @@ class ModuleConfig(Config):
 @dataclass(frozen=True, kw_only=True)
 class ConnectorConfig(Config):
     """Base for engine configs."""
+
+    @classmethod
+    def profile_settings(cls) -> Mapping[str, str] | None:
+        """The settings a profile on the platform takes, each with its help: `vault.add` and
+        `vault.edit` refuse another. None: the plugin says so only where a profile is used."""
+        return None

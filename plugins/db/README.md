@@ -14,7 +14,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
-| `db.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
+| `db.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `db.download` | runtime | S1 | Write the rows of a query, or the DDL of objects, as files into a scope. |
 | `db.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `db.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |

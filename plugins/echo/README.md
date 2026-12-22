@@ -17,7 +17,7 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
 | `echo.ask_path` | runtime | S0 | Report main's storage.path answer for a scope (a fixture for answered reads). |
-| `echo.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
+| `echo.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `echo.env` | runtime | S0 | List the names of the environment variables the call sees, never their values. |
 | `echo.fetch_all` | runtime | S0 | Fetch every row as one table, up to `max_rows`. |
 | `echo.fetch_many` | runtime | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
