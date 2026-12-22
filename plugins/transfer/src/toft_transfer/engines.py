@@ -93,9 +93,9 @@ def refuse_untrusted(profile: SftpProfile, key: HostKey) -> None:
         raise errors.key_changed(profile.name, address, known, key)
 
 
-def read_profile(name: str, resolved: Mapping[str, Any]) -> SftpProfile:
+def read_profile(name: str, resolved: Mapping[str, Any], *, probing: bool = False) -> SftpProfile:
     """A profile on sftp, its settings and connector values refused when they can't make a
-    connection."""
+    connection. `probing` takes a `fingerprint` that can't be a key's as none."""
     platform = resolved.get("platform")
     if platform == LOCAL:
         raise platform_removed(name)
@@ -111,7 +111,7 @@ def read_profile(name: str, resolved: Mapping[str, Any]) -> SftpProfile:
             f"profile {name!r} is on platform {platform!r}, which is no SFTP server's",
             fix,
         )
-    settings = sftp_settings(name, resolved.get("settings") or {})
+    settings = sftp_settings(name, resolved.get("settings") or {}, probing=probing)
     if not resolved.get("has_secret"):
         raise no_secret(name, "has no password or private key to log in with")
     config = SftpConfig.from_dict(resolved.get("connector") or {})

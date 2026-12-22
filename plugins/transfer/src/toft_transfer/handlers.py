@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
@@ -49,14 +50,17 @@ if TYPE_CHECKING:
 
 DOWNLOAD = "transfer.download"
 SHOWN_ROWS = 1_000  # of a folder's names in a report; `matched` counts them all
+# the probe's reading of a profile: a `fingerprint` that can't be a key's is as none
+PROBED = partial(read_profile, probing=True)
 
 
 class Probe(Handler):
     """Test a profile: compare the server's key, log in, and open the folder it starts in.
 
     `toft vault test NAME` runs it for a profile on sftp. A profile that does not say which key
-    is the server's (its `fingerprint` setting) is HOST_KEY_UNKNOWN, and shows the key the
-    server presents: no login is sent before the key is known."""
+    is the server's (its `fingerprint` setting: none, or none that a key has) is
+    HOST_KEY_UNKNOWN, and shows the key the server presents: no login is sent before the key is
+    known."""
 
     name = "transfer.probe"
     module = MODULE
@@ -67,10 +71,10 @@ class Probe(Handler):
 
     @classmethod
     def plan(cls, params: ProbeParams, planner: Planner) -> None:
-        profiles.planned_profile(params.profile, planner, read_profile)
+        profiles.planned_profile(params.profile, planner, PROBED)
 
     def on_handle(self, request: Request) -> Outcome:
-        profile = job_profile(request.params.profile, self.context, read_profile)
+        profile = job_profile(request.params.profile, self.context, PROBED)
         with connected(profile, self.context) as job:
             report = {
                 "platform": "sftp",

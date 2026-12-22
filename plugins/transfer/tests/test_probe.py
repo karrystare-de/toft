@@ -54,6 +54,20 @@ def test_a_key_never_seen_is_shown_and_nothing_is_sent_to_it(s, server):
     ok(s.dispatch("vault.test", name="new"))
 
 
+@pytest.mark.parametrize("given", ["SHA256:short", "MD5:aa:bb", " ", 7])
+def test_a_fingerprint_that_is_none_is_answered_with_the_server_s_key(s, server, given):
+    """Every other call refuses it, and its hint leads here."""
+    add_sftp(s, "typo", fingerprint=given)
+    error = failed(s.dispatch("transfer.list", profile="typo"), "SETTINGS_INVALID")
+    assert "`fingerprint`" in error.message and "toft vault test typo" in error.hint
+    assert server.seen == []
+    error = failed(s.dispatch("vault.test", name="typo"), "HOST_KEY_UNKNOWN")
+    assert KEY.fingerprint in error.message and "SHA256:short" not in error.message
+    assert f"toft vault edit typo --settings fingerprint={KEY.fingerprint}" in error.hint
+    assert server.credentials == [] and server.steps("login") == []
+    assert server.open_connections == 0
+
+
 def test_a_key_that_changed_is_refused_before_the_login(s, server, bank):
     server.host_key = OTHER_KEY
     for operation, more in (("probe", {}), ("list", {}), ("download", {"name": "a"})):

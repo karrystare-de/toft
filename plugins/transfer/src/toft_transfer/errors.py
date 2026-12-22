@@ -49,8 +49,8 @@ def key_presented(profile: str, address: str, key: HostKey) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "HOST_KEY_UNKNOWN",
-        f"profile {profile!r}: {address} presents the {key.kind} key {key.fingerprint}, which "
-        "nobody has said is the server's; no login was sent",
+        f"profile {profile!r}: {address} presents the {key.kind} key {key.fingerprint}, and the "
+        "profile does not say that it is the server's; no login was sent",
         f"{_COMPARE}. When it is the same, keep it: toft vault edit {word(profile)} --settings "
         f"fingerprint={key.fingerprint}",
     )

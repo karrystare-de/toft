@@ -5,7 +5,8 @@ runtime is chosen or built. A refusal names the setting, never its value.
 
 - `host`, `port` (22) and `user`;
 - `fingerprint`: the server's key, `SHA256:...` as `ssh-keygen -lf` writes it. It is no secret.
-  Only the probe connects without one, to show what the server presents;
+  Only the probe connects without one, or with one that can't be a key's (`probing`), to show
+  what the server presents;
 - `base_dir`: the folder `dir` starts from (default: the login's own).
 """
 
@@ -16,6 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from toft.core.shell import word
 from toft.dispatch.profiles import known_settings, port_setting, settings_invalid, text_setting
 from toft_transfer.configs import SFTP
 from toft_transfer.paths import DRIVE
@@ -40,7 +42,9 @@ class SftpSettings:
         return f"{host}:{self.port}"
 
 
-def sftp_settings(profile: str, settings: Mapping[str, Any]) -> SftpSettings:
+def sftp_settings(
+    profile: str, settings: Mapping[str, Any], *, probing: bool = False
+) -> SftpSettings:
     known_settings(profile, settings, SFTP, KEYS)
     host = text_setting(profile, settings, "host", "--settings host=HOST")
     if not _HOST.fullmatch(host) or "://" in host:
@@ -53,17 +57,23 @@ def sftp_settings(profile: str, settings: Mapping[str, Any]) -> SftpSettings:
         host=host.removeprefix("[").removesuffix("]"),
         port=port_setting(profile, settings, PORT),
         user=text_setting(profile, settings, "user", "--settings user=USER"),
-        fingerprint=_fingerprint(profile, settings),
+        fingerprint=_fingerprint(profile, settings, probing),
         base_dir=_base_dir(profile, settings),
     )
 
 
-def _fingerprint(profile: str, settings: Mapping[str, Any]) -> str | None:
-    if settings.get("fingerprint") is None:
+def _fingerprint(profile: str, settings: Mapping[str, Any], probing: bool) -> str | None:
+    given = settings.get("fingerprint")
+    if given is None:
         return None
-    fix = "--settings fingerprint=SHA256:... (toft vault test shows the server's)"
-    found = _FINGERPRINT.fullmatch(text_setting(profile, settings, "fingerprint", fix))
+    found = _FINGERPRINT.fullmatch(given.strip()) if isinstance(given, str) else None
     if found is None:
+        if probing:  # it knows no key by this, so it shows the server's and logs in to nothing
+            return None
+        fix = (
+            "--settings fingerprint=SHA256:... (see the key the server presents: toft vault "
+            f"test {word(profile)})"
+        )
         raise settings_invalid(
             profile, "its `fingerprint` is not SHA256: and 43 characters, as ssh-keygen -lf", fix
         )

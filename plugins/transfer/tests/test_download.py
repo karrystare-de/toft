@@ -233,6 +233,31 @@ def test_two_names_that_are_one_on_windows_are_refused_before_the_first(s, serve
     assert server.steps("open") == [] and written() == {}
 
 
+@pytest.mark.parametrize(
+    ("asked", "one", "other", "rest"),
+    [
+        ("a?1.csv", "a:1.csv", "a_1.csv", "a[!:]1.csv"),
+        ("*_1.csv", "ORDERS_1.csv", "orders_1.csv", "[!O]*_1.csv"),
+        ("orders_*", "orders_1.csv", "orders_1.csv", "orders_[!1].csv"),  # told twice
+    ],
+)
+def test_the_hint_for_two_names_that_are_one_brings_every_file(
+    s, server, monkeypatch, asked, one, other, rest
+):
+    """No to_name of one call can part them, so the hint says to make two."""
+    monkeypatch.setattr(dispatch_files, "NAMES_FOLD_CASE", True)
+    server.files |= {f"out/{other}": b"other", f"out/{one}": b"one"}
+    if one == other:
+        server.extra = [Entry(one, Kind.FILE, 3, NOON)]
+    hint = failed(download(s, asked), "INVALID_PARAMS").hint
+    assert "Give one of them a call of its own: its name, and a to_name no other file has" in hint
+    assert "a pattern that leaves it out ([!x] is any character but x)" in hint
+    ok(download(s, one, to_name="first.csv"))
+    ok(download(s, rest))
+    left = {other: b"other"} if one != other else {"orders_2.csv": b"id\n2\n"}
+    assert written() == {"first.csv": b"one", **left}
+
+
 # -- what is not a file ---------------------------------------------------------------------------
 
 

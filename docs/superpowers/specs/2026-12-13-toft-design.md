@@ -5225,7 +5225,8 @@ Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
   ssh-keygen writes it (`SHA256:...`): the old `host_key_sha256`, by a name the vault takes for
   no secret. It is compared before any login is sent. A profile with none is
   `HOST_KEY_UNKNOWN`, and `toft vault test` then shows the key the server presents, for the owner
-  to compare with what its administrator says and to keep with `toft vault edit`; another key is
+  to compare with what its administrator says and to keep with `toft vault edit`. So it does for
+  a `fingerprint` no key can have, which every other call refuses; another key is
   `HOST_KEY_CHANGED`. Nothing is trusted on first use, a runtime never asks, and no setting turns
   it off. The owner's `~/.ssh` (known hosts, keys, config) and ssh agent are never read.
 - **The secret is a password or a private key** *(ticket 75)*, told by its `-----BEGIN` line,
@@ -5256,7 +5257,8 @@ Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
     be a pattern, and `to_name` defaults to each remote file's own name. What can be known of
     all the files is refused before the first byte (`FILE_EXISTS`, two of one name, a cap). One
     that then fails does not stop the others, and the call is partial; a lost connection does.
-    A dry run asks the server nothing, so it can't say what a pattern matches *(ticket 75)*;
+    A dry run asks the server nothing, so it can't say what a pattern matches, and its report
+    says that a file that isn't there would fail *(ticket 75)*;
   - `fetch_*(profile, dir="", name, format=None, ...)` (runtime, S0): the shortcut for one
     remote file, with `FileSource`'s read options.
 
