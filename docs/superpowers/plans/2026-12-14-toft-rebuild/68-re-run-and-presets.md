@@ -46,5 +46,9 @@ re-run.
       preset (prefilled with the run's operation and params), and the presets list runs one
       through its form. Re-runs and preset runs are recorded runs; loading the list records
       none.
+- [ ] Screen 28: each run offers its command line to copy (Copy as command, Alt+G, which ticket
+      46 shows as not built yet): the `toft` command that makes the same call, quoted for a
+      shell, with what the record dropped shown as a placeholder (`--password <password>`),
+      never a value.
 - [ ] Matches the approved mockup (ticket 45).
 - [ ] The runs README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
