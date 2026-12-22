@@ -7,6 +7,7 @@ import {
 } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
+import { followFocus } from '../focus'
 import { broken } from '../opened'
 import { besideRouter } from '../router'
 import { beside, levelOf } from '../tabs'
@@ -51,6 +52,7 @@ router.afterEach((_to, _from, failure) => {
   visits.set(history.state, visit.value)
   if (box.value) box.value.scrollTop = 0
 })
+followFocus(router, () => box.value, () => visit.value) // the router goes with this side
 
 // what `app.use(router)` gives the page, for what is in here
 const route = router.currentRoute

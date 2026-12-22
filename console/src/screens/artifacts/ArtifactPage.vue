@@ -58,15 +58,15 @@ const fixed = computed(() => {
 const { change, making } = useChanges(() => props.level, now)
 const superseding = ref(false)
 const supersedeButton = useTemplateRef('supersedeButton')
-async function close(): Promise<void> {
-  superseding.value = false
-  await nextTick()
-  supersedeButton.value?.focus()
-}
+const adding = ref(false)
+const addButton = useTemplateRef('addButton')
+// a form that is done gives the focus back to what opened it
+watch(superseding, (open) => { if (!open) void nextTick(() => supersedeButton.value?.focus()) })
+watch(adding, (open) => { if (!open) void nextTick(() => addButton.value?.focus()) })
 const to = (status: string, more: object, said: string) =>
   change(['artifacts', artifact.value?.id ?? '', 'status'], { status, ...more }, `${said} (artifacts.set_status).`)
 async function supersede(by: { id: string; name: string }): Promise<void> {
-  if (await to('superseded', { superseded_by: by.id }, `${artifact.value?.name} is superseded by ${by.name}`)) await close()
+  if (await to('superseded', { superseded_by: by.id }, `${artifact.value?.name} is superseded by ${by.name}`)) superseding.value = false
 }
 const active = computed(() => artifact.value?.status === 'active')
 const toggleArchive = () =>
@@ -114,15 +114,16 @@ const facts = computed(() => {
           <span class="pill is-quiet">{{ visible(artifact.type) }}</span>
           <StatusPill :status="artifact.status" />
         </div>
+        <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" keys="Alt+S" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
-        <KeyButton keys="E" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : 'Make active' }}</KeyButton>
+        <KeyButton keys="E" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>
         <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
       </div>
-      <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="close" />
+      <SupersedeForm v-if="superseding" :level="level" :artifact="artifact" @pick="supersede" @cancel="superseding = false" />
       <div class="cards">
         <div class="stack double-card">
           <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :change="change" />
-          <LinksCard :level="level" :artifact="artifact" :links="page?.links ?? []" :types="words.links" :fixed="fixed" :change="change" />
+          <LinksCard v-model:adding="adding" :level="level" :artifact="artifact" :links="page?.links ?? []" :types="words.links" :fixed="fixed" :change="change" />
           <TouchedBy :id="artifact.id" :level="level" />
         </div>
         <section class="card" aria-label="Details">

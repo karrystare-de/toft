@@ -10,6 +10,7 @@ const linked = artifactOf('linked')
 const ID = linked.artifact.id
 const AT = `${LEVEL}/artifacts/${ID}`
 const RUN = REAL.changed.undo ?? ''
+const project = { ...linked, artifact: { ...linked.artifact, type: 'project' } }
 const ANSWERS: Answers = {
   [AT]: linked, [`${AT}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, [`POST ${AT}/visit`]: {},
   [`${LEVEL}/artifacts/counts`]: REAL.artifact_counts, [`${LEVEL}/artifacts`]: REAL.artifacts,
@@ -145,7 +146,7 @@ describe('a change', () => {
       expect(did(page)).toEqual([])
     })
   it('moves it to any stage, in one step', async () => {
-    const page = await show(changes(`artifacts/${ID}/stage`))
+    const page = await show({ ...changes(`artifacts/${ID}/stage`), [AT]: project })
     const stage = page.the('select', '') as HTMLSelectElement
     expect([...stage.options].map((option) => option.value)).toEqual(REAL.words.stages)
     stage.value = 'captured'
@@ -155,6 +156,12 @@ describe('a change', () => {
     await page.press('Alt+M')
     expect(did(page)).toEqual([[`artifacts/${ID}/stage`, { stage: 'captured' }]])
     expect(notice(page)).toContain('sales is now captured (artifacts.set_stage).')
+  })
+  it.each([['active', 'Archive'], ['archived', 'Unarchive'], ['superseded', 'Make active']])('of its status is by one key, %s: %s', async (status, name) => {
+    const page = await show({ ...changes(`artifacts/${ID}/status`), [AT]: { ...linked, artifact: { ...linked.artifact, status } } })
+    expect(page.button(name).textContent).toBe(`${name}E`)
+    await page.press('E')
+    expect(did(page)).toEqual([[`artifacts/${ID}/status`, { status: status === 'active' ? 'archived' : 'active' }]])
   })
   it('archives it by its key', async () => {
     const page = await show(changes(`artifacts/${ID}/status`))
@@ -196,6 +203,7 @@ describe('a change', () => {
     expect(page.the('.link', 'produced_by').querySelector('button')).toBeNull()
     await page.click(page.the('.link button', 'Remove'))
     expect(did(page)).toEqual([[`links/${mine?.link_id}/unlink`, {}]])
+    expect(document.activeElement).toBe(card(page, 'Links')) // its button went with it
   })
   const press: [string, string, (page: Page) => Promise<void>][] = [
     ['E', 'status', async () => undefined],
@@ -207,12 +215,12 @@ describe('a change', () => {
       await page.press('Alt+E')
       await page.fill('Description', 'New.')
     }],
-    ['Alt+M', 'stage', async (page) => page.fill('Stage', 'captured')],
+    ['Alt+M', 'stage', async (page) => page.fill('Stage', 'captured')], // of a project: only some have a stage
   ]
   it.each(press)('is made once for two quick presses, and keeps its Undo (%s: %s)', async (keys, what, ready) => {
     let say: (body: object) => void = () => undefined
     const later_ = () => new Promise<object>((ok) => { say = ok })
-    const page = await show({ ...changes(`artifacts/${ID}/${what}`), [`POST ${AT}/${what}`]: later_ })
+    const page = await show({ ...changes(`artifacts/${ID}/${what}`), [`POST ${AT}/${what}`]: later_, [AT]: project })
     await ready(page)
     await page.press(keys)
     await later(60)
@@ -265,7 +273,7 @@ describe('a change', () => {
 
 describe('personal’s, in a tenant', () => {
   const PERSONAL = `personal:${ID}`
-  const mine = { ...linked, artifact: { ...linked.artifact, id: PERSONAL, name: 'personal:sales' }, links: [] }
+  const mine = { ...project, artifact: { ...project.artifact, id: PERSONAL, name: 'personal:sales' }, links: [] }
   const there = `${LEVEL}/artifacts/${encodeURIComponent(PERSONAL)}`
   it('is read-only: nothing changes it, by a button or a key', async () => {
     const page = await show({ [there]: mine, [`${there}/runs`]: { runs: [], more: false }, [`POST ${there}/visit`]: {} }, PERSONAL)
@@ -276,6 +284,39 @@ describe('personal’s, in a tenant', () => {
     expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
     expect(did(page)).toEqual([])
     expect(page.link('Open in Personal').getAttribute('href')).toBe(`/l/personal/artifacts/${ID}`)
+  })
+})
+
+it('of a level that is archived offers no change, by a button or a key', async () => {
+  const page = await show({ [AT]: project, '/api/start': { ...REAL.start, levels: [{ name: 'acme', display_name: null, status: 'archived', current: true }] } })
+  for (const keys of ['E', 'Alt+S', 'Alt+E', 'Alt+G', 'Alt+L', 'Alt+M']) await page.press(keys)
+  expect(page.all('main .form-row, main textarea, main .tag button, main .link button')).toEqual([])
+  expect((page.the('main select', '') as HTMLSelectElement).disabled).toBe(true)
+  for (const name of ['Add link', 'Supersede…', 'Archive', 'Edit', 'Tag']) {
+    expect(page.button(name).getAttribute('aria-disabled')).toBe('true')
+    expect(page.button(name).textContent).toContain('acme is archived')
+  }
+  expect(did(page)).toEqual([])
+  expect(page.button('Copy link').getAttribute('aria-disabled')).toBeNull() // that changes nothing
+})
+
+describe('its stage', () => {
+  const stageOf = async (more: object) => {
+    const page = await show({ [AT]: { ...linked, artifact: { ...linked.artifact, stage: null, ...more } } })
+    return card(page, 'Details')
+  }
+  it.each([[{ type: 'project' }], [{ type: 'document', kind: 'idea' }], [{ type: 'document', kind: 'design' }]])('is there for %j', async (of) => {
+    expect((await stageOf(of)).querySelector('select')?.value).toBe('')
+  })
+  it.each([[{ type: 'scope' }], [{ type: 'lake_table' }], [{ type: 'document', kind: 'note' }]])('is none for %j, and it says why', async (of) => {
+    const details = await stageOf(of)
+    expect(details.querySelector('select')).toBeNull()
+    expect(details.textContent).toContain('none: only ideas, designs and projects have a stage')
+  })
+  it('that another kind was given by the command line is shown', async () => {
+    const details = await stageOf({ type: 'scope', stage: 'building' })
+    expect(details.textContent).toContain('building')
+    expect(details.querySelector('select')).toBeNull()
   })
 })
 

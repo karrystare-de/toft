@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // An artifact's links, both ways, with their types; add one, and remove one that was not written
 // by a module.
-import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
@@ -32,33 +32,28 @@ function mine(link: Link): boolean {
   return link.direction === '->' ? !personal.value : !link.id.startsWith('personal:')
 }
 
-const adding = ref(false)
-const addButton = useTemplateRef('addButton')
+/** Whether one is being added: the page's Add link says so. */
+const adding = defineModel<boolean>('adding', { required: true })
+const box = useTemplateRef('box')
 const gone = shallowRef(false)
-async function close(): Promise<void> {
-  adding.value = false
-  await nextTick()
-  addButton.value?.focus()
-}
 async function add(type: string, target: { id: string; name: string }): Promise<void> {
-  if (await props.change(['artifacts', props.artifact.id, 'link'], { type, target: target.id }, `Linked ${props.artifact.name} ${type} ${target.name} (artifacts.link).`)) await close()
+  if (await props.change(['artifacts', props.artifact.id, 'link'], { type, target: target.id }, `Linked ${props.artifact.name} ${type} ${target.name} (artifacts.link).`)) adding.value = false
 }
 async function remove(link: Link): Promise<void> {
   gone.value = true
   await props.change(['links', link.link_id, 'unlink'], {}, `Removed the link ${link.type} ${nameOf(link)} (artifacts.unlink).`)
   gone.value = false
-  addButton.value?.focus()
+  box.value?.focus() // the button is gone with its link
 }
 </script>
 
 <template>
-  <section class="card" aria-label="Links">
+  <section ref="box" class="card" tabindex="-1" aria-label="Links">
     <div class="row">
       <h2 class="grow">Links</h2>
       <span class="muted small">types come from one fixed list</span>
-      <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" small :unavailable="fixed" @press="adding = true">Add link</KeyButton>
     </div>
-    <LinkForm v-if="adding" :level="level" :artifact="artifact" :types="types" @add="add" @cancel="close" />
+    <LinkForm v-if="adding" :level="level" :artifact="artifact" :types="types" @add="add" @cancel="adding = false" />
     <div class="cards">
       <div v-for="side in sides" :key="side.name" class="stack grow links">
         <div class="choices-name bare">{{ side.name }} · {{ side.links.length }}</div>

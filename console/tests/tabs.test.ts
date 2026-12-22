@@ -34,6 +34,20 @@ describe('tabs', () => {
     await page.press('Alt+Delete')
     expect([tabs(page), at()]).toEqual([[], `/l/acme/artifacts/${SALES}`])
   })
+  it('the one after a tab that is closed opens, and for the last one the one before', async () => {
+    const page = await open('/l/acme/artifacts', ANSWERS)
+    await page.press('Alt+A')
+    await page.click(page.the('nav a', 'Runs and jobs'))
+    await page.press('Alt+A')
+    await page.click(page.the('nav a', 'Vault'))
+    expect(tabs(page)).toEqual(['Artifacts', 'Runs and jobs', 'Vault'])
+    await page.press('Alt+PageUp')
+    expect(on(page)).toEqual(['Runs and jobs'])
+    await page.press('Alt+Delete')
+    expect([tabs(page), on(page)]).toEqual([['Artifacts', 'Vault'], ['Vault']])
+    await page.press('Alt+Delete')
+    expect([tabs(page), at()]).toEqual([[], '/l/acme/artifacts'])
+  })
   it('a page that is gone back to shows at once what it held', async () => {
     const page = await open('/l/acme/artifacts', ANSWERS)
     await page.press('Alt+A')
@@ -101,12 +115,15 @@ describe('two pages side by side', () => {
   })
   it('go their own way: a link on one side opens there, and its back too', async () => {
     const page = await both()
-    await page.click(page.the('.beside-page dl a', 'sales'))
+    const link = page.the('.beside-page dl a', 'sales')
+    link.focus()
+    await page.click(link)
     expect(side(page)?.querySelector('h1')?.textContent).toBe('sales')
+    expect(side(page)?.contains(document.activeElement)).toBe(true) // so its keys are still those of this side
     expect(at()).toBe(`/l/acme/artifacts/${SALES}`)
-    side(page)?.focus()
     await page.press('Alt+ArrowLeft')
     expect(side(page)?.querySelector('h1')?.textContent).toBe('old')
+    expect(document.activeElement).toBe(page.the('.beside-page dl a', 'sales'))
   })
   it('change sides, and close with their key', async () => {
     const page = await both()

@@ -8,6 +8,8 @@ import type { Change } from './changes'
 import type { Artifact } from './shapes'
 
 const props = defineProps<{ artifact: Artifact; stages: string[]; fixed: string | null; change: Change; making: string | null }>()
+/** Ideas and designs are kinds of a document, a project is a type of its own. */
+const staged = computed(() => props.artifact.type === 'project' || ['idea', 'design'].includes(props.artifact.kind ?? ''))
 const picked = ref('')
 watch(() => props.artifact.stage, (stage) => { picked.value = stage ?? '' }, { immediate: true })
 const other = computed(() => picked.value !== '' && picked.value !== props.artifact.stage)
@@ -18,7 +20,12 @@ const move = () => props.change(
 </script>
 
 <template>
-  <div class="row tight">
+  <p v-if="!staged" class="row tight">
+    <span class="muted">Stage</span>
+    <StagePill v-if="artifact.stage" :stage="artifact.stage" />
+    <span class="muted">{{ artifact.stage ? '' : 'none: ' }}only ideas, designs and projects have a stage</span>
+  </p>
+  <div v-else class="row tight">
     <label class="labelled">
       <span class="muted">Stage</span>
       <select v-model="picked" aria-label="Stage" :disabled="!!fixed">

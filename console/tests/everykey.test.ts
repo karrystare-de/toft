@@ -84,6 +84,17 @@ it.each(addresses)('$address: every button shows its key, and no key is twice', 
   expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*)$/.test(name))).toEqual([])
 })
 
+it('a letter alone is for what the README says, and nothing else', async () => {
+  const [, said = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
+  const allowed = [...said.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()
+  const used = new Set<string>()
+  for (const { address, answers } of addresses) {
+    for (const key of keysOf(await all(address, answers))) if (/^[A-Z]$/.test(key)) used.add(key)
+    close()
+  }
+  expect([...used].sort()).toEqual(allowed)
+})
+
 it('the keys the README says the shell takes are those it takes', async () => {
   const page = await all('/l/acme/vault', {})
   const [, said = ''] = /The shell has ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []

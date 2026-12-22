@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import EmptyState from './components/EmptyState.vue'
 import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
+import { followFocus } from './focus'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
@@ -18,6 +19,7 @@ import TopBar from './shell/TopBar.vue'
 import { beside, current, forgetTabs, nameTab, openTab } from './tabs'
 import { visible } from './text'
 import { title } from './title'
+import { present } from './visits'
 
 const route = useRoute()
 const router = useRouter()
@@ -48,6 +50,7 @@ watchEffect(() => {
     .filter((part) => typeof part === 'string').map((part) => visible(part)).join(' · ')
 })
 onUnmounted(forgetTabs)
+onUnmounted(followFocus(router, () => main.value, () => present.value))
 
 // two pages side by side
 const inSide = () => !!side.value?.here()
