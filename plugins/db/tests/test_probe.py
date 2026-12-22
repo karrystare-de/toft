@@ -218,7 +218,8 @@ def test_a_refused_login_is_login_failed_with_a_hint(s, erp, oracle):
     error = failed(s.dispatch("db.probe", profile=erp), "LOGIN_FAILED")
     assert "ORA-01017" in error.message and "user name or password" in error.message
     assert "toft vault edit erp --secret -" in error.hint
-    error = failed(s.dispatch("vault.test", name=erp), "LOGIN_FAILED")  # the probe's own
+    tested = failed(s.dispatch("vault.test", name=erp), "LOGIN_FAILED")  # the probe's own
+    assert "toft vault edit erp --secret -" in tested.hint
 
 
 def test_a_refused_postgres_login_is_login_failed(s, shop, postgres):

@@ -193,7 +193,7 @@ def test_the_default_a_refusal_gives_can_be_typed_back(cli, value, default):
     code, out, _ = cli("--json", "vault", "add", "erp", "--platform", "oracle", *login,
                        "--connector", value)  # fmt: skip
     (error,) = json.loads(out)["errors"]
-    name, typed = default.split("=")
+    typed = default.split("=")[1]
     assert code != 0 and error["code"] == "INVALID_CONFIG"
     assert f"(default: {typed})." in error["hint"]
     code, out, err = cli("vault", "add", "erp", "--platform", "oracle", *login,

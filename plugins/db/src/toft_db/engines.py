@@ -15,7 +15,7 @@ from __future__ import annotations
 import importlib
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from toft.core.config import ConnectorConfig
@@ -61,7 +61,7 @@ class DbObject:
     type: str
 
     def row(self) -> dict[str, str]:
-        return {"schema": self.schema, "name": self.name, "type": self.type}
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -75,13 +75,7 @@ class Column:
     default: str | None = None
 
     def row(self) -> dict[str, Any]:
-        return {
-            "position": self.position,
-            "name": self.name,
-            "type": self.type,
-            "nullable": self.nullable,
-            "default": self.default,
-        }
+        return asdict(self)
 
 
 @dataclass(frozen=True)

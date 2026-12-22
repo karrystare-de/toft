@@ -169,12 +169,9 @@ def test_an_sqlite_list_and_show_read_the_file_itself(s, local, app_db):
     failed(s.dispatch("db.list", profile=local, schema="temp"), "SCHEMA_NOT_FOUND")
 
 
-def test_an_sqlite_file_in_toft_home_is_refused(s, tmp_path, monkeypatch):
-    import os
-
+def test_an_sqlite_file_in_toft_home_is_refused(s, tmp_path):
     inside = tmp_path / "home.db"
-    home = os.environ["TOFT_HOME"]
-    stolen = os.path.join(home, "tenants.sqlite")
+    stolen = str(toft_home() / "tenants.sqlite")
     add_profile(s, "sneaky", "sqlite", settings={"path": stolen})
     error = failed(s.dispatch("db.list", profile="sneaky"), "INSIDE_TOFT_HOME")
     assert stolen not in error.message + error.hint
