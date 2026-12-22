@@ -54,6 +54,12 @@ def test_a_file_is_read_with_files_options_and_gone_afterwards(s, server):
     assert server.steps("open") == ["out/orders_1.csv"] and server.open_connections == 0
 
 
+def test_a_file_whose_name_is_no_utf_8_is_read_as_rows(s, server):
+    server.files["out/caf\udce9.csv"] = b"id\n7\n"
+    res = ok(fetch(s, r"caf\xe9.csv"))
+    assert res.value.to_pylist() == [{"id": 7}] and server.steps("open") == ["out/caf\udce9.csv"]
+
+
 def test_both_children_show_under_the_call_s_own_run(s, server):
     res = ok(fetch(s, "orders.parquet"))
     with RunCatalog.for_tenant(s.context) as cat:

@@ -61,12 +61,37 @@ def test_a_name_or_a_pattern_keeps_what_it_matches_in_its_own_case(s, server):
     assert names(listing(s, dir="out", name="orders_*.csv")) == ["orders_1.csv", "orders_2.csv"]
     assert names(listing(s, dir="out", name="orders_[1].csv")) == ["orders_1.csv"]
     assert names(listing(s, dir="out", name="Notes.txt")) == ["Notes.txt"]
-    server.files["out/a[1].csv"] = b""
-    assert names(listing(s, dir="out", name="a[1].csv")) == ["a[1].csv"]  # itself, first
     res = ok(listing(s, dir="out", name="notes.txt"))
     assert res.report["files"] == []
     (warning,) = res.warnings
     assert warning.code == "NOTHING_MATCHES" and "Did you mean `Notes.txt`?" in warning.hint
+
+
+def test_a_file_whose_name_holds_a_wildcard_hides_no_other(s, server):
+    """`*`, `?` and `[` are always a pattern; [*] is the character itself."""
+    server.files["out/*.csv"] = server.files["out/a[1].csv"] = b""
+    everything = ["*.csv", "a[1].csv", "orders_1.csv", "orders_2.csv"]
+    assert names(listing(s, dir="out", name="*.csv")) == everything
+    assert names(listing(s, dir="out", name="[*].csv")) == ["*.csv"]
+    assert names(listing(s, dir="out", name="a[[]1].csv")) == ["a[1].csv"]
+    res = ok(listing(s, dir="out", name="a[1].csv"))
+    assert res.report["files"] == [] and "write `a[[]1].csv`" in res.warnings[0].hint
+
+
+def test_a_byte_that_is_no_utf_8_is_shown_and_given_as_x_and_its_digits(s, server):
+    odd = ("out/caf\udce9.csv", "out/caf\udcea.csv", "out/caf\u00e9.csv", "ann\udce9e/x.csv")
+    server.files = dict.fromkeys(odd, b"1")
+    assert names(listing(s, dir="out")) == ["caf\u00e9.csv", r"caf\xe9.csv", r"caf\xea.csv"]
+    assert names(listing(s, dir="out", name=r"caf\xE9.csv")) == [r"caf\xe9.csv"]
+    assert len(names(listing(s, dir="out", name="caf?.csv"))) == 3
+    assert names(listing(s, dir=r"ann\xe9e")) == ["x.csv"]
+    # the bytes of a whole character are that character
+    assert names(listing(s, dir="out", name=r"caf\xc3\xa9.csv")) == ["caf\u00e9.csv"]
+    add_sftp(s, "based", base_dir=r"ann\xe9e")
+    assert names(s.dispatch("transfer.list", profile="based")) == ["x.csv"]
+    for bad in ({"name": "caf\udce9.csv"}, {"dir": "caf\udce9"}, {"dir": "\ud800"}):
+        error = failed(listing(s, **bad), "INVALID_PARAMS")
+        assert r"\xe9" in error.hint
 
 
 def test_links_and_devices_are_named_in_a_warning_never_followed(s, server):

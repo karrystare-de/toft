@@ -62,7 +62,7 @@ def test_no_operation_writes_a_secret_anywhere(server, caplog, capfd):
             add_sftp(s, name, secret=secret)
             # a server that knows the password can name a file by it, and a report tells names
             odd = {f"out/{WORD}.csv": b"id\n2\n"} if name == "word" else {}
-            server.files = {**held, **odd}
+            server.files, server.password = {**held, **odd}, WORD
             where = {"profile": name, "dir": "out"}
             to = {"to_scope": "pub", "to_dir": name}
             results[f"{name}-test"] = s.dispatch("vault.test", name=name)

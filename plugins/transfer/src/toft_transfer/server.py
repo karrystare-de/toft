@@ -48,7 +48,8 @@ class Kind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Entry:
-    """One name in a folder, as the server says it: nothing of it is trusted."""
+    """One name in a folder, as the server says it: nothing of it is trusted. A byte of the
+    name that is no UTF-8 text is a lone surrogate (`surrogateescape`), in paths too."""
 
     name: str
     kind: Kind
@@ -114,7 +115,7 @@ class Trouble(StrEnum):
     KEY_LOCKED = "key_locked"  # a private key whose passphrase is missing or wrong
     KEY_UNREADABLE = "key_unreadable"
     LOGIN = "login"  # the user, password or key was not accepted
-    WAY = "way"  # the server takes no login of this kind
+    LOGIN_KIND = "login_kind"  # the server takes no login of this kind
     SECOND_STEP = "second_step"  # it wants another after this one
     NO_SFTP = "no_sftp"
     MISSING = "missing"  # nothing at that path
@@ -122,7 +123,6 @@ class Trouble(StrEnum):
     REFUSED = "refused"  # any other no of the server's
     TOO_MANY = "too_many"  # names in a folder
     TOO_LONG = "too_long"  # a folder's listing, though it goes on
-    NOT_UTF8 = "not_utf8"  # a name that is no UTF-8 text
 
 
 class ServerFailed(Exception):

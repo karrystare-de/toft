@@ -5226,15 +5226,24 @@ Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
   to compare with what its administrator says and to keep with `toft vault edit`; another key is
   `HOST_KEY_CHANGED`. Nothing is trusted on first use, a runtime never asks, and no setting turns
   it off. The owner's `~/.ssh` (known hosts, keys, config) and ssh agent are never read.
-- **The secret is a password or a private key** *(ticket 75)*, told by its first line, with the
-  key's passphrase on the line after its last. The old `password_env` and key-file settings are
+- **The secret is a password or a private key** *(ticket 75)*, told by its `-----BEGIN` line,
+  with the key's passphrase on the line after its last. The old `password_env` and key-file settings are
   not ported: a key is read from memory, and never from or to a file.
 - **A server is untrusted** *(ticket 75)*. The names in a folder, the time its listing takes, the
   files and the bytes of a download are capped. A size is the open file's own, and one that comes
   short or grows is `SIZE_MISMATCH`. Links, devices and pipes are never read. An error never
   repeats the server's words, and a name is shown with `?` for a control character. paramiko's
   own time limits don't hold against a server that drips, or claims 2^32 attributes in one
-  answer, so each step of it runs in a helper thread with a limit.
+  answer, so each step of it runs in a helper thread with a limit. Nor does it limit what it
+  takes into memory: a packet above 256 KiB (OpenSSH's own limit) is refused by the length it
+  claims, and a login's questions by their number, before the key is compared or after. Measured
+  on a packet that claims 300 MB and on 2^32-1 questions: 43 and 44 MiB at the peak, where
+  paramiko alone took all it was given (1.2 GiB, and 100 MiB more each second).
+- **A name on a server is bytes** *(ticket 75)*. One that is no UTF-8 text is a file like the
+  others, not an error for its whole folder: the byte is `\xe9` in a report, in `dir` and in
+  `name`, and `_xe9` in the name of the file here. It is a lone surrogate inside the plugin,
+  never in a param, a report or a catalog. A wildcard in `name` is always one, as in `files`: a
+  file called `*.csv` can't hide the others, and is `[*].csv`.
 - **Operations:**
   - `connector_schema` (main);
   - `probe(profile)` (runtime), the old `test`: it compares the key, logs in and opens the

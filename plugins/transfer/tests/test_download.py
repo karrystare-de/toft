@@ -5,6 +5,7 @@ broken connections can't do."""
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -176,6 +177,30 @@ def test_a_name_keeps_its_last_part_made_safe(s, server, raw, name, said):
         server.extra = [Entry(raw, Kind.FILE, 1, NOON)]
     res = ok(download(s, "*", to_dir="in"))
     assert list(written()) == [f"in/{name}"] and list(rows(res)) == [said or raw]
+
+
+def test_a_file_called_as_a_pattern_is_named_in_brackets(s, server):
+    server.files["out/a[1].csv"] = server.files["out/*.xlsx"] = b"x"
+    error = failed(download(s, "a[1].csv"), "REMOTE_NOT_FOUND")
+    assert "write `a[[]1].csv`" in error.hint
+    ok(download(s, "a[[]1].csv"))
+    assert rows(ok(download(s, "*.xlsx"))) == {"*.xlsx": "written", "report.xlsx": "written"}
+
+
+def test_a_name_that_is_no_utf_8_text_is_a_file_like_the_others(s, server):
+    server.files["out/caf\udce9.csv"] = b"id\n1\n"
+    server.files["out/caf\udcea.csv"] = b"id\n2\n"
+    res = ok(download(s, "caf*.csv"))
+    assert rows(res) == {r"caf\xe9.csv": "written", r"caf\xea.csv": "written"}
+    assert written() == {"caf_xe9.csv": b"id\n1\n", "caf_xea.csv": b"id\n2\n"}
+    json.dumps(res.to_dict()).encode("utf-8")  # as main and the run history keep it
+    server.seen.clear()
+    one = ok(download(s, r"caf\xe9.csv", to_dir="in"))  # itself, with no listing
+    assert rows(one) == {r"caf\xe9.csv": "written"} and "in/caf_xe9.csv" in written()
+    assert server.steps("folder") == [] and server.steps("open") == ["out/caf\udce9.csv"]
+    failed(download(s, r"caf\xe9.csv", to_dir="in"), "FILE_EXISTS")
+    dry = ok(download(s, r"caf\xe9.csv", to_dir="new", dry_run=True)).report["would_write"]
+    assert [(w["source"], w["to_name"]) for w in dry] == [(r"caf\xe9.csv", "caf_xe9.csv")]
 
 
 @pytest.mark.parametrize("raw", ["CON", "nul.csv", "..", ". .", "x" * 256, "COM1.txt", " "])

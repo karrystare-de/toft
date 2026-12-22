@@ -28,7 +28,8 @@ def bank(cli, server) -> str:
 
 def test_the_first_steps_as_they_are_typed(cli, server):
     settings = ("--settings", "host=sftp.test", "--settings", "user=ann")
-    code, out, err = cli("vault", "add", "bank", "--platform", "sftp", *settings, "--secret", "x")
+    given = ("--platform", "sftp", *settings, "--secret", SECRET)
+    code, out, err = cli("vault", "add", "bank", *given)
     assert code == 0, out + err
     code, out, err = cli("vault", "test", "bank")
     assert code != 0 and "HOST_KEY_UNKNOWN" in err and KEY.fingerprint in err

@@ -9,6 +9,7 @@ Skipped where paramiko is not installed (the plugin's `sftp` extra)."""
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import logging
 import os
@@ -326,6 +327,37 @@ def test_what_is_no_ssh_server_is_given_up_in_time(s, talk, codes):
         assert time.monotonic() - start < 8
 
 
+def test_a_packet_past_256_kib_is_refused_before_it_is_read(s):
+    """The length a packet claims is all of it that is read: OpenSSH takes none larger."""
+    sent: list[int] = []
+
+    def claims(sock: socket.socket) -> None:
+        with contextlib.suppress(OSError):
+            sock.sendall(b"SSH-2.0-x\r\n" + (300_000_004).to_bytes(4) + b"\x04" * 4)
+            for _ in range(300):
+                sock.sendall(bytes(2**20))
+                sent.append(2**20)
+
+    with answers(claims) as port:
+        settings = {"host": "127.0.0.1", "port": port, "user": "ann", "fingerprint": None}
+        given = {k: v for k, v in settings.items() if v is not None}
+        add_profile(s, "bank", "sftp", secret=PASSWORD, settings=given,
+                    connector={"timeout_s": 10})  # fmt: skip
+        start = time.monotonic()
+        failed(s.dispatch("vault.test", name="bank"), "SFTP_BROKEN")
+        assert time.monotonic() - start < 5
+    assert sum(sent) < 30 * 2**20  # what the two sockets hold, not what it says it is
+
+
+def test_a_login_that_asks_2_32_questions_is_refused_by_their_number(s):
+    claims = Policy(ways="keyboard-interactive", claims_questions=2**32 - 1)
+    with sftp_server(claims) as server:
+        add(s, server, timeout_s=10)
+        start = time.monotonic()
+        failed(s.dispatch("vault.test", name="bank"), "SFTP_BROKEN")
+        assert time.monotonic() - start < 5
+
+
 def test_nothing_listens(s):
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]
@@ -344,13 +376,14 @@ def test_nothing_listens(s):
         ("endless names", "TOO_MANY_NAMES"),
         ("endless nothing", "SFTP_TIMEOUT"),
         ("attributes", "SFTP_TIMEOUT"),
-        ("latin-1", "NAMES_NOT_UTF8"),
+        ("claims names", "SFTP_BROKEN"),
         ("long name", "SFTP_BROKEN"),
         ("garbage", "SFTP_BROKEN"),
     ],
 )
 def test_a_listing_that_lies_ends_in_time(case, code):
-    config = toft_transfer.configs.TransferConfig(max_list_s=2, max_names=20_000)
+    seconds = 2 if code == "SFTP_TIMEOUT" else 60
+    config = toft_transfer.configs.TransferConfig(max_list_s=seconds, max_names=20_000)
     with (
         inline_session(modules=(toft_transfer.MODULE,), transfer=config) as s,
         sftp_server(lies(case)) as server,
@@ -385,6 +418,57 @@ def test_a_file_that_lies_leaves_nothing(s, case, code):
             error = failed(res, code)
             assert SAYS not in error.message + error.hint and written() == {}
         assert time.monotonic() - start < 10 and nothing_left()
+
+
+def test_names_and_words_that_are_no_utf_8(s):
+    """A name a server lists as latin-1 is asked for by its own bytes; and what it says of a
+    file that is not there is no name's fault."""
+    asked: list[tuple[int, bytes]] = []
+    with sftp_server(lies("latin-1", 5, asked=asked)) as server:
+        add(s, server)
+        ok(s.dispatch("vault.test", name="bank"))
+        listed = ok(s.dispatch("transfer.list", profile="bank")).report["files"]
+        assert [f["name"] for f in listed] == ["a.csv", r"caf\xe9.csv", r"caf\xea.csv"]
+        ok(download(s, "caf*.csv", dir=""))
+        assert sorted(written()) == ["caf_xe9.csv", "caf_xea.csv"]
+        ok(download(s, r"caf\xe9.csv", dir="", if_exists="overwrite"))
+        looked = [text for kind, text in asked if kind == 7]
+        opened = [text[:8] for kind, text in asked if kind == 3]
+        assert looked == [b"caf\xe9.csv"]
+        assert opened == [b"caf\xe9.csv", b"caf\xea.csv", b"caf\xe9.csv"]
+    with sftp_server(lies("latin-1 words")) as server:
+        add(s, server, "german")
+        failed(download(s, "none.csv", dir="", profile="german"), "REMOTE_NOT_FOUND")
+
+
+def test_a_silent_server_is_given_the_profile_s_time_within_a_listing():
+    config = toft_transfer.configs.TransferConfig(max_list_s=60)
+    with (
+        inline_session(modules=(toft_transfer.MODULE,), transfer=config) as s,
+        sftp_server(lies("no list")) as server,
+    ):
+        add(s, server, timeout_s=1)
+        start = time.monotonic()
+        error = failed(s.dispatch("transfer.list", profile="bank"), "SFTP_TIMEOUT")
+        assert time.monotonic() - start < 15 and "longer than 1 seconds" in error.message
+
+
+def test_every_file_opened_is_closed(s):
+    asked: list[tuple[int, bytes]] = []
+    with sftp_server(lies("", 5, asked=asked)) as server:
+        add(s, server)
+        ok(download(s, "*", dir=""))
+        kinds = [kind for kind, _ in asked]
+        # two files and the folder: OPEN and OPENDIR, each with its CLOSE
+        assert (kinds.count(3), kinds.count(11), kinds.count(4)) == (2, 1, 3)
+
+
+def test_no_more_than_the_window_is_asked_for_ahead(s):
+    asked: list[tuple[int, bytes]] = []
+    with sftp_server(lies("mute", 2**30, asked=asked)) as server:
+        add(s, server, timeout_s=2)
+        failed(download(s, "a.csv", dir=""), "SFTP_TIMEOUT")
+        assert len([kind for kind, _ in asked if kind == 5]) == 8 * 2**20 // 2**15
 
 
 def test_a_size_past_the_cap_is_refused_before_a_byte(s):

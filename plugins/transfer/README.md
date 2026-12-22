@@ -75,6 +75,10 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
 - **List.** `toft transfer list bank out` shows a folder's files, with their size and time (UTC),
   and its folders; `--name 'orders_*.csv'` keeps the ones that match. `*`, `?` and `[...]` are
   wildcards, and case counts. The first 1,000 are shown, and `matched` counts them all.
+  - A wildcard always is one: a file called `*.csv` or `a[1].csv` is `'[*].csv'`, `'a[[]1].csv'`.
+  - A byte of a name that is no UTF-8 text (an old server's `café.csv`) is shown as `\xe9`, and
+    written so in `dir` and `name`: `'caf\xe9.csv'`, in Python `r"caf\xe9.csv"`. A pattern,
+    `'caf?.csv'`, matches it too. Its file here is `caf_xe9.csv`.
 - **Download.** `toft transfer download bank 'out/orders_*.csv' --to-scope raw` writes every file
   that matches into a scope (`s.transfer.download("bank", "out", "orders_*.csv",
   to_scope="raw")` in a notebook). The report's `files` lists each with its `size` and `sha256`.
@@ -108,8 +112,6 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
   - `base_dir` is where a `dir` starts, not a fence: `/etc` or `..` leads out of it. What a login
     may read is the server's to limit.
   - A login with two steps (a key and a password, or a code) is `LOGIN_NEEDS_MORE`.
-  - A file's name that is no UTF-8 text fails its folder's listing (`NAMES_NOT_UTF8`), so a
-    pattern can't be used there. A file named exactly still downloads.
   - The files are the server's words. toft treats them as data; so should what reads them.
 - **Files over HTTP** are httpapi's: `toft httpapi download`. A profile on `http` is refused here,
   as is one on the old `local` platform: `toft storage copy-in` brings a local file in.

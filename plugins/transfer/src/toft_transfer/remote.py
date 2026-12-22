@@ -16,13 +16,14 @@ from toft.dispatch.downloads import shown, too_much_data
 from toft.dispatch.files import is_pattern
 from toft_transfer import errors
 from toft_transfer.configs import MODULE, TransferConfig
-from toft_transfer.paths import file_path, folder_path
+from toft_transfer.paths import file_path, folder_path, on_server
 from toft_transfer.server import Entry, Kind, ServerFailed, Sftp, Trouble
 
 _WHAT = {Kind.FOLDER: "a folder", Kind.LINK: "a link", Kind.OTHER: "a device or a pipe"}
 _FILES = (Kind.FILE, Kind.UNKNOWN)  # one the server says nothing of is settled when opened
 NEAR_NAMES, NEAR_S = 10_000, 10  # what a hint's close names are worth looking through
-Told = Callable[[ServerFailed, str], Exception]
+# the error a call ends with, for a step that failed at a place (`out/a.csv`)
+ErrorOf = Callable[[ServerFailed, str], Exception]
 
 
 @dataclass(frozen=True)
@@ -36,14 +37,14 @@ class Found:
 
 
 class Remote:
-    """The files of profile `profile`'s server. `told` turns a failed step into the error the
-    call ends with."""
+    """The files of profile `profile`'s server. A folder is the caller's own text; a name in
+    an answer (`Entry.name`) is the server's, and is what `read` takes."""
 
     def __init__(
-        self, profile: str, base_dir: str, sftp: Sftp, limits: TransferConfig, told: Told
+        self, profile: str, base_dir: str, sftp: Sftp, limits: TransferConfig, error_of: ErrorOf
     ) -> None:
         self.profile, self._base_dir = profile, base_dir
-        self._sftp, self._limits, self._told = sftp, limits, told
+        self._sftp, self._limits, self._error_of = sftp, limits, error_of
 
     def home(self) -> str:
         """The folder `dir` starts from, as the server names it; it is opened too, so one
@@ -57,30 +58,32 @@ class Remote:
     def listing(self, folder: str, name: str | None) -> tuple[Found, list[Entry]]:
         """The folder's names, or those `name` is or matches; and all it holds."""
         entries = self._names(folder)
-        return _sorted(entries if name is None else _matching(entries, name)), entries
+        wanted = entries if name is None else _matching(entries, on_server(name))
+        return _sorted(wanted), entries
 
     def files(self, folder: str, name: str) -> Found:
         """The files `name` is or matches: at least one, or the call is refused. A name with
         no wildcard is looked up by itself, so its folder need not be listed."""
+        held = on_server(name)
         if is_pattern(name):
             entries = self._names(folder)
-            found = _sorted(_matching(entries, name))
+            found = _sorted(_matching(entries, held))
             if not found.files:
                 only = found.folders + found.others
                 if len(only) == 1:
                     raise self._not_a_file(folder, only[0])
                 raise self._nothing(folder, name, entries)
             return found
-        path = file_path(folder_path(self._base_dir, folder), name)
+        path = file_path(folder_path(self._base_dir, folder), held)
         try:
             entry = self._sftp.look(path)
         except ServerFailed as exc:
             if exc.trouble is Trouble.MISSING:
                 raise self._nothing(folder, name, self._near(folder)) from None
-            raise self._told(exc, file_path(folder or ".", name)) from None
+            raise self._error_of(exc, file_path(folder or ".", name)) from None
         if entry.kind not in _FILES:
-            raise self._not_a_file(folder, Entry(name, entry.kind))
-        return Found(files=(Entry(name, entry.kind, entry.size, entry.modified),))
+            raise self._not_a_file(folder, Entry(held, entry.kind))
+        return Found(files=(Entry(held, entry.kind, entry.size, entry.modified),))
 
     def read(self, folder: str, name: str, sink: IO[bytes], room: int) -> int:
         """Read the file into `sink` and return its size, which is what the server says of
@@ -124,7 +127,7 @@ class Remote:
                 raise
             if exc.trouble is Trouble.TOO_LONG:
                 raise errors.list_too_long(self.profile, folder, seconds) from None
-            raise self._told(exc, place) from None
+            raise self._error_of(exc, place) from None
 
     def _near(self, folder: str) -> list[Entry] | None:
         """The folder's names for a hint; None for one that can't be listed, or not soon."""
@@ -149,13 +152,13 @@ class Remote:
         try:
             yield
         except ServerFailed as exc:
-            raise self._told(exc, place) from None
+            raise self._error_of(exc, place) from None
 
 
 def _matching(entries: Sequence[Entry], name: str) -> list[Entry]:
-    """The one that is `name`, else those it matches as a pattern, in its own case."""
-    exact = [e for e in entries if e.name == name]
-    return exact[:1] or [e for e in entries if fnmatchcase(e.name, name)]
+    """Those `name` is or matches, in its own case. A wildcard is always one: a file called
+    `*.csv` must not hide the others."""
+    return [e for e in entries if fnmatchcase(e.name, name)]
 
 
 def _sorted(entries: Sequence[Entry]) -> Found:

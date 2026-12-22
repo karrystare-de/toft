@@ -35,6 +35,7 @@ class Policy:
     partial: bool = False  # the first step is taken, and another wanted
     drops_login: bool = False
     drops_at_once: bool = False  # as soon as its key is proven
+    claims_questions: int = 0  # one request that says it holds so many, and holds none
     subsystem: tuple[type, tuple[Any, ...]] | None = None
 
 
@@ -79,6 +80,13 @@ class _Logins(paramiko.ServerInterface):
         return self._answer(key in self.policy.keys)
 
     def check_auth_interactive(self, username: str, submethods: str) -> Any:
+        if self.policy.claims_questions:
+            asks = paramiko.Message()
+            asks.add_byte(bytes([60]))  # USERAUTH_INFO_REQUEST
+            for _ in range(3):
+                asks.add_string(b"")
+            asks.add_int(self.policy.claims_questions)
+            self.transport._send_message(asks)
         if not self.policy.questions:
             return paramiko.AUTH_FAILED
         return self._question()
@@ -156,13 +164,18 @@ class Hostile(paramiko.SubsystemHandler):
     """SFTP by hand. Every file is `size` bytes of DATA over and over, `case` aside:
 
     `endless names`, `endless nothing`, `attributes` (one name that claims ATTRIBUTES of them
-    and holds none), `latin-1`,
-    `long name`; `stall`, `drip` and `drop` in a file's middle; `grows`, `no size`, `no kind`,
-    `pipe`; `garbage` for an answer."""
+    and holds none), `claims names` (2^32-1 of them, and holds one), `latin-1`, `long name`,
+    `no list` (it never answers); `stall`, `drip` and `drop` in a file's middle; `mute` for its
+    bytes; `grows`, `no size`, `no kind`, `pipe`; `garbage` for an answer; `latin-1 words` with
+    which it says there is no such file. `asked` is every request, its kind and its text."""
 
-    def __init__(self, channel: Any, name: str, server: Any, case: str, size: int) -> None:
+    def __init__(
+        self, channel: Any, name: str, server: Any, case: str, size: int,
+        asked: list[tuple[int, bytes]],
+    ) -> None:  # fmt: skip
         super().__init__(channel, name, server)
         self.case, self.size, self.listed, self.buffer = case, size, 0, b""
+        self.asked = asked
 
     def start_subsystem(self, name: str, transport: Any, channel: Any) -> None:
         self.channel, self.transport = channel, transport
@@ -184,10 +197,12 @@ class Hostile(paramiko.SubsystemHandler):
         self.channel.sendall(_u32(len(body) + 1) + bytes([kind]) + body)
 
     def _status(self, asked: bytes, code: int) -> None:
-        self._send(101, asked + _u32(code) + _text(SAYS.encode()) + _text(b""))
+        words = SAYS.encode() + "\u00fc".encode("latin-1")
+        self._send(101, asked + _u32(code) + _text(words) + _text(b""))
 
     def _answer(self, packet: bytes) -> None:
         kind, asked = packet[0], packet[1:5]
+        self.asked.append((kind, packet[9:]))
         if kind == 1:  # INIT
             self._send(2, _u32(3))
         elif self.case == "garbage":
@@ -200,6 +215,8 @@ class Hostile(paramiko.SubsystemHandler):
             self._status(asked, 0)
         elif kind == 12:
             self._names(asked)
+        elif kind == 7 and self.case == "latin-1 words":
+            self._status(asked, 2)
         elif kind in (7, 8):  # LSTAT, FSTAT
             self._send(105, asked + self._attributes())
         elif kind == 5:
@@ -220,23 +237,31 @@ class Hostile(paramiko.SubsystemHandler):
             names = [b"n%09d" % (self.listed * 100 + i) for i in range(100)]
         elif self.case == "endless nothing":
             names = []
+        elif self.case == "no list":
+            return
         elif self.listed > 1:
             self._status(asked, 1)
+            return
+        elif self.case == "claims names":
+            self._send(104, asked + _u32(2**32 - 1) + _text(b"a.csv") + nothing)
             return
         elif self.case == "attributes":
             claims = _text(b"") + _u32(0x80000000) + _u32(ATTRIBUTES)
             self._send(104, asked + _u32(1) + _text(b"a.csv") + claims)
             return
         else:
-            odd = {"latin-1": "caf\u00e9.csv".encode("latin-1"), "long name": b"x" * 5000}
-            names = [b"a.csv", odd.get(self.case, b"b.csv")]
+            odd = {
+                "latin-1": [name.encode("latin-1") for name in ("caf\u00e9.csv", "caf\u00ea.csv")],
+                "long name": [b"x" * 5000],
+            }
+            names = [*odd.get(self.case, [b"b.csv"]), b"a.csv"]
         self._send(104, asked + _u32(len(names)) + b"".join(_text(n) + nothing for n in names))
 
     def _bytes(self, asked: bytes, packet: bytes) -> None:
         (handle,) = struct.unpack(">I", packet[5:9])
         at, count = struct.unpack(">QI", packet[9 + handle : 21 + handle])
         middle = at >= self.size // 2
-        if self.case == "stall" and middle:
+        if (self.case == "stall" and middle) or self.case == "mute":
             return
         if self.case == "drop" and middle:
             self.transport.close()
@@ -295,5 +320,9 @@ def serves(root: Path, **policy: Any) -> Policy:
     return Policy(subsystem=(paramiko.SFTPServer, (Honest, root)), **policy)
 
 
-def lies(case: str, size: int = 400_000, **policy: Any) -> Policy:
-    return Policy(subsystem=(Hostile, (case, size)), **policy)
+def lies(
+    case: str, size: int = 400_000, *, asked: list[tuple[int, bytes]] | None = None, **policy: Any
+) -> Policy:
+    """`asked`: the list the server keeps every SFTP request in."""
+    kept = [] if asked is None else asked
+    return Policy(subsystem=(Hostile, (case, size, kept)), **policy)

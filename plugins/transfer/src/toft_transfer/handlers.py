@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
-from toft.core.errors import did_you_mean
 from toft.core.shell import word
 from toft.dispatch import (
     Delivery,
@@ -38,10 +37,11 @@ from toft.dispatch.downloads import (
 from toft.dispatch.fetch import Ask
 from toft.dispatch.files import is_pattern
 from toft.dispatch.profiles import RESOLVE, job_profile, level_from, level_of
+from toft_transfer import errors
 from toft_transfer.configs import MODULE, TransferConfig
 from toft_transfer.engines import connected, planned_profile, read_profile
 from toft_transfer.params import DownloadParams, ListParams, ProbeParams, RemoteParams, SourceParams
-from toft_transfer.paths import validate_dir, validate_name
+from toft_transfer.paths import on_server, validate_dir, validate_name
 from toft_transfer.server import Entry
 
 if TYPE_CHECKING:
@@ -197,7 +197,9 @@ class SftpFetch(FetchHandler):
     @classmethod
     def remote_file(cls, params: SourceParams) -> RemoteFile:
         source = {"profile": params.profile, "dir": params.dir, "name": params.name}
-        return RemoteFile(download=DOWNLOAD, source=source, name=params.name, options=params)
+        return RemoteFile(
+            download=DOWNLOAD, source=source, name=on_server(params.name), options=params
+        )
 
     @classmethod
     def planned_classification(cls, params: Any, ask: Ask) -> Classification:
@@ -217,7 +219,7 @@ def _known_names(params: DownloadParams) -> tuple[str, ...]:
     """The files the plan can name: the one asked for, or the one `to_name` fixes. A
     pattern's are known in the job (`Delivery.already_there`)."""
     if not is_pattern(params.name):
-        return (source_name(params, params.name),)
+        return (source_name(params, on_server(params.name)),)
     return ("file",) if fixed_name(params) else ()
 
 
@@ -226,7 +228,7 @@ def _would_download(request: Request) -> Outcome:
     the server, whose files a pattern matches are then not known."""
     p: DownloadParams = request.params
     if not is_pattern(p.name):
-        return would_download(request, [p.name], "the server")
+        return would_download(request, [on_server(p.name)], "the server")
     see = f"toft transfer list {word(p.profile)}" + (f" {word(p.dir)}" if p.dir else "")
     unknown = Issue(
         "FILES_NOT_KNOWN",
@@ -265,7 +267,7 @@ def _left_out(profile: str, others: Sequence[Entry]) -> Iterator[Issue]:
 
 
 def _nothing_matches(name: str, held: Sequence[Entry]) -> Issue:
-    near = did_you_mean(name, [shown(e.name) for e in held])
+    near = errors.close_name(name, [shown(e.name) for e in held])
     fix = f"{near} The folder holds {len(held)} name(s); names keep their case.".strip()
     return Issue("NOTHING_MATCHES", f"nothing in the folder is or matches `{name}`", fix)
 

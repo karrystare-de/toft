@@ -22,7 +22,7 @@ SETTINGS = {"host": "sftp.test", "user": "ann", "fingerprint": KEY.fingerprint}
 @pytest.fixture
 def server(monkeypatch) -> FakeServer:
     """The server every job reaches."""
-    fake = FakeServer()
+    fake = FakeServer(password=SECRET)
     monkeypatch.setattr("toft_transfer.engines.open_ssh", lambda timeout_s: fake)
     return fake
 

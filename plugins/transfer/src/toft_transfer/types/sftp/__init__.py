@@ -7,7 +7,8 @@ Every call of it runs in the connection's one helper thread with a time limit (`
 paramiko's own limits don't hold against a server that means harm: a server that sends a byte a
 second is never late for it, and one short answer that claims 2^32 attributes keeps it busy for
 two hours, a closed connection or not. A step that is late ends the connection, and the thread
-is left behind: it is a daemon, and ends with the job's process at the latest.
+is left behind: it is a daemon, and ends with the job's process at the latest. What paramiko
+would read or count without end is refused first (`guarded`).
 """
 
 from __future__ import annotations
@@ -22,25 +23,23 @@ import stat
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from toft_transfer.credentials import Credential, Password, PrivateKey
 from toft_transfer.errors import driver_missing
 from toft_transfer.server import Entry, HostKey, Kind, ServerFailed, Trouble
+from toft_transfer.types.sftp import guarded
 
-try:
+if TYPE_CHECKING:
     import paramiko
-except ImportError:
-    raise driver_missing() from None
 
 PIECE = 64 * 1024  # of a file, handed on at a time
 # asked for ahead, so that a far server is not waited for once per piece; it is also all that is
 # still on its way for a file that is given up
 WINDOW = 8 * 1024 * 1024
 CLOSE_S = 5
-LONGEST_NAME = 1024  # characters; no system has a file's name above 255
+LONGEST_NAME = 1024  # bytes; no system has a file's name above 255 characters
 LOG = "toft_transfer.ssh"
-KEY_KINDS = (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey)
 
 # paramiko logs what a server says, and Python writes a warning nobody handles to stderr
 _log = logging.getLogger(LOG)
@@ -52,6 +51,10 @@ class ParamikoSsh:
     """`toft_transfer.server.Ssh`, each step limited to `timeout_s`."""
 
     def __init__(self, timeout_s: float) -> None:
+        try:
+            import paramiko  # noqa: F401 (the runtime's own: missing is told here)
+        except ImportError:
+            raise driver_missing() from None
         self._timeout_s = timeout_s
 
     def load(self, credential: Credential) -> Any:
@@ -97,7 +100,7 @@ class _Steps:
             self.end()
             raise ServerFailed(late, "TimeoutError") from None
         if failed is not None:
-            raise _told(failed) from None
+            raise _server_failed(failed) from None
         return value
 
     def owns(self, sock: socket.socket) -> socket.socket:
@@ -142,11 +145,13 @@ class _Connection:
             raise ServerFailed(Trouble.SECOND_STEP, "PartialAuthentication")
 
     def sftp(self) -> _Sftp:
-        def begin() -> paramiko.SFTPClient:
+        import paramiko
+
+        def begin() -> Any:
             try:
                 channel = self._transport.open_session()
                 channel.invoke_subsystem("sftp")
-                return paramiko.SFTPClient(channel)
+                return guarded.client()(channel)
             except (paramiko.SSHException, EOFError) as exc:  # closed, or the end of its words
                 raise ServerFailed(Trouble.NO_SFTP, type(exc).__name__) from None
 
@@ -175,6 +180,8 @@ class _Connection:
     def _password(self, user: str, password: str) -> list[str]:
         """Log in with a password: asked for by itself or, as many servers do, as the one
         question of a dialog. Any other question is a second step, and gets no answer."""
+        import paramiko
+
         try:
             return self._transport.auth_password(user, password, fallback=False)
         except paramiko.BadAuthenticationType as exc:
@@ -199,32 +206,33 @@ class _Connection:
 class _Sftp:
     """`toft_transfer.server.Sftp`."""
 
-    def __init__(self, client: paramiko.SFTPClient, take: Callable[..., Any]) -> None:
+    def __init__(self, client: Any, take: Callable[..., Any]) -> None:
         self._client, self._take = client, take
 
     def real_path(self, path: str) -> str:
-        return self._take(lambda: self._client.normalize(path))
+        return _text(self._take(lambda: self._client.real_path(_bytes(path))))
 
     def look(self, path: str) -> Entry:
-        attributes = self._take(lambda: self._client.lstat(path))
+        attributes = self._take(lambda: self._client.lstat(_bytes(path)))
         return _entry(path.rpartition("/")[2], attributes)
 
     def folder(self, path: str, most: int, seconds: float) -> list[Entry]:
         def names() -> list[Entry]:
             entries: list[Entry] = []
-            for each in self._client.listdir_iter(path):
+            for name, attributes in self._client.names(_bytes(path)):
                 if len(entries) == most:
                     raise ServerFailed(Trouble.TOO_MANY, "")
-                if len(each.filename) > LONGEST_NAME:
+                if len(name) > LONGEST_NAME:
                     raise ServerFailed(Trouble.BROKEN, "NameTooLong")
-                entries.append(_entry(each.filename, each))
+                entries.append(_entry(_text(name), attributes))
             return entries
 
         return self._take(names, seconds=seconds, late=Trouble.TOO_LONG)
 
     @contextmanager
     def open(self, path: str) -> Iterator[_Open]:
-        file = self._take(lambda: self._client.open(path, "rb"))
+        file = self._take(lambda: self._client.open(_bytes(path), "rb"))
+        file._prefetch_thread = _quietly(file._prefetch_thread)
         try:
             yield _Open(file, self._take(file.stat), self._take)
         finally:
@@ -254,8 +262,21 @@ class _Open:
             yield piece
 
 
+def _quietly(asks: Callable[..., None]) -> Callable[..., None]:
+    """`asks`, which paramiko runs in a thread of its own to ask for a file's bytes ahead.
+    Closing the connection of a file that is given up fails it, and Python would write its
+    traceback to stderr; any other failure is the next read's too."""
+
+    def quiet(*args: Any) -> None:
+        with contextlib.suppress(Exception):
+            asks(*args)
+
+    return quiet
+
+
 def _reached(steps: _Steps, host: str, port: int, timeout_s: float) -> paramiko.Transport:
     """A transport to the server, its key exchanged and proven; nothing of the owner's sent."""
+    import paramiko
 
     def reach() -> socket.socket:
         try:
@@ -264,7 +285,7 @@ def _reached(steps: _Steps, host: str, port: int, timeout_s: float) -> paramiko.
             raise ServerFailed(Trouble.UNREACHABLE, type(exc).__name__) from None
 
     sock = steps.take(reach, late=Trouble.UNREACHABLE)
-    transport = paramiko.Transport(sock)
+    transport = paramiko.Transport(sock, packetizer_class=guarded.packetizer())
     transport.set_log_channel(LOG)
     # `_Steps` ends a step that is late; paramiko's own limits would call it something else
     for limit in ("banner_timeout", "handshake_timeout", "auth_timeout", "channel_timeout"):
@@ -276,9 +297,11 @@ def _reached(steps: _Steps, host: str, port: int, timeout_s: float) -> paramiko.
 def _private_key(credential: PrivateKey) -> paramiko.PKey:
     """The key, read from memory. KEY_LOCKED when it has a passphrase that is not given, or is
     another; KEY_UNREADABLE for one no kind of key takes."""
+    import paramiko
+
     locked = False
     for passphrase in dict.fromkeys((credential.passphrase, None)):
-        for kind in KEY_KINDS:
+        for kind in (paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.RSAKey):
             try:
                 return kind.from_private_key(io.StringIO(credential.text), password=passphrase)
             except paramiko.PasswordRequiredException:
@@ -287,6 +310,15 @@ def _private_key(credential: PrivateKey) -> paramiko.PKey:
                 continue
     trouble = Trouble.KEY_LOCKED if locked else Trouble.KEY_UNREADABLE
     raise ServerFailed(trouble, "SSHException")
+
+
+def _bytes(path: str) -> bytes:
+    """A path as it is sent: a lone surrogate is one byte, whatever the server's encoding."""
+    return path.encode("utf-8", "surrogateescape")
+
+
+def _text(name: bytes) -> str:
+    return name.decode("utf-8", "surrogateescape")
 
 
 def _entry(name: str, attributes: Any) -> Entry:
@@ -299,18 +331,18 @@ def _kind(mode: int | None) -> Kind:
     return kinds.get(said, Kind.OTHER) if said else Kind.UNKNOWN
 
 
-def _told(exc: BaseException) -> ServerFailed:
+def _server_failed(exc: BaseException) -> ServerFailed:
     """What a step's error means, its type kept and never its words. A status the server sent
     is an OSError: with ENOENT or EACCES for the two SFTP has a number for, else with none."""
+    import paramiko
+
     if isinstance(exc, ServerFailed):
         return exc
     match exc:
-        case UnicodeDecodeError():
-            trouble = Trouble.NOT_UTF8
         case TimeoutError():
             trouble = Trouble.TIMEOUT
         case paramiko.BadAuthenticationType():
-            trouble = Trouble.WAY
+            trouble = Trouble.LOGIN_KIND
         case paramiko.AuthenticationException():
             trouble = Trouble.LOGIN
         case paramiko.ssh_exception.IncompatiblePeer():

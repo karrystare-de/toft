@@ -1,7 +1,9 @@
 """A fake SFTP server behind the plugin's own seam (`toft_transfer.server`): no driver, no
 network and no waiting. A test fills `files` (a path to its bytes, or to a `Node` that is
 something else or lies about itself); the server keeps what reached it, in order (`seen`), so a
-test can say that nothing was sent after a refusal."""
+test can say that nothing was sent after a refusal. It refuses what paramiko does: another
+password than `password`, files before a login, and anything once the connection is closed
+(`test_seam.py` asks both the same)."""
 
 from __future__ import annotations
 
@@ -10,7 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft_transfer.credentials import Credential, PrivateKey
+from toft_transfer.credentials import Credential, Password, PrivateKey
 from toft_transfer.server import Entry, HostKey, Kind, ServerFailed, Trouble
 
 KEY = HostKey("ssh-ed25519", b"the server's own key")
@@ -69,8 +71,10 @@ class FakeServer:
     seen: list[tuple[str, Any]] = field(default_factory=list)
     credentials: list[Credential] = field(default_factory=list)
     extra: list[Entry] = field(default_factory=list)  # what every folder says it holds too
+    password: str = "pw"
     sent_bytes: int = 0
     open_connections: int = 0
+    logged_in: bool = False
 
     # -- Ssh and its connection --
 
@@ -86,13 +90,18 @@ class FakeServer:
     def login(self, user: str, loaded: Any) -> None:
         self.credentials.append(loaded)
         self._step("login", user)
+        if isinstance(loaded, Password) and loaded.text != self.password:
+            raise ServerFailed(Trouble.LOGIN, "AuthenticationException")
+        self.logged_in = True
 
     def sftp(self) -> FakeServer:
         self._step("sftp", None)
+        if not self.logged_in:
+            raise ServerFailed(Trouble.NO_SFTP, "SSHException")
         return self
 
     def close(self) -> None:
-        self.open_connections -= 1
+        self.open_connections, self.logged_in = max(0, self.open_connections - 1), False
 
     # -- Sftp --
 
@@ -139,6 +148,8 @@ class FakeServer:
         return [what for step, what in self.seen if step == name]
 
     def _step(self, name: str, what: Any) -> None:
+        if name not in ("load", "connect") and not self.open_connections:
+            raise ServerFailed(Trouble.BROKEN, "ConnectionAbortedError")
         self.seen.append((name, what))
         how = self.fails.get(name)
         if isinstance(how, BaseException):

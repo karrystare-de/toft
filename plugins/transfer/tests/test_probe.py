@@ -6,7 +6,8 @@ from __future__ import annotations
 import pytest
 
 from toft.core.errors import ErrorCategory
-from toft.testing import failed, ok, plan_of
+from toft.testing import failed, ok, plan_of, refused_imports
+from toft_transfer.engines import open_ssh as OPEN_SSH
 from toft_transfer.server import Trouble
 
 from .conftest import SECRET, add_sftp
@@ -24,6 +25,14 @@ def test_vault_test_reaches_the_probe(s, server, bank):
         assert SECRET not in str(res)
     assert [c.text for c in server.credentials] == [SECRET, SECRET]
     assert server.steps("login") == ["ann", "ann"] and server.open_connections == 0
+
+
+def test_a_runtime_without_the_driver_says_how_to_get_it(s, bank, monkeypatch):
+    monkeypatch.setattr("toft_transfer.engines.open_ssh", OPEN_SSH)
+    with refused_imports(["paramiko"]):
+        error = failed(s.dispatch("vault.test", name=bank), "DRIVER_MISSING")
+    assert "paramiko is not installed" in error.message
+    assert "transfer[sftp]" in error.hint and "toft runtimes download" in error.hint
 
 
 def test_the_probe_is_a_job_of_the_profile_s_feature(s, bank):
@@ -67,7 +76,7 @@ def test_a_key_that_changed_is_refused_before_the_login(s, server, bank):
         ("connect", Trouble.BROKEN, "SFTP_BROKEN", "port"),
         ("connect", Trouble.INCOMPATIBLE, "SSH_INCOMPATIBLE", "server"),
         ("login", Trouble.LOGIN, "LOGIN_FAILED", "toft vault edit bank --secret -"),
-        ("login", Trouble.WAY, "LOGIN_WAY_REFUSED", "private key"),
+        ("login", Trouble.LOGIN_KIND, "LOGIN_WAY_REFUSED", "private key"),
         ("login", Trouble.SECOND_STEP, "LOGIN_NEEDS_MORE", "second"),
         ("sftp", Trouble.NO_SFTP, "SFTP_NOT_OFFERED", "SFTP"),
         ("folder", Trouble.MISSING, "REMOTE_NOT_FOUND", "base_dir"),

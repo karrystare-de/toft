@@ -4,11 +4,13 @@ says how to fix it."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.packages import download_command
 from toft.core.shell import word
+from toft.dispatch.files import is_pattern
 from toft_transfer.credentials import key_unreadable
 from toft_transfer.server import HostKey, ServerFailed, Trouble
 
@@ -126,7 +128,7 @@ def failed(
                 f"Check `user` ({show}) and give the secret again: {secret}. For a private key, "
                 "its .pub file's line must be on the server, in that user's authorized_keys.",
             )
-        case Trouble.WAY:
+        case Trouble.LOGIN_KIND:
             return HandlerError(
                 ErrorCategory.PERMISSION,
                 "LOGIN_WAY_REFUSED",
@@ -163,12 +165,6 @@ def failed(
                 f"{said} may not be read by {user!r}",
                 "Ask the server's administrator to let that user read it.",
             )
-        case Trouble.NOT_UTF8:
-            return outside(
-                "NAMES_NOT_UTF8",
-                f"{said} holds a name that is not UTF-8 text, so it can't be listed",
-                "Name the file itself (no pattern), or have the odd name changed on the server.",
-            )
         case _:
             return outside(
                 "REMOTE_REFUSED",
@@ -184,7 +180,7 @@ def nothing_matches(
     profile: str, folder: str, name: str, names: Sequence[str] | None
 ) -> HandlerError:
     """REMOTE_NOT_FOUND; `names` are the files the folder does hold (None: not known)."""
-    near = did_you_mean(name, names or ())
+    near = close_name(name, names or ())
     held = "" if names is None else f"The folder holds {len(names) or 'no'} file(s)."
     see = f"toft transfer list {word(profile)}" + (f" {word(folder)}" if folder else "")
     return HandlerError(
@@ -193,6 +189,15 @@ def nothing_matches(
         f"profile {profile!r}: no file in {place(folder)} is or matches `{name}`",
         " ".join(p for p in (near, held, f"See them: {see}", "(names keep their case).") if p),
     )
+
+
+def close_name(name: str, names: Sequence[str]) -> str:
+    """What a `name` that matches nothing may have meant: the file called just that, which its
+    own wildcard keeps it from, or the one closest to it."""
+    if is_pattern(name) and name in names:
+        itself = re.sub(r"([*?[])", r"[\1]", name)
+        return f"One is called just that; `*`, `?` and `[` are a pattern, so write `{itself}`."
+    return did_you_mean(name, names)
 
 
 def not_a_file(profile: str, path: str, what: str) -> HandlerError:
