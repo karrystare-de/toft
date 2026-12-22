@@ -274,7 +274,7 @@ def test_read_text_refused_by_sandbox(lakes):
     res = sql(lakes, f"SELECT * FROM read_text('{quoted}')")
     e = error(res)
     assert (e.code, e.category) == ("SQL_SANDBOX_REFUSED", ErrorCategory.PERMISSION)
-    assert "lake tables" in e.hint and str(log) not in as_json(res)
+    assert "the tables and views the query is given" in e.hint and str(log) not in as_json(res)
 
 
 def test_the_calls_temp_folder_is_not_readable(lakes):

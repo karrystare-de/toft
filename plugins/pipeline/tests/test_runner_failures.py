@@ -212,7 +212,8 @@ def test_duckdb_out_of_memory_and_disk(lakes, monkeypatch):
     error = refused(res, "SQL_ERROR")
     assert error.message.startswith("step `s3` (raw)") and "OutOfMemory" in error.message
     assert "sales.a version 0" in error.hint and nothing_left(lakes)
-    assert "toft.init(pipeline=PipelineConfig(memory_bytes=N))" in error.hint
+    assert "toft.init(pipeline=PipelineConfig(memory_bytes=N, threads=M))" in error.hint
+    assert "more memory or fewer threads" in error.hint
     ok(run(lakes, LAKE, WIDE_SORT, write("sales.b")))
 
 

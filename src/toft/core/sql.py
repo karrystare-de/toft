@@ -215,7 +215,7 @@ def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> Handle
             ErrorCategory.PERMISSION,
             SQL_SANDBOX_REFUSED,
             "the query reached outside what it may read, and the SQL sandbox refused it",
-            "Query the lake tables only: they are the only thing a query can read. No files "
+            "Read only the tables and views the query is given, by their names: no files "
             "(read_csv, read_text, COPY), no extensions and no attached databases.",
         )
     return HandlerError(

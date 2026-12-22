@@ -84,13 +84,20 @@ toft dataset restore TRASH_ID
 ```
 
 - **Rows in a file.** An operation that has made too many rows to pass as a value (a pipeline's
-  write step) gives them as `parquet`: a Parquet file inside its own run's temp scope, read a
-  batch at a time: `write_batch_rows` rows, or about 16 MiB of wide ones. The next batch waits
-  while three are still to be written, so a large file takes no more memory than a small one.
-  Every rule here holds for them too, the contract's test over the file
-  included. A path that leaves that temp scope, a link, a folder and a file that is not Parquet
-  are refused, and a person can't pass it at all (`INVALID_PARAMS`), nor the rows' level
-  (`classification`): both are the calling operation's to set.
+  write step) gives them as `parquet`: a Parquet file inside its own run's temp scope. Every
+  rule here holds for them too. A contract is tested on a copy the write makes for itself, as
+  for any rows, so what is tested is what is written. A path that leaves that temp scope, a
+  link, a folder and a file that is not Parquet are refused, and a person can't pass it at all
+  (`INVALID_PARAMS`), nor the rows' level (`classification`): both are the calling operation's
+  to set.
+- **Memory.** Rows from a file or a reader are read some 16 MiB at a time (`write_batch_rows`
+  rows at most, and 5,000 at least), and the next wait while three such pieces are still to be
+  written. So a large source takes no more memory than a small one.
+- **Written, and not registered.** A write is in the table once Delta has committed it. When its
+  new table can't be registered after that, the call is `partial`, not failed: its report has
+  the `table`, `version` and `rows`, and its hint says not to write them again. The table's
+  next write registers it. Of two first writes at once, the later one takes the artifact that
+  is there.
 - **Lossless appends.** An append keeps the table's columns: a missing or extra column, or one
   whose type does not fit the table's, is `SCHEMA_MISMATCH` (`--mode overwrite` replaces the
   columns too), a value too large for its column is `VALUE_DOES_NOT_FIT`, and a type Delta
@@ -152,7 +159,8 @@ cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
 - **Errors keep no values.** An unknown table hints the closest view
   (`Did you mean "sales"."orders"?`), an unknown function says only DuckDB's built-in
   functions run, and an unknown column points to `toft dataset show`. Any other DuckDB error names its type only,
-  as its message can quote row values. Run history keeps the query, with any token,
+  as its message can quote row values; and where DuckDB's words repeat a text or a value of the
+  query, they have `...` for it. Run history keeps the query, with any token,
   password or connection string in it hidden (the owner's call, 2026-12-22): a value it
   quotes (`WHERE name = 'ACME'`) is kept with it.
 

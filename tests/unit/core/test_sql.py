@@ -277,7 +277,7 @@ def test_the_sandbox_refusal_is_hinted_and_quotes_nothing():
     e = sql_error(exc, "SELECT 1")
     assert (e.code, e.category) == ("SQL_SANDBOX_REFUSED", ErrorCategory.PERMISSION)
     assert SENTINEL not in e.message and SENTINEL not in e.hint
-    assert "lake tables" in e.hint
+    assert "the tables and views the query is given" in e.hint  # a step has no lake tables
     for word in ("files", "extensions", "attached databases"):
         assert word in e.hint
 

@@ -258,22 +258,29 @@ declares, each as a view named for its step, and no other step's rows: not by a 
 a file, since DuckDB opens only the inputs' files and the step's own. So the level that comes
 from the declared inputs is right for free SQL too.
 
-**Memory.** Measured on Windows with 16 threads, reading a lake table, filtering it and writing
-it, over what the process held before:
+**Memory.** What a run held at most, over what the process held before: a lake table read,
+filtered and written, on Windows with 16 threads. The rows are random letters and numbers, which
+don't compress: those that do hold less, and say little. Each line is three runs or more.
 
-| Rows | As one Arrow table | DuckDB's limit | Most memory |
+| Rows | As one Arrow table | DuckDB's limit and threads | Most memory |
 |---|---|---|---|
-| 5,000,000 of 48 bytes | 229 MiB | 2 GiB | 396 MiB |
-| 100,000 of 2,500 characters | 241 MiB | 250 MiB | 376 MiB |
-| 400,000 of 2,500 characters | 964 MiB | 250 MiB | 494 MiB |
+| 5,000,000 of 48 bytes | 229 MiB | 2 GiB, 4 (the default) | 381 to 489 MiB |
+| 400,000 of 2,500 characters | 964 MiB | 2 GiB, 4 | 998 to 1,248 MiB |
+| 400,000 of 2,500 characters | 964 MiB | 250 MiB, 4 | 569 to 621 MiB |
+| 200,000 of 10,000 characters | 1,913 MiB | 2 GiB, 4 | 1,932 to 2,087 MiB |
 
 - **It grows with how wide a row is, not with how many there are.** DuckDB works on some
-  100,000 rows at once, so it needs about 100,000 times the width of a row: with the default
-  2 GiB, rows of up to some 10,000 characters. At 250 MiB, rows of 2,500 characters were at the
-  edge: one of four runs failed.
+  100,000 rows at once with four threads, so it needs about 100,000 times the width of a row.
+  Rows of up to some 10,000 characters are safe with the default 2 GiB, which is twice what
+  they need; at 20,000 there is no room to spare.
+- **Fewer `threads` need less.** Rows of 10,000 characters failed at 512 MiB with four threads,
+  and passed with one.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
-  columns, or to raise `memory_bytes`. Fewer `threads` need less.
-- **Reads and writes** go on in batches of some 16 MiB, and of 5,000 rows at least.
+  columns, to raise `memory_bytes` or to lower `threads`.
+- **Reads and writes don't use DuckDB**, so `memory_bytes` doesn't cap them. A lake read scans
+  some 32 MiB of the table at a time, two at once, and hands on 10,000 rows (dataset's
+  `fetch_size`); a write takes pieces of some 16 MiB, and of 5,000 rows at least. With rows of
+  10,000 characters each held some 400 MiB of rows.
 - **What isn't capped:** a target's contract with a rule on a wide column. DuckDB reads that
   column of all the new rows ahead.
 

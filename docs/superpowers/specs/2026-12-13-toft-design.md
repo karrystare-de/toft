@@ -3203,7 +3203,19 @@ also be called on its own.
   file, a scope and a path. `FetchHandler` adds the verb's own params:
   - `fetch_many`: `size`;
   - `fetch_all`: `max_rows`, and the lake target `to`, `mode="append"`, `keys=()`;
-  - all three: `allow_classification=None`.
+  - all three: `allow_classification=None`;
+  - and for a calling operation alone: `to_parquet`, below.
+- **A file two calls share** *(ticket 83)*. An operation whose child makes or takes too many
+  rows for a value passes a file's name instead: `fetch_all`'s `to_parquet` writes the rows to
+  it as they come, and `dataset.write`'s `parquet` reads them from it. It is a path inside the
+  caller's own temp scope and nowhere else (`toft.dispatch.values.shared_file`): the scope made
+  with `calls.own_temp` in main, the job's in a job. Without one it is `NO_CALLER_TEMP`, and
+  outside it `PATH_OUTSIDE_SCOPE`. A person can pass neither (`INVALID_PARAMS`).
+- **No min and max in a Parquet file DuckDB filters** *(ticket 83's review)*. Parquet leaves NaN
+  out of them, and DuckDB skips row groups by them, so `f != 5` lost the NaN rows. Delta's log
+  has the same gap, holds an infinity as null and rounds a decimal of more than 15 digits: a
+  table with such a column is given to DuckDB without the log's bounds, and Arrow, which skips
+  by each file's own, gets it right.
 - **`FileSource`, `FileTarget` and the format options:** see "Files: scope, folder and name".
 - **`FetchConfig`:** `max_rows=1_000_000`, `fetch_size=10_000`. Every fetching module's config
   extends it.
@@ -3734,7 +3746,11 @@ copied. Each rule gives one `Verdict`.
   the lake's folder can change a table without toft.
 - **The rows are read once.** A `RecordBatchReader` value is spooled to Parquet in the call's
   temp folder; the contract's view and the write both read that file as an Arrow dataset
-  (DuckDB reads no file: only Arrow data is registered). *(Final fix:)* The rows are staged
+  (DuckDB reads no file: only Arrow data is registered). So are the rows of a `parquet=` file,
+  though they are in a file already *(ticket 83)*: the copy has been through the cast below, and
+  nothing can change it between the test and the commit, while another program can write to the
+  caller's. It costs the rows' size on disk until the call ends, for a table with a contract
+  only. *(Final fix:)* The rows are staged
   through the write's own cast (`Fit`), a Table's as a reader's, so the contract checks the
   values the table will hold: two `timestamp[ns]` values in one microsecond are one value
   to a `unique` rule, as they are in the table. A value the cast refuses is refused while
@@ -3785,7 +3801,8 @@ docs.
 - **The module.** `MODULE = ModuleSpec("dataset", DatasetConfig, ..., owns_scope=False,
   artifact_types=("lake_table",))`: storage gives lakes to `dataset` (`LAKE_OWNER`), and the
   module has no scope of its own. `DatasetConfig.write_batch_rows` is the most rows
-  `dataset.write` passes to deltalake per batch; a bigger batch, or a reader's, is cut.
+  `dataset.write` passes to deltalake per batch; a bigger batch, or a reader's, is cut, and one
+  of fewer than 5,000 rows is joined with the next *(ticket 83)*.
   `sample_rows` (the violating rows a check keeps per rule, 0 to 1000) comes with the check
   (ticket 33). The operations ticket 31 builds run in main (ADR 0004); deltalake is imported
   only in `types/delta/`.
@@ -3813,6 +3830,19 @@ docs.
     top-level value travels to the runtime as an Arrow file. Anything else is
     `VALUE_NOT_ARROW`; from the top level its hint says to pass a table, and to read a
     `RecordBatchReader` into one with `value=reader.read_all()`.
+  - *(Ticket 83)* An operation that runs the write as its child may give the rows as `parquet`
+    instead: a Parquet file in its own temp scope ("A file two calls share", under "Shared
+    params and planning"). With a value too it is `INVALID_PARAMS`, as it is from a person.
+  - *(Ticket 83)* **Memory.** Pieces of about 16 MiB go to deltalake, and the next waits while it
+    holds three. Each write counts what it holds itself, on an Arrow memory pool of its own:
+    the process's is every call's. A row group's rows are counted from the first 16 MiB of
+    rows, never from the first batch: one wide row first would make a group of every few rows,
+    and a Parquet file takes 32,767 groups.
+  - *(Ticket 83)* **After the commit nothing fails the write.** When the artifact can't be
+    registered the outcome is `partial`: the report has `table`, `version` and `rows` as ever,
+    and the error's hint says not to write them again. `ARTIFACT_EXISTS` then is another first
+    write's, and its artifact is taken. In a job main registers after the job is over, so
+    there the later of two first writes still ends `partial`.
   - A new table is one with no active `lake_table` artifact of exactly its name, in plan and
     runtime alike: `artifacts.find(type="lake_table", name=table, exact=True)`, because a
     plain `find` matches a part of a name and keeps the newest 100. Its artifact is a
@@ -5824,8 +5854,8 @@ Every step is also a direct function.
   scope, `<step-id>.parquet` *(owner: a pipeline has no folder)*. Memory holds only references:
   path, schema, row count and classification.
   - **DuckDB steps** read their inputs with `read_parquet` and write with `COPY ... TO`, so
-    DuckDB streams and spills to its `temp_directory` instead of loading everything. The run's
-    temp scope is added to the sandbox's allowed directories.
+    DuckDB streams and spills to its `temp_directory` instead of loading everything. The
+    sandbox allows the step its inputs' files and its own.
   - **Python steps** (XML) read and write in record batches, never a whole table: they read a
     step's file as a write does, a few MiB at a time and letting go of what was read, and
     write with a Parquet writer. A pyarrow dataset scanner reads ahead and holds the rows (see
@@ -5847,16 +5877,21 @@ Every step is also a direct function.
     records no run.
   - **Settled when it was built *(ticket 83)*.**
     - **A batch is counted in bytes too.** pyarrow keeps what it has read of a file until the
-      file is closed, and a scan reads ahead by rows; deltalake queues what it is given. So a
-      lake read streams its files, and a write reads a step's file about 16 MiB at a time and
-      waits for the writer. A dataset scanner over a step's file does neither: a step in
-      Python needs the same care.
+      file is closed, a scan reads on until it holds 1 GiB that nobody has taken, and deltalake
+      queues what it is given. So a lake read scans a table some 32 MiB of row groups at a time,
+      two at once, and a write reads a step's file about 16 MiB at a time and waits for the
+      writer. A dataset scanner over a step's file does neither: a step in Python needs the same
+      care.
     - **Each SQL step gets a DuckDB of its own,** which may open its declared inputs' files, its
       own and its spill files (`allowed_paths`). A step's level comes from its inputs, so free SQL
       must reach no others; on one connection for the run a query could find the other steps'
       files (`duckdb_views()`, `glob`). It costs some 40 ms a step.
     - **It has a memory limit** (`memory_bytes`): DuckDB's default is most of the machine's
-      memory, and for wide rows it uses what it may. *(`threads` limits it too.)*
+      memory, and for wide rows it uses what it may. It needs room for some 25,000 rows a
+      thread, so fewer `threads` need less.
+    - **A column may be null as its input's may.** COPY marks a column required when DuckDB's
+      planner sees that it holds no null now, and a lake table keeps that: the next day's null
+      was refused. That optimizer (`statistics_propagation`) is off.
     - **A query runs on a thread of its own,** so Ctrl-C stops it within a second, however often
       it is pressed (`toft.core.sql.Stoppable`). dataset's queries (`fetch_*(sql=)`, a write's
       contract, `check`, `stats`, `reconcile`) run the same way.

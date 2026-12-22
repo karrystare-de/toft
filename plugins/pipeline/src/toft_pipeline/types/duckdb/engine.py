@@ -37,9 +37,10 @@ _WORK = "sql"  # a folder of the run's own for a step's spill files; no step's f
 
 
 _MORE_MEMORY = (
-    "The pipeline's DuckDB ran out of memory, or the disk with the run's temp folder is full. "
-    "Read fewer or narrower columns before this step, or give it more memory: "
-    "toft.init(pipeline=PipelineConfig(memory_bytes=N))."
+    "The step's DuckDB ran out of memory, or the disk with the run's temp folder is full. Read "
+    "fewer or narrower columns before this step, or give it more memory or fewer threads, as "
+    "each thread holds rows of its own: toft.init(pipeline=PipelineConfig(memory_bytes=N, "
+    "threads=M))."
 )
 
 
