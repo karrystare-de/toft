@@ -5409,7 +5409,27 @@ recorded run.
   the user names them. It may name the runtime it runs in (see "Each pipeline's own
   runtime").
 - The document is validated when saved and when loaded. It must be acyclic, every input must
-  exist, every op must be known, and every expression must compile.
+  exist, every op must be known, and every expression must compile, against its input's
+  columns when they are known before the run.
+- **Settled when it was built *(ticket 81)*.**
+  - **Bytes.** Its canonical JSON has sorted keys and no spaces, in UTF-8, and nothing is
+    normalized: `1` and `1.0`, or `é` written two ways, are two documents. What would not
+    come back as it was is refused: NaN, infinity, a whole number of more than 38 digits, a
+    lone surrogate, a key written twice, a fraction a double can't hold.
+  - **Reading.** It follows the contracts' rule: an unknown field is ignored, another
+    `schema_version` is `UNSUPPORTED_SCHEMA_VERSION`. A field added later is written only when
+    set, as `runtime` is, so older documents keep their sha256.
+  - **A generated id is the step's place** (`s3` is the third step), or the next number free.
+    An id is `[a-z][a-z0-9_]{0,40}` and no Windows device name, since the step's file has it.
+  - **No credential, no loosened guard.** No key in a step's args or in `vars`, at any depth
+    and in any case, is `allow_classification`, `password`, `dsn` or `connection`. A value
+    that holds a credential (`toft.core.redact.holds_credential`) is refused too, as is a
+    variable named after a secret that has a value, and a key named after one in a source
+    step's mapping. An expression may compare such a column with a variable (`token == :t`),
+    not with a text it writes.
+  - **At most 4 MiB,** nested no deeper than a param (100, the document included).
+  - **Ops.** Each step kind adds itself to `OPS` (`toft_pipeline.ops.register`) with its
+    name, kind, inputs and args, a `Params` class; an op may also say its output's columns.
 - **The catalog.** Revisions are rows in `PipelineCatalog`, written once and never
   changed, where the revision is the sha256 of the canonical JSON. A pipeline has a catalog
   entry and no folder *(owner; changes the earlier design, which kept revision files in a

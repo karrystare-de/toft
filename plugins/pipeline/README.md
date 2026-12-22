@@ -28,7 +28,71 @@ None yet.
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 **So far.** The plugin is installed with main and registered in every session, with its
-config and no operations yet.
+config, the pipeline document and the table of ops its steps may name. It has no operations
+and no ops yet, so no document validates until the first ones are added.
+
+**The document.** A saved pipeline is one JSON document, `PipelineDocument`:
+
+```python
+from toft_pipeline.document import PipelineDocument, Step
+
+orders = PipelineDocument(
+    name="orders_daily",
+    vars={"since": "2026-03-01"},
+    steps=[
+        Step(op="lake", args={"table": "raw.orders"}),
+        Step(op="filter", id="recent", inputs=["s1"], args={"expr": "day >= :since"}),
+    ],
+)
+print(orders.to_json())
+print(orders.sha256()[:12], [step.id for step in orders.order()])
+print(PipelineDocument.from_json(orders.to_json()) == orders)
+```
+
+```text
+{"description":null,"name":"orders_daily","schema_version":1,"steps":[{"args":{"table":"raw.orders"},"id":"s1","inputs":[],"op":"lake"},{"args":{"expr":"day >= :since"},"id":"recent","inputs":["s1"],"op":"filter"}],"vars":{"since":"2026-03-01"}}
+c4cf50ac0362 ['s1', 'recent']
+True
+```
+
+| Field | What it holds |
+|---|---|
+| `schema_version` | `1`. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored. |
+| `name`, `description` | Text; the description may be null. |
+| `vars` | Each variable's value: text, a number, true, false or null, or a list of those (a list variable). Null is a value given when the pipeline runs. |
+| `runtime` | Only when the pipeline names the runtime it runs in. |
+| `steps` | Each step's `op`, its `inputs` (the ids of the steps whose rows it takes), its `args` and its `id`: a letter `a`-`z`, then up to 40 of `a`-`z`, `0`-`9` and `_`. A step without an id is called by its place: `s3` for the third, or the next number free. |
+
+- **The same document gives the same bytes on every system,** and so the same sha256: its
+  JSON has sorted keys and no spaces, in UTF-8. Nothing is changed to get there. `1`, `1.0`
+  and `true` are three values, and `é` written as one character or as two is two texts. What
+  would not come back as it was is refused: NaN and infinity, a whole number of more than 38
+  digits, half of a character pair, and, in JSON text, a key written twice or a number with
+  more digits than a double keeps.
+- **Steps come back in a working order** (`order()`): each after its inputs, and otherwise as
+  the document lists them.
+- **`validate()`** says whether a document may be saved or run, before a row is read. It
+  refuses with `INVALID_PIPELINE`, naming the step: a cycle, an input that is no step, an id
+  that is taken twice or breaks the rule, an op toft does not have, another number of inputs
+  than the op takes, args it does not take, and an expression that does not compile. An
+  expression is read against its input's columns when those are known before the pipeline
+  runs, such as after a step that picks them; other names are left to the run.
+- **It holds no credential and loosens no guard.** `allow_classification`, `password`, `dsn`
+  and `connection` are refused as the name of an arg or a variable, and as a key anywhere in
+  them, in any case. So is a value that holds a login in a URL, a connection string,
+  `password=...` or a token of a known shape, a variable named after a secret that has a
+  value, and a key named after one in a source step's mapping (`X-Api-Key` in its headers).
+  In an expression, `token == :t` is fine and `token == 'abc'` is refused. This does not stop
+  a password typed alone where a plain value goes, or in a mapping of another kind of step:
+  nothing tells it from data. Keep credentials in the vault, and name the profile.
+- **Limits.** At most 4 MiB of JSON, nested 100 deep with the document itself. Keep data in a
+  lake table or a file, and name that.
+
+**Ops.** `toft_pipeline.ops.OPS` holds every op a step may name. A module that builds steps
+adds each with `register(Op(...))`: its name, its kind (`source`, `sql`, `python`, `check`,
+`write` or `slice`), its args (a `Params` class; a field with `expression: True` in its
+metadata holds expressions) and how many inputs it takes. A name taken already is
+`OP_EXISTS`. `columns` gives an op's output columns from its args, for the steps after it.
 
 **Config.** `PipelineConfig(dry_run_rows=1000)`: the most rows a dry run reads from each
 source when it is given no `rows` of its own. Below 1 is `INVALID_CONFIG`.
