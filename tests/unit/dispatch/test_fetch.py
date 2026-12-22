@@ -640,3 +640,35 @@ def test_a_cursors_ticket_is_served_in_batches_and_any_other_once(ticket_of):
     assert run.batch() == BatchMessage(0, None, True)
     error = run.close().outcome.errors[0]
     assert error.code == "CURSOR_MISMATCH" and "result()" in error.hint
+
+
+# -- FetchHandler.request: the call being read ------------------------------------------------
+
+SEEN: list[Any] = []  # what each source saw of its call, and its handler
+
+
+class _Asking(FetchHandler):
+    module = "asking"
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        SEEN.append((self.request.operation, self))
+        yield pa.RecordBatch.from_pydict({"x": [1]})
+
+
+ASKING = ModuleSpec("asking", FetchConfig, _Asking.verbs())
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_many", "fetch_all"])
+def test_a_source_reads_its_call_and_none_is_held_once_it_ends(verb):
+    """A source's `batches` reads `self.request`, the call its verb set; once the call ends
+    it is cleared, and reading it is REQUEST_OUTSIDE_A_CALL saying where it can be read."""
+    SEEN.clear()
+    with inline_session(modules=(ASKING,)) as s:
+        res = s.dispatch(f"asking.{verb}")
+        assert res.status is Status.SUCCESS, res.errors
+    ((operation, handler),) = SEEN
+    assert operation == f"asking.{verb}"
+    with pytest.raises(HandlerError) as outside:
+        handler.request  # noqa: B018  # the property's refusal is what is tested
+    assert outside.value.code == "REQUEST_OUTSIDE_A_CALL"
+    assert "batches" in outside.value.hint

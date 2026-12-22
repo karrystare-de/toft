@@ -440,9 +440,22 @@ class FetchHandler(Handler):
     safety_tier = "S0"
     returns = Returns.VALUE
     source_cls: ClassVar[type[Params]] = Params
-    # the call being read, set by its verb before `batches` runs: what a source finds by the
-    # call's own params needs it (`files.staged_file(self.request, params.outside)`)
-    request: Request | None = None
+    _request: Request | None = None  # the call being read, while its verb runs
+
+    @property
+    def request(self) -> Request:
+        """The call being read: set by its verb before `batches` runs, and cleared when the
+        call ends. What a source finds by the call's own params needs it
+        (`files.staged_file(self.request, params.outside)`). REQUEST_OUTSIDE_A_CALL outside
+        a call: a value kept from an earlier call would be another call's."""
+        if self._request is None:
+            raise HandlerError(
+                ErrorCategory.INTERNAL,
+                "REQUEST_OUTSIDE_A_CALL",
+                f"{type(self).__name__}.request was read outside a call",
+                "Read it in batches(), which a verb runs while its call reads the source.",
+            )
+        return self._request
 
     @abstractmethod
     def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
@@ -554,16 +567,19 @@ class _Verb(FetchHandler):
     def _reading(self, request: Request, read: Callable[[Params, BatchReader], Outcome]) -> Outcome:
         """Open the source of `request` and `read` it. A source error fails the call with the
         source closed (`_failed`); a bug or Ctrl-C closes it on the way out (`_abort`)."""
-        self.request, params = request, request.params
-        self.validate_params(params)
-        reader = self._open(params)
+        self._request, params = request, request.params
         try:
-            return read(params, reader)
-        except HandlerError as exc:
-            return self._failed(exc, reader)
-        except BaseException:
-            self._abort(reader)
-            raise
+            self.validate_params(params)
+            reader = self._open(params)
+            try:
+                return read(params, reader)
+            except HandlerError as exc:
+                return self._failed(exc, reader)
+            except BaseException:
+                self._abort(reader)
+                raise
+        finally:
+            self._request = None
 
     def _failed(
         self,

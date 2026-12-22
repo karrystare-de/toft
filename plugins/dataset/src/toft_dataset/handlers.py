@@ -419,7 +419,6 @@ class Rows(FetchHandler):
         DuckDB connection of the call's own that spills into a folder of the call's own."""
         lakes = refs.visible_lakes(Locating(context))
         self._level, self._strictest = refs.strictest_lake({x.alias: x.level for x in lakes})
-        assert self.request is not None  # a verb sets it before it reads
         with _scratch(context, self.request, "query") as spill:
             self._spill = spill  # what storage said as it threw it away, once it has
             self._query = duckdb_engine().Query(
