@@ -20,6 +20,20 @@ from toft.dispatch.downloads import shown
 
 MAX_TOLD = 200  # characters of a subject or a name in a report or a message
 MAX_TEXT = 2_000  # characters kept of one: no name of a file, and no line of a mail's, is longer
+# the codes of a failure that is one message's own: the others can still be read. A message that
+# was moved or deleted since the list is MAIL_NOT_FOUND on every platform, and `search.gather` and
+# `mail.list` rely on these to go on with the next
+ITS_OWN = frozenset(
+    {
+        "ACCESS_DENIED",  # the folder's messages were just listed
+        "EXCHANGE_ERROR",
+        "MAIL_NOT_FOUND",
+        "RESPONSE_TOO_LARGE",
+        "TOO_MANY_ATTACHMENTS",
+    }
+)
+_PICTURES = (".bmp", ".emf", ".gif", ".heic", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".tif",
+             ".tiff", ".webp", ".wmf")  # fmt: skip
 
 
 def cut(text: str) -> str:
@@ -38,6 +52,16 @@ def named_address(name: str, address: str) -> str:
     if not address or not name or name == address:
         return kept(address or name)
     return kept(f"{name} <{address}>")
+
+
+def in_the_text(*, inline: bool, kind: str, name: str) -> bool:
+    """Whether an attachment is a picture shown in its message's text: a logo, a signature. Some
+    programs mark every file as shown there (`inline`), so its media type (`kind`) decides, or
+    its name where its sender knew no type."""
+    kind = kind.partition(";")[0].strip().lower()
+    if kind in ("", "application/octet-stream"):
+        return inline and name.lower().endswith(_PICTURES)
+    return inline and kind.startswith("image/")
 
 
 def utc_second(moment: datetime) -> str:
@@ -75,18 +99,6 @@ class Folder:
     name: str
 
 
-@dataclass(frozen=True, kw_only=True)
-class Message:
-    """A message, never its text. `key` is the server's id of it, the same as long as it is in
-    the mailbox (Exchange Online) or in its folder (Exchange Web Services)."""
-
-    key: str = field(repr=False)
-    subject: str
-    sender: str
-    received: datetime  # in UTC
-    has_attachments: bool  # as the server says it: false when all are pictures in its text
-
-
 class Kind(StrEnum):
     """What an attachment is; the value is how a person is told."""
 
@@ -102,7 +114,20 @@ class Attachment:
     name: str
     size: int | None  # as the server says it, which counts more than the file's own bytes
     kind: Kind
-    picture: bool = False  # one shown in the message's text: a logo, a signature
+    picture: bool = False  # one shown in the message's text (`in_the_text`)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Message:
+    """A message, never its text. `key` is the server's id of it, the same as long as it is in
+    the mailbox (Exchange Online) or in its folder (Exchange Web Services)."""
+
+    key: str = field(repr=False)
+    subject: str
+    sender: str
+    received: datetime  # in UTC
+    held: tuple[Attachment, ...] | None = None  # its attachments; None: ask `attachments`
+    whole: bool = True  # False: the subject may be cut short, and the sender lack an address
 
 
 class Mailbox(Protocol):
@@ -115,19 +140,17 @@ class Mailbox(Protocol):
         """The folders in `parent`; at the mailbox's top for None."""
 
     def messages(
-        self,
-        folder: Folder,
-        *,
-        since: datetime | None,
-        until: datetime | None,
-        with_attachments: bool,
+        self, folder: Folder, *, since: datetime | None, until: datetime | None
     ) -> Iterator[Message]:
         """The messages in `folder` itself, the newest first, from `since` until just before
-        `until`; with `with_attachments`, only those the server says have some. They come a page
-        at a time, as they are read."""
+        `until`. They come a page at a time, as they are read, with their attachments where the
+        server gives them along. Whether a message has any is never the server's word alone: it
+        says no of one whose attachments are all marked as part of its text. Read this to its
+        end, or no further, before the next step."""
 
     def attachments(self, message: Message) -> Iterator[Attachment]:
-        """A message's attachments, in the message's own order, as they come."""
+        """A message's attachments, asked for by themselves, in the message's own order. A
+        failure that is this message's own has one of the codes in `ITS_OWN`."""
 
     def read(self, message: Message, attachment: Attachment, sink: IO[bytes], room: int) -> int:
         """Write a file's bytes into `sink`, `room` at most, and give how many there were."""

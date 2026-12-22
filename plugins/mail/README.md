@@ -127,10 +127,10 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
     `_`. One no file can have (`CON`, none at all, or longer than 255 bytes) is `INVALID_NAME`;
     `--to-name` gives it another. `--attachment` matches in any case, against the name as it was sent.
   - The pictures in a message's text (a logo, a signature) are left out, and a warning says how
-    many; `--attachment '*'` brings them. A message sent as an attachment, and a link to a file in
-    OneDrive, are no files: a warning names them.
-  - Exchange says of a message whose only attachments are shown in its text that it has none. A call
-    that names it with `--messages` looks anyway.
+    many; `--attachment '*'` brings them. Some programs send every file as one shown in the text:
+    a PDF or a table sent so comes like any other, and only a picture is left out. A photo someone
+    sent that way is one too, so look at the warning. A message sent as an attachment, and a link
+    to a file in OneDrive, are no files: a warning names them.
   - One attachment that can't be read does not stop the others: the run is `partial`, and says
     which failed and why. A sign-in or a server that fails does stop it; `--if-exists skip` then
     brings only the rest.
@@ -148,8 +148,9 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
   (a control character as `?`), and the server's own words are in no message.
 - **Limits.** Each is a refusal, never a short list: 20,000 messages looked through (`max_messages`)
   within 10 minutes (`max_list_s`), 8 MiB for one page of them (`max_page_bytes`), 1,000 files
-  (`max_files`) and 10 GiB (`max_download_bytes`) for one download. Each message with attachments
-  costs a request, so `--since` makes a call on a large folder quicker. Raise one for a session in
+  (`max_files`) and 10 GiB (`max_download_bytes`) for one download, an hour for one file
+  (`max_file_s`). A hundred messages cost one request on `owa` and two on `ews`, so `--since` makes
+  a call on a large folder quicker. Raise one for a session in
   Python: `toft.init(mail=MailConfig(max_files=5_000))`, from `toft_mail.configs`. `timeout_s` (30 on
   `owa`, 60 on `ews`) is how long the connection and each part of an answer may take, and `retries`
   (2, `owa` alone) how often a request is sent again: `toft vault edit ann --connector timeout_s=120`.

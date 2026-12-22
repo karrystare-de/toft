@@ -7,6 +7,9 @@ the requests).
   only, and no page twice.
 - **What comes is held to its limits and its shape**: an answer of too many bytes, or that is not
   what Graph's documentation says, is refused, and an id is sent back only when it can be one.
+- **A list of messages is asked for with their attachments** (`$expand`, never their bytes).
+  Microsoft documents that of one message alone, so where Graph refuses it, or sends more than it
+  was asked for, the messages are listed plainly and each is asked for its attachments.
 - A message's id is asked for as one that stays the same wherever the message is moved in the
   mailbox (`Prefer: IdType="ImmutableId"`), for its files are named after it.
 
@@ -18,7 +21,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import IO, Any
 from urllib.parse import quote
@@ -35,19 +38,30 @@ from toft_mail.mailbox import (
     Message,
     WellKnown,
     cut,
+    in_the_text,
     kept,
     named_address,
     pace,
     utc_second,
 )
+from toft_mail.query import label_of
 
 IMMUTABLE_IDS = ("Prefer", 'IdType="ImmutableId"')
 FOLDERS_A_PAGE = 100
 MESSAGES_A_PAGE = 500  # Graph takes 1,000 at most
+MESSAGES_ALONG = 100  # a page of them with their attachments
+# as many attachments as this may be the first of more: a page of Graph's own holds ten where the
+# request says nothing, and nothing says how many an expansion brings
+FULL = 10
+OF_AN_ATTACHMENT = "id,name,size,contentType,isInline"  # without it each comes with its bytes
 MAX_PAGES = 10_000  # of one list: more than any mailbox a call may look through has
 _ID = re.compile(r"[A-Za-z0-9_=+/-]{1,2048}")
 _KINDS = {"file": Kind.FILE, "item": Kind.MESSAGE, "reference": Kind.LINK}
 _LONG_AGO = datetime(1900, 1, 1, tzinfo=UTC)
+
+
+class _NotAsAsked(Exception):
+    """Graph gives a list of messages without their attachments, or with their bytes too."""
 
 
 class GraphMailbox:
@@ -66,6 +80,7 @@ class GraphMailbox:
         self._client, self._server, self._config, self._clock = client, server, config, clock
         self._tick = pace(clock, config.max_list_s, errors.list_too_long(client.profile, config))
         self._user = f"/users/{quote(address, safe='')}"
+        self._along = True  # whether a list of messages brings their attachments
 
     @property
     def _profile(self) -> str:
@@ -93,48 +108,44 @@ class GraphMailbox:
             raise (self._no_mailbox(exc) if parent is None else exc) from None
 
     def messages(
-        self,
-        folder: Folder,
-        *,
-        since: datetime | None,
-        until: datetime | None,
-        with_attachments: bool,
+        self, folder: Folder, *, since: datetime | None, until: datetime | None
     ) -> Iterator[Message]:
         # Graph sorts by what the filter names first, and by nothing else (InefficientFilter)
         wanted = [f"receivedDateTime ge {utc_second(since or _LONG_AGO)}"]
         if until is not None:
             wanted.append(f"receivedDateTime lt {utc_second(until)}")
-        if with_attachments:
-            wanted.append("hasAttachments eq true")
         query = (
             ("$filter", " and ".join(wanted)),
             ("$orderby", "receivedDateTime desc"),
             ("$select", "id,subject,from,receivedDateTime,hasAttachments"),
-            ("$top", str(MESSAGES_A_PAGE)),
         )
         path, place = f"{self._user}/mailFolders/{_quoted(folder.key)}/messages", "the messages"
-        for record in self._records(path, query, place):
-            yield Message(
-                key=self._id(record, place),
-                subject=_text(record.get("subject")),
-                sender=_sender(record.get("from")),
-                received=self._moment(record.get("receivedDateTime"), place),
-                has_attachments=record.get("hasAttachments") is True,
-            )
+        given = set[str]()
+        if self._along:
+            along = (("$expand", f"attachments($select={OF_AN_ATTACHMENT})"),)
+            top = (("$top", str(MESSAGES_ALONG)),)
+            try:
+                for record in self._records(path, query + along + top, place):
+                    message = self._one(record, place, self._held(record, place))
+                    given.add(message.key)
+                    yield message
+                return
+            except _NotAsAsked:
+                pass
+            except HandlerError as exc:
+                if exc.code not in ("HTTP_ERROR", "RESPONSE_TOO_LARGE"):
+                    raise
+            self._along = False
+        for record in self._records(path, (*query, ("$top", str(MESSAGES_A_PAGE))), place):
+            message = self._one(record, place, None)
+            if message.key not in given:
+                yield message
 
     def attachments(self, message: Message) -> Iterator[Attachment]:
-        path, place = f"{self._message(message)}/attachments", "a message's attachments"
-        # without $select each comes with its bytes
-        query = (("$select", "id,name,size,contentType,isInline"),)
-        for record in self._records(path, query, place):
-            yield Attachment(
-                key=self._id(record, place),
-                name=_text(record.get("name")),
-                size=_size(record.get("size")),
-                kind=_kind(record.get("@odata.type")),
-                picture=record.get("isInline") is True
-                and _text(record.get("contentType")).lower().startswith("image/"),
-            )
+        place = f"the attachments of message {label_of(message)}"
+        query = (("$select", OF_AN_ATTACHMENT),)
+        for record in self._records(f"{self._message(message)}/attachments", query, place):
+            yield self._attachment(record, place)
 
     def read(self, message: Message, attachment: Attachment, sink: IO[bytes], room: int) -> int:
         path = f"{self._message(message)}/attachments/{_quoted(attachment.key)}/$value"
@@ -223,6 +234,43 @@ class GraphMailbox:
 
     def _folder(self, record: Mapping[str, Any], place: str) -> Folder:
         return Folder(self._id(record, place), _text(record.get("displayName")))
+
+    def _one(
+        self, record: Mapping[str, Any], place: str, held: tuple[Attachment, ...] | None
+    ) -> Message:
+        return Message(
+            key=self._id(record, place),
+            subject=_text(record.get("subject")),
+            sender=_sender(record.get("from")),
+            received=self._moment(record.get("receivedDateTime"), place),
+            held=held,
+        )
+
+    def _held(self, record: Mapping[str, Any], place: str) -> tuple[Attachment, ...] | None:
+        """The attachments a message brought along; None when there may be more of them."""
+        came: Sequence[Any] | None = record.get("attachments")
+        if not isinstance(came, list) or not all(isinstance(one, dict) for one in came):
+            raise _NotAsAsked
+        if any("contentBytes" in one for one in came):
+            raise _NotAsAsked
+        some = record.get("hasAttachments") is True and not came
+        if some or len(came) >= FULL or "attachments@odata.nextLink" in record:
+            return None
+        return tuple(self._attachment(one, place) for one in came)
+
+    def _attachment(self, record: Mapping[str, Any], place: str) -> Attachment:
+        name = _text(record.get("name"))
+        return Attachment(
+            key=self._id(record, place),
+            name=name,
+            size=_size(record.get("size")),
+            kind=_kind(record.get("@odata.type")),
+            picture=in_the_text(
+                inline=record.get("isInline") is True,
+                kind=_text(record.get("contentType")),
+                name=name,
+            ),
+        )
 
     def _id(self, record: Mapping[str, Any], place: str) -> str:
         """A record's id, which goes into the next request's address."""

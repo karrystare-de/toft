@@ -1,7 +1,10 @@
 """An Exchange server as a test plays it: Exchange Web Services over TLS on 127.0.0.1 and a free
 port, behind a real NTLM login (pyspnego's own acceptor). It answers from a `World`, a page at a
-time, in the elements Microsoft's documentation shows. It knows only operations that read:
-anything else is answered with a fault, and stays in `asked`."""
+time, in the elements Microsoft's documentation shows, and with what was asked for alone. It
+knows only operations that read: anything else is answered with a fault, and stays in `asked`.
+
+`FindItem` gives less than `GetItem`, as Exchange's does: of a sender the name without the
+address, of a text the first 255 characters, and no attachments."""
 
 from __future__ import annotations
 
@@ -82,19 +85,20 @@ class ExchangeServer:
         assert order.get("Order") == "Descending"
         held = [m for m in self.world.folders[path] if _wanted(asked, m)]
         held.sort(key=lambda m: m.at, reverse=True)
-        page = self._paged(asked, "Item", "Items", [_mail(m) for m in held])
+        fields = _fields(asked)
+        assert "item:Attachments" not in fields, "Exchange refuses it (ErrorInvalidPropertyRequest)"
+        page = self._paged(asked, "Item", "Items", [_mail(m, fields, found=True) for m in held])
         self.world.page_read()
         return message("FindItem", page)
 
     def _GetItem(self, asked: Any) -> str:
-        mail = self.world.mail(asked.find(f".//{{{T}}}ItemId").get("Id"))
-        if mail is None:
-            return message("GetItem", "", "ErrorItemNotFound")
-        held = "".join(_file(mail, n, f) for n, f in enumerate(mail.files))
-        inside = f"<t:Attachments>{held}</t:Attachments>" if held else ""
-        return message(
-            "GetItem", f"<m:Items><t:Message>{_item_id(mail)}{inside}</t:Message></m:Items>"
-        )
+        fields, parts = _fields(asked), []
+        for item in asked.iter(f"{{{T}}}ItemId"):
+            mail = self.world.mail(item.get("Id"))
+            code = "ErrorItemNotFound" if mail is None else mail.trouble
+            inside = "" if mail is None or code else _mail(mail, fields)
+            parts.append(part("GetItem", f"<m:Items>{inside}</m:Items>", code))
+        return parted("GetItem", *parts)
 
     def _GetAttachment(self, asked: Any) -> str:
         key = asked.find(f".//{{{T}}}AttachmentId").get("Id")
@@ -138,12 +142,23 @@ def soap(body: str) -> bytes:
 
 
 def message(operation: str, inside: str, code: str = "") -> str:
+    return parted(operation, part(operation, inside, code))
+
+
+def parted(operation: str, *parts: str) -> str:
+    """An answer with a part for each thing that was asked for."""
+    return (
+        f"<m:{operation}Response><m:ResponseMessages>{''.join(parts)}</m:ResponseMessages>"
+        f"</m:{operation}Response>"
+    )
+
+
+def part(operation: str, inside: str, code: str = "") -> str:
     kind = "Error" if code else "Success"
     said = "<m:MessageText>said-by-exchange</m:MessageText>" if code else ""
     return (
-        f"<m:{operation}Response><m:ResponseMessages><m:{operation}ResponseMessage "
-        f'ResponseClass="{kind}">{said}<m:ResponseCode>{code or "NoError"}</m:ResponseCode>'
-        f"{inside}</m:{operation}ResponseMessage></m:ResponseMessages></m:{operation}Response>"
+        f'<m:{operation}ResponseMessage ResponseClass="{kind}">{said}<m:ResponseCode>'
+        f"{code or 'NoError'}</m:ResponseCode>{inside}</m:{operation}ResponseMessage>"
     )
 
 
@@ -192,10 +207,6 @@ def refused(operation: str, code: str) -> Reply:
     return send(soap(message(operation, "", code)))
 
 
-def _item_id(mail: Mail) -> str:
-    return f'<t:ItemId Id="{mail.id}" ChangeKey="CQ"/>'
-
-
 def _folder(path: tuple[str, ...]) -> str:
     return (
         f'<t:Folder><t:FolderId Id="{an_id("folder", *path)}" ChangeKey="AQ"/>'
@@ -203,15 +214,41 @@ def _folder(path: tuple[str, ...]) -> str:
     )
 
 
-def _mail(mail: Mail) -> str:
+def _fields(asked: Any) -> set[str]:
+    """What a request wants of each message: its `AdditionalProperties`."""
+    shape = asked.find(f"{{{M}}}ItemShape")
+    assert shape.findtext(f"{{{T}}}BaseShape") == "IdOnly"
+    return {e.get("FieldURI") for e in shape.iter(f"{{{T}}}FieldURI")}
+
+
+def _mail(mail: Mail, fields: set[str], *, found: bool = False) -> str:
+    """A message's element with `fields`; `found`: as FindItem gives it."""
     name, address = mail.sender
-    subject = "" if mail.subject is None else f"<t:Subject>{escape(mail.subject)}</t:Subject>"
+    subject = None if mail.subject is None else mail.subject[: 255 if found else None]
+    given = {
+        "item:Subject": "" if subject is None else f"<t:Subject>{escape(subject)}</t:Subject>",
+        "item:DateTimeReceived": f"<t:DateTimeReceived>{mail.received}</t:DateTimeReceived>",
+        "item:HasAttachments": f"<t:HasAttachments>{str(mail.has_attachments).lower()}"
+        "</t:HasAttachments>",
+        "item:Attachments": _files(mail),
+        "message:From": _from(name, "" if found else address),
+    }
+    assert fields <= set(given), "a field this server does not know"
+    inside = "".join(text for field, text in given.items() if field in fields)
+    return f'<t:Message><t:ItemId Id="{mail.id}" ChangeKey="CQ"/>{inside}</t:Message>'
+
+
+def _from(name: str, address: str) -> str:
+    known = f"<t:EmailAddress>{escape(address)}</t:EmailAddress><t:RoutingType>SMTP</t:RoutingType>"
     return (
-        f"<t:Message>{_item_id(mail)}{subject}<t:DateTimeReceived>{mail.received}"
-        f"</t:DateTimeReceived><t:HasAttachments>{str(mail.has_attachments).lower()}"
-        f"</t:HasAttachments><t:From><t:Mailbox><t:Name>{escape(name)}</t:Name>"
-        f"<t:EmailAddress>{escape(address)}</t:EmailAddress></t:Mailbox></t:From></t:Message>"
+        f"<t:From><t:Mailbox><t:Name>{escape(name or address)}</t:Name>{known if address else ''}"
+        "<t:MailboxType>OneOff</t:MailboxType></t:Mailbox></t:From>"
     )
+
+
+def _files(mail: Mail) -> str:
+    held = "".join(_file(mail, n, f) for n, f in enumerate(mail.files))
+    return f"<t:Attachments>{held}</t:Attachments>" if held else ""
 
 
 def _file(mail: Mail, at: int, file: File) -> str:
@@ -231,9 +268,8 @@ def _wanted(asked: Any, mail: Mail) -> bool:
         if not kind.startswith("Is"):
             continue
         value = test.find(f".//{{{T}}}Constant").get("Value")
-        if test.find(f"{{{T}}}FieldURI").get("FieldURI") == "item:HasAttachments":
-            passes = mail.has_attachments is (value in ("1", "true"))
-        elif kind == "IsGreaterThanOrEqualTo":
+        assert test.find(f"{{{T}}}FieldURI").get("FieldURI") == "item:DateTimeReceived"
+        if kind == "IsGreaterThanOrEqualTo":
             passes = mail.at.replace(microsecond=0) >= datetime.fromisoformat(value)
         else:
             assert kind == "IsLessThan"

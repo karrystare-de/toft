@@ -268,9 +268,9 @@ def test_base64_in_lines_is_the_same_file(s, exchange):
 def test_a_character_no_xml_can_hold_costs_only_itself(s, exchange):
     """Exchange sends such a one of a subject by its number."""
     exchange.world.add(Mail("a SUBJECT b", [File("a.csv")]))
-    body = given(s, exchange, "FindItem")
+    body = given(s, exchange, "GetItem")
     said = body.replace(b"SUBJECT", b"&#x1F;|&#x1F4E7;|&#38;lt;|&#60;b&#62;|\x07|&#xFFFF;")
-    exchange.on("FindItem", send(said))
+    exchange.on("GetItem", send(said))
     (row,) = ok(s.dispatch("mail.list", profile="ann")).report["messages"]
     assert row["subject"] == "a ?|\U0001f4e7|&lt;|<b>|?|? b"
 
@@ -387,6 +387,62 @@ def test_what_would_change_the_mailbox_is_stopped_before_it_is_sent(exchange):
         account.protocol.get_session().post("https://127.0.0.1:1/EWS/Exchange.asmx", b"")
     account.protocol.close()
     assert exchange.logins == 0 and exchange.asked == []
+
+
+# -- what a search does not give -------------------------------------------------------------------
+
+
+def test_a_page_of_messages_costs_two_requests_and_none_a_message(s, exchange):
+    exchange.world.add(*(Mail(f"{n}", [File("a.csv")]) for n in range(250)))
+    assert len(download(s, if_exists="skip", query="9").report["files"]) == 43
+    asked = exchange.asked
+    assert asked.count("FindItem") == asked.count("GetItem") == 3
+
+
+def test_a_page_too_large_with_its_attachments_comes_without(s, exchange):
+    exchange.world.add(*(Mail(f"{n}", [File("x" * 999)] * 9) for n in range(40)))
+    rows = ok(s.dispatch("mail.list", profile="ann")).report["messages"]
+    assert [len(r["attachments"]) for r in rows] == [9] * 40
+    assert rows[0]["sender"] == "Ann Example <ann@example.com>"
+    assert exchange.asked.count("GetItem") == 2 + 40
+
+
+def test_a_message_the_server_can_t_give_is_said_and_the_others_come(s, exchange):
+    exchange.world.add(
+        Mail("bill 1", [File("a.csv")]),
+        Mail("bill 2", [File("b.csv")], trouble="ErrorItemCorrupt"),
+    )
+    res = ok(s.dispatch("mail.list", profile="ann"))
+    assert {m["subject"]: m["attachments"] for m in res.report["messages"]} == {
+        "bill 1": ["a.csv"], "bill 2": ["(not known)"],
+    }  # fmt: skip
+    assert "ErrorItemCorrupt" in res.warnings[0].message
+    res = download(s, query="bill")
+    assert [e.code for e in res.errors] == ["EXCHANGE_ERROR"] and not res.warnings
+    assert [f["source"] for f in res.report["files"]] == ["a.csv (bill 1)"]
+    # its sender's address is not known, so whether the query matches it is not either
+    res = ok(download(s, query="from:example.com", to_dir="again"))
+    (warning,) = res.warnings
+    broken = next(m["message"] for m in ok(s.dispatch("mail.list", profile="ann")).report[
+        "messages"] if m["subject"] == "bill 2")  # fmt: skip
+    assert warning.code == "MESSAGES_NOT_KNOWN" and broken in warning.message
+    exchange.world.folders[("Inbox",)].pop(0)
+    error = failed(download(s, query="from:example.com"), "NOTHING_MATCHES")
+    assert broken in error.hint
+
+
+def test_a_server_too_busy_for_one_message_is_asked_no_more(s, exchange):
+    exchange.world.add(Mail("m", [File("a.csv")], trouble="ErrorServerBusy"), Mail("n"))
+    failed(s.dispatch("mail.list", profile="ann"), "RATE_LIMITED")
+    assert exchange.asked.count("GetItem") == 1
+
+
+def test_an_address_that_is_exchange_s_own_name_of_someone_is_left_out(s, exchange):
+    exchange.world.add(Mail("m", [File("a.csv")], sender=("Bob", "/O=ACME/CN=RECIPIENTS/CN=BOB")))
+    body = given(s, exchange, "GetItem").replace(b">SMTP<", b">EX<")
+    exchange.on("GetItem", send(body))
+    (row,) = ok(s.dispatch("mail.list", profile="ann")).report["messages"]
+    assert row["sender"] == "Bob"
 
 
 # -- exchangelib as another version of it may be built --------------------------------------------

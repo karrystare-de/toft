@@ -2,16 +2,15 @@
 through `toft_mail.mailbox`).
 
 Everything a server says is counted as it comes, never after: the messages looked through, the
-attachments of each. The server is asked for the messages since a moment, and for those with
-attachments; that moment is compared again here, to the microsecond, and the query is matched
-here alone.
+attachments of each. The server is asked for the messages since a moment; that moment is compared
+again here, to the microsecond, and the query is matched here alone.
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import islice
 
@@ -21,7 +20,7 @@ from toft.dispatch.files import safe_name
 from toft_mail import errors
 from toft_mail.configs import MailConfig
 from toft_mail.folders import find_folder, folder_parts
-from toft_mail.mailbox import Attachment, Folder, Kind, Mailbox, Message, cut
+from toft_mail.mailbox import ITS_OWN, Attachment, Folder, Kind, Mailbox, Message, cut
 from toft_mail.params import MessageParams
 from toft_mail.query import (
     Day,
@@ -91,7 +90,8 @@ class Found:
 class Gathered:
     """The attachments of a call's messages: those to download, and why others are not."""
 
-    messages: int = 0
+    found: int = 0  # the messages
+    messages: int = 0  # those of them with an attachment, whatever it is
     files: list[Found] = field(default_factory=list)
     names: list[str] = field(default_factory=list)  # the first files the pattern leaves out
     others: list[str] = field(default_factory=list)  # the first no files: a message, a link
@@ -106,26 +106,29 @@ class Search:
     def __init__(self, box: Mailbox, profile: str, wanted: Wanted, config: MailConfig) -> None:
         self._box, self._profile, self._wanted, self._config = box, profile, wanted, config
         self.looked = 0  # messages looked through
+        self.unsure: list[str] = []  # the labels of those the query may match all the same
 
-    def messages(self, *, with_attachments: bool) -> Iterator[Message]:
+    def messages(self) -> Iterator[Message]:
         """The messages wanted, the newest first, as they are found."""
         folder = find_folder(self._box, self._profile, self._wanted.folder)
         if self._wanted.days:
             yield from self._named(folder)
             return
         since, query = self._wanted.since, self._wanted.query
-        for message in self._look(folder, since, None, with_attachments):
+        for message in self._look(folder, since, None):
             if since is not None and message.received < since:
                 continue
             if query is None or query.matches(message):
                 yield message
+            elif not message.whole:
+                self.unsure.append(label_of(message))
 
     def _named(self, folder: Folder) -> Iterator[Message]:
         """The messages the call names; MESSAGE_NOT_FOUND when one is not in the folder."""
         missing: set[str] = set()
         for day in self._wanted.days:
             left = set(day.labels)
-            for message in self._look(folder, day.start, day.end, False):
+            for message in self._look(folder, day.start, day.end):
                 if (label := label_of(message)) in day.labels:
                     left.discard(label)
                     yield message
@@ -134,14 +137,12 @@ class Search:
             raise errors.messages_not_found(self._profile, self._wanted.folder, sorted(missing))
 
     def _look(
-        self, folder: Folder, since: datetime | None, until: datetime | None, with_attachments: bool
+        self, folder: Folder, since: datetime | None, until: datetime | None
     ) -> Iterator[Message]:
         """The folder's messages, each once: one that arrives meanwhile comes first and moves the
         last of a page to the next, where the server gives it again."""
         seen: set[str] = set()
-        for message in self._box.messages(
-            folder, since=since, until=until, with_attachments=with_attachments
-        ):
+        for message in self._box.messages(folder, since=since, until=until):
             self.looked += 1
             if self.looked > (most := self._config.max_messages):
                 raise errors.too_many_messages(self._profile, self._wanted.folder, most)
@@ -151,26 +152,41 @@ class Search:
 
     def gather(self, pattern: str | None) -> Gathered:
         """The attachments of the messages wanted: with a `pattern`, the files whose name is or
-        matches it; without, every file but the pictures shown in a message's text. A message
-        whose attachments can't be listed fails alone (`lost`)."""
-        out = Gathered()
-        for message in list(self.messages(with_attachments=True)):
-            out.messages += 1
-            try:
-                held = self.attachments(message)
-            except HandlerError as exc:
-                if exc.code != "MAIL_NOT_FOUND" and exc.code != "TOO_MANY_ATTACHMENTS":
-                    raise  # the server, not the message
-                out.lost.append(exc)
-                continue
-            for found in _labelled(message, held):
-                self._sort(found, pattern, out)
-            if len(out.files) > MAX_FOUND:
-                raise errors.too_many_found(self._profile, MAX_FOUND)
+        matches it; without, every file but the pictures shown in a message's text. The files of
+        the newest message come first. A message whose attachments can't be listed fails alone
+        (`lost`)."""
+        out, later = Gathered(), []
+        for message in self.messages():
+            out.found += 1
+            if message.held is None:
+                later.append(message)  # once the list is read: a mailbox does one thing at a time
+            else:
+                self._add(message, pattern, out)
+        for message in later:
+            self._add(message, pattern, out)
+        out.files.sort(key=lambda found: found.message.received, reverse=True)
         return out
 
+    def _add(self, message: Message, pattern: str | None, out: Gathered) -> None:
+        try:
+            held = self.attachments(message)
+        except HandlerError as exc:
+            if exc.code not in ITS_OWN:
+                raise  # the server, not the message
+            out.messages += 1
+            out.lost.append(exc)
+            return
+        out.messages += bool(held)
+        for found in _labelled(replace(message, held=None), held):  # not all of them for each
+            self._sort(found, pattern, out)
+        if len(out.files) > MAX_FOUND:
+            raise errors.too_many_found(self._profile, MAX_FOUND)
+
     def attachments(self, message: Message) -> Sequence[Attachment]:
-        held = list(islice(self._box.attachments(message), MAX_ATTACHMENTS + 1))
+        """A message's attachments, asked for unless they came along; TOO_MANY_ATTACHMENTS past
+        MAX_ATTACHMENTS."""
+        given = self._box.attachments(message) if message.held is None else message.held
+        held = list(islice(given, MAX_ATTACHMENTS + 1))
         if len(held) > MAX_ATTACHMENTS:
             raise errors.too_many_attachments(self._profile, label_of(message), MAX_ATTACHMENTS)
         return held

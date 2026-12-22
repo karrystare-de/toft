@@ -33,7 +33,7 @@ from toft.dispatch.profiles import RESOLVE, job_profile, level_from, level_of, p
 from toft_mail import errors
 from toft_mail.configs import MODULE, OWA, MailConfig
 from toft_mail.engines import opened, read_profile
-from toft_mail.mailbox import Kind, Message, WellKnown, cut, utc_second
+from toft_mail.mailbox import ITS_OWN, Kind, Message, WellKnown, cut, utc_second
 from toft_mail.params import (
     AttachmentParams,
     DownloadParams,
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from toft.dispatch import Planner
 
 DOWNLOAD = "mail.download"
-SHOWN_MESSAGES = 100  # a list's: each one with attachments is a request more
+SHOWN_MESSAGES = 100  # a list's
 # after one of these no other attachment can come: the server or the sign-in is at fault
 LAST = (
     "ACCESS_DENIED",
@@ -131,11 +131,14 @@ class List(Handler):
         wanted = Wanted.of(p)
         with opened(profile, self.context) as box:
             search = Search(box, profile.name, wanted, _config(self))
-            found = list(islice(search.messages(with_attachments=False), SHOWN_MESSAGES + 1))
-            rows = [self._row(search, message) for message in found[:SHOWN_MESSAGES]]
-        warnings = []
+            found = list(islice(search.messages(), SHOWN_MESSAGES + 1))
+            unknown: list[HandlerError] = []
+            rows = [self._row(search, message, unknown) for message in found[:SHOWN_MESSAGES]]
+        warnings = list(_unsure(p, search))
+        if unknown:
+            warnings.append(_not_listed(p, unknown))
         if not found:
-            exc = _no_message(p, wanted, search.looked)
+            exc = _no_message(p, wanted, search)
             warnings.append(Issue(exc.code, exc.message, exc.hint))
         if len(found) > SHOWN_MESSAGES:
             warnings.append(
@@ -155,18 +158,29 @@ class List(Handler):
         return Outcome(report=report, warnings=tuple(warnings))
 
     @staticmethod
-    def _row(search: Search, message: Message) -> dict[str, Any]:
-        held = search.attachments(message) if message.has_attachments else ()
+    def _row(search: Search, message: Message, unknown: list[HandlerError]) -> dict[str, Any]:
+        """The message's row. One whose attachments can't be listed is shown with what is known
+        of it, and why goes into `unknown`."""
+        try:
+            held = search.attachments(message)
+            told = [
+                cut(a.name) if a.kind is Kind.FILE else f"{cut(a.name)} ({a.kind})"
+                for a in held
+                if not a.picture
+            ]
+            if pictures := sum(a.picture for a in held):
+                told.append(f"({pictures} picture(s) in its text)")
+        except HandlerError as exc:
+            if exc.code not in ITS_OWN:
+                raise
+            unknown.append(exc)
+            told = ["(not known)"]
         return {
             "message": label_of(message),
             "received": utc_second(message.received),
             "sender": cut(message.sender),
             "subject": cut(message.subject),
-            "attachments": [
-                cut(a.name) if a.kind is Kind.FILE else f"{cut(a.name)} ({a.kind})"
-                for a in held
-                if not a.picture
-            ],
+            "attachments": told,
         }
 
 
@@ -217,7 +231,7 @@ class Download(Handler):
             search = Search(box, profile.name, wanted, config)
             got = search.gather(p.attachment)
             if not got.files and not got.lost:
-                raise _no_attachment(p, wanted, got, search.looked)
+                raise _no_attachment(p, wanted, got, search)
             delivery.refuse_many([f.told for f in got.files])
             done.take(
                 got.files,
@@ -227,7 +241,8 @@ class Download(Handler):
                 lost=got.lost,
             )
         report = {"profile": p.profile, "folder": p.folder, "messages": got.messages}
-        return done.outcome(report, profile.level, tuple(_left_out(p, got)))
+        warnings = (*_unsure(p, search), *_left_out(p, got))
+        return done.outcome(report, profile.level, warnings)
 
 
 class MailFetch(FetchHandler):
@@ -300,12 +315,12 @@ def _asked(params: MessageParams, wanted: Wanted) -> str:
     return said
 
 
-def _no_message(params: MessageParams, wanted: Wanted, looked: int) -> HandlerError:
-    tries = []
+def _no_message(params: MessageParams, wanted: Wanted, search: Search) -> HandlerError:
+    tries = [f"{issue.message}. {issue.hint}" for issue in _unsure(params, search)]
     if wanted.query is not None:
         tries.append(
-            f"{looked:_} message(s) were looked through: `query` is matched in the subject and the "
-            "sender only, each word anywhere in them; try fewer words."
+            f"{search.looked:_} message(s) were looked through: `query` is matched in the subject "
+            "and the sender only, each word anywhere in them; try fewer words."
         )
     if wanted.since is not None:
         tries.append("Try an earlier --since; a time without a zone is local time.")
@@ -315,13 +330,11 @@ def _no_message(params: MessageParams, wanted: Wanted, looked: int) -> HandlerEr
 
 
 def _no_attachment(
-    params: AttachmentParams, wanted: Wanted, got: Gathered, looked: int
+    params: AttachmentParams, wanted: Wanted, got: Gathered, search: Search
 ) -> HandlerError:
     """NOTHING_MATCHES for a download: no message, or none with such an attachment."""
-    if not got.messages:
-        exc = _no_message(params, wanted, looked)
-        exc.message = exc.message.replace("no message", "no message with attachments", 1)
-        return exc
+    if not got.found:
+        return _no_message(params, wanted, search)
     tries = []
     if params.attachment is not None:
         what = f"has an attachment that is or matches `{cut(params.attachment)}`"
@@ -334,7 +347,7 @@ def _no_attachment(
     if got.others:
         tries.append(f"Not files: {listed(got.others)}.")
     tries.append(f"See them: toft mail list {' '.join(_as_typed(params))}.")
-    message = f"profile {params.profile!r}: none of {got.messages} message(s) {what}"
+    message = f"profile {params.profile!r}: none of {got.found} message(s) {what}"
     return errors.nothing_matches(message, [t for t in tries if t])
 
 
@@ -343,6 +356,30 @@ def _close_name(asked: str, names: Sequence[str]) -> str:
     folded = {cut(name).casefold(): cut(name) for name in names}
     near = difflib.get_close_matches(asked.casefold(), folded, n=1)
     return f"Did you mean `{folded[near[0]]}`?" if near else ""
+
+
+def _unsure(params: MessageParams, search: Search) -> Iterator[Issue]:
+    """A warning for the messages the query may match all the same: one that is not whole."""
+    if search.unsure:
+        yield Issue(
+            "MESSAGES_NOT_KNOWN",
+            f"profile {params.profile!r}: the server could not give message(s) "
+            f"{listed(search.unsure)} whole: the query does not match what is known of them, and "
+            "may match the rest",
+            "Run it again. If they stay, see what each is: toft mail list "
+            f"{word(params.profile)} --folder {word(params.folder)}, without --query.",
+        )
+
+
+def _not_listed(params: MessageParams, unknown: Sequence[HandlerError]) -> Issue:
+    why = [exc.message.removeprefix(f"profile {params.profile!r}: ") for exc in unknown]
+    return Issue(
+        "ATTACHMENTS_NOT_KNOWN",
+        f"profile {params.profile!r}: {len(unknown)} message(s) are shown without their "
+        f"attachments: {'; '.join(why)}",
+        "A message moved or deleted meanwhile is gone when you run it again. Open any other in "
+        "Outlook.",
+    )
 
 
 def _left_out(params: AttachmentParams, got: Gathered) -> Iterator[Issue]:

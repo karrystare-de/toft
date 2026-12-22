@@ -75,7 +75,75 @@ def test_messages_come_newest_first_with_who_sent_them_and_what_they_hold(s, wor
     ]
     assert rows[0]["attachments"] == [
         "a.csv", "The offer (a message)", "plan.xlsx (a link to a file elsewhere)", "b.csv",
+        "(1 picture(s) in its text)",
     ]  # fmt: skip
+
+
+def test_a_sender_is_found_by_their_address(s, world):
+    """An Exchange server's list of messages gives a sender's name alone."""
+    world.add(Mail("bill", [File("a.csv")], sender=("Billing", "robot@acme.test")), Mail("hello"))
+    assert subjects(s, query="from:acme.test") == ["bill"]
+    assert [m["sender"] for m in listed(s, query="acme")] == ["Billing <robot@acme.test>"]
+    assert ok(download(s, query="from:robot@acme.test")).report["messages"] == 1
+
+
+def test_a_long_subject_is_read_to_its_end(s, world):
+    """An Exchange server's list of messages gives the first 255 characters."""
+    world.add(Mail("x" * 260 + " zebra", [File("a.csv")]))
+    assert len(ok(download(s, query="zebra")).report["files"]) == 1
+
+
+INLINE = [
+    File("scan.pdf", b"pdf", inline=True, type="application/pdf"),  # as Apple's Mail sends one
+    File("scan2.pdf", b"pdf2", inline=True),
+    File("logo.png", b"png", inline=True, type="image/png"),
+    File("sign.GIF", b"gif", inline=True),  # of no type its sender knew
+]
+
+
+def test_a_message_with_only_what_is_shown_in_its_text_is_looked_into(s, world):
+    """Exchange says of such a message that it has no attachments, and a program may send any
+    file so."""
+    world.add(Mail("m", INLINE), Mail("only a logo", [INLINE[2]]))
+    assert [m["attachments"] for m in listed(s)] == [
+        ["scan.pdf", "scan2.pdf", "(2 picture(s) in its text)"], ["(1 picture(s) in its text)"],
+    ]  # fmt: skip
+    res = ok(download(s))
+    assert [f["source"] for f in res.report["files"]] == ["scan.pdf (m)", "scan2.pdf (m)"]
+    (warning,) = res.warnings
+    assert warning.code == "PICTURES_LEFT_OUT" and "3 picture(s)" in warning.message
+    # a pattern that names them brings them
+    res = ok(download(s, attachment="*.png", to_dir="png"))
+    assert len(res.report["files"]) == 2
+    assert len(ok(download(s, attachment="*", to_dir="all")).report["files"]) == 5
+
+
+def test_a_message_that_can_t_be_read_is_listed_with_what_is_known(s, world):
+    many = Mail("many", [File("x")] * 1001, received="2026-12-03T10:00:00Z")
+    world.add(many, Mail("one", [File("a.csv")]))
+    res = ok(s.dispatch("mail.list", profile="ann"))
+    assert [(m["subject"], m["attachments"]) for m in res.report["messages"]] == [
+        ("one", ["a.csv"]), ("many", ["(not known)"]),
+    ]  # fmt: skip
+    (warning,) = res.warnings
+    assert warning.code == "ATTACHMENTS_NOT_KNOWN" and "more than 1_000" in warning.message
+    assert res.report["messages"][1]["message"] in warning.message
+
+
+def test_a_message_gone_while_the_messages_are_read_costs_only_itself(s, world):
+    here, gone = Mail("here", [File("a.csv")]), Mail("gone", [File("b.csv")])
+    world.add(gone, here)
+
+    def move() -> None:
+        world.folders[("Inbox",)].remove(gone)
+
+    world.after_a_page = [move]
+    assert "here" in subjects(s)
+    world.folders[("Inbox",)].append(gone)
+    world.after_a_page = [move]
+    res = download(s)
+    assert [f["source"] for f in res.report["files"]] == ["a.csv (here)"]
+    assert [e.code for e in res.errors] == ["MAIL_NOT_FOUND"]
 
 
 def test_folders_by_name_and_by_path(s, world):

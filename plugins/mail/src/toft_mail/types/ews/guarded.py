@@ -304,6 +304,7 @@ class Services(NamedTuple):
 
 @cache
 def services() -> Services:
+    from exchangelib.errors import ResponseMessageError
     from exchangelib.services import FindFolder, FindItem, GetAttachment, GetFolder, GetItem
     from exchangelib.util import ElementNotFound
 
@@ -338,7 +339,8 @@ def services() -> Services:
         _in_place_of(GetFolder, **as_it_is),
         _in_place_of(FindFolder, **as_it_is, _get_paging_values=following),
         _in_place_of(FindItem, **as_it_is, _get_paging_values=following),
-        _in_place_of(GetItem, **as_it_is),
+        # each message's own failure comes in its place: exchangelib knows few that are
+        _in_place_of(GetItem, **as_it_is, ERRORS_TO_CATCH_IN_RESPONSE=ResponseMessageError),
         _in_place_of(GetAttachment, _get_soap_messages=soap_messages),
     )
 

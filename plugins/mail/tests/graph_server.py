@@ -5,8 +5,9 @@ Graph's documentation says, and only what is asked with a GET: anything else fai
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, parse_qsl, unquote
 
 from toft.dispatch.http import Sent
@@ -20,20 +21,20 @@ TENANT = "11111111-2222-3333-4444-555555555555"
 TOKEN_PATH = f"/{TENANT}/oauth2/v2.0/token"
 TOKEN = "eyJ0eXAi.graph-token-91ab.sig"
 NEXT_REFRESH = "0.AX-the-next-refresh-token"
-_FILTER = re.compile(
-    r"receivedDateTime ge (\S+?Z)(?: and receivedDateTime lt (\S+?Z))?"
-    r"( and hasAttachments eq true)?"
-)
+_FILTER = re.compile(r"receivedDateTime ge (\S+?Z)(?: and receivedDateTime lt (\S+?Z))?")
+_EXPAND = re.compile(r"attachments\(\$select=([\w,]+)\)")
 
 
 class GraphServer(FakeServer):
     """`world` is the mailbox; `page` how many records a page holds, whatever is asked;
     `granted` the secret a token is given for. `on(path, ...)` answers a path another way,
-    and `on(path)` as before."""
+    and `on(path)` as before. Microsoft documents that one message can bring its attachments
+    along, not that a list of them can: `brings` is what this server makes of being asked."""
 
     def __init__(self, secret: str) -> None:
         super().__init__()
         self.world, self.granted, self.page = World(), secret, 1000
+        self.brings: Literal["what is asked", "their bytes too", "an error"] = "what is asked"
 
     def send(self, request: Sent, timeout_s: float) -> FakeAnswer:
         path = request.target.partition("?")[0]
@@ -112,8 +113,11 @@ class GraphServer(FakeServer):
             at = found
         match asked[1:]:
             case ["messages"]:
+                along = self._along(query)
+                if along is None:
+                    return http_answer({"error": {"code": "ErrorInvalidRequest"}}, 400)
                 found = _wanted(world.folders[at], query)
-                answer = self._page(path, query, [_mail(m) for m in found])
+                answer = self._page(path, query, [{**_mail(m, query), **along(m)} for m in found])
                 world.page_read()
                 return answer
             case [] if asked:
@@ -121,6 +125,19 @@ class GraphServer(FakeServer):
             case [] | ["childFolders"]:
                 return self._page(path, query, [_folder(p) for p in world.inside(at)])
         raise AssertionError(f"Graph has no {path}")
+
+    def _along(self, query: dict[str, str]) -> Callable[[Mail], dict[str, Any]] | None:
+        """What each message of a list brings along; None for a request that is refused."""
+        if "$expand" not in query:
+            return lambda mail: {}
+        if self.brings == "an error":
+            return None
+        found = _EXPAND.fullmatch(query["$expand"])
+        assert found is not None and "contentBytes" not in found[1]
+        more = {"contentBytes": "aWQ="} if self.brings == "their bytes too" else {}
+        return lambda mail: {
+            "attachments": [{**_file(mail, n), **more} for n in range(len(mail.files))]
+        }
 
     def _message(
         self, mail: Mail, asked: list[str], path: str, query: dict[str, str]
@@ -162,7 +179,6 @@ def _wanted(mails: list[Mail], query: dict[str, str]) -> list[Mail]:
     until = datetime.fromisoformat(found[2]) if found[2] else None
     held = [m for m in mails if m.at.replace(microsecond=0) >= since]
     held = [m for m in held if until is None or m.at < until]
-    held = [m for m in held if not found[3] or m.has_attachments]
     return sorted(held, key=lambda m: m.at, reverse=True)
 
 
@@ -170,15 +186,16 @@ def _folder(path: tuple[str, ...]) -> dict[str, Any]:
     return {"id": an_id("folder", *path), "displayName": path[-1]}
 
 
-def _mail(mail: Mail) -> dict[str, Any]:
+def _mail(mail: Mail, query: dict[str, str]) -> dict[str, Any]:
     name, address = mail.sender
-    return {
+    given = {
         "id": mail.id,
         "subject": mail.subject,
         "from": {"emailAddress": {"name": name, "address": address}},
         "receivedDateTime": mail.received,
         "hasAttachments": mail.has_attachments,
     }
+    return {field: given[field] for field in query["$select"].split(",")}
 
 
 def _file(mail: Mail, at: int) -> dict[str, Any]:

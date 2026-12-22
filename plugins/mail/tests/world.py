@@ -38,6 +38,7 @@ class Mail:
     received: str = "2026-12-04T09:15:00Z"
     sender: tuple[str, str] = ANN
     number: int = 0  # its place in the world, set as it is added
+    trouble: str = ""  # what an Exchange server can't give it for, as a name of its own
 
     @property
     def at(self) -> datetime:
@@ -49,7 +50,7 @@ class Mail:
 
     @property
     def has_attachments(self) -> bool:
-        """As Exchange says it: a message with only pictures in its text has none."""
+        """As Exchange says it, which counts none that is marked as part of the text."""
         return any(not f.inline for f in self.files)
 
 

@@ -188,11 +188,12 @@ def test_what_no_message_can_match_is_refused_before_a_job_starts(
 @pytest.mark.parametrize(
     ("params", "said", "fixes"),
     [
-        ({"query": "zebra"}, "no message with attachments in `Inbox` that the query matches",
-         ["2 message(s) were looked through"]),
-        ({"folder": "Drafts"}, "no message with attachments in `Drafts`", ["--folder"]),
+        ({"query": "zebra"}, "no message in `Inbox` that the query matches",
+         ["3 message(s) were looked through"]),
+        ({"query": "chat"}, "none of 1 message(s) has a file attached", ["toft mail list ann"]),
+        ({"folder": "Drafts"}, "no message in `Drafts`", ["--folder"]),
         ({"attachment": "order_1.csv"},
-         "none of 2 message(s) has an attachment that is or matches `order_1.csv`",
+         "none of 3 message(s) has an attachment that is or matches `order_1.csv`",
          ["Did you mean `orders_1.CSV`?", "They hold orders_2.csv, orders_1.CSV, notes.txt.",
           "toft mail list ann"]),
     ],
@@ -279,10 +280,12 @@ def test_one_that_can_t_be_read_does_not_stop_the_others(s, server, ann, raw):
 def test_a_message_gone_meanwhile_fails_alone(s, server, ann, raw):
     gone, there = Mail("gone", [File("a.csv")]), Mail("there", [File("b.csv")])
     server.world.add(gone, there)
+    server.brings = "an error"  # so each message is asked for its attachments
     path = server.path("messages", gone.id.replace("=", "%3D"), "attachments")
     server.on(path, http_answer({}, 404))
     res = download(s)
     assert res.status is Status.PARTIAL and codes(res) == ["MAIL_NOT_FOUND"]
+    assert label(s, "gone") in res.errors[0].message
     assert [f["source"] for f in res.report["files"]] == ["b.csv (there)"]
 
 

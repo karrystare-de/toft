@@ -6,6 +6,9 @@ exchangelib (the only code that imports it), signed in to with a password over N
 - **No question asked first.** The server's address is the profile's: exchangelib would look for
   it by itself (autodiscover), in places the profile does not name.
 - **The server's own elements** are read here, not exchangelib's objects of them.
+- **A message is asked for twice**: `FindItem` finds a folder's messages, and gives of a sender the
+  name alone, of a subject its first 255 characters, and no attachments; one `GetItem` then gives
+  these for a page of them.
 - A message's id is one of its folder: moved to another, it is another message to toft.
 """
 
@@ -14,12 +17,15 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import batched
 from typing import IO, TYPE_CHECKING, Any
 
 from toft.core.errors import HandlerError
 from toft_mail import errors
 from toft_mail.mailbox import (
+    ITS_OWN,
     Attachment,
     Clock,
     Folder,
@@ -27,17 +33,19 @@ from toft_mail.mailbox import (
     Message,
     WellKnown,
     cut,
+    in_the_text,
     kept,
     named_address,
     pace,
 )
+from toft_mail.query import label_of
 from toft_mail.types.ews import guarded
 
 if TYPE_CHECKING:
     from toft_mail.configs import MailConfig
     from toft_mail.engines import EwsProfile
 
-MESSAGES_A_PAGE = 200
+MESSAGES_A_PAGE = 100  # as many as exchangelib asks for by their ids at once
 FOLDERS_A_PAGE = 500
 MAX_PAGES = 10_000  # of one list: more than any mailbox a call may look through has
 PREFACE = 1024 * 1024  # bytes an answer with a file may have before the file's first
@@ -114,22 +122,17 @@ class EwsMailbox:
                 yield _folder(found)
 
     def messages(
-        self,
-        folder: Folder,
-        *,
-        since: datetime | None,
-        until: datetime | None,
-        with_attachments: bool,
+        self, folder: Folder, *, since: datetime | None, until: datetime | None
     ) -> Iterator[Message]:
         place = self._place(folder)
-        fields = _message_fields("subject", "author", "datetime_received", "has_attachments")
+        fields = _message_fields("subject", "author", "datetime_received")
         service = self._services.messages(account=self._account, page_size=MESSAGES_A_PAGE)
         with self._listing("the messages"):
-            for found in self._elements(
+            found = self._elements(
                 service.call(
                     folders=[place],
                     additional_fields=fields,
-                    restriction=_restriction(place, since, until, with_attachments),
+                    restriction=_restriction(place, since, until),
                     order_fields=_newest_first(),
                     shape="IdOnly",
                     query_string=None,
@@ -138,25 +141,54 @@ class EwsMailbox:
                     max_items=None,
                     offset=0,
                 )
-            ):
-                if (message := _message(found)) is not None:
-                    yield message
+            )
+            for page in batched(found, MESSAGES_A_PAGE):
+                messages = [m for element in page if (m := _message(element)) is not None]
+                if messages:
+                    yield from self._filled(messages)
 
-    def attachments(self, message: Message) -> Iterator[Attachment]:
+    def _filled(self, found: list[Message]) -> Iterator[Message]:
+        """`found` with what its search does not give: a sender's address, a long subject's end,
+        the attachments. A message the server can't give so stays as it was found."""
+        along = True
+        try:
+            whole = self._by_id(found, "subject", "author", "attachments")
+        except HandlerError as exc:
+            if exc.code != "RESPONSE_TOO_LARGE":
+                raise
+            along, whole = False, self._by_id(found, "subject", "author")
+        for message, one in zip(found, whole, strict=True):
+            if isinstance(one, Exception):
+                told = self._told(one, "the messages")
+                if told.code not in ITS_OWN:
+                    raise told from None
+                yield replace(message, whole=False)
+            else:
+                yield replace(
+                    message,
+                    subject=kept(_text(one, "Subject")),
+                    sender=_sender(one),
+                    held=tuple(_held(one)) if along else None,
+                )
+
+    def _by_id(self, found: Iterable[Message], *fields: str) -> list[Any]:
+        """What the server gives for each message of `found`, in their order: its element, or
+        the error it could not be given for."""
         from exchangelib.properties import ItemId
 
         service = self._services.message(account=self._account)
-        with self._listing("a message's attachments"):
-            (found,) = self._elements(
-                service.call(
-                    items=[ItemId(id=message.key)],
-                    additional_fields=_message_fields("attachments"),
-                    shape="IdOnly",
-                )
-            )
-            held = found.find(f"{_T}Attachments")
-            for element in () if held is None else held:
-                yield _attachment(element)
+        items = [ItemId(id=message.key) for message in found]
+        answer = service.call(
+            items=items, additional_fields=_message_fields(*fields), shape="IdOnly"
+        )
+        return list(self._answers(answer))
+
+    def attachments(self, message: Message) -> Iterator[Attachment]:
+        with self._listing(f"the attachments of message {label_of(message)}"):
+            (found,) = self._by_id([message], "attachments")
+            if isinstance(found, Exception):
+                raise found
+            yield from _held(found)
 
     def read(self, message: Message, attachment: Attachment, sink: IO[bytes], room: int) -> int:
         from exchangelib.attachments import AttachmentId
@@ -207,12 +239,18 @@ class EwsMailbox:
             raise self._told(exc, place) from None
 
     def _elements(self, answer: Iterable[Any]) -> Iterator[Any]:
-        """The elements of an answer; exchangelib puts an error among them."""
-        for found in answer:
-            self._seen()
+        """The elements of an answer that holds nothing else."""
+        for found in self._answers(answer):
             if isinstance(found, Exception):
                 raise found
-            if not hasattr(found, "tag"):
+            yield found
+
+    def _answers(self, answer: Iterable[Any]) -> Iterator[Any]:
+        """The elements of an answer; exchangelib puts an error among them, in the place of what
+        it is about."""
+        for found in answer:
+            self._seen()
+            if not isinstance(found, Exception) and not hasattr(found, "tag"):
                 raise ValueError("an answer without what was asked for")
             yield found
 
@@ -301,9 +339,7 @@ def _newest_first() -> list[Any]:
     return [FieldOrder(field_path=received, reverse=True)]
 
 
-def _restriction(
-    place: Any, since: datetime | None, until: datetime | None, with_attachments: bool
-) -> Any:
+def _restriction(place: Any, since: datetime | None, until: datetime | None) -> Any:
     from exchangelib import EWSDateTime, Q
     from exchangelib.restriction import Restriction
 
@@ -313,8 +349,6 @@ def _restriction(
         wanted["datetime_received__gte"] = EWSDateTime.from_datetime(since)
     if until is not None:
         wanted["datetime_received__lt"] = EWSDateTime.from_datetime(until.astimezone(UTC))
-    if with_attachments:
-        wanted["has_attachments"] = True
     if not wanted:
         return None
     return Restriction(Q(**wanted), folders=[place], applies_to=Restriction.ITEMS)
@@ -341,27 +375,41 @@ def _folder(element: Any) -> Folder:
 
 
 def _message(element: Any) -> Message | None:
-    """A message; None for what is none: a contact kept in a mail folder."""
+    """A message as it is found; None for what is none: a contact kept in a mail folder."""
     if element.tag in _NO_MESSAGES:
         return None
     moment = datetime.fromisoformat(_text(element, "DateTimeReceived"))
-    who = ("From", "Mailbox")
     return Message(
         key=_key(element, "ItemId"),
         subject=kept(_text(element, "Subject")),
-        sender=named_address(_text(element, *who, "Name"), _text(element, *who, "EmailAddress")),
+        sender=_sender(element),
         received=moment.replace(tzinfo=moment.tzinfo or UTC).astimezone(UTC),
-        has_attachments=_text(element, "HasAttachments") == "true",
     )
 
 
+def _sender(element: Any) -> str:
+    who = ("From", "Mailbox")
+    name, address = _text(element, *who, "Name"), _text(element, *who, "EmailAddress")
+    if name and _text(element, *who, "RoutingType") == "EX":
+        address = ""  # Exchange's own name of someone (/O=ORG/OU=...): no address to write to
+    return named_address(name, address)
+
+
+def _held(element: Any) -> Iterator[Attachment]:
+    held = element.find(f"{_T}Attachments")
+    return map(_attachment, () if held is None else held)
+
+
 def _attachment(element: Any) -> Attachment:
-    size = _text(element, "Size")
+    size, name = _text(element, "Size"), kept(_text(element, "Name"))
     return Attachment(
         key=_key(element, "AttachmentId"),
-        name=kept(_text(element, "Name")),
+        name=name,
         size=int(size) if size.isascii() and size.isdigit() else None,
         kind=_KINDS.get(element.tag, Kind.OTHER),
-        picture=_text(element, "IsInline") == "true"
-        and _text(element, "ContentType").lower().startswith("image/"),
+        picture=in_the_text(
+            inline=_text(element, "IsInline") == "true",
+            kind=_text(element, "ContentType"),
+            name=name,
+        ),
     )

@@ -49,14 +49,68 @@ def test_a_message_is_listed_with_what_names_it_and_its_attachments(s, server, a
             "invoice.pdf",
             "The offer (a message)",
             "plan.xlsx (a link to a file elsewhere)",
+            "(1 picture(s) in its text)",
         ],
     }
     assert new["message"].startswith("20261204-") and len(new["message"]) == 17
     assert (old["subject"], old["attachments"]) == ("Old", [])
     assert (res.report["shown"], res.report["folder"]) == (2, "Inbox") and not res.warnings
     assert res.value is None, "a report, not data"
-    # one request more, for the one message that has attachments
-    assert [a.rpartition("/")[2] for a in server.asked] == ["inbox", "messages", "attachments"]
+    assert steps(server) == ["inbox", "messages"], "the attachments come along"
+
+
+def steps(server) -> list[str]:
+    return [asked.rpartition("/")[2] for asked in server.asked]
+
+
+@pytest.mark.parametrize("brings", ["their bytes too", "an error"])
+def test_a_graph_that_brings_no_attachments_along_is_asked_for_each_message(
+    s, server, ann, raw, brings
+):
+    """Microsoft documents `$expand` of a message's attachments, not that a list takes it."""
+    server.brings = brings
+    server.world.add(Mail("one", [File("a.csv")]), Mail("two"), Mail("three", [File("b.csv")]))
+    rows = ok(s.dispatch("mail.list", profile="ann")).report["messages"]
+    assert [r["attachments"] for r in rows] == [["a.csv"], [], ["b.csv"]]
+    assert steps(server) == ["inbox", "messages", "messages", *["attachments"] * 3]
+    res = ok(s.dispatch("mail.download", profile="ann", to_scope="raw"))
+    assert len(res.report["files"]) == 2
+
+
+def test_a_page_too_large_with_its_attachments_comes_without(server):
+    with inline_session(modules=(MODULE,), mail=MailConfig(max_page_bytes=30_000)) as s:
+        add_owa(s, "ann")
+        server.page = 5
+        server.world.add(*(Mail(f"{n}", [File("x" * 1999)] * 4) for n in range(8)))
+        rows = ok(s.dispatch("mail.list", profile="ann")).report["messages"]
+        assert len(rows) == 8 and all(len(r["attachments"]) == 4 for r in rows)
+        assert steps(server).count("messages") == 3 and steps(server).count("attachments") == 8
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"attachments": [], "hasAttachments": True},
+        {"attachments@odata.nextLink": f"{GRAPH}/v1.0/users/ann/messages/m/attachments?$skip=1"},
+    ],
+)
+def test_a_message_whose_attachments_may_not_all_have_come_is_asked_itself(s, server, ann, more):
+    mail = Mail("m", [File("a.csv"), File("b.csv")])
+    server.world.add(mail)
+    record = {
+        "id": mail.id, "subject": "m", "receivedDateTime": mail.received, "hasAttachments": True,
+        "attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "id": "x", "name": "a"}],
+    }  # fmt: skip
+    server.on(_messages(server), http_answer({"value": [{**record, **more}]}))
+    (row,) = ok(s.dispatch("mail.list", profile="ann")).report["messages"]
+    assert row["attachments"] == ["a.csv", "b.csv"]
+
+
+def test_a_message_with_as_many_attachments_as_a_page_holds_is_asked_itself(s, server, ann):
+    """How many of them come along is nowhere said: one with ten may have more."""
+    server.world.add(Mail("nine", [File("a")] * 9), Mail("ten", [File("a")] * 10))
+    ok(s.dispatch("mail.list", profile="ann"))
+    assert steps(server) == ["inbox", "messages", "attachments"]
 
 
 def test_every_request_only_reads_and_goes_to_the_mailbox_s_own_server(s, server, ann):
