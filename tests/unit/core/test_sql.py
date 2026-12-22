@@ -154,6 +154,35 @@ def test_a_select_made_only_of_select_parts_passes(nodes):
     single_select(FakeConnection("SELECT", nodes=nodes), "WITH t AS (SELECT 1) SELECT * FROM t")
 
 
+class Pending:
+    """A result as DuckDB 2 keeps it: until it is read to its end, the connection refuses
+    other work (ResourceInUseException), so a fetch's query could not run after the test."""
+
+    def __init__(self, rows: Sequence[Sequence[Any]]) -> None:
+        self.rows = list(rows)
+        self.finished = False
+
+    def fetchall(self) -> Sequence[Sequence[Any]]:
+        rows, self.rows, self.finished = self.rows, [], True
+        return rows
+
+    def fetchone(self) -> Sequence[Any] | None:
+        row = self.rows.pop(0) if self.rows else None
+        self.finished = row is None  # done once a fetch comes back empty
+        return row
+
+
+def test_the_statement_test_reads_its_answer_to_the_end():
+    class Connection(FakeConnection):
+        def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> Pending:
+            self.result = Pending(super().execute(sql, parameters).fetchall())
+            return self.result
+
+    con = Connection("SELECT")
+    single_select(con, "SELECT 1")
+    assert con.result.finished
+
+
 def test_a_select_duckdb_cannot_serialize_is_refused():
     """What can't be read can't be shown to change nothing: refused, failing closed."""
     e = refused(FakeConnection("SELECT", unreadable=True), "SELECT 1")

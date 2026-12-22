@@ -90,3 +90,18 @@ def test_a_dry_run_leaves_nothing_on_disk(main):
     ):
         assert ok(write(main, table, rows, dry_run=True)).report["dry_run"] is True
         assert tree() == before
+
+
+def test_an_sql_fetch_from_main_is_tested_and_read_in_main(main, capfd):
+    """The statement test runs where the read runs: a query from main is read in main, and
+    a refused one is refused there, so neither starts a runtime."""
+    ok(write(main, "sales.orders", orders(3)))
+    got = ok(main.dispatch("dataset.fetch_all", sql="SELECT count(*) AS n FROM sales.orders"))
+    assert got.value.to_pylist() == [{"n": 3}]
+    cur = ok(main.dispatch("dataset.fetch_many", sql="SELECT * FROM range(5) t(i)", size=2))
+    assert ok(main.close_cursor(cur.run_id)).metrics["rows"] == 2
+    for query in ("SELECT 1; SELECT 2", "DROP VIEW sales.orders", "SELECT * FROM read_text('x')"):
+        res = main.dispatch("dataset.fetch_all", sql=query)
+        assert res.status is Status.FAILED, query
+        assert res.errors[0].code in ("READ_ONLY_SQL", "SQL_SANDBOX_REFUSED"), query
+    no_runtime_made(main, capfd)

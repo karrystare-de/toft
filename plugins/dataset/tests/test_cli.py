@@ -6,6 +6,7 @@ module), as in toft's own CLI tests, so no runtime is built."""
 
 from __future__ import annotations
 
+import builtins
 import json
 from collections.abc import Callable, Iterator
 from decimal import Decimal
@@ -21,7 +22,7 @@ from toft.dispatch import Dispatcher, HandlerContext, ModuleSpec, NullRunStore
 from toft.dispatch._inline import InlineExecutor
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import EXECUTOR_MODULE, without_runtimes
+from toft.testing import EXECUTOR_MODULE, run_cli, without_runtimes
 
 from .conftest import ok, orders, write
 
@@ -125,6 +126,44 @@ def test_fetch_all_to_writes_a_table_from_the_cli(tenant, run):
     written = json.loads(out)["report"]["written"]
     assert (written["table"], written["rows"], written["created"]) == ("sales.orders", 4, True)
     assert ok(tenant.dispatch("dataset.fetch_all", table="sales.orders")).value.num_rows == 4
+
+
+def test_fetch_all_sql_queries_the_lakes_from_the_cli(tenant, run):
+    ok(write(tenant, "sales.orders", orders(3)))
+    code, out, _ = run("--json", "dataset", "fetch-all", "--sql", "select * from sales.orders")
+    assert code == 0, out
+    got = json.loads(out)
+    assert got["report"] == {"versions": {"sales.orders": 0}, "strictest_lake": "sales"}
+    assert [row["id"] for row in got["value"]] == [0, 1, 2]
+    code, out, _ = run("dataset", "fetch-all", "--sql", "select id from sales.orders where id = 2")
+    assert code == 0 and "2" in out, out
+    code, out, _ = run("--json", "dataset", "fetch-all", "--sql", "drop view sales.orders")
+    (problem,) = json.loads(out)["errors"]
+    assert code != 0 and problem["code"] == "READ_ONLY_SQL"
+    for verb in ("fetch-one", "fetch-many", "fetch-all"):  # neither a table nor a query
+        code, out, _ = run("--json", "dataset", verb)
+        (problem,) = json.loads(out)["errors"]
+        assert code != 0 and problem["code"] == "TABLE_OR_SQL"
+        assert f"toft dataset {verb} --sql 'SELECT * FROM sales.orders'" in problem["hint"]
+        assert f"toft dataset {verb} sales.orders" in problem["hint"]
+
+
+def test_a_terminal_asks_for_the_table_when_no_query_is_given(tenant, capsys, monkeypatch):
+    """`table` is optional now that `sql` can stand in for it: a terminal still asks for the
+    table when neither is given, and asks nothing when the query is."""
+    ok(write(tenant, "sales.orders", orders(3)))
+    asked: list[str] = []
+    typed = iter(["sales.orders"])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": asked.append(prompt) or next(typed))
+    code, out, _ = run_cli(["--tenant", "t", "dataset", "fetch-all"], capsys, monkeypatch, tty=True)
+    assert code == 0, out
+    assert [p.split(" ")[0] for p in asked] == ["table"]
+    asked.clear()
+    query = ["--sql", "select 1 as x"]
+    code, out, _ = run_cli(
+        ["--tenant", "t", "dataset", "fetch-all", *query], capsys, monkeypatch, tty=True
+    )
+    assert code == 0 and asked == [], (out, asked)
 
 
 # -- stats, check and reconcile --------------------------------------------------------------
