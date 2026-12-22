@@ -1,12 +1,14 @@
 """`dataset.stats`, `dataset.check`, `dataset.reconcile` and `dataset.read_rules`: what lake
 tables hold, whether they keep their rules, and whether two of them agree (light: no driver).
 
-They run in main (ADR 0004), and in a runtime as a job's planned child: there `plan()` asked
-main what they need (`refs.locate`, and a rules file's rules: main reads the file, so the
-ticket carries the parsed rules and the runtime reads no file), and the handler asks again
-with the same params, answered from the ticket. One function makes both sets of calls
-(`_setup`, `_sides`), so they always match. Each reads every row of one table version on a
-DuckDB connection of the call's own, which spills to a folder of the call's own (`scratch`).
+stats, check and reconcile run in a runtime: in main, dataset only reads and writes lake
+tables (ADR 0004). The runtime installs the dataset feature, duckdb with it, so main needs no
+duckdb. `plan()` asks main what they need (`refs.locate`, and a rules file's rules: main reads
+the file, `dataset.read_rules`, so the ticket carries the parsed rules and the runtime reads
+no file), and the handler asks again with the same params, answered from the ticket. One
+function makes both sets of calls (`_setup`, `_sides`), so they always match. Each reads every
+row of one table version on a DuckDB connection of the call's own, which spills to the call's
+temp scope (`_spill`).
 
 A failed rule is a *returned* FAILED outcome, not a raised error, so the verdicts (and their
 sample rows) survive in the report; so is a reconcile that finds differences.
@@ -14,7 +16,6 @@ sample rows) survive in the report; so is a reconcile that finds differences.
 
 from __future__ import annotations
 
-import dataclasses
 import difflib
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -28,8 +29,9 @@ from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Outcome, Request
+from toft.dispatch.values import temp_scope
 from toft_dataset import refs
-from toft_dataset.handlers import DatasetHandler, Locating, Planning, duckdb_engine, scratch
+from toft_dataset.handlers import DatasetHandler, Locating, Planning
 from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
 
 if TYPE_CHECKING:
@@ -41,7 +43,6 @@ _SHOWN = 5  # the failed rules a message names; the report's verdicts hold them 
 _INLINE_FORM = """toft dataset check sales.orders --rules '[{"type":"not_null","column":"id"}]'"""
 _FILE_FORM = "toft dataset check sales.orders --rules-scope work/rules --rules-file orders.toml"
 _RULES_FORMS = f"Pass rules inline: {_INLINE_FORM}; or from a TOML file in a scope: {_FILE_FORM}"
-_SPILL = "duckdb spill"  # the purpose of the temp scope DuckDB spills to, in main
 
 
 class Stats(DatasetHandler):
@@ -54,7 +55,7 @@ class Stats(DatasetHandler):
 
     name = "dataset.stats"
     params_cls = StatsParams
-    child_in_runtime = True  # a job may summarize a table it reads (ADR 0004)
+    runs_in = "runtime"  # duckdb is the runtime's: main only reads and writes lake tables
     history_keys = ("table", "version")
     tables = {
         "columns": {
@@ -70,12 +71,10 @@ class Stats(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         found = refs.find_table(Locating(self.context), refs.parse_table(request.params.table))
-        with scratch(self.context, request, _SPILL) as spill:
-            version, columns = duckdb_engine().stats(found, spill=spill.folder)
+        version, columns = duckdb_engine().stats(found, spill=_spill(request))
         rows = columns[0]["count"] if columns else 0
         return Outcome(
             report={"table": found.ref.name, "version": version, "columns": columns},
-            warnings=spill.left,
             metrics={"columns": len(columns), "rows": rows},
             classification=found.level,
         )
@@ -100,7 +99,7 @@ class Check(DatasetHandler):
 
     name = "dataset.check"
     params_cls = CheckParams
-    child_in_runtime = True  # a job may check a table it reads (ADR 0004)
+    runs_in = "runtime"  # duckdb is the runtime's: main only reads and writes lake tables
     history_keys = ("table", "version")
     tables = {
         "verdicts": {
@@ -115,18 +114,16 @@ class Check(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         found, rules, targets = _setup(Locating(self.context), request.params)
-        with scratch(self.context, request, _SPILL) as spill:
-            version, verdicts = duckdb_engine().check(
-                found,
-                rules,
-                targets,
-                spill=spill.folder,
-                now=datetime.now(UTC),
-                sample=self.context.config.sample_rows,
-            )
+        version, verdicts = duckdb_engine().check(
+            found,
+            rules,
+            targets,
+            spill=_spill(request),
+            now=datetime.now(UTC),
+            sample=self.context.config.sample_rows,
+        )
         level = strictest(found.level, *(t.level for t in targets.values()))
-        outcome = _outcome(found.ref.name, version, verdicts, level)
-        return dataclasses.replace(outcome, warnings=(*outcome.warnings, *spill.left))
+        return _outcome(found.ref.name, version, verdicts, level)
 
 
 class Reconcile(DatasetHandler):
@@ -145,7 +142,7 @@ class Reconcile(DatasetHandler):
 
     name = "dataset.reconcile"
     params_cls = ReconcileParams
-    child_in_runtime = True  # a job may compare tables it reads (ADR 0004)
+    runs_in = "runtime"  # duckdb is the runtime's: main only reads and writes lake tables
     history_keys = ("left", "right", "left_version", "right_version", "matched")
 
     @classmethod
@@ -155,18 +152,17 @@ class Reconcile(DatasetHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: ReconcileParams = request.params
         left, right = _sides(Locating(self.context), p)
-        with scratch(self.context, request, _SPILL) as spill:
-            left_version, right_version, got = duckdb_engine().reconcile(
-                left,
-                right,
-                keys=p.keys,
-                group_by=p.group_by,
-                measures=p.measures,
-                exclude=p.exclude,
-                tolerance=p.float_tolerance,
-                spill=spill.folder,
-                sample=self.context.config.sample_rows,
-            )
+        left_version, right_version, got = duckdb_engine().reconcile(
+            left,
+            right,
+            keys=p.keys,
+            group_by=p.group_by,
+            measures=p.measures,
+            exclude=p.exclude,
+            tolerance=p.float_tolerance,
+            spill=_spill(request),
+            sample=self.context.config.sample_rows,
+        )
         summary = got.summary
         differs = _differs(summary)
         report = core_rules.json_safe(
@@ -186,10 +182,30 @@ class Reconcile(DatasetHandler):
             status=Status.FAILED if differs else Status.SUCCESS,
             report=report,
             errors=(_tables_differ(summary),) if differs else (),
-            warnings=(*got.warnings, *spill.left),
+            warnings=got.warnings,
             metrics={k: v for k, v in summary.items() if isinstance(v, int)},
             classification=strictest(left.level, right.level),
         )
+
+
+def duckdb_engine() -> Any:
+    """The DuckDB engine, imported when a call runs (it imports duckdb)."""
+    from toft_dataset.types.duckdb import engine
+
+    return engine
+
+
+def _spill(request: Request) -> ScopedPath:
+    """The call's temp scope, where DuckDB spills: every runtime call has one, gone with it."""
+    planned = request.planned
+    if planned is None or planned.temp is None:  # only main's own calls have no ticket
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "NO_TEMP_SCOPE",
+            f"{request.operation} ran without a temp scope: it runs in a runtime only",
+            "This is a bug in the dataset plugin; report it.",
+        )
+    return temp_scope(planned.temp, writable=True)
 
 
 class ReadRules(DatasetHandler):

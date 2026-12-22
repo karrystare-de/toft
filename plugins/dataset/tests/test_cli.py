@@ -1,7 +1,8 @@
 """The dataset commands from the CLI, in a real tenant: completion (`table=` and `to=` as lake
 tables, `lake=` as aliases, `trash_id` as dropped tables), `@last`, `toft dataset write`,
 which the CLI cannot give rows to, and stats, check and reconcile, whose failures print their
-report and exit 1."""
+report and exit 1. Those three run in a runtime: here an inline one (a stand-in `runtimes`
+module), as in toft's own CLI tests, so no runtime is built."""
 
 from __future__ import annotations
 
@@ -12,15 +13,30 @@ from decimal import Decimal
 import pyarrow as pa
 import pytest
 
+from toft import modules
 from toft.cli import main
 from toft.contracts import Status
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.core.config import ModuleConfig
+from toft.dispatch import Dispatcher, HandlerContext, ModuleSpec, NullRunStore
+from toft.dispatch._inline import InlineExecutor
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
+from toft.testing import EXECUTOR_MODULE, without_runtimes
 
 from .conftest import ok, orders, write
 
 Run = Callable[..., tuple[int, str, str]]
+
+
+def _executor(context: HandlerContext) -> InlineExecutor:
+    return InlineExecutor(context)
+
+
+@pytest.fixture(autouse=True)
+def inline_runtime(monkeypatch) -> None:
+    """Every module main has, with a `runtimes` stand-in that runs each runtime call inline."""
+    runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor)
+    monkeypatch.setattr(modules, "MODULES", (*without_runtimes(modules.MODULES), runtimes))
 
 
 @pytest.fixture

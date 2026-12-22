@@ -14,17 +14,17 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
-| `dataset.check` | main | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
+| `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
 | `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows added, the run. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
-| `dataset.reconcile` | main | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
+| `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.restore` | main | S1 | Put a dropped lake table back from the trash, every version, and its artifact with it. |
 | `dataset.show` | main | S0 | Show a lake table: its version, rows, files, bytes, columns, level and artifact. |
-| `dataset.stats` | main | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
+| `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append them, or overwrite the table; the first write makes it. |
 
@@ -92,9 +92,10 @@ toft dataset restore TRASH_ID
 
 ### Stats, check and reconcile
 
-Each reads every row of one table version on a DuckDB connection of the call's own, in main
-or in a job's runtime. `stats` summarizes a table; `check` tests it against quality rules;
-`reconcile` compares two tables, or two versions of one.
+`stats` summarizes a table; `check` tests it against quality rules; `reconcile` compares two
+tables, or two versions of one. Each reads every row of one table version on a DuckDB
+connection of the call's own, in a runtime: in main, dataset only reads and writes lake
+tables. The runtime gets duckdb with the `dataset` feature, so main needs none.
 
 ```sh
 toft dataset stats sales.orders@3     # per column: type, min, max, approx_unique, null_percentage

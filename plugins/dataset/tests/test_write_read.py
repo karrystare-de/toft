@@ -56,8 +56,12 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.reconcile",
         "dataset.read_rules",
     }
-    # every operation runs in main, a cursor included (ADR 0004)
-    assert {n for n, o in ops.items() if o.runs_in == "runtime"} == set()
+    # main reads and writes lake tables, a cursor included, and nothing else (ADR 0004)
+    assert {n for n, o in ops.items() if o.runs_in == "runtime"} == {
+        "dataset.stats",
+        "dataset.check",
+        "dataset.reconcile",
+    }
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}
     assert tiers == {"dataset.write": "S1", "dataset.drop": "S1", "dataset.restore": "S1"}
@@ -69,9 +73,6 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.fetch_one",
         "dataset.fetch_many",  # refused all the same: a child opens no cursor
         "dataset.fetch_all",
-        "dataset.stats",
-        "dataset.check",
-        "dataset.reconcile",
     }
     spec = toft_dataset.MODULE
     assert (spec.owns_scope, spec.artifact_types) == (False, ("lake_table",))

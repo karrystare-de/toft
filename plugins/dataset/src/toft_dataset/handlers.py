@@ -42,13 +42,6 @@ def delta_engine() -> Any:
     return tables
 
 
-def duckdb_engine() -> Any:
-    """The DuckDB engine, imported when a call runs (it imports duckdb)."""
-    from toft_dataset.types.duckdb import engine
-
-    return engine
-
-
 class Locating(Asking):
     """`refs.Locator` where a handler runs: its own child dispatch (in a job, answered from the
     ticket, the path too)."""
@@ -130,11 +123,11 @@ class Write(DatasetHandler):
         batch_rows = self.context.config.write_batch_rows
         left: tuple[Issue, ...] = ()
         if p.dry_run:
-            with scratch(self.context, request, "dry run") as made:
+            with _scratch(self.context, request) as scratch:
                 done = delta.dry_run(
-                    found, data, mode=p.mode, batch_rows=batch_rows, scratch=made.folder
+                    found, data, mode=p.mode, batch_rows=batch_rows, scratch=scratch.folder
                 )
-            left = made.left
+            left = scratch.left
         else:
             done = delta.write(
                 found, data, mode=p.mode, run_id=request.run_id, batch_rows=batch_rows
@@ -178,35 +171,34 @@ class Write(DatasetHandler):
 
 
 @dataclasses.dataclass
-class Scratch:
+class _Scratch:
     """A folder of the call's own, and what storage said as it threw it away: a scope it
-    could not remove yet (`TEMP_NOT_REMOVED`, with its fix) is the call's warning."""
+    could not remove yet (`TEMP_NOT_REMOVED`, with its fix) is the dry run's warning."""
 
     folder: ScopedPath
     left: tuple[Issue, ...] = ()
 
 
 @contextlib.contextmanager
-def scratch(context: HandlerContext, request: Request, what: str) -> Iterator[Scratch]:
-    """A folder of the call's own (a dry run tries a write on an empty copy of the table in
-    it, DuckDB spills to it; `what` says which, in the scope's purpose): in a job, the
-    call's temp scope (gone with the call); in main, a temp scope made for it and discarded
-    after."""
+def _scratch(context: HandlerContext, request: Request) -> Iterator[_Scratch]:
+    """A folder of the call's own to try a write on an empty copy of the table: in a job,
+    the call's temp scope (gone with the call); in main, a temp scope made for it and
+    discarded after."""
     planned = request.planned
     if planned is not None and planned.temp is not None:
-        yield Scratch(temp_scope(planned.temp, writable=True))
+        yield _Scratch(temp_scope(planned.temp, writable=True))
         return
     made = context.dispatch(
         "storage.temp_create",
-        purpose=f"{request.operation} {what} {request.run_id}",
+        purpose=f"{request.operation} dry run {request.run_id}",
         session=context.dispatcher.session_id,
     )
-    held = Scratch(made.value)
+    scratch = _Scratch(made.value)
     try:
-        yield held
+        yield scratch
     finally:
         gone = context.dispatch("storage.temp_discard", scope=made.report["scope"], check=False)
-        held.left = (*gone.errors, *gone.warnings)
+        scratch.left = (*gone.errors, *gone.warnings)
 
 
 def _registration(found: refs.Located) -> dict[str, Any]:

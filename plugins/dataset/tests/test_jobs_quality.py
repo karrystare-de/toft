@@ -17,7 +17,6 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request
 from toft.testing import inline_session, plan_of
-from toft_dataset import quality
 
 from .conftest import error, ok, write
 
@@ -62,36 +61,28 @@ def j():
         yield session
 
 
-@pytest.fixture
-def ran(monkeypatch) -> list[tuple[str, bool]]:
-    """Each stats, check, reconcile and read_rules that ran, and whether it ran in the
-    runtime (its request planned, from the ticket)."""
-    seen: list[tuple[str, bool]] = []
-    for cls in quality.HANDLERS:
-        real = cls.on_handle
-
-        def on_handle(self, request, real=real):
-            seen.append((request.operation, request.planned is not None))
-            return real(self, request)
-
-        monkeypatch.setattr(cls, "on_handle", on_handle)
-    return seen
+def children(j, operation: str, **params: Any) -> list[str]:
+    """The operations the job may run in its runtime, as main planned them for `operation`."""
+    got = plan_of(j, "auditor.audit", run=operation, params=params)
+    return [c.operation for c in got.children]
 
 
 def audit(j, operation: str, **params: Any):
     return j.dispatch("auditor.audit", run=operation, params=params)
 
 
-def test_a_job_checks_a_table_in_its_runtime(j, ran):
+def test_a_job_checks_a_table_in_its_runtime(j):
+    rules = [{"type": "unique", "columns": ["id"]}]
+    assert children(j, "dataset.check", table="sales.people", rules=rules) == ["dataset.check"]
     res = audit(
         j, "dataset.check", table="sales.people", rules=[{"type": "unique", "columns": ["id"]}]
     )
     assert res.status is Status.FAILED and error(res).code == "RULE_FAILED"
     assert res.report["verdicts"][0]["violations"] == 1
-    assert ran == [("dataset.check", True)]
 
 
-def test_a_bad_inline_rule_is_refused_while_planning(j, ran):
+def test_a_bad_inline_rule_is_refused_while_planning(j):
+    """Refused by main's plan, so no ticket is made and no runtime starts."""
     rules = [{"type": "not_null"}]
     with pytest.raises(HandlerError) as e:
         plan_of(
@@ -108,27 +99,32 @@ def test_a_bad_inline_rule_is_refused_while_planning(j, ran):
     assert error(audit(j, "dataset.check", table="sales.people", rules=bad)).code == (
         "EXPRESSION_INVALID"
     )
-    assert error(audit(j, "dataset.check", table="sales.people")).code == "RULES_REQUIRED"
-    assert ran == []  # nothing reached a runtime
+    with pytest.raises(HandlerError) as e:
+        plan_of(j, "auditor.audit", run="dataset.check", params={"table": "sales.people"})
+    assert e.value.code == "RULES_REQUIRED"
 
 
-def test_a_rules_file_is_read_in_main_and_answered_from_the_ticket(j, ran):
+def test_a_rules_file_is_read_in_main_and_answered_from_the_ticket(j):
     ok(j.dispatch("storage.write_file", RULES.encode("utf-8"), scope="work/rules", path="p.toml"))
     params = {"table": "sales.people", "rules_scope": "work/rules", "rules_file": "p.toml"}
     got = plan_of(j, "auditor.audit", run="dataset.check", params=params)
     (read,) = [a for a in got.answers if a.call.operation == "dataset.read_rules"]
     assert dict(read.call.params) == {"scope": "work/rules", "path": "p.toml"}
+    # main read the file while planning: the ticket carries its rules, so the runtime reads
+    # no file, and asks read_rules again only to be answered from the ticket
+    assert [dict(r) for r in read.report["rules"]] == [
+        {"type": "not_null", "column": "note", "level": "error"}
+    ]
     assert "dataset" in got.features  # the runtime installs the plugin, duckdb with it
-    ran.clear()
+    assert [c.operation for c in got.children] == ["dataset.check"]
     res = audit(j, "dataset.check", **params)
     assert error(res).code == "RULE_FAILED" and res.report["verdicts"][0]["violations"] == 1
-    # main read the file once, while planning; the job's check was answered from the ticket
-    assert ran == [("dataset.read_rules", False), ("dataset.check", True)]
     gone = audit(j, "dataset.check", table="sales.people", rules_scope="work/rules", rules_file="x")
     assert error(gone).code == "RULES_UNREADABLE"
 
 
-def test_a_job_summarizes_and_compares_tables_in_its_runtime(j, ran):
+def test_a_job_summarizes_and_compares_tables_in_its_runtime(j):
+    assert children(j, "dataset.stats", table="sales.people") == ["dataset.stats"]
     got = ok(audit(j, "dataset.stats", table="sales.people"))
     assert [c["column_name"] for c in got.report["columns"]] == ["id", "note"]
     same = ok(
@@ -137,21 +133,14 @@ def test_a_job_summarizes_and_compares_tables_in_its_runtime(j, ran):
         )
     )
     assert same.report["matched"] is True
-    assert ran == [("dataset.stats", True), ("dataset.reconcile", True)]
 
 
-def test_reconcile_s_bad_params_are_refused_while_planning(j, ran):
-    """A non-finite tolerance cannot reach a job at all (its params are JSON): main refuses
-    it (`test_reconcile.py`); a negative one is refused while planning."""
-    params = {
-        "left": "sales.people",
-        "right": "sales.people",
-        "keys": ["id"],
-        "float_tolerance": -1.0,
-    }
-    e = error(audit(j, "dataset.reconcile", **params))
-    assert e.code == "INVALID_PARAMS" and "1e-9" in e.hint
-    for refused in ({"keys": []}, {"group_by": ["note"]}):
-        params = {"left": "sales.people", "right": "sales.people", "keys": ["id"], **refused}
-        assert error(audit(j, "dataset.reconcile", **params)).code == "INVALID_PARAMS"
-    assert ran == []
+@pytest.mark.parametrize(
+    "refused", [{"float_tolerance": -1.0}, {"keys": []}, {"group_by": ["note"]}]
+)
+def test_reconcile_s_bad_params_are_refused_while_planning(j, refused):
+    params = {"left": "sales.people", "right": "sales.people", "keys": ["id"], **refused}
+    with pytest.raises(HandlerError) as e:
+        plan_of(j, "auditor.audit", run="dataset.reconcile", params=params)
+    assert e.value.code == "INVALID_PARAMS"
+    assert error(audit(j, "dataset.reconcile", **params)).code == "INVALID_PARAMS"

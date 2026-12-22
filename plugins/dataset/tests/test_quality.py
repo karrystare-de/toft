@@ -1,6 +1,6 @@
 """dataset.stats, dataset.check and dataset.read_rules: what a lake table holds, and whether
-it keeps quality rules. They run in main (ADR 0004); `test_jobs_quality.py` runs them in a
-job."""
+it keeps quality rules. stats and check run in a runtime (here the inline one); check's rules
+file is read in main (`dataset.read_rules`). `test_jobs_quality.py` runs them in a job."""
 
 from __future__ import annotations
 
@@ -99,6 +99,15 @@ def test_sample_rows_is_20_by_default_and_0_to_1000():
 
 
 # -- read_rules, through check -------------------------------------------------------------
+
+
+def test_stats_check_and_reconcile_run_in_a_runtime_and_read_rules_in_main():
+    """In main, dataset only reads and writes lake tables (ADR 0004): the rest runs in a
+    runtime, which installs the dataset feature (duckdb with it). `check` plans read_rules,
+    which main answers."""
+    infos = {o.name: o for o in operations() if o.name.startswith("dataset.")}
+    for name in ("dataset.stats", "dataset.check", "dataset.reconcile"):
+        assert infos[name].runs_in == "runtime", name
 
 
 def test_read_rules_is_hidden_child_only_and_main(s):

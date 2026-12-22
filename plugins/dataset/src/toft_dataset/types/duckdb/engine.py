@@ -1,4 +1,5 @@
-"""Lake tables through DuckDB: the only place the dataset plugin imports it.
+"""Lake tables through DuckDB: the only place the dataset plugin imports it. It runs in a
+runtime only (stats, check and reconcile), never in main.
 
 Each call gets an in-memory DuckDB connection of its own, locked in by `toft.core.sql`'s
 sandbox before anything else runs on it: its only files are its spill files in the call's
@@ -35,9 +36,8 @@ def duckdb() -> Any:
             ErrorCategory.UNSUPPORTED,
             "NOT_INSTALLED",
             "duckdb is not installed, so lake tables cannot be summarized, checked or compared",
-            "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-            "uv sync --all-packages --all-extras); a runtime with the `dataset` feature "
-            "(toft runtimes install RUNTIME dataset).",
+            "stats, check and reconcile run in a runtime, which gets duckdb with the `dataset` "
+            "feature: toft runtimes install RUNTIME dataset.",
         ) from None
     return duckdb
 
