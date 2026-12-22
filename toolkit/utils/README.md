@@ -123,6 +123,27 @@ found = csvdoctor.process(csvdoctor.Config(), params)
 print(f"{found['rows']} rows, {found['broken_total']} broken")
 ```
 
+### `[tool.kit.interface]`: what toft reads without the script
+
+toft lists every kit as an operation (`toft toolkit csvdoctor`), and imports a kit's script
+only when that kit is described or run. So a kit with `process` says in its `pyproject.toml`
+what the list needs, and a kit without it has no such table:
+
+```toml
+[tool.kit.interface]
+writes = "fix"
+platform = "csvdoctor"
+settings = { fallback = "codec" }
+```
+
+| Key | Means |
+|---|---|
+| `writes` | `true`: a run writes files (an `output` or `output_dir` field). The name of a yes/no field (`"fix"`): it writes only with that field, which toft sets when it is told where the files go. Left out: it writes none |
+| `platform` | the platform of the vault profiles that fill `Config` (`toft vault add NAME --platform csvdoctor`): the kit's own name, or another's when its profiles serve this kit too. Left out only when `Config` has no fields |
+| `settings` | `Config` field = the profile's setting, for each whose names differ |
+
+The kit contract holds the table to the script.
+
 The kits with this interface are csvdoctor, filecrypt, fixedwidth, jsonflatten, netpath,
 pdftools, regextest, splitfile and xmltable; their READMEs list each field under "Use it
 from Python". The rest still use `work(ctx)` (step 3 below) until they gain it.
