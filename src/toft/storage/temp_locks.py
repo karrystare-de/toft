@@ -13,6 +13,7 @@ discard, a job's temp scope taken over) holds its lock the same way, for that st
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,7 +24,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import drop, try_lock, wait_for
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
-from toft.storage.temp_folders import SCOPES, SESSION, SESSIONS, check_session
+from toft.storage.temp_folders import LEFTOVERS_LOCK, SCOPES, SESSION, SESSIONS, check_session
 
 LOCK_WAIT = 2.0  # seconds `hold` retries a lock a sweep is testing or a session releasing
 
@@ -203,11 +204,35 @@ def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
             temp_folders.made(tenant, SCOPES)
         return try_lock(path)
     except OSError as exc:
-        name = f"temp/{path.relative_to(tenant.temp).as_posix()}"
-        raise HandlerError(
-            ErrorCategory.RESOURCE,
-            "TEMP_LOCK_FAILED",
-            f"the lock {name} could not be opened ({type(exc).__name__})",
-            f"Remove {name} if it is a folder or a read-only file: toft makes it again. Else "
-            f"check free disk space and the permissions of {tenant.temp}. Then try again.",
-        ) from None
+        raise lock_failed(tenant, path, type(exc).__name__) from None
+
+
+def lock_failed(tenant: TenantContext, path: Path, why: str) -> HandlerError:
+    """TEMP_LOCK_FAILED: the lock at `path` can't be opened, for `why` (never the system's
+    own words)."""
+    name = f"temp/{path.relative_to(tenant.temp).as_posix()}"
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "TEMP_LOCK_FAILED",
+        f"the lock {name} could not be opened ({why})",
+        f"Remove {name} if it is a folder or a read-only file: toft makes it again. Else "
+        f"check free disk space and the permissions of {tenant.temp}. Then try again.",
+    )
+
+
+def unusable(tenant: TenantContext) -> list[tuple[Path, HandlerError]]:
+    """The lock files of `temp/` that no session can use, each with its TEMP_LOCK_FAILED: a
+    folder (or anything else that is no file) in one's place, or a file toft may not write."""
+    try:
+        folder = temp_folders.folder(tenant, SESSIONS)
+    except HandlerError:  # it leads elsewhere, which `storage.doctor` says of the folder
+        folder = None
+    names = [] if folder is None else sorted(os.listdir(folder.os_path_to_read()))
+    paths = [tenant.temp / SESSIONS / name for name in names if name.endswith(".lock")]
+    found = []
+    for path in (tenant.temp / LEFTOVERS_LOCK, *paths):
+        if os.path.lexists(path) and not path.is_file():
+            found.append((path, lock_failed(tenant, path, "it is no file")))
+        elif path.is_file() and not os.access(path, os.W_OK):
+            found.append((path, lock_failed(tenant, path, "it is read-only")))
+    return found

@@ -56,6 +56,7 @@ def test_a_clean_tenant_has_no_findings(d, files):
         "temp_linked": [],
         "temp_leftovers": [],
         "temp_backlog": None,
+        "temp_locks": [],
         "lake_toml_drift": [],
         "lake_toml_linked": [],
         "project_gaps": [],
@@ -64,6 +65,23 @@ def test_a_clean_tenant_has_no_findings(d, files):
     ok(d.dispatch("storage.create", scope="erp", kind="lake"))
     ok(d.dispatch("storage.create", scope="work"))
     assert not doctor(d).warnings
+
+
+def test_a_lock_file_no_session_can_use_is_a_finding(d, home):
+    ok(d.dispatch("storage.create", scope="work"))
+    temp = home / "tenants" / "acme" / "temp"
+    (temp / "sessions").mkdir(parents=True, exist_ok=True)
+    (temp / "leftovers.lock").mkdir()
+    lock = temp / "sessions" / "01GONE.lock"
+    lock.touch()
+    lock.chmod(0o400)
+    found = doctor(d)
+    assert found.report["temp_locks"] == [str(temp / "leftovers.lock"), str(lock)]
+    assert [w.code for w in found.warnings] == ["TEMP_LOCK_FAILED"] * 2
+    names = ("leftovers.lock", "sessions/01GONE.lock")
+    for warning, name in zip(found.warnings, names, strict=True):
+        assert f"temp/{name}" in warning.message and f"Remove temp/{name}" in str(warning.hint)
+    lock.chmod(0o600)
 
 
 def test_a_tenant_with_no_catalog_yet_is_clean_and_gets_none(home):

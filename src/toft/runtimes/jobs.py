@@ -37,7 +37,7 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
-from toft.contracts import ExecutionResult, Ticket
+from toft.contracts import ExecutionResult, Issue, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
 from toft.dispatch.apply import Progress
@@ -101,15 +101,21 @@ def take_end(context: HandlerContext, ticket_id: str, status: str) -> bool:
     return bool(ended.report["claimed"])
 
 
-def collect(context: HandlerContext) -> list[ExecutionResult]:
-    """Finish every job whose worker and main are both gone: the runs finished here."""
+def collect(context: HandlerContext) -> tuple[list[ExecutionResult], list[Issue]]:
+    """Finish every job whose worker and main are both gone: the runs finished here, and a
+    warning for each job that has to wait, as something of toft's own can't be used now."""
     jobs = [JobReport.from_dict(j) for j in context.dispatch(TO_COLLECT).report["jobs"]]
-    finished = []
+    finished, waiting = [], []
     for job in jobs:
-        result = _collect_one(context, job)
+        try:
+            result = _collect_one(context, job)
+        except HandlerError as exc:
+            what = f"the job of run {job.run_id} ({job.operation}) waits to be finished"
+            waiting.append(Issue(exc.code, f"{what}: {exc.message}", exc.hint, exc.category))
+            continue
         if result is not None:
             finished.append(result)
-    return finished
+    return finished, waiting
 
 
 def _collect_one(context: HandlerContext, job: JobReport) -> ExecutionResult | None:
@@ -178,15 +184,16 @@ def _progress(context: HandlerContext, job: JobReport, begun: Mapping[str, Any])
 
 def _took_over(context: HandlerContext, job: JobReport) -> bool | None:
     """Take the job's temp scope over, with the files it staged: whether it is this
-    session's now. None when a later try may do better, so the job is left to it: another
-    session has the scope (SESSION_LIVE, or it took the job's end meanwhile), or its lock or
-    the catalog could not be used. A scope that no try can take (gone, or no scope of a
-    job's) stops nothing: the run then ends with what is wrong."""
+    session's now. None when another session has the scope (SESSION_LIVE, or it took the
+    job's end meanwhile), so the job is that one's. When its lock or the catalog can't be
+    used now, that is raised: a later try may do better. A scope that no try can take (gone,
+    or no scope of a job's) stops nothing: the run then ends with what is wrong."""
     try:
         return bool(context.dispatch(TAKE_OVER, scope=job.temp_scope).report["taken"])
     except HandlerError as exc:
-        later = exc.category in (ErrorCategory.CONFLICT, ErrorCategory.RESOURCE)
-        return None if later else False
+        if exc.category is ErrorCategory.RESOURCE:
+            raise
+        return None if exc.category is ErrorCategory.CONFLICT else False
 
 
 def _lost(job: JobReport) -> HandlerError:
@@ -238,7 +245,9 @@ class Collect(Handler):
         tenant = self.context.tenant
         if (tenant.temp_home or tenant).read_only:  # its jobs are where its temp scopes are
             return Outcome(report={"collected": []})
-        return Outcome(report={"collected": [_finished_row(r) for r in collect(self.context)]})
+        finished, waiting = collect(self.context)
+        report = {"collected": [_finished_row(r) for r in finished]}
+        return Outcome(report=report, warnings=tuple(waiting))
 
 
 def _finished_row(run: ExecutionResult) -> dict[str, Any]:

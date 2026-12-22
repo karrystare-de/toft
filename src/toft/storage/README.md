@@ -1122,7 +1122,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `NOT_FOR_CALLER` | `temp_take_over` by any module but runtimes. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
 | `TEMP_NOT_CREATED` | The temp scope's folder could not be made. |
-| `TEMP_LOCK_FAILED` | A lock file in `temp/` could not be opened; the message names it (a session's, `temp/sessions/<session>.lock`, or `temp/leftovers.lock`). A session that can't take its own does not open; a sweep warns, leaves what the lock guards, and goes on. |
+| `TEMP_LOCK_FAILED` | A lock file in `temp/` could not be opened (a doctor finding too, for one that is no file or is read-only); the message names it (a session's, `temp/sessions/<session>.lock`, or `temp/leftovers.lock`). A session that can't take its own does not open; a sweep warns, leaves what the lock guards, and goes on; a job whose temp scope is behind it waits. |
 | `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
 | `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
 | `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |

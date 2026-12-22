@@ -9,6 +9,7 @@ to change something before the next session finishes it (`finish_left_jobs`)."""
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import shutil
 import sqlite3
@@ -363,6 +364,35 @@ def test_a_temp_scope_swapped_for_a_link_gets_no_further(s, outside, link, link_
         assert (collected["status"], codes(shown(s, run_id))) == ("partial", ["NOT_STAGED"])
         assert files() == {} and sorted(os.listdir(there)) == kept
         assert not os.path.lexists(folder)
+
+
+@pytest.mark.parametrize("what", ["a folder", "read-only"])
+def test_a_job_whose_temp_scope_can_t_be_had_waits_and_is_told_of(s, caplog, what):
+    """The lock file of the session that is gone can't be used. The job waits, the next one is
+    finished, the debug log and both doctors say why; once the file is gone the job is
+    finished too."""
+    waits = left(s, to_name="waits.txt")
+    with StorageCatalog.for_tenant(tenant()) as catalog:
+        (owner,) = [row.session_id for row in catalog.temps()]
+    lock = tenant().temp / "sessions" / f"{owner}.lock"
+    lock.mkdir() if what == "a folder" else lock.touch()
+    lock.chmod(0o500 if what == "a folder" else 0o400)
+    left(s, to_name="b.txt")
+    with caplog.at_level(logging.DEBUG, "toft.session"), session():
+        assert files() == {"b.txt": "the job's"} and [j.run_id for j in jobs()] == [waits]
+    (said,) = [m for m in caplog.messages if "TEMP_LOCK_FAILED" in m]
+    assert waits in said and f"temp/sessions/{lock.name}" in said
+    notes = ok(s.dispatch("sessions.doctor")).report["notes"]
+    (note,) = [n for n in notes if n["code"] == "JOB_NOT_FINISHED"]
+    assert waits in note["message"] and "toft storage doctor" in note["hint"]
+    assert not [n for n in notes if n["code"] == "JOB_UNHELD"]  # which says that it runs on
+    (found,) = ok(s.dispatch("storage.doctor")).warnings
+    assert found.code == "TEMP_LOCK_FAILED" and f"temp/sessions/{lock.name}" in found.message
+    lock.chmod(0o700)
+    lock.rmdir() if what == "a folder" else lock.unlink()
+    with session():
+        assert files() == {"b.txt": "the job's", "waits.txt": "the job's"} and jobs() == []
+    assert not ok(s.dispatch("storage.doctor")).warnings
 
 
 def test_one_job_that_cannot_be_finished_whole_stops_no_other(s):

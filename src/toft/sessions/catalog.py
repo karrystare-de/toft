@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from toft.core.catalog import Catalog
-from toft.core.processes import ProcessIdentity
+from toft.core.processes import Liveness, ProcessIdentity, liveness
 from toft.dispatch import OpenedBy
 
 # A session expires after this long without a call (the design, "Sessions": owner).
@@ -143,6 +143,12 @@ class JobRecord:
     @property
     def main(self) -> ProcessIdentity:
         return ProcessIdentity(self.main_pid, self.main_started)
+
+    @property
+    def ended(self) -> bool:
+        """Whether its worker and its main are both gone, so a session finishes it: one that
+        can't be told may still run."""
+        return liveness(self.worker) is liveness(self.main) is Liveness.GONE
 
 
 JOB_COLUMNS = ", ".join(f.name for f in fields(JobRecord))

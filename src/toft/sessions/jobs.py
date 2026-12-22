@@ -230,11 +230,10 @@ class JobsToCollect(_JobStep):
                 for j in catalog.running_jobs()
                 if (j.tenant, j.environment) == (tenant.name, tenant.environment)
             ]
-        found = [(j, liveness(j.worker), liveness(j.main)) for j in jobs]
-        gone = [j for j, worker, main in found if worker is main is Liveness.GONE]
+        ended = [j for j in jobs if j.ended]
         # a worker or main whose start can't be told may still run: never collected
-        unknown = [j for j, worker, main in found if Liveness.UNKNOWN in (worker, main)]
-        report = {"jobs": [job_report(j) for j in gone], "unknown": [j.run_id for j in unknown]}
+        unknown = [j for j in jobs if Liveness.UNKNOWN in (liveness(j.worker), liveness(j.main))]
+        report = {"jobs": [job_report(j) for j in ended], "unknown": [j.run_id for j in unknown]}
         return Outcome(report=report)
 
 
