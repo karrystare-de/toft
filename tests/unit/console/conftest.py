@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
+import functools
 import http.client
 import json
 import threading
@@ -17,13 +19,14 @@ from typing import Any
 
 import pytest
 
+from toft import modules
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Returns
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 
@@ -55,19 +58,52 @@ NOTHING: Mapping[str, Answer] = {
 }
 
 
+def _doing_nothing(handler: type[Handler]) -> type[Handler]:
+    """`handler` with its name, tier and params, and none of its work."""
+    does = {
+        "on_init": lambda self, context: None,
+        "on_handle": lambda self, request: Outcome(),
+        "on_shutdown": lambda self: None,
+        "runs_in": "main",  # no runtime is there to send it to
+        "returns": Returns.REPORT,
+    }
+    return type(handler.__name__, (handler,), {"__module__": handler.__module__, **does})
+
+
+@functools.cache
+def _operations() -> tuple[ModuleSpec, ...]:
+    """Every operation a session has, doing nothing."""
+    return tuple(
+        dataclasses.replace(spec, handlers=tuple(_doing_nothing(h) for h in spec.handlers))
+        for spec in modules.MODULES
+    )
+
+
 @dataclass
 class FakeSession:
     """A level's session: it keeps each call (how it was made, the operation, its params) and
-    answers it from `answers`, by operation."""
+    answers it from `answers`, by operation. It answers none that a session refuses: a
+    Dispatcher with the real operations' names, tiers and params is asked first."""
 
     level: str
     answers: Mapping[str, Answer]
     calls: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     closed: bool = False
 
+    @functools.cached_property
+    def _real(self) -> Dispatcher:
+        tenant = TenantContext.at(toft_home(), self.level) if self.level else None
+        real = Dispatcher(tenant, {}, NullRunStore())
+        for spec in _operations():
+            real.register(spec)
+        return real
+
     def _answer(self, how: str, operation: str, params: dict[str, Any]) -> ExecutionResult:
+        allowed = getattr(self._real, how)(operation, **params)
         params.pop("from_cli", None)
         self.calls.append((how, operation, params))
+        if not allowed.ok:
+            return allowed
         answer = self.answers.get(operation, NOTHING.get(operation, {}))
         if callable(answer):
             answer = answer(self, **params)

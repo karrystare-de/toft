@@ -165,8 +165,10 @@ here: no answer may.
 browser's title follow from that line. How, and the parts to build it from:
 [console/README.md](../../../console/README.md).
 
-Test the first part with the fake session of `tests/unit/console/conftest.py` (which operations are
-asked, with recording on or off), the second in `console/tests/`.
+Test the first part with the fake session of `tests/unit/console/conftest.py` (`start(answers)`):
+which operations are asked, with recording on or off. It answers what the test says, but only a
+call that a real session would run: a name that is no operation, a param it has not, or a read by
+one that is not `reads_only` is refused as there. Test the second in `console/tests/`.
 
 ## What the page asks
 

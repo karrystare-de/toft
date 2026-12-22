@@ -674,8 +674,12 @@
       "run_id": "01K00000000000000000000012",
       "operation": "echo.register",
       "live": false,
-      "log": null,
-      "note": "no log was kept for it: a job cancelled once its kernel is gone leaves none, nor does any run with RunsConfig.max_log_bytes at 0",
+      "written": 15,
+      "cut": 0,
+      "start": 0,
+      "end": 15,
+      "size": 15,
+      "log": "reading orders\n",
       "warnings": []
     }
   },

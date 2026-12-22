@@ -140,8 +140,11 @@ def test_a_token_is_taken_from_its_own_place_only(start, which):
 @SECRETS
 def test_a_token_a_body_spells_in_another_way_is_refused_too(start, which):
     """JSON can write any letter as its number: the field would hold the token all the same."""
-    route = Route("POST", "notes", lambda asked: asked.do("notes.add", **asked.given), ("text",))
-    up = start({"notes.add": {}}, routes=(route,))
+
+    def describe(asked):
+        return asked.do("artifacts.describe", id="A1", **asked.given)
+
+    up = start({}, routes=(Route("POST", "notes", describe, ("text",)),))
     token = secret(up, which)
     escaped = f"\\u{ord(token[0]):04x}{token[1:]}"
     for value in (f'"{escaped}"', f'["see {escaped}"]', f'{{"{escaped}": 1}}'):
