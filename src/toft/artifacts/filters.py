@@ -1,39 +1,47 @@
-"""The filters `search` and `graph` share: an artifact's type, kind, tags, level, stage, and
-when it was created or last changed. `FilterParams` is what a call gives; `Narrow` is the
-filter checked: the part the catalog narrows on in SQL (`Narrow.filter`), and the part it
-keeps or drops each artifact by (`Narrow.keeps`: a kind in any case, nested tags, a level)."""
+"""The filters `find`, `counts`, `search` and `graph` share: an artifact's type, kind, tags,
+level, stage, and when it was created or last changed. `FilterParams` is what a call gives;
+`Narrow` is the filter checked: what the catalog narrows on in SQL (`Narrow.filter`), and the
+level (`Narrow.keeps` asks an artifact the call already has)."""
 
 from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from toft.artifacts import fields
 from toft.artifacts.catalog import Filter, Stage
 from toft.artifacts.levels import Found, Levels
-from toft.artifacts.reads import stage_filter, tags_filter, type_filter
 from toft.core.ages import parse_moment, stamp
 from toft.core.errors import did_you_mean
 from toft.core.params import Params
 from toft.dispatch import Dispatcher, Level
 
 DateField = Literal["updated", "created"]
+TYPE: dict[str, Any] = {"complete": "artifact_type"}
 
 
 @dataclass(frozen=True, kw_only=True)
 class FilterParams(Params):
-    type: str | None = type_filter()
+    type: str | None = field(
+        default=None, metadata={"help": "Only this type (toft artifacts types).", **TYPE}
+    )
     kind: str | None = field(
         default=None,
         metadata={"help": "Only this kind, in any case: what its module calls it (design)."},
     )
-    tags: list[str] = tags_filter()
+    tags: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Has all these tags, in any case (oracle also finds oracle/performance).",
+            "unrecorded": True,
+        },
+    )
     level: Level | None = field(
         default=None,
         metadata={"help": "Only this level: tenant, or personal (read-only from a tenant)."},
     )
-    stage: Stage | None = stage_filter()
+    stage: Stage | None = field(default=None, metadata={"help": "Only this stage."})
     since: str | None = field(
         default=None,
         metadata={"help": "Only those changed (--date created: made) since an age (2d) or a time."},
@@ -42,8 +50,8 @@ class FilterParams(Params):
         default=None,
         metadata={"help": "Only those changed (--date created: made) before an age or a time."},
     )
-    date: DateField = field(
-        default="updated",
+    date: DateField | None = field(
+        default=None,
         metadata={"help": "The date --since and --before compare: updated (default) or created."},
     )
 
@@ -55,13 +63,11 @@ def known_types(dispatcher: Dispatcher) -> list[str]:
 
 @dataclass(frozen=True)
 class Narrow:
-    """A filter, checked: `filter` what the catalog narrows on (every status), and what it
-    can't: `kind` (casefolded), `tags` (a nested one counts for its parent) and `level`;
-    each None (or empty) takes every artifact."""
+    """A filter, checked: `filter` what the catalog narrows on (every status), its kind in any
+    case and a nested tag counting for its parent, and `level` which catalogs are read (None:
+    each one the call reads)."""
 
     filter: Filter = Filter(status=None)
-    kind: str | None = None
-    tags: tuple[str, ...] = ()
     level: Level | None = None
 
     @classmethod
@@ -88,10 +94,10 @@ class Narrow:
                 stage=p.stage,
                 since=_moment(p.since, "since"),
                 before=_moment(p.before, "before"),
-                date=p.date,
+                date=p.date or "updated",
+                kind=fields.kind(p.kind).casefold() if p.kind is not None else None,
+                tags=tuple(fields.tags(p.tags)) if p.tags else (),
             ),  # fmt: skip
-            kind=fields.kind(p.kind).casefold() if p.kind is not None else None,
-            tags=tuple(fields.tags(p.tags)) if p.tags else (),
             level=p.level,
         )
 
@@ -100,13 +106,8 @@ class Narrow:
         return self.level is None or self.level == level
 
     def keeps(self, levels: Levels, found: Found) -> bool:
-        """Whether `found`, which `filter` keeps, passes the rest."""
-        row = found.row
-        return (
-            self.reads(levels.level_of(found))
-            and (self.kind is None or (row.kind or "").casefold() == self.kind)
-            and fields.has_tags(row.tags, self.tags)
-        )
+        """Whether `found`, which `filter` keeps, is of the level asked for."""
+        return self.reads(levels.level_of(found))
 
 
 def _moment(text: str | None, name: str) -> str | None:

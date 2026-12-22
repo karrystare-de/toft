@@ -178,6 +178,16 @@ def test_browsing_adds_no_run_and_a_change_adds_one(acme, real, gone_session):
     assert token not in [s["token"] for s in left]
 
 
+def test_an_artifacts_page_links_to_the_runs_that_touched_it(acme, real):
+    raw = acme.dispatch("storage.create", scope="raw", kind="folder").artifacts[0]
+    acme.dispatch("storage.create", scope="other", kind="folder").raise_for_error()
+    acme.dispatch("artifacts.tag", id=raw, tags=["daily"]).raise_for_error()
+    listed = real.get(f"{ACME}runs?artifact={raw}").json()["runs"]
+    assert [r["operation"] for r in listed] == ["artifacts.tag", "storage.create"]
+    counted = real.get(f"{ACME}runs/counts?artifact={raw}").json()["counts"]
+    assert {"filter": "total", "value": None, "runs": 2} in counted
+
+
 def test_a_session_that_is_open_elsewhere_is_not_finished(acme, real):
     reply = real.post(f"{ACME}sessions/{acme.token}/finish")
     assert reply.status == 409 and reply.error["code"] == "SESSION_LIVE" and reply.error["hint"]

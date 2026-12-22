@@ -467,6 +467,7 @@ class ProjectReset(ProjectHandler):
     toft's own sync; --dry-run lists the caches and removes nothing."""
 
     name = "storage.project_reset"
+    asks_first = "The project's caches and its venv are deleted; then the venv is made again."
     params_cls = ResetParams
     history_keys = ("dry_run", "removed", "exit_code")
 
@@ -577,6 +578,9 @@ class Command(ProjectHandler):
     not."""
 
     name = "storage.command"
+    asks_first = (
+        "The program runs on this machine with your rights, and toft can't take back what it does."
+    )
     params_cls = CommandParams
     safety_tier = "S2"
     history_keys = ("program", "exit_code")

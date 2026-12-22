@@ -3,6 +3,7 @@ import { merged } from '../src/list'
 import {
   appended, earlier, endsAt, type Held, LOG_MAX, startOf, startsAt, textOf,
 } from '../src/screens/runs/log'
+import { marked, wordsOf } from '../src/marks'
 import { visible } from '../src/text'
 import { startedAt } from '../src/time'
 
@@ -89,5 +90,19 @@ describe('when a run started', () => {
     expect(startedAt('2025-12-21T09:05:07', now)).toBe('21 Dec 2025')
     expect(startedAt(null, now)).toBe('–')
     expect(startedAt('nonsense', now)).toBe('–')
+  })
+})
+
+describe('what matched, marked', () => {
+  const said = (text: string, typed: string) => marked(text, wordsOf(typed)).map(({ text, hit }) => (hit ? `[${text}]` : text)).join('')
+  it.each([
+    ['Sales orders', 'sal ord', '[Sal]es [ord]ers'], ['aaa', 'aa', '[aa]a'], ['orders', 'der ord', '[order]s'],
+    ['none', 'zzz', 'none'], ['', 'x', ''], ['Straße', 'STRA', '[Stra]ße'],
+  ])('%s for %s', (text, typed, shown) => {
+    expect(said(text, typed)).toBe(shown)
+  })
+  it('of a text that is longer in small letters is not marked, rather than in the wrong place', () => {
+    expect('İzmir orders'.toLowerCase()).toHaveLength('İzmir orders'.length + 1)
+    expect(marked('İzmir orders', ['orders'])).toEqual([{ text: 'İzmir orders', hit: false }])
   })
 })

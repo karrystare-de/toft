@@ -180,6 +180,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
 | `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
+| `asks_first` | The field's values that delete or replace something, each with what is lost in a sentence: `{"overwrite": "A file that is already there is replaced, ..."}`. The console asks with it before it runs such a call; an operation that always does so says it on its handler ([dispatch](../dispatch/README.md)). |
 | `params_of` | It holds the params of the operation another field names (`"operation"`). |
 | `rest` | A positional list of the words an operation passes on to a tool, kept as given (never read as JSON): the CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`). |
 
@@ -199,8 +200,12 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest` and `ask_after`, for the CLI, the facade
-and completion to build on:
+`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
+`asks_first`, for the CLI, the facade, completion and the console's forms to build on.
+`problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
+`field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are
+for a command line and for code; `kind` (`Wrong.MISSING`, `TYPE`, `TOO_DEEP`, `UNKNOWN`,
+`INTERNAL`) is for whoever says it another way:
 
 ```python
 for info in describe(FetchParams):
