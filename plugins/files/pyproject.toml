@@ -9,9 +9,9 @@ dependencies = ["toft"]
 run = []  # pyarrow reads CSV, JSON and Parquet, and it is a base dependency of toft
 excel = [
     "openpyxl>=3.1,<4",  # .xlsx and .xlsm workbooks
-    "defusedxml>=0.7,<1",  # their XML, parsed safely: workbooks come from outside
+    "toft-files[xml]",  # their XML, parsed safely: workbooks come from outside
 ]
-xml = ["defusedxml>=0.7,<1"]  # XML files, parsed safely
+xml = ["defusedxml>=0.7,<0.8"]  # XML files, parsed safely
 
 [tool.uv.sources]
 toft = { workspace = true }

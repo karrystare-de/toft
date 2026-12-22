@@ -147,11 +147,12 @@ def differing_bounds(main: dict, plugins: Mapping[str, dict]) -> list[str]:
     bound = {canonicalize_name(Requirement(r).name): Requirement(r).specifier for r in mains}
     problems = []
     for plugin, pyproject in sorted(plugins.items()):
+        own = canonicalize_name(pyproject["project"].get("name", ""))
         extras = pyproject["project"].get("optional-dependencies", {})
         for extra, reqs in extras.items():
             for req in map(Requirement, reqs):
                 name = canonicalize_name(req.name)
-                if name in bound and req.specifier != bound[name]:
+                if name != own and name in bound and req.specifier != bound[name]:
                     problems.append(
                         f"{name}: {plugin}'s {extra} extra says {req.specifier}, main says "
                         f"{bound[name]}; give both one bound"
@@ -193,3 +194,67 @@ def test_main_writes_lakes_itself_so_its_main_extra_has_deltalake():
     main = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     named = {Requirement(r).name for r in main["project"]["optional-dependencies"]["main"]}
     assert {"deltalake", "toft-dataset"} <= named
+
+
+def plugin_bounds(plugins: Mapping[str, dict], locked: Mapping[str, str]) -> list[str]:
+    """Each way a plugin's extras break the rules main's follow: a package needs a lower
+    bound and a cap on the next major of the version locked, and is bounded in one extra of
+    the plugin only (another extra names that one: `toft-files[xml]`)."""
+    locked = {canonicalize_name(name): version for name, version in locked.items()}
+    problems = []
+    for plugin, pyproject in sorted(plugins.items()):
+        own = canonicalize_name(pyproject["project"]["name"])
+        seen: dict[str, str] = {}
+        for extra, reqs in pyproject["project"].get("optional-dependencies", {}).items():
+            for req in map(Requirement, reqs):
+                name = canonicalize_name(req.name)
+                if name == own:  # one of the plugin's own extras, bounded where it is
+                    continue
+                if name in seen:
+                    problems.append(
+                        f"{name}: {plugin} bounds it in its {seen[name]} and {extra} extras; "
+                        f"bound it in one, and name that extra in the other "
+                        f"({own}[{seen[name]}])"
+                    )
+                seen.setdefault(name, extra)
+                caps = [Version(s.version) for s in req.specifier if s.operator == "<"]
+                if not any(s.operator == ">=" for s in req.specifier):
+                    problems.append(f"{name}: {plugin}'s {extra} extra needs a lower bound")
+                elif name in locked and caps[:1] != [next_major(Version(locked[name]))]:
+                    problems.append(
+                        f"{name}: {plugin}'s {extra} extra should cap it on the next major "
+                        f"(<{next_major(Version(locked[name]))})"
+                    )
+    return problems
+
+
+def test_plugin_bounds_names_a_package_bounded_twice_or_capped_past_its_next_major():
+    plugin = {
+        "project": {
+            "name": "toft-files",
+            "optional-dependencies": {
+                "excel": ["openpyxl>=3.1,<4", "defusedxml>=0.7,<1"],
+                "xml": ["defusedxml>=0.7,<1"],
+                "pdf": ["pypdf", "toft-files[xml]"],
+            },
+        }
+    }
+    assert plugin_bounds({"files": plugin}, {"defusedxml": "0.7.1", "openpyxl": "3.1.5"}) == [
+        "defusedxml: files's excel extra should cap it on the next major (<0.8)",
+        "defusedxml: files bounds it in its excel and xml extras; bound it in one, and name "
+        "that extra in the other (toft-files[excel])",
+        "defusedxml: files's xml extra should cap it on the next major (<0.8)",
+        "pypdf: files's pdf extra needs a lower bound",
+    ]
+
+
+def test_every_plugin_bounds_its_extras_by_the_rules():
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
+    plugins = {
+        folder.name: tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+        for folder in sorted((ROOT / "plugins").iterdir())
+        if (folder / "pyproject.toml").is_file()
+    }
+    assert "files" in plugins
+    assert plugin_bounds(plugins, locked) == []
