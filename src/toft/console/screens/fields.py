@@ -60,11 +60,13 @@ def field_of(f: FieldInfo) -> Report:
 
 
 def usage(info: OperationInfo, fields: Sequence[FieldInfo]) -> str:
-    """The operation as a command with its positional words: `toft artifacts tag ID TAGS ...`."""
+    """The operation as a command with its positional words: `toft artifacts tag ID TAGS ...`, and
+    `toft storage trash SCOPE [PATH]` where one may be left out."""
     words = [TOFT, *info.name.split(".")]
     for f in (f for f in fields if f.positional):
         several = [flag(f), "..."] if list_type(f.type) is not None else [flag(f)]
-        words += [PASS_ON, *several] if f.rest else several
+        word = " ".join([PASS_ON, *several] if f.rest else several)
+        words.append(word if f.required else f"[{word}]")
     return " ".join(words)
 
 
@@ -207,7 +209,7 @@ def _takes(f: FieldInfo) -> tuple[str, str]:
         return "a number", "Type a number, such as 0.5."
     if OutsidePath in members:
         return "a path", "Type a path of this machine."
-    return "a text", "Type it, or '' for an empty text."
+    return "a text", "Type it here."
 
 
 _ONE = {int: "a whole number", float: "a number"}

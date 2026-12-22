@@ -20,7 +20,7 @@ const ANSWERS: Answers = {
 }
 type Page = Awaited<ReturnType<typeof open>>
 const shown = (page: Page, within = '') => page.all(`${within} .warnings li`).map((e) => e.textContent?.replace(/\s+/g, ' ').trim())
-const SAID = 'CATALOG_OUTDATED personal’s artifacts are of an older toft Run toft doctor.'
+const SAID = 'CATALOG_OUTDATED personal’s artifacts are of an older toft How to fix: Run toft doctor.'
 
 it.each(['artifacts', `artifacts/${ID}`, 'search?text=sales', 'commands/storage.create', 'runs', 'sessions'])(
   'are shown on %s, once', async (address) => {
@@ -53,6 +53,8 @@ it('are shown in Ctrl+K, which covers the page', async () => {
   await later(500)
   expect(shown(page, '.palette')).toEqual([SAID])
   expect(shown(page)).toHaveLength(1)
+  // under the rows, not among them: a long list would hide it
+  expect(shown(page, '.palette-list')).toEqual([])
 })
 
 it.each(['a page', 'Ctrl+K'])('are said with a level’s count in Global: 0 would be untrue (%s)', async (where) => {

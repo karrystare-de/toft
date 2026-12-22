@@ -1395,7 +1395,7 @@
     },
     "storage.trash": {
       "name": "storage.trash",
-      "usage": "toft storage trash SCOPE PATH",
+      "usage": "toft storage trash SCOPE [PATH]",
       "help": "Move a scope, or a file or folder in one, to the trash.",
       "about": "",
       "tier": "S1",
@@ -1547,7 +1547,7 @@
         {
           "field": "scope",
           "message": "This is required",
-          "hint": "Type it, or '' for an empty text."
+          "hint": "Type it here."
         }
       ],
       "asks": [],

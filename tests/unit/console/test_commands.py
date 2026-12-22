@@ -147,7 +147,8 @@ def test_a_form_says_how_the_command_line_takes_its_positional_params(start):
 
     assert usage("storage.show") == "toft storage show SCOPE"
     assert usage("artifacts.link") == "toft artifacts link SOURCE TYPE TARGET"
-    assert usage("storage.command") == "toft storage command SCOPE -- ARGS ..."
+    assert usage("storage.command") == "toft storage command SCOPE [-- ARGS ...]"
+    assert usage("storage.trash") == "toft storage trash SCOPE [PATH]"
     assert usage("storage.gc") == "toft storage gc"
 
 

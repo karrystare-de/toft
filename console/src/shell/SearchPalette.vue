@@ -237,15 +237,17 @@ const said = computed(() => {
         </div>
         <p v-if="!group.picks.length" class="palette-none">Looking…</p>
       </div>
-      <WarningList :warnings="warnings" />
-      <ErrorBox v-if="failure" :issue="failure" />
-      <p v-else-if="!picks.length && !looked" class="palette-none">
+      <p v-if="!failure && !picks.length && !looked" class="palette-none">
         Nothing is pinned here, and no artifact was opened yet. Type part of a name, or
         <KeyHint keys=">" /> for the operations.
       </p>
-      <p v-else-if="!picks.length && !waiting" class="palette-none">
+      <p v-else-if="!failure && !picks.length && !waiting" class="palette-none">
         Nothing matches “{{ visible(looked) }}”. Try part of a name, a tag, or an operation such as artifacts.link.
       </p>
+    </div>
+    <div v-if="failure || warnings.length" class="palette-besides">
+      <ErrorBox v-if="failure" :issue="failure" />
+      <WarningList :warnings="warnings" />
     </div>
     <div class="palette-foot">
       <span><KeyHint keys="ArrowUp" /> <KeyHint keys="ArrowDown" /> move</span>
