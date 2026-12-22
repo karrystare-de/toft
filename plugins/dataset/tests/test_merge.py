@@ -178,13 +178,13 @@ def test_a_merge_needs_keys(t, dry_run):
 def test_keys_are_columns_of_the_rows_and_of_the_table(t):
     e = error(merge(t, orders().drop_columns(["id"])))
     assert e.code == "INVALID_PARAMS" and "`keys`" in e.hint
-    assert e.message == "`keys` names what is no column of the new rows: id"
+    assert e.message == "`keys` names what is not among the columns the new rows have: id"
     e = error(merge(t, orders(), "idd"))
     assert e.code == "INVALID_PARAMS" and "Did you mean `id`?" in e.hint
     e = error(merge(t, orders().append_column("code", pa.array([1, 2])), "id", "code"))
     assert (e.code, e.message) == (
         "INVALID_PARAMS",
-        "`keys` names what is no column of sales.orders: code",
+        "`keys` names what is not among the columns sales.orders has: code",
     )
     assert "`keys`" in e.hint and "id, amt, ts, note" in e.hint
     assert shown(t)["version"] == 0
@@ -439,6 +439,23 @@ def test_a_table_that_takes_appends_only_refuses_an_update(s):
     deltalake.write_deltalake(folder(s, "t"), keyed([1], "old"), configuration=config)
     e = error(merge(s, keyed([1], "new"), "k", table="sales.t"))
     assert e.code == "TABLE_NOT_WRITTEN" and tags(s) == ["old"]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_table_with_a_file_missing_is_not_merged_into(t, dry_run):
+    """Its rows would be lost, or added again. An append reads none, and is still taken."""
+    (file,) = (lake_folder(t) / "orders").glob("*.parquet")
+    file.unlink()
+    assert error(merge(t, with_ids(1), dry_run=dry_run)).code == "TABLE_UNREADABLE"
+    assert ok(write(t, TABLE, with_ids(1), dry_run=dry_run)).report["version"] == 1
+
+
+def test_a_table_that_logs_its_changes_is_merged(s):
+    """Delta's change data feed: a merge writes the rows it changed beside the table's."""
+    config = {"delta.enableChangeDataFeed": "true"}
+    deltalake.write_deltalake(folder(s, "t"), keyed([1, 2], "a", "b"), configuration=config)
+    ok(merge(s, keyed([2, 3], "new", "new"), "k", table="sales.t"))
+    assert tags(s) == ["a", "new", "new"]
 
 
 # -- its columns ----------------------------------------------------------------------------

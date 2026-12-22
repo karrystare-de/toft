@@ -59,6 +59,7 @@ import toft
 s = toft.init()
 s.dataset.write("sales.orders", value=table)  # append; the first write makes it
 s.dataset.write("sales.orders", value=table, mode="overwrite")
+s.dataset.write("sales.orders", value=changes, mode="merge", keys=["id"])  # update or add
 orders = s.dataset["sales.orders"]  # or toft.dataset["sales.orders"]
 first = s.dataset.fetch_all(table="sales.orders@0")
 cur = s.dataset.fetch_many(table="sales.orders", size=1000)  # a cursor main holds
@@ -76,6 +77,7 @@ the write runs in the job's runtime, as a child its plan granted:
 
 ```sh
 toft dataset fetch-all sales.raw --to sales.orders
+toft dataset fetch-all sales.changes --to sales.orders --mode merge --keys id
 toft dataset tables --lake sales
 toft dataset show sales.orders            # version, rows, columns, level, note, contract
 toft dataset history sales.orders         # each commit with the run that made it
@@ -111,6 +113,44 @@ toft dataset restore TRASH_ID
   `TABLE_NOT_WRITTEN`, naming the exception's type only.
 - **Not installed.** Main gets the plugin with its `main` extra (`uv sync --extra main`); a
   runtime gets its drivers with the `dataset` feature (`toft runtimes install RUNTIME dataset`).
+
+### Merging rows by key
+
+`mode="merge"` puts each new row in place of the table's rows with the same `keys`, and adds it
+when there is none. It is Delta's merge: a match updates every column, and rows of the table
+that no new row matches stay as they are. Merging the same rows again changes nothing, so a
+merge that was cut short is safe to run again.
+
+- **Keys.** One or more columns that both the new rows and the table have, in whatever case. No
+  `keys`, one that is missing on either side, one named twice and one of lists or structs are
+  `INVALID_PARAMS`. The other columns must be the table's too, as for an append.
+- **Which keys are the same.** The values as the table keeps them: text by its exact characters
+  (`a`, `A` and `a ` are three), a decimal by its number, a timestamp by its moment, to the
+  microsecond. Null is a key like any other, so a new row whose key is null takes the place of
+  the table's. `NaN` is `NaN`, and `-0.0` is `0.0`. (In a table another tool partitioned by a
+  text column, Delta keeps an empty text there as null.)
+- **A key comes once among the new rows.** Two rows with one key are `MERGE_DUPLICATE_KEYS`, and
+  nothing is written. A key the *table* has twice is updated twice, and stays twice: a `unique`
+  contract keeps that from happening.
+- **One merge at a time.** A merge holds the table's write lock, contract or not, so two of them
+  can't both add the same new row. An append or overwrite of a table with no contract waits for
+  no lock. When one commits while a merge runs, or another tool does, the merge begins again
+  with the table as it is then, five times at most (`TABLE_BUSY`).
+- **Memory and time.** Every row of a file that may hold a match is in memory at once, the wide
+  columns too, and such a file is written again whole. 100,000 rows merged into 5 million
+  (120 MiB of files) took 2.5 s and 1.2 GB; an append of them, 0.4 s and 0.13 GB. 10,000 rows
+  of 5,000 characters merged all over a table of 200,000 (1 GB of files) took 3.7 s and 2.6 GB,
+  an append 0.5 s and 0.4 GB. When the keys lay in the newest rows only, 1.3 s and 0.5 GB. So
+  count on 0.6 GB and twice what the rows of those files take unpacked, and merge into a table
+  much larger than your memory by a key that grows with time. toft sets no limit: a merge that
+  needs more memory than there is can end the process it runs in. The table stays as it was.
+- **Ctrl-C** stops a merge within a second while it tests the rows. While deltalake writes, it is
+  answered once that is done: the run is recorded as cancelled, though its version may be in
+  `toft dataset history`. A process that is killed leaves the table as it was, and at most some
+  files no version names.
+- **No rows** make no version. The report's `rows` are the new rows it was given, and so are the
+  `rows` of a merge in the history. deltalake writes the smallest and the largest new key into
+  the table's log, as it does of every column of each file; `history` never shows them.
 
 ### SQL over lake tables
 
@@ -277,13 +317,13 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
 ```
 
 - **What is checked.** The table as the write would leave it: an append's rows with those
-  there already, an overwrite's alone. Every rule reads that whole table, so a write to a
+  there already, an overwrite's alone, a merge's with those it does not replace. Every rule reads that whole table, so a write to a
   large table with a contract costs a scan. A failed `error` rule refuses the write
   (`CONTRACT_FAILED`), and nothing is committed; a failed `warn` rule is a
   `CONTRACT_WARNING`. So is a `warn` rule that cannot run (an overwrite dropped its column, or
   its other table is gone); an `error` rule that cannot run refuses the write. A dry run
-  checks too. A table with no contract is written as before: no scan, no DuckDB, no wait for
-  another write.
+  checks too. An append or overwrite of a table with no contract needs none of this: no scan,
+  no DuckDB, no wait for another write.
 - **Every write is checked**, wherever it runs (main or a job): `write`, and any module's
   `fetch-all --to`. The rows' level is refused first (`CLASSIFICATION_BLOCKED`), then their
   columns (`SCHEMA_MISMATCH`), then the contract.
@@ -299,7 +339,8 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   whose table got another contract after it was planned is `CONTRACT_CHANGED`, before it
   writes a row: run it again. A table dropped just as a write began is `TABLE_GONE`, never
   made again.
-- **One checked write at a time.** A second one waits up to a minute, then is `TABLE_BUSY`.
+- **One checked write, or merge, at a time.** A second one waits up to a minute, then is
+  `TABLE_BUSY`.
 - **The locks** are files in the lake's folder, in `toft.locks/`. They end with their process,
   however that ends, so nothing is left to clean up. Leave that folder there.
 - **They follow the table.** A new alias or a renamed scope keeps them; `drop` hides them and

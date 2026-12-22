@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 # to= passes `classification`); a value from the top level is internal.
 VALUE_LEVEL = Classification.INTERNAL
 NOT_GRANTED = "NOT_GRANTED"  # a job's answer to an ask its plan did not make (toft.dispatch)
-MERGE_TRIES = 5  # how often a merge begins again as the table changes under it
+MERGE_TRIES = 5  # how often a merge begins with a table that changes under it each time
 
 
 def delta_engine() -> Any:
@@ -126,10 +126,9 @@ class Write(DatasetHandler):
     writes nothing and fails the call with CONTRACT_FAILED, the verdicts in its report
     (`report["verdicts"]`, with sample rows); a failed warn-level rule writes, with a
     CONTRACT_WARNING. A dry run checks the contract too. Such a table takes one write at a
-    time, and any table one merge: another waits for the first (TABLE_BUSY after a minute). The
-    contract, and the
-    table's place, stay as they are until a write has committed; a job whose contract changed
-    after it was planned is CONTRACT_CHANGED.
+    time, and any table one merge: another waits for the first (TABLE_BUSY after a minute).
+    The contract, and the table's place, stay as they are until a write has committed; a job
+    whose contract changed after it was planned is CONTRACT_CHANGED.
 
     The report's `version` is the version the write made (in a dry run, would make); on
     CONTRACT_FAILED it is the table's current version, as nothing was written. Its `created`

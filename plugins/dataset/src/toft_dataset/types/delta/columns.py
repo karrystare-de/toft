@@ -226,15 +226,15 @@ def key_columns(
     import pyarrow as pa
 
     columns = {field.name.lower(): field for field in given}
-    sides = [("the new rows", given)] + ([(table, current)] if current is not None else [])
-    for side, schema in sides:
-        names = {name.lower(): name for name in schema.names}
-        if missing := [key for key in keys if key.lower() not in names]:
-            near = "".join(f"{did_you_mean(key, schema.names)} " for key in missing).lstrip()
+    for schema, side in ((given, "the new rows have"), (current, f"{table} has")):
+        names = [] if schema is None else schema.names
+        lower = {name.lower() for name in names}
+        if schema is not None and (missing := [k for k in keys if k.lower() not in lower]):
+            near = "".join(f"{did_you_mean(key, names)} " for key in missing).lstrip()
             raise _bad_keys(
-                f"names what is no column of {side}: {', '.join(missing)}",
-                f"{near}`keys` are columns of both the new rows and the table; {side} "
-                f"{'has' if schema is current else 'have'}: {', '.join(schema.names)}.",
+                f"names what is not among the columns {side}: {', '.join(missing)}",
+                f"{near}`keys` are columns of both the new rows and the table; {side}: "
+                f"{', '.join(names)}.",
             )
     found = [columns[key.lower()] for key in keys]
     names = [field.name for field in found]

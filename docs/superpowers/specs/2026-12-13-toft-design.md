@@ -3683,8 +3683,9 @@ copied. Each rule gives one `Verdict`.
   pipeline write, and anything else that writes the table (they all go through
   `dataset.write`). There is no bypass flag. A link in a lake is no table for any operation
   (`TABLE_IS_LINK`), as writing through one would change the table it leads to under a name
-  that has no contract *(ticket 34)*. A write to a table with no contract opens no
-  DuckDB and waits for no other write: it is as it was before contracts.
+  that has no contract *(ticket 34)*. An append or overwrite of a table with no contract opens
+  no DuckDB and waits for no other write: it is as it was before contracts. *(Ticket 87)* A
+  merge does both, contract or not.
 - **The key.** A note and a contract are one catalog entry, keyed by the lake's scope id and
   the table's folder name, never by `alias.table`: `storage mark --alias` and
   `storage rename` keep them, and a new lake given an old alias inherits nothing. `show`
@@ -3718,7 +3719,8 @@ copied. Each rule gives one `Verdict`.
   write:
   - **append:** existing plus new rows;
   - **overwrite:** the new rows;
-  - **merge:** the merged result (with merge itself, Task 44).
+  - **merge:** the existing rows no new row matches, and each new row once, or as often as
+    the table has its key: a merge updates every match *(ticket 87)*.
 
   It does this for every rule, before committing, in the same sandboxed DuckDB *(call: one
   meaning for every rule; checking a large table costs a scan per write, which is
@@ -3744,10 +3746,10 @@ copied. Each rule gives one `Verdict`.
   - *The OS frees a lock* when its process ends, so a writer that was killed, or lost, blocks
     nobody, and no run history is read to tell who is writing.
   - *A dry run* commits nothing, so it holds nothing.
-- **One checked write at a time.** A write to a table with a contract also holds the table's
-  write lock from the schema check, after its rows are staged, to after the commit, so two
-  writers cannot both pass a `unique` rule with the same rows. The second waits up to a
-  minute, then gets `TABLE_BUSY`.
+- **One checked write at a time.** A write to a table with a contract, and every merge, also
+  holds the table's write lock from the schema check, after its rows are staged, to after the
+  commit, so two writers cannot both pass a `unique` rule with the same rows, nor both add a
+  new key. The second waits up to a minute, then gets `TABLE_BUSY`.
 - **What a contract does not stop.** It is a check, not a permission: anyone who can write
   the lake's folder can change a table without toft.
 - **The rows are read once.** A `RecordBatchReader` value is spooled to Parquet in the call's
@@ -3829,8 +3831,9 @@ docs.
   naming the newest, before deltalake looks for it (it can search for a huge N for minutes);
   an older N whose log entry is gone is the same code.
 - **`dataset.write`** (S1):
-  - `merge` is refused while planning with `MERGE_NOT_YET` (use append or overwrite; Task 44
-    builds merge), and `keys` with another mode with `KEYS_NEED_MERGE`.
+  - `merge` without `keys` is refused while planning with `INVALID_PARAMS`, and `keys` with
+    another mode with `KEYS_NEED_MERGE`. How it merges is under "Settled when it was built
+    (ticket 87)".
   - The value is a `pyarrow.Table` (or `RecordBatch`) from the top level, and may be a
     `pyarrow.RecordBatchReader` only from an operation running in the same runtime: a
     top-level value travels to the runtime as an Arrow file. Anything else is
@@ -3857,7 +3860,7 @@ docs.
     operation sets (Task 18b), else `internal` for a top-level value. `check_classification`
     compares it with the lake's level in `plan()` (PR 6a review: `CLASSIFICATION_BLOCKED`
     comes before a runtime starts, a value is sent or an SQL fetch's query runs; explain
-    refuses it as it refuses `MERGE_NOT_YET`), and again in the runtime.
+    refuses it as it refuses a merge without `keys`), and again in the runtime.
   - A value with no columns is `NO_COLUMNS` (INVALID_INPUT, hint "Pass a table with at
     least one column."), before Delta sees it *(PR 7a1 final review)*. *(Final fix:)* Delta
     takes `a` and `A` as one column, so names repeated exactly or ignoring case, among the
@@ -3919,7 +3922,7 @@ docs.
   `dataset.show(table)` reports `table`, `lake`, `scope`, `version`, `rows`, `files`, `bytes`,
   `columns` (`name`, `type`), `level` and `artifact_id`, from the Delta log; it never reports
   a file's minimum and maximum values. `dataset.history(table, limit=50)` reports `versions`
-  (`version`, `at`, `operation`, `rows` added, `run_id`), newest first, never an operation's
+  (`version`, `at`, `operation`, `rows` written, `run_id`), newest first, never an operation's
   parameters, which can hold values.
 - **In core and storage.** `FetchHandler.source_classification(params)` sets the level of what
   `fetch_one` and `fetch_all` return. An open cursor's batches carry no level (`BatchMessage`
@@ -4841,9 +4844,32 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
       counted, and the warning `TIMESTAMP_TRUNCATED` names each column and how many values,
       on a first write and an append, and through `fetch_all(to=)`.
 
-  Merge is not built (`MERGE_NOT_YET`), so append is the only path that reaches a table's
-  rows with other types. A table's schema is read from its log (`pa.schema(table.schema()
+  A merge takes the types an append takes *(ticket 87)*: no other path reaches a table's rows
+  with other types. A table's schema is read from its log (`pa.schema(table.schema()
   .to_arrow())`), which lists no data file.
+
+#### Settled when it was built (ticket 87)
+
+`dataset.write(mode="merge", keys=...)`, and the pipeline's `write` step with both.
+
+- **One idea of a match.** deltalake merges, and DuckDB tests the contract and looks for a key
+  that two new rows share, so both must find the same keys equal: null is null, any `NaN` is
+  any other, `-0.0` is `0.0`, and everything else is its exact value once the rows are cast to
+  the table's types. deltalake compares a `NaN`'s bits, so a float key goes through `nanvl`.
+  A null needs `IS NOT DISTINCT FROM`, for which deltalake reads and holds every file, so only
+  a key with a null among the new rows gets it. Null matches null, unlike in SQL, so that the
+  same merge twice changes nothing.
+- **Every merge stages its rows**, as a checked write does: a key two new rows share is
+  `MERGE_DUPLICATE_KEYS` before the write lock is taken, by the key columns' names and a count.
+- **It commits only on the version it looked at**, by the table's own id and its number, with no
+  retry of deltalake's: that one commits an insert after another's delete, and a new table
+  after another's. When the table changed, by an append that takes no lock or by another tool,
+  the merge and its contract's test begin again, five times at most (`TABLE_BUSY`).
+- **deltalake holds in memory every row of the files it reads** (some 0.6 GB and twice what
+  those rows take). Its `max_spill_size` hardly lowered that and spills to the OS's temp
+  folder, so it is not used. The plugin's README has the numbers.
+- **Its predicate holds values**: the smallest and the largest new key, in the table's log.
+  `dataset.history` reports the rows a merge was given, and never the operation's parameters.
 
 #### Settled when it was built (Task 24b)
 

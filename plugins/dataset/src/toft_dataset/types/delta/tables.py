@@ -383,7 +383,7 @@ def fit_for_write(
     fit the table's (`require_append_fits`), once a merge's `keys` are among them
     (`key_columns`); then the rows' types are tried on an empty copy of the table in
     `scratch` (a writable folder of the call's own), where deltalake refuses missing and
-    extra columns."""
+    extra columns. A merge needs the table's files too (`refuse_missing_files`)."""
     if not exists(found):
         named = key_columns(found.ref.name, keys, schema, None)
         return Writable(0, Fit(found.ref.name, schema, None), keys=named)
@@ -394,6 +394,8 @@ def fit_for_write(
         return Writable(version + 1, Fit(found.ref.name, schema, None), table_id)
     current = _schema(table)
     named = key_columns(found.ref.name, keys, schema, current)
+    if mode == "merge":  # it reads the table's files, and an append none
+        refuse_missing_files(found, table)
     fit = Fit(found.ref.name, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
     require_append_fits(found, current, schema)
     # nothing to remove afterwards: the call's scratch folder goes with the call

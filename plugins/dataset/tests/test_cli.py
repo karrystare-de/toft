@@ -127,6 +127,20 @@ def test_fetch_all_to_writes_a_table_from_the_cli(tenant, run):
     assert ok(tenant.dispatch("dataset.fetch_all", table="sales.orders")).value.num_rows == 4
 
 
+def test_fetch_all_to_merges_by_key_from_the_cli(tenant, run):
+    ok(write(tenant, "sales.orders", orders(2)))
+    ok(write(tenant, "sales.raw", orders(4, note="new")))
+    to = ("dataset", "fetch-all", "sales.raw", "--to", "sales.orders", "--mode", "merge")
+    code, out, err = run(*to)
+    assert code != 0 and "INVALID_PARAMS" in out + err and "--keys" in out + err
+    code, out, _ = run("--json", *to, "--keys", "id")
+    assert code == 0, out
+    written = json.loads(out)["report"]["written"]
+    assert (written["mode"], written["version"], written["rows"]) == ("merge", 1, 4)
+    rows = ok(tenant.dispatch("dataset.fetch_all", table="sales.orders")).value.to_pylist()
+    assert sorted((r["id"], r["note"]) for r in rows) == [(i, "new") for i in range(4)]
+
+
 def test_fetch_all_sql_queries_the_lakes_from_the_cli(tenant, run):
     ok(write(tenant, "sales.orders", orders(3)))
     code, out, _ = run("--json", "dataset", "fetch-all", "--sql", "select * from sales.orders")
