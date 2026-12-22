@@ -13,6 +13,7 @@ from toft import modules
 from toft.cli import main
 from toft.core.scoped_paths import ScopedPath
 from toft.session import Session
+from toft.storage.handlers import TempCreate
 from toft.testing import INLINE_RUNTIMES, inline_session, without_runtimes
 
 from .files_helpers import ok
@@ -72,3 +73,17 @@ def full_disk(monkeypatch) -> Callable[[], None]:
         monkeypatch.setattr(ScopedPath, "open", full)
 
     return fill
+
+
+@pytest.fixture
+def temps_made(monkeypatch) -> list[str]:
+    """The purpose of each temp scope made from here on (run history keeps none of them)."""
+    made: list[str] = []
+    real = TempCreate.on_handle
+
+    def on_handle(self, request):
+        made.append(request.params.purpose)
+        return real(self, request)
+
+    monkeypatch.setattr(TempCreate, "on_handle", on_handle)
+    return made

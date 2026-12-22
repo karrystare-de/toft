@@ -11,9 +11,10 @@ from __future__ import annotations
 import errno
 import importlib
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from toft.core.classification import DEFAULT_LEVEL
 from toft.core.errors import ErrorCategory, HandlerError
@@ -165,10 +166,17 @@ def _arrow_stream(operation: str, value: Any) -> pa.RecordBatchReader:
 
 
 def _write(fmt: RowFormat, stream: pa.RecordBatchReader, staged: ScopedPath) -> int:
-    """The value as the file `staged`; how many rows. A full disk is DISK_FULL."""
+    """The value as the file `staged`; how many rows."""
+    with onto_disk(staged) as sink:
+        return fmt.write(_batches(stream), sink, schema=stream.schema)
+
+
+@contextmanager
+def onto_disk(staged: ScopedPath) -> Iterator[IO[bytes]]:
+    """`staged`, a file in the call's temp scope, open to write; a full disk is DISK_FULL."""
     try:
         with staged.open("wb") as sink:
-            return fmt.write(_batches(stream), sink, schema=stream.schema)
+            yield sink
     except OSError as exc:
         if exc.errno != errno.ENOSPC:
             raise

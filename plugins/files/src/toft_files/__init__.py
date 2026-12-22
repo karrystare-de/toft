@@ -5,7 +5,7 @@ a table written as any of them, in main."""
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec
-from toft_files import handlers, writing
+from toft_files import handlers, packing, showing, unpacking, writing
 from toft_files.configs import FilesConfig
 from toft_files.facade import FilesFacade
 
@@ -13,7 +13,13 @@ from toft_files.facade import FilesFacade
 MODULE = ModuleSpec(
     "files",
     FilesConfig,
-    (*handlers.HANDLERS, *writing.HANDLERS),
+    (
+        *handlers.HANDLERS,
+        *showing.HANDLERS,
+        *writing.HANDLERS,
+        *packing.HANDLERS,
+        *unpacking.HANDLERS,
+    ),
     facade=FilesFacade,  # s.files.write(table, ...)
 )
 

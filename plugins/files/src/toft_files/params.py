@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from toft.core.classification import Classification
+from toft.core.params import Params
 from toft.dispatch import (
     CsvOptions,
     ExcelOptions,
@@ -15,7 +16,7 @@ from toft.dispatch import (
     ParquetOptions,
     XmlOptions,
 )
-from toft.dispatch.files import FileFormat
+from toft.dispatch.files import IF_EXISTS_FIELD, FileFormat, IfExists
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -35,6 +36,90 @@ class SourceParams(FileSource):
 
 def _options(what: str, example: str) -> Any:
     return field(default_factory=dict, metadata={"help": f"{what}, as JSON, e.g. {example}."})
+
+
+SCOPE = {"help": "The storage scope.", "positional": True, "complete": "scope"}
+
+
+@dataclass(frozen=True, kw_only=True)
+class ShowParams(Params):
+    """The one file files.show looks at."""
+
+    scope: str = field(metadata=SCOPE)
+    dir: str = field(default="", metadata={"help": "The folder inside the scope."})
+    name: str = field(
+        metadata={
+            "help": "The file name, or DIR/NAME.",
+            "positional": True,
+            "complete": "file",  # the scope's files, by their paths in it
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnpackParams(Params):
+    """The archive files.unpack reads, and where its members go."""
+
+    scope: str = field(metadata=SCOPE)
+    dir: str = field(default="", metadata={"help": "The folder inside the scope."})
+    name: str = field(
+        metadata={
+            "help": "The archive (.zip, .tar, .tgz, .tar.gz, ...), or DIR/NAME.",
+            "positional": True,
+            "complete": "file",
+        }
+    )
+    to_scope: str = field(
+        metadata={"help": "The storage scope to unpack into.", "complete": "scope"}
+    )
+    to_dir: str = field(
+        default="",
+        metadata={
+            "help": "The folder inside it, made if missing; may use {date}, {time} and {run_id}."
+        },
+    )
+    if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
+    dry_run: bool = field(
+        default=False, metadata={"help": "List what would be written or skipped; write nothing."}
+    )
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={"help": "Write the members up to this level into a laxer scope, once."},
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PackParams(FileTarget):
+    """What files.pack puts in its zip (on the CLI `SCOPE DIR NAME...`) and where the zip goes:
+    `FileTarget`, whose `to_name` is the archive's."""
+
+    scope: str = field(metadata={**SCOPE, "help": "The storage scope holding the files."})
+    dir: str = field(
+        default="",
+        metadata={
+            "help": "The folder inside the scope that holds them; it comes before the names, "
+            "and . is the scope's top folder (toft files pack raw . a.csv).",
+            "positional": True,
+        },
+    )
+    names: tuple[str, ...] = field(
+        metadata={
+            "help": "Files, folders (packed with everything in them) or patterns (*.csv) in "
+            "the folder.",
+            "positional": True,
+        }
+    )
+    to_name: str | None = field(
+        default=None,
+        metadata={
+            "help": "The zip's name, ending in .zip; may use {date}, {time} and {run_id} "
+            "(default: the folder's name, or the scope's, with .zip)."
+        },
+    )
+    allow_classification: Classification | None = field(
+        default=None,
+        metadata={"help": "Write the zip up to this level into a laxer scope, once."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

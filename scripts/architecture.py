@@ -141,7 +141,7 @@ SCOPED_PATH_FIX = (
 # path's own open() (files' reader opens each file through it, naming what it refuses), and
 # a file in memory, which no path leads to
 HANDLE_MAKERS = frozenset({"toft_files.reading.opened", "io.BytesIO"})
-HANDLE_TYPES = ("IO", "BinaryIO")  # a param annotated so is an open file, never a path
+HANDLE_TYPES = ("IO", "BinaryIO")  # what is annotated so is an open file, never a path
 # calls that build a path from a value: a concrete pathlib path, or os.path's joins
 BUILDERS = frozenset(
     {
@@ -183,10 +183,11 @@ _READ, _WRITE, _MODE = Role.READ, Role.WRITE, Role.MODE
 FILE_CALLS: dict[str, tuple[Arg, ...]] = {
     **{name: _args(_MODE, "file") for name in ("open", "io.open", "builtins.open", "io.FileIO",
                                                 "zipfile.ZipFile")},
-    **{name: _args(_MODE, "filename") for name in ("codecs.open", "gzip.open", "gzip.GzipFile",
+    **{name: _args(_MODE, "filename") for name in ("codecs.open", "gzip.open",
                                                     "bz2.open", "bz2.BZ2File", "lzma.open",
                                                     "lzma.LZMAFile")},
-    **{name: (Arg(0, "name", _MODE, needed=False),)  # or fileobj=, an open file
+    "gzip.GzipFile": (Arg(0, "filename", _MODE, needed=False),),  # or fileobj=, an open file
+    **{name: (Arg(0, "name", _MODE, needed=False),)  # the same
        for name in ("tarfile.open", "tarfile.TarFile")},
     "sqlite3.connect": _args(_WRITE, "database"),  # it makes the file, and its journal
     "os.open": _args(_MODE, "path"),
@@ -916,12 +917,11 @@ class _Unit:
                 self.tenants.add(found.arg)
             elif isinstance(found, ast.arg) and _names_type(found.annotation, HANDLE_TYPES):
                 self.handles.add(found.arg)
-            elif (
-                isinstance(found, ast.AnnAssign)
-                and isinstance(found.target, ast.Name)
-                and _annotated(found.annotation)
-            ):
-                self.scoped.add(found.target.id)
+            elif isinstance(found, ast.AnnAssign) and isinstance(found.target, ast.Name):
+                if _annotated(found.annotation):
+                    self.scoped.add(found.target.id)
+                elif _names_type(found.annotation, HANDLE_TYPES):
+                    self.handles.add(found.target.id)
 
     def _storage_path(self, node: ast.expr) -> bool:
         """A `<x>.dispatch("storage.path", ...)` call, or a name holding its result."""
@@ -1005,7 +1005,7 @@ class _Unit:
     def is_handle(self, node: ast.expr) -> bool:
         """An open file, not a path: what a ScopedPath's own `open()` gives (or a
         HANDLE_MAKERS call), or a FILE_CALLS opener's result (that call is checked where it
-        is made), or a name holding one, a param annotated as one (`IO[bytes]`) included."""
+        is made), or a name holding one, or annotated as one (`sink: IO[bytes]`)."""
         if isinstance(node, ast.Name):
             return node.id in self.handles
         if not isinstance(node, ast.Call):
@@ -1166,10 +1166,24 @@ class _Unit:
         """Whether a program may be given `value`: a constant, or a write form."""
         return isinstance(value, ast.Constant) or self.form(value) is Role.WRITE
 
+    def _annotations(self) -> Iterator[ast.expr]:
+        """Every annotation in the unit: of params, of what a function returns, of names."""
+        for node in ast.walk(self.node):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                found = node.returns
+            elif isinstance(node, ast.arg | ast.AnnAssign):
+                found = node.annotation
+            else:
+                continue
+            if found is not None:
+                yield found
+
     def _passed_as_values(self) -> Iterator[tuple[int, str]]:
         """A file or process call named without being called (`partial(open, ...)`,
-        `map(os.remove, ...)`): the checker can't see what it is later given."""
+        `map(os.remove, ...)`): the checker can't see what it is later given. A type in an
+        annotation (`z: zipfile.ZipFile`) is given nothing."""
         called = {id(n.func) for n in ast.walk(self.node) if isinstance(n, ast.Call)}
+        called |= {id(n) for a in self._annotations() for n in ast.walk(a)}
         for node in ast.walk(self.node):
             if (
                 isinstance(node, ast.Name | ast.Attribute)
