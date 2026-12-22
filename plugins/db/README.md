@@ -85,4 +85,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 - **Secrets.** A password is read from the vault for the one call that connects, and
   never appears in a report, an error, run history or a log. Errors name the driver's
   code (ORA-01017, SQLSTATE 28P01), never its message, which may hold a host or a login.
+  A PostgreSQL failure on this side has no code and names none: no route
+  (`DB_UNREACHABLE`), SSL (`DB_SSL_FAILED`) or a Kerberos login the server asked for
+  (`DB_GSSAPI_FAILED`).
 <!-- notes: end -->

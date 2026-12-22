@@ -170,27 +170,40 @@ def test_each_oracle_refusal_has_its_own_code(s, erp, oracle, words, code, named
     assert named in said and DRIVER_WORDS not in said  # its code, never its words
 
 
+AT = f'connection to server at "{DRIVER_WORDS}", port 5432 failed:'  # libpq's words first
+
+
 @pytest.mark.parametrize(
-    ("raised", "code"),
+    ("words", "code", "named"),
     [
+        (f"{AT} Connection refused", "DB_UNREACHABLE", None),  # this side's: no SQLSTATE
+        (f"server closed the connection {DRIVER_WORDS}", "DB_UNREACHABLE", None),
+        (f'FATAL:  database "{DRIVER_WORDS}" does not exist', "DB_SETTINGS_WRONG", "3D000"),
+        (f'FATAL:  role "{DRIVER_WORDS}" does not exist', "LOGIN_FAILED", "28000"),
         (
-            PgOperationalError(
-                f'connection to server at "{DRIVER_WORDS}" failed: Connection refused'
-            ),
-            "DB_UNREACHABLE",
+            f'{AT} FATAL:  no pg_hba.conf entry for host "{DRIVER_WORDS}", SSL off',
+            "LOGIN_FAILED",  # the server's refusal, though it names SSL
+            "28000",
         ),
-        (
-            PgOperationalError(f'FATAL:  database "{DRIVER_WORDS}" does not exist'),
-            "DB_SETTINGS_WRONG",
-        ),
-        (PgOperationalError(f'FATAL:  role "{DRIVER_WORDS}" does not exist'), "LOGIN_FAILED"),
-        (PgOperationalError(f"server closed the connection {DRIVER_WORDS}"), "DB_UNREACHABLE"),
+        (f"{AT} SSL error: certificate verify failed", "DB_SSL_FAILED", None),
+        (f"{AT} server does not support SSL, but SSL was required", "DB_SSL_FAILED", None),
+        (f"{AT} GSSAPI continuation error: Unspecified GSS failure", "DB_GSSAPI_FAILED", None),
+        (f"{AT} SSPI continuation error: {DRIVER_WORDS}", "DB_GSSAPI_FAILED", None),
+        (f"something odd {DRIVER_WORDS}", "DB_FAILED", None),
     ],
 )
-def test_each_postgres_refusal_has_its_own_code(s, shop, postgres, raised, code):
-    postgres.login_error = raised
+def test_each_postgres_refusal_has_its_own_code(s, shop, postgres, words, code, named):
+    """A server's refusal names its SQLSTATE; a failure on this side (no route, SSL,
+    Kerberos) has none, so none is named, and each hint is about its own failure."""
+    postgres.login_error = PgOperationalError(words)
     error = failed(s.dispatch("db.probe", profile=shop), code)
-    assert DRIVER_WORDS not in error.message + error.hint
+    said = error.message + error.hint
+    assert DRIVER_WORDS not in said
+    assert (f"SQLSTATE {named}" in said) if named else ("SQLSTATE" not in said)
+    if code in ("DB_SSL_FAILED", "DB_GSSAPI_FAILED"):
+        assert "VPN" not in error.hint
+    if named is None:
+        assert "Look the code up" not in error.hint
 
 
 @pytest.mark.parametrize(

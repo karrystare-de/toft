@@ -17,6 +17,8 @@ class Refusal(StrEnum):
     LOGIN = "login"  # the user, the password or the account
     SETTINGS = "settings"  # the server has no such service or database
     NETWORK = "network"  # the server could not be reached, or dropped the connection
+    ENCRYPTION = "encryption"  # SSL: the handshake, a certificate, or SSL one side requires
+    KERBEROS = "kerberos"  # the server asked for a Kerberos (GSSAPI, SSPI) login
     PERMISSION = "permission"  # the login may not read what was asked
     TIMEOUT = "timeout"  # a call took longer than its timeout, or was cancelled
     OTHER = "other"
@@ -55,6 +57,24 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
             f"Check its host and port (toft vault show {word(profile)}) and that this machine "
             "can reach them (a VPN, a firewall); then run it again.",
         )
+    if kind is Refusal.ENCRYPTION:
+        return HandlerError(
+            ErrorCategory.EXTERNAL,
+            "DB_SSL_FAILED",
+            f"the connection to the database of profile {profile!r} failed in SSL: {said}",
+            "The server and this connection disagree on SSL, or the server's certificate is "
+            "not trusted. A db profile connects with the driver's SSL defaults and has no SSL "
+            "setting: ask the database's administrator what the server requires.",
+        )
+    if kind is Refusal.KERBEROS:
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "DB_GSSAPI_FAILED",
+            f"the database of profile {profile!r} asked for a Kerberos login: {said}",
+            "A db profile logs in with a user and a password: ask the database's "
+            "administrator for a pg_hba.conf rule that takes a password for this user "
+            "(scram-sha-256).",
+        )
     if kind is Refusal.PERMISSION:
         return HandlerError(
             ErrorCategory.PERMISSION,
@@ -75,7 +95,10 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
         ErrorCategory.EXTERNAL,
         "DB_FAILED",
         f"the database of profile {profile!r} failed the call: {said}",
-        "Look the code up in the database's documentation; run it again once it is fixed.",
+        "Look the code up in the database's documentation; run it again once it is fixed."
+        if code
+        else "Run it again; if it fails again, ask the database's administrator what the "
+        "server logged then.",
     )
 
 

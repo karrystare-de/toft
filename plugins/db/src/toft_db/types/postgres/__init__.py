@@ -29,22 +29,36 @@ _CODES: dict[str, tuple[Refusal, str]] = {
     "3F000": (Refusal.PERMISSION, "the schema does not exist or is not visible"),
     "3D000": (Refusal.SETTINGS, "the database does not exist"),
     "57014": (Refusal.TIMEOUT, "the statement took longer than statement_timeout_ms"),
-    "08001": (Refusal.NETWORK, "the client could not connect to the server"),
     "08006": (Refusal.NETWORK, "the connection to the server was lost"),
 }
-# a failure to connect has no SQLSTATE: libpq's words say which it is (first match wins)
-_CONNECT_WORDS = tuple(
+# A failure to connect has no SQLSTATE on psycopg's error: libpq's words say which it is.
+# The server's refusals carry its SQLSTATE in their words, so it is named; they come first,
+# as one may name SSL (`no pg_hba.conf entry ..., SSL off`).
+_SERVER_WORDS = tuple(
     (re.compile(pattern), code)
     for pattern, code in (
         (r"password authentication failed|no password supplied", "28P01"),
         (r'role ".*" does not exist|no pg_hba\.conf entry', "28000"),
         (r'database ".*" does not exist', "3D000"),
         (r"permission denied for database", "42501"),
-        (r"could not receive data|server closed the connection", "08006"),
+    )
+)
+# a failure on this side, which no SQLSTATE names (first match wins)
+_CLIENT_WORDS = tuple(
+    (re.compile(pattern), kind, why)
+    for pattern, kind, why in (
+        (r"gssapi|\bgss\b|sspi", Refusal.KERBEROS, "the Kerberos (GSSAPI) login failed"),
+        (r"\bssl\b|certificate", Refusal.ENCRYPTION, "the SSL handshake failed"),
+        (
+            r"could not receive data|server closed the connection",
+            Refusal.NETWORK,
+            "the connection to the server was lost",
+        ),
         (
             r"timeout expired|connection refused|could not translate host name"
             r"|failed to resolve host|could not connect|connection to server",
-            "08001",
+            Refusal.NETWORK,
+            "the client could not connect to the server",
         ),
     )
 )
@@ -265,13 +279,14 @@ def _ended(text: str) -> str:
 
 
 def sqlstate(exc: BaseException) -> str | None:
-    """The error's SQLSTATE; for a failure to connect, which has none, the one libpq's words
-    match (only its words are read, and its message goes no further)."""
+    """The error's SQLSTATE; for a failure to connect, which has none on the error, the
+    server's own that its words name. Only libpq's words are read, and its message goes no
+    further. None for a failure on this side (`_CLIENT_WORDS`)."""
     code = getattr(exc, "sqlstate", None)
     if code:
         return str(code)
     text = str(exc).lower()
-    return next((code for pattern, code in _CONNECT_WORDS if pattern.search(text)), None)
+    return next((code for pattern, code in _SERVER_WORDS if pattern.search(text)), None)
 
 
 def _refused(profile: str, exc: BaseException) -> Exception:
@@ -282,6 +297,11 @@ def _refused(profile: str, exc: BaseException) -> Exception:
         return refused(kind, profile, said, why)
     if code and code.startswith("08"):
         return refused(Refusal.NETWORK, profile, said, "the connection failed")
+    if code is None:
+        text = str(exc).lower()
+        for pattern, kind, why in _CLIENT_WORDS:
+            if pattern.search(text):
+                return refused(kind, profile, None, why)
     return refused(Refusal.OTHER, profile, said, "the call failed")
 
 
