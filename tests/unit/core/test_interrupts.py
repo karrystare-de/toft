@@ -261,6 +261,24 @@ def test_a_program_told_to_end_while_ctrl_c_stops_a_call_is_told_so(monkeypatch)
     assert told == ["end"]
 
 
+def test_of_two_signals_that_waited_none_is_lost():
+    told = []
+    before = signal.signal(signal.SIGTERM, lambda *_: told.append("end"))
+
+    @finishes
+    def record() -> None:
+        press(2)
+        press(signum=signal.SIGTERM)
+        assert not told
+
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            record()
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert told == ["end"]
+
+
 def test_in_another_thread_both_just_run():
     """Python answers signals on the main thread only."""
     ran = []

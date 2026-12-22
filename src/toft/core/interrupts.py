@@ -133,15 +133,16 @@ def _cleans_up() -> bool:
 
 def _raise_what_waits() -> None:
     """Raise it here, as if it was pressed now: it waits on where this is in a `_finishing`."""
-    for signum in _what_waits()[:1]:
+    for signum in _what_waits():
         _pressed(signum, sys._getframe())
 
 
 def _what_waits() -> list[int]:
-    """The signals that came meanwhile, which wait no more. They are the main thread's."""
+    """The signals that came meanwhile, each once and SIGTERM first; they wait no more. They
+    are the main thread's."""
     if not _waiting or not _on_main_thread():
         return []
-    came = _waiting.copy()
+    came = [signum for signum in _SIGNALS if signum in _waiting]
     _waiting.clear()
     return came
 
