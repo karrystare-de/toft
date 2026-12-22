@@ -22,37 +22,36 @@ from toft_pipeline.document import PipelineDocument, digest
 
 DESCRIPTION_CHARS = 200  # of a description, in a listing; the document has all of it
 
-# SQLite keeps a text in an INTEGER column, and calls it greater than any number
-_NUMBER = "INTEGER NOT NULL CHECK (typeof({0}) = 'integer' AND {0} > 0)"
-
+# STRICT: SQLite otherwise keeps a text in an INTEGER column, or bytes in a TEXT one, and one
+# such row, put there by hand, would break a listing of every pipeline
 MIGRATIONS = (
-    f"""
+    """
     CREATE TABLE pipelines (
         id TEXT PRIMARY KEY,
-        latest {_NUMBER.format("latest")},
+        latest INTEGER NOT NULL CHECK (latest > 0),
         created_at TEXT NOT NULL
-    );
+    ) STRICT;
     CREATE TABLE revisions (
         pipeline_id TEXT NOT NULL REFERENCES pipelines (id),
-        rev {_NUMBER.format("rev")},
+        rev INTEGER NOT NULL CHECK (rev > 0),
         sha256 TEXT NOT NULL,
         saved_at TEXT NOT NULL,
-        schema_version {_NUMBER.format("schema_version")},
+        schema_version INTEGER NOT NULL CHECK (schema_version > 0),
         ops TEXT NOT NULL,
         description TEXT,
         document TEXT NOT NULL,
         PRIMARY KEY (pipeline_id, rev),
         UNIQUE (pipeline_id, sha256)
-    );
+    ) STRICT;
     CREATE TABLE runs (
         run_id TEXT PRIMARY KEY,
         pipeline_id TEXT NOT NULL,
-        rev {_NUMBER.format("rev")},
+        rev INTEGER NOT NULL CHECK (rev > 0),
         status TEXT NOT NULL,
         started_at TEXT NOT NULL,
         finished_at TEXT NOT NULL,
         FOREIGN KEY (pipeline_id, rev) REFERENCES revisions (pipeline_id, rev)
-    );
+    ) STRICT;
     CREATE INDEX runs_of_a_pipeline ON runs (pipeline_id, started_at, rev)
     """,
 )
@@ -74,7 +73,7 @@ class RevisionRow:
 
     @classmethod
     def read(cls, *, ops: str, **columns: Any) -> RevisionRow:
-        return cls(ops=tuple(str(ops).split()), **columns)
+        return cls(ops=tuple(ops.split()), **columns)
 
 
 @dataclass(frozen=True, kw_only=True)

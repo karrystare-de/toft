@@ -332,7 +332,7 @@ def changed_text(text: str) -> str:
 def test_a_changed_document_is_corrupt_however_it_was_changed(s):
     save(s, expr=f"note == '{MARKER}'")
     ((text,),) = rows("SELECT document FROM revisions")
-    for other in (text.replace(">", "<") + " ", text[:-1], "", "nonsense", text.encode()[:-1]):
+    for other in (text.replace(">", "<") + " ", text[:-1], "", "nonsense", text + "\n"):
         edit("UPDATE revisions SET document = ?", other)
         for operation, more in (("load", {}), ("load", {"rev": 1}), ("diff", {"a": 1, "b": 1})):
             result = s.dispatch(f"pipeline.{operation}", name="orders", **more)
@@ -501,6 +501,14 @@ def test_a_lost_revision_s_number_is_not_used_again(s, known):
     if known != "revisions":
         edit("DELETE FROM revisions WHERE rev = 3")
     assert save(s, expr="amount > 9")["rev"] == 4
+
+
+@pytest.mark.parametrize("column", ["description", "sha256", "saved_at", "ops", "document"])
+def test_the_catalog_takes_no_bytes_for_a_text(s, column):
+    """One such row would make a whole listing, or a show, no JSON."""
+    save(s)
+    with pytest.raises(sqlite3.IntegrityError):
+        edit(f"UPDATE revisions SET {column} = ?", b"\xff")
 
 
 @pytest.mark.parametrize("number", ["two", 1.5, 0, None])
