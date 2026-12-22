@@ -10,7 +10,7 @@ a running job, and the open sessions with "Finish now".
 **Blocked by:** 30 Jobs outlive their kernel, 45 Mockups: runs, artifacts, storage, projects,
 runtimes, notebooks
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "The console", "What it is", "Security", "Screens", "Console QoL", "Runs (module
 `runs`)", "Sessions", "The CLI", "Tests"
