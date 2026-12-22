@@ -31,7 +31,7 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
 
 ## Tests
 
-`uv run pytest plugins/transfer` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/transfer` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

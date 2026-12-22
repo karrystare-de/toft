@@ -173,7 +173,7 @@ class Doctor(Handler):
     def on_handle(self, request: Request) -> Outcome:
         drifted = self.drifted()  # the packages whose version is not the lock's
         findings = tuple(
-            Issue("PACKAGE_DRIFT", f"{name} differs from the lock", "Run: uv sync --all-extras")
+            Issue("PACKAGE_DRIFT", f"{name} differs from the lock", "Run: uv sync --extra main")
             for name in drifted
         )
         return Outcome(report={"drifted": drifted}, warnings=findings)

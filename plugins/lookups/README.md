@@ -30,7 +30,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 
 ## Tests
 
-`uv run pytest plugins/lookups` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/lookups` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

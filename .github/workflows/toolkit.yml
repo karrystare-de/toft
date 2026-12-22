@@ -126,6 +126,16 @@ jobs:
         env:
           TESTS: ${{ matrix.part.tests || needs.changes.outputs.tests }}
         run: uv run pytest -m "not integration" -n logical --dist worksteal $TESTS
+      # toft reads the kits: its toolkit plugin has an extra for each (what a runtime installs)
+      # and makes an operation of each. The main CI, which skips a toolkit-only change, tests
+      # that too.
+      - name: toft runs the kits
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: .
+        run: |
+          uv run --no-project python scripts/gen_kit_extras.py --check
+          uv sync --locked --all-packages --extra main
+          uv run --no-sync pytest plugins/toolkit/tests/test_every_kit.py -n logical --dist worksteal
 
   # Builds real package bundles (uv, Python and wheels downloaded) for every selected kit and
   # runs them as a user would. Each package must create its venv without network; a tool's run

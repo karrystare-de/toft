@@ -89,6 +89,18 @@ def test_setup_uv_is_pinned_like_the_main_ci(path):
     assert 'python-version: "3.12"' in _text(path) or not _setup_uv(path)
 
 
+def test_a_toolkit_only_change_is_tested_as_toft_runs_the_kits():
+    """The main CI skips such a change, and toft reads the kits: the extra of each in its
+    toolkit plugin, and every kit's operation. Linux alone does it, once."""
+    text = _text(TOOLKIT_YML)
+    (step,) = re.findall(r"      - name: toft runs the kits\n((?:        .*\n)+)", text)
+    assert "if: matrix.os == 'ubuntu-latest'" in step and "working-directory: ." in step
+    assert "scripts/gen_kit_extras.py --check" in step
+    assert "plugins/toolkit/tests/test_every_kit.py" in step
+    assert (TOOLKIT_DIR.parent / "scripts" / "gen_kit_extras.py").is_file()
+    assert (TOOLKIT_DIR.parent / "plugins/toolkit/tests/test_every_kit.py").is_file()
+
+
 def test_toolkit_ci_runs_only_for_toolkit_changes():
     """Every change the main CI leaves to it (toolkit-only), and the script that decides."""
     text = _text(TOOLKIT_YML)

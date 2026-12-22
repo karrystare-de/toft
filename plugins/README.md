@@ -353,5 +353,5 @@ says so with `may_have_more()`, and its cursor asks for a page only when a batch
   commands on a tenant, as a person types them), `answer_prompts`, `refused_imports` (a missing
   driver) and `RemoteBox` (a plugin with files to download).
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with
-  `uv sync --all-packages --all-extras`, which installs every plugin.
+  `uv sync --all-packages --extra all`, which installs every plugin.
 - Cover the failure paths, and make sure no secret appears in output, errors or stored runs.

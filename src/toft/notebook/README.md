@@ -133,7 +133,7 @@ back as it was installed:
 ```text
 notebook.doctor: found
   warning PACKAGE_DRIFT: pandas 2.2.3 is installed in main, and the lock does not hold it (a !pip install from a cell?)
-  hint: In toft's checkout, run: uv sync --all-packages --all-extras
+  hint: In toft's checkout, run: uv sync --all-packages --extra all
 ```
 
 A JupyterLab still running for an archived tenant is a finding too

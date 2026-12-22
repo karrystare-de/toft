@@ -86,7 +86,7 @@ s.close()
 toft needs [uv](https://docs.astral.sh/uv/); uv brings Python 3.12 if it is missing.
 
 ```sh
-uv sync --all-packages --all-extras    # install main, every plugin and the dev tools
+uv sync --all-packages --extra all    # install main, every plugin and the dev tools
 uv run toft --version                  # prints toft's version
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/architecture.py                 # the import boundary (AGENTS.md)

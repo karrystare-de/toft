@@ -68,18 +68,19 @@ jobs:
           fi
       - name: Install the locked dependencies
         if: steps.scope.outputs.skip != 'true'
-        run: uv sync --locked --all-packages --all-extras
+        run: uv sync --locked --all-packages --extra all
       # The checks that are not tests run once per system, in its part 1.
       - name: Lint
         if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         run: |
           uv run ruff check .
           uv run ruff format --check .
-      - name: Import boundary and plugin READMEs
+      - name: Import boundary, plugin READMEs and kit extras
         if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         run: |
           uv run python scripts/architecture.py
           uv run python scripts/gen_plugin_readmes.py --check
+          uv run python scripts/gen_kit_extras.py --check
       # One worker per CPU thread (-n logical; not auto, which counts only physical cores).
       # `--part I/N` (conftest.py) runs only the test files dealt to part I of N by their stored
       # times (tests/durations.json); every test lands in exactly one part.
@@ -263,7 +264,7 @@ jobs:
       - *scope
       - name: Install the locked dependencies
         if: steps.scope.outputs.skip != 'true'
-        run: uv sync --locked --all-packages --all-extras
+        run: uv sync --locked --all-packages --extra all
       - name: End-to-end tests
         if: steps.scope.outputs.skip != 'true'
         run: uv run pytest -m e2e

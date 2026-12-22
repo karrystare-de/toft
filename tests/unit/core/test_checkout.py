@@ -137,7 +137,7 @@ def test_bad_project_says_which_file_and_how_to_fix_it(tmp_path):
 
 def test_not_a_checkout_says_where_to_run_from():
     e = not_a_checkout()
-    assert e.code == "NOT_A_CHECKOUT" and "uv sync --all-packages --all-extras" in e.hint
+    assert e.code == "NOT_A_CHECKOUT" and "uv sync --all-packages --extra all" in e.hint
 
 
 def test_main_own_checkout_has_only_usable_plugins():

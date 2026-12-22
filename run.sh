@@ -5,14 +5,14 @@
 # TENANT is the level the console opens at; its switcher has the others. Anything after it goes
 # to `toft console` (--no-browser). Any other toft command, with this folder as its home:
 #   /path/to/toft/run.sh -- tenant create NAME
-# It uses the checkout's .venv, which this makes: uv sync --all-packages --all-extras
+# It uses the checkout's .venv, which this makes: uv sync --all-packages --extra all
 set -eu
 src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 toft=$src/.venv/bin/toft
 [ -x "$toft" ] || toft=$src/.venv/Scripts/toft.exe # Git Bash on Windows
 if [ ! -x "$toft" ]; then
     echo "error: toft is not installed in $src" >&2
-    echo "hint: run this there first: uv sync --all-packages --all-extras" >&2
+    echo "hint: run this there first: uv sync --all-packages --extra all" >&2
     exit 2
 fi
 TOFT_HOME=$(pwd -P)

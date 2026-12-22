@@ -11,6 +11,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -203,6 +204,41 @@ def _comment_fields(comment: str) -> dict[str, str]:
     return fields
 
 
+ENV_LIMIT = 1 << 20  # a kit's .env is a few KB: one past this is none
+
+
+def _member(archive: zipfile.ZipFile, name: str, limit: int) -> bytes:
+    """A member's bytes, never more than ``limit``: a small zip can hold gigabytes, and this
+    one may be anybody's."""
+    if archive.getinfo(name).file_size > limit:
+        raise _bad_zip(archive, "holds a file too big for a kit's")
+    try:
+        return archive.read(name)
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError):
+        # torn, encrypted, or packed in a way Python does not read
+        raise _bad_zip(archive, "holds a file that cannot be read") from None
+
+
+def _bad_zip(archive: zipfile.ZipFile, why: str) -> InvalidInput:
+    return InvalidInput(
+        "BAD_ZIP",
+        f"{Path(archive.filename or 'the zip').name} {why}",
+        hint="Bundle the kit again with `kit bundle`, or copy the zip again.",
+    )
+
+
+def _same(archive: zipfile.ZipFile, inside: str | None, name: str, source: bytes) -> bool:
+    """Whether the zip's file is the kit's. ``--with-client`` appends a commented block to
+    .env; that is not a change."""
+    if inside is None:
+        return False
+    if name == ".env":
+        return _member(archive, inside, ENV_LIMIT).startswith(source.rstrip(b"\n"))
+    if archive.getinfo(inside).file_size != len(source):
+        return False
+    return _member(archive, inside, len(source)) == source
+
+
 def verify_zip(
     path: Path, *, kits_dir: Path | None = None, cwd: Path | None = None
 ) -> dict[str, Any]:
@@ -234,16 +270,17 @@ def verify_zip(
                 hint="Verify a zip `kit bundle` wrote: its comment names the kit.",
             )
         members = {n.split("/", 1)[1]: n for n in archive.namelist() if "/" in n}
-        env_text = archive.read(members[".env"]).decode("utf-8-sig") if ".env" in members else ""
-        env = parse_env(env_text)
+        env_data = _member(archive, members[".env"], ENV_LIMIT) if ".env" in members else b""
+        env = parse_env(env_data.decode("utf-8-sig", "replace"))
         problems += [f".env line {n} is not KEY=VALUE or a comment" for n in env.not_understood]
         if env.filled:
             problems.append(f".env has real values for {', '.join(env.filled)}")
         sums = path.with_name(path.name + ".sha256")
         checksum = None
         if sums.is_file():
-            expected = sums.read_text(encoding="utf-8").split()[0]
-            checksum = expected == sha256_file(path)
+            with sums.open("rb") as f:
+                expected = f.read(4096).decode("utf-8", "replace").split()
+            checksum = expected[:1] == [sha256_file(path)]
             if not checksum:
                 problems.append("the zip does not match its .sha256 file")
         changed: list[str] | None = None
@@ -255,14 +292,8 @@ def verify_zip(
         if kit is not None:
             changed = []
             for name in (".env", kit.script, *kit.other_files):
-                inside = members.get(name)
-                data = archive.read(inside) if inside else None
                 source = (kit.path / name).read_bytes()
-                # --with-client appends a commented block to .env; that is not a change.
-                same = data == source or (
-                    name == ".env" and data is not None and data.startswith(source.rstrip(b"\n"))
-                )
-                if not same:
+                if not _same(archive, members.get(name), name, source):
                     changed.append(name)
             current_commit, _ = git_state(kit.path)
     stale = bool(changed)
@@ -296,8 +327,8 @@ def _size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file() and not p.is_symlink())
 
 
-def cache_info() -> dict[str, Any]:
-    root = default_cache_dir()
+def cache_info(cache_dir: Path | None = None) -> dict[str, Any]:
+    root = cache_dir or default_cache_dir()
     parts = []
     for name in CACHE_PARTS:
         folder = root / name
@@ -308,9 +339,9 @@ def cache_info() -> dict[str, Any]:
     return {"path": str(root), "parts": parts, "bytes": sum(p["bytes"] for p in parts)}
 
 
-def cache_clean(what: str = "all") -> dict[str, Any]:
+def cache_clean(what: str = "all", cache_dir: Path | None = None) -> dict[str, Any]:
     check_choice("BAD_CACHE_PART", "what", what, ("all", *CACHE_PARTS))
-    root = default_cache_dir()
+    root = cache_dir or default_cache_dir()
     removed = 0
     for name in CACHE_PARTS if what == "all" else (what,):
         folder = root / name
@@ -336,6 +367,15 @@ def _reach(url: str, timeout: float) -> str:
         return f"ok ({exc.code})" if exc.code < 500 else f"error ({exc.code})"
     except OSError as exc:
         return f"error ({type(exc).__name__})"
+
+
+def network_checks() -> list[dict[str, str]]:
+    """Whether what box and package bundles download from can be reached."""
+    found = [(name, _reach(url, 10.0)) for name, url in DOCTOR_URLS]
+    return [
+        {"name": name, "status": "ok" if said.startswith("ok") else "problem", "detail": said}
+        for name, said in found
+    ]
 
 
 def doctor(
@@ -383,9 +423,7 @@ def doctor(
         + (f", {len(listed['problems'])} broken" if listed["problems"] else ""),
     )
     if network:
-        for name, url in DOCTOR_URLS:
-            result = _reach(url, 10.0)
-            add(name, result.startswith("ok"), result)
+        checks += network_checks()
     return {"ok": all(c["status"] == "ok" for c in checks), "checks": checks}
 
 

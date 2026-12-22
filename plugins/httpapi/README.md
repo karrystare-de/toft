@@ -30,7 +30,7 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
 
 ## Tests
 
-`uv run pytest plugins/httpapi` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/httpapi` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

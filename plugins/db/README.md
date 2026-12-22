@@ -35,7 +35,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 
 ## Tests
 
-`uv run pytest plugins/db` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/db` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

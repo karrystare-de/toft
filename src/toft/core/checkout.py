@@ -77,7 +77,7 @@ def not_a_checkout() -> HandlerError:
         "NOT_A_CHECKOUT",
         "toft does not run from a source checkout, which runtimes install toft and its "
         "plugins from",
-        "Clone the repository, run uv sync --all-packages --all-extras in it, and start "
+        "Clone the repository, run uv sync --all-packages --extra all in it, and start "
         "toft from that checkout: uv run toft.",
     )
 

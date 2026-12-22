@@ -92,6 +92,10 @@ PLUGIN_DRIVERS = {
 REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # the extra every call of a plugin needs: what it installs is no feature's
 BASE_EXTRA = "run"
+# the plugin with an extra for each kit, and where the kits are (scripts/gen_kit_extras.py)
+KIT_PLUGIN = "toolkit"
+KITS = ("toolkit/tools", "toolkit/utils")
+KIT_PACKAGE = "kit"  # toft_kit, the package behind the `kit` command: no plugin, and that one's
 # what a module may use of its context's Dispatcher (the design's "Registered modules" and
 # "Session calls"); every call goes through context.dispatch, which records the caller
 DISPATCHER_READS = frozenset({"modules", "session_id"})
@@ -119,13 +123,16 @@ PATH_OWNERS = frozenset({"storage", "tenants"})
 # the params fields that take an OutsidePath, by module, then by params class:
 # storage.copy_in's source, files.fetch_*'s outside, vault.export's and vault.import's path,
 # backup's dir, and db.sqlite's database (an sqlite profile's file). The ticket that builds
-# each one corrects its class's name; docs and schedule add theirs.
+# each one corrects its class's name; docs and schedule add theirs. The toolkit plugin makes a
+# kit's params from the kit's own fields (toft_toolkit/params.py), so no class of it is written
+# down: each `file: input` field is one there, and `Given` holds what the call named.
 OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "storage": {"CopyInParams": frozenset({"source"})},
     "files": {"FileSource": frozenset({"outside"})},
     "vault": {"ExportParams": frozenset({"path"}), "ImportParams": frozenset({"path"})},
     "backup": {"BackupConfig": frozenset({"dir"})},
     "db": {"FileParams": frozenset({"database"})},
+    "toolkit": {"Given": frozenset({"outside"}), "VerifyParams": frozenset({"zip"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")
 # the one place outside storage that makes a ScopedPath, by file and function: a runtime's,
@@ -427,8 +434,11 @@ def feature_packages(repo: Path) -> dict[str, tuple[tuple[str, str], ...]]:
     `{"openpyxl": (("files", "excel"),)}`. A runtime gets a feature only when a call needs
     it, and main none, so only those plugins' engines import one. `run` is what every call
     needs; the plugin's own name (`toft-files[xml]`) installs nothing new; a driver keeps
-    the driver rule. A folder with no pyproject.toml installs nothing."""
+    the driver rule. A folder with no pyproject.toml installs nothing. The toolkit plugin's
+    extra for a kit is no feature of the plugin's: only the kit's script imports what it
+    installs, and that is no code of toft's."""
     found: dict[str, list[tuple[str, str]]] = {}
+    kits = {(KIT_PLUGIN, path.name) for where in KITS for path in (repo / where).glob("*/")}
     for folder in plugin_folders(repo):
         pyproject = folder / "pyproject.toml"
         if not pyproject.is_file():
@@ -436,6 +446,8 @@ def feature_packages(repo: Path) -> dict[str, tuple[tuple[str, str], ...]]:
         project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
         own = _import_name(project.get("name", folder.name))
         for extra, requirements in project.get("optional-dependencies", {}).items():
+            if (folder.name, extra) in kits:
+                continue
             for name in {_import_name(r) for r in requirements} if extra != BASE_EXTRA else ():
                 if name != own and name not in DRIVERS:
                     found.setdefault(name, []).append((folder.name, extra))
@@ -560,6 +572,8 @@ def reaches(imp: Import, top_level: frozenset[str]) -> list[Reach]:
 
 def _module_rule(source: Source, reach: Reach) -> str | None:
     if reach.plugin == source.plugin and reach.owner == source.owner:
+        return None
+    if reach.plugin and reach.owner == KIT_PACKAGE and source.plugin and source.owner == KIT_PLUGIN:
         return None
     if not reach.plugin and reach.owner in CORE and _private(reach):
         return RUNNER_FIX

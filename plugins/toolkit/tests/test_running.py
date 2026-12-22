@@ -1,0 +1,443 @@
+"""A kit through toft: its files found by storage, its outputs written in the call's temp scope
+and moved into place, in main and in a job alike."""
+
+from __future__ import annotations
+
+import pytest
+
+from toft.contracts import Status
+from toft.session import operations
+from toft.testing import plan_of
+from toft_toolkit.module import module_of
+
+from .toolkit_helpers import error, folder, left_nothing, make_kit, ok, put, temp_scopes, tree
+
+UPPER = """
+def beside(given):
+    return given["file"].with_suffix(".log")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    file: Path = field(metadata={"file": "input", "positional": True, "help": "the text file"})
+    out: Path = field(metadata={"file": "output", "help": "the copy"})
+    log: Path = field(metadata={"file": "output", "by_hand": beside})
+    times: int = field(default=1, metadata={"range": (1, 5), "help": "how often"})
+    force: bool = False
+
+
+def process(config, params):
+    text = params.file.read_text(encoding="utf-8")
+    params.out.write_text(text.upper() * params.times, encoding="utf-8")
+    params.log.write_text("done", encoding="utf-8")
+    return {"file": str(params.file), "output": str(params.out), "chars": len(text),
+            "files": 2, "warnings": [f"read {params.file.name}"]}
+"""
+NEVER = UPPER.replace("    text = params", "    raise SystemError('it ran')\n    text = params")
+
+FAR = ["segno>=1.6,<2"]  # a package main has not
+# where a kit runs: in main, or as a job for what it needs
+PLACES = pytest.mark.parametrize("needs", [[], FAR], ids=["main", "job"])
+
+
+@PLACES
+def test_a_kit_reads_a_scopes_file_and_its_outputs_are_moved_into_a_scope(kits, start, needs):
+    make_kit(kits, "upper", UPPER, dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "in/a.txt", "abc")
+
+    asked = {"scope": "raw", "dir": "in", "name": "a.txt", "times": 2}
+    target = {"to_scope": "work", "to_dir": "out", "to_name": "{stem}_big.txt"}
+    res = ok(s.dispatch("toolkit.upper", **asked, **target))
+
+    assert tree(folder(s, "work")) == {"out/a.log": "done", "out/a_big.txt": "ABCABC"}
+    report = dict(res.report)
+    assert report["file"] == "raw:in/a.txt" and report["output"] == "work:out/a_big.txt"
+    assert (report["chars"], report["kit_files"], report["file_count"]) == (3, 2, 2)
+    assert report["warnings"] == ["read a.txt"]
+    assert [w.code for w in res.warnings] == ["KIT_WARNINGS"]
+    rows = [(r["to_scope"], r["to_dir"], r["to_name"], r["action"]) for r in report["files"]]
+    assert sorted(rows) == [
+        ("work", "out", "a.log", "written"),
+        ("work", "out", "a_big.txt", "written"),
+    ]
+    assert report["classification"] == "internal" == res.classification
+    left_nothing(s)
+
+
+@PLACES
+def test_a_kit_reads_a_file_outside_toft(kits, start, tmp_path, needs):
+    make_kit(kits, "upper", UPPER, dependencies=needs, interface="writes = true")
+    s = start()
+    given = tmp_path / "mine.txt"
+    given.write_text("abc", encoding="utf-8")
+
+    res = ok(s.dispatch("toolkit.upper", outside=str(given), to_scope="work", to_name="o.txt"))
+    assert res.report["file"] == "mine.txt" and str(tmp_path) not in str(res.report)
+    assert tree(folder(s, "work")) == {"mine.log": "done", "o.txt": "ABC"}
+
+
+def test_a_jobs_plan_has_the_kits_feature_and_one_folder_grant(kits, start):
+    make_kit(kits, "upper", UPPER, dependencies=FAR, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "abc")
+    asked = {"scope": "raw", "name": "a.txt", "to_scope": "work", "to_dir": "o", "to_name": "b"}
+    plan = plan_of(s, "toolkit.upper", **asked)
+
+    assert set(plan.features) >= {"toolkit", "toolkit[upper]"}
+    (grant,) = plan.deferred
+    assert (grant.call.operation, grant.path_under) == ("storage.write_file", "o")
+    assert plan_of(s, "toolkit.upper", dry_run=True, **asked).deferred == ()
+
+
+def test_an_operation_is_what_its_file_says(kits):
+    make_kit(kits, "upper", UPPER, interface="writes = true")
+    make_kit(kits, "far", UPPER, dependencies=FAR, interface="writes = true")
+    make_kit(kits, "look", "class Params: pass")
+    ops = {o.name: o for o in operations([module_of(kits)])}
+
+    assert (ops["toolkit.upper"].safety_tier, ops["toolkit.upper"].runs_in) == ("S1", "main")
+    assert (ops["toolkit.far"].safety_tier, ops["toolkit.far"].runs_in) == ("S1", "runtime")
+    assert (ops["toolkit.look"].safety_tier, ops["toolkit.look"].runs_in) == ("S0", "main")
+
+
+@PLACES
+def test_a_dry_run_says_what_it_would_write_and_runs_nothing(kits, start, needs):
+    make_kit(kits, "upper", NEVER, dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "abc")
+    asked = {"scope": "raw", "name": "a.txt", "to_scope": "work", "to_name": "b.txt"}
+
+    res = ok(s.dispatch("toolkit.upper", dry_run=True, **asked))
+    assert [r["to_name"] for r in res.report["would_write"]] == ["b.txt", "a.log"]
+    assert res.report["dry_run"] is True and tree(folder(s, "work")) == {}
+    put(s, "b.txt", "mine", scope="work")
+    error(s.dispatch("toolkit.upper", dry_run=True, **asked), "FILE_EXISTS")
+
+
+@PLACES
+@pytest.mark.parametrize(
+    ("given", "code"),
+    [
+        ({"scope": "raw", "name": "none.txt"}, "FILE_NOT_FOUND"),
+        ({"scope": "raw", "name": "*.txt"}, "INVALID_PARAMS"),
+        ({"scope": "raw", "name": "in"}, "NOT_A_FILE"),
+        ({"scope": "raw"}, "INVALID_PARAMS"),
+        ({}, "INVALID_PARAMS"),
+        ({"scope": "raw", "dir": "../work", "name": "a.txt"}, "PATH_OUTSIDE_SCOPE"),
+        ({"outside": "no/such/file.txt"}, "FILE_NOT_FOUND"),
+        ({"scope": "raw", "name": "a.txt", "times": 6}, "INVALID_PARAMS"),
+        ({"scope": "raw", "name": "a.txt", "to_name": "../x"}, "INVALID_PARAMS"),
+        ({"scope": "raw", "name": "a.txt", "to_name": "CON"}, "INVALID_NAME"),
+        ({"scope": "raw", "name": "a.txt", "to_dir": "../.."}, "INVALID_PARAMS"),
+        ({"scope": "raw", "name": "a.txt", "to_scope": "nowhere"}, "SCOPE_NOT_FOUND"),
+        ({"scope": "raw", "name": "a.txt", "to_name": "there.txt"}, "FILE_EXISTS"),
+    ],
+)
+def test_what_a_call_may_not_ask_is_refused_before_the_kit_runs(kits, start, needs, given, code):
+    make_kit(kits, "upper", NEVER, dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "abc")
+    put(s, "in/b.txt", "abc")
+    put(s, "there.txt", "mine", scope="work")
+    asked = {"to_scope": "work", "to_name": "o.txt", **given}
+    e = error(s.dispatch("toolkit.upper", **asked), code)
+
+    assert tree(folder(s, "work")) == {"there.txt": "mine"} and temp_scopes(s) == []
+    if "times" in given:
+        assert e.message == "`times` must be 1 to 5"
+
+
+@PLACES
+def test_if_exists_decides_over_what_is_there(kits, start, needs):
+    make_kit(kits, "upper", UPPER, dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "abc")
+    put(s, "o.txt", "mine", scope="work")
+    asked = {"scope": "raw", "name": "a.txt", "to_scope": "work", "to_name": "o.txt"}
+
+    kept = ok(s.dispatch("toolkit.upper", if_exists="skip", **asked)).report
+    assert tree(folder(s, "work")) == {"o.txt": "mine", "a.log": "done"}
+    actions = {r["to_name"]: r["action"] for r in kept["files"]}
+    assert actions == {"o.txt": "skipped", "a.log": "written"}
+    ok(s.dispatch("toolkit.upper", if_exists="overwrite", **asked))
+    assert tree(folder(s, "work"))["o.txt"] == "ABC"
+
+
+@PLACES
+def test_the_inputs_level_goes_to_what_is_written(kits, start, needs):
+    make_kit(kits, "upper", UPPER, dependencies=needs, interface="writes = true")
+    s = start()
+    ok(s.dispatch("storage.create", scope="secretive", classification="confidential"))
+    ok(s.dispatch("storage.create", scope="open", classification="public"))
+    put(s, "a.txt", "abc", scope="secretive")
+    asked = {"scope": "secretive", "name": "a.txt", "to_scope": "open", "to_name": "o.txt"}
+
+    error(s.dispatch("toolkit.upper", **asked), "CLASSIFICATION_BLOCKED")
+    assert tree(folder(s, "open")) == {}
+    res = ok(s.dispatch("toolkit.upper", allow_classification="confidential", **asked))
+    assert res.classification == "confidential" == res.report["classification"]
+
+
+@PLACES
+def test_a_lake_is_neither_read_nor_written(kits, start, needs):
+    make_kit(kits, "upper", UPPER, dependencies=needs, interface="writes = true")
+    s = start()
+    ok(s.dispatch("storage.create", scope="lake", kind="lake", alias="lk"))
+    put(s, "a.txt", "abc")
+    there = {"scope": "raw", "name": "a.txt", "to_name": "o.txt"}
+    error(s.dispatch("toolkit.upper", to_scope="lake", **there), "LAKE_FILES_REFUSED")
+    read = {"scope": "lake", "name": "a.txt", "to_name": "o.txt"}
+    error(s.dispatch("toolkit.upper", to_scope="work", **read), "LAKE_FILES_REFUSED")
+
+
+JOIN = """
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    word: Literal["and", "or"] = field(metadata={"positional": True})
+    parts: tuple[Path, ...] = field(default=(), metadata={"file": "input", "positional": True})
+    layout: Path | None = field(default=None, metadata={"file": "input"})
+    out: Path | None = field(default=None, metadata={"file": "output"})
+    folder: Path | None = field(default=None, metadata={"file": "output_dir"})
+
+
+def process(config, params):
+    texts = [p.read_text(encoding="utf-8") for p in params.parts]
+    joined = f" {params.word} ".join(texts)
+    if params.out is not None:
+        params.out.write_text(joined, encoding="utf-8")
+    elif params.folder is not None:
+        for i, text in enumerate(texts):
+            (params.folder / f"part{i}.txt").write_text(text, encoding="utf-8")
+    return {"joined": joined, "layout": params.layout and params.layout.name}
+"""
+
+
+@PLACES
+def test_a_kit_reads_several_files_from_scopes_and_outside(kits, start, tmp_path, needs):
+    make_kit(kits, "join", JOIN, dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "a")
+    put(s, "d/b.txt", "b", scope="work")
+    (tmp_path / "c.txt").write_text("c", encoding="utf-8")
+    asked = {"word": "and", "parts": ["raw:a.txt", "work:d/b.txt", str(tmp_path / "c.txt")]}
+
+    # the first file it reads one of is named as every read's is
+    res = ok(s.dispatch("toolkit.join", scope="raw", name="a.txt", **asked))
+    assert (res.report["joined"], res.report["layout"]) == ("a and b and c", "a.txt")
+    assert "files" not in res.report  # it was told of no place to write
+
+    ok(s.dispatch("toolkit.join", to_scope="work", to_name="all.txt", **asked))
+    ok(s.dispatch("toolkit.join", to_scope="work", to_dir="each", **asked))
+    ok(s.dispatch("toolkit.join", to_scope="work", to_dir="named", to_name="{stem}.md", **asked))
+    assert tree(folder(s, "work")) == {
+        "all.txt": "a and b and c",
+        "d/b.txt": "b",
+        "each/part0.txt": "a",
+        "each/part1.txt": "b",
+        "each/part2.txt": "c",
+        "named/a.md": "a and b and c",
+    }
+
+
+def test_two_outside_files_of_one_name_are_refused_in_a_job_alone(kits, start, tmp_path):
+    """A job reads copies in one folder; in main each is read where it is."""
+    make_kit(kits, "join", JOIN, interface="writes = true")
+    make_kit(kits, "far", JOIN, dependencies=FAR, interface="writes = true")
+    s = start()
+    for name, text in (("one", "a"), ("two", "b")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "x.txt").write_text(text, encoding="utf-8")
+    parts = [str(tmp_path / "one" / "x.txt"), str(tmp_path / "two" / "x.txt")]
+
+    assert ok(s.dispatch("toolkit.join", word="or", parts=parts)).report["joined"] == "a or b"
+    e = error(s.dispatch("toolkit.far", word="or", parts=parts), "INVALID_PARAMS")
+    assert "both called x.txt" in e.message
+    twice = ok(s.dispatch("toolkit.far", word="or", parts=[parts[0], parts[0]]))
+    assert twice.report["joined"] == "a or a"
+
+
+def test_a_target_without_a_scope_is_refused(kits, start):
+    make_kit(kits, "join", JOIN, interface="writes = true")
+    e = error(start().dispatch("toolkit.join", word="or", to_name="x.txt"), "INVALID_PARAMS")
+    assert "to_scope" in e.message
+
+
+FIX = """
+def beside(given):
+    return given["file"].parent
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    file: Path = field(metadata={"file": "input", "positional": True})
+    fix: bool = False
+    out: Path = field(metadata={"file": "output_dir", "by_hand": beside})
+    force: bool = False
+
+
+ERRORS = (
+    ("PROBLEMS_FOUND", 1, "Broken rows were found.", "Run again with --fix for a repaired copy."),
+    ("EMPTY", 2, "The file is empty.", ""),
+)
+
+
+def process(config, params):
+    text = params.file.read_text(encoding="utf-8")
+    if not text:
+        raise UtilError("EMPTY", 2, f"{params.file} is empty.", "Set FIX_FILE in .env.")
+    if not params.fix:
+        raise UtilError("PROBLEMS_FOUND", 1, f"{params.file}: row hunter2 is broken.",
+                        "Add --fix.", result={"broken": ["hunter2"]})
+    (params.out / f"{params.file.stem}.fixed.csv").write_text(text, encoding="utf-8")
+    return {"fixed": 1, "folder": str(params.out)}
+"""
+
+
+@PLACES
+def test_a_kit_that_writes_when_told_to_writes_when_the_call_names_a_scope(kits, start, needs):
+    make_kit(kits, "fixer", FIX, dependencies=needs, interface='writes = "fix"')
+    s = start()
+    source = put(s, "a.csv", "1,hunter2")
+    asked = {"scope": "raw", "name": "a.csv"}
+
+    res = s.dispatch("toolkit.fixer", **asked)  # findings, and nothing to write
+    assert res.status is Status.PARTIAL and res.report["broken"] == ["hunter2"]
+    (e,) = res.errors
+    assert (e.code, e.message) == ("PROBLEMS_FOUND", "kit fixer: Broken rows were found")
+    assert "Run again with --to-scope SCOPE for a repaired copy." in e.hint
+    assert res.report["said"] == "raw:a.csv: row hunter2 is broken."
+    assert tree(source.parent) == {"a.csv": "1,hunter2"}  # nothing next to the input
+
+    done = ok(s.dispatch("toolkit.fixer", to_scope="work", to_dir="d", **asked))
+    assert done.report["folder"] == "work:d"
+    assert tree(folder(s, "work")) == {"d/a.fixed.csv": "1,hunter2"}
+    left_nothing(s, "hunter2")
+
+
+@PLACES
+def test_a_kits_own_error_keeps_its_code_and_what_is_always_true_of_it(kits, start, needs):
+    make_kit(kits, "fixer", FIX, dependencies=needs, interface='writes = "fix"')
+    s = start()
+    put(s, "nothing.csv", "")
+    res = s.dispatch("toolkit.fixer", scope="raw", name="nothing.csv")
+
+    e = error(res, "EMPTY")
+    assert e.message == "kit fixer: The file is empty"
+    assert ".env" not in e.hint and "toft toolkit fixer --help" in e.hint
+    assert res.report["said"] == "raw:nothing.csv is empty."
+
+
+def tricky(body: str) -> str:
+    """A kit that does in its output folder, `out`, what `body` says."""
+    lines = "\n".join("    " + line for line in body.splitlines())
+    return f"""
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    folder: Path = field(metadata={{"file": "output_dir", "by_hand": lambda given: Path(".")}})
+
+
+def process(config, params):
+    out = params.folder
+{lines}
+    return {{}}
+"""
+
+
+@PLACES
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        ("(out / '..' / 'x.txt').write_text('hunter2')", "outside the folder it was given"),
+        ("(out / '..' / 'kitty').mkdir()", "outside the folder it was given"),
+        ("os.symlink(__file__, out / 'l')", "is a link"),
+        ("open(out / 'hunter2 ', 'w').close()", "has a name that"),
+        ("open(out / 'CON.txt', 'w').close()", "has a name that"),
+        ("open(out / 'a:b', 'w').close()", "has a name that"),
+        ("os.mkfifo(out / 'pipe')", "is no regular file"),
+    ],
+)
+def test_what_storage_would_not_take_is_refused_whole(kits, start, needs, body, said):
+    """A name a kit makes from its data is no plain name (`../x`, `CON`): none of its files is
+    kept, and the refusal says the file by its place."""
+    script = tricky(f"(out / 'fine.txt').write_text('ok')\n{body}")
+    make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
+    s = start()
+    res = s.dispatch("toolkit.tricky", to_scope="work")
+    if res.status is Status.SUCCESS or res.errors[0].code == "KIT_FAILED":
+        pytest.skip("this system makes no such file, or gives it another name")
+
+    e = error(res, "KIT_OUTPUT_REFUSED")
+    assert said in e.message and "hunter2" not in e.message
+    assert tree(folder(s, "work")) == {} and temp_scopes(s) == []
+
+
+@PLACES
+def test_two_files_that_are_one_are_refused(kits, start, needs):
+    script = tricky("(out / 'a.txt').write_text('1')\n(out / 'b.txt').write_text('2')")
+    make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
+    s = start()
+    e = error(s.dispatch("toolkit.tricky", to_scope="work", to_name="x.txt"), "INVALID_PARAMS")
+    assert "would both be written as x.txt" in e.message
+    assert tree(folder(s, "work")) == {}
+
+
+@PLACES
+def test_a_kit_that_writes_next_to_its_input_is_refused(kits, start, needs):
+    script = FIX.replace("(params.out /", "(params.file.parent /")
+    make_kit(kits, "fixer", script, dependencies=needs, interface='writes = "fix"')
+    s = start()
+    source = put(s, "a.csv", "1")
+    asked = {"scope": "raw", "name": "a.csv", "to_scope": "work"}
+    error(s.dispatch("toolkit.fixer", **asked), "KIT_OUTPUT_REFUSED")
+    assert tree(source.parent) == {"a.csv": "1"}
+
+
+@PLACES
+@pytest.mark.parametrize("raised", ["ValueError('hunter2')", "SystemExit('hunter2')"])
+def test_anything_else_a_kit_raises_is_named_by_its_type(kits, start, needs, raised):
+    script = tricky(f"raise {raised}")
+    make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
+    s = start()
+    e = error(s.dispatch("toolkit.tricky", to_scope="work"), "KIT_FAILED")
+    assert raised.partition("(")[0] in e.message and "line " in e.message
+    assert "uv run toolkit/utils/tricky/tricky.py" in e.hint
+    left_nothing(s, "hunter2")
+
+
+@PLACES
+def test_a_stop_from_the_keyboard_leaves_no_temp_scope(kits, start, needs):
+    script = tricky("(out / 'a').write_text('1')\nraise KeyboardInterrupt")
+    make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
+    s = start()
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("toolkit.tricky", to_scope="work")
+    assert tree(folder(s, "work")) == {} and temp_scopes(s) == []
+
+
+ODD = """
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    pass
+
+
+def process(config, params):
+    deep = []
+    for _ in range(200):
+        deep = [deep]
+    return {"nan": float("nan"), 1: Path("a"), "set": {1}, "none": None, "deep": deep,
+            "said": "mine", "classification": "public"}
+"""
+
+
+def test_a_result_no_json_holds_is_told_as_text(kits, start):
+    make_kit(kits, "odd", ODD)
+    report = ok(start().dispatch("toolkit.odd")).report
+    assert (report["nan"], report["1"], report["set"], report["none"]) == ("nan", "a", [1], None)
+    assert (report["kit_said"], report["kit_classification"]) == ("mine", "public")
+    assert report["classification"] == "internal"
+
+
+def test_a_process_that_returns_nothing_is_the_kits_fault(kits, start):
+    make_kit(kits, "none", "@dataclass\nclass Params: pass\n\ndef process(config, params): pass")
+    assert "process" in error(start().dispatch("toolkit.none"), "KIT_BROKEN").message

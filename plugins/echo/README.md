@@ -34,7 +34,7 @@ Plugin `toft-echo` (import `toft_echo`), module `echo`.
 
 ## Tests
 
-`uv run pytest plugins/echo` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/echo` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

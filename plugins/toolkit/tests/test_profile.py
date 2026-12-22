@@ -1,0 +1,207 @@
+"""A kit's `Config` from a vault profile: its settings by name, its secret only in the secret
+fields, and never anywhere else."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from toft.testing import add_profile, plan_of
+
+from .toolkit_helpers import error, folder, history, left_nothing, make_kit, ok, put, tree
+
+FAR = ["segno>=1.6,<2"]
+PLACES = pytest.mark.parametrize("needs", [[], FAR], ids=["main", "job"])
+SECRET = "s3cr3t-hunter2"
+
+SEND = """
+import logging
+import sys
+
+
+@dataclass(frozen=True, kw_only=True)
+class Config:
+    host: str = "localhost"
+    port: int = field(default=1, metadata={"range": (1, 99), "env": "SEND_PORT"})
+    wait: float = field(default=1.0, metadata={"seconds": True})
+    token: str = field(default="", metadata={"secret": True})
+
+
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    mode: str = "say"
+    out: Path | None = field(default=None, metadata={"file": "output"})
+
+
+ERRORS = (("NO_TOKEN", 3, "The token was refused.", "Set SEND_TOKEN in the .env."),)
+
+
+def process(config, params):
+    said = f"token is {config.token}"
+    print(said)
+    print(said, file=sys.stderr)
+    logging.getLogger("kit").warning(said)
+    if params.mode == "raise":
+        raise ValueError(said)
+    if params.mode == "refuse":
+        raise UtilError("NO_TOKEN", 3, said)
+    if params.out is not None:
+        params.out.write_text("sent", encoding="utf-8")
+    return {"host": config.host, "port": config.port, "wait": config.wait,
+            "length": len(config.token), "said_": said, "in_env": config.token in str(os.environ)}
+"""
+OWN = 'writes = true\nplatform = "send"'
+
+
+def send(kits, start, needs=(), interface: str = OWN, script: str = SEND):
+    make_kit(kits, "send", script, dependencies=needs, interface=interface)
+    return start()
+
+
+@PLACES
+def test_a_kit_gets_its_settings_and_its_secret_from_a_profile(kits, start, needs, capfd):
+    s = send(kits, start, needs)
+    add_profile(s, "p", "send", secret=SECRET, settings={"host": "h", "port": 7, "wait": 2})
+
+    res = ok(s.dispatch("toolkit.send", profile="p", to_scope="work", to_name="o.txt"))
+    got = res.report
+    assert (got["host"], got["port"], got["wait"]) == ("h", 7, 2.0)
+    assert got["length"] == len(SECRET) and got["in_env"] is False
+    assert SECRET not in json.dumps(res.to_dict(), default=str)
+    assert got["said_"] == "token is <redacted>"
+    left_nothing(s, SECRET)
+    assert tree(folder(s, "work")) == {"o.txt": "sent"}
+
+
+@PLACES
+@pytest.mark.parametrize(("mode", "code"), [("raise", "KIT_FAILED"), ("refuse", "NO_TOKEN")])
+def test_a_secret_is_in_no_error_and_no_history(kits, start, needs, mode, code):
+    s = send(kits, start, needs)
+    add_profile(s, "p", "send", secret=SECRET)
+    res = s.dispatch("toolkit.send", profile="p", mode=mode)
+    e = error(res, code)
+    assert SECRET not in json.dumps(res.to_dict(), default=str)
+    left_nothing(s, SECRET)
+    if mode == "refuse":  # its fix is the .env's, which toft has not
+        assert ".env" not in e.hint and res.report["said"] == "token is <redacted>"
+
+
+@PLACES
+def test_a_dry_run_and_a_plan_read_no_secret(kits, start, needs, monkeypatch):
+    s = send(kits, start, needs)
+    add_profile(s, "p", "send", secret=SECRET)
+    asked = {"profile": "p", "to_scope": "work", "to_name": "o"}
+    ok(s.dispatch("toolkit.send", dry_run=True, **asked))
+    assert "vault.secret" not in history(s)
+    if needs:
+        plan = plan_of(s, "toolkit.send", dry_run=True, **asked)
+        assert not any(c.operation == "vault.secret" for c in plan.children)
+
+
+@PLACES
+@pytest.mark.parametrize(
+    ("platform", "settings", "code", "said"),
+    [
+        ("sqlite", {"database": "x.db"}, "NOT_A_KIT_PROFILE", "takes one on 'send'"),
+        ("send", {"hots": "h"}, "SETTINGS_INVALID", "hots"),
+        ("send", {"port": "hunter2"}, "SETTINGS_INVALID", "`port`"),
+        ("send", {"port": 100}, "SETTINGS_INVALID", "`port` setting must be 1 to 99"),
+        ("send", {"wait": -1}, "SETTINGS_INVALID", "`wait`"),
+    ],
+)
+def test_a_profile_the_kit_cannot_use_is_refused(
+    kits, start, needs, platform, settings, code, said
+):
+    s = send(kits, start, needs)
+    add_profile(s, "p", platform, settings=settings)
+    e = error(s.dispatch("toolkit.send", profile="p"), code)
+    assert said in e.message and "hunter2" not in f"{e.message}{e.hint}"
+
+
+@PLACES
+def test_the_profiles_level_goes_to_what_is_written(kits, start, needs):
+    s = send(kits, start, needs)
+    add_profile(s, "p", "send", classification="restricted")
+    asked = {"profile": "p", "to_scope": "work", "to_name": "o"}
+    e = error(s.dispatch("toolkit.send", **asked), "CLASSIFICATION_BLOCKED")
+    assert e.hint
+    assert ok(s.dispatch("toolkit.send", profile="p")).classification == "restricted"
+
+
+NEEDS = SEND.replace('token: str = field(default="", metadata', "token: str = field(metadata")
+NEEDS = NEEDS.replace('host: str = "localhost"', "host: str")
+
+
+@PLACES
+def test_what_has_no_default_needs_a_profile(kits, start, needs):
+    s = send(kits, start, needs, script=NEEDS)
+    e = error(s.dispatch("toolkit.send"), "PROFILE_REQUIRED")
+    assert "host, token" in e.message and "--platform send" in e.hint
+    add_profile(s, "bare", "send", settings={"host": "h"})
+    error(s.dispatch("toolkit.send", profile="bare"), "NO_SECRET")
+    add_profile(s, "half", "send", secret="x")
+    assert "`host`" in error(s.dispatch("toolkit.send", profile="half"), "SETTINGS_INVALID").message
+
+
+TWO = SEND.replace(
+    '    token: str = field(default="", metadata={"secret": True})',
+    '    token: str = field(default="", metadata={"secret": True})\n'
+    '    other: str = field(metadata={"secret": True})',
+).replace('"length": len(config.token)', '"length": len(config.token), "o": len(config.other)')
+
+
+@PLACES
+def test_several_secret_fields_take_a_json_secret(kits, start, needs):
+    s = send(kits, start, needs, script=TWO)
+    both = json.dumps({"token": SECRET, "other": "0th3r-hunter2"})
+    add_profile(s, "both", "send", secret=both)
+    res = ok(s.dispatch("toolkit.send", profile="both"))
+    assert (res.report["length"], res.report["o"]) == (len(SECRET), 13)
+    assert "hunter2" not in json.dumps(res.to_dict(), default=str)
+    left_nothing(s, SECRET, "0th3r-hunter2")
+
+    ok(s.dispatch("vault.edit", name="both", secret=json.dumps({"other": "0th3r-hunter2"})))
+    assert ok(s.dispatch("toolkit.send", profile="both")).report["length"] == 0
+
+
+@PLACES
+@pytest.mark.parametrize(
+    ("secret", "said"),
+    [
+        (SECRET, "holds one text"),
+        (json.dumps([SECRET]), "holds one text"),
+        ("[" * 100_000, "holds one text"),
+        (json.dumps({"token": SECRET}), "needs `other`"),
+        (json.dumps({"other": 5}), "`other` is none"),
+        (json.dumps({"other": "x", SECRET: "x"}), "names 1 other(s)"),
+    ],
+)
+def test_a_secret_that_is_not_one_for_each_field_is_not_ready(kits, start, needs, secret, said):
+    s = send(kits, start, needs, script=TWO)
+    add_profile(s, "p", "send", secret=secret)
+    e = error(s.dispatch("toolkit.send", profile="p"), "KIT_NOT_READY")
+    assert said in e.message and "one JSON object, with a text for each of token, other" in e.hint
+    assert "hunter2" not in f"{e.message}{e.hint}"
+    left_nothing(s, SECRET)
+
+
+def test_settings_with_other_names_are_mapped(kits, start):
+    interface = 'writes = true\nplatform = "sqlite"\n[tool.kit.interface.settings]\nhost="database"'
+    s = send(kits, start, interface=interface)
+    add_profile(s, "p", "sqlite", settings={"database": "x.db"})
+    assert ok(s.dispatch("toolkit.send", profile="p")).report["host"] == "x.db"
+
+
+def test_a_kits_own_platform_is_declared_and_another_plugins_is_not(kits, start):
+    make_kit(kits, "send", SEND, interface=OWN)
+    make_kit(kits, "lite", SEND, interface='writes = true\nplatform = "sqlite"')
+    s = start()
+    ok(s.dispatch("toolkit.connector_schema", platform="send"))
+    error(s.dispatch("toolkit.connector_schema", platform="sqlite"), "UNKNOWN_PLATFORM")
+
+
+def test_a_kit_of_no_platform_takes_no_profile(kits, start):
+    s = send(kits, start, interface="writes = true")
+    put(s, "a", "a")
+    assert "profile" in error(s.dispatch("toolkit.send", profile="p"), "INVALID_PARAMS").message

@@ -364,12 +364,17 @@ def test_a_params_repr_hides_what_run_history_hides():
 
 def test_every_operations_params_class_hides_its_secrets_in_its_repr():
     """Each module's params classes get their repr from `Params`, which @dataclass keeps, so
-    a secret field added later is covered too."""
+    a secret field added later is covered too. A kit's is made when it is first read, and a
+    kit that is not ready has none: plugins/toolkit/tests/test_every_kit.py reads those."""
     import toft_echo
     from toft import modules
+    from toft.dispatch.handler import has_late_params
 
     for spec in (*modules.MODULES, toft_echo.MODULE):
         for handler in spec.handlers:
+            if has_late_params(handler):
+                assert spec.name == "toolkit", handler.name
+                continue
             assert handler.params_cls.__repr__ is Params.__repr__, handler.name
 
 

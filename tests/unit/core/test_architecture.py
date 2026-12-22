@@ -160,6 +160,15 @@ def test_a_plugin_importing_main_beyond_the_core_packages_is_a_violation(tmp_pat
     assert (v.file, v.what, v.rule) == ("plugins/a/src/toft_a/x.py", what, Rule.CROSS_MODULE)
 
 
+def test_the_package_behind_kit_is_the_toolkit_plugins_to_import(tmp_path):
+    """toft_kit is the toolkit project's own package, no plugin, whatever its name looks like."""
+    _plugin(tmp_path, "toolkit", "x.py", "from toft_kit import api\n")
+    assert _find(tmp_path) == []
+    _plugin(tmp_path, "b", "x.py", "from toft_kit import api\n")
+    _main(tmp_path, "vault/x.py", "import toft_kit\n")
+    assert [v.rule for v in _find(tmp_path)] == [Rule.CROSS_MODULE] * 2
+
+
 def test_a_module_of_main_importing_a_plugin_is_a_violation(tmp_path):
     _main(tmp_path, "storage/s.py", "import toft_a\n")
     assert _where(_find(tmp_path)) == ["src/toft/storage/s.py:1: imports toft_a"]
@@ -305,6 +314,21 @@ excel = ["openpyxl>=3.1,<4", "toft-sheets[xml]"]
 xml = ["defusedxml>=0.7,<0.8"]
 oracle = ["oracledb>=3.0,<4"]  # a driver keeps the driver rule
 """
+
+
+def test_a_kits_extra_is_no_feature_package(tmp_path):
+    """The toolkit plugin's extras are the kits': only a kit's own script, outside every
+    package of toft's, imports what one installs, and main has some of them itself."""
+    plugin = tmp_path / "plugins" / "toolkit"
+    plugin.mkdir(parents=True)
+    (tmp_path / "toolkit" / "utils" / "qrcode").mkdir(parents=True)
+    (tmp_path / "toolkit" / "tools" / "s3").mkdir(parents=True)
+    (plugin / "pyproject.toml").write_text(
+        '[project]\nname = "toft-toolkit"\n[project.optional-dependencies]\n'
+        'qrcode = ["segno>=1.6,<2"]\ns3 = ["pyarrow>=17,<27"]\nown = ["mine>=1,<2"]\n',
+        encoding="utf-8",
+    )
+    assert arch.feature_packages(tmp_path) == {"mine": (("toolkit", "own"),)}
 
 
 def test_a_plugin_s_feature_packages_are_imported_only_in_its_engines(tmp_path):
@@ -838,6 +862,8 @@ LISTED = [
     ("vault", "ImportParams", "path"),
     ("backup", "BackupConfig", "dir"),
     ("db", "FileParams", "database"),
+    ("toolkit", "Given", "outside"),
+    ("toolkit", "VerifyParams", "zip"),
 ]
 
 
