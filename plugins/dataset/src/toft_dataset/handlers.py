@@ -437,10 +437,11 @@ def _origin(params: WriteParams) -> str:
 
 
 def _no_real_write_in_a_dry_run(params: WriteParams, planner: Planner) -> None:
-    """DRY_RUN_CHILD_WRITES: a child write that is not a dry run, of a call that is one
-    (explaining is not: it refuses as running would). A dry run is granted no write path, so
-    without this the write would fail in the runtime, after the parent had started."""
-    if planner.dry_run and not planner.explain and not params.dry_run:
+    """DRY_RUN_CHILD_WRITES: a child write that is not a dry run, of a call that is one, run
+    or explained (`call_dry_run`: explaining a call makes it no dry run). A dry run is granted
+    no write path, so without this the write would fail in the runtime, after the parent had
+    started."""
+    if planner.call_dry_run and not params.dry_run:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "DRY_RUN_CHILD_WRITES",

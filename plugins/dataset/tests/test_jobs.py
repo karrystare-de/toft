@@ -14,6 +14,7 @@ import pyarrow as pa
 import pytest
 
 import toft_dataset
+from toft.contracts import ExecutionResult
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
@@ -105,6 +106,7 @@ class FeedParams(Params):
     probe: bool = field(
         default=False, metadata={"help": "A call that writes, whose child write is a dry run."}
     )
+    careless: bool = field(default=False, metadata={"help": "It passes no dry_run on."})
 
 
 BEFORE_WRITE: list[Callable[[], None]] = []
@@ -121,7 +123,8 @@ class Feed(Handler):
 
     @classmethod
     def plan(cls, params: FeedParams, planner: Planner) -> None:
-        planner.child("dataset.write", table=params.table, dry_run=params.dry_run or params.probe)
+        dry_run = params.probe or (params.dry_run and not params.careless)
+        planner.child("dataset.write", table=params.table, dry_run=dry_run)
 
     def on_handle(self, request: Request) -> Outcome:
         for step in BEFORE_WRITE:  # a test's change between the plan and the write
@@ -403,6 +406,18 @@ def test_a_dry_run_call_whose_child_would_write_is_refused(j):
         plan(j, "feeder.feed", table="sales.fed", dry_run=True)
     assert e.value.code == "DRY_RUN_CHILD_WRITES" and "dry_run=True" in e.value.hint
     assert plan(j, "feeder.feed", table="sales.fed", dry_run=True, probe=True).deferred == ()
+
+
+def test_explaining_a_dry_run_call_whose_child_would_write_refuses_as_running_it_does(j):
+    def explained(**params: Any) -> ExecutionResult:
+        return j.dispatch("runtimes.explain", operation="feeder.feed", params=params)
+
+    run = j.dispatch("feeder.feed", table="sales.fed", dry_run=True, careless=True)
+    for res in (run, explained(table="sales.fed", dry_run=True, careless=True)):
+        e = error(res)
+        assert (e.code, e.category) == ("DRY_RUN_CHILD_WRITES", ErrorCategory.INVALID_INPUT)
+    ok(explained(table="sales.fed", dry_run=True))  # one that passes it on
+    ok(explained(table="sales.fed", careless=True))  # explaining is no dry run of the call
 
 
 # -- a contract, in a job ------------------------------------------------------------------
