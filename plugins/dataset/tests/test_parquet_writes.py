@@ -206,6 +206,26 @@ def test_wide_rows_are_written_and_read_a_piece_at_a_time(m, monkeypatch, rules)
     assert rows == WIDE and seen.most < A_FEW_BATCHES
 
 
+def test_a_read_does_not_run_ahead_of_who_takes_its_rows(m, monkeypatch):
+    """A step that writes what it reads takes its time: left alone, Arrow would by then hold
+    up to 1 GiB of the rows to come."""
+    makes(monkeypatch, wide)
+    ok(m.dispatch("maker.main", table="sales.wide"))
+    with ArrowHeld() as held, m.dataset.fetch_many(table="sales.wide", size=1000) as cur:
+        assert cur.to_arrow().num_rows == 1000
+        settled()
+    assert held.most < A_FEW_PIECES
+
+
+def settled() -> None:
+    """Once Arrow has held the same for a while, so nothing is read any more."""
+    held, looks = -1, 0
+    while looks < 20:
+        time.sleep(0.02)
+        now = pa.total_allocated_bytes()
+        held, looks = now, looks + 1 if now == held else 0
+
+
 def test_two_writes_at_once_each_hold_a_few_pieces(m, monkeypatch):
     """What one write waits for is its own pieces, not the other's."""
     makes(monkeypatch, wide)

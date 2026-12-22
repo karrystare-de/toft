@@ -40,7 +40,7 @@ RUN_ID_KEY = "toft.run_id"  # the commit's custom metadata: which toft run wrote
 # some 130,000 rows, however wide they are, and passes a bigger batch on as it is.
 PIECE_BYTES = 16 * 2**20  # a batch, and a row group of wide rows, is about this big at most
 FEW_ROWS = 5000  # but each has this many rows, however wide: a file takes 32,767 row groups
-SMALL_FILE = 4 * 2**20  # bytes on disk: a read takes several such files at once
+PART_BYTES = 32 * 2**20  # of a table's row groups, that one scan reads; two go on at once
 QUEUED = 3  # batches of a write that may be held at once before its next rows are read
 DRAIN_S = 10.0  # the longest wait for one of them to be let go
 READ_ROWS = 10_000  # of a Parquet file at a time: its own numbers don't say how wide they are
@@ -257,23 +257,43 @@ def _batches(table: Any, size: int) -> Iterator[pa.RecordBatch]:
     import pyarrow as pa
 
     dataset, empty = table.to_pyarrow_dataset(), True
-    for batch in dataset.to_batches(batch_size=size, **_read_ahead(table)):
-        empty = False
-        yield batch
+    scans = (part.to_batches(batch_size=size) for part in _parts(dataset))
+    scan = next(scans, None)
+    while scan is not None:
+        after = next(scans, None)  # it begins now, to be under way when this one ends
+        for batch in scan:
+            empty = False
+            yield batch
+        scan = after
     if empty:  # the verbs keep the columns from it
         yield pa.RecordBatch.from_pylist([], schema=dataset.schema)
 
 
-def _read_ahead(table: Any) -> dict[str, int]:
-    """How far a scan reads ahead of the batch it is at. By default pyarrow reads 16 batches,
-    with their row groups, and 4 files ahead, which for wide rows is most of the table; so it is
-    one of each, and 4 files only while they are small."""
-    import pyarrow as pa
-    import pyarrow.compute as pc
+def _parts(dataset: pads.FileSystemDataset) -> Iterator[pads.FileSystemDataset]:
+    """The dataset's row groups in their order, some `PART_BYTES` of them at a time, for a scan
+    each. One scan of them all reads on while nobody takes its rows, until it holds 1 GiB of
+    them, whatever it is told of reading ahead."""
+    import pyarrow.dataset as pads
 
-    sizes = pa.table(table.get_add_actions(flatten=True)).column("size_bytes")
-    small = (pc.max(sizes).as_py() or 0) <= SMALL_FILE
-    return {"batch_readahead": 1, "fragment_readahead": 4 if small else 1}
+    def part(files: list[Any]) -> pads.FileSystemDataset:
+        return pads.FileSystemDataset(files, dataset.schema, dataset.format, dataset.filesystem)
+
+    def some(file: Any, groups: list[int]) -> list[Any]:
+        return [file.subset(row_group_ids=groups)] if groups else []
+
+    files: list[Any] = []
+    weight = 0
+    for file in dataset.get_fragments():
+        groups: list[int] = []
+        for group in file.row_groups:
+            if weight and weight + group.total_byte_size > PART_BYTES:
+                yield part(files + some(file, groups))
+                files, groups, weight = [], [], 0
+            groups.append(group.id)
+            weight += group.total_byte_size
+        files += some(file, groups)
+    if files:
+        yield part(files)
 
 
 def describe(found: Located) -> dict[str, Any]:
