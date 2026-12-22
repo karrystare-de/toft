@@ -31,7 +31,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.modules import MODULES
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import MemorySecrets
+from toft.testing import MemorySecrets, ok
 from toft.vault.configs import VaultConfig
 
 pytestmark = pytest.mark.e2e
@@ -91,11 +91,6 @@ def offline(mp: pytest.MonkeyPatch) -> None:
             mp.setenv(spelled, DEAD)
     for spelled in ("NO_PROXY", "no_proxy"):
         mp.delenv(spelled, raising=False)
-
-
-def ok(res: ExecutionResult) -> ExecutionResult:
-    assert res.status is Status.SUCCESS, (res.operation, res.errors)
-    return res
 
 
 @dataclass

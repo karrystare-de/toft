@@ -6,7 +6,6 @@ module), as in toft's own CLI tests, so no runtime is built."""
 
 from __future__ import annotations
 
-import builtins
 import json
 from collections.abc import Callable, Iterator
 from decimal import Decimal
@@ -22,7 +21,7 @@ from toft.dispatch import Dispatcher, HandlerContext, ModuleSpec, NullRunStore
 from toft.dispatch._inline import InlineExecutor
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import EXECUTOR_MODULE, run_cli, without_runtimes
+from toft.testing import EXECUTOR_MODULE, answer_prompts, run_cli, without_runtimes
 
 from .conftest import lake_folder, ok, orders, write
 
@@ -152,9 +151,7 @@ def test_a_terminal_asks_for_the_table_when_no_query_is_given(tenant, capsys, mo
     """`table` is optional now that `sql` can stand in for it: a terminal still asks for the
     table when neither is given, and asks nothing when the query is."""
     ok(write(tenant, "sales.orders", orders(3)))
-    asked: list[str] = []
-    typed = iter(["sales.orders"])
-    monkeypatch.setattr(builtins, "input", lambda prompt="": asked.append(prompt) or next(typed))
+    asked = answer_prompts(monkeypatch, "sales.orders")
     code, out, _ = run_cli(["--tenant", "t", "dataset", "fetch-all"], capsys, monkeypatch, tty=True)
     assert code == 0, out
     assert [p.split(" ")[0] for p in asked] == ["table"]

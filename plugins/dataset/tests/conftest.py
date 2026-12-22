@@ -21,7 +21,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import MemorySecrets, inline_session
+from toft.testing import MemorySecrets, inline_session, ok
 from toft.vault.configs import VaultConfig
 from toft_dataset.catalog import DatasetCatalog
 
@@ -76,11 +76,6 @@ def orders(n: int = 2, note: str = "x") -> pa.Table:
 def with_ids(*ids: int, note: str = "x") -> pa.Table:
     """Orders with these ids, the other columns as `orders` makes them."""
     return orders(len(ids), note=note).set_column(0, "id", pa.array(ids, pa.int64()))
-
-
-def ok(res: Any) -> Any:
-    assert res.status is Status.SUCCESS, res.errors
-    return res
 
 
 def error(res: Any) -> Issue:

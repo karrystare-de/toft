@@ -28,7 +28,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
-from toft.testing import folder_link, inline_session, plan_of, remove_folder_link
+from toft.testing import RemoteBox, folder_link, inline_session, plan_of, remove_folder_link
 from toft_dataset import handlers
 from toft_dataset.configs import DatasetConfig
 
@@ -46,6 +46,7 @@ from .conftest import (
     own,
     read,
     shown,
+    with_ids,
     write,
 )
 
@@ -147,6 +148,33 @@ class Feed(Handler):
 
 
 FEEDER = ModuleSpec("feeder", FetchConfig, (Feed, *Source.verbs()))
+
+
+@dataclass(frozen=True, kw_only=True)
+class PagedParams(Params):
+    start: int = field(default=0, metadata={"help": "The first page's first id."})
+
+
+class Paged(FetchHandler):
+    """Two pages of two orders, then an empty one: a source that knows it may have more, as
+    an API that names its next page."""
+
+    module = "paged"
+    source_cls = PagedParams
+
+    def batches(self, params: PagedParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        schema = orders(0).schema
+        for page, count in enumerate((2, 2, 0)):
+            self._more = count > 0
+            ids = range(params.start + 2 * page, params.start + 2 * page + count)
+            rows = with_ids(*ids).to_pylist()
+            yield pa.RecordBatch.from_pylist(rows, schema=schema)
+
+    def may_have_more(self) -> bool:
+        return self._more
+
+
+PAGED = ModuleSpec("paged", FetchConfig, Paged.verbs())
 
 
 @pytest.fixture
@@ -448,6 +476,80 @@ def test_a_job_s_write_keeps_the_table_s_contract(kept, in_runtime):
     assert res.report["written"]["verdicts"][0]["passed"] is True
     assert (res.metrics["rows"], res.metrics["rules"], res.metrics["failed"]) == (6, 1, 0)
     assert in_runtime == [True, True] and shown(kept)["rows"] == 6
+
+
+@pytest.fixture
+def box() -> RemoteBox:
+    """A remote box of files, for a shortcut: its rows are read by the files plugin."""
+    remote = RemoteBox()
+    remote.files = {"new.csv": b"id\n2\n3\n", "again.csv": b"id\n1\n2\n"}
+    return remote
+
+
+@pytest.fixture
+def far(box) -> Iterator[Any]:
+    """A session with a paged source and a remote box, and sales.ids (ids 0 and 1), whose
+    contract says no id comes twice."""
+    with inline_session(modules=(toft_dataset.MODULE, PAGED, box.module)) as session:
+        ok(session.dispatch("storage.create", scope="work/sales", kind="lake"))
+        ok(write(session, "sales.orders", orders()))
+        ok(write(session, "sales.ids", pa.table({"id": pa.array([0, 1], pa.int64())})))
+        for table in ("sales.orders", "sales.ids"):
+            ok(contract(session, table, rules=UNIQUE))
+        yield session
+
+
+def test_a_source_that_may_have_more_keeps_the_contract_to_its_last_page(far):
+    """The write reads every page, the empty last one too, and tests them all."""
+    res = far.dispatch("paged.fetch_all", to="sales.orders")  # ids 0 to 3, over 0 and 1
+    assert error(res).code == "CONTRACT_FAILED"
+    assert res.report["written"]["verdicts"][0]["violations"] == 2
+    assert shown(far)["version"] == 0
+    res = ok(far.dispatch("paged.fetch_all", start=2, to="sales.orders"))
+    assert res.report["written"]["verdicts"][0]["passed"] is True
+    assert (shown(far)["version"], shown(far)["rows"]) == (1, 6)
+
+
+def test_a_remote_file_s_rows_keep_the_contract(far, box):
+    """A shortcut's write is its file's read's: a child of a child, in one job."""
+    res = far.dispatch("remote.fetch_all", name="again.csv", to="sales.ids")
+    e = error(res)
+    assert (e.code, box.downloaded) == ("CONTRACT_FAILED", ["again.csv"])
+    assert "rule 1 (unique): 1 violation" in e.message
+    assert shown(far, "sales.ids")["version"] == 0
+    res = ok(far.dispatch("remote.fetch_all", name="new.csv", to="sales.ids"))
+    assert res.report["written"]["verdicts"][0]["passed"] is True
+    assert (shown(far, "sales.ids")["version"], shown(far, "sales.ids")["rows"]) == (1, 4)
+
+
+def test_a_remote_file_s_write_is_refused_when_the_contract_changed_after_the_plan(
+    far, box, monkeypatch
+):
+    real = box.matches
+
+    def changed(name: str) -> list[str]:  # the download runs between the plan and the write
+        ok(contract(far, "sales.ids", rules=[{"type": "row_count", "max": 2}]))
+        return real(name)
+
+    monkeypatch.setattr(box, "matches", changed)
+    res = far.dispatch("remote.fetch_all", name="new.csv", to="sales.ids")
+    assert error(res).code == "CONTRACT_CHANGED"
+    assert shown(far, "sales.ids")["version"] == 0
+
+
+@pytest.mark.parametrize(
+    ("module", "table", "params"),
+    [("paged", "sales.orders", {"start": 1}), ("remote", "sales.ids", {"name": "again.csv"})],
+)
+def test_a_cursor_s_batches_each_keep_the_contract(far, module, table, params):
+    """A cursor (a shortcut gives its child's own) writes nothing itself: each batch the
+    caller writes is a write of its own, its last one with no rows too."""
+    with getattr(far, module).fetch_many(size=1, **params) as cur:
+        e = error(write(far, table, cur.to_arrow()))  # id 1, which the table has
+        assert e.code == "CONTRACT_FAILED" and shown(far, table)["version"] == 0
+        while not cur.done:
+            ok(write(far, table, cur.fetch_many()))
+    assert shown(far, table)["rows"] == {"paged": 5, "remote": 3}[module]
 
 
 def test_every_kind_of_rule_keeps_a_table_in_main_and_in_a_job(j):
