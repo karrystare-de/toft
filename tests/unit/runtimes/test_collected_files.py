@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import sqlite3
 import threading
 import time
@@ -41,6 +42,7 @@ from toft.storage.catalog import StorageCatalog
 from toft.storage.temp_folders import SCOPES
 from toft.testing import (
     RemoteBox,
+    ctrl_c_at,
     finish_left_jobs,
     inline_session,
     killed_mid_job,
@@ -50,7 +52,7 @@ from toft.testing import (
 
 from ..storage.test_temp import RUNTIMES, by
 from .executor_helpers import WAIT_S
-from .kernels import Died, Kernel, collector_killed_before, dying, session, stopped
+from .kernels import Died, Kernel, collector_killed_before, dying, pressed, session, stopped
 
 
 def tenant(name: str = "acme") -> TenantContext:
@@ -575,8 +577,13 @@ FOLDER = ("echo.stage", {"folder": True, "to_name": "a.txt", "text": "x"},
 
 @pytest.mark.parametrize(
     ("ends", "left_by"),
-    [(dying, DOWNLOAD), (dying, FOLDER), (stopped, FOLDER)],
-    ids=["killed, a write for each file", "killed, one of a folder", "stopped, one of a folder"],
+    [(dying, DOWNLOAD), (dying, FOLDER), (stopped, FOLDER), (pressed, FOLDER)],
+    ids=[
+        "killed, a write for each file",
+        "killed, one of a folder",
+        "stopped, one of a folder",
+        "Ctrl-C three times, one of a folder",
+    ],
 )
 def test_a_session_that_ends_at_any_step_is_carried_on_by_the_next(box, ends, left_by):
     """Wherever it was killed, or stopped with Ctrl-C, the next session finishes the job: each
@@ -625,6 +632,28 @@ def test_ctrl_c_as_a_session_opens_leaves_the_job_to_the_next(s, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         session()
     assert files() == {"a.txt": "the job's"}
+    with session() as after:
+        assert files() == {"a.txt": "the job's", "second.txt": "the job's"}
+        assert shown(after, run_id)["status"] == "success"
+        assert left_in_temp() == NOTHING and jobs() == []
+        listed = ok(after.dispatch("sessions.list")).report["sessions"]
+        assert {row["token"] for row in listed} == {after.token, s.token}
+
+
+def test_more_presses_as_a_session_opens_leave_the_job_whole_and_no_session(s, monkeypatch):
+    """One at every step after the first, as it closes its record and lets go too."""
+    run_id = left(s, folder=True)
+    came: list[str] = []
+
+    def press(_: str, target: str) -> None:
+        if target == "second.txt" and not came:
+            came.append(target)
+            signal.raise_signal(signal.SIGINT)
+
+    on_each_move(monkeypatch, press)
+    with ctrl_c_at(lambda: bool(came)) as got:
+        session()
+    assert got.stopped and len(got.pressed) > 100
     with session() as after:
         assert files() == {"a.txt": "the job's", "second.txt": "the job's"}
         assert shown(after, run_id)["status"] == "success"
