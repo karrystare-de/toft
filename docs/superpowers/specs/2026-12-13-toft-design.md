@@ -4756,8 +4756,8 @@ did about a scope or a lake inside a folder is gone.
     with everything in it, each folder's entries in name order; a member named twice is
     packed once. A name that matches nothing is `FILE_NOT_FOUND` with close names; names
     that hold no file (an empty folder, links only) are `FILE_NOT_FOUND` "nothing to pack";
-    a `dir` that is missing `FILE_NOT_FOUND`, and one that is a file `NOT_A_FOLDER`, whose
-    hint splits it into the folder and the name.
+    a `dir` that is missing `FILE_NOT_FOUND`, and one that is a file `NOT_A_FOLDER`
+    (CONFLICT, as storage's), whose hint splits it into the folder and the name.
   - Zips only: `to_name` must end in `.zip` (any case), else `ARCHIVE_FORMAT_UNSUPPORTED`
     (UNSUPPORTED). It is filled and checked as `files.write`'s (`dispatch.files.own_name`), and
     defaults to `<dir's last folder, or the scope's last segment>.zip`, taken as it is,
@@ -4773,13 +4773,15 @@ did about a scope or a lake inside a folder is gone.
     (`O_NONBLOCK`; `NOT_A_FILE`). Once a file is open its `os.fstat` must match the walk's.
     What does not match was swapped, and is left out with the same warning. Its zip entry's
     time and mode come from that `fstat`, never from the path. The walk keeps its own stack,
-    so no tree is too deep for it. A file with other names is `HARD_LINKED_FILE`, and one
+    so no tree is too deep for it. Files with other names are `HARD_LINKED_FILE`, one
+    refusal naming the first 10 and counting them all (a uv `.venv` holds thousands), and one
     whose name toft can't give back `ARCHIVE_UNSAFE_NAME`, before any is read.
   - Pack copies exactly the bytes it measured, the size the listing rules held it to (fix
-    round 2), and opens each member with `force_zip64` from that size. A file that holds
-    more or fewer by then is `FILE_CHANGED` (CONFLICT) naming it, hint "It changed while it
-    was packed; pack again once nothing is writing to it.": no zip is written, and the temp
-    scope goes.
+    round 2), and opens each member with `force_zip64` from that size. A file that changes
+    while it is packed is `FILE_CHANGED` (CONFLICT) naming it, hint "Pack again once nothing
+    is writing to it.": one that holds more or fewer bytes than were measured, or whose size
+    or modified time (in ns), asked of the open file, differs before and after it is read (a
+    file rewritten in place may keep its size). No zip is written, and the temp scope goes.
   - A lake is refused, as a read refuses it (`LAKE_FILES_REFUSED`).
   - The level is the scope's (`storage.path`'s `level`). It is passed to
     `storage.write_file` as `classification`, with `allow_classification`.

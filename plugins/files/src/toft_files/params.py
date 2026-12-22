@@ -42,8 +42,9 @@ SCOPE = {"help": "The storage scope.", "positional": True, "complete": "scope"}
 
 
 @dataclass(frozen=True, kw_only=True)
-class ShowParams(Params):
-    """The one file files.show looks at."""
+class OneFileParams(Params):
+    """One file of a scope, for an operation that takes it whatever its format: no pattern,
+    no file outside toft and no options, which `SourceParams` has."""
 
     scope: str = field(metadata=SCOPE)
     dir: str = field(default="", metadata={"help": "The folder inside the scope."})
@@ -55,13 +56,20 @@ class ShowParams(Params):
         }
     )
 
+    def source(self) -> SourceParams:
+        """The file as a read's source, which `sources` finds and refuses as a read does."""
+        return SourceParams(scope=self.scope, dir=self.dir, name=self.name)
+
 
 @dataclass(frozen=True, kw_only=True)
-class UnpackParams(Params):
+class ShowParams(OneFileParams):
+    """The one file files.show looks at."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class UnpackParams(OneFileParams):
     """The archive files.unpack reads, and where its members go."""
 
-    scope: str = field(metadata=SCOPE)
-    dir: str = field(default="", metadata={"help": "The folder inside the scope."})
     name: str = field(
         metadata={
             "help": "The archive (.zip, .tar, .tgz, .tar.gz, ...), or DIR/NAME.",

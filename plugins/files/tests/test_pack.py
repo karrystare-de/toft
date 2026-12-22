@@ -179,6 +179,7 @@ def test_pack_a_name_that_matches_nothing_is_not_found(s, work):
     e = refused(s, pack(s, "in", "empty"), "FILE_NOT_FOUND", work)
     assert "nothing to pack" in e.message
     e = refused(s, pack(s, "in/orders.csv", "a.csv"), "NOT_A_FOLDER", work)
+    assert e.category is ErrorCategory.CONFLICT  # as storage says it
     assert "toft files pack raw in orders.csv --to-scope X" in e.hint
     put(s, "top.csv", SECRET)  # `toft files pack raw top.csv a.csv`: the folder left out
     e = refused(s, pack(s, "top.csv", "a.csv"), "NOT_A_FOLDER", work)
@@ -613,7 +614,31 @@ def test_a_file_that_changes_while_it_is_packed_is_refused(s, work, monkeypatch,
     once_walked(monkeypatch, lambda: os.truncate(path, size))
     e = refused(s, pack(s, "in", "a.csv", "b.csv"), "FILE_CHANGED", work)
     assert e.category is ErrorCategory.CONFLICT and "in/a.csv" in e.message
-    assert e.hint == "It changed while it was packed; pack again once nothing is writing to it."
+    assert e.hint == "Pack again once nothing is writing to it."
+
+
+@pytest.mark.parametrize("still_open", [True, False])
+def test_a_file_rewritten_in_place_as_it_is_packed_is_refused(s, work, monkeypatch, still_open):
+    """As many bytes as before, so only its modified time says it: half of the old file and
+    half of the new are no file anyone wrote."""
+    path = put(s, "in/a.csv", SECRET)
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+    real, writing = zipfile.ZipFile.open, []
+
+    def open_(archive, *args, **kwargs):  # pack has opened the file, and copies it next
+        writing.append(os.open(path, os.O_RDWR))
+        os.write(writing[0], b"x" * len(SECRET))
+        if not still_open:
+            os.close(writing[0])
+        return real(archive, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_)
+    try:
+        e = refused(s, pack(s, "in", "a.csv"), "FILE_CHANGED", work)
+    finally:
+        if still_open:
+            os.close(writing[0])
+    assert len(writing) == 1 and e.message == "in/a.csv changed while it was packed"
 
 
 def test_a_file_gone_once_it_was_walked_is_said(s, work, monkeypatch):
@@ -630,7 +655,27 @@ def test_a_hard_linked_file_is_refused(s, work, tmp_path, monkeypatch):
     os.link(put(s, "in/d/b.csv", SECRET), tmp_path / "other.csv")
     never_read(monkeypatch)
     e = refused(s, pack(s, "in", "*"), "HARD_LINKED_FILE", work)
-    assert e.message.startswith("in/d/b.csv: ")
+    assert e.category is ErrorCategory.PERMISSION
+    assert e.message == (
+        "1 file has other names (hard links), so toft can't tell whose it is: in/d/b.csv"
+    )
+
+
+def test_hard_linked_files_are_named_and_counted(s, work, tmp_path, monkeypatch):
+    """An environment uv or pnpm made holds thousands: one refusal says how many."""
+    for i in range(12):
+        os.link(put(s, f"in/d/{i:02}.py", SECRET), tmp_path / f"{i}.py")
+    put(s, "in/d/own.csv", SECRET)
+    never_read(monkeypatch)
+    e = refused(s, pack(s, "in", "d"), "HARD_LINKED_FILE", work)
+    first = ", ".join(f"in/d/{i:02}.py" for i in range(10))
+    assert e.message == (
+        "12 files have other names (hard links), so toft can't tell whose they are: "
+        f"{first} and 2 more"
+    )
+    assert e.hint == (
+        "Copy them to plain files (copies, not links) and pack those, or leave them out of `names`."
+    )
 
 
 def test_a_deep_tree_is_walked_without_recursion(s, work):

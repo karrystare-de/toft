@@ -29,7 +29,7 @@ from toft.dispatch.files import format_of
 from toft_files import archives, listing, sources
 from toft_files.configs import FilesConfig
 from toft_files.handlers import Locating, reader
-from toft_files.params import ShowParams, SourceParams
+from toft_files.params import ShowParams
 from toft_files.reading import opened
 from toft_files.sources import Input
 
@@ -78,8 +78,7 @@ class Show(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: ShowParams = request.params
-        source = SourceParams(scope=p.scope, dir=p.dir, name=p.name)
-        item, level = sources.one_file(source, Locating(self.context), "show looks at")
+        item, level = sources.one_file(p.source(), Locating(self.context), "show looks at")
         seen = look(item, scope=p.scope, config=self.context.config)
         report = {
             "scope": p.scope,

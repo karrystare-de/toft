@@ -20,8 +20,7 @@ import time
 import unicodedata
 import zipfile
 import zlib
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import IO, Any
@@ -42,6 +41,7 @@ from toft.dispatch.files import (
     own_name,
     path_in_folder,
 )
+from toft.dispatch.row_files import some
 from toft_files import listing
 from toft_files.handlers import Locating
 from toft_files.listing import RATIO
@@ -59,8 +59,6 @@ from toft_files.sources import (
 from toft_files.writing import onto_disk
 
 CHUNK = 2**20
-NAMED = 10  # links a warning names, then how many more
-CHANGED_HINT = "It changed while it was packed; pack again once nothing is writing to it."
 
 
 class Pack(Handler):
@@ -99,6 +97,19 @@ class Pack(Handler):
     )
 
     def on_handle(self, request: Request) -> Outcome:
+        call, root = self._asked(request)
+        dry_run = call.params.dry_run
+        got = gather(root, call)
+        # storage's own refusals first: a pack it refuses reads no file
+        tested = self._write(call, dry_run=True)
+        files = self._accepted(call, got.files)
+        if dry_run or tested["action"] == "would_skip":  # what is there stays
+            done = tested if dry_run else {**tested, "action": "skipped"}
+            return call.outcome(done, files, list(got.skipped))
+        return self._pack(request, call, files, list(got.skipped))
+
+    def _asked(self, request: Request) -> tuple[_Call, ScopedPath]:
+        """What the params ask for, and the folder the names are in."""
         p: PackParams = request.params
         validate_names(p.names)
         folder = source_dir(p.dir)
@@ -106,43 +117,49 @@ class Pack(Handler):
         name = _zip_name(p, folder, run_id=request.run_id, now=now)
         to_dir = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(to_dir, "to_dir")
-        path = path_in_folder(to_dir, name)
-        locator = Locating(self.context)
-        answer, root = locator.where(p.scope, folder)
+        answer, root = Locating(self.context).where(p.scope, folder)
         refuse_lake(answer)
-        level = Classification(answer["level"])
-        got = gather(root, p.names, scope=p.scope, folder=folder, archive=path)
-        target = {
-            "scope": p.to_scope,
-            "path": path,
-            "if_exists": p.if_exists,
-            "allow_classification": p.allow_classification,
-            "classification": level,
-        }
-        # storage's own refusals first: a pack it refuses reads no file
-        tested = self.context.dispatch("storage.write_file", dry_run=True, **target).report
-        there = _identity_at(locator.where(p.to_scope, path)[1])
-        files = [f for f in got.files if f.key != there]  # never the archive it replaces
+        path = path_in_folder(to_dir, name)
+        return _Call(p, folder, path, Classification(answer["level"])), root
+
+    def _accepted(self, call: _Call, files: Sequence[Packed]) -> list[Packed]:
+        """The files to pack, held to unpack's rules: never the archive the zip replaces."""
+        there = _identity_at(Locating(self.context).where(call.params.to_scope, call.path)[1])
+        files = [f for f in files if f.key != there]
         if not files:
-            raise _nothing_to_pack(p.scope, folder, p.names)
+            raise call.nothing_to_pack()
         cap = self.context.config.max_unpack_bytes
-        listing.packable(((f.name, f.size) for f in files), path, cap)
-        call = _Call(p, folder, level)
-        if p.dry_run or tested["action"] == "would_skip":  # what is there stays
-            done = tested if p.dry_run else {**tested, "action": "skipped"}
-            return call.outcome(done, files, list(got.skipped))
+        listing.packable(((f.name, f.size) for f in files), call.path, cap)
+        return files
+
+    def _pack(
+        self, request: Request, call: _Call, files: Sequence[Packed], left_out: list[str]
+    ) -> Outcome:
+        """Make the zip in a temp scope of the call's own, then move it into place."""
         with own_temp(self.context, request) as temp:
-            staged = temp.folder / name
+            staged = temp.folder / call.path.rsplit("/", 1)[-1]
             with onto_disk(staged) as sink:
-                swapped = build(files, sink, folder=folder)
-            files = [f for f in files if f.name not in swapped]
-            if not files:
-                raise _nothing_to_pack(p.scope, folder, p.names)
-            made = str(staged.os_path_to_read())
-            done = self.context.dispatch("storage.write_file", staged=made, **target).report
-        left_out = [*got.skipped, *(path_in_folder(folder, name) for name in swapped)]
-        outcome = call.outcome(done, files, left_out)
+                swapped = build(files, sink, folder=call.folder)
+            packed = [f for f in files if f.name not in swapped]
+            if not packed:
+                raise call.nothing_to_pack()
+            done = self._write(call, staged=str(staged.os_path_to_read()))
+        left_out = [*left_out, *(path_in_folder(call.folder, name) for name in swapped)]
+        outcome = call.outcome(done, packed, left_out)
         return dataclasses.replace(outcome, warnings=(*outcome.warnings, *temp.left))
+
+    def _write(self, call: _Call, **how: Any) -> Mapping[str, Any]:
+        """storage's answer to a write of the zip: a `dry_run`, or the file `staged`."""
+        p = call.params
+        return self.context.dispatch(
+            "storage.write_file",
+            scope=p.to_scope,
+            path=call.path,
+            if_exists=p.if_exists,
+            allow_classification=p.allow_classification,
+            classification=call.level,
+            **how,
+        ).report
 
 
 HANDLERS: tuple[type[Handler], ...] = (Pack,)
@@ -150,10 +167,12 @@ HANDLERS: tuple[type[Handler], ...] = (Pack,)
 
 @dataclass(frozen=True)
 class _Call:
-    """One pack: its params, the folder packed, and the zip's level."""
+    """One pack: its params, the folder its names are in, the zip's path in `to_scope`, and
+    its level."""
 
     params: PackParams
     folder: str
+    path: str
     level: Classification
 
     def outcome(
@@ -183,6 +202,17 @@ class _Call:
             report["dry_run"] = True
         warnings = (_links_skipped(left_out),) if left_out else ()
         return Outcome(report=report, warnings=warnings, classification=self.level)
+
+    def nothing_to_pack(self) -> HandlerError:
+        scope = self.params.scope
+        named = ", ".join(path_in_folder(self.folder, n) for n in self.params.names)
+        return HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "FILE_NOT_FOUND",
+            f"nothing to pack: {named} in {scope} hold no file (links, special files and the "
+            "archive itself are left out)",
+            f"Name files, or folders that hold files. To list them: {_list_hint(scope)}",
+        )
 
 
 @dataclass(frozen=True)
@@ -257,20 +287,18 @@ def _zip_name(p: PackParams, folder: str, *, run_id: str, now: datetime) -> str:
 # -- the files -----------------------------------------------------------------------------
 
 
-def gather(
-    root: ScopedPath, names: Sequence[str], *, scope: str, folder: str, archive: str
-) -> Gathered:
-    """The files `names` take in `root` (`dir`'s folder; `folder` names it in messages, and
-    `archive` the zip to be), in the order named, each folder's files in name order. An entry
-    that has exactly a name given is that entry, even when the name holds a pattern's
-    character (`report [1].csv`)."""
+def gather(root: ScopedPath, call: _Call) -> Gathered:
+    """The files the call's names take in `root` (`dir`'s folder), in the order named, each
+    folder's files in name order. An entry that has exactly a name given is that entry, even
+    when the name holds a pattern's character (`report [1].csv`)."""
+    scope, folder = call.params.scope, call.folder
     if not root.is_dir():
         raise _no_folder(root, scope, folder)
-    walk = _Walk(folder, archive)
+    walk = _Walk(folder, call.path)
     top = root.os_path_to_read()
     entries = list(root.iterdir())  # by name, every one
     by_name = _Names(entries)
-    for name in names:
+    for name in call.params.names:
         one = by_name.get(name)
         if one is not None:
             matched = [one]
@@ -282,6 +310,8 @@ def gather(
             raise _not_found(scope, folder, name, [e.name for e in entries])
         for entry in matched:
             walk.add(entry, top)
+    if walk.linked:
+        raise _hard_linked(walk.linked)
     return walk.gathered
 
 
@@ -312,6 +342,7 @@ class _Walk:
         self.folder, self.archive = folder, archive
         self.gathered = Gathered()
         self.seen: set[str] = set()  # the members so far: one named twice is packed once
+        self.linked: list[str] = []  # the files with other names, which refuse the pack
 
     def add(self, entry: ScopedPath, above: ReadOnlyPath) -> None:
         """`entry` (one of `dir`, whose real path is `above`) and everything under it, depth
@@ -333,9 +364,8 @@ class _Walk:
             if stat.S_ISREG(found.st_mode) and not is_link(found):
                 if name not in self.seen:
                     self.seen.add(name)
-                    if found.st_nlink > 1:
-                        with _naming(label):
-                            path.refuse_hard_link()
+                    if found.st_nlink > 1:  # its other name may be another tenant's
+                        self.linked.append(label)
                     got.files.append(Packed(path, name, found.st_size, _identity(found), real))
                     if len(got.files) > listing.MAX_MEMBERS + 1:  # one may be the archive
                         raise listing.too_many_to_pack(self.archive)
@@ -375,15 +405,6 @@ def _unlooked(label: str, exc: OSError, real: ReadOnlyPath) -> HandlerError:
     return unreadable("FILE_UNREADABLE", label, exc)
 
 
-@contextmanager
-def _naming(label: str) -> Iterator[None]:
-    """A scoped path's own refusal, which names no file, with the file it refused."""
-    try:
-        yield
-    except HandlerError as exc:
-        raise named(exc, label) from None
-
-
 def _refuse_unservable(path: ScopedPath, label: str) -> None:
     """ARCHIVE_UNSAFE_NAME, as unpack would say, for an entry whose name toft can't give back
     (one Windows refuses, made on POSIX), with what to do on pack's side."""
@@ -406,13 +427,26 @@ def _identity_at(path: ScopedPath) -> tuple[int, int] | None:
 
 def _links_skipped(labels: Sequence[str]) -> Issue:
     """LINK_SKIPPED, naming the first links and special files left out."""
-    shown = ", ".join(labels[:NAMED])
-    more = f" and {len(labels) - NAMED} more" if len(labels) > NAMED else ""
     count = f"{len(labels)} link{'s' if len(labels) > 1 else ''}"
     return Issue(
         "LINK_SKIPPED",
-        f"skipped {count} (or special files): {shown}{more}",
+        f"skipped {count} (or special files): {some(labels)}",
         "A link is never followed: copy the file or folder it points at into place to pack it.",
+    )
+
+
+def _hard_linked(labels: Sequence[str]) -> HandlerError:
+    """HARD_LINKED_FILE, as a read refuses one, for them all: a folder a tool made with hard
+    links (uv's `.venv`) holds thousands."""
+    count = len(labels)
+    who = "files have other names" if count > 1 else "file has other names"
+    whose = "they are" if count > 1 else "it is"
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "HARD_LINKED_FILE",
+        f"{count:,} {who} (hard links), so toft can't tell whose {whose}: {some(labels)}",
+        "Copy them to plain files (copies, not links) and pack those, or leave them out of "
+        "`names`.",
     )
 
 
@@ -420,25 +454,15 @@ def _list_hint(scope: str) -> str:
     return f"toft storage search --scope {word(scope)} --name '*'"
 
 
-def _nothing_to_pack(scope: str, folder: str, names: Iterable[str]) -> HandlerError:
-    shown = ", ".join(path_in_folder(folder, n) for n in names)
-    return HandlerError(
-        ErrorCategory.NOT_FOUND,
-        "FILE_NOT_FOUND",
-        f"nothing to pack: {shown} in {scope} hold no file (links, special files and the "
-        "archive itself are left out)",
-        f"Name files, or folders that hold files. To list them: {_list_hint(scope)}",
-    )
-
-
 def _no_folder(root: ScopedPath, scope: str, folder: str) -> HandlerError:
     if root.exists():
         parent, _, leaf = folder.rpartition("/")
-        return _invalid(
+        return HandlerError(
+            ErrorCategory.CONFLICT,  # as storage's: the params are a folder's, the file isn't
+            "NOT_A_FOLDER",
             f"dir {folder!r} in {scope} is a file, not a folder",
             f"Give the folder first, then the names in it: toft files pack {word(scope)} "
             f"{word(parent or '.')} {word(leaf)} --to-scope X (. is the scope's top folder).",
-            "NOT_A_FOLDER",
         )
     return HandlerError(
         ErrorCategory.NOT_FOUND,
@@ -475,7 +499,9 @@ def build(files: Sequence[Packed], sink: IO[bytes], *, folder: str) -> dict[str,
 
 def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
     """`item` added to `archive`: exactly the `size` bytes the walk measured (and held to
-    unpack's rules), FILE_CHANGED when it holds more or fewer by then. False when what is
+    unpack's rules), FILE_CHANGED when it holds more or fewer by then, or was written to
+    while it was open (its size and modified time, from the open file, before and after:
+    half of an old file and half of a new one are no file anyone wrote). False when what is
     there now is not the regular file the walk saw: a link swapped in for it or for a folder
     on its way (its scoped path refuses one that leads out), or another file. Its entry's
     time and mode come from the open file's own stat, never from its path."""
@@ -493,6 +519,9 @@ def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
         _rewind(source, label)
         with archive.open(info, "w", force_zip64=item.size > zipfile.ZIP64_LIMIT) as out:
             _copy(source, out, item.size, label)
+        after = os.fstat(source.fileno())
+        if (after.st_size, after.st_mtime_ns) != (found.st_size, found.st_mtime_ns):
+            raise _changed(label)
     return True
 
 
@@ -518,19 +547,19 @@ def _copy(source: IO[bytes], out: IO[bytes], size: int, label: str) -> None:
     while left:
         chunk = _read(source, label, min(CHUNK, left))
         if not chunk:
-            raise _changed(label, size)
+            raise _changed(label)
         out.write(chunk)
         left -= len(chunk)
     if _read(source, label, 1):
-        raise _changed(label, size)
+        raise _changed(label)
 
 
-def _changed(label: str, size: int) -> HandlerError:
+def _changed(label: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.CONFLICT,
         "FILE_CHANGED",
-        f"{label} changed while it was packed: it held {size:,} bytes when it was measured",
-        CHANGED_HINT,
+        f"{label} changed while it was packed",
+        "Pack again once nothing is writing to it.",
     )
 
 

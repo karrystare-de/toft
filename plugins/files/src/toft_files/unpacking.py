@@ -21,7 +21,7 @@ from toft.dispatch.files import check_folder, fill_dir_template
 from toft_files import archives, listing, sources
 from toft_files.handlers import Locating
 from toft_files.listing import Member
-from toft_files.params import SourceParams, UnpackParams
+from toft_files.params import UnpackParams
 from toft_files.sources import Input
 
 # why unpack refuses a lake as its target, and what to do instead
@@ -68,7 +68,7 @@ class Unpack(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: UnpackParams = request.params
-        source = SourceParams(scope=p.scope, dir=p.dir, name=p.name)
+        source = p.source()
         source.check()  # a name that is empty, or holds a folder
         if archives.kind_of(p.name) is None:
             raise archives.not_an_archive(sources.relative(source))

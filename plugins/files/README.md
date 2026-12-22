@@ -104,13 +104,14 @@ folders with everything in them, or patterns (which leave out dotfiles and `*.pa
 makes zips only.
 
 - A link, a junction, a pipe or a device is left out, and `LINK_SKIPPED` names it; so is a
-  file swapped for another while pack runs. A file with other names (hard-linked) is
-  `HARD_LINKED_FILE`.
+  file swapped for another while pack runs. Files with other names (hard links, as in a
+  `.venv` uv made) are `HARD_LINKED_FILE`, which names the first and says how many.
 - Whatever pack writes, unpack accepts: a name Windows refuses, two names that differ only in
   case, more than 10,000 files or more than `max_unpack_bytes` are refused before a file is
   read. A file that shrinks more than 100 times is stored, not compressed.
-- A file that grows or shrinks while it is read is `FILE_CHANGED`, and no zip is written. One
-  rewritten in place at the same size is not noticed.
+- A file that changes while it is packed is `FILE_CHANGED`, and no zip is written. Its size
+  and modified time say so: a program that writes through a memory map may not move that time
+  until it is done, and pack can't notice it before.
 
 ### Unpacking an archive
 
