@@ -228,6 +228,11 @@ class Handler(ABC):
     # "main": needs only main's own dependencies; "runtime": touches a driver or a remote
     # system, so the Dispatcher hands it to the executor
     runs_in: ClassVar[RunsIn] = "main"
+    # True: it changes nothing, whatever its params: no file, no record, no program or job
+    # started. Then it may run with recording off (`Dispatcher.read`: the console's page
+    # loads). `safety_tier` doesn't say this: an S0 operation may repair an index or end what
+    # is gone. tests/unit/test_reads_only.py runs each one that says so. S0 in main only
+    reads_only: ClassVar[bool] = False
     # True: a main operation a runtime runs too, as a job's planned child (`planner.child`),
     # never a stand-in there: dataset's lake reads and writes (ADR 0004)
     child_in_runtime: ClassVar[bool] = False

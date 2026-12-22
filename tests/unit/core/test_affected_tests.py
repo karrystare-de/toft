@@ -147,6 +147,14 @@ def test_the_scripts_and_ci_select_the_core_tests_that_cover_them():
     assert _affected(".github/scripts/ci_changes.py") == ["tests/unit/core"]
 
 
+def test_the_console_s_front_end_has_checks_of_its_own_and_its_built_page_the_server_s():
+    """`npm run check` in console/ is no pytest run."""
+    assert _affected("console/src/App.vue", "console/package-lock.json") == []
+    assert _affected("src/toft/console/web/index.html") == ["tests/unit/console"]
+    # the scripts that start it are tested with its command
+    assert _affected("run.sh") == _affected("run.bat") == ["tests/unit/console"]
+
+
 def test_the_stored_test_times_select_the_tests_of_the_ci_split():
     assert _affected("tests/durations.json") == ["tests/unit/core/test_ci_split.py"]
 

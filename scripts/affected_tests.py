@@ -20,6 +20,9 @@ and every unit test and every plugin's tests when there is no main to compare wi
 - `src/toft/{runtimes,storage}/...`: the end-to-end tests too.
 - `pyproject.toml`, `uv.lock` or the root `conftest.py`: all of the above.
 - `scripts/...` and `.github/...`: `tests/unit/core`, which tests them.
+- `run.sh` and `run.bat`: the console's tests, which run them.
+- `console/...`, the console's front end: nothing. Its checks are `npm run check` there; the
+  page it builds is under `src/toft/console/`.
 - `tests/durations.json`, the stored times the CI split deals by: the split's own tests.
 - Any other Markdown file (docs, a module's README): nothing.
 
@@ -71,6 +74,7 @@ PLUGIN_IMPORTERS = (
 INLINE_SESSION = "toft.testing"  # a test that names it loads every plugin
 E2E_MODULES = frozenset({"runtimes", "storage"})  # a change can break a real runtime's run
 PROJECT_FILES = frozenset({"pyproject.toml", "uv.lock", "conftest.py"})  # select every test
+RUN_SCRIPTS = frozenset({"run.sh", "run.bat"})  # they start the console
 
 
 class Checkout(Protocol):
@@ -135,6 +139,8 @@ def affected(changed: Sequence[str], checkout: Checkout) -> list[str]:
             continue  # docs: no test reads them
         elif parts[:1] in {("scripts",), (".github",)}:
             picked.add(CORE_TESTS)
+        elif path in RUN_SCRIPTS:
+            picked.add(f"{UNIT}/console")
         elif path == DURATIONS:
             picked.add(SPLIT_TEST)
         elif parts[:2] == ("src", architecture.TOP) and len(parts) > 2:

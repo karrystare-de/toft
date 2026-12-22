@@ -9,6 +9,7 @@ uv run toft --tenant acme runs list                  # the latest calls, newest 
 uv run toft --tenant acme runs list --failed --since 2d
 uv run toft --tenant acme runs show @last-run        # the last call: params, result, child runs
 uv run toft --tenant acme runs log @last-run         # what it wrote to stderr
+uv run toft --tenant acme runs counts --since 7d     # how many runs each filter would leave
 uv run toft --tenant acme runs cancel RUN_ID         # stop a running job
 ```
 
@@ -37,6 +38,8 @@ completion record nothing.
 | `level` | `personal` for a run at personal (through `s.personal`, or in a personal session), else `tenant`. `runs list` shows it and filters on it. |
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
+| `opened_by`, `notebook` | What opened that session: `notebook`, `script`, `cli` or `console`; and a notebook's file name, never its folder. Empty for a run older than this was kept. |
+| `runtime` | The runtime it ran in; empty for a run in main. `runs show` and `runs list --wide` give it as `runs_in`, with `main` for main. |
 | `status` | `running`, `success`, `partial`, `failed` or `cancelled` (Ctrl-C or SIGTERM stopped it, or `toft runs cancel`). A run still `running` whose process has ended, or whose session was finished (see the sessions README), shows as `interrupted`; a job's run is its worker's, and runs while the worker does, its kernel gone or not. |
 | `started_at`, `finished_at` | When it started and ended, in UTC. A run inside a runtime keeps the runtime's times, held within its parent run's. |
 | `params` | Its params, sanitized: secret fields and bind values are `<redacted>`, and so is a secret quoted in any other text. |
@@ -46,7 +49,7 @@ completion record nothing.
 The caller always gets the whole result; only history keeps less. An operation that returns
 a secret (`vault.secret`) names no history key, so its secret is never stored.
 
-Reading run history is not itself a run: `runs.list`, `show`, `recent` and `log` are not
+Reading run history is not itself a run: `runs.list`, `counts`, `show`, `recent` and `log` are not
 recorded, and neither is the session's bookkeeping. So `@last-run` names your own last call.
 
 ## Logs
@@ -57,6 +60,25 @@ reads as the call happened; `toft runs log CHILD` names the run that holds it. A
 (a runtime call's) is what its worker wrote, on stdout and stderr, scrubbed by the worker
 before it reached the disk; a session that finishes the job after its kernel is gone reads
 the whole file and keeps it the same way: redacted first, then cut, and `cut` says how much.
+While the job runs, `toft runs log` reads that file as it is, from any session or a terminal,
+redacted again by names and shapes (the values a call marked secret are known to its worker
+only, which has scrubbed them).
+
+**A part at a time.** `runs.log` with `after`, `before` or `limit` reads one part, live or kept,
+and says where it starts and ends in bytes, how long the log is now (`size`) and whether the job
+still runs (`live`):
+
+```python
+part = s.runs.log(run_id=job, limit=65536)  # its end
+older = s.runs.log(run_id=job, before=part["start"], limit=65536)
+newer = s.runs.log(run_id=job, after=part["end"], limit=65536)  # what was written since
+```
+
+A part holds whole lines, unless one line is longer than `limit`, and reads no more of the file
+than it shows, however long the log: this is how the console follows a job. When `live` turns
+false the kept log takes the file's place, and its positions are its own: read it from its end
+again. A secret longer than 8 KB that begins before a part is not seen from inside it (its
+worker scrubbed it whole).
 
 - **Redacted, then capped.** Before anything is cut, a log has each secret of the call
   replaced (`toft.core.redact`): the values of its secret fields and bind values, and of
@@ -99,10 +121,11 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | Operation | Tier | What it does |
 |---|---|---|
 | `runs.list` | S0 | Top-level runs, newest first, with status, start, duration, how many child runs and the parent. Filters below. |
-| `runs.show RUN_ID` | S0 | One run: its params, result, artifacts and child runs as a tree (each level indented). |
-| `runs.log RUN_ID` | S0 | The run's log, with how many bytes it wrote and how many were cut, or a note saying why there is none. |
+| `runs.counts` | S0 | How many runs each filter would leave: `total`, and for `status`, `module`, `in_environment`, `runtime` and `opened_by` each value with its runs. Takes the filters below but `--before`, `--wide` and `--limit`; a filter's own counts leave that filter out. |
+| `runs.show RUN_ID` | S0 | One run: what it was about, its params, result, artifacts and child runs as a tree (each level indented, with what it was about and where it ran); `job` says it is a running job, which `runs cancel` stops. |
+| `runs.log RUN_ID` | S0 | The run's log, live for a running job, with how many bytes it wrote and how many were cut, or a note saying why there is none. `--after`, `--before` and `--limit` read a part. |
 | `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
-| `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`, keeping where it ran (`runtime`, `installed`, `ticket_id` under `result.report`, as `--where` reads them); nothing it would have written is applied. |
+| `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`, keeping where it ran (`runtime`, `installed`, `ticket_id` under `result.report`, as `--where` reads them) and what its worker wrote, though its kernel is gone; nothing it would have written is applied. |
 | `runs.job_running` | S0, hidden | Makes a job's run its worker's (its pid), so it shows `running` while the worker runs, though the kernel that started it is gone. Child-only, run by the runtimes module as a job starts (`NOT_FOR_CALLER` for any other); not a run itself. |
 | `runs.session_finished` | S0, hidden | Ends each run a finished session left running, but its running jobs' (`keep`), so it shows as `interrupted`; its result is a failed result contract like any run's, whose error is `INTERRUPTED` (run it again). Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |
 
@@ -117,10 +140,18 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `--since AGE` | Runs started within an age (`90s`, `30m`, `1h`, `2d`) or after a time (`2026-12-01`, `2026-12-01T09:30`, local time unless it names a zone). |
 | `--all` | Child runs too. |
 | `--where KEY=VALUE` | Runs whose history kept VALUE under KEY. Compared as text (`--where rows=3`); `true` and `false`, in any case, match a yes/no value (`--where dry_run=true`). `toft runs show ID` lists a run's keys under `result.report`. |
+| `--find TEXT` | Runs with TEXT in the operation or in a param's value (any case, no wildcards), or whose id, or an artifact's they touched, starts with it. |
+| `--module MODULE` | Runs of this module's operations. |
+| `--in-environment NAME` | Runs made in this environment, or `-` for those in none. (`--environment` before `runs` picks the session's own.) |
+| `--runtime NAME` | Runs that ran in this runtime, or `main`. |
+| `--opened-by KIND` | Runs whose session was opened by a `notebook`, a `script`, the `cli` or the `console`. |
+| `--before RUN_ID` | Runs older than this one: the last id of a page gives the next page. |
+| `--wide` | More columns: what it was about (its first text param), module, where it ran, environment, what opened its session, the UTC start, the parent's operation. |
 | `--limit N` | At most N runs (default 50). |
 
-A bad `--since` (an empty one too), `--where` or `--limit` is `INVALID_PARAMS`, with an
-example in the hint.
+A bad `--since` (an empty one too), `--where`, `--before` or `--limit` is `INVALID_PARAMS`, with
+an example in the hint. Over 100,000 runs a page takes under 0.1 s and the counts about as long;
+`--find` with text that no run has reads them all, in about half a second.
 
 ## Runs at personal
 
@@ -144,7 +175,7 @@ latest run ids and `@last-run`.
 | `RUN_NOT_FOUND` | No run has that id, or starts with it. | `toft runs list`, or `@last-run`; from `s.personal`, `s.runs.list(level="personal")`. |
 | `RUN_ID_AMBIGUOUS` | Several runs start with it; the message lists them. | Type more of the id. |
 | `NO_RUNS` | `@last-run` before any run is recorded; from `s.personal`, any read that finds none. | Run an operation first, or pass an id; from `s.personal`, `s.runs.list(level="personal")`. |
-| `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--limit`, or `--failed` with another `--status`. | An example of each. |
+| `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--before`, `--limit`, or `--failed` with another `--status`; or both `--after` and `--before` for a log. | An example of each. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |
 | `NOT_A_RUNNING_JOB` | `runs cancel` of a run that is no running job: it ended, or it is a cursor (which closes with its session). A conflict: the run is there, in another state. | `toft runs show RUN_ID`; the running jobs: `toft sessions list`. |
 

@@ -1,0 +1,200 @@
+"""One session per level (personal, or a tenant), opened the first time a request names the
+level and kept while the console runs.
+
+A level's session has a thread of its own, which opens it, makes each of its calls, one at a
+time, and closes it: two levels answer at once, and nothing of one is ever in the other's
+hands. The sessions are the console's own (`Session(...)`), never the process's current one.
+
+A level that is only looked at (Global counts every level's runs) gets no session: a reader
+answers (`Levels.look`), which leaves nothing in the level and is closed again.
+
+A call that waits (for a job, say) holds its own level's other requests: one that waits more
+than `busy_s` for its turn is LEVEL_BUSY, and was not done."""
+
+from __future__ import annotations
+
+import asyncio
+import queue
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import Future
+from typing import Any, Protocol
+
+from toft.console.run_script import toft_here
+from toft.contracts import ExecutionResult
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.session import Session
+
+
+def _stopping() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "CONSOLE_STOPPING",
+        "the console is stopping, so this was not done",
+        "Start it again with toft console (or run.bat, run.sh), then do it again.",
+    )
+
+
+class Calls(Protocol):
+    """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
+
+    def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+    def close(self) -> None: ...
+
+
+class LevelSession(Calls, Protocol):
+    def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+
+def reader(level: str, environment: str | None) -> Session:
+    """A session that keeps no record of itself, so it finishes no expired session either, and
+    sweeps nothing: what it reads leaves the level as it was."""
+    return Session(level, environment, record=False, runs=False, opened_by="console")
+
+
+type OpenSession = Callable[[str], LevelSession]
+type OpenCommands = Callable[[], Calls]
+
+
+class Worker[S: Calls]:
+    """A session and the one thread that uses it. The thread is a daemon: a call that still
+    runs when the console stops never keeps the process."""
+
+    def __init__(self, name: str, open_session: Callable[[], S]) -> None:
+        self._open_session = open_session
+        self._session: S | None = None
+        self._stopping = False
+        self._asked: queue.SimpleQueue[tuple[Future[Any], Callable[[S], Any]] | None] = (
+            queue.SimpleQueue()
+        )
+        self._thread = threading.Thread(target=self._run, name=f"toft-console-{name}", daemon=True)
+        self._thread.start()
+
+    def ask[T](self, work: Callable[[S], T]) -> Future[T]:
+        """Run `work` with the session, after what was asked before it. What waits when the
+        console stops is CONSOLE_STOPPING, and was not done."""
+        future: Future[T] = Future()
+        self._asked.put((future, work))
+        return future
+
+    def _run(self) -> None:
+        while (asked := self._asked.get()) is not None:
+            future, work = asked
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                if self._stopping:
+                    raise _stopping()
+                answer = work(self._opened())
+            except Exception as exc:  # a boundary: the request that asked gets it
+                future.set_exception(exc)
+            else:
+                future.set_result(answer)
+        if self._session is not None:
+            self._session.close()
+
+    def _opened(self) -> S:
+        if self._session is None:  # also after an opening that failed
+            self._session = self._open_session()
+        return self._session
+
+    def stop(self) -> None:
+        """Take no more work; close the session once the call that runs has ended."""
+        self._stopping = True
+        self._asked.put(None)
+
+    def closed(self, by: float) -> None:
+        """Wait until the session is closed, at most until `by`; then close it here, though a
+        call still runs: its record ends, and a job it waits for goes on without it."""
+        self._thread.join(max(0.0, by - time.monotonic()))
+        if self._thread.is_alive() and self._session is not None:
+            self._session.close()
+
+
+class Levels:
+    """The levels there are, and a worker for each one used so far."""
+
+    def __init__(
+        self,
+        open_session: OpenSession,
+        open_reader: OpenSession,
+        open_commands: OpenCommands,
+        *,
+        busy_s: float,
+    ) -> None:
+        self._open_session, self._open_reader = open_session, open_reader
+        self._busy_s = busy_s
+        self._commands = Worker("tenants", open_commands)
+        self._workers: dict[str, Worker[LevelSession]] = {}
+        self._readers: set[Worker[LevelSession]] = set()  # those that answer now
+        self._closed = False
+
+    async def listed(self) -> list[dict[str, Any]]:
+        """Personal and every tenant, as `tenant.list` gives them: read again each time, as a
+        tenant may have come since."""
+        found = await self._answer(self._commands, lambda c: c.dispatch("tenant.list"))
+        return list(found.raise_for_error().report["tenants"])
+
+    async def ask[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
+        """What `work` makes of `level`'s session; LEVEL_NOT_FOUND for a level there is not."""
+        if level not in self._workers:
+            await self._find(level)
+            if level not in self._workers:  # another request may have made it meanwhile
+                self._workers[level] = Worker(level, lambda: self._open_session(level))
+        return await self._answer(self._workers[level], work, of=f"--tenant {level} ")
+
+    async def look[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
+        """What `work` reads of `level`: through its session when it has one, else a reader."""
+        if level not in self._workers:
+            await self._find(level)
+        if level in self._workers:
+            return await self.ask(level, work)
+        worker = Worker(f"{level}-reader", lambda: self._open_reader(level))
+        self._readers.add(worker)
+        try:
+            return await self._answer(worker, work)
+        finally:
+            worker.stop()
+            self._readers.discard(worker)
+
+    async def _find(self, level: str) -> None:
+        """LEVEL_NOT_FOUND for a level there is not."""
+        if level not in {found["name"] for found in await self.listed()}:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "LEVEL_NOT_FOUND",
+                "no level has that name",
+                "Pick personal or a tenant in the switcher: toft tenant list shows them.",
+            )
+        if self._closed:  # meanwhile: no session opens any more
+            raise _stopping()
+
+    async def _answer[S: Calls, T](
+        self, worker: Worker[S], work: Callable[[S], T], of: str = ""
+    ) -> T:
+        if self._closed:
+            raise _stopping()
+        future = worker.ask(work)
+        answer = asyncio.wrap_future(future)
+        await asyncio.wait({answer}, timeout=self._busy_s)
+        if not answer.done() and future.cancel():  # it never started
+            raise HandlerError(
+                ErrorCategory.RESOURCE,
+                "LEVEL_BUSY",
+                "another call of this level still runs, so this one was not made",
+                "Try again when it has ended. To see what runs meanwhile, in a terminal: "
+                f"{toft_here()} {of}runs list --status running",
+            )
+        return await answer
+
+    def close(self, within_s: float) -> None:
+        """Close every session. Closing again does nothing more."""
+        self._closed = True
+        workers = [*self._workers.values(), *self._readers, self._commands]
+        for worker in workers:
+            worker.stop()
+        by = time.monotonic() + within_s
+        for worker in workers:
+            worker.closed(by)

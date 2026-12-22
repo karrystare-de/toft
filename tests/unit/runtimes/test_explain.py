@@ -379,7 +379,8 @@ def test_explain_records_only_the_operation_and_where_it_runs(x):
     (row,) = runs("SELECT * FROM runs WHERE operation = ?", ("runtimes.explain",))
     said = json.dumps(row, default=str)
     assert "fakedb.query" in said and MARKER not in said
-    assert '"runtime"' not in said  # not among `runtimes show`'s recent runs
+    # not among `runtimes show`'s recent runs, nor a run in that runtime
+    assert "runtime" not in json.loads(row["result_json"])["report"] and row["runtime"] is None
 
 
 def test_explain_completes_operation_names(capsys):

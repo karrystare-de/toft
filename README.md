@@ -46,6 +46,23 @@ In a terminal `toft` asks for what is missing (a secret typed hidden); each erro
 hint, and the exit code says what went wrong. The CLI's README:
 [src/toft/cli/README.md](src/toft/cli/README.md).
 
+## Use it in the browser
+
+The console is toft's web app, over the same operations. Its first screen is Runs and jobs: live
+and past runs with their logs, Cancel on a running job, and the open sessions. It answers on
+`127.0.0.1` only, and only to the browser it opened:
+
+```sh
+uv run toft console                         # opens your browser; Ctrl-C stops it
+cd ~/work                                   # or with a folder of yours as TOFT_HOME (run.bat on Windows):
+/path/to/toft/run.sh -- tenant create acme  # any toft command there
+/path/to/toft/run.sh acme                   # the console, opened at acme
+```
+
+What it shows, what it records and who can use it:
+[src/toft/console/README.md](src/toft/console/README.md). Its page is written in `console/`:
+[console/README.md](console/README.md).
+
 ## Use it from Python
 
 A notebook or a script opens a session, then calls the operations through facades with real
@@ -106,7 +123,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   Code monkeypatches `jupyter.launch` with a fake of its own.
 - CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request,
   and a `light main` job that installs main with no extras at all and imports every plugin
-  with the drivers refused. For a change that touches only the toolkit, those steps skip
+  with the drivers refused, and a `console front end` job that checks the console's page
+  ([console/README.md](console/README.md)) and that the committed build is its own. For a change that touches only the toolkit, those steps skip
   (`.github/scripts/ci_changes.py` decides); the toolkit's own workflow
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.

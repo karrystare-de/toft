@@ -50,6 +50,7 @@ from toft.cli.render import (
 )
 from toft.cli.runners import Runner, runner_for
 from toft.cli.scripts import unix_lines
+from toft.console.run_script import refuse_script_in_checkout
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse
@@ -309,8 +310,8 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
             op = opsub.add_parser(name, aliases=dashed, help=listed, description=info.help)
             _fill(op, info)
     for command in TOP_COMMANDS:
-        command.add_arguments(sub.add_parser(command.name, help=command.help,
-                                             description=command.help))  # fmt: skip
+        added = sub.add_parser(command.name, help=command.help, description=command.help)
+        command.add_arguments(added)  # it may say more in its description
     return parser
 
 
@@ -645,6 +646,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return _usage("toft", "Run: toft --help", as_json=True, help_of=parser)
             parser.print_help()
             return 0
+        try:
+            refuse_script_in_checkout()
+        except HandlerError as exc:
+            return render(failed_result("toft", exc), as_json=as_json)
         if (command := top_command(args.command)) is not None:
             operation = command.name
             return command.run(args, ops)

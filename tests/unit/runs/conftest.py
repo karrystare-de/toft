@@ -31,6 +31,7 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
+from toft.sessions.catalog import JobRecord
 
 MARKER = "hunter2-marker-secret"  # a secret: it must reach no byte of the runs catalog
 # secrets no param names, found only by their shape or marked by what resolved them: each
@@ -76,6 +77,7 @@ class Ok(_Probe):
     """Succeed, writing to stderr when asked."""
 
     name = "probe.ok"
+    reads_only = True
     history_keys = ("text", "n", "flag")
 
     def on_handle(self, request: Request) -> Outcome:
@@ -127,6 +129,7 @@ class Parent(_Probe):
     """Run two children, one of them nested."""
 
     name = "probe.parent"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         print("parent says", file=sys.stderr)
@@ -139,6 +142,7 @@ class Nest(_Probe):
     """A child with its own child."""
 
     name = "probe.nest"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         self.context.dispatch("probe.ok", text="grandchild")
@@ -242,6 +246,12 @@ def s(home) -> Iterator[Session]:
     """A session in acme, current, with a token."""
     with toft.init(tenant="acme") as session:
         yield session
+
+
+@pytest.fixture
+def running_job(s, start_job) -> JobRecord:
+    """A job of `s`'s that runs (its worker waits to be told to stop), its run `running`."""
+    return start_job(s)
 
 
 def catalog_bytes(home: Path, tenant: str = "acme") -> bytes:

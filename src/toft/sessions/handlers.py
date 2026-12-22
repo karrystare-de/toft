@@ -19,7 +19,14 @@ from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, HandlerContext, Outcome, Request, refuse_unless_session
+from toft.dispatch import (
+    Handler,
+    HandlerContext,
+    OpenedBy,
+    Outcome,
+    Request,
+    refuse_unless_session,
+)
 from toft.sessions import catalog as sessions_catalog  # its `now` is the clock tests set
 from toft.sessions.catalog import Opening, SessionRecord, SessionsCatalog
 from toft.sessions.finish import (
@@ -39,6 +46,9 @@ from toft.sessions.finish import (
 class OpenParams(Params):
     notebook: str | None = field(
         default=None, metadata={"help": "The notebook that opened the session, when known."}
+    )
+    opened_by: OpenedBy | None = field(
+        default=None, metadata={"help": "What opened it: a notebook, a script or the console."}
     )
 
 
@@ -200,8 +210,9 @@ class Open(_Bookkeeping):
         self, catalog: SessionsCatalog, request: Request, token: str
     ) -> SessionRecord | None:
         tenant = self.context.tenant
+        p: OpenParams = request.params
         opening = Opening(
-            token, tenant.name, tenant.environment, request.params.notebook, os.getpid()
+            token, tenant.name, tenant.environment, p.notebook, os.getpid(), p.opened_by
         )
         return catalog.opened(opening)
 
@@ -293,9 +304,10 @@ class Resume(_SessionOnly):
 
     def _last(self, others: list[SessionRecord], moment: datetime, jobs: _Jobs) -> Finished:
         """The tenant's most recent session (its last call, else its opening) whose process
-        is gone, finished; one open in a live process is passed over. SESSION_EXPIRED when
-        the most recent one left has expired, SESSION_NOT_FOUND when there is none."""
-        for record in by_activity(others):
+        is gone, finished; one open in a live process is passed over, and so is the
+        console's, which holds no work to carry on. SESSION_EXPIRED when the most recent one
+        left has expired, SESSION_NOT_FOUND when there is none."""
+        for record in by_activity([r for r in others if r.opened_by != "console"]):
             if jobs.expired(record, moment):
                 raise expired(record, moment)
             done = finish_if_gone(self.context, record)
@@ -350,6 +362,7 @@ class ListSessions(Handler):
     name = "sessions.list"
     module = "sessions"
     safety_tier = "S0"
+    reads_only = True  # it finishes no session: an expired one shows as expired
 
     def on_handle(self, request: Request) -> Outcome:
         mine = self.context.dispatcher.session_id

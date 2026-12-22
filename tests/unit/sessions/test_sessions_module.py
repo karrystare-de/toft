@@ -31,6 +31,7 @@ COLUMNS = {
     "expires_at",
     "status",
     "closed_at",
+    "opened_by",
 }
 
 
@@ -78,6 +79,26 @@ def test_open_records_the_session_with_its_tenant_environment_notebook_and_proce
     (row,) = rows(home, "acme")
     assert set(row) == COLUMNS
     assert row == {**report, "closed_at": None}
+
+
+@pytest.mark.parametrize("kind", ["notebook", "script", "console"])
+def test_open_records_what_opened_the_session(create, kind):
+    d = session(create("acme"))
+    assert ok(d.session_call("sessions.open", opened_by=kind))["opened_by"] == kind
+    (listed,) = ok(d.dispatch("sessions.list"))["sessions"]
+    assert listed["opened_by"] == kind
+
+
+def test_a_session_recorded_before_toft_kept_what_opened_it_still_lists(create):
+    home = create("acme")
+    ok(session(home).session_call("sessions.open", notebook="work/orders.ipynb"))
+    path = home / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
+    with closing(sqlite3.connect(path)) as con:  # as schema version 2 left it
+        con.execute("ALTER TABLE sessions DROP COLUMN opened_by")
+        con.execute("PRAGMA user_version = 2")
+        con.commit()
+    (listed,) = ok(session(home).dispatch("sessions.list"))["sessions"]
+    assert (listed["notebook"], listed["opened_by"]) == ("work/orders.ipynb", None)
 
 
 def test_touch_records_the_last_call_and_moves_the_expiry(create):
@@ -202,6 +223,7 @@ def test_the_session_s_own_operations_are_hidden(create):
         "sessions.job_ended": True,
         "sessions.jobs_to_collect": True,
         "sessions.job_temps": True,
+        "sessions.running_job": True,
         "sessions.cancel_job": True,
         "sessions.held_jobs": True,  # what `toft.current()` reads, recording no run
     }

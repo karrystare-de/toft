@@ -44,6 +44,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.apply import apply_result
 from toft.dispatch.dispatcher import FinishedJob
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Placement
+from toft.dispatch.runlog import Capture, RunLog
 from toft.dispatch.values import temp_scope
 from toft.dispatch.wire import fields_from_json
 
@@ -99,6 +100,21 @@ def log_chunks(folder: str) -> Iterator[str]:
         yield f"toft: the job's log was not read ({exc.code}): {exc.message}\n"
         return
     yield decoder.decode(b"", final=True)
+
+
+def left_log(folder: str, limit: int) -> RunLog | None:
+    """The log an ended worker left in its temp scope `folder`, redacted and cut to `limit`
+    bytes as any run log is; None when it can't be told: a live main took the scope away, and
+    keeps its own."""
+    capture = Capture(limit)
+    if not capture.keeps_log or not Path(folder).is_dir():
+        return None
+    try:
+        for piece in log_chunks(folder):
+            capture.write(piece)
+    except OSError:  # Windows: the scope goes while it is read
+        return None
+    return capture.log()
 
 
 def ask_to_stop(folder: str) -> bool:

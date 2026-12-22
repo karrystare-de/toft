@@ -37,6 +37,7 @@ class Say(_H):
     """Write to stderr, then run `then` as a child."""
 
     name = "h.say"
+    reads_only = True
     history_keys = ("text", "times", "flag", "long", "nested", "nothing")
 
     def on_handle(self, request: Request) -> Outcome:
@@ -161,10 +162,32 @@ class UsesVault(_H):
         raise HandlerError(ErrorCategory.EXTERNAL, "PROBE_DOWN", f"login {value} refused")
 
 
+class Change(_H):
+    """Change something (S1), then run `then` as a child."""
+
+    name = "h.change"
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        if request.params.then:
+            self.context.dispatch(request.params.then)
+        return Outcome()
+
+
+class Fetch(_H):
+    """Run in a runtime: a job, though it only reads."""
+
+    name = "h.fetch"
+    runs_in = "runtime"
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise AssertionError("never run in main")
+
+
 H = ModuleSpec(
     "h",
     ModuleConfig,
-    (Say, Quiet, Secret, Refuse, Stop, Metrics, Threaded, VaultSecret, UsesVault),
+    (Say, Quiet, Secret, Refuse, Stop, Metrics, Threaded, VaultSecret, UsesVault, Change, Fetch),
 )
 
 
@@ -210,6 +233,48 @@ def test_an_unrecorded_operation_is_never_recorded_and_its_child_hangs_under_a_r
     d.dispatch("h.say", text="outer", then="h.say")  # a recorded child of a recorded run
     outer, inner = store.started_runs
     assert inner["parent_run_id"] == outer["run_id"]
+
+
+def test_a_read_with_recording_off_records_nothing_nor_do_its_reading_children(tenant, store):
+    """What the console's own reads use: browsing adds nothing to run history."""
+    store.max_log_bytes = 1000
+    d = make(tenant, store)
+    read = d.read("h.say", text="page", then="h.say")
+    assert read.ok and read.report["text"] == "page"  # the caller's whole result
+    assert store.started_runs == [] and store.events == [] and store.logs == {}
+    assert d.dispatch("h.say").ok and len(store.started_runs) == 1  # the next call is recorded
+
+
+def test_a_child_that_changes_something_is_recorded_under_a_read_with_recording_off(tenant, store):
+    d = make(tenant, store)
+    assert d.read("h.say", then="h.change").ok
+    (child,) = store.started_runs
+    assert (child["operation"], child["parent_run_id"]) == ("h.change", None)
+
+
+def test_a_child_that_does_not_say_it_only_reads_is_recorded_under_one_too(tenant, store):
+    assert make(tenant, store).read("h.say", then="h.secret").ok
+    assert [r["operation"] for r in store.started_runs] == ["h.secret"]
+
+
+# an S0 operation may end or repair something: its tier alone does not say that it only reads
+@pytest.mark.parametrize("operation", ["h.change", "h.fetch", "h.metrics"])
+def test_only_an_operation_that_says_it_only_reads_can_leave_recording_off(
+    tenant, store, operation
+):
+    result = make(tenant, store).read(operation)
+    (error,) = result.errors
+    assert (error.code, error.category) == ("NOT_A_READ", ErrorCategory.INTERNAL)
+    assert operation in error.message and "dispatch" in error.hint
+    assert store.started_runs == []
+
+
+def test_a_read_with_recording_off_is_refused_as_a_call_is(tenant, store):
+    d = make(tenant, store)
+    assert d.read("h.nope").errors[0].code == "UNKNOWN_OPERATION"
+    assert d.read("h.vault_secret").errors[0].code == "CHILD_ONLY"
+    assert d.read("h.say", times="many").errors[0].code == "INVALID_PARAMS"
+    assert d.read("h.say", from_cli=True, times="2").report["times"] == 2
 
 
 def test_each_run_names_its_level_personal_for_a_read_of_personal(tenant, store):

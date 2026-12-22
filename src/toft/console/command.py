@@ -1,0 +1,171 @@
+"""`toft console`: start the console, open it in the browser, and close its sessions when it
+stops (Ctrl-C). The server's library is imported only here, when the command runs, so the CLI
+starts without it."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import signal
+import sys
+import threading
+import webbrowser
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from queue import SimpleQueue
+from typing import TYPE_CHECKING, Any
+
+from toft.cli.flags import add_globals
+from toft.cli.render import EXIT_TERMINATED, json_text, render
+from toft.console.levels import reader
+from toft.console.run_script import refuse_checkout, toft_here
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import resolve_tenant, toft_home
+from toft.dispatch import OperationInfo, failed_result
+from toft.session import Session, TenantCommands
+
+if TYPE_CHECKING:
+    from toft.console.server import Console
+
+COMMAND = "console"
+HELP = "start the console, toft's web app, and open it in your browser"
+DESCRIPTION = """\
+Start the console, toft's web app, and open it in your browser. It answers on 127.0.0.1 only, on
+a port the system picks, and only a browser that was let in by its link. Each link works once, and
+the terminal shows a fresh one when it was used. --tenant picks the level it opens at; the switcher
+in its page has every other. Ctrl-C stops it and closes its sessions; jobs it started go on. More:
+src/toft/console/README.md.
+"""
+OPENED = "It is open in your browser. Ctrl-C stops it."
+IF_CLOSED = (
+    "For another browser, or for this one once you closed it, open this link. It works once:"
+)
+NOT_OPENED = "Ctrl-C stops it."
+OPEN = "Open this link in your browser. It works once, and lets in whoever opens it first:"
+USED = "A browser came in by that link. A fresh one, for another browser or this one once closed:"
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.description = DESCRIPTION
+    add_globals(parser, top=False)
+    parser.add_argument(
+        "--no-browser", action="store_true", help="print the link instead of opening the browser"
+    )
+
+
+def run(args: argparse.Namespace, ops: Sequence[OperationInfo]) -> int:
+    """Serve until Ctrl-C (exit 0) or SIGTERM."""
+    try:
+        console = _console(args)
+    except HandlerError as exc:
+        return render(failed_result(COMMAND, exc), as_json=args.json)
+
+    used: SimpleQueue[bool] = SimpleQueue()  # True: a link was used; False: it stopped
+
+    def say_where() -> None:
+        # a browser that runs in the terminal returns when it is closed, and a terminal may be
+        # held (Ctrl-S): the server waits for neither
+        threading.Thread(target=_open, args=(console, args, used), daemon=True).start()
+
+    try:
+        with _stopped_by_signals(console) as terminated:
+            asyncio.run(console.serve(say_where, link_used=lambda: used.put(True)))
+    finally:
+        used.put(False)
+    if not args.json:
+        print("The console stopped, and its sessions are closed.")
+    return EXIT_TERMINATED if terminated else 0
+
+
+def _console(args: argparse.Namespace) -> Console:
+    try:
+        from toft.console.server import Console
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").partition(".")[0] != "tornado":
+            raise
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED,
+            "CONSOLE_NOT_INSTALLED",
+            "the console's server (tornado) is not installed",
+            "Install main's packages: uv sync --extra main (in a checkout: uv sync "
+            "--all-packages --all-extras).",
+        ) from None
+    from toft.console import pages
+
+    home = toft_home()
+    refuse_checkout(home)
+    selected = _tenant(home, args.tenant) if args.tenant else None
+    environment = args.environment
+    return Console(
+        open_session=lambda level: Session(level, environment, opened_by="console"),
+        open_reader=lambda level: reader(level, environment),
+        open_commands=TenantCommands,
+        pages=pages.Pages.read(pages.WEB),
+        selected=selected,
+        toft=toft_here(),
+    )
+
+
+def _tenant(home: Path, name: str) -> str:
+    try:
+        return resolve_tenant(home, name).name
+    except HandlerError as exc:  # a new folder has none: say how to make one here
+        exc.hint = (exc.hint or "").replace("Run: toft ", f"Run: {toft_here()} ")
+        raise
+
+
+def _open(console: Console, args: argparse.Namespace, used: SimpleQueue[bool]) -> None:
+    """Open the browser, say where the console is, and give a fresh link each time one was
+    used. A link lets its first browser in, so it is printed only when the browser did not get
+    it, or to a terminal, which shows it to the owner alone."""
+    opened = not args.no_browser and _browser_opens(console.link)
+    shown = not opened or sys.stdout.isatty()
+    link = console.link  # a fresh one, when the browser was quick
+    where: dict[str, Any] = {"address": f"{console.origin}/"}
+    if args.json:
+        print(
+            json_text({**where, "opened": opened, **({"link": link} if shown else {})}), flush=True
+        )
+    else:
+        lines = [f"The console runs at {where['address']}. {OPENED if opened else NOT_OPENED}"]
+        if shown:
+            lines += [IF_CLOSED if opened else OPEN, f"  {link}"]
+        print("\n".join(lines), flush=True)
+    while shown and used.get():
+        if link == console.link:
+            continue  # it was printed already
+        link = console.link
+        print(json_text({**where, "link": link}) if args.json else f"{USED}\n  {link}", flush=True)
+
+
+def _browser_opens(link: str) -> bool:
+    try:
+        return webbrowser.open(link)
+    except (webbrowser.Error, OSError):
+        return False
+
+
+@contextmanager
+def _stopped_by_signals(console: Console) -> Iterator[list[int]]:
+    """Ctrl-C (Ctrl-Break too) and SIGTERM stop the console, which then closes its sessions; a
+    second one stops at once. Gives the SIGTERM it got, if any."""
+    terminated: list[int] = []
+    names = ("SIGINT", "SIGBREAK", "SIGTERM")  # SIGBREAK is Windows' only
+    caught = [getattr(signal, name) for name in names if hasattr(signal, name)]
+    before = {}
+
+    def stop(signum: int, frame: object) -> None:
+        if signum == signal.SIGTERM:
+            terminated.append(signum)
+        for number, handler in before.items():
+            signal.signal(number, handler)
+        console.stop()
+
+    if threading.current_thread() is threading.main_thread():
+        before = {number: signal.signal(number, stop) for number in caught}
+    try:
+        yield terminated
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
