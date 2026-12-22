@@ -4223,8 +4223,10 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
 
 The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap and offline).
 
-- **Where it lives.** `doctor.py` holds `dataset.doctor` (main, S0) and
-  `dataset.inspect_tables` (hidden, runtime, S0); `types/delta/tables.unopened` opens a table.
+- **Where it lives.** `doctor/` holds `dataset.doctor` (main, S0) and
+  `dataset.inspect_tables` (hidden, runtime, S0) in `operations.py`, what they read of the
+  lakes and the trash in `lakes.py`, the findings in `folders.py`, `catalog.py` and
+  `artifacts.py`, and the repairs in `repair.py`; `types/delta/tables.unopened` opens a table.
   `toft.core.paths` holds `LAKE_TOML` and `OS_LITTER`, which storage and dataset share.
 - **Offline by default.** The doctor makes every check that needs no driver in main. Only
   `deep=True` child-dispatches `inspect_tables` per lake that has tables; without it the report's
@@ -4257,7 +4259,7 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   (`DatasetCatalog.entries`, one SELECT; a row whose rules are not JSON is listed with no
   entry): `CONTRACT_ORPHAN` (a live entry
   whose lake or folder is gone), `ENTRY_TRASH_GONE` (a marked entry whose trash id
-  `storage.trash_list` no longer lists), `CONTRACT_TARGET_GONE` (`relationship_targets`, the
+  `storage.trash_list` no longer lists), `CONTRACT_TARGET_GONE` (`contract_targets`, the
   write's own lookup, refuses a target: its message and hint for a `NOT_FOUND`, so a gone
   table counts as well as a gone alias, and the code alone for one that is there and can't
   be read), `CONTRACT_UNREADABLE` (rules that are not JSON, JSON `null`, or
