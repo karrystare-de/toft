@@ -1,8 +1,8 @@
-"""The ratio rule a workbook's part is held to (light: no reader).
+"""The ratio rule a workbook's part and a Parquet column are held to (light: no reader).
 
 A small file can declare parts that unpack to gigabytes, so anything over `SMALL` that
-unpacks to more than `RATIO` times its packed size is refused before it is read. Each caller
-keeps its own code (`WORKBOOK_UNSAFE` for a workbook).
+unpacks to more than `RATIO` times its packed size is refused before it is read: a
+workbook's part as WORKBOOK_UNSAFE, a Parquet column chunk as PARQUET_UNSAFE.
 """
 
 from __future__ import annotations

@@ -595,7 +595,7 @@ def test_a_source_under_the_home_folder_is_named_with_the_home_folder_hidden(
     real_open = os.open
 
     def held(path, *args, **kwargs):
-        if Path(path).name == "a.csv" and Path(path).parent == drop:
+        if Path(path).name == "a.csv":  # on POSIX it is opened by name, next to its folder
             exc = PermissionError(13, "in use", os.fspath(path))
             exc.winerror = 32
             raise exc

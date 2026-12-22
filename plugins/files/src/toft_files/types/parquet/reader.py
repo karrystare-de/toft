@@ -1,4 +1,12 @@
-"""Parquet files into Arrow, a batch at a time (pyarrow.parquet, imported where it is used)."""
+"""Parquet files into Arrow, a batch at a time (pyarrow.parquet, imported where it is used).
+
+A small file can declare columns that unpack to gigabytes (a value of 1 MiB in 1,600 rows,
+written without a dictionary, zips to 77 KB): a column chunk over 1 MiB that declares more
+than 100 times its packed size is PARQUET_UNSAFE from the metadata, before a page is read
+(the archives' rule, `archives.expands_too_much`). A batch holds `fetch_size` rows at most,
+and fewer when the row group's rows are large: as many as BATCH_BYTES holds, by the bytes the
+metadata declares a row, so fetch_one never decodes a whole row group.
+"""
 
 from __future__ import annotations
 
@@ -6,14 +14,19 @@ from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING
 
 from toft.core.config import Config
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.sizes import human_size
+from toft_files.archives import RATIO, expands_too_much
 from toft_files.configs import FilesConfig
 from toft_files.reading import Tagged, Warn, opened, same_columns, same_type, unreadable
 from toft_files.sources import Input
 
 if TYPE_CHECKING:
     import pyarrow as pa
+    import pyarrow.parquet as pq
 
 CODE = "PARQUET_UNREADABLE"
+BATCH_BYTES = 64 << 20  # what one batch may declare, at most (a row larger is one batch)
 
 
 def read(
@@ -35,17 +48,47 @@ def read(
             except (pa.ArrowException, OSError) as exc:
                 raise unreadable(CODE, item.label, exc) from None
             with file:
+                _refuse_unsafe(file.metadata, item)
                 if target is None:
                     target = pa.schema([f.with_nullable(True) for f in file.schema_arrow])
                 else:
                     _match(file.schema_arrow, target, inputs[0], item)
-                batches = file.iter_batches(batch_size=config.fetch_size)
-                while (batch := _next(batches, item)) is not None:
-                    any_rows = True
-                    columns = batch.select(target.names).columns  # in the first file's order
-                    yield index, pa.RecordBatch.from_arrays(columns, schema=target)
+                for group in range(file.metadata.num_row_groups):
+                    size = _batch_rows(file.metadata.row_group(group), config.fetch_size)
+                    batches = file.iter_batches(batch_size=size, row_groups=[group])
+                    while (batch := _next(batches, item)) is not None:
+                        any_rows = True
+                        columns = batch.select(target.names).columns  # the first file's order
+                        yield index, pa.RecordBatch.from_arrays(columns, schema=target)
     if not any_rows and target is not None:  # no rows at all: the columns still
         yield 0, pa.RecordBatch.from_pylist([], schema=target)
+
+
+def _refuse_unsafe(metadata: pq.FileMetaData, item: Input) -> None:
+    """PARQUET_UNSAFE for a column chunk that declares far more bytes than it holds."""
+    for group in range(metadata.num_row_groups):
+        row_group = metadata.row_group(group)
+        for i in range(row_group.num_columns):
+            chunk = row_group.column(i)
+            size, packed = chunk.total_uncompressed_size, chunk.total_compressed_size
+            if expands_too_much(size, packed):
+                raise HandlerError(
+                    ErrorCategory.INVALID_INPUT,
+                    "PARQUET_UNSAFE",
+                    f"{item.label}: its column `{chunk.path_in_schema}` unpacks to "
+                    f"{human_size(size)} from {human_size(packed)}, more than {RATIO} times",
+                    "The file expands far more than data does: check that it is the file you "
+                    "meant, or write it again with a dictionary (pyarrow's default).",
+                )
+
+
+def _batch_rows(row_group: pq.RowGroupMetaData, most: int) -> int:
+    """The rows a batch of `row_group` takes: `most`, or as many as BATCH_BYTES holds by the
+    bytes the group declares a row; one at least."""
+    if not row_group.num_rows:
+        return most
+    per_row = row_group.total_byte_size / row_group.num_rows
+    return max(1, min(most, int(BATCH_BYTES // max(per_row, 1))))
 
 
 def _next(batches: Iterator[pa.RecordBatch], item: Input) -> pa.RecordBatch | None:
