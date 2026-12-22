@@ -146,7 +146,7 @@ class PipelineDocument(_AsJson):
 
     def sha256(self) -> str:
         """The sha256 of the canonical JSON's UTF-8 bytes, in hex."""
-        return hashlib.sha256(self.to_json().encode("utf-8")).hexdigest()
+        return digest(self.to_json().encode("utf-8"))
 
     @classmethod
     def from_dict(cls, data: Any, *, strict: bool = False) -> Self:
@@ -248,6 +248,11 @@ class PipelineDocument(_AsJson):
 
 
 # -- making and reading ---------------------------------------------------------------------
+
+
+def digest(stored: bytes) -> str:
+    """The sha256, in hex, that names a revision, from its document's stored bytes."""
+    return hashlib.sha256(stored).hexdigest()
 
 
 def read_json(text: str) -> Any:

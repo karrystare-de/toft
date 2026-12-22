@@ -5441,13 +5441,29 @@ recorded run.
   - **Ops.** Each step kind adds itself to `OPS` (`toft_pipeline.ops.register`) with its
     name, kind, inputs and args, a `Params` class; an op may also say its output's columns.
 - **The catalog.** Revisions are rows in `PipelineCatalog`, written once and never
-  changed, where the revision is the sha256 of the canonical JSON. A pipeline has a catalog
+  changed: each is the canonical JSON and its sha256, which tells one document from another,
+  numbered 1, 2, 3 within its pipeline *(ticket 82)*. A pipeline has a catalog
   entry and no folder *(owner; changes the earlier design, which kept revision files in a
   `pipeline` scope)*. `PipelineCatalog` indexes documents, revisions and the run index.
   Renaming, archiving and superseding a pipeline go through the artifacts catalog, as for
   every other kind.
-- **Source queries.** A `source` step with inline SQL stores the SQL text and its sha256, plus
-  the vault profile name, never credentials.
+- **Settled when it was built *(ticket 82)*.**
+  - **The latest revision is the one saved last.** Saving a document the pipeline has kept
+    before stores nothing and makes that revision the latest again.
+  - **A pipeline is kept under its artifact's id,** and its name is only the artifact's, so a
+    rename changes one catalog. A document is given back under the pipeline's name now.
+  - **The artifact first, then the revision,** under the pipeline catalog's write lock. A save
+    that dies between them leaves an artifact with no revision: listed as such, and completed
+    by the next save of that name.
+  - **The stored text is hashed before it is read.** Another text is `PIPELINE_CORRUPT`. The
+    hash does not cover the row's other columns, nor a text and a sha256 changed to match.
+  - **A listing reads no document:** the schema version, the ops and the start of the
+    description are columns too, so it says which pipelines this toft can't run.
+  - **Saving is strict.** A field no document has is refused in a document given to be saved,
+    and ignored, with a warning, in a stored one.
+- **Source queries.** A `source` step with inline SQL stores the SQL text and the vault
+  profile's name, never credentials, and no other key. `show` gives the SQL's sha256, which
+  is computed: the document does not hold it.
 - **Saved queries are pinned *(owner)*.** When a pipeline is saved, each saved query it names
   is pinned to its current revision: `pipeline.save` reads the revision with a child call to
   `query.show(name)` and stores the name and the revision in the step (`saved_query`, `rev`).

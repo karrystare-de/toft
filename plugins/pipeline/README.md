@@ -28,8 +28,9 @@ None yet.
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 **So far.** The plugin is installed with main and registered in every session, with its
-config, the pipeline document and the table of ops its steps may name. It has no operations
-and no ops yet, so no document validates until the first ones are added.
+config, the pipeline document, the table of ops its steps may name, and the catalog of saved
+pipelines. It has no operations and no ops yet: nothing calls the catalog, and no document
+validates, until the first ones are added.
 
 **The document.** A saved pipeline is one JSON document, `PipelineDocument`:
 
@@ -57,7 +58,7 @@ True
 
 | Field | What it holds |
 |---|---|
-| `schema_version` | `1`. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored. |
+| `schema_version` | `1`. Another version is `UNSUPPORTED_SCHEMA_VERSION`, naming the one this toft reads; a field this toft does not know is ignored, except in a document given to be saved. |
 | `name`, `description` | Text; the description may be null. |
 | `vars` | Each variable's value: text, a number, true, false or null, or a list of those (a list variable). Null is a value given when the pipeline runs. |
 | `runtime` | Only when the pipeline names the runtime it runs in. |
@@ -100,12 +101,55 @@ True
 - **Limits.** At most 4 MiB of JSON, nested 100 deep with the document itself. Keep data in a
   lake table or a file, and name that.
 
+**Saved pipelines.** `toft_pipeline.saved.SavedPipelines(self.context)` is what the
+operations call: `save`, `load`, `listing`, `show`, `diff` and `rename`. A saved pipeline is
+rows in the level's `catalogs/pipeline.sqlite` and an artifact of type `pipeline`, with no
+folder and no file.
+
+- **Revisions.** Saving validates the document and keeps its canonical JSON with its sha256,
+  as the next number: 1, 2, 3. A number is never used again. A document the pipeline has kept
+  before is that revision again, and nothing new is stored. The latest revision is the one
+  saved last, so saving an earlier document again takes a change back.
+- **A field no document has is refused** when one is saved, in the document and in each step,
+  with the close name: `arg` for `args` would otherwise be lost without a word.
+- **Names** follow the row name rule: lower-case letters, digits, `_`, `.` and `-`, starting
+  with a letter or digit, at most 100 characters (`INVALID_NAME`, whose hint states it). An
+  unknown name is `PIPELINE_NOT_FOUND` with the closest one, and an unknown revision lists
+  those there are.
+- **The name is the artifact's.** `toft artifacts set_status ID archived` puts a pipeline
+  away, and its name is free for another. It is loaded again once it is active. A renamed
+  pipeline keeps its revisions, and is loaded under its new name; its next save is a new
+  revision even when only the name differs, since the document holds it.
+- **What is stored is hashed before it is read.** Text that is not what was saved is
+  `PIPELINE_CORRUPT`; saving the same document again puts it back. A document that does not
+  validate any more is `INVALID_PIPELINE`, and one from a toft with another schema version
+  `UNSUPPORTED_SCHEMA_VERSION`. None of them runs. Fields a newer toft added are left out with
+  a `PIPELINE_FIELDS_IGNORED` warning: saving that document from here would lose them.
+- **What the hash can't tell.** It finds a changed text or a changed sha256, not both changed
+  to match, which reads as another document and only has to validate. Nor does it cover the
+  rest of a row: a revision whose number was changed is found by the new number, and the
+  latest pointed at another revision loads that one. Whoever can write the catalog's file can
+  do all of that; a backup is what tells.
+- **A listing reads no document.** It says why a pipeline can't be loaded when that shows
+  without one (another schema version, an op this toft does not have, no revision) and lists
+  the rest as usual. Changed text shows once the pipeline is shown or loaded. `show` reads
+  its newest 20 revisions, or `limit`.
+- **A diff** goes step by step, by the steps' ids: `args.expr` of step `big`, before and
+  after. A step nobody named is called by its place, so putting one in front of it changes
+  its id, and the diff shows both. The changes hold what the args do: an operation that
+  gives them keeps them out of run history (`history_keys`).
+- **A save that dies halfway** can leave an artifact with no revision. A listing says so, and
+  saving that name again completes it.
+- **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
+  compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant reads personal's catalog
+  read-only, so an older one is left out of a listing with a `CATALOG_OUTDATED` warning.
+
 **Ops.** `toft_pipeline.ops.OPS` holds every op a step may name. A module that builds steps
 adds each with `register(Op(...))`: its name, its kind (`source`, `sql`, `python`, `check`,
 `write` or `slice`), its args (a `Params` class), which of them hold expressions
 (`expressions=("expr",)`) and how many inputs it takes. A name taken already is `OP_EXISTS`;
 a kind that is no `OpKind`, or an expression arg the op doesn't have, is `INVALID_OP`.
-`columns` gives an op's output columns from its args, for the steps after it.
+`sql="query"` names the arg that holds a source's SQL, whose sha256 `show` gives. `columns` gives an op's output columns from its args, for the steps after it.
 
 **Config.** `PipelineConfig(dry_run_rows=1000)`: the most rows a dry run reads from each
 source when it is given no `rows` of its own. Below 1 is `INVALID_CONFIG`.
