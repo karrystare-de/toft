@@ -188,7 +188,7 @@ class Write(DatasetHandler):
                 "Pass one of them.",
             )
         file = shared_file(self.context, request, parquet)
-        with delta.parquet_rows(file, self.context.config.write_batch_rows) as rows:
+        with delta.parquet_rows(file) as rows:
             yield rows
 
     def _begin(

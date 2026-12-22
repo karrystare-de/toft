@@ -1100,8 +1100,12 @@ def test_without_deltalake_the_call_says_how_to_install_it(s, monkeypatch):
 
 def test_a_refused_first_write_whose_folder_stays_says_so_in_its_hint(s, monkeypatch):
     """The empty folder a refused first write made, when the OS keeps it: the write's own
-    error still comes back, and its hint names the folder left and how to remove it."""
-    too_big = pa.table({"v": pa.array([2**63 + 5], pa.uint64())})
+    error still comes back, and its hint names the folder left and how to remove it. (The
+    first 16 MiB of rows are looked at before there is a folder; the bad value is after them.)"""
+    schema = pa.schema({"v": pa.uint64(), "note": pa.string()})
+    good = pa.record_batch([[1] * 5000, ["x" * 4000] * 5000], schema)
+    bad = pa.record_batch([[2**63 + 5], ["x"]], schema)
+    too_big = pa.RecordBatchReader.from_batches(schema, iter([good, bad]))
 
     def refused(self):
         raise PermissionError(13, "the OS's own words")

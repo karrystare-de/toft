@@ -5,8 +5,10 @@ is a made-up module, `maker`, which makes the file and dispatches the write."""
 from __future__ import annotations
 
 import os
+import time
 import tracemalloc
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
@@ -23,6 +25,7 @@ from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request
 from toft.dispatch.calls import own_temp
 from toft.session import Session
 from toft.testing import ArrowHeld, folder_link, inline_session
+from toft_dataset.configs import DatasetConfig
 from toft_dataset.types.delta import tables as delta_tables
 from toft_dataset.types.duckdb import engine
 
@@ -201,6 +204,53 @@ def test_wide_rows_are_written_and_read_a_piece_at_a_time(m, monkeypatch, rules)
         while not cur.done:
             rows += cur.fetch_many().num_rows
     assert rows == WIDE and seen.most < A_FEW_BATCHES
+
+
+def test_two_writes_at_once_each_hold_a_few_pieces(m, monkeypatch):
+    """What one write waits for is its own pieces, not the other's."""
+    makes(monkeypatch, wide)
+    names = ("sales.wide", "sales.wider")
+    ok(m.dispatch("maker.main", table="sales.first", dry_run=True))  # everything it imports
+    began = time.monotonic()
+    with ArrowHeld() as held, ThreadPoolExecutor(2) as pool:
+        writes = [pool.submit(m.dispatch, "maker.main", table=name) for name in names]
+        assert [ok(write.result()).report["rows"] for write in writes] == [WIDE, WIDE]
+    assert held.most < 2 * A_FEW_PIECES
+    assert time.monotonic() - began < 2 * delta_tables.DRAIN_S  # neither gave up waiting
+
+
+@pytest.mark.parametrize("batch_rows", [500, 100_000])
+def test_a_reader_s_wide_rows_are_held_a_few_pieces_at_a_time(batch_rows):
+    """As `fetch_all(to=)` writes them. In smaller batches than deltalake passes on, too."""
+    schema = pa.schema({"id": pa.int64(), "note": pa.string()})
+
+    def batches() -> Iterator[pa.RecordBatch]:
+        for start in range(0, WIDE, 1000):
+            numbers = range(start, start + 1000)
+            yield pa.record_batch([list(numbers), [f"{i:08d}" * 500 for i in numbers]], schema)
+
+    config = DatasetConfig(write_batch_rows=batch_rows)
+    with inline_session(modules=(toft_dataset.MODULE,), dataset=config) as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+        ok(write(s, "sales.orders", orders(2)))
+        with ArrowHeld() as held:
+            rows = pa.RecordBatchReader.from_batches(schema, batches())
+            res = ok(write(s, "sales.wide", rows))
+        assert res.report["rows"] == WIDE and held.most < A_FEW_PIECES
+
+
+def test_row_groups_are_sized_by_many_rows_not_by_the_first(m):
+    """A file takes 32,767 row groups. One wide row first, a dictionary beside each batch, or
+    small batches say little of the rest."""
+    one = pa.table({"id": [-1], "note": ["x" * 600_000]})
+    rest = pa.table({"id": range(1_000_000), "note": [f"n{i % 100}" for i in range(1_000_000)]})
+    ok(write(m, "sales.first_wide", pa.concat_tables([one, rest])))
+    words = pa.array([f"{i:036d}" for i in range(200_000)]).dictionary_encode()
+    chunks = pa.table({"id": range(200_000), "word": words}).to_batches(max_chunksize=10_000)
+    ok(write(m, "sales.words", pa.Table.from_batches(chunks)))
+    for name, rows, most in (("first_wide", 1_000_001, 2), ("words", 200_000, 1)):
+        (file,) = (lake_folder(m) / name).glob("*.parquet")
+        assert sum(row_groups(file)) == rows and len(row_groups(file)) <= most, name
 
 
 def test_what_was_read_of_the_file_is_let_go(m, monkeypatch):

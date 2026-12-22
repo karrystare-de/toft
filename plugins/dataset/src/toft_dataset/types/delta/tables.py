@@ -11,9 +11,10 @@ from __future__ import annotations
 import contextlib
 import errno
 import functools
-import itertools
 import operator
+import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -37,12 +38,16 @@ T = TypeVar("T")
 RUN_ID_KEY = "toft.run_id"  # the commit's custom metadata: which toft run wrote it
 # What a write holds of its rows. deltalake gathers batches of 4,096 rows or fewer until it has
 # some 130,000 rows, however wide they are, and passes a bigger batch on as it is.
-PIECE_BYTES = 16 * 2**20  # a batch of wide rows, and a row group of them, is about this big
-FEW_ROWS = 5000  # but a batch has this many rows, however wide
-QUEUED = 3  # batches of a file's rows that may be held at once before the next is read
+PIECE_BYTES = 16 * 2**20  # a batch, and a row group of wide rows, is about this big at most
+FEW_ROWS = 5000  # but each has this many rows, however wide: a file takes 32,767 row groups
+SMALL_FILE = 4 * 2**20  # bytes on disk: a read takes several such files at once
+QUEUED = 3  # batches of a write that may be held at once before its next rows are read
 DRAIN_S = 10.0  # the longest wait for one of them to be let go
+READ_ROWS = 10_000  # of a Parquet file at a time: its own numbers don't say how wide they are
 EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
 GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
+GROUP_BYTES = 64 * 2**20  # about the most of it, of rows of up to `WIDE_ROW` bytes
+WIDE_ROW = 1024
 
 
 @dataclass(frozen=True)
@@ -209,9 +214,9 @@ def arrow_value(value: Any) -> pa.Table | pa.RecordBatchReader:
 
 
 @contextlib.contextmanager
-def parquet_rows(file: ScopedPath, size: int) -> Iterator[pa.RecordBatchReader]:
-    """The rows of Parquet file `file`, which the calling operation made, up to `size` at a
-    time. It is open until the block ends, on every path. One that is not there is
+def parquet_rows(file: ScopedPath) -> Iterator[pa.RecordBatchReader]:
+    """The rows of Parquet file `file`, which the calling operation made, a few at a time. It
+    is open until the block ends, on every path. One that is not there is
     VALUE_NOT_FOUND, and one that is no Parquet file VALUE_UNREADABLE; what fails as its rows
     are read is the write's to say (VALUE_STREAM_FAILED)."""
     import pyarrow as pa
@@ -238,85 +243,37 @@ def parquet_rows(file: ScopedPath, size: int) -> Iterator[pa.RecordBatchReader]:
                 "Nothing was written. Run the operation again; if it repeats, report it with the "
                 "run id.",
             ) from None
-        yield pa.RecordBatchReader.from_batches(rows.schema_arrow, _by_weight(rows, size))
-
-
-def _by_weight(rows: Any, size: int) -> Iterator[pa.RecordBatch]:
-    """The file's rows in batches of `size`, or of as many as weigh `PIECE_BYTES` (but
-    `FEW_ROWS` at least): a number of rows alone says nothing of how much memory they take.
-
-    A file is read faster than a table is written, and deltalake lets its batches queue; so
-    this waits while `QUEUED` of them are still held."""
-    import pyarrow as pa
-
-    pool, step, waits = _pieces_pool(), min(size, FEW_ROWS // 2), True
-    held: list[pa.RecordBatch] = []
-
-    def piece() -> list[pa.RecordBatch]:
-        """Those held, as one batch (or as more, where a text column passes Arrow's 2 GiB)."""
-        # two batches or more: `combine_chunks` copies them into the pool, which counts them
-        made = pa.Table.from_batches(held).combine_chunks(pool).to_batches()
-        held.clear()
-        return made
-
-    count = weight = 0
-    for batch in rows.iter_batches(step):
-        held.append(batch)
-        count, weight = count + batch.num_rows, weight + batch.nbytes
-        if count + step > size or (weight >= PIECE_BYTES and count >= FEW_ROWS):
-            yield from piece()
-            # never less than for wide rows: another write's batches are in the pool too
-            waits = waits and _drained(pool, QUEUED * max(weight, PIECE_BYTES))
-            count = weight = 0
-    if held:
-        yield from piece()
-
-
-@functools.cache
-def _pieces_pool() -> pa.MemoryPool:
-    """Counts the bytes of the batches handed on and not yet let go. One for the process, never
-    freed: a batch goes back to its pool, which must still be there."""
-    import pyarrow as pa
-
-    return pa.proxy_memory_pool(pa.default_memory_pool())
-
-
-def _drained(pool: pa.MemoryPool, most: int) -> bool:
-    """Wait until `pool` holds `most` bytes or fewer. False when it still holds more after
-    `DRAIN_S`: the reader keeps its batches, so the rows go on without waiting."""
-    until = time.monotonic() + DRAIN_S
-    while pool.bytes_allocated() > most:
-        if time.monotonic() > until:
-            return False
-        time.sleep(0.002)
-    return True
+        yield pa.RecordBatchReader.from_batches(rows.schema_arrow, rows.iter_batches(READ_ROWS))
 
 
 def read_batches(found: Located, size: int) -> tuple[int, Iterator[pa.RecordBatch]]:
     """The version read (the latest, or `@N`) and its rows in batches of up to `size`,
     one empty batch when it has none. The table is opened now, the files as they are read."""
     table = open_table(found)
-    return table.version(), _batches(table.to_pyarrow_dataset(), size)
+    return table.version(), _batches(table, size)
 
 
-def _batches(dataset: Any, size: int) -> Iterator[pa.RecordBatch]:
+def _batches(table: Any, size: int) -> Iterator[pa.RecordBatch]:
     import pyarrow as pa
 
-    empty = True
-    for batch in dataset.to_batches(batch_size=size, **_as_they_are_read()):
+    dataset, empty = table.to_pyarrow_dataset(), True
+    for batch in dataset.to_batches(batch_size=size, **_read_ahead(table)):
         empty = False
         yield batch
     if empty:  # the verbs keep the columns from it
         yield pa.RecordBatch.from_pylist([], schema=dataset.schema)
 
 
-def _as_they_are_read() -> dict[str, Any]:
-    """How a scan holds only the batches it is at: by default pyarrow reads 16 batches and 4
-    files ahead, and each file's columns whole, which for wide rows is the whole table."""
-    import pyarrow.dataset as pads
+def _read_ahead(table: Any) -> dict[str, int]:
+    """How far a scan reads ahead of the batch it is at. By default pyarrow reads 16 batches,
+    with their row groups, and 4 files ahead, which for wide rows is most of the table; so it is
+    one of each, and 4 files only while they are small."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
 
-    streamed = pads.ParquetFragmentScanOptions(pre_buffer=False, use_buffered_stream=True)
-    return {"batch_readahead": 1, "fragment_readahead": 1, "fragment_scan_options": streamed}
+    sizes = pa.table(table.get_add_actions(flatten=True)).column("size_bytes")
+    small = (pc.max(sizes).as_py() or 0) <= SMALL_FILE
+    return {"batch_readahead": 1, "fragment_readahead": 4 if small else 1}
 
 
 def describe(found: Located) -> dict[str, Any]:
@@ -468,15 +425,16 @@ def write(
         pieces.fit = Fit(found.ref.name, data.schema, current)  # TYPE_NOT_IN_DELTA first
         if current is not None:  # deltalake casts what does not fit
             require_append_fits(found, current, data.schema)
-        reader = pa.RecordBatchReader.from_batches(pieces.fit.schema, iter(pieces))
-        dl.write_deltalake(
-            _write_form(found.path) if table is None else table,
-            reader,
-            mode=mode,
-            commit_properties=dl.CommitProperties(custom_metadata={RUN_ID_KEY: run_id}),
-            writer_properties=dl.WriterProperties(max_row_group_size=pieces.group_rows()),
-            **extra,
-        )
+        with _counting_pool() as pool:
+            rows = _HandedOn(pieces, pool)
+            dl.write_deltalake(
+                _write_form(found.path) if table is None else table,
+                pa.RecordBatchReader.from_batches(pieces.fit.schema, iter(rows)),
+                mode=mode,
+                commit_properties=dl.CommitProperties(custom_metadata={RUN_ID_KEY: run_id}),
+                writer_properties=dl.WriterProperties(max_row_group_size=rows.group_rows),
+                **extra,
+            )
     except HandlerError as exc:
         raise _and_left(exc, _remove_made(found, made)) from None
     except Exception as exc:  # deltalake's text can hold values: report the type only
@@ -557,7 +515,7 @@ def staged(
     path = scratch / f"rows-{new_id()}.parquet"
     _spool(data, path, batch_rows, fit)
     kept = pads.dataset(_read_form(path), format="parquet")
-    again = functools.partial(parquet_rows, path, batch_rows)
+    again = functools.partial(parquet_rows, path)
     with contextlib.closing(Staged(kept.schema, kept, dict(fit.truncated), again)) as found:
         yield found
 
@@ -565,13 +523,14 @@ def staged(
 def _spool(data: pa.RecordBatchReader, path: ScopedPath, batch_rows: int, fit: Fit) -> None:
     """Every batch of the reader, cast by `fit`, into one Parquet file. A producer that fails
     is VALUE_STREAM_FAILED (or its own HandlerError), as in a write."""
+    import pyarrow as pa
     import pyarrow.parquet as pq
 
     pieces = _Pieces(data, batch_rows, fit)
     try:
         with pq.ParquetWriter(_write_form(path), fit.schema) as out:
-            for piece in pieces:
-                out.write_batch(piece)
+            for parts in pieces.by_weight():
+                out.write_table(pa.Table.from_batches(parts))
     except Exception:
         if pieces.failed is None:  # not the producer: reported by its type
             raise
@@ -690,46 +649,64 @@ class _Pieces:
     which can hold values."""
 
     def __init__(self, data: pa.Table | pa.RecordBatchReader, size: int, fit: Fit | None) -> None:
-        import pyarrow as pa
-
-        self._table = data if isinstance(data, pa.Table) else None
-        self._batches: Iterator[pa.RecordBatch] = iter(
-            data.to_batches() if isinstance(data, pa.Table) else data
-        )
+        self._source = data
         self._size = size
         self.fit = fit
         self.rows = 0
         self.batches = 0
         self.failed: BaseException | None = None
 
+    @property
+    def in_memory(self) -> bool:
+        """Whether the pieces are parts of a table the caller holds anyway: one written with
+        the types it has."""
+        import pyarrow as pa
+
+        source, fit = self._source, self.fit
+        return isinstance(source, pa.Table) and (fit is None or fit.schema.equals(source.schema))
+
     def __iter__(self) -> Iterator[pa.RecordBatch]:
-        table = self._table
-        if self.fit is not None and table is not None:
-            self._fitted(lambda: self.fit.require(table, every=True))  # the count is theirs
-        while (batch := self._next()) is not None:
+        import pyarrow as pa
+
+        source = self._source
+        if self.fit is not None and isinstance(source, pa.Table):
+            self._fitted(lambda: self.fit.require(source, every=True))  # the count is theirs
+        batches = iter(source.to_batches() if isinstance(source, pa.Table) else source)
+        while True:
+            try:
+                batch = next(batches)
+            except StopIteration:
+                return
+            except Exception as exc:
+                self.failed = exc
+                raise
             for start in range(0, batch.num_rows, self._size):
                 piece = batch.slice(start, self._size)
                 self.rows += piece.num_rows
                 self.batches += 1
                 yield piece if self.fit is None else self._fitted(lambda p=piece: self.fit(p))
 
-    def group_rows(self) -> int:
-        """How many rows a row group of the table's files gets: deltalake holds one until it is
-        full, so rows as wide as the first batch's get groups of about `PIECE_BYTES`."""
-        first = self._next()
-        if first is None:
-            return GROUP_ROWS
-        self._batches = itertools.chain((first,), self._batches)
-        width = first.nbytes // max(first.num_rows, 1) or 1
-        return max(1, min(GROUP_ROWS, PIECE_BYTES // width))
-
-    def _next(self) -> pa.RecordBatch | None:
-        """The value's next batch, None after its last."""
-        try:
-            return next(self._batches, None)
-        except Exception as exc:
-            self.failed = exc
-            raise
+    def by_weight(self) -> Iterator[list[pa.RecordBatch]]:
+        """The pieces joined where they are small and cut where they are wide, each as the parts
+        it is made of: up to `size` rows, or as many as weigh `PIECE_BYTES`, but `FEW_ROWS` at
+        least."""
+        parts: list[pa.RecordBatch] = []
+        rows = weight = 0
+        most = max(self._size, FEW_ROWS)
+        for piece in self:
+            step = max(FEW_ROWS, PIECE_BYTES * piece.num_rows // max(piece.nbytes, 1))
+            for start in range(0, piece.num_rows, step):
+                part = piece.slice(start, step)
+                if rows >= FEW_ROWS and rows + part.num_rows > most:
+                    yield parts
+                    parts, rows, weight = [], 0, 0
+                parts.append(part)
+                rows, weight = rows + part.num_rows, weight + part.nbytes
+                if rows >= FEW_ROWS and (rows >= most or weight >= PIECE_BYTES):
+                    yield parts
+                    parts, rows, weight = [], 0, 0
+        if parts:
+            yield parts
 
     def _fitted(self, cast: Callable[[], T]) -> T:
         """`cast()`, its refusal kept in `failed` for the writer's caller to raise."""
@@ -738,3 +715,93 @@ class _Pieces:
         except HandlerError as exc:
             self.failed = exc
             raise
+
+
+class _HandedOn:
+    """A write's rows as deltalake gets them, and `group_rows`, the rows of a row group.
+
+    deltalake takes batches faster than it writes them and lets them queue. So each is a copy
+    in `pool`, which counts what deltalake still holds, and the next rows are read once that is
+    `QUEUED` pieces or fewer. Rows of a table in memory go as they are: nothing more is held."""
+
+    def __init__(self, pieces: _Pieces, pool: pa.MemoryPool) -> None:
+        self._pieces, self._pool = pieces, pool
+        self._kept = 0  # what deltalake keeps for good, as far as was seen
+        self._rest = self._copied()
+        self._first: deque[pa.RecordBatch] = deque()
+        self.group_rows = self._sized()
+
+    def __iter__(self) -> Iterator[pa.RecordBatch]:
+        while self._first:
+            yield self._first.popleft()
+        yield from self._rest
+
+    def _sized(self) -> int:
+        """How many rows a row group gets: deltalake takes one number for the whole write. As
+        many as weigh `GROUP_BYTES` (`PIECE_BYTES` of wide rows, for a read holds a row group),
+        by the first `PIECE_BYTES` of rows: one row, or a small batch, says little of the rest.
+        Wider rows that come later make bigger groups; a file is closed at some 100 MB, and its
+        row group with it."""
+        rows = weight = 0
+        for batch in self._rest:
+            self._first.append(batch)
+            rows, weight = rows + batch.num_rows, weight + batch.nbytes
+            if weight >= PIECE_BYTES:
+                break
+        width = weight / max(rows, 1)
+        if not width:
+            return GROUP_ROWS
+        about = PIECE_BYTES if width > WIDE_ROW else GROUP_BYTES
+        return max(FEW_ROWS, min(GROUP_ROWS, int(about / width)))
+
+    def _copied(self) -> Iterator[pa.RecordBatch]:
+        import pyarrow as pa
+
+        as_it_is = self._pieces.in_memory
+        for parts in self._pieces.by_weight():
+            if as_it_is and len(parts) == 1:
+                yield parts.pop()
+                continue
+            if len(parts) == 1:  # one alone would not be copied
+                parts[:] = parts[0].slice(0, 1), parts[0].slice(1)
+            # more than one where a text column passes Arrow's 2 GiB
+            made = deque(pa.Table.from_batches(parts).combine_chunks(self._pool).to_batches())
+            parts.clear()
+            weight = sum(batch.nbytes for batch in made)
+            while made:
+                yield made.popleft()
+            self._wait(QUEUED * max(weight, PIECE_BYTES))
+
+    def _wait(self, most: int) -> None:
+        """Until deltalake holds `most` bytes or fewer. What it has not let go of after `DRAIN_S`
+        it keeps: the write goes on, and that much more may be held."""
+        until = time.monotonic() + DRAIN_S
+        while (held := self._pool.bytes_allocated()) > self._kept + most:
+            if time.monotonic() > until:
+                self._kept = held
+                return
+            time.sleep(0.002)
+
+
+_POOLS: list[pa.MemoryPool] = []  # those no write uses now
+_POOLS_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _counting_pool() -> Iterator[pa.MemoryPool]:
+    """A pool that counts this write's bytes alone. None is ever freed: a buffer goes back to
+    its pool, also one that a failed write left with deltalake. So a pool is used again, once
+    nothing is in it."""
+    import pyarrow as pa
+
+    with _POOLS_LOCK:
+        pool = next((pool for pool in _POOLS if not pool.bytes_allocated()), None)
+        if pool is None:
+            pool = pa.proxy_memory_pool(pa.default_memory_pool())
+        else:
+            _POOLS.remove(pool)
+    try:
+        yield pool
+    finally:
+        with _POOLS_LOCK:
+            _POOLS.append(pool)
