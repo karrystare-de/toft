@@ -16,15 +16,9 @@ from typing import Any
 
 from toft.core.config import ConnectorConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.sql_text import ORACLE, POSTGRES, SQLITE
 from toft_db import settings
-from toft_db.configs import (
-    ORACLE,
-    POSTGRES,
-    SQLITE,
-    OracleConfig,
-    PostgresConfig,
-    SqliteConfig,
-)
+from toft_db.configs import OracleConfig, PostgresConfig, SqliteConfig
 
 
 @dataclass(frozen=True)

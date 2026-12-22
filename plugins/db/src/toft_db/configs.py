@@ -14,9 +14,6 @@ from toft.core.config import ConnectorConfig, at_least, typed_default
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import FetchConfig
 
-ORACLE = "oracle"
-POSTGRES = "postgres"
-SQLITE = "sqlite"
 MAX_SCALE = 38  # the most digits a decimal128 holds, so the most a scale may be
 
 

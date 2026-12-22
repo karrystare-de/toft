@@ -66,6 +66,7 @@ from toft.dispatch.handler import (
     moved_hint,
     value_required_error,
 )
+from toft.dispatch.handoff import HandOff
 from toft.dispatch.module import (
     OPERATION_NAMES,
     SHORTCUT_WORDS,
@@ -104,6 +105,7 @@ __all__ = [
     "Handler",
     "HandlerContext",
     "HandlerError",
+    "HandOff",
     "HandlerState",
     "HandlerStateError",
     "IfExists",
