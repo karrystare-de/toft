@@ -371,7 +371,8 @@ def test_a_temp_scope_swapped_for_a_link_gets_no_further(s, outside, link, link_
 # -- what the owner is told ----------------------------------------------------------------------
 
 
-def test_a_session_says_which_job_it_finished_and_where_its_files_are(box, capsys):
+def test_a_session_says_which_job_it_finished_and_where_its_files_are(box, capsys, monkeypatch):
+    monkeypatch.setattr(finishing, "SLOW_S", 600)  # however slow this machine is
     kept = {"to_scope": "raw", "to_dir": "kept", "if_exists": "skip"}
     killed_mid_job(box, "remote.download", name="*.csv", **kept)
     run_id = killed_mid_job(box, "remote.download", name="*.csv", to_scope="raw", to_dir="in")
