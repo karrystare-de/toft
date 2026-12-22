@@ -1,5 +1,6 @@
 """The pipeline plugin's fixtures: a DuckDB connection locked in by core's sandbox, as the
-pipeline's own steps will open one."""
+pipeline's own steps will open one, and OPS put back after every test, so an op a test
+registers is never there for the next."""
 
 from __future__ import annotations
 
@@ -10,6 +11,14 @@ from typing import Any
 import pytest
 
 from toft.core.sql import sandbox_statements
+
+from .fakes import kept_ops
+
+
+@pytest.fixture(autouse=True)
+def ops_put_back() -> Iterator[None]:
+    with kept_ops():
+        yield
 
 
 @pytest.fixture

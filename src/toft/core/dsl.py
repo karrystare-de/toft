@@ -322,12 +322,16 @@ def _not_too_deep[**P, R](read: Callable[P, R]) -> Callable[P, R]:
         try:
             return read(*args, **kwargs)
         except RecursionError:
-            raise ExpressionError(
-                "the expression is nested too deeply to read",
-                "Write it with fewer nested calls, brackets and nots.",
-            ) from None
+            raise _too_deep() from None
 
     return guarded
+
+
+def _too_deep() -> ExpressionError:
+    return ExpressionError(
+        "the expression is nested too deeply to read",
+        "Write it with fewer nested calls, brackets and nots.",
+    )
 
 
 @_not_too_deep
@@ -341,16 +345,17 @@ def parse(expr: str) -> Expression:
 
 @_not_too_deep
 def to_sql(
-    expr: str,
+    expr: str | Expression,
     columns: Collection[str],
     *,
     variables: Mapping[str, VariableKind] = {},
 ) -> Compiled:
-    """`expr` as DuckDB SQL over `columns`, with `variables` (name -> kind; its text,
-    `scalar` or `list`, is taken too) as parameters. Their values are never given here: they
-    are bound when the SQL runs (`Compiled`)."""
+    """`expr`, a text or what `parse` gave for one, as DuckDB SQL over `columns`, with
+    `variables` (name -> kind; its text, `scalar` or `list`, is taken too) as parameters.
+    Their values are never given here: they are bound when the SQL runs (`Compiled`)."""
     kinds = _kinds(variables)
-    return _Compiler(parse(expr), frozenset(columns), kinds).compiled()
+    expression = expr if isinstance(expr, Expression) else parse(expr)
+    return _Compiler(expression, frozenset(columns), kinds).compiled()
 
 
 def _read(expr: object) -> Expression:
@@ -365,6 +370,8 @@ def _read(expr: object) -> Expression:
         tree = ast.parse(source, mode="eval").body
     except SyntaxError as exc:
         raise _not_valid(exc.msg, tokens) from None
+    except MemoryError:  # what Python's parser raises when its own stack is full
+        raise _too_deep() from None
     return Expression(tree, marks)
 
 
@@ -412,23 +419,32 @@ def _mark_variables(
     """`text` with each variable (`:name` where an operand starts) the plain name and a
     space, and where each variable's name then starts, as `ast` counts: its line and its
     UTF-8 column. Each takes as many characters as before, so later columns hold."""
-    lines = io.StringIO(text).readlines()  # the lines tokenize read: split at \n only
-    marks: dict[tuple[int, int], str] = {}
+    found: dict[int, list[tuple[int, str, str]]] = {}  # by row: its column, name and new text
     before: tokenize.TokenInfo | None = None
     for tok, after in zip(tokens, tokens[1:], strict=False):
         if _starts_variable(tok, before, after):
             if not VARIABLE_NAME.fullmatch(after.string):
                 raise ExpressionError(f"':{after.string}' is not a variable name", _VARIABLE_HINT)
-            row, col = tok.start
-            line, name = lines[row - 1], after.string
+            (row, col), name = tok.start, after.string
             if before is not None and before.type == tokenize.NAME and before.end == tok.start:
-                written, at = " " + name, col + 1  # `in:ids`: kept apart from the word before
+                written = " " + name  # `in:ids`: kept apart from the word before
             else:
-                written, at = name + " ", col  # `:ids` first would be an indent as ` ids`
-            lines[row - 1] = line[:col] + written + line[after.end[1] :]
-            marks[(row, len(line[:at].encode("utf-8")))] = name
+                written = name + " "  # `:ids` first would be an indent as ` ids`
+            found.setdefault(row, []).append((col, name, written))
         if tok.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT):
             before = tok
+    lines = io.StringIO(text).readlines()  # the lines tokenize read: split at \n only
+    marks: dict[tuple[int, int], str] = {}
+    for row, variables in found.items():  # each line is written once, however many it holds
+        line, pieces, done, width = lines[row - 1], [], 0, 0
+        for col, name, written in variables:
+            kept = line[done:col]
+            pieces += (kept, written)
+            width += len(kept.encode("utf-8"))  # the UTF-8 column `written` starts at
+            marks[(row, width + written.index(name))] = name
+            width += len(written)  # a variable's name is ASCII
+            done = col + len(written)
+        lines[row - 1] = "".join(pieces) + line[done:]
     return "".join(lines), marks
 
 

@@ -32,7 +32,7 @@ from toft.core.config import (
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.paths import home_hidden
-from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name, redact
+from toft.core.redact import REDACTED, is_secret_name, redact
 from toft.core.scoped_paths import Outside, OutsidePath, OutsidePlacement, scope_path
 
 # CLI numbers are ASCII: int() and float() would also take `١`, `1_000` and spaces.
@@ -40,9 +40,6 @@ _INT_TEXT = re.compile(r"[+-]?[0-9]+")
 _FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 _TRUE = {"true", "yes", "1"}
 _FALSE = {"false", "no", "0"}
-# A key that names a secret (`toft.core.redact.is_secret_name`): run history redacts its
-# value in a mapping param, and the vault refuses it in a profile's settings.
-SECRET_KEY = SECRET_NAME
 # Fields whose values are bound into a statement: never recorded.
 _BIND_FIELDS = ("binds", "values")
 
@@ -514,7 +511,7 @@ def parse[P: Params](
 def sanitize(params: Params, scrub: Callable[[str], str] | None = None) -> dict[str, Any]:
     """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
     `unrecorded` field by how many items it holds, and the value of each key that names a
-    secret (`SECRET_KEY`) at any depth of its mappings, nested configs (kept as mappings),
+    secret (`is_secret_name`) at any depth of its mappings, nested configs (kept as mappings),
     lists and tuples. `scrub` rewrites each text that is kept (a run's history passes
     `Scrubber.scrub`, for a secret quoted in a plain field)."""
     return _walked(params, scrub or _same)[0]
