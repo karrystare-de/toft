@@ -8,7 +8,7 @@ from the CLI, a notebook and screen 28 Runs and jobs.
 
 **Blocked by:** 46 The console, with Runs and jobs
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Runs (module `runs`)", "Artifacts (module `artifacts`)", "Personal, tenant and
 global", "Screens", "Console QoL"
