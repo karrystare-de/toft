@@ -355,6 +355,9 @@ def _refuse_far(column: pa.Array) -> None:
     import pyarrow as pa
     import pyarrow.compute as pc
 
+    if pa.types.is_dictionary(column.type):
+        _refuse_far(column.dictionary_decode())
+        return
     if pa.types.is_timestamp(column.type):
         plain = pa.timestamp(column.type.unit)
     elif pa.types.is_date(column.type):

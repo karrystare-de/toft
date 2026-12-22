@@ -316,9 +316,10 @@ def test_a_value_a_format_lacks_names_its_column_only(fmt, bad):
 def test_a_year_arrow_has_no_text_for_is_refused(fmt, type_):
     """Arrow writes `<value out of range: N>` for a year past 32767: no date, and the value."""
     far = pa.array([0, 86_400 * (10**11 if type_ == pa.date64() else 2 * 10**7)], type_)
-    e = refused(lambda: written(fmt, pa.table({"bad": far})))
-    assert e.code == "VALUE_NOT_WRITABLE" and "`bad`" in e.message and "year" in e.message
-    assert "out of range" not in e.message
+    for column in (far, far.dictionary_encode()):
+        e = refused(lambda column=column: written(fmt, pa.table({"bad": column})))
+        assert e.code == "VALUE_NOT_WRITABLE" and "`bad`" in e.message and "year" in e.message
+        assert "out of range" not in e.message
 
 
 @pytest.mark.parametrize("fmt", FORMATS)
