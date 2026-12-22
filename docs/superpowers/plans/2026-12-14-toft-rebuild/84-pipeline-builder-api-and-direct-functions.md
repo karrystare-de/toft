@@ -8,7 +8,7 @@ main, with no process start and no dispatch.
 
 **Blocked by:** 83 Pipeline: the runner
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "What a pipeline is", "Direct pipeline functions", "Decided by the owner",
 "Running a pipeline: `pipeline.run`"
