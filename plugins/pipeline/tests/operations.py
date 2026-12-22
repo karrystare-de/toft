@@ -96,7 +96,7 @@ class List(PipelineHandler):
 
     def run(self, saved: SavedPipelines, p: Any) -> Outcome:
         found = saved.listing()
-        lines = [vars(line) for line in found.pipelines]
+        lines = [dataclasses.asdict(line) for line in found.pipelines]
         return Outcome(report={"pipelines": lines}, warnings=found.warnings)
 
 

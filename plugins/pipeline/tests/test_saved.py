@@ -58,6 +58,13 @@ def listed(s: Any) -> dict[str, dict[str, Any]]:
     return {p["name"]: p for p in ok(s.dispatch("pipeline.list"))["pipelines"]}
 
 
+def problem(line: dict[str, Any], code: str) -> str:
+    """The message of what a listing or a show says is wrong, under `code` and with a hint."""
+    found = line["problem"]
+    assert found is not None and found["code"] == code and found["hint"], found
+    return found["message"]
+
+
 def artifacts(s: Any, name: str = "orders", status: str = "all") -> list[dict[str, Any]]:
     found = s.dispatch("artifacts.find", type="pipeline", name=name, exact=True, status=status)
     return ok(found)["artifacts"]
@@ -267,7 +274,9 @@ def test_a_changed_document_is_corrupt_however_it_was_changed(s):
             assert "revision 1 of the pipeline `orders`" in error.message
             assert MARKER not in error.message + error.hint
     (revision,) = show(s)["revisions"]
-    assert revision["steps"] is None and revision["problem"].startswith("PIPELINE_CORRUPT")
+    assert revision["steps"] is None and revision["problem"]["code"] == "PIPELINE_CORRUPT"
+    assert revision["problem"]["message"] == error.message
+    assert revision["problem"]["hint"] == error.hint
     assert listed(s)["orders"]["rev"] == 1  # a listing reads no document
 
 
@@ -288,6 +297,40 @@ def test_a_changed_sha256_is_corrupt_and_the_other_revisions_still_load(s):
     error = refused(load(s), "PIPELINE_CORRUPT")
     assert "1-2" in error.hint
     assert ok(load(s, rev=2))["rev"] == 2
+
+
+@pytest.mark.parametrize("changed", ["document", "sha256", "document, then renamed"])
+def test_the_hint_for_a_changed_revision_works_when_it_is_followed(s, changed):
+    """Save its document again, under the name it says: that name then loads it."""
+    save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    if changed == "sha256":
+        edit("UPDATE revisions SET sha256 = ? WHERE rev = 2", "0" * 64)
+    else:
+        edit("UPDATE revisions SET document = replace(document, '> 2', '> 7') WHERE rev = 2")
+    name = "sales" if "renamed" in changed else "orders"
+    if name == "sales":
+        ok(rename(s, "orders", "sales"))
+    hint = refused(load(s, name), "PIPELINE_CORRUPT").hint
+    assert f"Save its document again as `{name}`" in hint and "(1)" in hint
+    assert ok(load(s, name, rev=1))["rev"] == 1  # the other one it offers
+    kept = save(s, name, expr="amount > 2")
+    assert (kept["rev"], kept["new"]) == ((2, False) if changed == "document" else (3, True))
+    assert "as revision 2 if only its text was changed" in hint and "else as a new one" in hint
+    assert ok(load(s, name))["document"]["steps"][1]["args"] == {"expr": "amount > 2"}
+
+
+def test_a_hint_to_save_one_of_personal_s_again_says_where(s, personal):
+    """From a tenant that save is refused: it is made in a personal session."""
+    save(personal, "rates")
+    save(personal, "rates", expr="amount > 2")
+    where = "again as `rates` in a personal session"
+    edit("UPDATE revisions SET sha256 = 'f00d' WHERE rev = 2", tenant="personal")
+    assert where in refused(load(s, "personal:rates"), "PIPELINE_CORRUPT").hint
+    edit("DELETE FROM revisions WHERE rev = 2", tenant="personal")
+    assert where in refused(load(s, "personal:rates"), "PIPELINE_CORRUPT").hint
+    save(personal, "rates", expr="amount > 2")
+    assert ok(load(s, "personal:rates"))["rev"] == 3
 
 
 def test_saving_the_same_document_puts_a_changed_one_back(s):
@@ -324,7 +367,7 @@ def test_a_revision_whose_number_was_changed_is_found_by_the_new_one(s):
     edit("UPDATE revisions SET rev = 7 WHERE rev = 2")
     error = refused(load(s), "PIPELINE_CORRUPT")  # the latest is gone, not quietly another
     assert "its latest revision, 2, is gone" in error.message and "1, 7" in error.hint
-    assert listed(s)["orders"]["problem"] == "its latest revision, 2, is gone"
+    assert problem(listed(s)["orders"], "PIPELINE_CORRUPT") == error.message
     assert "1, 7" in refused(load(s, rev=2), "PIPELINE_NOT_FOUND").hint
     assert ok(load(s, rev=7))["rev"] == 7
     assert [r["rev"] for r in show(s)["revisions"]] == [7, 1]
@@ -339,6 +382,45 @@ def test_saving_the_same_document_puts_what_a_listing_says_of_it_back(s):
     assert listed(s) != whole
     assert save(s, description="Big ones")["new"] is False
     assert listed(s) == whole
+
+
+def test_a_pipeline_whose_latest_is_not_known_any_more_says_so_and_still_loads_by_number(s):
+    save(s, expr="amount > 1")
+    save(s, expr="amount > 2")
+    edit("DELETE FROM pipelines")
+    error = refused(load(s), "PIPELINE_CORRUPT")
+    assert error.message == "the pipeline `orders`: the record of its latest revision is lost"
+    assert "by its number (1-2)" in error.hint
+    line = listed(s)["orders"]
+    assert problem(line, "PIPELINE_CORRUPT") == error.message and line["rev"] is None
+    shown = show(s)
+    assert (shown["latest"], shown["count"]) == (None, 2)
+    assert problem(shown, "PIPELINE_CORRUPT") == error.message
+    assert [r["problem"] for r in shown["revisions"]] == [None, None]
+    assert ok(load(s, rev=1))["rev"] == 1
+    assert ok(s.dispatch("pipeline.diff", name="orders", a=1, b=2))["changed"] == 1
+    save(s, expr="amount > 2")
+    assert ok(load(s))["rev"] == 2 and show(s)["problem"] is None
+
+
+@pytest.mark.parametrize("left", ["pipelines", "runs"])
+def test_a_pipeline_whose_revisions_are_all_gone_says_so(s, left):
+    id_ = save(s)["id"]
+    if left == "runs":
+        with PipelineCatalog.for_tenant(s.context) as catalog:
+            catalog.add_run(run("R1", id_, rev=1))
+        edit("DELETE FROM pipelines")
+    edit("DELETE FROM revisions")
+    said = "the pipeline `orders`: all its revisions are gone"
+    assert problem(listed(s)["orders"], "PIPELINE_CORRUPT") == said
+    calls = {"load": [{}, {"rev": 1}], "show": [{}], "diff": [{"a": 1, "b": 1}]}
+    for operation, more in ((name, params) for name, each in calls.items() for params in each):
+        result = s.dispatch(f"pipeline.{operation}", name="orders", **more)
+        error = refused(result, "PIPELINE_CORRUPT")
+        assert error.message == said and "by its number" not in error.hint
+        assert "Save its document again as `orders`" in error.hint
+    assert save(s)["rev"] == 2
+    assert ok(load(s))["rev"] == 2
 
 
 @pytest.mark.parametrize("known", ["latest", "revisions", "runs"])
@@ -387,12 +469,14 @@ def test_a_newer_schema_version_is_listed_with_why_and_refused_when_loaded(s):
     as_another_toft(newer, schema_version=2)
     save(s, "orders")
     lines = listed(s)
-    assert "schema version is 2" in lines["newer"]["problem"]
+    assert "version 2" in problem(lines["newer"], "UNSUPPORTED_SCHEMA_VERSION")
+    assert "upgrade toft" in lines["newer"]["problem"]["hint"]
     assert lines["orders"]["problem"] is None and lines["orders"]["rev"] == 1
     error = refused(load(s, "newer"), "UNSUPPORTED_SCHEMA_VERSION")
     assert "revision 1 of the pipeline `newer`" in error.message and "upgrade" in error.hint
     (revision,) = show(s, "newer")["revisions"]
-    assert revision["steps"] is None and "UNSUPPORTED_SCHEMA_VERSION" in revision["problem"]
+    assert revision["steps"] is None
+    assert problem(revision, "UNSUPPORTED_SCHEMA_VERSION") == error.message
 
 
 def test_an_op_this_toft_does_not_have_is_listed_and_shown_with_why(s):
@@ -403,7 +487,8 @@ def test_an_op_this_toft_does_not_have_is_listed_and_shown_with_why(s):
     save(s, "orders")
     del OPS["fake_later"]
     lines = listed(s)
-    assert "`fake_later`" in lines["newer"]["problem"] and lines["orders"]["problem"] is None
+    assert "`fake_later`" in problem(lines["newer"], "INVALID_PIPELINE")
+    assert "fake_keep" in lines["newer"]["problem"]["hint"] and lines["orders"]["problem"] is None
     error = refused(load(s, "newer"), "INVALID_PIPELINE")
     assert "`fake_later` is no op" in error.message
     (revision,) = show(s, "newer")["revisions"]
@@ -411,7 +496,7 @@ def test_an_op_this_toft_does_not_have_is_listed_and_shown_with_why(s):
         ("read", "fake_read", []),
         ("big", "fake_later", ["read"]),
     ]
-    assert "INVALID_PIPELINE" in revision["problem"]
+    assert problem(revision, "INVALID_PIPELINE") == error.message
     assert ok(s.dispatch("pipeline.diff", name="newer", a=1, b=1))["changes"] == []
 
 
@@ -453,8 +538,8 @@ def test_the_warning_names_a_few_fields_and_no_value_typed_as_one(s):
 def test_a_listing_does_not_repeat_what_was_typed_as_an_op(s):
     save(s)
     edit("UPDATE revisions SET ops = ?", f"fake_read {MARKER}")
-    problem = listed(s)["orders"]["problem"]
-    assert problem == "it uses ops this toft does not have"
+    message = problem(listed(s)["orders"], "INVALID_PIPELINE")
+    assert message == "revision 1 of the pipeline `orders`: it uses ops this toft does not have"
     assert ok(load(s))["rev"] == 1  # the document itself is whole
 
 
@@ -500,6 +585,17 @@ def test_showing_a_pipeline_lists_its_revisions_with_their_steps(s):
         {"id": "read", "op": "fake_read", "inputs": [], "sql_sha256": None},
         {"id": "big", "op": "fake_keep", "inputs": ["read"], "sql_sha256": None},
     ]
+
+
+def test_showing_has_the_latest_revision_however_old_it_is(s):
+    for n in range(1, 26):
+        save(s, expr=f"amount > {n}")
+    save(s, expr="amount > 1")  # taken back: the first is the latest
+    shown = show(s)
+    assert (shown["latest"], shown["count"]) == (1, 25)
+    assert [r["rev"] for r in shown["revisions"]] == [*range(25, 5, -1), 1]
+    assert [r["rev"] for r in show(s, limit=1)["revisions"]] == [25, 1]
+    assert [r["rev"] for r in show(s, limit=30)["revisions"]] == [*range(25, 0, -1)]
 
 
 def test_showing_gives_the_newest_revisions_up_to_a_limit(s):
