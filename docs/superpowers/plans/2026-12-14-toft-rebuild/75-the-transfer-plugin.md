@@ -1,10 +1,10 @@
 # 75: The transfer plugin
 
-**What to build:** The owner lists and downloads files from an HTTP or SFTP source into a
-storage scope, or reads one remote file straight into Arrow with the `fetch_*` shortcut. The
-remote side is named like a file in storage, with `dir` and `name`, and every file lands
-through storage. `transfer` covers HTTP; `transfer[sftp]` adds paramiko, installed only in
-runtimes.
+**What to build:** The owner lists and downloads files from an SFTP source into a storage
+scope, or reads one remote file straight into Arrow with the `fetch_*` shortcut. The remote
+side is named like a file in storage, with `dir` and `name`, and every file lands through
+storage. `transfer[sftp]` brings paramiko, installed only in runtimes. Files over HTTP are
+httpapi's (ticket 74).
 
 **Blocked by:** 19 The vault, 21 File sources and targets, 23 Worker cursors, 27 Selection, auto
 install, expiry, locks and the runtime executor, 35 Reading files into Arrow
@@ -15,15 +15,17 @@ install, expiry, locks and the runtime executor, 35 Reading files into Arrow
 something", "Shortcuts: the flows, combined", "Writing files (`FileTarget`)", "The download
 verb", "Files from outside toft"
 
-**Port from:** debox plan Task 30; the old transfer module (http, sftp) at
+**Port from:** debox plan Task 30; the old transfer module (sftp) at
 `git show dc3289409f21:src/debox/modules/transfer/`.
 
 ## Acceptance criteria
 
-- [ ] The `toft-transfer` plugin has the features `transfer` (the `http` platform, no
-      dependencies) and `transfer[sftp]` (paramiko), with the old module's connector configs
-      (`SftpConfig`, ...); `connector_schema` runs in main, and `probe(profile)` (runtime, S0,
-      the old `test`) is what `toft vault test NAME` reaches.
+- [ ] The `toft-transfer` plugin has the feature `transfer[sftp]` (the `sftp` platform,
+      paramiko), with the old module's connector config (`SftpConfig`); `connector_schema`
+      runs in main, and `probe(profile)` (runtime, S0, the old `test`) is what
+      `toft vault test NAME` reaches.
+- [ ] An `http` profile is refused before anything runs, with `toft httpapi download` in the
+      hint.
 - [ ] `transfer.list(profile, dir="", name=None)` (runtime, S0) reports the remote files, and
       `name` may be a pattern.
 - [ ] `transfer.download(profile, dir="", name, +FileTarget)` (runtime, S1) downloads every
@@ -46,3 +48,9 @@ verb", "Files from outside toft"
       Unit tests use a fake SFTP and no network; an integration test marked `integration` and
       `sftp` runs against a real server.
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22, the owner's call: files over HTTP go through httpapi only, so this plugin covers
+  SFTP. Two plugins on the `http` platform made each other's settings invalid, `vault test`
+  reached only the first one's probe, and a web server has no file list to offer.
