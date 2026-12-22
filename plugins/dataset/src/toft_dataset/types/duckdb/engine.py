@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -25,6 +26,7 @@ from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, sandbox_statements, single_select, sql_error
 from toft_dataset.refs import Located, TableRef, VisibleLake, entry_names, is_table, listed
+from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed, needs
 from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
@@ -41,6 +43,8 @@ FOR_QUALITY = Needed(
     "feature: toft runtimes install RUNTIME dataset.",
 )
 FOR_SQL = Needed("lake tables cannot be queried with SQL", IN_MAIN_OR_A_RUNTIME)
+FOR_CONTRACT = Needed("a table with a contract cannot be written", IN_MAIN_OR_A_RUNTIME)
+NEW, CURRENT = "__new", "__current"  # a contract's views of the new rows and of the table
 # the table a catalog or binder error names: `Table with name x does not exist`, `Table
 # with name "a.x" does not exist because ...`, `Referenced table "a.x" not found`
 _MISSING_TABLE = re.compile(
@@ -156,17 +160,83 @@ def check(
     spill: ScopedPath,
     now: datetime,
     sample: int,
+    kept: bool = False,
 ) -> tuple[int, list[core_rules.Verdict]]:
     """The rules over the table (view `data`), each relationship target a view of its own,
     `__to_N` (`targets` maps a rule's `to` to the table): the table's version and a verdict
-    per rule. A `sql` rule sees `data` and the targets' views, no other table of any lake."""
+    per rule. A `sql` rule sees `data` and the targets' views, no other table of any lake.
+    `kept`: the rules are the table's contract."""
     with connected(spill) as con:
         version = _register(con, found, DATA)
-        views: dict[str, str] = {}
-        for n, (to, target) in enumerate(targets.items()):
-            views[to] = f"__to_{n}"
-            _register(con, target, views[to])
+        views = _targets(con, targets)
+        if kept:
+            return version, _verdicts(con, found, rules, views, now=now, sample=sample)
         return version, core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
+
+
+def _targets(con: Lake, targets: Mapping[str, Located]) -> dict[str, str]:
+    """Each relationship target registered, by the rule's `to`: its view's name."""
+    views = {to: f"__to_{n}" for n, to in enumerate(targets)}
+    for to, target in targets.items():
+        _register(con, target, views[to])
+    return views
+
+
+def contract(
+    found: Located,
+    new: Any,
+    rules: Sequence[Mapping[str, Any]],
+    targets: Mapping[str, Located],
+    *,
+    append: bool,
+    spill: ScopedPath,
+    now: datetime,
+    sample: int,
+) -> tuple[int | None, list[core_rules.Verdict]]:
+    """A table's contract over the table as a write would leave it (view `data`): for an
+    append its rows and the new ones (`new`, an Arrow table or dataset), else the new rows
+    alone. The table's version now (None when there is none yet) and a verdict per rule. In
+    the same sandbox as any other call's: DuckDB reads no file, only Arrow data."""
+    db = duckdb(FOR_CONTRACT)
+    with connected(spill) as con:
+        con.register(NEW, new)
+        rows, version = f"SELECT * FROM {ident(NEW)}", None
+        if tables.exists(found) and append:
+            version = _register(con, found, CURRENT)
+            rows = f"SELECT * FROM {ident(CURRENT)} UNION ALL BY NAME {rows}"
+        elif tables.exists(found):  # its rows go: a missing data file is no reason to refuse
+            version = tables.open_table(found).version()
+        try:
+            con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
+        except db.Error as exc:
+            raise sql_error(exc) from None
+        views = _targets(con, targets)
+        return version, _verdicts(con, found, rules, views, now=now, sample=sample)
+
+
+def _verdicts(
+    con: Lake,
+    found: Located,
+    rules: Sequence[Mapping[str, Any]],
+    views: Mapping[str, str],
+    *,
+    now: datetime,
+    sample: int,
+) -> list[core_rules.Verdict]:
+    """The verdicts of `found`'s own contract over view `data`, which a relationship rule that
+    names the table itself reads too. The rules run one by one, so one that cannot run is
+    named by its place (`rule_cannot_run`)."""
+    views = {found.ref.name: DATA, **views}
+    verdicts = []
+    for place, rule in enumerate(rules, 1):
+        alone = {k: v for k, v in rule.items() if k != "name"}  # an error starts with its name
+        try:
+            (one,) = core_rules.evaluate(con, DATA, [alone], now, sample=sample, views=views)
+        except HandlerError as exc:
+            raise rule_cannot_run(exc, found.ref.name, place, rule) from None
+        named = core_rules.label(place, rule)
+        verdicts.append(replace(one, rule=named, name=rule.get("name")))
+    return verdicts
 
 
 def reconcile(

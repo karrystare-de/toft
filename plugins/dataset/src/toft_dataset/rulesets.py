@@ -6,9 +6,11 @@ a write (`handlers.py`) the targets and the verdicts of its table's contract."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
+from toft.core import dsl
 from toft.core import rules as core_rules
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.scoped_paths import ScopedPath
@@ -135,19 +137,94 @@ def given_rules(
     return read(scope, path)
 
 
+@dataclass(frozen=True)
+class Kept:
+    """A table's contract, as a write or a check keeps it: its rules (none when it has no
+    contract) and where each relationship rule's other table is."""
+
+    rules: list[dict[str, Any]]
+    targets: dict[str, refs.Located]
+
+
+def contract_of(ask: refs.Locator, ref: refs.TableRef) -> Kept:
+    """The table's contract (`dataset.contract_rules`, answered in main) and its targets:
+    `plan()` and the handler ask the same things. CONTRACT_UNREADABLE when what is stored is
+    damaged, so no write goes on unchecked."""
+    rules = list(ask("dataset.contract_rules", table=ref.name)["rules"])
+    return Kept(rules, relationship_targets(ask, rules, own=ref.name, contract_of=ref.name))
+
+
 def relationship_targets(
-    ask: refs.Locator, rules: Sequence[Mapping[str, Any]], *, own: str | None = None
+    ask: refs.Locator,
+    rules: Sequence[Mapping[str, Any]],
+    *,
+    own: str | None = None,
+    contract_of: str | None = None,
 ) -> dict[str, refs.Located]:
     """Each relationship rule's other table, by the rule's `to`, and it must exist
     (TABLE_NOT_FOUND, with close names, while planning). Its current version is read: a `to`
     with `@N` is refused by `load_rules`, which runs first. `own`, the table whose contract
-    the rules are, is left out: a rule that names it reads the table being checked."""
+    the rules are, is left out: a rule that names it reads the table being checked.
+    `contract_of`: the table whose stored contract holds the rules, which a refusal then
+    says to update."""
     targets: dict[str, refs.Located] = {}
-    for rule in rules:
+    for place, rule in enumerate(rules, 1):
         to = rule["to"] if rule["type"] == core_rules.RuleType.RELATIONSHIP else None
-        if to is not None and to not in targets and to != own:
+        if to is None or to in targets or to == own:
+            continue
+        try:
             targets[to] = refs.find_table(ask, refs.parse_table(to))
+        except HandlerError as exc:
+            if contract_of is None or exc.category is not ErrorCategory.NOT_FOUND:
+                raise
+            raise _stale_target(exc, contract_of, place, to) from None
     return targets
+
+
+def _stale_target(exc: HandlerError, table: str, place: int, to: str) -> HandlerError:
+    """A contract's relationship target that is not there: the rule names it by alias, so a
+    lake's alias change leaves it behind. Every write stays refused (fail-closed) until the
+    table is back, or the contract names it as it is now."""
+    return HandlerError(
+        exc.category,
+        exc.code,
+        f"rule {place} (relationship) of {table}'s contract names {to}: {exc.message}",
+        "A relationship rule names its other table by its lake's alias, which an alias change "
+        f"does not follow. {_set_contract(table)}; see it with: toft dataset show {table}. "
+        f"{exc.hint or ''}".rstrip(),
+    )
+
+
+def rule_cannot_run(
+    exc: HandlerError, table: str, place: int, rule: Mapping[str, Any]
+) -> HandlerError:
+    """A rule of `table`'s contract that cannot run on it (a column the table does not have,
+    SQL the engine or its sandbox refuses), from `rules.evaluate`'s error for that rule alone:
+    the contract is what to fix. The engine's words can repeat the rule, which may hold a
+    value, so they are left out: a check with the same rules says them. Any other error (the
+    table's own) is returned as it is."""
+    kind = rule["type"]
+    said = exc.message.removeprefix(f"1:{kind}: ")
+    if said == exc.message:
+        return exc
+    repeats = exc.code in (core_rules.INVALID_RULES, dsl.EXPRESSION_INVALID)
+    hint = (exc.hint or "").removesuffix(core_rules.SEE_MESSAGE).rstrip()
+    return HandlerError(
+        exc.category,
+        exc.code,
+        f"rule {place} ({kind}) of {table}'s contract cannot run on the table"
+        + ("" if repeats else f": {said}"),
+        f"{hint} Try the rules to see why: toft dataset check {table} --rules-scope SCOPE "
+        f"--rules-file FILE. {_set_contract(table)}.".lstrip(),
+    )
+
+
+def _set_contract(table: str) -> str:
+    """What to do about a contract that is wrong."""
+    return (
+        f"Then set the contract again: toft dataset contract {table} --rules-scope SCOPE "
+        "--rules-file FILE (or --rules '[...]')"
+    )
 
 
 def failed_rules(verdicts: Sequence[core_rules.Verdict]) -> list[core_rules.Verdict]:
@@ -160,8 +237,38 @@ def warned_rules(verdicts: Sequence[core_rules.Verdict]) -> list[core_rules.Verd
     return [v for v in verdicts if v.level is core_rules.RuleLevel.WARN and not v.passed]
 
 
+def verdict_counts(verdicts: Sequence[core_rules.Verdict]) -> dict[str, int]:
+    """The metrics of a check or a checked write: rules run, failed and warned."""
+    failed, warned = failed_rules(verdicts), warned_rules(verdicts)
+    return {"rules": len(verdicts), "failed": len(failed), "warned": len(warned)}
+
+
+def rule_places(
+    verdicts: Sequence[core_rules.Verdict], picked: Sequence[core_rules.Verdict]
+) -> str:
+    """`picked` of a contract's `verdicts` (the first few), as a message names them: by place
+    and kind, with a count (`rule 2 (unique): 3 violations`). A contract is stored, and a
+    rule's name, bound or list may hold a value, so none is repeated."""
+    places = {id(v): n for n, v in enumerate(verdicts, 1)}
+    shown = [f"rule {places[id(v)]} ({v.type}): {_count(v)}" for v in picked[:_SHOWN]]
+    return _few(shown, len(picked))
+
+
+def _count(verdict: core_rules.Verdict) -> str:
+    """How far off a verdict is, in counts: a row_count rule's `detail` is `<n> rows, <its
+    bound>`, and the bound is the rule's."""
+    if verdict.detail is not None:
+        return verdict.detail.partition(",")[0]
+    return f"{verdict.violations} violation{'s' * (verdict.violations != 1)}"
+
+
 def rule_labels(verdicts: Sequence[core_rules.Verdict]) -> str:
     """The rules' labels and violation counts (the first few): never a value from a row."""
     shown = [f"{v.rule} ({v.detail or f'{v.violations} violations'})" for v in verdicts[:_SHOWN]]
-    more = len(verdicts) - _SHOWN
+    return _few(shown, len(verdicts))
+
+
+def _few(shown: Sequence[str], count: int) -> str:
+    """The first of `count` things, and how many more there are."""
+    more = count - len(shown)
     return "; ".join(shown) + (f"; and {more} more" if more > 0 else "")

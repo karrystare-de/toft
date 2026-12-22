@@ -72,6 +72,11 @@ def orders(n: int = 2, note: str = "x") -> pa.Table:
     )
 
 
+def with_ids(*ids: int, note: str = "x") -> pa.Table:
+    """Orders with these ids, the other columns as `orders` makes them."""
+    return orders(len(ids), note=note).set_column(0, "id", pa.array(ids, pa.int64()))
+
+
 def ok(res: Any) -> Any:
     assert res.status is Status.SUCCESS, res.errors
     return res
@@ -115,6 +120,7 @@ def artifact_ids(s: Session, status: str = "active") -> dict[str, str]:
     return {a["name"]: a["id"] for a in found.report["artifacts"]}
 
 
+LOCK = "_toft_write.lock"  # a table's write lock, in its folder
 UNIQUE = [{"type": "unique", "columns": ["id"]}]
 NOT_NULL = {"type": "not_null", "column": "id"}
 

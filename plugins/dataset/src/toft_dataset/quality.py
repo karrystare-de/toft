@@ -32,12 +32,15 @@ from toft_dataset import refs
 from toft_dataset.handlers import DatasetHandler, Locating, Planning
 from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
 from toft_dataset.rulesets import (
+    contract_of,
     failed_rules,
     given_rules,
     relationship_targets,
     rule_labels,
+    rule_places,
     rules_forms,
     rules_in_file,
+    verdict_counts,
     warned_rules,
 )
 
@@ -95,6 +98,9 @@ class Check(DatasetHandler):
     in the order the rules name them); it never sees another lake table. The result is as
     strict as the strictest of the table's lake and its targets' lakes.
 
+    With no rules, the table's contract is checked (`dataset.contract`), as its writes check
+    it: over the table as it is now. RULES_REQUIRED when it has none.
+
     A failed error-level rule fails the call (RULE_FAILED, CLI exit 1) but the report keeps
     every verdict: `report["verdicts"]`, with up to `sample_rows` violating rows each. From
     Python a failed check raises OperationError; its `.result.report["verdicts"]` holds them.
@@ -116,7 +122,7 @@ class Check(DatasetHandler):
         _setup(Planning(planner), params)
 
     def on_handle(self, request: Request) -> Outcome:
-        found, rules, targets = _setup(Locating(self.context), request.params)
+        found, rules, targets, kept = _setup(Locating(self.context), request.params)
         version, verdicts = duckdb_engine().check(
             found,
             rules,
@@ -124,9 +130,10 @@ class Check(DatasetHandler):
             spill=_spill(request),
             now=datetime.now(UTC),
             sample=self.context.config.sample_rows,
+            kept=kept,
         )
         level = strictest(found.level, *(t.level for t in targets.values()))
-        return _outcome(found.ref.name, version, verdicts, level)
+        return _outcome(found.ref.name, version, verdicts, level, kept=kept)
 
 
 class Reconcile(DatasetHandler):
@@ -239,22 +246,27 @@ class ReadRules(DatasetHandler):
 
 def _setup(
     ask: refs.Locator, params: CheckParams
-) -> tuple[refs.Located, list[dict[str, Any]], dict[str, refs.Located]]:
-    """What a check needs, in the order its refusals come: the table, the rules, then each
-    relationship target. `plan()` and the handler both call it, so they ask the same
-    things."""
+) -> tuple[refs.Located, list[dict[str, Any]], dict[str, refs.Located], bool]:
+    """What a check needs, in the order its refusals come: the table, the rules (those given,
+    else the table's contract, which the last value says), then each relationship target.
+    `plan()` and the handler both call it, so they ask the same things."""
     found = refs.find_table(ask, refs.parse_table(params.table))
     rules = given_rules(
         params, command="check", read=lambda scope, path: _read_rules(ask, scope, path)
     )
-    if rules is None:
+    if rules is not None:
+        return found, rules, relationship_targets(ask, rules), False
+    contract = contract_of(ask, found.ref)
+    if not contract.rules:
+        name = found.ref.name
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "RULES_REQUIRED",
-            f"dataset.check needs rules to check {found.ref.name} against",
-            f"{rules_forms('check', _NOT_NULL)}.",
+            f"{name} has no contract, so dataset.check needs rules to check it against",
+            f"{rules_forms('check', _NOT_NULL, name)}. To keep rules with the table, and have "
+            f"every write checked, give the same options to: toft dataset contract {name}.",
         )
-    return found, rules, relationship_targets(ask, rules)
+    return found, contract.rules, contract.targets, True
 
 
 def _read_rules(ask: refs.Locator, scope: str, path: str) -> list[dict[str, Any]]:
@@ -264,35 +276,45 @@ def _read_rules(ask: refs.Locator, scope: str, path: str) -> list[dict[str, Any]
 
 
 def _outcome(
-    table: str, version: int, verdicts: Sequence[core_rules.Verdict], level: Classification
+    table: str,
+    version: int,
+    verdicts: Sequence[core_rules.Verdict],
+    level: Classification,
+    *,
+    kept: bool,
 ) -> Outcome:
     """The verdicts as an outcome: FAILED (returned, so the report stays) when an error-level
-    rule failed, a warning for each failed warn-level rule."""
+    rule failed, a warning for each failed warn-level rule. A message names a rule the caller
+    gave by its label, and one of a contract (`kept`) by its place and kind."""
     errors, warned = failed_rules(verdicts), warned_rules(verdicts)
+
+    def named(picked: Sequence[core_rules.Verdict]) -> str:
+        return rule_places(verdicts, picked) if kept else rule_labels(picked)
+
     return Outcome(
         status=Status.FAILED if errors else Status.SUCCESS,
         report={"table": table, "version": version, "verdicts": [v.to_dict() for v in verdicts]},
-        warnings=tuple(_warning(v) for v in warned),
-        errors=(_failure(errors),) if errors else (),
-        metrics={"rules": len(verdicts), "failed": len(errors), "warned": len(warned)},
+        warnings=tuple(_warning(named([v])) for v in warned),
+        errors=(_failure(len(errors), named(errors)),) if errors else (),
+        metrics=verdict_counts(verdicts),
         classification=level,
     )
 
 
-def _failure(errors: Sequence[core_rules.Verdict]) -> Issue:
+def _failure(count: int, rules: str) -> Issue:
     return Issue(
         "RULE_FAILED",
-        f"{len(errors)} rule{'s' * (len(errors) != 1)} failed: {rule_labels(errors)}",
+        f"{count} rule{'s' * (count != 1)} failed: {rules}",
         "The report's `verdicts` hold every rule's result and up to `sample_rows` violating "
         "rows each in `sample` (toft dataset check ... --json); fix the data, or the rule.",
         ErrorCategory.CONFLICT,
     )
 
 
-def _warning(verdict: core_rules.Verdict) -> Issue:
+def _warning(rule: str) -> Issue:
     return Issue(
         "RULE_WARNING",
-        f"warn rule failed: {rule_labels([verdict])}",
+        f"warn rule failed: {rule}",
         "A warn-level rule does not fail the call; the report's `verdicts` hold its sample rows.",
     )
 

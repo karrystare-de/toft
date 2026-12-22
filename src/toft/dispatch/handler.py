@@ -166,7 +166,8 @@ class HandlerContext:
         """Run another operation as a child of the current run, on the same Dispatcher and
         tenant, with `caller` set to this module. A failed child raises its error as a
         HandlerError unless `check=False`; its hint names the child run."""
-        return _checked(self.dispatcher.dispatch_child(self, operation, value, **params), check)
+        result = self.dispatcher.dispatch_child(self, operation, value, **params)
+        return child_result(result, check)
 
     def dispatch_for(
         self,
@@ -181,7 +182,7 @@ class HandlerContext:
         (applying the writes its job asked for). Only the module that provides the executor
         may; any other is NOT_EXECUTOR."""
         result = self.dispatcher.dispatch_for(self, module, operation, value, **params)
-        return _checked(result, check)
+        return child_result(result, check)
 
     def mark_secret(self, value: str) -> None:
         """Redact `value` from the log and run history of the call this handler runs in, as a
@@ -190,18 +191,18 @@ class HandlerContext:
         self.dispatcher.mark_secret(self, value)
 
 
-def _checked(result: ExecutionResult, check: bool) -> ExecutionResult:
+def child_result(result: ExecutionResult, check: bool = True) -> ExecutionResult:
     """`result`, or with `check` its error raised, the hint naming the child run."""
     if not check:
         return result
     try:
         return result.raise_for_error()
     except HandlerError as exc:
-        exc.hint = _with_child_run(exc.hint, result.run_id)
+        exc.hint = with_child_run(exc.hint, result.run_id)
         raise
 
 
-def _with_child_run(hint: str | None, run_id: str) -> str:
+def with_child_run(hint: str | None, run_id: str) -> str:
     """`hint` with a note naming the failed child run. A note from further down becomes how
     many levels down the call failed, and in which run, so a deep chain stays one short note."""
     hint = hint or ""

@@ -134,6 +134,8 @@ _RULE_HINTS = {
     RuleType.EXPECT: "An expect rule is a condition each row must meet, such as amount >= 0.",
 }
 _NOT_FOUND = re.compile(r'column "([^"]+)"', re.IGNORECASE)
+# ends the hint of an error that keeps the database's words
+SEE_MESSAGE = "The message says what the database could not read."
 _UNIT_HINT = "Ages look like 7d, 12h, 30m or 90s (at most 5 digits: write 604800s as 7d)."
 
 
@@ -470,6 +472,11 @@ class Verdict:
         return data
 
 
+def label(place: int, rule: Mapping[str, Any]) -> str:
+    """A verdict's `rule`: the rule's name, else its place (from 1) and type, `2:unique`."""
+    return rule.get("name") or f"{place}:{rule['type']}"
+
+
 def evaluate(
     con: Connection,
     view: str,
@@ -485,18 +492,18 @@ def evaluate(
     columns = _describe(con, view)
     verdicts = []
     for n, rule in enumerate(rules, 1):
-        label = rule.get("name") or f"{n}:{rule['type']}"
+        named = label(n, rule)
         try:
             failed, count, rows, detail = _run(con, view, rule, now, sample, columns, views)
         except HandlerError as exc:
-            raise _labelled(exc, label) from None
+            raise _labelled(exc, named) from None
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            raise _driver_error(exc, label, rule["type"], columns) from None
+            raise _driver_error(exc, named, rule["type"], columns) from None
         verdicts.append(
             Verdict(
-                rule=label,
+                rule=named,
                 type=str(rule["type"]),
                 name=rule.get("name"),
                 level=RuleLevel(rule.get("level", RuleLevel.ERROR)),
@@ -642,7 +649,7 @@ def _text_error_hint(line: str, kind: str, columns: Mapping[str, str]) -> str:
             f"The table's columns are {', '.join(columns)}."
         )
     base = _RULE_HINTS.get(kind, f"Compare the {kind} rule's fields with the table's columns.")
-    return f"{base} The message says what the database could not read."
+    return f"{base} {SEE_MESSAGE}"
 
 
 def _who(n: int, rule: Mapping[str, Any]) -> str:
