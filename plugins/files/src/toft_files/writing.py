@@ -8,13 +8,11 @@ Messages name columns and options, never a value.
 
 from __future__ import annotations
 
-import errno
 import importlib
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import IO, TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.classification import DEFAULT_LEVEL
@@ -26,6 +24,7 @@ from toft.dispatch.files import (
     check_folder,
     fill_dir_template,
     format_of,
+    onto_disk,
     options_for_writing,
     own_name,
     path_in_folder,
@@ -173,28 +172,6 @@ def _write(fmt: RowFormat, stream: pa.RecordBatchReader, staged: ScopedPath) -> 
     """The value as the file `staged`; how many rows."""
     with onto_disk(staged) as sink:
         return fmt.write(_batches(stream), sink, schema=stream.schema)
-
-
-@contextmanager
-def onto_disk(staged: ScopedPath) -> Iterator[IO[bytes]]:
-    """`staged`, a file in the call's temp scope, open to write; a full disk is DISK_FULL."""
-    try:
-        with staged.open("wb") as sink:
-            yield sink
-    except OSError as exc:
-        if exc.errno != errno.ENOSPC:
-            raise
-        raise disk_full(staged.name) from None
-
-
-def disk_full(name: str) -> HandlerError:
-    """DISK_FULL: the disk filled up while a call made `name` in its temp scope."""
-    return HandlerError(
-        ErrorCategory.RESOURCE,
-        "DISK_FULL",
-        f"the disk filled up while writing {name}; nothing was written",
-        "Free space on the disk that holds TOFT_HOME, then write again.",
-    )
 
 
 def _batches(stream: pa.RecordBatchReader) -> Iterator[pa.RecordBatch]:

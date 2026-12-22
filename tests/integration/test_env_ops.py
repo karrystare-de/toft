@@ -29,6 +29,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+from packaging.markers import default_environment
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.core import checkout as checkout_module
@@ -49,7 +50,7 @@ pytestmark = [
 DEV = "runtimes/dev"
 STORE = "runtimes/store"
 OTHER_SYSTEM = "win32" if sys.platform != "win32" else "linux"
-WHEEL_TAGS = "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+WHEEL_HEAD = "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\n"
 NOBODY = "127.0.0.1:9"  # the discard port: nothing answers there
 PROXY = f"http://alice:s3cret@{NOBODY}"
 INDEX = f"http://bob:t0ken@{NOBODY}/simple"
@@ -67,15 +68,16 @@ def make_wheel(
     version: str,
     requires: Sequence[str] = (),
     files: Mapping[str, str] | None = None,
+    tag: str = "py3-none-any",
 ) -> Path:
     """A pure-Python wheel written by hand: no build tool, no index."""
     info = f"{name}-{version}.dist-info"
     meta = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
     meta += "".join(f"Requires-Dist: {r}\n" for r in requires)
     content = {**(files or {f"{name}/__init__.py": ""}), f"{info}/METADATA": meta}
-    content[f"{info}/WHEEL"] = WHEEL_TAGS
+    content[f"{info}/WHEEL"] = f"{WHEEL_HEAD}Tag: {tag}\n"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{name}-{version}-py3-none-any.whl"
+    path = folder / f"{name}-{version}-{tag}.whl"
     record = []
     with zipfile.ZipFile(path, "w") as z:
         for arc, text in content.items():
@@ -133,13 +135,15 @@ def build_sdist(sdist_directory, config_settings=None):
 IN_TREE = '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n'
 
 
-def fake_checkout(tmp_path: Path) -> tuple[Path, Path]:
-    """A checkout laid out as toft's is: toft needs `pkga` (which needs `pkgc`, and `pkgb`
+def fake_checkout(
+    tmp_path: Path, needs: Sequence[str] = (f"pkgb ; sys_platform == '{OTHER_SYSTEM}'", "pkgc")
+) -> tuple[Path, Path]:
+    """A checkout laid out as toft's is: toft needs `pkga` (which `needs` `pkgc`, and `pkgb`
     on another system only), and its plugin `tiny` (`toft-tiny`, a workspace member that
     needs toft) needs `pkgd` for its `run` extra. Its uv.lock is made by the real uv from a
     folder holding the wheels. Returns the checkout and that folder."""
     index, ck = tmp_path / "index", tmp_path / "checkout"
-    make_wheel(index, "pkga", "1.0", [f"pkgb ; sys_platform == '{OTHER_SYSTEM}'", "pkgc"])
+    make_wheel(index, "pkga", "1.0", needs)
     make_wheel(index, "pkgb", "1.0")
     make_wheel(index, "pkgc", "1.0")
     make_wheel(index, "pkgd", "1.0")
@@ -256,6 +260,53 @@ def passes(result) -> dict[str, Any]:
     return dict(result.report)
 
 
+def stock(store: Path, index: Path) -> None:
+    """Every wheel this system needs in the `store`, as an earlier download left them: each
+    with its hash. Never pkgb: only another system needs it."""
+    (store / "wheels").mkdir()
+    recorded = {}
+    for name in ("pkga", "pkgc", "pkgd"):
+        (found,) = index.glob(f"{name}-1.0-*.whl")
+        wheel = Path(shutil.copy2(found, store / "wheels"))
+        recorded[wheel.name] = wheels.StoreWheel(sha256_of(wheel), wheel.stat().st_size)
+    (store / "store.toml").write_text(wheels.store_text(recorded), encoding="utf-8")
+
+
+def built_from(d: Dispatcher, ck: Path, index: Path, monkeypatch: pytest.MonkeyPatch) -> set[str]:
+    """The packages a runtime with `tiny` locks, its store holding what this system needs."""
+    monkeypatch.setattr(checkout_module, "checkout", lambda start=None: ck)
+    passes(rt(d, "create", scope=DEV, kind="runtime"))
+    passes(rt(d, "create", scope=STORE, kind="store"))
+    files = toft_home() / "tenants" / "acme" / "files"
+    stock(files / STORE, index)
+    passes(rt(d, "env_add", scope=DEV, features=["tiny"]))
+    lock = tomllib.loads((files / DEV / "uv.lock").read_text(encoding="utf-8"))
+    return {p["name"] for p in lock["package"]}
+
+
+@pytest.mark.parametrize("variable", sorted(set(default_environment()) - {"python_version"}))
+def test_what_only_another_system_or_python_needs_is_not_asked_of_the_store(
+    d, tmp_path, monkeypatch, variable
+):
+    """terminado needs ptyprocess where `os_name != 'nt'`. A download leaves out what this
+    Python on this system doesn't need, so uv must not solve for any other: it would not
+    find it in the store (PACKAGES_UNAVAILABLE)."""
+    here = default_environment()[variable]
+    ck, index = fake_checkout(tmp_path, [f"pkgb ; {variable} != '{here}'", "pkgc"])
+    assert "pkgb" not in built_from(d, ck, index, monkeypatch)
+
+
+def test_packages_that_differ_on_a_pypy_split_no_runtime(d, tmp_path, monkeypatch):
+    """cryptography and pynacl need cffi where the Python is no PyPy. A PyPy left open is
+    solved for on its own, and no wheel of a compiled package fits it (ENV_CONFLICT)."""
+    pypy = "platform_python_implementation {} 'PyPy'"
+    needs = [f"pkgc>=1 ; {pypy.format('!=')}", f"pkgc<=1 ; {pypy.format('==')}"]
+    ck, index = fake_checkout(tmp_path, needs)
+    (index / "pkgd-1.0-py3-none-any.whl").unlink()
+    make_wheel(index, "pkgd", "1.0", tag="cp312-none-any")  # as a compiled package's
+    assert "pkgd" in built_from(d, ck, index, monkeypatch)
+
+
 def test_a_runtime_builds_offline_with_the_real_uv(d, runs, tmp_path, monkeypatch, capfd):
     ck, index = fake_checkout(tmp_path)
     monkeypatch.setattr(checkout_module, "checkout", lambda start=None: ck)
@@ -269,12 +320,7 @@ def test_a_runtime_builds_offline_with_the_real_uv(d, runs, tmp_path, monkeypatc
     passes(rt(d, "create", scope=STORE, kind="store"))
     files = toft_home() / "tenants" / "acme" / "files"
     root, store = files / DEV, files / STORE
-    (store / "wheels").mkdir()
-    recorded = {}  # as an earlier download left them: each wheel with its hash
-    for name in ("pkga", "pkgc", "pkgd"):  # never pkgb: only another system needs it
-        wheel = Path(shutil.copy2(index / f"{name}-1.0-py3-none-any.whl", store / "wheels"))
-        recorded[wheel.name] = wheels.StoreWheel(sha256_of(wheel), wheel.stat().st_size)
-    (store / "store.toml").write_text(wheels.store_text(recorded), encoding="utf-8")
+    stock(store, index)
 
     got = passes(rt(d, "env_add", scope=DEV, features=["tiny"]))
     assert got["added"] == ["tiny"] and got["fetched"] == 0  # all in the store already

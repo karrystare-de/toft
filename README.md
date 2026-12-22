@@ -121,7 +121,8 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 - No test starts your VS Code: the real `toft.core.jupyter.launch`, or any process whose
   program is a `code` command, fails the test (the root `conftest.py`). A test that opens VS
   Code monkeypatches `jupyter.launch` with a fake of its own.
-- CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request,
+- CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request
+  (on Linux the `sftp` integration tests too, whose server runs in the test itself),
   and a `light main` job that installs main with no extras at all and imports every plugin
   with the drivers refused, and a `console front end` job that checks the console's page
   ([console/README.md](console/README.md)) and that the committed build is its own. For a change that touches only the toolkit, those steps skip

@@ -27,16 +27,16 @@ from toft.dispatch import (
     Request,
     connector_schema_handler,
 )
-from toft.dispatch.downloads import fixed_name, source_name, would_write
+from toft.dispatch.downloads import fixed_name, shown, would_download
 from toft.dispatch.fetch import Ask, Asking
-from toft.dispatch.files import planned_name
+from toft.dispatch.files import onto_disk
 from toft.dispatch.jsonrows import JsonRows, Limits, Record
-from toft.dispatch.profiles import level_from, level_of
+from toft.dispatch.profiles import RESOLVE, job_profile, level_from, level_of, planned_profile
 from toft_httpapi import errors
 from toft_httpapi.bodies import Body
 from toft_httpapi.client import Call, HttpClient
 from toft_httpapi.configs import HttpApiConfig, Paginate
-from toft_httpapi.engines import RESOLVE, Profile, job_profile, open_client, planned_profile
+from toft_httpapi.engines import HttpProfile, open_client, read_profile
 from toft_httpapi.names import disposition_name
 from toft_httpapi.paging import Page, Pages, page_query
 from toft_httpapi.params import DownloadParams, ProbeParams, RequestParams, SourceParams
@@ -71,10 +71,10 @@ class Probe(Handler):
 
     @classmethod
     def plan(cls, params: ProbeParams, planner: Planner) -> None:
-        planned_profile(params.profile, planner)
+        planned_profile(params.profile, planner, read_profile)
 
     def on_handle(self, request: Request) -> Outcome:
-        profile = job_profile(request.params.profile, self.context)
+        profile = job_profile(request.params.profile, self.context, read_profile)
         client = open_client(profile, self.context)
         settings = profile.settings
         status = client.reach(Call(method="GET", target=client.target("")), "its base_url")
@@ -120,11 +120,11 @@ class HttpFetch(FetchHandler):
         self._warnings: list[Issue] = []
         self._pages: Pages | None = None
         self._client: HttpClient | None = None
-        self._profile: Profile | None = None
+        self._profile: HttpProfile | None = None
 
     @classmethod
     def plan(cls, params: SourceParams, planner: Planner) -> None:
-        profile = planned_profile(params.profile, planner)
+        profile = planned_profile(params.profile, planner, read_profile)
         params.check_options("json")
         params.json_options()
         _planned_request(params, planner, profile, params.paging())
@@ -148,7 +148,7 @@ class HttpFetch(FetchHandler):
 
     def batches(self, params: SourceParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         self._warnings, self._pages = [], None
-        profile = self._profile = job_profile(params.profile, context)
+        profile = self._profile = job_profile(params.profile, context, read_profile)
         config = self.context.config
         assert isinstance(config, HttpApiConfig)
         options = params.json_options()
@@ -289,7 +289,7 @@ class Download(Handler):
     @classmethod
     def plan(cls, params: DownloadParams, planner: Planner) -> None:
         dry_run = params.dry_run or planner.call_dry_run
-        profile = planned_profile(params.profile, planner, dry_run=dry_run)
+        profile = planned_profile(params.profile, planner, read_profile, dry_run=dry_run)
         _planned_request(params, planner, profile, None)
         planner.download_targets(
             params,
@@ -302,26 +302,29 @@ class Download(Handler):
     def on_handle(self, request: Request) -> Outcome:
         p: DownloadParams = request.params
         if p.dry_run:  # main tested the request, the scope and the folder: nothing is sent
-            would = would_write(request, [None])  # the API names its file once it answers
-            return Outcome(report={"profile": p.profile, "dry_run": True, "would_write": would})
+            return would_download(request, [None], "the API")  # it names its file as it answers
         config = self.context.config
         assert isinstance(config, HttpApiConfig)
-        profile = job_profile(p.profile, self.context)
+        profile = job_profile(p.profile, self.context, read_profile)
         filled = fill(p, Asking(self.context))
         client = open_client(profile, self.context)
         delivery = Delivery(self.context, request, classification=profile.level)
         staged = delivery.staging()
 
-        def read(answer: Answer, body: Body) -> tuple[str, int]:
+        def read(answer: Answer, body: Body) -> tuple[str, str, int] | None:
+            """The file read: its name, the API's own for it and its size; None when `skip`
+            keeps the one already there. What a name is refused for comes before the read."""
             given = disposition_name(answer.header("Content-Disposition"))
-            name = source_name(p, given or filled.last_segment)
-            planned_name(p, request, name)  # INVALID_NAME before the file is read
-            with staged.open("wb") as sink:
+            raw = given or filled.last_segment
+            name = delivery.named(raw)
+            if delivery.already_there([name], [raw]):
+                return None
+            with onto_disk(staged, shown(raw)) as sink:
                 for piece in body.chunks():
                     sink.write(piece)
-            return name, body.size
+            return name, shown(raw), body.size
 
-        name, size = client.exchange(
+        came = client.exchange(
             Call(
                 method=p.method,
                 target=client.target(filled.path, filled.query),
@@ -335,9 +338,17 @@ class Download(Handler):
             raised_by="max_download_bytes",
             seconds=None,
         )
-        delivery.put(staged, name)
+        size = 0
+        if came is not None:
+            name, source, size = came
+            delivery.put(staged, name, source=source)
         return Outcome(
-            report={"profile": p.profile, "bytes": size, "dry_run": False},
+            report={
+                "profile": p.profile,
+                "bytes": size,
+                **delivery.kept(),
+                "dry_run": False,
+            },
             warnings=client.warnings,
             metrics={"bytes": size},
             classification=profile.level,
@@ -345,7 +356,7 @@ class Download(Handler):
 
 
 def _planned_request(
-    params: RequestParams, planner: Planner, profile: Profile, paging: Paginate | None
+    params: RequestParams, planner: Planner, profile: HttpProfile, paging: Paginate | None
 ) -> None:
     """Refuse while planning whatever the job's request would be refused for, and plan the
     lookups it refers to."""
@@ -375,7 +386,7 @@ def _planned_request(
     page_query(filled, paging, profile.config)
 
 
-def _label(profile: Profile) -> str:
+def _label(profile: HttpProfile) -> str:
     return f"the answer of profile {profile.name!r}"
 
 

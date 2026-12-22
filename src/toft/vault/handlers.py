@@ -211,7 +211,7 @@ class VaultHandler(Handler):
         """Connector values, tested by the module that owns `platform` (its
         `connector_schema`, which `Dispatcher.register` makes sure it has; child dispatch):
         its INVALID_CONFIG names a close field. An unowned platform is
-        PROFILE_PLATFORM_UNOWNED."""
+        PROFILE_PLATFORM_UNOWNED (the old `local`: PLATFORM_REMOVED)."""
         owner = platform_owner(self.context.dispatcher.modules(), platform, name)
         op = f"{owner.name}.connector_schema"
         self.context.dispatch(op, platform=platform, values=dict(values))

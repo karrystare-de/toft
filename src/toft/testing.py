@@ -26,7 +26,9 @@ while a block ran, for a test that rows are never all in memory.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
+import re
 import sys
 import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -42,6 +44,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_tenant_name
 from toft.core.params import Params
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import (
     Delivery,
@@ -296,6 +299,43 @@ class ArrowHeld:
             self.most = max(self.most, self._held() - self._before)
 
 
+def fill_disk(monkeypatch: Any, ends: str = "") -> None:
+    """From now on every write to a file toft opened to write, and whose name ends in `ends`,
+    fails as on a full disk (ENOSPC)."""
+
+    class Full:
+        def __init__(self, real: Any) -> None:
+            self.real = real
+
+        def write(self, data: Any) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.real, name)
+
+        def __enter__(self) -> Any:
+            self.real.__enter__()
+            return self
+
+        def __exit__(self, *exc: Any) -> Any:
+            return self.real.__exit__(*exc)
+
+    real_open = ScopedPath.open
+
+    def full(self: ScopedPath, mode: str = "r", **more: Any) -> Any:
+        file = real_open(self, mode, **more)
+        return Full(file) if "w" in mode and self.name.endswith(ends) else file
+
+    monkeypatch.setattr(ScopedPath, "open", full)
+
+
+def python_examples(readme: Path) -> list[str]:
+    """The Python a README shows in its text: each code span that calls a session (`s.`) or
+    `toft.init`. A plugin's tests run each one as it is written, so none can go wrong unseen."""
+    text = readme.read_text(encoding="utf-8")
+    return [" ".join(code.split()) for code in re.findall(r"`((?:s\.|toft\.init\()[^`]+)`", text)]
+
+
 def held_open() -> PermissionError:
     """What Windows raises for a file another program holds open."""
     exc = PermissionError(13, "in use")
@@ -514,7 +554,7 @@ class _BoxDownload(Handler):
             return Outcome(report={"dry_run": True, "would_write": would_write(request, names)})
         delivery = Delivery(self.context, request, classification=self.box.level)
         delivery.refuse_many(names)  # before the first byte
-        for name in names:
+        for name in sorted(set(names) - delivery.already_there(names)):
             self.box.downloaded.append(name)
             staged = delivery.staging()
             with staged.open("wb") as sink:
@@ -529,9 +569,6 @@ class _BoxFetch(FetchHandler):
     module = "remote"
     source_cls = BoxFetchParams
     box: ClassVar[RemoteBox]
-
-    def batches(self, params: BoxFetchParams, context: HandlerContext) -> Iterator[Any]:
-        raise AssertionError("a shortcut's file is read by files.fetch_*")
 
     @classmethod
     def remote_file(cls, params: BoxFetchParams) -> RemoteFile:

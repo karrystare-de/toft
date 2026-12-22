@@ -11,6 +11,7 @@ and `.venv/`. `drift` says whether a runtime still matches the checkout."""
 from __future__ import annotations
 
 import difflib
+import os
 import platform
 import re
 import sys
@@ -325,12 +326,29 @@ def requirements(feats: Mapping[str, Feature], packages: Sequence[str]) -> list[
 
 
 def this_system() -> str:
-    """The PEP 508 marker of main's Python, which the store's wheels are resolved for (the
-    download compiles with `--python sys.executable`)."""
-    return (
-        f"sys_platform == {sys.platform!r} and platform_machine == {platform.machine()!r} "
-        f"and implementation_name == {sys.implementation.name!r}"
-    )
+    """The PEP 508 marker of main's Python on this system, which the store's wheels are
+    resolved for (the download compiles with `--python sys.executable`). It names every
+    variable a package's own marker may (terminado's is `os_name != 'nt'`, cffi's
+    `platform_python_implementation != 'PyPy'`): what it leaves open uv solves for as well,
+    and the store has nothing for it."""
+    here = {
+        "sys_platform": sys.platform,
+        "os_name": os.name,
+        "platform_system": platform.system(),
+        "platform_machine": platform.machine(),
+        "platform_release": platform.release(),
+        "platform_version": platform.version(),
+        "implementation_name": sys.implementation.name,
+        "implementation_version": _three(sys.implementation.version),
+        "platform_python_implementation": platform.python_implementation(),
+        "python_full_version": _three(sys.version_info),
+    }
+    return " and ".join(f"{variable} == {value!r}" for variable, value in here.items())
+
+
+def _three(version: Sequence[Any]) -> str:
+    """`3.12.4`: a build of one's own may say `3.12.4+` elsewhere, which is no version."""
+    return ".".join(str(part) for part in version[:3])
 
 
 def pyproject_text(
@@ -373,18 +391,28 @@ def pinned_names(project: ScopedPath) -> set[str] | None:
     `[tool.uv] constraint-dependencies`): none before the runtime is first built (no
     project yet), None when the project can't be read or has another shape."""
     try:
-        data = tomllib.loads(project.read_text())
+        pins = _uv_table(project)["constraint-dependencies"]
     except FileNotFoundError:
         return set()
-    except (OSError, ValueError):
-        return None
-    try:
-        pins = data["tool"]["uv"]["constraint-dependencies"]
-    except (KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError):
         return None
     if not isinstance(pins, list) or not all(isinstance(p, str) for p in pins):
         return None
     return {package_name(p) for p in pins}
+
+
+def locks_for_this_system(project: ScopedPath) -> bool:
+    """Whether the generated project locks for main's Python and system as they are now. A
+    new Python or system release ends that, and uv then refuses to run in the project; writing
+    it again (`pyproject_text`) settles it."""
+    try:
+        return _uv_table(project)["environments"] == [this_system()]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _uv_table(project: ScopedPath) -> dict[str, Any]:
+    return tomllib.loads(project.read_text())["tool"]["uv"]
 
 
 def pytest_pin(ck: Path) -> str:

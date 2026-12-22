@@ -99,6 +99,21 @@ class FakeRead(FetchHandler):
         return params.level_from
 
 
+def test_a_source_reads_rows_itself_or_names_a_remote_file():
+    class Neither(FetchHandler):
+        module = "box"
+
+    with pytest.raises(TypeError, match="Neither has neither"):
+        Neither.verbs()
+
+    class OnlyRemote(Neither):
+        @classmethod
+        def remote_file(cls, params: Params) -> None:
+            return None
+
+    assert len(OnlyRemote.verbs()) == 3
+
+
 FILES = ModuleSpec("files", FetchConfig, FakeRead.verbs())
 
 

@@ -38,6 +38,7 @@ from toft.dispatch.files import (
     NAMES_FOLD_CASE,
     check_folder,
     fill_dir_template,
+    onto_disk,
     own_name,
     path_in_folder,
 )
@@ -56,7 +57,6 @@ from toft_files.sources import (
     refuse_lake,
     too_long,
 )
-from toft_files.writing import onto_disk
 
 CHUNK = 2**20
 

@@ -1,12 +1,11 @@
 """What a terminal asks for: a missing required value, an optional one marked `ask`, a secret
 typed hidden, a `confirm` field typed twice, whether to show a cursor's next batch, a field
 a call was refused for leaving out (its `ask_after`: a file's format); and a secret passed as
-`-`, typed hidden in a terminal or read as one line of stdin. Off a terminal nothing is
-asked."""
+`-`, typed hidden in a terminal or read from stdin: one line, or a private key's lines whole
+(with its passphrase, if it has one, on the line after). Off a terminal nothing is asked."""
 
 from __future__ import annotations
 
-import getpass
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -16,9 +15,12 @@ from toft.cli.flags import flag
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, cli_mismatch
-from toft.core.terminal import is_terminal
+from toft.core.private_keys import begins, ends, ends_private_key
+from toft.core.terminal import hidden_lines, is_terminal
 from toft.dispatch import OPERATION_NAMES
 
+MAX_KEY_LINES = 400  # an RSA key of 16,384 bits has some 200
+MAX_KEY_BYTES = 64 * 1024
 CONFIRM_TRIES = 3  # pairs a `confirm` field may be typed in before the command gives up
 
 
@@ -97,7 +99,22 @@ def _prompt(f: FieldInfo, finder: NameFinder, given: dict[str, Any]) -> str | No
 
 def _read(f: FieldInfo, label: str) -> str:
     """One answer from the terminal: hidden for a secret."""
-    return getpass.getpass(label) if f.secret else input(label).strip()
+    return _hidden(label) if f.secret else input(label).strip()
+
+
+def _hidden(label: str) -> str:
+    """A secret typed hidden. A private key pasted there is many lines: they are read to its
+    last, so none is left for the shell to run and remember, then its passphrase is asked
+    for and kept on the line after."""
+    with hidden_lines() as read:
+        lines = [read(label)]
+        if not begins(lines[0]):
+            return lines[0]
+        while not ends(lines[-1]) and len(lines) < MAX_KEY_LINES:
+            lines.append(read(""))
+        if ends_private_key(lines[-1]):
+            lines.append(read("the key's passphrase [Enter for none]: "))
+    return "\n".join(lines).rstrip("\r\n")
 
 
 def _confirmed(f: FieldInfo, ask: Callable[[], str | None]) -> str | None:
@@ -124,13 +141,13 @@ def _confirmed(f: FieldInfo, ask: Callable[[], str | None]) -> str | None:
 
 
 def read_secrets(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]:
-    """`--password -`: type the secret hidden (a terminal) or read one line from stdin."""
+    """`--password -`: type the secret hidden (a terminal) or read it from stdin."""
     used = False
     for f in fields:
         if not (f.secret and raw.get(f.name) in ("-", ["-"])):  # a repeated flag's list too
             continue
         if is_terminal(sys.stdin):  # a pipe gives one line: only a terminal is asked twice
-            raw[f.name] = _confirmed(f, lambda f=f: getpass.getpass(f"{f.name}: "))
+            raw[f.name] = _confirmed(f, lambda f=f: _hidden(f"{f.name}: "))
             continue
         if used:
             raise HandlerError(
@@ -140,27 +157,43 @@ def read_secrets(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]
                 "Read only one secret from stdin; type the others in a terminal.",
             )
         used = True
-        line = _stdin_line(f)
-        if not line:
+        piped = _stdin_secret(f)
+        if not piped:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
                 "STDIN_EMPTY",
                 f"`{flag(f)}`: nothing to read on stdin",
                 f"Pipe the secret in, e.g. `... {flag(f)} - < file`.",
             )
-        raw[f.name] = line.rstrip("\r\n")
+        raw[f.name] = piped.rstrip("\r\n")
     return raw
 
 
-def _stdin_line(f: FieldInfo) -> str:
-    """One line of stdin as UTF-8, whatever the console's code page: Windows reads a pipe in
-    the locale's (cp1252), which would change every other character of a secret. A UTF-8
-    BOM is dropped; bytes that are no UTF-8 are STDIN_NOT_UTF8, never shown."""
+def _stdin_secret(f: FieldInfo) -> str:
+    """One line of stdin, or all of it when a private key begins there (after a blank line or
+    a comment too). It is read as UTF-8, whatever the console's code page: Windows reads a pipe
+    in the locale's (cp1252), which would change every other character of a secret. A UTF-8 BOM
+    is dropped; bytes that are no UTF-8 are STDIN_NOT_UTF8, never shown. A key's lines end in
+    `\\n`, however they were saved; more after one than any key has is SECRET_NOT_READ."""
     buffer = getattr(sys.stdin, "buffer", None)
     if buffer is None:  # a text stream with no bytes under it (io.StringIO)
         return sys.stdin.readline()
     try:
-        return buffer.readline().decode("utf-8-sig")
+        line = buffer.readline().decode("utf-8-sig")
+        if not begins(line) and line.strip() and not line.startswith("#"):
+            return line
+        rest = buffer.read(MAX_KEY_BYTES + 1)  # a comment above a key, or a password like one
+        text = line + rest.decode()
+        if not any(begins(each) for each in text.splitlines()):
+            return line
+        if len(rest) > MAX_KEY_BYTES:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "SECRET_NOT_READ",
+                f"`{flag(f)}`: stdin began with a private key and did not end with it",
+                "Pipe in the key's file alone (its passphrase, if it has one, on a line after it).",
+            )
+        return text.replace("\r\n", "\n")
     except UnicodeDecodeError:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,

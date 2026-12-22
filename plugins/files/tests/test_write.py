@@ -193,8 +193,8 @@ def test_a_full_disk_is_disk_full(s, work, full_disk, name, params):
     full_disk()
     e = error(write(s, ORDERS, to_name=name, **params))
     assert e.code == "DISK_FULL" and e.category == "RESOURCE"
-    assert e.hint == "Free space on the disk that holds TOFT_HOME, then write again."
-    assert name in e.message and "nothing was written" in e.message
+    assert e.hint == "Free space on the disk that holds TOFT_HOME, then try again."
+    assert name in e.message and "was not kept" in e.message
     assert list(work.iterdir()) == [] and temp_scopes(s) == []
 
 

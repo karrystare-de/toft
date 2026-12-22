@@ -16,7 +16,8 @@ of the effect that stopped it. Each effect's status is read, not its errors: a P
 no error stops the rest too. The reports of the effects applied, a PARTIAL one included, go
 in order in the report's `effects` (replacing any the handler set), and the artifacts they
 touched join the call's. The files the `storage.write_file` effects wrote are the report's
-`files` too, one row each (`toft.dispatch.files.download_report`).
+`files` too, one row each (`toft.dispatch.files.download_report`), after the rows of the files
+the job kept as they were (`toft.dispatch.downloads.Delivery.kept`).
 """
 
 from __future__ import annotations
@@ -86,7 +87,7 @@ def apply_result(context: HandlerContext, ticket: Ticket, result: RuntimeResult)
     if result.effects:
         report["effects"] = reports
     if written:
-        report["files"] = download_report(written)
+        report["files"] = [*report.get("files", ()), *download_report(written)]
     return Outcome(
         status=status,
         report=report,

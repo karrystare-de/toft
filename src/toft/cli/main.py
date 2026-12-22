@@ -530,25 +530,36 @@ def _typed(nested: _Nested, finder: NameFinder, *, ask: bool) -> dict[str, Any]:
     return {k: getattr(parsed, k) for k in raw}
 
 
-FILE_FIELDS = frozenset({"scope", "dir", "name"})  # a file named as FileSource names it
+# a file named as FileSource names it in a scope, or as one on a profile's server is
+FILE_FIELDS = frozenset({"scope", "dir", "name"})
+REMOTE_FIELDS = frozenset({"profile", "dir", "name"})
 
 
 def _split_file_name(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]:
     """A file given as one DIR/NAME argument (`toft files fetch-all landing 2026/12/a.csv`),
     split at its last `/` into `dir` and `name`, for an operation that names a file by scope,
-    folder and name (`FileSource`) when `--dir` was not given. INVALID_ARGS when either part
-    is empty; the message never repeats what was typed."""
+    folder and name (`FileSource`), or by a profile, a folder on its server and a name, when
+    `--dir` was not given. A server has a top folder (`/a.csv`), a scope names none.
+    INVALID_ARGS when either part is empty; the message never repeats what was typed."""
     name = raw.get("name")
-    if not {f.name for f in fields} >= FILE_FIELDS or "dir" in raw:
+    known = {f.name for f in fields}
+    in_scope = known >= FILE_FIELDS
+    if not (in_scope or known >= REMOTE_FIELDS) or "dir" in raw:
         return raw
     if not isinstance(name, str) or "/" not in name:
         return raw
     folder, leaf = split_dir_name(name)
+    if not in_scope:
+        folder = folder or "/"
     if not folder or not leaf:
+        fix = (
+            "(no leading or trailing /); a file in the scope's top folder is just its name."
+            if in_scope
+            else "(no trailing /)."
+        )
         raise _invalid_args(
             "NAME has an empty folder or file name",
-            "Give the folder and the file name, e.g. 2026/12/orders.csv (no leading or "
-            "trailing /); a file in the scope's top folder is just its name.",
+            f"Give the folder and the file name, e.g. 2026/12/orders.csv {fix}",
         )
     return {**raw, "dir": folder, "name": leaf}
 

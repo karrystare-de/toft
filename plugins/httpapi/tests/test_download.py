@@ -10,9 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from toft.contracts import Status
 from toft.core.tenant import toft_home
-from toft.testing import failed, ok, plan_of
+from toft.testing import failed, fill_disk, ok, plan_of
 
 from .conftest import SECRET, add_http
 from .fakes import FakeAnswer, answer, broken
@@ -150,13 +149,21 @@ def test_a_file_already_there_is_refused_while_planning_when_the_call_names_it(s
     server.sent.clear()
     failed(download(s, crm, "/r", to_name="r.csv"), "FILE_EXISTS")
     assert server.sent == []
-    # the server's name is known once it answers: storage refuses it, and nothing is changed
-    res = download(s, crm, "/r")
-    assert res.status is Status.PARTIAL and [e.code for e in res.errors] == ["FILE_EXISTS"]
+    # the server's name is known once it answers: refused then, before the file is read
+    failed(download(s, crm, "/r"), "FILE_EXISTS")
     assert len(server.sent) == 1 and temp_files() == []
     assert (exports() / "r.csv").read_bytes() == b"new"
-    (row,) = ok(download(s, crm, "/r", if_exists="skip")).report["files"]
-    assert row["action"] == "skipped"
+    res = ok(download(s, crm, "/r", if_exists="skip"))
+    (row,) = res.report["files"]
+    assert row["action"] == "skipped" and (row["size"], row["sha256"]) == (3, None)
+    assert res.report["bytes"] == 0 and [a.read_bytes for a in server.answers[-2:]] == [0, 0]
+
+
+def test_a_full_disk_is_told_and_nothing_is_kept(s, server, crm, out, monkeypatch):
+    server.on("/base/r", answer(b"new"))
+    fill_disk(monkeypatch)
+    error = failed(download(s, crm, "/r"), "DISK_FULL")
+    assert "TOFT_HOME" in error.hint and list(exports().iterdir()) == []
 
 
 def test_a_scope_below_the_profile_s_level_is_refused_while_planning(s, server, out):

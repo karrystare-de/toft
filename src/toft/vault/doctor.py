@@ -104,9 +104,9 @@ class Doctor(ProfileHandler):
         return [*self.platform_findings(row), *self.artifact_findings(row)]
 
     def platform_findings(self, row: ProfileRow) -> list[Finding]:
-        """PROFILE_PLATFORM_UNOWNED: no installed plugin provides its platform (one was
-        removed). PROFILE_CONNECTOR_INVALID: its plugin refuses its connector values now (a
-        plugin upgrade)."""
+        """PROFILE_PLATFORM_UNOWNED (PLATFORM_REMOVED for the old `local`): no installed plugin
+        provides its platform (one was removed). PROFILE_CONNECTOR_INVALID: its plugin refuses
+        its connector values now (a plugin upgrade)."""
         dispatcher = self.context.dispatcher
         try:
             platform_owner(dispatcher.modules(), row.platform, row.name)

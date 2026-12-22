@@ -41,7 +41,6 @@ from __future__ import annotations
 import copy
 import dataclasses
 import os
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -54,7 +53,6 @@ from toft.core.classification import Classification, check_classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.names import same_name_key
 from toft.core.params import Params, parse
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
@@ -683,7 +681,7 @@ class Planner:
         # tenant's) is storage's PATH_OUTSIDE_SCOPE before anything is granted
         self.ask("storage.path", scope=params.to_scope, relative=to_dir)
         names = [files.target_name(params, source, **when) for source in sources]
-        _refuse_shared_names(names)
+        downloads.refuse_shared_names(names)
         if params.if_exists == "fail":
             self._refuse_existing(params.to_scope, [files.path_in_folder(to_dir, n) for n in names])
         if level_from is not None:
@@ -702,16 +700,9 @@ class Planner:
 
     def _refuse_existing(self, scope: str, paths: Sequence[str]) -> None:
         """FILE_EXISTS listing each of `paths` already in `scope`, read now (`self.path`)."""
-        there = [path for path in paths if self.path(scope, path).lexists()]
-        if there:
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "FILE_EXISTS",
-                f"{len(there)} file(s) of this call already exist in scope {scope!r}: "
-                f"{', '.join(there)}",
-                "Pass --if-exists overwrite (if_exists='overwrite') to replace them, --if-exists "
-                "skip to keep them, or give to_dir or to_name another name.",
-            )
+        downloads.refuse_existing(
+            scope, [path for path in paths if self.path(scope, path).lexists()]
+        )
 
     def fetch_targets(
         self,
@@ -822,21 +813,3 @@ def _refuse_level(
     except HandlerError as exc:
         why = f"The files are {level} because of {level_from}. "
         raise HandlerError(exc.category, exc.code, exc.message, why + (exc.hint or "")) from None
-
-
-def _refuse_shared_names(names: Sequence[str]) -> None:
-    """INVALID_PARAMS for two of a call's files written to one name (`files.NAMES_FOLD_CASE`:
-    in any case, where the file system folds it), named by their places."""
-    seen: dict[str, int] = {}
-    for place, name in enumerate(names, start=1):
-        composed = unicodedata.normalize("NFC", name)  # storage composes every name
-        key = same_name_key(name) if files.NAMES_FOLD_CASE else composed
-        if key in seen:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_PARAMS",
-                f"files {seen[key]} and {place} of this call would both be written as {name}",
-                "Give each its own name: a to_name with the source's {name} or {stem} in it, "
-                "or a call for each.",
-            )
-        seen[key] = place
