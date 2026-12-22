@@ -8,10 +8,11 @@ and `sandbox_statements` is text.
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -49,10 +50,30 @@ class Statement(Protocol):
     def type(self) -> StatementType: ...
 
 
+class Cursor(Protocol):
+    @property
+    def description(self) -> Sequence[Sequence[Any]]: ...
+
+    def fetchall(self) -> Sequence[Sequence[Any]]: ...
+
+    def fetchone(self) -> Sequence[Any] | None: ...
+
+
 class Statements(Protocol):
     """What `single_select` needs of a connection: a DuckDB connection has it."""
 
     def extract_statements(self, sql: str, /) -> Sequence[Statement]: ...
+
+    def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> Cursor: ...
+
+
+# the parts DuckDB builds a SELECT of; any other (INSERT_QUERY_NODE, ...) is a WITH that
+# changes data, which parses as a SELECT all the same
+_SELECT_PARTS = frozenset({"SELECT_NODE", "SET_OPERATION_NODE", "RECURSIVE_CTE_NODE", "CTE_NODE"})
+_CHANGES_NOTHING = (
+    "A WITH ... AS (INSERT, UPDATE or DELETE ... RETURNING) changes data: write each WITH as a "
+    "SELECT. "
+)
 
 
 def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> None:
@@ -71,6 +92,7 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
         raise sql_error(exc) from None
     types = [s.type.name for s in statements]
     if types == ["SELECT"]:
+        _refuse_changes(con, sql, code)
         return
     if not types:
         why = "the SQL holds no statement"
@@ -81,6 +103,50 @@ def single_select(con: Statements, sql: str, *, code: str = READ_ONLY_SQL) -> No
         why = f"the SQL holds {len(types)} statements ({', '.join(types)}): only one SELECT may run"
     hint = (_LIST_THE_VALUES if "MULTI" in types else "") + _ONE_SELECT
     raise HandlerError(ErrorCategory.INVALID_INPUT, code, why, hint)
+
+
+def _refuse_changes(con: Statements, sql: str, code: str) -> None:
+    """Refuse a SELECT that holds a part no SELECT is made of (a WITH whose body inserts,
+    updates or deletes), from the query as DuckDB serializes it; and one DuckDB cannot
+    serialize, as nothing then shows it changes nothing."""
+    try:
+        row = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchone()
+    except (AttributeError, TypeError):  # the caller's bug, not the SQL's: let it show
+        raise
+    except Exception as exc:  # the driver's boundary: core cannot name its classes
+        raise sql_error(exc) from None
+    tree = json.loads(row[0]) if row else {"error": True}
+    if tree.get("error", True):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            code,
+            "the SQL could not be read as one SELECT",
+            _ONE_SELECT,
+        )
+    changes = sorted({p for p in _parts(tree) if p not in _SELECT_PARTS})
+    if changes:
+        word = changes[0].removesuffix("_NODE").removesuffix("_QUERY")
+        article = "an" if word[:1] in "AEIOU" else "a"
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            code,
+            f"a WITH that holds {article} {word} cannot run here: only one SELECT may",
+            _CHANGES_NOTHING + _ONE_SELECT,
+        )
+
+
+def _parts(tree: Any) -> Iterator[str]:
+    """Every query part's kind (`SELECT_NODE`, `INSERT_QUERY_NODE`, ...) anywhere in the
+    serialized query: a subquery's and a CTE's too."""
+    if isinstance(tree, dict):
+        kind = tree.get("type")
+        if isinstance(kind, str) and kind.endswith("_NODE"):
+            yield kind
+        for value in tree.values():
+            yield from _parts(value)
+    elif isinstance(tree, list):
+        for value in tree:
+            yield from _parts(value)
 
 
 def sql_error(exc: BaseException) -> HandlerError:

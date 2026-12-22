@@ -416,6 +416,23 @@ def test_a_sql_rule_that_is_not_one_select_is_refused(t, query):
     ok(check(t, rules=[{"type": "row_count", "min": 3, "max": 3}]))  # the table is as it was
 
 
+@pytest.mark.parametrize(
+    ("query", "word"),
+    [
+        ("WITH t AS (INSERT INTO data VALUES (9, 'z') RETURNING *) SELECT * FROM t", "INSERT"),
+        (
+            "SELECT * FROM data WHERE id IN (WITH q AS (DELETE FROM data RETURNING id) FROM q)",
+            "DELETE",
+        ),
+    ],
+)
+def test_a_sql_rule_whose_with_changes_data_is_refused_before_it_runs(t, query, word):
+    """It parses as a SELECT; refused from the query's parts, before DuckDB runs it."""
+    e = error(check(t, rules=[{"type": "sql", "sql": query}]))
+    assert e.code == "INVALID_RULES" and "1:sql: a WITH that holds a" in e.message
+    assert word in e.message
+
+
 @pytest.mark.parametrize("sql", ['SELECT * FROM "sales"."other"', "SELECT * FROM sales.other"])
 def test_a_sql_rule_sees_the_table_as_data_and_no_other_table(t, sql):
     ok(write(t, "sales.other", people()))

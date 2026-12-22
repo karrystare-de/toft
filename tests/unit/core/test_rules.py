@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
@@ -27,6 +26,16 @@ from toft.core.rules import (
     json_safe,
     load_rules,
     parse_rules_toml,
+)
+
+from .conftest import (
+    BinderException,
+    ConversionException,
+    FakeCursor,
+    FakeStatement,
+    ParserException,
+    PermissionException,
+    statements,
 )
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
@@ -325,23 +334,7 @@ def test_json_safe_writes_a_float_json_cannot_hold_as_text():
 # -- evaluate on a fake connection --------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class _Type:
-    name: str
-
-
-@dataclass(frozen=True)
-class _Statement:
-    type: _Type
-
-
-class _Cursor:
-    def __init__(self, rows: Sequence[Sequence[Any]], names: Sequence[str]) -> None:
-        self._rows = rows
-        self.description = [(n, None) for n in names]
-
-    def fetchall(self) -> Sequence[Sequence[Any]]:
-        return self._rows
+SERIALIZED_SELECT = json.dumps({"error": False, "statements": [{"node": {"type": "SELECT_NODE"}}]})
 
 
 class FakeConnection:
@@ -353,42 +346,28 @@ class FakeConnection:
         self.fail = fail  # (sql fragment, exception)
         self.calls: list[tuple[str, tuple]] = []
 
-    def extract_statements(self, sql: str) -> Sequence[_Statement]:
-        return [_Statement(_Type(t)) for t in self.types]
+    def extract_statements(self, sql: str) -> Sequence[FakeStatement]:
+        return statements(*self.types)
 
-    def execute(self, sql: str, params: Sequence[Any] = (), /) -> _Cursor:
+    def execute(self, sql: str, params: Sequence[Any] = (), /) -> FakeCursor:
+        if sql == "SELECT json_serialize_sql(?)":  # single_select reading a sql rule: a SELECT
+            return FakeCursor([(SERIALIZED_SELECT,)], ["json"])
         self.calls.append((sql, tuple(params)))
         if self.fail and self.fail[0] in sql:
             raise self.fail[1]
         if sql.startswith("DESCRIBE"):
-            return _Cursor([(k, v, "YES") for k, v in COLUMNS.items()], ["column_name"])
+            return FakeCursor([(k, v, "YES") for k, v in COLUMNS.items()], ["column_name"])
         if sql.startswith("SELECT count(*) FROM ("):
-            return _Cursor([(self.count,)], ["count"])
+            return FakeCursor([(self.count,)], ["count"])
         if sql.startswith("SELECT count(*)"):
-            return _Cursor([(self.total,)], ["count"])
+            return FakeCursor([(self.total,)], ["count"])
         if sql.startswith("CREATE"):
-            return _Cursor([], [])
-        return _Cursor(self.rows, self.names)
+            return FakeCursor([], [])
+        return FakeCursor(self.rows, self.names)
 
     @property
     def sqls(self) -> list[str]:
         return [c[0] for c in self.calls]
-
-
-class BinderException(Exception):
-    pass
-
-
-class ParserException(Exception):
-    pass
-
-
-class PermissionException(Exception):
-    pass
-
-
-class ConversionException(Exception):
-    pass
 
 
 def _run(rules, con=None, **kw):

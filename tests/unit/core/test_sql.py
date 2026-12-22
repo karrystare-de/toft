@@ -6,62 +6,64 @@ named like DuckDB's: `sql_error` judges an exception by its class name.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import sandbox_statements, single_select, sql_error
 
+from .conftest import (
+    BinderException,
+    CatalogException,
+    ConversionException,
+    FakeCursor,
+    FakeStatement,
+    ParserException,
+    PermissionException,
+    statements,
+)
+
 SENTINEL = "ROW-SENTINEL-5e1d"
 
 
-@dataclass(frozen=True)
-class _Type:
-    name: str
-
-
-@dataclass(frozen=True)
-class _Statement:
-    type: _Type
-
-
 class FakeConnection:
-    """What `single_select` needs of a DuckDB connection: `extract_statements`."""
+    """What `single_select` needs of a DuckDB connection: `extract_statements`, and `execute`
+    for `json_serialize_sql`, which answers with a tree of `nodes` (its query parts) or, with
+    `unreadable`, DuckDB's refusal to serialize."""
 
-    def __init__(self, *types: str, raises: BaseException | None = None) -> None:
+    def __init__(
+        self,
+        *types: str,
+        raises: BaseException | None = None,
+        nodes: Sequence[str] = ("SELECT_NODE",),
+        unreadable: bool = False,
+    ) -> None:
         self.types = types
         self.raises = raises
+        self.nodes, self.unreadable = nodes, unreadable
         self.parsed: list[str] = []
+        self.executed: list[tuple[str, tuple[Any, ...]]] = []
 
-    def extract_statements(self, sql: str) -> Sequence[_Statement]:
+    def extract_statements(self, sql: str) -> Sequence[FakeStatement]:
         self.parsed.append(sql)
         if self.raises is not None:
             raise self.raises
-        return [_Statement(_Type(t)) for t in self.types]
+        return statements(*self.types)
 
-
-# named like DuckDB's own exceptions, which core never imports
-class ParserException(Exception):
-    pass
-
-
-class BinderException(Exception):
-    pass
-
-
-class CatalogException(Exception):
-    pass
-
-
-class PermissionException(Exception):
-    pass
-
-
-class ConversionException(Exception):
-    pass
+    def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> FakeCursor:
+        self.executed.append((sql, tuple(parameters)))
+        if self.unreadable:
+            tree: dict[str, Any] = {"error": True, "error_message": "Only SELECT statements"}
+        else:  # each node nested in the one before, as a CTE's body sits in its query
+            node: dict[str, Any] = {}
+            for kind in reversed(self.nodes):
+                node = {"type": kind, "cte_map": {"map": [{"value": {"query_node": node}}]}}
+            tree = {"error": False, "statements": [{"node": node}]}
+        return FakeCursor([(json.dumps(tree),)], ["json"])
 
 
 def refused(con: FakeConnection, sql: str, **kw: str) -> HandlerError:
@@ -114,6 +116,48 @@ def test_single_select_refuses_other_statements(types):
 )
 def test_one_other_statement_is_named_in_plain_english(kind, says):
     assert refused(FakeConnection(kind), "x").message == f"{says}: only one SELECT may"
+
+
+@pytest.mark.parametrize(
+    ("node", "word"),
+    [
+        ("INSERT_QUERY_NODE", "INSERT"),
+        ("UPDATE_QUERY_NODE", "UPDATE"),
+        ("DELETE_QUERY_NODE", "DELETE"),
+        ("MERGE_INTO_QUERY_NODE", "MERGE_INTO"),  # any part no SELECT is made of
+    ],
+)
+def test_a_select_whose_with_changes_data_is_refused(node, word):
+    """`WITH t AS (INSERT INTO tt VALUES (7) RETURNING *) SELECT * FROM t` parses as a SELECT,
+    and the INSERT runs: the parts of the query, as DuckDB serializes it, show it."""
+    con = FakeConnection("SELECT", nodes=("SELECT_NODE", "SELECT_NODE", node))
+    e = refused(con, f"WITH t AS (... '{SENTINEL}' ...) SELECT * FROM t", code="INVALID_RULES")
+    assert (e.code, e.category) == ("INVALID_RULES", ErrorCategory.INVALID_INPUT)
+    assert e.message == f"a WITH that holds an {word} cannot run here: only one SELECT may" or (
+        e.message == f"a WITH that holds a {word} cannot run here: only one SELECT may"
+    )
+    assert "changes" in e.hint and SENTINEL not in e.message + e.hint
+    (asked,) = con.executed
+    assert asked == ("SELECT json_serialize_sql(?)", (con.parsed[0],))  # bound, never spliced
+
+
+@pytest.mark.parametrize(
+    "nodes",
+    [
+        ("SELECT_NODE",),
+        ("SET_OPERATION_NODE", "SELECT_NODE"),  # a UNION
+        ("RECURSIVE_CTE_NODE", "SELECT_NODE"),  # WITH RECURSIVE
+        ("CTE_NODE", "SELECT_NODE"),  # WITH ... AS MATERIALIZED
+    ],
+)
+def test_a_select_made_only_of_select_parts_passes(nodes):
+    single_select(FakeConnection("SELECT", nodes=nodes), "WITH t AS (SELECT 1) SELECT * FROM t")
+
+
+def test_a_select_duckdb_cannot_serialize_is_refused():
+    """What can't be read can't be shown to change nothing: refused, failing closed."""
+    e = refused(FakeConnection("SELECT", unreadable=True), "SELECT 1")
+    assert e.code == "READ_ONLY_SQL" and "could not be read" in e.message
 
 
 def test_a_dynamic_pivot_is_told_to_list_its_values():
