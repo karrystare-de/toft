@@ -11,7 +11,6 @@ from __future__ import annotations
 import difflib
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
-from datetime import datetime
 from itertools import islice
 from typing import TYPE_CHECKING, Any
 
@@ -34,7 +33,7 @@ from toft.dispatch.profiles import RESOLVE, job_profile, level_from, level_of, p
 from toft_mail import errors
 from toft_mail.configs import MODULE, OWA, MailConfig
 from toft_mail.engines import opened, read_profile
-from toft_mail.mailbox import Kind, Message, WellKnown, cut
+from toft_mail.mailbox import Kind, Message, WellKnown, cut, utc_second
 from toft_mail.params import (
     AttachmentParams,
     DownloadParams,
@@ -149,7 +148,7 @@ class List(Handler):
         report = {
             "profile": p.profile,
             "folder": p.folder,
-            "since": _utc(wanted.since),
+            "since": None if wanted.since is None else utc_second(wanted.since),
             "shown": len(rows),
             "messages": rows,
         }
@@ -160,7 +159,7 @@ class List(Handler):
         held = search.attachments(message) if message.has_attachments else ()
         return {
             "message": label_of(message),
-            "received": _utc(message.received),
+            "received": utc_second(message.received),
             "sender": cut(message.sender),
             "subject": cut(message.subject),
             "attachments": [
@@ -270,13 +269,6 @@ def _config(handler: Handler) -> MailConfig:
     return config
 
 
-def _utc(moment: datetime | None) -> str | None:
-    """`2026-12-22T09:30:00Z`."""
-    if moment is None:
-        return None
-    return moment.replace(microsecond=0, tzinfo=None).isoformat() + "Z"
-
-
 def _would_download(request: Request) -> Outcome:
     """A dry run: main tested the profile, the scope and the folder, and nothing is asked of
     the server, whose messages are then not known."""
@@ -302,7 +294,7 @@ def _asked(params: MessageParams, wanted: Wanted) -> str:
     """The messages a call asked for, in words."""
     said = f"in `{params.folder}`"
     if wanted.since is not None:
-        said += f" since {_utc(wanted.since)}"
+        said += f" since {utc_second(wanted.since)}"
     if wanted.query is not None:
         said += " that the query matches"
     return said

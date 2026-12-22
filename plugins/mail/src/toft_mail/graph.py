@@ -35,6 +35,7 @@ from toft_mail.mailbox import (
     cut,
     kept,
     named_address,
+    utc_second,
 )
 
 IMMUTABLE_IDS = ("Prefer", 'IdType="ImmutableId"')
@@ -98,9 +99,9 @@ class GraphMailbox:
         with_attachments: bool,
     ) -> Iterator[Message]:
         # Graph sorts by what the filter names first, and by nothing else (InefficientFilter)
-        wanted = [f"receivedDateTime ge {_second(since or _LONG_AGO)}"]
+        wanted = [f"receivedDateTime ge {utc_second(since or _LONG_AGO)}"]
         if until is not None:
-            wanted.append(f"receivedDateTime lt {_second(until)}")
+            wanted.append(f"receivedDateTime lt {utc_second(until)}")
         if with_attachments:
             wanted.append("hasAttachments eq true")
         query = (
@@ -229,11 +230,6 @@ class GraphMailbox:
 
 def _quoted(key: str) -> str:
     return quote(key, safe="")
-
-
-def _second(moment: datetime) -> str:
-    """The second `moment` is in, as Graph's filter takes it."""
-    return moment.astimezone(UTC).replace(microsecond=0, tzinfo=None).isoformat() + "Z"
 
 
 def _text(value: Any) -> str:

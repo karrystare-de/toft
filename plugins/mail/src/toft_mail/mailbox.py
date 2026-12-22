@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import IO, Protocol
 
@@ -37,6 +37,11 @@ def named_address(name: str, address: str) -> str:
     if not address or not name or name == address:
         return kept(address or name)
     return kept(f"{name} <{address}>")
+
+
+def utc_second(moment: datetime) -> str:
+    """The second `moment` is in: `2026-12-22T09:30:00Z`."""
+    return moment.astimezone(UTC).replace(microsecond=0, tzinfo=None).isoformat() + "Z"
 
 
 class WellKnown(StrEnum):

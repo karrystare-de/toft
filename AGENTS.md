@@ -92,7 +92,9 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
   `FIRST_PARTY`.
 - A module lives in `src/toft/<module>/` and exports `MODULE` (a `ModuleSpec`: name,
   `config_cls`, `handlers`, `owns_scope`, `artifact_types`, `connector_configs`). Engines live
-  in `<module>/types/<engine>/`.
+  in `<module>/types/<engine>/`. What the engines of two plugins share lives in
+  `toft.dispatch`, since no plugin imports another: the HTTP client is `toft.dispatch.http`. An
+  engine that needs no driver (mail's `owa`, httpapi) is a light module beside the handlers.
 - The console's server lives in `src/toft/console/`; its front end (Vue 3, TypeScript, Vite)
   lives in `console/`, and its build is committed in `src/toft/console/web/` (never edit it:
   build it). To add a screen, see "Add a screen" in both READMEs.
