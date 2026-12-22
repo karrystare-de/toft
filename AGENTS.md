@@ -285,7 +285,7 @@ uv run pytest -m "not integration and not e2e" -n logical --dist worksteal     #
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6  # one CI part
 uv run toft --version
 uv run pytest -m e2e                       # end to end, on its own: needs the network once and builds a runtime's venv
-# front end changes, from console/ (Node 22.13 or later); commit what the build writes:
+# front end changes, from console/ (Node 22.18 or later); commit what the build writes:
 npm ci --ignore-scripts
 npm run check                              # lint, types and tests
 npm run build                              # src/toft/console/web, which CI builds again and compares
