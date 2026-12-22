@@ -31,9 +31,8 @@ from typing import Any
 
 from toft.contracts import Issue, Status, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import bind_outside_paths, parse
+from toft.core.params import parse
 from toft.core.scoped_paths import ScopedPath
-from toft.core.tenant import toft_home
 from toft.dispatch.executor import RuntimeCall
 from toft.dispatch.handler import Handler, HandlerContext, Outcome
 from toft.dispatch.planner import Plan, ticket_params
@@ -120,9 +119,7 @@ def explain_plan(
         )
     cls = dispatcher.handler_for(operation)
     parsed = parse(cls.params_cls, params)  # as a top-level call: its internal fields refused
-    # and its outside paths bound, as the Dispatcher binds a call's before it plans it
-    tenant = dispatcher.tenant.name if dispatcher.tenant else ""
-    parsed = bind_outside_paths(parsed, toft_home(), tenant)
+    parsed = dispatcher.bound(parsed)  # its outside paths bound, as a call's before it is planned
     if cls.runs_in != "runtime":
         return cls, None
     planner = dispatcher.planner_for(

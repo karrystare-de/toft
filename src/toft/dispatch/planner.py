@@ -51,9 +51,9 @@ from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, PlannedOut
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.params import Params, bind_outside_paths, parse
+from toft.core.params import Params, parse
 from toft.core.scoped_paths import OutsidePath, ScopedPath
-from toft.core.tenant import tenant_required, toft_home
+from toft.core.tenant import tenant_required
 from toft.dispatch import files
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.executor import no_executor
@@ -489,8 +489,7 @@ class Planner:
         self._context.dispatcher.refuse_by_tenant(cls)
         # its outside paths checked now, as the Dispatcher checks a call's: the runtime binds
         # them from what main found, having no TOFT_HOME of its own
-        tenant = self._context.tenant
-        parsed = bind_outside_paths(parsed, toft_home(), tenant.name if tenant else "")
+        parsed = self._context.dispatcher.bound(parsed)
         call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         self._for_module(cls.module)._plan_handler(cls, parsed)
