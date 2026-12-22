@@ -56,6 +56,43 @@ def result_of(run: Mapping[str, Any]) -> dict[str, Any]:
     return json.loads(run["result_json"])
 
 
+# -- a source that can tell it may have more -------------------------------------------------------
+
+
+class _Paged(FetchHandler):
+    """Pages of two rows, each counted when it is read; `more` once it knows of another."""
+
+    module = "paged"
+    read: ClassVar[list[int]] = []  # one list for the three verbs
+
+    def batches(self, params: Params, context: HandlerContext) -> Iterator[pa.RecordBatch]:
+        self.read.clear()
+        for page in range(3):
+            self.read.append(page)
+            self._more = page < 2
+            rows = [] if page == 2 else [{"id": 2 * page}, {"id": 2 * page + 1}]
+            yield pa.RecordBatch.from_pylist(rows, schema=pa.schema([("id", pa.int64())]))
+
+    def may_have_more(self) -> bool:
+        return self._more
+
+
+def test_a_source_that_may_have_more_is_not_read_ahead(stored_runs):
+    """Its last batch may then hold no rows; the cursor closes with it all the same."""
+    module = ModuleSpec("paged", FetchConfig, handlers=_Paged.verbs())
+    with inline_session(modules=(module,)) as s:
+        cur = s.paged.fetch_many(size=2)
+        steps = [(cur.to_arrow().num_rows, len(_Paged.read), cur.done)]
+        while not cur.done:
+            steps.append((cur.fetch_many().num_rows, len(_Paged.read), cur.done))
+        assert steps == [(2, 1, False), (2, 2, False), (0, 3, True)]
+        with s.paged.fetch_many(size=2) as cur:
+            assert cur.fetch_all().num_rows == 2
+    (first, _) = [r for r in stored_runs() if r["operation"] == "paged.fetch_many"]
+    metrics = result_of(first)["metrics"]
+    assert (first["status"], metrics["rows"], metrics["batches"]) == ("success", 4, 2)
+
+
 # -- FetchConfig ---------------------------------------------------------------------------------
 
 

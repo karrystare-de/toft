@@ -17,9 +17,10 @@ from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, Protocol
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import held_open
 from toft.dispatch.files import TYPE_NAMES
+from toft.dispatch.readers import near_name
 from toft_files.sources import Input
 
 if TYPE_CHECKING:
@@ -27,8 +28,6 @@ if TYPE_CHECKING:
 
 Warn = Callable[[Issue], None]
 Tagged = Generator[tuple[int, "pa.RecordBatch"], None, None]
-INT64 = (-(2**63), 2**63 - 1)  # the whole numbers int64 holds
-MAX_DEPTH = 256  # no data nests deeper; a file that does would cost time and stack per level
 # what `unreadable` says to do: about a file held open, one the user may not read, or else
 HELD_OPEN_HINT = (
     "Close the program that has it open (Excel holds a file it shows), then read it again."
@@ -124,15 +123,6 @@ def column_names(header: Sequence[str | None] | None, count: int) -> tuple[list[
         if header is not None and name != given:
             renamed.append(name)
     return names, renamed
-
-
-def near_name(name: str, names: Iterable[str]) -> str:
-    """The hint's "Did you mean `amount`? " (`did_you_mean`, with the space before the hint's
-    next sentence), else "". Only a close name is ever given: a file with no header row read
-    with one takes its first row for the column names, so they could be values (card
-    numbers)."""
-    near = did_you_mean(name, names)
-    return f"{near} " if near else ""
 
 
 def _columns(count: int) -> str:

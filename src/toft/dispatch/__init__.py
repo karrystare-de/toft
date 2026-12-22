@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from toft.core.errors import HandlerError
 from toft.dispatch.apply import apply_result
-from toft.dispatch.connectors import connector_schema_handler, platform_owners
+from toft.dispatch.connectors import connector_schema_handler, platform_owner
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
     EXECUTOR_HISTORY_KEYS,
@@ -28,6 +28,7 @@ from toft.dispatch.dispatcher import (
     tenant_archived,
 )
 from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
+from toft.dispatch.downloads import Delivery
 from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found
 from toft.dispatch.fetch import FetchConfig, FetchHandler
 from toft.dispatch.files import (
@@ -40,6 +41,7 @@ from toft.dispatch.files import (
     IfExists,
     JsonOptions,
     ParquetOptions,
+    ReadOptions,
     XmlOptions,
     planned_dir,
     planned_name,
@@ -73,6 +75,7 @@ from toft.dispatch.module import (
 )
 from toft.dispatch.planner import Plan, Planner, call_of, ticket_params
 from toft.dispatch.runlog import RunLog
+from toft.dispatch.shortcuts import RemoteFile
 
 __all__ = [
     "CLI_COMMANDS",
@@ -86,6 +89,7 @@ __all__ = [
     "SESSION_CALLER",
     "SHORTCUT_WORDS",
     "CsvOptions",
+    "Delivery",
     "Dispatcher",
     "DoctorNote",
     "FinishedJob",
@@ -117,6 +121,8 @@ __all__ = [
     "Plan",
     "Planned",
     "Planner",
+    "ReadOptions",
+    "RemoteFile",
     "Request",
     "Returns",
     "RunLog",
@@ -139,7 +145,7 @@ __all__ = [
     "planned_dir",
     "planned_name",
     "planned_path",
-    "platform_owners",
+    "platform_owner",
     "refuse_unless_caller",
     "refuse_unless_session",
     "refuse_unless_sessions_module",

@@ -5,14 +5,15 @@ A module that connects to something lists its `ConnectorConfig` classes in
 its handlers: one core implementation, never a copy per plugin. The operation checks a
 profile's connector values where the class lives (`from_dict`, with the core's close-name
 hint), so the vault checks them by child dispatch, never by importing a plugin.
-`platform_owners` is the one owner lookup: the planner adds the owner's engine feature for a
+A platform has one owner: a second module that names it is refused when it registers.
+`platform_owner` is the one owner lookup: the planner adds the owner's engine feature for a
 profile (`<plugin>[<platform>]`), and the vault finds the owner's schema and probe with it.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -120,15 +121,33 @@ def refuse_connector_without_default(spec: ModuleSpec) -> None:
             )
 
 
-def platform_owners(modules: Sequence[ModuleSpec], platform: Any, profile: str) -> list[ModuleSpec]:
-    """The modules whose connector configs hold `platform`, the platform of profile `profile`;
+def refuse_owned_platform(spec: ModuleSpec, registered: Iterable[ModuleSpec]) -> None:
+    """PLATFORM_EXISTS: `spec` provides a platform one of the `registered` modules does. A
+    platform has one owner, whose settings, engine feature and probe its profiles use.
+    `Dispatcher.register` asks this of every module."""
+    for owner in registered:
+        for platform in spec.connector_configs:
+            if platform in owner.connector_configs:
+                raise HandlerError(
+                    ErrorCategory.INTERNAL,
+                    "PLATFORM_EXISTS",
+                    f"module {spec.name!r} provides platform {platform!r}, and {owner.name!r} "
+                    "already does",
+                    f"One module owns a platform, and `{owner.name}` has {platform!r}: reach it "
+                    f"through `{owner.name}`'s operations, or give `{spec.name}`'s profiles a "
+                    "platform of its own.",
+                )
+
+
+def platform_owner(modules: Sequence[ModuleSpec], platform: Any, profile: str) -> ModuleSpec:
+    """The module whose connector configs hold `platform`, the platform of profile `profile`;
     PROFILE_PLATFORM_UNOWNED, naming the owned platforms (a close one first), when none does.
     A platform that is not text is named by its type only."""
     owned = sorted({p for spec in modules for p in spec.connector_configs})
     if isinstance(platform, str):
-        owners = [spec for spec in modules if platform in spec.connector_configs]
-        if owners:
-            return owners
+        for spec in modules:  # one at most (`refuse_owned_platform`)
+            if platform in spec.connector_configs:
+                return spec
         found = f"platform {platform!r}, which no installed plugin provides"
         near = did_you_mean(platform, owned)
     else:

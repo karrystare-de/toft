@@ -2006,7 +2006,10 @@ for a source that runs in main (see "A cursor main holds" below):
   open.
 - **Batches.** Each batch comes back as an Arrow IPC file in the temp scope, with a short batch
   message (rows, done). The batch in which the source runs out is the last one: it says
-  `done`, and the cursor closes with it. After that, like a DB-API cursor, fetches return an
+  `done`, and the cursor closes with it. To say so the cursor reads one batch ahead, unless the
+  source knows that it may have more (`may_have_more`, an API whose answer names its next page
+  *(ticket 74)*): it is then read on only when the next batch is asked for, and the last batch
+  may hold no rows. After that, like a DB-API cursor, fetches return an
   empty table with the columns; after `close()` they raise `CURSOR_CLOSED`. The final
   envelope, with the effects and the child runs, comes when the cursor closes, and main
   applies it then.
@@ -2049,7 +2052,9 @@ for a source that runs in main (see "A cursor main holds" below):
   `CURSOR_IN_CHILD` (PERMISSION): nothing lets a handler step a cursor (`next_batch` and
   `close_cursor` are the session's, through the Dispatcher), so one a handler opened would
   stay open until its session ends. A handler reads every row with `fetch_all`, or the first
-  with `fetch_one`.
+  with `fetch_one`. One exception *(ticket 74)*: a runtime call that is a `fetch_many` itself
+  may give its own child's cursor as its own, which is how a shortcut's `fetch_many` reads the
+  file it downloaded. Main steps and closes that cursor as the call's, so nothing stays open.
 - **One thread per cursor.** A `Cursor` takes no lock. Two threads using one cursor race: a
   `close()` in one can run while the other's batch is being read, and the cursor's
   `to_arrow()`, rows and batches can mix steps from both. Use each cursor from one thread, or
@@ -3145,7 +3150,17 @@ also be called on its own.
   `httpapi` (an endpoint that returns a file, with `format="csv"`, `"xlsx"`, ...).
 - **One file per remote shortcut *(call)*.** If the selection matches more than one file, the
   call fails with `MULTIPLE_FILES`, listing them. The hint says to `download` them, then read
-  them together with `files.fetch_*` and a name pattern.
+  them together with `files.fetch_*` and a name pattern. The download refuses before it reads
+  a byte.
+- **Built once in dispatch *(ticket 74)*:** `toft.dispatch.shortcuts` plans and runs both
+  children, and `toft.dispatch.downloads.Delivery` is how a `download` writes, into a scope or
+  for a shortcut. A module names its download (`FetchHandler.remote_file`). `downloads` also
+  holds what every `download` shares when only the job learns what the source calls its file:
+  its params (`DownloadInto`), `fixed_name`, `source_name` and a dry run's `would_write`; and
+  `toft.dispatch.profiles` the refusals of a profile's settings (`port_setting`, `no_secret`,
+  ...). The limits
+  (`max_rows`, `fetch_size`) are the calling module's, never files', and without the files
+  plugin the call is `NEEDS_FILES`.
 - **A shortcut takes the read options** of `FileSource` (`format`, `columns`, `csv`, `excel`,
   ...) and passes them to `files.fetch_*`.
 - **The format is known at plan time *(call)*:** from `format=`, or else from the file name's
@@ -3167,7 +3182,8 @@ also be called on its own.
   classification=<the rows' level>)`. In the runtime `fetch_all` dispatches that child with
   the source as a `pyarrow.RecordBatchReader` and returns the write's report, never the rows
   it was told to write (see "Settled when it was built (Task 18b)").
-- **`planner.download_targets(params, classification=..., sources=())`:** checks that the
+- **`planner.download_targets(params, classification=..., sources=(), level_from=None)`:**
+  checks that the
   scope exists (`ask storage.show`) and that the filled `to_dir` is a folder a grant can match, then
   `defer("storage.write_file", scope=to_scope, path=to_dir, path_under=to_dir,
   if_exists=if_exists, classification=<the source's level>,
@@ -3176,7 +3192,9 @@ also be called on its own.
   the job will name it (`files.target_name`): two of one name (`a.csv` and `d/a.csv`, or
   `a.csv` and `A.CSV` where file names fold case, `files.NAMES_FOLD_CASE`) are
   `INVALID_PARAMS`, and under `if_exists="fail"` every one already there is `FILE_EXISTS`,
-  listed together, before any runtime starts *(ticket 71's review)*. `{date}` and `{time}` take the
+  listed together, before any runtime starts *(ticket 71's review)*. With `level_from` (what
+  set the level), a level the scope does not take is `CLASSIFICATION_BLOCKED` in the plan too
+  *(ticket 74)*. `{date}` and `{time}` take the
   plan's time (`planner.planned_at`; a test patches `planner._local_now`). In the
   runtime, `planned_dir(params, request)` fills `to_dir` with the plan's run id and time
   (`request.planned`, from the ticket), so the handler writes under the granted folder,
@@ -3309,9 +3327,11 @@ and the end-to-end secret path are Task 17b.
   `<module>.connector_schema(platform, values=None)` (S0, hidden): `{platform, fields: [{name,
   type, default, help}]}`, or with `values` the class's own `from_dict` check
   (`INVALID_CONFIG` with the close name). `vault.add` and `vault.edit` child-dispatch it to
-  every owner of the platform, found by `toft.dispatch.platform_owners`, the one lookup the
-  planner uses too. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the close name and
-  the platforms there are. The internal `echo` plugin owns platform `echo`
+  the platform's owner, found by `toft.dispatch.platform_owner`, the one lookup the
+  planner uses too. **A platform has one owner** *(ticket 74)*: a second module that
+  names it is refused when it registers (`PLATFORM_EXISTS`), for a profile has one plugin's
+  settings, feature and probe. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
+  close name and the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every
   connector value out (`from_dict` refuses a missing field without a default); connection
@@ -3343,8 +3363,8 @@ and the end-to-end secret path are Task 17b.
 profile secret. The vault's own README (`src/toft/vault/README.md`) says the same for the
 person using it.
 
-- **`vault.test(name)`**, S0: it finds the platform's owners (`platform_owners`) and
-  child-dispatches the first one's `<module>.probe(profile=name)`, a runtime operation, so
+- **`vault.test(name)`**, S0: it finds the platform's owner (`platform_owner`) and
+  child-dispatches its `<module>.probe(profile=name)`, a runtime operation, so
   planning it applies the environment rule and puts the secret in the ticket. The report is
   `{name, platform, ok, ...}` plus the probe's other keys; a probe's failure is the probe's
   own code and hint. An owner without a probe is `PROBE_MISSING` (UNSUPPORTED; the hint: the
@@ -4297,7 +4317,8 @@ Excel and XML came with Task 23b (below).
   rate its rows by the one it means. A file's rows take that level, an outside file's are
   `internal`, and a level the caller passes (`classification`) is kept when stricter, so a
   shortcut reading its own download in its temp scope keeps its source's level. The origin
-  passed to a `to=` write is `scope:<scope>` or `outside`. A lake's files are refused
+  passed to a `to=` write is `scope:<scope>`, `outside`, or a shortcut's own words
+  (`profile erp`). A lake's files are refused
   in the plan (`LAKE_FILES_REFUSED`), and a missing file is `FILE_NOT_FOUND` with up to three
   close names and the `toft storage search` that lists the folder.
 - **Patterns.** `name` with `*`, `?` or `[` is one folder's regular files, matched with
@@ -4346,12 +4367,17 @@ Excel and XML came with Task 23b (below).
   which DuckDB guessed, stay text: the order cannot be told from the values.
 - **JSON.** The old reader, with `types` setting single columns (an unknown one is
   `COLUMN_NOT_FOUND`) rather than the whole schema, `JSON_TYPE_WIDENED` naming the column in
-  its message (one code), `NaN` and `Infinity` kept as text, and no message quoting a value.
+  its message (one code), `NaN` and `Infinity` kept as text, half a character read as U+FFFD
+  with `JSON_BROKEN_TEXT`, and no message quoting a value.
   Text is cast only into a column `types` sets: in a column the sample made a number or a
   bool it is `SCHEMA_DRIFT` naming its record, so `"0012"` never becomes 12. Decimals are
   `decimal128(38, widest scale)`, as CSV's *(PR 7a1 final review: a precision from the
   day's values made each day's file a new type, so a recurring `to=` load broke)*, and
-  quantized at their column's scale; a value that does not fit is `SCHEMA_DRIFT`. A pattern's columns are the keys of its first file with records; a later
+  quantized at their column's scale; a value that does not fit is `SCHEMA_DRIFT`. So is every
+  value after the sample that the column's type would change, and a key it has not, at any
+  depth *(ticket 74's review: pyarrow alone read 10.75 into an int64 column as 10, and left a
+  struct's new key out)*; a later number in a text column is its text, with
+  `JSON_TYPE_WIDENED`. A pattern's columns are the keys of its first file with records; a later
   file with another key, or without one in any record, is `SCHEMA_MISMATCH` (A3); a file of no
   records adds nothing. `dotted` refuses a key `a.b` beside a nested `a: {b}`
   (`JSON_KEY_COLLISION`); a column of lists or objects is JSON text without a warning;
@@ -4976,7 +5002,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`.
     checks the declared bind names against `binds` exactly, then runs the same verb on db
     with it as `sql`, so db's screen refuses what is no plain query (`READ_ONLY_SQL`), in a
     runtime. `fetch_one` and `fetch_all` child-dispatch it and return db's table. A child
-    `db.fetch_many` is `CURSOR_IN_CHILD` ("Only a top-level call opens one"), so how
+    `db.fetch_many` is `CURSOR_IN_CHILD` ("Only a top-level call opens one"; ticket 74's
+    exception is for a parent in a runtime, and `query` runs in main), so how
     `query.fetch_many` gives a cursor is ticket 72's choice *(open)*: hand the saved SQL to
     a top-level `db.fetch_many` run (recommended), let a parent return its child's cursor,
     or drop `query.fetch_many`. A test steps and closes the cursor it returns.
@@ -5020,9 +5047,15 @@ values.
 ### httpapi (`toft-httpapi`)
 
 Ported from `git show dc3289409f21:src/debox/modules/api/`.
-- **Feature.** `httpapi`, with HTTP through the standard library as on main, and pyarrow for
-  the result.
-- **Connector config.** `HttpConfig(timeout_s=30, retries=2, page_size=None)`.
+- **Features.** `httpapi`, with pyarrow for the result, and `httpapi[http]` for the platform:
+  HTTP through the standard library as on main, so it installs nothing.
+- **Connector config.** `HttpConfig(timeout_s=30, retries=2, page_size=None)`. The module's own
+  config caps what a server can send: `max_pages`, `max_page_bytes` and `max_download_bytes`.
+- **Profile settings** *(ticket 74)*: `base_url`; `login` (`none`, `bearer`, `basic`,
+  `api_key_header` or `oauth_client`) with that login's own settings; and one
+  `header_NAME` for each header more. They are flat, and named so, by the vault's rules: a
+  setting is one value, and none is named like a secret (the old `auth`, `token_url` and
+  `headers` were).
 - **Operations:**
   - `connector_schema` (main);
   - `probe(profile)` (runtime);
@@ -5036,8 +5069,40 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
       options (`csv={...}`, ...).
     - It plans the profile and `fetch_targets`. If a template refers to a lookup, it plans
       `ask lookups.get(name)`.
+    - Two params more *(ticket 74)*: `binds`, whose values fill `{{name}}` in `path`, `params`
+      and `body` as values (a bind in the path stays one part of it), as `{{lookup:NAME}}` is
+      filled from a lookup; and `repeat_post`, which says a POST only reads, so it may be tried
+      again. A GET always may. `body` is a JSON object or a list.
   - `download(profile, path, method="GET", params={}, body=None, +FileTarget)` (runtime, S1).
-    `to_name` defaults to the name in `Content-Disposition`, else the URL's last segment.
+    `to_name` defaults to the name in `Content-Disposition`, else the URL's last segment. A
+    `to_name` that needs neither is known while planning, so `FILE_EXISTS` is too; otherwise the
+    job refuses a bad name before it reads the file, and storage a file already there *(ticket
+    74)*.
+- **A profile's calls go to its own address only** *(ticket 74)*: the scheme, host and port of
+  its `base_url`. `path` is encoded part by part and can't name another. A redirect or a next
+  page that leads elsewhere is `OFF_SITE_URL`, and is not followed; a GET follows five
+  redirects at most on that address, a POST none. The one other place a secret goes is
+  `oauth_client`'s own `login_url`. Both are reached through the proxy the computer is set up
+  with, if any, which carries https unread and sees all of plain http: a secret sent over plain
+  http is a `SECRET_NOT_ENCRYPTED` warning that says so. An address on the computer itself is
+  never asked through a proxy.
+- **A secret goes in headers only, and is never part of an address** *(owner, 2026-12-22)*. The
+  logs of servers and proxies keep addresses. (`oauth_client`'s client secret goes in the body
+  of its token request, and the token in a header.) An API that takes its key only there isn't
+  supported. A param named like a secret, or a path or param that holds what can only be one, is
+  refused while planning (`SECRET_IN_ADDRESS`), and the hint names `login=api_key_header`.
+- **TLS is always verified** *(ticket 74)*. The old `verify_tls` is not ported: a company's own
+  authority is added to the computer's trusted certificates, or named in `SSL_CERT_FILE`.
+- **A server's answer is untrusted** *(ticket 74)*. Its size, as sent and unpacked, its pages,
+  its nesting and its columns are capped; a page asked for twice is `PAGE_LOOP`, as are the
+  same records twice in a row for `offset` and `page`; `offset` and `page` end at a page of no
+  records or at the API's own `total`, never at a page that is only short; an answer that stops
+  short is `RESPONSE_INCOMPLETE`, never a short table. An error names the status and the
+  page, never the server's words. An answer that is no JSON, or nests too deep, has codes of its
+  own (`ANSWER_NOT_JSON`, `ANSWER_TOO_DEEP`, external): `NOT_JSON` and `JSON_TOO_DEEP` are what a
+  caller gave.
+- **Not ported** *(ticket 74)*: `verify_tls`, `rate_limit_per_s` (a 429 is waited for instead)
+  and `password_env`.
 
 ### transfer (`toft-transfer`)
 

@@ -9,7 +9,7 @@ from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
 
 from toft.dispatch.files import cell_range, column_number
-from toft_files.reading import INT64
+from toft.dispatch.readers import INT64
 
 if TYPE_CHECKING:
     import pyarrow as pa

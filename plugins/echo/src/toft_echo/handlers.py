@@ -25,6 +25,7 @@ from toft.dispatch import (
     Request,
     connector_schema_handler,
 )
+from toft.dispatch.profiles import no_secret
 from toft_echo.params import (
     NameParams,
     OperationParams,
@@ -193,12 +194,7 @@ class Secret(_Echo):
         name = request.params.profile
         secret = self.context.dispatch("vault.secret", name=name).report["secret"]
         if secret is None:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "NO_SECRET",
-                f"profile {name!r} has no secret to measure",
-                f"Give it one: toft vault edit {name} --secret -",
-            )
+            raise no_secret(name, "has no secret to measure")
         return Outcome(report={"length": len(secret)})
 
 

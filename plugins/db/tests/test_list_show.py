@@ -12,10 +12,10 @@ import pytest
 from toft.api import Rows
 from toft.core.scoped_paths import OutsidePath
 from toft.core.tenant import toft_home
-from toft.testing import add_profile
+from toft.testing import add_profile, failed, ok
 from toft_db import reports
 
-from .conftest import SECRET, failed, ok
+from .conftest import SECRET
 
 
 def test_an_oracle_list_gives_each_objects_schema_name_and_type(s, erp, oracle):

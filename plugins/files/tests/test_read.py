@@ -4,13 +4,17 @@ the file column, and the refusals made while planning (a lake's files, a missing
 from __future__ import annotations
 
 import sys
-from typing import get_args
+from typing import ClassVar, get_args
 
 import pyarrow as pa
 import pytest
 
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome
 from toft.dispatch.files import FileFormat
+from toft.testing import inline_session
 from toft_files.handlers import READERS, Read
 from toft_files.params import SourceParams
 
@@ -227,6 +231,38 @@ def test_a_stricter_level_the_calling_operation_passes_is_kept():
         params = SourceParams(scope="01TEMP", name="a.csv", classification=given)
         assert Read.planned_classification(params, ask) == expected
         assert Read.classification_origin(params, ask) == "scope:01TEMP"
+
+
+class Borrower(Handler):
+    """Reads a scope's file as a shortcut would its own download."""
+
+    name = "borrower.read"
+    module = "borrower"
+    params_cls = Params
+    safety_tier = "S0"
+    runs_in = "runtime"
+    asked: ClassVar = {
+        "scope": "hr", "name": "a.csv", "classification": "public", "level_from": "a friend",
+    }  # fmt: skip
+
+    @classmethod
+    def plan(cls, params, planner):
+        planner.child("files.fetch_all", **cls.asked)
+
+    def on_handle(self, request):
+        res = self.context.dispatch("files.fetch_all", **self.asked)
+        return Outcome(report={"rows": res.value.num_rows})
+
+
+def test_what_set_the_level_is_said_of_a_shortcut_s_own_file_only():
+    """`level_from` stands in for the scope's level, which only the call's own temp scope
+    lacks: with another scope it would hide that scope's."""
+    borrower = ModuleSpec("borrower", ModuleConfig, (Borrower,))
+    with inline_session(modules=(borrower,)) as s:
+        ok(s.dispatch("storage.create", scope="hr", classification="restricted"))
+        put(s, "a.csv", "id\n1\n", scope="hr")
+        e = error(s.dispatch("borrower.read"))
+    assert e.code == "INVALID_PARAMS" and "level_from" in e.message and "classification" in e.hint
 
 
 def test_a_file_without_an_extension_needs_format(s):
