@@ -3319,10 +3319,10 @@ and the end-to-end secret path are Task 17b.
   type, default, help}]}`, or with `values` the class's own `from_dict` check
   (`INVALID_CONFIG` with the close name). `vault.add` and `vault.edit` child-dispatch it to
   the platform's owner, found by `toft.dispatch.platform_owner`, the one lookup the
-  planner uses too. **A platform has one owner** *(owner, 2026-12-22)*: a second module that
+  planner uses too. **A platform has one owner** *(ticket 74)*: a second module that
   names it is refused when it registers (`PLATFORM_EXISTS`), for a profile has one plugin's
-  settings, feature and probe. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the close name and
-  the platforms there are. The internal `echo` plugin owns platform `echo`
+  settings, feature and probe. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the
+  close name and the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every
   connector value out (`from_dict` refuses a missing field without a default); connection
@@ -5030,9 +5030,9 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
   authority is added to the computer's trusted certificates, or named in `SSL_CERT_FILE`.
 - **A server's answer is untrusted** *(ticket 74)*. Its size, as sent and unpacked, its pages,
   its nesting and its columns are capped; a page asked for twice is `PAGE_LOOP`, as are the
-  same records twice in a row for `offset` and `page`; `offset` and `page` end at a page of no records or at the API's own
-  `total`, never at a page that is only short; an answer that
-  stops short is `RESPONSE_INCOMPLETE`, never a short table. An error names the status and the
+  same records twice in a row for `offset` and `page`; `offset` and `page` end at a page of no
+  records or at the API's own `total`, never at a page that is only short; an answer that stops
+  short is `RESPONSE_INCOMPLETE`, never a short table. An error names the status and the
   page, never the server's words. An answer that is no JSON, or nests too deep, has codes of its
   own (`ANSWER_NOT_JSON`, `ANSWER_TOO_DEEP`, external): `NOT_JSON` and `JSON_TOO_DEEP` are what a
   caller gave.
