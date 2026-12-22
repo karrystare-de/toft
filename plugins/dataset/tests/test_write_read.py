@@ -15,6 +15,7 @@ import pyarrow as pa
 import pytest
 
 import toft_dataset
+from toft.artifacts import owners
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
@@ -148,6 +149,50 @@ def test_a_new_table_is_registered_and_its_artifact_tagged_with_its_lake_id(s):
     dry = ok(write(s, "sales.new", orders(), dry_run=True))
     assert dry.report["created"] is True and not dry.artifacts  # it wrote nothing
     assert "sales.new" not in lake_table_artifacts(s)
+
+
+def test_a_written_table_whose_registration_fails_says_what_was_written(s, monkeypatch):
+    """The commit can't be undone: the call names the version it made, beside the error. As in
+    test_manage.py, one operation's `run` stands in for a busy catalog."""
+
+    def busy(self, *args, **kwargs):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "the catalog is busy", "Wait.")
+
+    with monkeypatch.context() as m:
+        m.setattr(owners.Register, "run", busy)
+        res = write(s, "sales.orders", orders())
+    assert res.status is Status.PARTIAL and not res.artifacts
+    assert dict(res.report) == {
+        "table": "sales.orders",
+        "version": 0,
+        "rows": 2,
+        "mode": "append",
+        "created": False,
+        "dry_run": False,
+    }
+    (e,) = res.errors
+    assert (e.code, e.category) == ("CATALOG_BUSY", ErrorCategory.RESOURCE)
+    assert e.message.startswith("sales.orders was written, but its artifact was not registered")
+    assert "next write" in e.hint
+    assert ok(read(s, "sales.orders")).value.num_rows == 2 and not lake_table_artifacts(s)
+    again = ok(write(s, "sales.orders", orders()))  # as the hint says
+    assert again.report["created"] is True and lake_table_artifacts(s) == ["sales.orders"]
+
+
+def test_the_later_of_two_first_writes_takes_the_artifact_that_is_there(s):
+    """Each found no artifact as it began; the second one's rows come once the first is done."""
+    early = []
+
+    def batches():
+        early.append(write(s, "sales.orders", orders()))
+        yield from orders().to_batches()
+
+    late = write(s, "sales.orders", pa.RecordBatchReader.from_batches(orders().schema, batches()))
+    first = ok(early[0])
+    assert first.report["created"] is True and ok(late).report["created"] is False
+    assert late.artifacts == first.artifacts != ()
+    assert {first.report["version"], late.report["version"]} == {0, 1}
+    assert ok(read(s, "sales.orders")).value.num_rows == 4
 
 
 def test_a_dry_run_writes_nothing_and_says_the_version_it_would_make(s):

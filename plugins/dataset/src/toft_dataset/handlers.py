@@ -307,14 +307,16 @@ class Write(DatasetHandler):
 
     def _written(self, write: _Writing, done: Any) -> Outcome:
         """A write that went through (or a dry run): a new table is registered, unless it
-        was a dry run (in a job, by the register main applies once it is done)."""
+        was a dry run (in a job, by the register main applies once it is done). One that
+        can't be makes the write PARTIAL, not FAILED: its rows are in the table."""
         p, artifact = write.params, write.artifact
-        created = artifact is None
-        touched = (artifact,) if artifact is not None and not p.dry_run else ()
+        created, failed = artifact is None, ()
         if created and not p.dry_run:
-            made = self.context.dispatch("artifacts.register", **_registration(write.found)).report
-            if "id" in made:  # in main; a job's register is applied, and listed, by main
-                touched = (str(made["id"]),)
+            try:
+                artifact, created = self._registered(write.found)
+            except HandlerError as exc:
+                created, failed = False, (_not_registered(write.found.ref, exc),)
+        touched = (artifact,) if artifact is not None and not p.dry_run else ()
         report: dict[str, Any] = {
             "table": write.found.ref.name,
             "version": done.version,
@@ -327,11 +329,27 @@ class Write(DatasetHandler):
             report["classification_override"] = write.override
         cut = done.truncated
         return Outcome(
+            status=Status.PARTIAL if failed else Status.SUCCESS,
             report=report,
             warnings=(_truncated_warning(write.found.ref, cut),) if cut else (),
+            errors=failed,
             metrics={"rows": done.rows, "batches": done.batches},
             artifacts=touched,  # what `@last` finds
         )
+
+    def _registered(self, found: refs.Located) -> tuple[str | None, bool]:
+        """The new table's artifact, and whether this write registered it: another first write,
+        done since this one began, may have. (None in a job: main registers it, and lists it.)"""
+        try:
+            made = self.context.dispatch("artifacts.register", **_registration(found)).report
+        except HandlerError as exc:
+            there = None
+            if exc.code == "ARTIFACT_EXISTS":
+                there = refs.artifact_id(Locating(self.context), found.ref)
+            if there is None:
+                raise
+            return there, False
+        return (str(made["id"]) if "id" in made else None), True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -460,6 +478,17 @@ def _registration(found: refs.Located) -> dict[str, Any]:
         "name": found.ref.name,
         "tags": [refs.lake_tag(found.lake_id)],
     }
+
+
+def _not_registered(ref: refs.TableRef, exc: HandlerError) -> Issue:
+    """The error of a write that is done, all but its table's artifact."""
+    return Issue(
+        exc.code,
+        f"{ref.name} was written, but its artifact was not registered: {exc.message}",
+        "The rows are in the table, so don't write them again; the table's next write registers "
+        f"it. {exc.hint or ''}".rstrip(),
+        exc.category,
+    )
 
 
 def _truncated_warning(ref: refs.TableRef, cut: Mapping[str, int]) -> Issue:
