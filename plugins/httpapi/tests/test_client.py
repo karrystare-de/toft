@@ -70,6 +70,12 @@ def test_a_secret_is_never_sent_in_the_address(s, server):
     assert "api_key_header" in error.message and "api_key_query" not in error.message
 
 
+def test_a_login_url_that_can_t_be_reached_is_the_one_named(s, server):
+    oauth(s)
+    server.on("/oauth/token", broken())
+    assert "login_url" in failed(fetch(s, "api"), "HTTP_UNREACHABLE").hint
+
+
 def oauth(s) -> None:
     add_http(s, "api", secret=SECRET, login="oauth_client", client_id="me", scope="read",
              login_url="https://login.test/oauth/token")  # fmt: skip

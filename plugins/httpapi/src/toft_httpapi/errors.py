@@ -9,6 +9,7 @@ from http import HTTPStatus
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
+from toft_httpapi.transport import Failure, TransportFailed
 
 
 def invalid(message: str, hint: str, code: str = "INVALID_PARAMS") -> HandlerError:
@@ -94,10 +95,63 @@ def too_large(profile: str, place: str, limit: int, raised_by: str | None) -> Ha
     )
 
 
-def incomplete(profile: str, place: str) -> HandlerError:
+def connection_failed(
+    profile: str, place: str, exc: TransportFailed, seconds: float, setting: str
+) -> HandlerError:
+    """The error for an exchange with no whole answer. `seconds` is how long the server was
+    waited for; `setting` names its address."""
+    name, said = word(profile), f"profile {profile!r}: {place}"
+    match exc.kind:
+        case Failure.TLS:
+            return outside(
+                "TLS_FAILED",
+                f"{said}: no verified TLS connection to the server could be made ({exc.error})",
+                "toft always verifies a server's certificate, and no setting turns that off. "
+                f"Check {setting}'s host and port (toft vault show {name}); for a company's own "
+                "certificate, add its authority to this computer's trusted certificates, or name "
+                "its file in SSL_CERT_FILE.",
+            )
+        case Failure.TIMEOUT:
+            more = f"toft vault edit {name} --connector timeout_s=120"
+            fix = f"Run it again; ask for less at a time, or give the profile more time: {more}"
+            return too_slow(profile, place, seconds, fix)
+        case Failure.BROKEN:
+            return incomplete(profile, place, setting)
+        case Failure.UNREACHABLE:
+            return outside(
+                "HTTP_UNREACHABLE",
+                f"{said}: the server could not be reached ({exc.error})",
+                f"Check the host and port in {setting} (toft vault show {name}) and that this "
+                "machine can reach them (a VPN, a proxy, a firewall); then run it again.",
+            )
+
+
+def too_slow(profile: str, place: str, seconds: float, fix: str) -> HandlerError:
+    said = f"profile {profile!r}: {place} took longer than {seconds:g} seconds"
+    return outside("HTTP_TIMEOUT", said, fix)
+
+
+def encoding_not_supported(profile: str, place: str) -> HandlerError:
+    return outside(
+        "ENCODING_NOT_SUPPORTED",
+        f"profile {profile!r}: {place} is packed in a way toft did not ask for and can't unpack",
+        "toft asks for gzip or no packing: the API must answer what is asked of it.",
+    )
+
+
+def unreadable(profile: str, place: str) -> HandlerError:
+    return outside(
+        "RESPONSE_UNREADABLE",
+        f"profile {profile!r}: {place} is not packed as it says it is",
+        "The API says its answer is gzip or deflate, and it is not: run it again, or tell the "
+        "API's owner.",
+    )
+
+
+def incomplete(profile: str, place: str, setting: str) -> HandlerError:
     return outside(
         "RESPONSE_INCOMPLETE",
         f"profile {profile!r}: {place} broke off before its end, or is no HTTP answer",
-        "Run it again. If it goes on, check base_url's port and its http or https (toft vault "
+        f"Run it again. If it goes on, check {setting}'s port and its http or https (toft vault "
         f"show {word(profile)}); an API can also be wrong about an answer's length.",
     )

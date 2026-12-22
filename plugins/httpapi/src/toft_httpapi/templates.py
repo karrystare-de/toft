@@ -33,6 +33,7 @@ from toft.core.redact import holds_unmistakable_credential, is_secret_name, reda
 from toft.core.shell import word
 from toft.dispatch.fetch import Ask
 from toft_httpapi.errors import invalid
+from toft_httpapi.params import RequestParams
 
 LOOKUP_GET = "lookups.get"
 _LOOKUP = "lookup:"
@@ -64,7 +65,7 @@ class Filled:
     last_segment: str
 
 
-def fill(p: Any, ask: Ask) -> Filled:
+def fill(p: RequestParams, ask: Ask) -> Filled:
     """The request the call's `path`, `params`, `body` and `binds` make; `ask` reads the
     lookups it refers to."""
     _refuse_bad_binds(p.binds)

@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol, Self
 
-from toft_httpapi.settings import Site
+from toft_httpapi.sites import Site
+
+USER_AGENT = "toft"
 
 
 @dataclass(frozen=True, kw_only=True)

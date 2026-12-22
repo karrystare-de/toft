@@ -33,12 +33,13 @@ from toft.dispatch.files import planned_dir, planned_name, safe_name
 from toft.dispatch.jsonrows import JsonRows, Limits, Record
 from toft.dispatch.profiles import level_from, level_of
 from toft_httpapi import errors
-from toft_httpapi.client import Body, Call, HttpClient
+from toft_httpapi.bodies import Body
+from toft_httpapi.client import Call, HttpClient
 from toft_httpapi.configs import HttpApiConfig, Paginate
 from toft_httpapi.engines import RESOLVE, Profile, job_profile, open_client, planned_profile
 from toft_httpapi.names import disposition_name
 from toft_httpapi.paging import Page, Pages, page_query
-from toft_httpapi.params import DownloadParams, ProbeParams, SourceParams
+from toft_httpapi.params import DownloadParams, ProbeParams, RequestParams, SourceParams
 from toft_httpapi.templates import LOOKUP_GET, Filled, fill, refuse_secret
 from toft_httpapi.transport import Answer
 
@@ -98,7 +99,7 @@ class Probe(Handler):
             "ok": True,
             "server": settings.site.netloc,
             "tls": settings.site.scheme == "https",
-            "login": settings.login,
+            "login": settings.login.kind,
             "status": status,
         }
         return Outcome(report=report, warnings=tuple(warnings))
@@ -335,7 +336,7 @@ class Download(Handler):
             read,
             place="the file",
             limit=config.max_download_bytes,
-            limit_name="max_download_bytes",
+            raised_by="max_download_bytes",
             seconds=None,
         )
         delivery.put(staged, name)
@@ -368,7 +369,7 @@ def _name_of(p: DownloadParams, answer: Answer, filled: Filled) -> str:
 
 
 def _planned_request(
-    params: Any, planner: Planner, profile: Profile, paging: Paginate | None
+    params: RequestParams, planner: Planner, profile: Profile, paging: Paginate | None
 ) -> None:
     """Refuse while planning whatever the job's request would be refused for, and plan the
     lookups it refers to."""

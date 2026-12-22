@@ -14,6 +14,8 @@ from toft.dispatch.profiles import level_of
 from toft_httpapi import settings as profile_settings
 from toft_httpapi.client import HttpClient
 from toft_httpapi.configs import HTTP, HttpConfig
+from toft_httpapi.connection import Connection
+from toft_httpapi.logins import Key
 from toft_httpapi.settings import HttpSettings
 from toft_httpapi.transport import Transport
 
@@ -55,14 +57,15 @@ def open_client(profile: Profile, context: HandlerContext) -> HttpClient:
     secret = None
     if profile.settings.logs_in:
         secret = context.dispatch(SECRET, name=profile.name).report["secret"]
-    return HttpClient(
+    key = Key(
         profile=profile.name,
-        settings=profile.settings,
-        secret=secret,
-        config=profile.config,
-        transport=open_transport(),
+        secret=secret or "",
+        connection=Connection(
+            profile=profile.name, transport=open_transport(), timeout_s=profile.config.timeout_s
+        ),
         mark_secret=context.mark_secret,
     )
+    return HttpClient(profile.settings, key, profile.config.retries)
 
 
 def _profile(name: str, resolved: Mapping[str, Any]) -> Profile:
