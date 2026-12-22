@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The saved views of the level over its list: apply one, save what the list shows now, pin one for
+// The views of the level over its list, the ready-made ones and those saved: apply one, save what the list shows now, pin one for
 // Ctrl+K, or delete it.
-import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, toRef, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { Failure, get, inLevel, post } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
@@ -12,10 +12,12 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import NameForm from './NameForm.vue'
-import type { Saved, View } from './shapes'
+import { useReady } from './ready'
+import type { ArtifactCount, Saved, View } from './shapes'
 import { type Filters, queryOf, shows, viewOf } from './views'
 
-const props = defineProps<{ level: string; filters: Filters }>()
+const props = defineProps<{ level: string; filters: Filters; whole: ArtifactCount[] }>()
+const ready = useReady(props.level, toRef(props, 'whole'))
 const router = useRouter()
 const saved = shallowRef<Saved>({ views: [], pins: [], recent: [] })
 useKept('views', saved)
@@ -24,7 +26,6 @@ const { now } = usePoll<Saved>({ ask, got: (answer) => { saved.value = answer },
 
 const views = computed(() => [...saved.value.views].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name)))
 const open = computed(() => views.value.find((view) => shows(props.filters, view, props.level)))
-const EVERY: View = { name: 'All', filter: { level: 'all' }, columns: [], sort: null, pinned: false }
 const apply = (view: View) => void router.push({ path: pageIn(props.level, 'artifacts'), query: queryOf(view, props.level) })
 
 const change = (what: string, body: object) => post(inLevel(props.level, 'views', what), body)
@@ -78,10 +79,12 @@ async function togglePin(view: View): Promise<void> {
 </script>
 
 <template>
-  <div class="row tight" role="group" aria-label="Saved views">
-    <span class="muted small">Saved views</span>
-    <KeyButton alike look="chip" :on="shows(filters, EVERY, level)" @press="apply(EVERY)">All</KeyButton>
-    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :on="view === open" @press="apply(view)">
+  <div class="row tight" role="group" aria-label="Views">
+    <span class="muted small">Views</span>
+    <KeyButton v-for="{ view, artifacts } in ready" :key="view.name" class="ready" alike look="chip" :current="shows(filters, view, level)" @press="apply(view)">
+      {{ view.name }} <span v-if="artifacts !== null" class="count">{{ artifacts }}</span>
+    </KeyButton>
+    <KeyButton v-for="view in views" :key="view.name" alike look="chip" :current="view === open" @press="apply(view)">
       <span class="chip-name">{{ visible(view.name) }}</span><span v-if="view.pinned" class="hidden">pinned</span>
       <span class="count">{{ view.artifacts ?? '?' }}</span>
     </KeyButton>

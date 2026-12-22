@@ -7,22 +7,27 @@ import { ariaKeys, useKey } from '../keys'
 import KeyHint from './KeyHint.vue'
 
 type Keyed = { keys: string; alike?: never } | { alike: true; keys?: never }
-const props = defineProps<
+const props = withDefaults(defineProps<
   Keyed & {
     look?: 'plain' | 'main' | 'danger' | 'danger-main' | 'icon' | 'link' | 'segment' | 'search' | 'chip' | 'head' | 'bare'
     /** Its name, for a button that shows only an icon; it shows in the tip too. */
     label?: string
     /** Why it can't be pressed now: it stays where it is, and says so. */
     unavailable?: string | null
-    /** For one that switches something on and off. */
+    /** For one that switches something on and off: pressed again, it takes that back. */
     on?: boolean
+    /** For one of several places or views: this is the one that shows. */
+    current?: boolean
     small?: boolean
     /** The key shows in a tip, not in the button. */
     tip?: boolean
     /** When its key presses it: always, when it is left out. A click does at any time. */
     keyWhen?: () => boolean
   }
->()
+>(), {
+  // Vue makes a boolean that is left out false, and every button would say it is a switch
+  on: undefined, look: 'plain',
+})
 const emit = defineEmits<{ press: [] }>()
 
 const button = useTemplateRef('button')
@@ -36,9 +41,9 @@ defineExpose({ focus: () => button.value?.focus() })
 
 <template>
   <button
-    ref="button" type="button" class="button" :class="[look ?? 'plain', { small }]"
+    ref="button" type="button" class="button" :class="[look, { small }]"
     :aria-label="label" :aria-disabled="unavailable ? 'true' : undefined"
-    :aria-pressed="on === undefined ? undefined : on"
+    :aria-pressed="on" :aria-current="current || undefined"
     :aria-keyshortcuts="keys ? ariaKeys(keys) : undefined" @click="press"
   >
     <slot />

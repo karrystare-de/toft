@@ -79,6 +79,9 @@ it.each(addresses)('$address: every button shows its key, and no key is twice', 
   for (const button of buttons) expect(button.querySelector('kbd'), button.textContent ?? '').not.toBeNull()
   const keys = keysOf(page)
   expect(keys.filter((key, at) => keys.indexOf(key) < at)).toEqual([])
+  // a switch says whether it is on; nothing else sounds like one
+  const switches = page.all('button[aria-pressed]').map((button) => (button.textContent ?? '').replace(/(Alt|Enter).*$|F$/, '').trim())
+  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*)$/.test(name))).toEqual([])
 })
 
 it('the keys the README says the shell takes are those it takes', async () => {

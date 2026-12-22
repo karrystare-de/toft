@@ -23,6 +23,8 @@ import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { tagsOf } from '../artifacts/filters'
 import type { Hit, Hits } from '../artifacts/shapes'
+import TagChips from '../artifacts/TagChips.vue'
+import { useTags } from '../artifacts/tags'
 import { useWords } from '../artifacts/words'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
@@ -99,11 +101,9 @@ const facets = computed(() => [
   { name: 'Level', keys: 'Alt+L', model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'], total: total.value }) },
   { name: 'Stage', keys: 'Alt+S', model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { order: menus.value.stages, total: total.value }) },
 ].filter(({ choices }) => choices.length > 1))
-const tagsOn = computed(() => tagsOf(filters.value.tags))
-const tagChips = computed(() => [...new Set([...tagsOn.value, ...counted((hit) => tagsOf(hit.tags)).map(({ value }) => value)])].slice(0, 12))
-function toggleTag(tag: string): void {
-  void pick({ tags: (tagsOn.value.includes(tag) ? tagsOn.value.filter((on) => on !== tag) : [...tagsOn.value, tag]).join(',') })
-}
+const tags = useTags(
+  () => filters.value.tags, () => counted((hit) => tagsOf(hit.tags)).map(({ value }) => value), (picked) => pick({ tags: picked }),
+)
 const CHANGED: Choice[] = [
   { value: '', label: 'Any time' }, { value: '7d', label: 'Past week' }, { value: '30d', label: 'Past month' },
   { value: '365d', label: 'Past year' },
@@ -149,12 +149,7 @@ const under = (hit: Hit) => {
     <div class="with-aside">
       <aside v-if="!only && looked" aria-label="Filters">
         <ChoiceRow v-for="facet in facets" :key="facet.name" v-model="facet.model.value" :name="facet.name" :keys="facet.keys" :choices="facet.choices" />
-        <div v-if="tagChips.length">
-          <div class="choices-name">Tag</div>
-          <div class="row tight">
-            <KeyButton v-for="tag in tagChips" :key="tag" alike look="chip" small :on="tagsOn.includes(tag)" @press="toggleTag(tag)">#{{ visible(tag) }}</KeyButton>
-          </div>
-        </div>
+        <TagChips :tags="tags" />
         <ChoiceRow v-model="since" name="Changed" keys="Alt+W" :choices="CHANGED" />
         <div v-if="filtered"><KeyButton keys="Alt+X" small @press="clear">Clear filters</KeyButton></div>
         <p v-if="all.more" class="muted small">Counted in the best {{ all.artifacts.length }}.</p>

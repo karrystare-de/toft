@@ -55,8 +55,9 @@ as open until they expire, or until **Finish now**.
   and jobs. An answer shows up to 200 rows of each table, and none over 512 KiB. An operation that
   takes rows or gives them (`dataset.fetch_all`) is for a notebook, and is not offered.
 - **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a
-  tenant. Filter by type, kind, stage, level, status, tag, date or text, pick the columns, sort by
-  one, and **save the view** by a name; a pinned view is in Ctrl+K too. A view is
+  tenant. Filter by type, kind, stage, level, status, tag, date, text or a broken link, pick the
+  columns, sort by one, and **save the view** by a name; a pinned view is in Ctrl+K too. Five views
+  are there from the start: all, building, lake tables, changed this week, and broken links. A view is
   `toft artifacts views`, so the command line has it as well. A date is an age (7 days), so that a
   saved view means the same tomorrow. A list stops at 1,000.
 - **An artifact's page** has what it is, its links both ways, and the runs that touched it. Tag it,

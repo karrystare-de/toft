@@ -192,10 +192,10 @@ class Saved(Finding, Read):
         """How many artifacts a view shows; None for one an older toft saved with a filter this
         one does not take: the view says so itself when it is opened."""
         try:
-            places, narrowed = self.looked_in(levels, parse(FindParams, given, from_cli=True))
+            places = self.looked_in(levels, parse(FindParams, given, from_cli=True))
         except HandlerError:
             return None
-        return sum(at.catalog.count(narrowed) for at in places if at.catalog is not None)
+        return sum(at.catalog.count(narrowed) for at, narrowed in places if at.catalog is not None)
 
 
 class Visit(ArtifactsHandler):

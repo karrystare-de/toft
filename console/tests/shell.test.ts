@@ -60,7 +60,7 @@ describe('the level switcher', () => {
   it('opens on the level that was asked for', async () => {
     const page = await open('/')
     expect(at()).toBe('/l/acme/runs')
-    expect(page.button('acme').getAttribute('aria-pressed')).toBe('true')
+    expect(page.button('acme').getAttribute('aria-current')).toBe('true')
     expect(document.title).toBe('Runs and jobs · acme · toft')
   })
   it('opens on the level its shell is in, or on personal, when none was', async () => {

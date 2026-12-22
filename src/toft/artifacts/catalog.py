@@ -650,6 +650,11 @@ class ArtifactCatalog(IndexedCatalog):
     def every_link(self) -> list[LinkRow]:
         return self._links("1 = 1")
 
+    def links_away(self) -> list[LinkRow]:
+        """The links whose target is no artifact of this catalog: a run, one of personal's, or
+        one that is gone."""
+        return self._links("target NOT IN (SELECT id FROM artifacts)")
+
     def link_between(self, source_id: str, type_: str, target: str) -> LinkRow | None:
         found = self._links("source_id = ? AND type = ? AND target = ?", (source_id, type_, target))
         return found[0] if found else None

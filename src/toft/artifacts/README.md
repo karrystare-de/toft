@@ -84,6 +84,7 @@ toft --tenant acme artifacts find --name work/q3 --exact   # the whole name
 toft --tenant acme artifacts find --text "q3 review" --status all
 toft --tenant acme artifacts find --stage researching
 toft --tenant acme artifacts find --unsorted               # the inbox (--no-unsorted: the rest)
+toft --tenant acme artifacts find --broken                 # with a link to one that is gone
 toft --tenant acme artifacts recent --limit 5              # what the latest runs touched
 toft --tenant acme artifacts find --level all --sort=-stage --wide   # personal's too, sorted
 toft --tenant acme artifacts counts --level all --tags finance       # how many each filter leaves

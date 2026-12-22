@@ -12,7 +12,7 @@ export const SHOWN = ['type', 'kind', 'stage', 'status', 'classification', 'tags
 /** The filters of the list: `artifacts.find`'s params. */
 export const FILTERS = [
   'text', 'type', 'kind', 'tags', 'level', 'stage', 'status', 'since', 'before', 'date', 'name', 'exact',
-  'unsorted',
+  'unsorted', 'broken',
 ] as const
 export type Filters = Record<(typeof FILTERS)[number] | 'sort' | 'columns', string>
 

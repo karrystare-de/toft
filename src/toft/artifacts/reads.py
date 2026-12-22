@@ -62,6 +62,9 @@ class FindFilters(FilterParams):
     unsorted: bool | None = field(
         default=None, metadata={"help": "Only those in the inbox (--unsorted), or the sorted ones."}
     )
+    broken: bool = field(
+        default=False, metadata={"help": "Only those with a link to an artifact that is gone."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -194,7 +197,7 @@ def refuse_unknown_column(column: str, known: tuple[str, ...] = SHOWN) -> None:
 class Finding(Read):
     """What `find` and `counts` share: which catalogs the filters look in, and for what."""
 
-    def looked_in(self, levels: Levels, p: FindFilters) -> tuple[list[Where], Filter]:
+    def looked_in(self, levels: Levels, p: FindFilters) -> list[tuple[Where, Filter]]:
         if p.exact and p.name is None:
             raise fields.invalid(
                 "--exact matches --name whole, and no name is given",
@@ -209,7 +212,7 @@ class Finding(Read):
             places = [at] if at.catalog is not None and narrow.reads(self.level(levels, at)) else []
         else:
             places = levels.readable(level)
-        return places, replace(
+        wanted = replace(
             narrow.filter,
             name_key=name if p.exact else None,
             name_parts=(name,) if name and not p.exact else (),
@@ -217,6 +220,9 @@ class Finding(Read):
             status=None if p.status == "all" else p.status,
             unsorted=p.unsorted,
         )
+        if not p.broken:
+            return [(at, wanted) for at in places]
+        return [(at, replace(wanted, ids=with_broken_link(levels, at))) for at in places]
 
     @staticmethod
     def level(levels: Levels, at: Where) -> Level:
@@ -233,10 +239,10 @@ class Find(Finding):
         check_limit(p.limit)
         sort = Sort() if p.sort is None else Sort.of(p.sort)
         refuse_unknown_column(sort.column)
-        places, narrowed = self.looked_in(levels, p)
+        places = self.looked_in(levels, p)
         rows = [
             (Found(one.row, personal=at.personal), one.by)
-            for at in places
+            for at, narrowed in places
             if at.catalog is not None
             for one in at.catalog.listed(narrowed, sort, p.limit)
         ]
@@ -268,6 +274,13 @@ def is_broken(levels: Levels, target: str) -> bool:
     return not (is_run(target) or levels.unread(target) or levels.find(target) is not None)
 
 
+def with_broken_link(levels: Levels, at: Where) -> tuple[str, ...]:
+    """The ids, in the catalog of `at`, of the artifacts with a link to one that is gone."""
+    assert at.catalog is not None
+    away = at.catalog.links_away()
+    return tuple({k.source_id for k in away if is_broken(levels, as_seen(k.target, at.personal))})
+
+
 # The filters `counts` counts, each by the column `Catalog.told_apart` gives.
 TOLD_APART = ("type", "kind", "stage", "status")
 
@@ -292,10 +305,9 @@ class Counts(Finding):
             "level": None if p.level in (None, "all") else p.level,
         }
         every = p if p.level is None else replace(p, level="all")
-        places, narrowed = self.looked_in(levels, every)
-        apart = replace(narrowed, type=None, kind=None, stage=None, status=None)
-        for at in places:
+        for at, narrowed in self.looked_in(levels, every):
             assert at.catalog is not None  # only those there are
+            apart = replace(narrowed, type=None, kind=None, stage=None, status=None)
             level = self.level(levels, at)
             for group in at.catalog.told_apart(apart):
                 has = {**group, "level": level}

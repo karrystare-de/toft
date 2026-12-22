@@ -34,11 +34,24 @@ describe('the list', () => {
     await page.click(page.the('[aria-label=Filters] label', 'scope'))
     expect(location.search).toBe('?type=scope')
     expect(asked(page)).toMatchObject({ type: 'scope' })
-    expect(page.of('/artifacts/counts').at(-1)?.query).toEqual({ type: 'scope', level: 'all' })
+    expect(page.of('/artifacts/counts').map((a) => a.query)).toContainEqual({ type: 'scope', level: 'all' })
     await page.click(page.button('#orders/eu'))
     expect(asked(page)).toMatchObject({ tags: 'orders/eu' })
     await page.press('Alt+X')
     expect(location.search).toBe('')
+  })
+  it('says over the list what the whole level has, whatever the filters', async () => {
+    const none = { counts: [{ filter: 'total', value: null, artifacts: 0 }] }
+    const page = await list('', { [`${LEVEL}/artifacts/counts`]: ({ query }: Asked) => (query.text ? none : REAL.artifact_counts) })
+    const said = page.the('main h1 + .muted', '').textContent
+    expect(said).toMatch(/^[1-9]\d* artifacts? in acme, plus [1-9]\d* from Personal/)
+    expect(page.of('/artifacts/counts').filter(({ query }) => Object.keys(query).join() === 'level')).toHaveLength(1) // asked once for both
+    await page.fill('Filter artifacts', 'zzzz')
+    await later(500)
+    expect(page.the('main h1 + .muted', '').textContent).toBe(said)
+    close()
+    const again = await list('?text=zzzz', { [`${LEVEL}/artifacts/counts`]: page.answers[`${LEVEL}/artifacts/counts`] ?? {} })
+    expect(again.the('main h1 + .muted', '').textContent).toBe(said)
   })
   it('says how many All is of a filter that not every artifact has, or nothing', async () => {
     const count = (page: Page, filter: string, value: string) =>
@@ -164,8 +177,8 @@ describe('saved views', () => {
     }
   }
   const view = (name: string, more = {}) => ({ name, filter: {}, columns: [], sort: null, pinned: false, artifacts: 1, ...more })
-  const chips = (page: Page) => page.all('[aria-label="Saved views"] .chip-name').map((e) => e.textContent)
-  const chip = (page: Page, name: string) => page.the('[aria-label="Saved views"] button:has(.chip-name)', name)
+  const chips = (page: Page) => page.all('[aria-label="Views"] .chip-name').map((e) => e.textContent)
+  const chip = (page: Page, name: string) => page.the('[aria-label="Views"] button:has(.chip-name)', name)
   async function save(page: Page, name: string): Promise<void> {
     await page.press('Alt+E')
     await page.fill('The view’s name', name)
@@ -183,7 +196,8 @@ describe('saved views', () => {
     expect(location.search).toBe('')
     await page.click(chip(page, 'mine'))
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ type: 'scope', tags: 'orders,q3', sort: '-name', columns: 'kind,tags' })
-    expect(chip(page, 'mine').getAttribute('aria-pressed')).toBe('true')
+    expect(chip(page, 'mine').getAttribute('aria-current')).toBe('true')
+    expect(chip(page, 'mine').getAttribute('aria-pressed')).toBeNull() // pressing it again takes nothing back
   })
   it('one that is open is pinned and deleted by its keys, each with an Undo', async () => {
     const { kept, answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
@@ -228,6 +242,42 @@ describe('saved views', () => {
     expect(chip(page, 'old').textContent).toContain('?')
     expect(chips(page)).toHaveLength(2)
   })
+})
+
+describe('the ready-made views', () => {
+  const of = (page: Page) => page.all('[aria-label="Views"] .ready').map((e) => e.textContent?.replace(/\s+/g, ' ').replace(/ ?Enter/, '').trim())
+  const counts = ({ query }: Asked) => {
+    const total = query.broken ? 2 : query.since ? 5 : REAL.artifact_counts.counts[0]?.artifacts
+    return { counts: [{ filter: 'total', value: null, artifacts: total }, ...REAL.artifact_counts.counts.slice(1)] }
+  }
+  it('are those of the design, each with how many it shows', async () => {
+    const page = await list('?type=lake', { [`${LEVEL}/artifacts/counts`]: counts })
+    expect(of(page)).toEqual(['All 4', 'Building 1', 'Lake tables 0', 'Changed this week 5', 'Broken links 2'])
+  })
+  it.each([
+    ['Building', '?stage=building'], ['Lake tables', '?type=lake_table'], ['Changed this week', '?since=7d'], ['Broken links', '?broken=true'],
+    ['All', ''],
+  ])('%s narrows the list, and says that it is the one shown', async (name, address) => {
+    const page = await list('?text=q3', { [`${LEVEL}/artifacts/counts`]: counts })
+    await page.click(page.the('[aria-label="Views"] .ready', name))
+    expect(location.search).toBe(address)
+    expect(page.all('[aria-label="Views"] [aria-current=true]').map((e) => e.textContent)).toHaveLength(1)
+    expect(page.the('[aria-label="Views"] [aria-current=true]', '').textContent).toContain(name)
+  })
+})
+
+it('broken links alone are a filter, which a view keeps, and where their button leads until Doctor is built', async () => {
+  const page = await list('?type=scope')
+  await page.press('Alt+B')
+  expect(asked(page)).toMatchObject({ type: 'scope', broken: 'true' })
+  expect(page.button('With a broken link').getAttribute('aria-pressed')).toBe('true')
+  await page.press('Alt+E')
+  await page.fill('The view’s name', 'torn')
+  await page.press('Enter')
+  expect(page.of('/views/save', 'POST')[0]?.body).toMatchObject({ filter: { type: 'scope', broken: 'true', level: 'all' } })
+  await page.press('Alt+B')
+  expect(location.search).toBe('?type=scope')
+  expect(page.link('Broken links in Doctor').getAttribute('href')).toBe('/l/acme/artifacts?broken=true')
 })
 
 it('in Global says how many each level has, and never a name', async () => {

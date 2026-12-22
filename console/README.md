@@ -31,7 +31,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/filters.ts` | `useFilters`: a list screen's filters, kept in the address, and typed text that waits for a pause. |
-| `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first; one with other sorts asks again for all it shows (`screens/artifacts/ArtifactsPage.vue`). |
+| `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
@@ -137,7 +137,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 ## What every screen keeps to
 
 - **A button is a `KeyButton`**, and shows its key: `keys="Alt+P"` for one that is there once,
-  `alike` for one in every row. ESLint refuses a plain `<button>`. One that can't be pressed yet
+  `alike` for one in every row. ESLint refuses a plain `<button>`. One that switches something on
+  and off says so with `on`, and the one of several places that shows with `current`. One that can't be pressed yet
   stays, and says why: `unavailable="Not built yet: …"`. The shell has `Alt+1` to `Alt+9` and
   `Alt+0` (the levels), `Alt+←`, `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`,
   `Ctrl+Shift+Space`, `Alt+T` (try again), `Alt+Z` and `Alt+H` (a notice). While there are tabs it

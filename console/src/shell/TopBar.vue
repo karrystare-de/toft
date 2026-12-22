@@ -53,12 +53,12 @@ function go(level: string | null): void {
       <template v-for="(one, at) in levels" :key="one.name">
         <KeyButton
           v-bind="at < 9 ? { keys: `Alt+${at + 1}` } : { alike: true }" look="segment" tip
-          :on="one.name === level" @press="go(one.name)"
+          :current="one.name === level" @press="go(one.name)"
         >
           {{ visible(labelOf(one.name)) }}<span v-if="one.status !== 'active'" class="muted"> {{ visible(one.status) }}</span>
         </KeyButton>
       </template>
-      <KeyButton keys="Alt+0" look="segment" tip :on="level === null" @press="go(null)">Global</KeyButton>
+      <KeyButton keys="Alt+0" look="segment" tip :current="level === null" @press="go(null)">Global</KeyButton>
     </div>
     <KeyButton keys="Ctrl+K" look="search" @press="emit('search')">
       <ShapeIcon shape="search" /><span class="grow">Search and commands</span>

@@ -11,7 +11,7 @@ const router = useRouter()
 <template>
   <div v-if="shownTabs.length > 1" class="open-tabs" role="group" aria-label="Open pages">
     <span v-for="tab in shownTabs" :key="tab.id" class="open-tab" :class="{ on: tab === current }">
-      <KeyButton alike look="segment" :on="tab === current" @press="goToTab(router, tab)">
+      <KeyButton alike look="segment" :current="tab === current" @press="goToTab(router, tab)">
         <span class="open-tab-name">{{ tab.name }}</span>
       </KeyButton>
       <KeyButton

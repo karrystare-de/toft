@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Screen 29: a level's artifacts, and personal's read-only beside them, by filters, columns and a
 // sort, which a saved view keeps by name.
-import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
@@ -15,15 +15,19 @@ import StatusPill from '../../components/StatusPill.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import { useFilters } from '../../filters'
 import { useKey } from '../../keys'
-import { labelOf, pageIn } from '../../levels'
+import { labelOf, pageIn, withQuery } from '../../levels'
+import { MOST, useSortedList } from '../../list'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { choicesOf, countIn, DATES, FACETS, questionOf, tagsOf } from './filters'
+import { askCounts, BROKEN } from './ready'
 import SavedViews from './SavedViews.vue'
 import type { ArtifactCount, Found, Line } from './shapes'
-import { COLUMNS, columnsOf, FILTERS, type Filters } from './views'
+import TagChips from './TagChips.vue'
+import { useTags } from './tags'
+import { COLUMNS, columnsOf, FILTERS } from './views'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string }>()
@@ -40,59 +44,53 @@ const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 
-const PAGE = 50
-const MOST = 1000 // artifacts one list shows: more are found by a filter
-const limit = ref(PAGE)
-interface Shown { of: Filters; limit: number; rows: Line[]; more: boolean }
-const shown = shallowRef<Shown | null>(null)
-useKept('artifacts', shown)
-const same = (a: Filters, b: Filters) => JSON.stringify(questionOf(a)) === JSON.stringify(questionOf(b))
-watch(filters, (now) => {
-  const had = shown.value
-  limit.value = had && same(had.of, now) ? had.limit : PAGE
-}, { immediate: true })
-const { failure } = usePoll({
-  ask: async (signal) => {
-    const [of, upTo] = [filters.value, limit.value]
-    const found = await get<Found>(inLevel(props.level, 'artifacts'), { ...questionOf(of), limit: upTo }, signal)
-    return { of, limit: upTo, rows: found.artifacts, more: found.more }
+const { rows, more, failure, loading, loadingMore, full, loadMore } = useSortedList({
+  question: () => questionOf(filters.value), // not for other columns
+  ask: async (of, limit, signal) => {
+    const found = await get<Found>(inLevel(props.level, 'artifacts'), { ...of, limit }, signal)
+    return { rows: found.artifacts, more: found.more }
   },
-  got: (answer) => { shown.value = answer },
   every: () => 10_000,
-  key: () => JSON.stringify([questionOf(filters.value), limit.value]), // not for other columns
 })
-const rows = computed(() => shown.value?.rows ?? [])
-const loading = computed(() => !shown.value || !same(shown.value.of, filters.value))
-const loadingMore = computed(() => !loading.value && shown.value?.limit !== limit.value)
 
+/** What the list is asked for, but for its order: the counts of the filters. */
+const narrow = computed(() => ({ ...questionOf(filters.value), sort: null }))
 const counts = shallowRef<ArtifactCount[]>([])
 useKept('counts', counts)
-const { now: countNow } = usePoll<{ counts: ArtifactCount[] }>({
-  ask: (signal) => get(inLevel(props.level, 'artifacts', 'counts'), { ...questionOf(filters.value), sort: null }, signal),
-  got: (answer) => { counts.value = answer.counts },
+/** The whole level's, which the page says over the list whatever its filters. */
+const whole = shallowRef<ArtifactCount[]>([])
+useKept('whole', whole)
+usePoll({
+  ask: async (signal) => ({ of: filtered.value, counts: await askCounts(props.level, narrow.value, signal) }),
+  got: (answer) => {
+    counts.value = answer.counts
+    if (!answer.of) whole.value = answer.counts
+  },
   every: () => 30_000,
-  key: () => JSON.stringify({ ...questionOf(filters.value), sort: null }),
+  key: () => JSON.stringify(narrow.value),
+})
+usePoll({ // without a filter it is the same question
+  ask: async (signal) => (filtered.value ? await askCounts(props.level, { level: 'all' }, signal) : null),
+  got: (answer) => { if (answer) whole.value = answer },
+  every: () => 30_000,
+  key: () => filtered.value,
 })
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
 const words = useWords(props.level)
 const scope = computed(() => {
-  if (!counts.value.length) return `The artifacts of ${name.value}.`
+  if (!whole.value.length) return `The artifacts of ${name.value}.`
   const says = (n: number, where: string) => `${n} artifact${n === 1 ? '' : 's'} ${where}`
-  if (!inTenant.value) return `${says(countIn(counts.value, 'level', 'tenant') + countIn(counts.value, 'level', 'personal'), 'in Personal')}. Every tenant sees them, read-only.`
-  const own = says(countIn(counts.value, 'level', 'tenant'), `in ${name.value}`)
-  return `${own}, plus ${countIn(counts.value, 'level', 'personal')} from Personal (read-only here).`
+  if (!inTenant.value) return `${says(countIn(whole.value, 'level', 'tenant') + countIn(whole.value, 'level', 'personal'), 'in Personal')}. Every tenant sees them, read-only.`
+  const own = says(countIn(whole.value, 'level', 'tenant'), `in ${name.value}`)
+  return `${own}, plus ${countIn(whole.value, 'level', 'personal')} from Personal (read-only here).`
 })
 
-const tagsOn = computed(() => tagsOf(filters.value.tags))
-/** The tags to narrow by: those picked, then the most used. */
-const tagChips = computed(() => {
-  const used = counts.value.filter((count) => count.filter === 'tag').map((count) => count.value ?? '')
-  return [...new Set([...tagsOn.value, ...used])].slice(0, Math.max(12, tagsOn.value.length))
-})
-function toggleTag(tag: string): void {
-  const now = tagsOn.value.includes(tag) ? tagsOn.value.filter((on) => on !== tag) : [...tagsOn.value, tag]
-  void pick({ tags: now.join(',') })
-}
+const tags = useTags(
+  () => filters.value.tags,
+  () => counts.value.flatMap(({ filter, value }) => (filter === 'tag' && value !== null ? [value] : [])),
+  (picked) => pick({ tags: picked }),
+)
+const toggleBroken = () => void pick({ broken: filters.value.broken ? '' : BROKEN.broken })
 
 const columns = computed(() => columnsOf(filters.value.columns))
 const UNSORTED = new Set(['tags', 'links'])
@@ -125,21 +123,17 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
         <h1>Artifacts</h1>
         <div class="muted">{{ scope }}</div>
       </div>
-      <RouterLink class="button" :to="pageIn(level, 'storage')">Broken links in Doctor</RouterLink>
+      <RouterLink class="button" title="Doctor is not built yet: this lists the artifacts that have one" :to="withQuery(pageIn(level, 'artifacts'), BROKEN)">Broken links in Doctor</RouterLink>
     </div>
-    <SavedViews :level="level" :filters="filters" @changed="countNow" />
+    <SavedViews :level="level" :filters="filters" :whole="whole" />
     <div class="with-aside">
       <aside aria-label="Filters">
         <ChoiceRow
           v-for="{ filter, name: called, keys } in FACETS" :key="filter" v-model="chosen[filter]!.value"
           :name="called" :keys="keys" :choices="choicesOf(filter, filters[filter], counts, words.stages, name)"
         />
-        <div v-if="tagChips.length">
-          <div class="choices-name">Tags</div>
-          <div class="row tight">
-            <KeyButton v-for="tag in tagChips" :key="tag" alike look="chip" small :on="tagsOn.includes(tag)" @press="toggleTag(tag)">#{{ visible(tag) }}</KeyButton>
-          </div>
-        </div>
+        <TagChips :tags="tags" />
+        <div><KeyButton keys="Alt+B" look="chip" small :on="!!filters.broken" @press="toggleBroken">With a broken link</KeyButton></div>
       </aside>
       <div class="stack grow">
         <div class="row">
@@ -204,8 +198,8 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
           <RouterLink class="button main" :to="pageIn(level, 'commands', 'storage.create')">Create a scope</RouterLink>
         </EmptyState>
         <p v-else-if="loading && !failure" class="muted">Asking for the artifacts of {{ name }}…</p>
-        <div v-if="shown?.more && rows.length" class="row">
-          <KeyButton v-if="limit < MOST" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="limit = Math.min(2 * limit, MOST)">More artifacts</KeyButton>
+        <div v-if="more && rows.length" class="row">
+          <KeyButton v-if="!full" keys="Alt+M" :unavailable="loadingMore ? 'They are on their way' : null" @press="loadMore">More artifacts</KeyButton>
           <span v-else class="muted">The list stops at {{ MOST }}: a filter finds the others.</span>
         </div>
         <p class="muted small">
