@@ -75,6 +75,7 @@ def test_exchange_online_is_no_server_of_your_own(s, server, host):
     add_profile(s, "x", "ews", secret=SECRET, settings={**EWS, "server": host})
     error = failed(s.dispatch("vault.test", name="x"), "SETTINGS_INVALID")
     assert "--platform owa" in error.hint and "tenant_id=" in error.hint
+    assert "toft vault archive x" in error.hint
 
 
 def test_a_server_of_your_own_needs_a_password_and_its_driver(s, server):

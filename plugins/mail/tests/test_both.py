@@ -128,6 +128,19 @@ def test_one_attachment_as_rows(s, world):
     assert res.value.to_pylist() == [{"id": 1}, {"id": 2}]
 
 
+def test_mail_that_comes_while_the_messages_are_read_counts_none_twice(s, world):
+    """The newest come first, so one more moves the last of a page to the next."""
+    world.add(*(Mail(f"{n}", [File("a.csv", b"%d" % n)]) for n in range(4)))
+
+    def another() -> None:
+        world.add(Mail("new", received="2026-12-05T00:00:00Z", files=[File("a.csv")]))
+
+    world.after_a_page = [another]
+    assert sorted(subjects(s)) == ["0", "1", "2", "3"]
+    world.after_a_page = [another]
+    assert len(ok(download(s)).report["files"]) == 5
+
+
 def test_a_mailbox_larger_than_a_call_looks_through(s, world):
     world.add(*(Mail(f"{n}") for n in range(51)))
     res = s.dispatch("mail.list", profile="ann", query="zebra")

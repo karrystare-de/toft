@@ -77,8 +77,8 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
      in Exchange Online). Then `toft vault edit ann --secret -`, and paste the client secret. It
      runs out on the day the administrator chose.
   2. **`oauth_device`: you sign in, and toft uses that again.** Ask the administrator for: an app
-     registration with Microsoft Graph's *delegated* permission `Mail.Read` (and
-     `Mail.Read.Shared` for a mailbox that is not yours) that *allows public client flows*. Make
+     registration with Microsoft Graph's *delegated* permission `Mail.Read` that *allows public
+     client flows* (for a mailbox that is not yours, `Mail.Read.Shared` instead, below too). Make
      the profile with `--settings login=oauth_device` and no secret, then sign in, in PowerShell
      (Windows, or `pwsh` elsewhere):
 
@@ -147,7 +147,7 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
   redirect, or a next page, that leads elsewhere is refused. A subject and a name are shown as text
   (a control character as `?`), and the server's own words are in no message.
 - **Limits.** Each is a refusal, never a short list: 20,000 messages looked through (`max_messages`)
-  within 10 minutes (`max_list_s`), 32 MiB for one page of them (`max_page_bytes`), 1,000 files
+  within 10 minutes (`max_list_s`), 8 MiB for one page of them (`max_page_bytes`), 1,000 files
   (`max_files`) and 10 GiB (`max_download_bytes`) for one download. Each message with attachments
   costs a request, so `--since` makes a call on a large folder quicker. Raise one for a session in
   Python: `toft.init(mail=MailConfig(max_files=5_000))`, from `toft_mail.configs`. `timeout_s` (30 on
@@ -158,6 +158,8 @@ Plugin `toft-mail` (import `toft_mail`), module `mail`.
     mailbox, until an administrator limits it, and whoever has the secret can use it elsewhere.
   - It does not look for viruses, and a sender can write any name and any address into a message.
     An attachment is someone else's file; so should what reads it treat it.
+  - Mail that is deleted or moved while a call lists the messages can hide another from that call: the
+    next one finds it. (Mail that arrives meanwhile hides nothing.)
   - `skip` knows a file by its name alone. It does not notice an attachment that was changed in the
     mailbox.
 - **Integration tests** run exchangelib against an Exchange server the test plays on 127.0.0.1, with

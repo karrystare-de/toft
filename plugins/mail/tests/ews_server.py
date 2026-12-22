@@ -31,16 +31,17 @@ type Reply = Callable[[Any], None]
 
 class ExchangeServer:
     """`asked` are the operations that were signed in for, `logins` how many NTLM logins were
-    tried. `on(operation, *replies)` answers it another way, the last reply again and again."""
+    tried. `on(operation, *replies)` answers it another way, the last reply again and again; None
+    is what the server would answer anyway."""
 
     def __init__(self) -> None:
         self.world, self.page, self.port = World(), 1000, 0
         self.asked: list[str] = []
         self.logins = 0
         self.hosts: set[str] = set()
-        self._replies: dict[str, list[Reply]] = {}
+        self._replies: dict[str, list[Reply | None]] = {}
 
-    def on(self, operation: str, *replies: Reply) -> None:
+    def on(self, operation: str, *replies: Reply | None) -> None:
         self._replies[operation] = list(replies)
 
     def answer(self, handler: Any, body: bytes) -> None:
@@ -48,11 +49,12 @@ class ExchangeServer:
         (asked,) = ElementTree.fromstring(body).find(f"{{{S}}}Body")  # type: ignore[misc]
         operation = asked.tag.rpartition("}")[2]
         self.asked.append(operation)
-        if replies := self._replies.get(operation):
-            (replies.pop(0) if len(replies) > 1 else replies[0])(handler)
-            return
-        act = getattr(self, f"_{operation}", None)
-        send(soap(act(asked)) if act else soap(_fault("ErrorInvalidRequest")))(handler)
+        replies = self._replies.get(operation, [])
+        reply = replies.pop(0) if len(replies) > 1 else replies[0] if replies else None
+        if reply is None:
+            act = getattr(self, f"_{operation}", None)
+            reply = send(soap(act(asked)) if act else soap(fault("ErrorInvalidRequest")))
+        reply(handler)
 
     # -- the operations ------------------------------------------------------------------------
 
@@ -76,7 +78,9 @@ class ExchangeServer:
         assert order.get("Order") == "Descending"
         held = [m for m in self.world.folders[path] if _wanted(asked, m)]
         held.sort(key=lambda m: m.at, reverse=True)
-        return message("FindItem", self._paged(asked, "Item", "Items", [_mail(m) for m in held]))
+        page = self._paged(asked, "Item", "Items", [_mail(m) for m in held])
+        self.world.page_read()
+        return message("FindItem", page)
 
     def _GetItem(self, asked: Any) -> str:
         mail = self.world.mail(asked.find(f".//{{{T}}}ItemId").get("Id"))
@@ -148,7 +152,7 @@ def content(data: bytes, key: str = "A") -> str:
     )
 
 
-def _fault(code: str) -> str:
+def fault(code: str) -> str:
     return (
         f"<s:Fault><faultcode>x</faultcode><faultstring>said-by-exchange</faultstring><detail>"
         f'<e:ResponseCode xmlns:e="{E}">{code}</e:ResponseCode></detail></s:Fault>'

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
@@ -65,6 +65,7 @@ class World:
         self.folders: dict[tuple[str, ...], list[Mail]] = {(n,): [] for n in WELL_KNOWN.values()}
         self.names: dict[str, str] = dict(WELL_KNOWN)
         self._count = 0
+        self.after_a_page: list[Callable[[], None]] = []  # what happens as the next pages are read
 
     def folder(self, *path: str) -> list[Mail]:
         for depth in range(1, len(path) + 1):
@@ -83,6 +84,11 @@ class World:
             (name, *path[1:]) if path[0] == was else path: mails
             for path, mails in self.folders.items()
         }
+
+    def page_read(self) -> None:
+        """A server gave a page of messages."""
+        if self.after_a_page:
+            self.after_a_page.pop(0)()
 
     # -- what a server looks up -------------------------------------------------------------
 

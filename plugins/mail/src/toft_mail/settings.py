@@ -123,7 +123,7 @@ def ews_settings(profile: str, settings: Mapping[str, Any]) -> EwsSettings:
             "Exchange Web Services off; toft reads it on platform owa",
             "Make a profile on owa for it: toft vault add NAME --platform owa --settings "
             "mailbox=NAME@EXAMPLE.COM --settings tenant_id=TENANT_ID --settings "
-            f"client_id=CLIENT_ID --secret -; then toft vault remove {word(profile)}",
+            f"client_id=CLIENT_ID --secret -; then toft vault archive {word(profile)}",
         )
     port = int(found[2] or 443)
     if not 0 < port < 65536:

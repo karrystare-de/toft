@@ -112,9 +112,10 @@ class GraphServer(FakeServer):
             at = found
         match asked[1:]:
             case ["messages"]:
-                return self._page(
-                    path, query, [_mail(m) for m in _wanted(world.folders[at], query)]
-                )
+                found = _wanted(world.folders[at], query)
+                answer = self._page(path, query, [_mail(m) for m in found])
+                world.page_read()
+                return answer
             case [] if asked:
                 return http_answer(_folder(at))
             case [] | ["childFolders"]:

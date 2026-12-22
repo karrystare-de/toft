@@ -7,6 +7,7 @@ They need exchangelib: uv run pytest -m "integration and ews" plugins/mail"""
 from __future__ import annotations
 
 import base64
+import contextlib
 import logging
 import time
 from collections.abc import Iterator
@@ -22,7 +23,7 @@ from toft.testing import failed, inline_session, ok, server_certificate
 from toft_mail.configs import MailConfig
 
 from .conftest import SECRET
-from .ews_server import content, exchange_server, message, refused, send, soap
+from .ews_server import content, exchange_server, fault, message, refused, send, soap
 from .world import MAILBOX, File, Mail
 
 pytestmark = [pytest.mark.integration, pytest.mark.ews]
@@ -148,6 +149,12 @@ def test_each_failure_says_what_to_do_in_toft_s_words(s, exchange, reply, code, 
     assert "said-by-exchange" not in error.message + error.hint
 
 
+def test_an_older_server_is_asked_in_its_own_version(s, exchange):
+    exchange.on("GetFolder", send(soap(fault("ErrorInvalidServerVersion")), 500), None)
+    ok(probe(s))
+    assert exchange.asked == ["GetFolder"] * 2
+
+
 def test_a_mailbox_the_user_may_not_open(s, exchange):
     exchange.add_profile(s, "bob", mailbox="bob@example.com")
     failed(probe(s, "bob"), "MAILBOX_NOT_FOUND")
@@ -181,13 +188,25 @@ def test_a_file_larger_than_it_said_stops_at_the_call_s_limit(s, exchange):
     assert [f["size"] for f in res.report["files"]] == [1_500_000]
 
 
+def test_an_answer_that_says_no_length_is_counted_as_it_comes(s, exchange):
+    def pour(handler) -> None:
+        handler.send_response(200)
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        with contextlib.suppress(OSError):  # toft hangs up
+            for _ in range(20):
+                handler.wfile.write(b"<a/>" * 16_384)
+
+    exchange.on("GetFolder", pour)
+    assert "max_page_bytes" in failed(probe(s), "RESPONSE_TOO_LARGE").hint
+
+
 def test_an_answer_that_never_comes_to_its_file_is_given_up(s, exchange):
     exchange.world.add(Mail("m", [File("a.bin", b"x"), File("b.bin", b"y")]))
-    padding = b"<!--" + b"x" * 1_400_000 + b"-->"
-    answer = soap(content(b"x")).replace(b"<s:Body>", padding + b"<s:Body>")
+    answer = soap(content(b"x")).replace(b"<s:Body>", b" " * 1_400_000 + b"<s:Body>")
     exchange.on("GetAttachment", send(answer), send(soap(content(b"y"))))
     res = download(s)
-    assert [e.code for e in res.errors] == ["ANSWER_UNREADABLE"]
+    assert [e.code for e in res.errors] == ["ANSWER_UNREADABLE"], res.errors
     assert len(res.report["files"]) == 1
 
 

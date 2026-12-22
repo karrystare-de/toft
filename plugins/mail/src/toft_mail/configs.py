@@ -36,7 +36,7 @@ class MailConfig(FetchConfig):
         metadata={"help": "Seconds a call may take to find its messages (LIST_TOO_LONG)."},
     )
     max_page_bytes: int = field(
-        default=32 * MIB,
+        default=8 * MIB,
         metadata={"help": "Bytes one answer with messages may hold (RESPONSE_TOO_LARGE past it)."},
     )
     max_files: int = field(

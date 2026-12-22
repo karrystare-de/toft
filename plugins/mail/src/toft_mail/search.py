@@ -114,10 +114,7 @@ class Search:
             yield from self._named(folder)
             return
         since, query = self._wanted.since, self._wanted.query
-        for message in self._box.messages(
-            folder, since=since, until=None, with_attachments=with_attachments
-        ):
-            self._count()
+        for message in self._look(folder, since, None, with_attachments):
             if since is not None and message.received < since:
                 continue
             if query is None or query.matches(message):
@@ -128,10 +125,7 @@ class Search:
         missing: set[str] = set()
         for day in self._wanted.days:
             left = set(day.labels)
-            for message in self._box.messages(
-                folder, since=day.start, until=day.end, with_attachments=False
-            ):
-                self._count()
+            for message in self._look(folder, day.start, day.end, False):
                 if (label := label_of(message)) in day.labels:
                     left.discard(label)
                     yield message
@@ -139,11 +133,21 @@ class Search:
         if missing:
             raise errors.messages_not_found(self._profile, self._wanted.folder, sorted(missing))
 
-    def _count(self) -> None:
-        self.looked += 1
-        if self.looked > self._config.max_messages:
-            most = self._config.max_messages
-            raise errors.too_many_messages(self._profile, self._wanted.folder, most)
+    def _look(
+        self, folder: Folder, since: datetime | None, until: datetime | None, with_attachments: bool
+    ) -> Iterator[Message]:
+        """The folder's messages, each once: one that arrives meanwhile comes first and moves the
+        last of a page to the next, where the server gives it again."""
+        seen: set[str] = set()
+        for message in self._box.messages(
+            folder, since=since, until=until, with_attachments=with_attachments
+        ):
+            self.looked += 1
+            if self.looked > (most := self._config.max_messages):
+                raise errors.too_many_messages(self._profile, self._wanted.folder, most)
+            if message.key not in seen:
+                seen.add(message.key)
+                yield message
 
     def gather(self, pattern: str | None) -> Gathered:
         """The attachments of the messages wanted: with a `pattern`, the files whose name is or

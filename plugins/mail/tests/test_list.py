@@ -229,13 +229,17 @@ def test_a_message_s_text_is_data_and_can_t_move_a_cursor(s, server, ann):
     assert rows[""]["sender"] == ""
 
 
+DAY = "2026-12-04T09:00:00Z"
+
+
 @pytest.mark.parametrize(
     ("answer", "code"),
     [
         ({"value": None}, "ANSWER_UNREADABLE"),
         ({"value": [1]}, "ANSWER_UNREADABLE"),
         ({"value": [{"id": 7}]}, "ANSWER_UNREADABLE"),
-        ({"value": [{"id": "../../users/bob"}]}, "ANSWER_UNREADABLE"),
+        ({"value": [{"id": "../bob", "receivedDateTime": DAY}]}, "ANSWER_UNREADABLE"),
+        ({"value": [{"id": "", "receivedDateTime": DAY}]}, "ANSWER_UNREADABLE"),
         ({"value": [{"id": "A", "receivedDateTime": "soon"}]}, "ANSWER_UNREADABLE"),
         ({"value": [{"id": "A"}]}, "ANSWER_UNREADABLE"),
         ([1], "ANSWER_UNREADABLE"),
