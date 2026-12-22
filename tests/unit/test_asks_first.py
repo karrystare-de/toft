@@ -38,6 +38,7 @@ NEEDS_NO_QUESTION = {
     "files.write": MAKES,
     "httpapi.download": MAKES,
     "lookups.copy": "it replaces only a copy of personal's",
+    "mail.download": MAKES,
     "notebook.open": MAKES,
     "notebook.start": MAKES,
     "runtimes.create": MAKES,
@@ -78,18 +79,18 @@ NEEDS_NO_QUESTION |= dict.fromkeys(
     [
         "dataset.check", "dataset.history", "dataset.reconcile", "dataset.show", "dataset.stats",
         "dataset.tables", "db.list", "db.probe", "db.show", "files.show", "httpapi.probe",
-        "lookups.get", "lookups.list", "lookups.search", "notebook.doctor", "notebook.list",
-        "runtimes.doctor", "runtimes.explain", "runtimes.list", "runtimes.plugins",
-        "runtimes.show", "storage.doctor", "storage.list", "storage.outdated",
-        "storage.project_status", "storage.search", "storage.show", "storage.trash_list",
-        "tenant.list", "tenant.show", "transfer.list", "transfer.probe", "vault.doctor",
-        "vault.list", "vault.show", "vault.test",
+        "lookups.get", "lookups.list", "lookups.search", "mail.list", "mail.probe",
+        "notebook.doctor", "notebook.list", "runtimes.doctor", "runtimes.explain",
+        "runtimes.list", "runtimes.plugins", "runtimes.show", "storage.doctor", "storage.list",
+        "storage.outdated", "storage.project_status", "storage.search", "storage.show",
+        "storage.trash_list", "tenant.list", "tenant.show", "transfer.list", "transfer.probe",
+        "vault.doctor", "vault.list", "vault.show", "vault.test",
     ],
     FINDS,
 )  # fmt: skip
 NEEDS_NO_QUESTION |= {
     f"{plugin}.fetch_{how}": FETCHES
-    for plugin in ("dataset", "db", "files", "httpapi", "transfer")
+    for plugin in ("dataset", "db", "files", "httpapi", "mail", "transfer")
     for how in ("all", "many", "one")
 }
 NEEDS_NO_QUESTION |= {
