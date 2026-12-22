@@ -21,7 +21,7 @@ from toft.session import operations
 from toft.testing import inline_session
 from toft_dataset.configs import DatasetConfig
 
-from .conftest import as_json, error, lake_folder, ok, orders, write
+from .conftest import as_json, error, history, lake_folder, ok, orders, write
 
 SENTINEL = "ROW-SENTINEL-5b1e"
 NOTE_TOML = '[[rules]]\ntype = "not_null"\ncolumn = "note"\n'
@@ -149,7 +149,7 @@ def test_a_rules_file_over_1_mib_is_refused(t, rules_scope):
 
 def test_a_missing_rules_file_is_unreadable_with_a_close_name(t, rules_scope):
     e = error(check(t, rules_scope=rules_scope, rules_file="nope.toml"))
-    assert (e.code, e.category) == ("RULES_UNREADABLE", ErrorCategory.NOT_FOUND)
+    assert (e.code, e.category) == ("RULES_UNREADABLE", ErrorCategory.INVALID_INPUT)
     assert "nope.toml" in e.message
     assert_no_host_path(e.message, e.hint)
     put_rules(t, rules_scope, "people.toml")
@@ -158,7 +158,7 @@ def test_a_missing_rules_file_is_unreadable_with_a_close_name(t, rules_scope):
     assert_no_host_path(close.message, close.hint)
     put_rules(t, rules_scope, "sub/inner.toml")
     folder = error(check(t, rules_scope=rules_scope, rules_file="sub"))  # a folder: no file
-    assert folder.code == "RULES_UNREADABLE"
+    assert (folder.code, folder.category) == ("RULES_UNREADABLE", ErrorCategory.INVALID_INPUT)
 
 
 @pytest.mark.parametrize("path", ["", " ", ".", "./"])
@@ -398,10 +398,10 @@ def test_expect_takes_in_and_the_language_s_functions_as_the_readme_says(t):
     assert bad.status is Status.FAILED and v["violations"] == 2
 
 
-def test_a_failed_row_count_message_shows_the_rows_against_the_bound(t):
+def test_a_failed_row_count_says_the_rows_and_its_verdict_the_bound(t):
     res = check(t, rules=[{"type": "row_count", "min": 5}])
     (e,) = res.errors
-    assert "1:row_count (3 rows, min 5)" in e.message and "0 violations" not in e.message
+    assert e.message == "1 rule failed: rule 1 (row_count): 3 rows"  # its bound: the report
     assert verdicts(res)[0]["violations"] == 1 and verdicts(res)[0]["detail"] == "3 rows, min 5"
 
 
@@ -462,7 +462,7 @@ def test_a_sql_rule_that_is_not_one_select_is_refused(t, query):
 def test_a_sql_rule_whose_with_changes_data_is_refused_before_it_runs(t, query, word):
     """It parses as a SELECT; refused from the query's parts, before DuckDB runs it."""
     e = error(check(t, rules=[{"type": "sql", "sql": query}]))
-    assert e.code == "INVALID_RULES" and "1:sql: a WITH that holds a" in e.message
+    assert e.code == "INVALID_RULES" and "rule 1 (sql): a WITH that holds a" in e.message
     assert word in e.message
 
 
@@ -470,7 +470,7 @@ def test_a_sql_rule_whose_with_changes_data_is_refused_before_it_runs(t, query, 
 def test_a_sql_rule_sees_the_table_as_data_and_no_other_table(t, sql):
     ok(write(t, "sales.other", people()))
     e = error(check(t, rules=[{"type": "sql", "sql": sql}]))
-    assert e.code == "INVALID_RULES" and "1:sql" in e.message  # the rule is named
+    assert e.code == "INVALID_RULES" and "rule 1 (sql)" in e.message  # the rule is named
 
 
 def test_a_sql_rule_reads_no_file(t, tmp_path):
@@ -545,7 +545,7 @@ def test_bad_rule_shapes(t):
     e = error(check(t, rules=[{"type": "not_null", "column": "nte"}]))
     assert e.code == "INVALID_RULES" and "note" in (e.hint + e.message)
     column = error(check(t, rules=[{"type": "expect", "expr": "nte != None"}]))
-    assert column.message.startswith("1:expect: ") and "note" in column.hint
+    assert column.message.startswith("rule 1 (expect): ") and "note" in column.hint
     function = error(check(t, rules=[{"type": "expect", "expr": "evil(id) > 1"}]))
     assert "rule 1 (expect)" in function.message and "coalesce" in function.hint
 
@@ -592,7 +592,8 @@ def test_a_failed_check_returns_its_verdicts_with_failed_status(t):
     assert verdicts(res)[1]["sample"] == [{"id": 1, "note": SENTINEL}]  # in the report
     (e,) = res.errors
     assert (e.code, e.category) == ("RULE_FAILED", ErrorCategory.CONFLICT)
-    assert "notes (1 violations)" in e.message and "ids" not in e.message
+    assert e.message == "1 rule failed: rule 2 (accepted_values): 1 violation"
+    assert [v["name"] for v in verdicts(res)] == ["ids", "notes"]
     assert SENTINEL not in e.message and SENTINEL not in (e.hint or "")
     assert "verdicts" in e.hint and "sample" in e.hint
     assert (res.metrics["rules"], res.metrics["failed"], res.metrics["warned"]) == (2, 1, 0)
@@ -602,7 +603,7 @@ def test_a_failed_warn_rule_is_a_warning_and_the_call_succeeds(t):
     res = check(t, rules=[{"type": "not_null", "column": "note", "level": "warn"}])
     assert res.status is Status.SUCCESS and res.errors == ()
     (w,) = res.warnings
-    assert w.code == "RULE_WARNING" and "1:not_null (1 violations)" in w.message
+    assert w.code == "RULE_WARNING" and "rule 1 (not_null): 1 violation" in w.message
     assert verdicts(res)[0]["passed"] is False and verdicts(res)[0]["level"] == "warn"
     assert (res.metrics["failed"], res.metrics["warned"]) == (0, 1)
 
@@ -617,24 +618,26 @@ def test_a_failed_check_keeps_no_value_in_run_history(t):
 
 def test_run_history_keeps_each_rule_s_kind_column_and_level_not_what_it_binds(t):
     """Every bind value is dropped (the design): a rule's values, bounds, expression and SQL
-    are kept as how many, never as given."""
+    are kept as how many, never as given; and so is its name, which may hold one."""
     rules = [
         {"type": "accepted_values", "column": "note", "values": [SENTINEL, "b", "c"]},
         {"type": "range", "column": "note", "min": SENTINEL, "level": "warn"},
         {"type": "expect", "expr": f"note != '{SENTINEL}'"},
         {"type": "sql", "sql": f"SELECT * FROM data WHERE note = '{SENTINEL}'"},
-        {"type": "not_null", "column": "id", "name": "ids"},
+        {"type": "accepted_values", "column": "note", "values": ["z"], "name": SENTINEL},
+        {"type": "sql", "sql": "SELECT * FROM nowhere", "name": SENTINEL},
     ]
-    res = check(t, rules=rules)
+    assert SENTINEL not in as_json(check(t, rules=rules))  # the last one can't run
+    res = check(t, rules=rules[:-1])
     shown = ok(t.dispatch("runs.show", run_id=res.run_id))
-    assert SENTINEL not in as_json(shown)
+    assert SENTINEL not in as_json(shown) + history(t)
     kept = shown.report["params"]["rules"]
     assert [dict(r) for r in kept] == [
         {"type": "accepted_values", "column": "note", "values": "<3 values>"},
         {"type": "range", "column": "note", "min": "<1 value>", "level": "warn"},
         {"type": "expect", "expr": "<1 value>"},
         {"type": "sql", "sql": "<1 value>"},
-        {"type": "not_null", "column": "id", "name": "ids"},
+        {"type": "accepted_values", "column": "note", "values": "<1 value>", "name": "<1 value>"},
     ]
 
 

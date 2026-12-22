@@ -50,7 +50,15 @@ from toft.core.config import ModuleConfig, at_least
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch.downloads import call_scope
-from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
+from toft.dispatch.handler import (
+    Handler,
+    HandlerContext,
+    Outcome,
+    Request,
+    Returns,
+    child_result,
+    with_child_run,
+)
 from toft.dispatch.shortcuts import Calls, RemoteFile
 
 if TYPE_CHECKING:
@@ -901,7 +909,8 @@ class FetchAll(_Verb):
         than the planned one is CLASSIFICATION_NOT_PLANNED, and a first batch with no
         columns writes nothing (NO_RECORDS), both before the write is dispatched. A source
         that fails on the way fails the call with its own error, not the write's. The
-        write's warnings (TIMESTAMP_TRUNCATED) are the call's."""
+        write's warnings (TIMESTAMP_TRUNCATED) are the call's, and so is a failure it
+        returned with a report (CONTRACT_FAILED): `written` keeps its verdicts."""
         import pyarrow as pa
 
         ask = Asking(self.context)
@@ -921,19 +930,28 @@ class FetchAll(_Verb):
         rows = pa.RecordBatchReader.from_batches(
             reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
         )
-        try:
-            done = self.context.dispatch(LAKE_WRITE, rows, **write)
-        except HandlerError:
+        done = self.context.dispatch(LAKE_WRITE, rows, check=False, **write)
+        if not done.ok:
             if sent.failed is not None:
-                raise sent.failed from None
-            raise
+                raise sent.failed
+            if not done.report:  # it raised: nothing to keep but the error
+                child_result(done)
         problem = reader.close()
         return Outcome(
+            status=done.status,
             report={**self.source_report(), "written": dict(done.report)},
+            errors=tuple(
+                dataclasses.replace(e, hint=with_child_run(e.hint, done.run_id))
+                for e in done.errors
+            ),
             # the write's own (a cut timestamp, a contract's) are the call's too
             warnings=(*((problem,) if problem else ()), *self.source_warnings(), *done.warnings),
             metrics={**done.metrics, "rows": sent.rows},  # the write's, its batches too
-            classification=strictest(planned, level) if planned or level else None,
+            classification=(
+                strictest(planned, level, done.classification)
+                if planned or level or done.classification
+                else None
+            ),
         )
 
     def _no_records(

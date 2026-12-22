@@ -484,10 +484,18 @@ def _remove(holder: ScopedPath, name: str, issues: list[Issue]) -> None:
 
 
 def trash_list(cat: StorageCatalog) -> list[dict[str, Any]]:
-    """Every trash item, oldest first, as gc lists one, and whether it is a dropped lake
-    table (only the dataset module restores one)."""
+    """Every trash item, oldest first, as gc lists one, whether it is a dropped lake table
+    (only the dataset module restores one), and the id of the scope it is, or was in: a name
+    can be used again."""
     moment = datetime.now(UTC)
-    return [{**_listed(r, moment), "lake_table": bool(r.lake_table)} for r in cat.trash_items()]
+    return [
+        {**_listed(r, moment), "lake_table": bool(r.lake_table), "scope_id": _scope_id(r)}
+        for r in cat.trash_items()
+    ]
+
+
+def _scope_id(row: TrashRow) -> str | None:
+    return json.loads(row.snapshot or "{}").get("id")
 
 
 def _listed(row: TrashRow, moment: datetime) -> dict[str, Any]:

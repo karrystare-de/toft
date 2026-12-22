@@ -29,7 +29,7 @@ tenant a call runs in:
 | `locks.py` | OS file locks that the OS drops when the process dies (msvcrt on Windows, flock on POSIX): `try_lock`, `wait_for`, `unlock`, `drop`. Storage holds each session's lock with them, so a sweep in another process can tell an open session from one that is gone. `LockFolder` is a folder of them a module keeps in the tenant's temp folder, `<area>/<name>/` (the runtimes module's, one per runtime): a gate, `change.lock`, and a `use-<id>.lock` per use; its methods touch the files, so the module never does. |
 | `sql.py` | What every DuckDB caller shares: `single_select` (one SELECT only, `READ_ONLY_SQL` else), `sql_error` (a DuckDB failure as `SQL_ERROR`, naming its type, never its text), and `sandbox_statements`, the SETs that lock a connection in (no file but its spill folder, no extension, no attached database). |
 | `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` it names) and `to_sql`, of a text or of what `parse` gave (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). See "Expressions". |
-| `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s, and `json_safe` makes sample rows JSON. It imports no driver. |
+| `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s (a rule that cannot run is a `RuleNotRun`, which names it by its place), and `json_safe` makes sample rows JSON. It imports no driver. |
 
 ## Errors
 
@@ -238,7 +238,9 @@ field that names a secret (`is_secret_name`: `password`, `PGPASSWORD`, `DB_PASSW
 `passwd`, `pwd`, `secret*`, `client_secret`, `passphrase`, `token`, `*_token`, `api_key`,
 `apikey`, `access_key`, `private_key`, `sig`, `auth`, `authorization`, `credential(s)`, in any
 case). Keys such as `token_url` and `keyspace` are kept. A nested config is kept as a mapping
-of its fields. `sanitize(params, scrub=...)` also passes each text it keeps through `scrub`.
+of its fields. `sanitize(params, scrub=...)` also passes each text it keeps, a mapping's keys
+too, through `scrub`; a config's field names are toft's own, so they stay as they are. Keys
+the scrub makes the same are numbered (`<redacted>`, `<redacted> (2)`): no entry is lost.
 
 ```python
 params = parse(FetchParams, {"table": "orders", "password": "pw"})

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from toft.core.ids import new_id
+from toft.core.ids import is_id, new_id
 
 CROCKFORD = set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")  # no I, L, O or U
 
@@ -18,3 +18,13 @@ def test_an_id_is_26_characters_of_crockford_base32():
     for made in (new_id() for _ in range(100)):
         assert len(made) == 26
         assert set(made) <= CROCKFORD
+
+
+def test_is_id_knows_the_ids_toft_makes():
+    assert all(is_id(new_id()) for _ in range(100))
+    assert is_id("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+    for other in ("", "later", "01ARZ3NDEKTSV4RRFFQ69G5FA", "01ARZ3NDEKTSV4RRFFQ69G5FAVV"):
+        assert not is_id(other)  # too short or too long
+    assert not is_id("01arz3ndektsv4rrffq69g5fav")  # toft writes them upper case
+    assert not is_id("01ARZ3NDEKTSV4RRFFQ69G5FAU")  # U is not in the alphabet
+    assert not is_id("01ARZ3NDEKTSV4RRFFQ69G5FA\n")

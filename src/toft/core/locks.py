@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import stat
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,15 +25,19 @@ if TYPE_CHECKING:
     from toft.core.tenant import TenantContext
 
 POLL_S = 0.05
+DENIED_S = 2.0  # how long Windows' refusal to open a lock's file is tried again
+DENIED_POLL_S = 0.005
 GATE = "change.lock"  # a LockFolder's gate
-USES = "use-*.lock"  # a LockFolder's use locks
+USE = "use-{}.lock"  # a LockFolder's use lock, by its id
+USES = USE.format("*")
 MAKE_TRIES = 3  # a lock makes its folder again this often when something deletes it meanwhile
 
 
 def try_lock(path: Path) -> IO[bytes] | None:
     """An exclusive OS lock on `path` (created if missing): the open handle, or None when
-    someone else holds it. Release it with `unlock` (or `drop`)."""
-    fh = open(path, "a+b")  # noqa: SIM115 (the caller keeps it open)
+    someone else holds it. Release it with `unlock` (or `drop`). A path that can't be opened
+    at all raises its OSError."""
+    fh = _opened(path)
     try:
         if os.name == "nt":
             import msvcrt
@@ -50,6 +55,31 @@ def try_lock(path: Path) -> IO[bytes] | None:
         fh.close()  # nobody else checks a lock on a file that is gone: let the caller retry
         return None
     return fh
+
+
+def _opened(path: Path) -> IO[bytes]:
+    """`path` open, for its lock. Windows refuses to open a file another process is removing
+    just then (`drop`; a PermissionError): it is gone a moment later, so it is tried again,
+    for up to `DENIED_S`. A folder in its place or a read-only file raises at once."""
+    since: float | None = None
+    while True:
+        try:
+            return open(path, "a+b")
+        except PermissionError:
+            since = since or time.monotonic()
+            if os.name != "nt" or time.monotonic() - since >= DENIED_S or refused(path):
+                raise
+        time.sleep(DENIED_POLL_S)
+
+
+def refused(path: Path) -> bool:
+    """Whether what is at `path` can never be opened to write: a folder, a read-only file. A
+    file being removed can't be looked at, or is gone."""
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    return not stat.S_ISREG(mode) or not mode & stat.S_IWRITE
 
 
 def _still_there(fh: IO[bytes], path: Path) -> bool:
@@ -115,10 +145,11 @@ def wait_for[T](
 @dataclass(frozen=True)
 class LockFolder:
     """A folder of locks a module keeps in a tenant's temp folder `temp`, `<area>/<name>/`
-    (the runtimes module's, `runtimes/<runtime>/`): a gate, `change.lock`, that one holder
-    takes at a time, and a `use-<id>.lock` for each use, which many hold at once. The module
-    never touches its files (only storage and the tenant module place folders): these
-    methods do, and each raises the OSError of a file or folder it can't open.
+    (the runtimes module's, `runtimes/<runtime>/`), or in a folder of its own (dataset's, in
+    a lake): a gate, `change.lock`, that one holder takes at a time, a `use-<id>.lock` for
+    each use, which many hold at once, and any other lock by its name. The module never
+    touches its files (only storage and the tenant module place folders): these methods do,
+    and each raises the OSError of a file or folder it can't open.
 
     Taking a lock makes what is missing of the folder, `temp` too (someone may have deleted
     it), each at 0700 like every tenant folder, but nothing above `temp`: a tenant that is
@@ -156,17 +187,30 @@ class LockFolder:
         """The gate's lock, or None while someone else holds it."""
         return self._take(self.path / GATE)
 
-    def take_use(self) -> tuple[IO[bytes], Path] | None:
-        """A new use lock and its file, or None when the file system refuses to lock a file
-        nobody else knows of."""
-        path = self.path / f"use-{new_id()}.lock"
+    def take(self, name: str) -> IO[bytes] | None:
+        """The folder's lock `<name>.lock` (`name` a segment), or None while someone else
+        holds it."""
+        validate_segment(name, "a lock's name")
+        return self._take(self.path / f"{name}.lock")
+
+    def take_use(self, use: str | None = None) -> tuple[IO[bytes], Path] | None:
+        """A new use lock and its file, named by the id `use` (a new one when it is None), or
+        None when the file system refuses to lock a file nobody else knows of."""
+        use = new_id() if use is None else validate_segment(use, "a use's id")
+        path = self.path / USE.format(use)
         fh = self._take(path)
         return None if fh is None else (fh, path)
 
+    def uses(self) -> list[str]:
+        """The ids of the use locks someone holds. Those nobody holds (their process ended)
+        are removed on the way."""
+        first, last = USES.split("*")
+        held = [p.name for p in sorted(self.path.glob(USES)) if not _free(p)]
+        return [name.removeprefix(first).removesuffix(last) for name in held]
+
     def held_uses(self) -> int:
-        """How many use locks someone holds. Those nobody holds (their process ended) are
-        removed on the way."""
-        return sum(not _free(p) for p in sorted(self.path.glob(USES)))
+        """How many use locks someone holds (`uses`)."""
+        return len(self.uses())
 
     def _take(self, path: Path) -> IO[bytes] | None:
         """`try_lock(path)`, its folder made first. Something may delete the folder between
