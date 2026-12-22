@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from toft.console.screens import Route
 from toft.console.server import Limits
 
 from .conftest import Browser
@@ -85,6 +86,20 @@ def test_the_token_is_taken_from_the_link_only(start):
     reply = up.browser.post("/api/levels/acme/runs/R1/cancel", {"x": token})
     assert reply.status == 400 and token not in reply.text
     assert up.calls == []
+
+
+def test_a_token_a_body_spells_in_another_way_is_refused_too(start):
+    """JSON can write any letter as its number: the field would hold the token all the same."""
+    route = Route("POST", "notes", lambda asked: asked.do("notes.add", **asked.given), ("text",))
+    up = start({"notes.add": {}}, routes=(route,))
+    token = up.console.link.partition("token=")[2]
+    escaped = f"\\u{ord(token[0]):04x}{token[1:]}"
+    for value in (f'"{escaped}"', f'["see {escaped}"]', f'{{"{escaped}": 1}}'):
+        reply = up.browser.ask("POST", "/api/levels/acme/notes", f'{{"text": {value}}}'.encode())
+        assert reply.status == 400 and reply.error["code"] == "INVALID_REQUEST", value
+        assert token not in reply.text
+    assert up.calls == []
+    assert up.browser.post("/api/levels/acme/notes", {"text": "hello"}).status == 200
 
 
 def test_an_answer_never_holds_the_token(start):

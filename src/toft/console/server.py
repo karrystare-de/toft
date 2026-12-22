@@ -344,14 +344,13 @@ class _Handler(RequestHandler):
         kind = self.request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
         if kind != "application/json":
             raise NOT_JSON
-        if self.console.guard.token.encode() in self._body:
-            raise NOT_JSON  # it would be kept with the run
         try:
             found = json.loads(bytes(self._body) or b"{}")
+            read = json.dumps(found)  # as it was read: a letter may be sent as its number
         except (ValueError, RecursionError):
             raise NOT_JSON from None
-        if not isinstance(found, dict):
-            raise NOT_JSON
+        if not isinstance(found, dict) or self.console.guard.token in read:
+            raise NOT_JSON  # the token would be kept with the run
         return found
 
     # -- answers --------------------------------------------------------------------------------

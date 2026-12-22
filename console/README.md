@@ -11,7 +11,7 @@ cd console
 npm ci --ignore-scripts         # the packages the lock file names, none of their scripts run
 npm run check                   # lint, types and tests, as CI runs them
 npm run build                   # writes ../src/toft/console/web: commit it with your change
-npm run dev                     # builds again at every change; reload the page of a toft console
+npm run dev                     # builds again at every change: start toft console again to see it
 ```
 
 CI builds the page again and fails when it is not what is committed.
