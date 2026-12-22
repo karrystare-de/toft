@@ -59,7 +59,7 @@ def test_no_operation_writes_a_secret_anywhere(server, caplog, capfd):
             # a server that knows a secret can name a file by it, and a report tells names
             server.world.folder("Inbox").clear()
             files = [File("a.csv", b"id\n1\n"), File(f"{secret}.csv")]
-            server.world.add(Mail(f"for {secret}", files))
+            server.world.add(Mail(f"for {secret} {TOKEN}", files))
             to = {"profile": name, "to_scope": "pub", "to_dir": name}
             results[f"{name}-test"] = s.dispatch("vault.test", name=name)
             results[f"{name}-list"] = s.dispatch("mail.list", profile=name)
@@ -80,7 +80,7 @@ def test_no_operation_writes_a_secret_anywhere(server, caplog, capfd):
     for form in (b"client_secret=Zx8", b"refresh_token=0."):
         assert any(form in body for body in sent)
     for name in ("app", "me"):
-        assert "for <redacted>" in str(results[f"{name}-list"].report["messages"])
+        assert "for <redacted> <redacted>" in str(results[f"{name}-list"].report["messages"])
     assert len(worked) >= 8 and all(not res.ok for w, res in results.items() if w not in worked)
     for what, res in results.items():
         assert found(text_of(res)) == [], what

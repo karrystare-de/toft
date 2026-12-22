@@ -155,7 +155,7 @@ class GraphServer(FakeServer):
         start = int(query.get("$skiptoken", 0))
         end = start + min(self.page, int(query.get("$top", 10)))
         more = {}
-        if end < len(records):
+        if end < len(records) or (self.world.endless and path.endswith("/messages")):
             rest = "&".join(f"{k}={v}" for k, v in query.items() if k != "$skiptoken")
             link = f"{GRAPH}{path}?{rest}&$skiptoken={end}".replace(" ", "%20")
             more = {"@odata.nextLink": link}
@@ -204,7 +204,7 @@ def _file(mail: Mail, at: int) -> dict[str, Any]:
         "@odata.type": f"#microsoft.graph.{file.kind}Attachment",
         "id": an_id("file", str(mail.number), str(at)),
         "name": file.name,
-        "size": len(file.data) + 180,  # Graph counts more than the file
+        "size": file.size,
         "contentType": file.type,
         "isInline": file.inline,
     }

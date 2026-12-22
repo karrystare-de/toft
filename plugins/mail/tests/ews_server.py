@@ -118,9 +118,9 @@ class ExchangeServer:
 
     def _paged(self, asked: Any, view: str, name: str, records: list[str]) -> str:
         page = asked.find(f"{{{M}}}IndexedPage{view}View")
-        start = int(page.get("Offset"))
-        end = min(start + min(self.page, int(page.get("MaxEntriesReturned"))), len(records))
-        last = end >= len(records)
+        start, most = int(page.get("Offset")), int(page.get("MaxEntriesReturned"))
+        end = start + min(self.page, most)
+        last = end >= len(records) and not (self.world.endless and name == "Items")
         more = "" if last else f' IndexedPagingOffset="{end}"'
         return (
             f'<m:RootFolder TotalItemsInView="{len(records)}"{more} '
@@ -256,7 +256,7 @@ def _file(mail: Mail, at: int, file: File) -> str:
     name = "" if file.name is None else f"<t:Name>{escape(file.name)}</t:Name>"
     return (
         f"<t:{kind}><t:AttachmentId Id={quoteattr(an_id('file', str(mail.number), str(at)))}/>"
-        f"{name}<t:ContentType>{file.type}</t:ContentType><t:Size>{len(file.data) + 180}</t:Size>"
+        f"{name}<t:ContentType>{file.type}</t:ContentType><t:Size>{file.size}</t:Size>"
         f"<t:IsInline>{str(file.inline).lower()}</t:IsInline></t:{kind}>"
     )
 

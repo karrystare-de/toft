@@ -29,6 +29,12 @@ class File:
     kind: Literal["file", "item", "reference"] = "file"
     inline: bool = False
     type: str = "application/octet-stream"
+    says: int | None = None  # the size a server gives, where that is a lie
+
+    @property
+    def size(self) -> int:
+        """What a server says: it counts more than the file's own bytes."""
+        return len(self.data) + 180 if self.says is None else self.says
 
 
 @dataclass
@@ -67,6 +73,7 @@ class World:
         self.names: dict[str, str] = dict(WELL_KNOWN)
         self._count = 0
         self.after_a_page: list[Callable[[], None]] = []  # what happens as the next pages are read
+        self.endless = False  # no page of messages is the last, though none holds any more
 
     def folder(self, *path: str) -> list[Mail]:
         for depth in range(1, len(path) + 1):

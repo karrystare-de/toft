@@ -6,7 +6,7 @@ The second half needs exchangelib: uv run pytest -m "integration and ews" plugin
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -33,7 +33,8 @@ def world(request, server) -> World:
 
 @pytest.fixture
 def s(request, world) -> Iterator:
-    with inline_session(modules=(toft_mail.MODULE,), mail=MailConfig(max_messages=50)) as session:
+    config = MailConfig(max_messages=50, max_download_bytes=2_000_000)
+    with inline_session(modules=(toft_mail.MODULE,), mail=config) as session:
         if "ews" in request.node.callspec.id:
             request.getfixturevalue("exchange").add_profile(session, "ann")
         else:
@@ -213,6 +214,67 @@ def test_a_mailbox_larger_than_a_call_looks_through(s, world):
     world.add(*(Mail(f"{n}") for n in range(51)))
     res = s.dispatch("mail.list", profile="ann", query="zebra")
     failed(res, "TOO_MANY_MESSAGES")
+
+
+@pytest.fixture
+def after_a_page(request, server, world) -> Callable[[float], int]:
+    """`after_a_page(seconds)` lets the job's clock go on so far with each page of messages from
+    now on; `after_a_page.count()` is how many there were."""
+    ews = "ews" in request.node.callspec.id
+    there = request.getfixturevalue("exchange") if ews else server
+    given: list[float] = []
+
+    def slow(seconds: float) -> None:
+        def go_on() -> None:
+            given.append(seconds)
+            there.now += seconds
+            world.after_a_page.append(go_on)
+
+        world.after_a_page = [go_on]
+
+    slow.count = lambda: len(given)  # type: ignore[attr-defined]
+    return slow
+
+
+def test_pages_that_never_end_are_so_many_and_no_more(s, world, after_a_page, monkeypatch):
+    monkeypatch.setattr("toft_mail.graph.MAX_PAGES", 5)
+    monkeypatch.setattr("toft_mail.types.ews.MAX_PAGES", 5)
+    world.endless = True
+    after_a_page(1)
+    failed(s.dispatch("mail.list", profile="ann"), "PAGE_LOOP")
+    assert after_a_page.count() == 5
+
+
+def test_pages_that_never_end_are_read_for_so_long_and_no_longer(s, world, after_a_page):
+    world.endless = True
+    after_a_page(100)
+    failed(s.dispatch("mail.list", profile="ann"), "LIST_TOO_LONG")
+    assert after_a_page.count() == 7  # 600 seconds, and the page after
+
+
+def test_a_file_as_large_as_the_call_may_bring_comes_and_one_byte_more_does_not(s, world):
+    """Whatever the server says its size is."""
+    world.add(Mail("just", [File("a.bin", b"x" * 2_000_000, says=0)]))
+    world.add(Mail("over", [File("a.bin", b"x" * 2_000_001, says=0)]))
+    (row,) = ok(download(s, query="just")).report["files"]
+    assert row["size"] == 2_000_000
+    failed(download(s, query="over"), "TOO_MUCH_DATA")
+    # what one file took is gone for the next
+    world.add(Mail("two", [File("a.bin", b"x" * 1_999_999, says=0), File("b.bin", b"xy", says=0)]))
+    res = download(s, query="two")
+    assert [e.code for e in res.errors] == ["TOO_MUCH_DATA"] and len(res.report["files"]) == 1
+
+
+def test_a_folder_of_more_folders_or_files_than_a_call_takes(s, world, monkeypatch):
+    monkeypatch.setattr("toft_mail.folders.MAX_FOLDERS", 6)
+    monkeypatch.setattr("toft_mail.search.MAX_FOUND", 3)
+    world.folder("Sixth")
+    world.add(Mail("m", [File(f"{n}", b"") for n in range(3)]), folder=("Sixth",))
+    assert len(ok(download(s, folder="Sixth")).report["files"]) == 3
+    world.add(Mail("n", [File("3", b"")]), folder=("Sixth",))
+    failed(download(s, folder="Sixth"), "TOO_MANY_FILES")
+    world.folder("Seventh")
+    failed(download(s, folder="Sixth"), "TOO_MANY_FOLDERS")
 
 
 def test_a_message_of_a_thousand_attachments_and_one_more_fails_alone(s, world):

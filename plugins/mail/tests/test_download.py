@@ -10,6 +10,7 @@ import pytest
 import toft_mail
 from toft.contracts import ExecutionResult, Status
 from toft.core.tenant import toft_home
+from toft.dispatch.http import Failure
 from toft.testing import failed, http_answer, http_broken, inline_session, ok, plan_of
 from toft_mail.configs import MailConfig
 
@@ -304,6 +305,30 @@ def test_after_the_server_refuses_no_more_is_asked_of_it(s, server, raw, reply, 
     res = download(s)
     assert res.status is Status.PARTIAL and codes(res) == [code]
     assert "1 file(s) came and 3 did not" in res.errors[0].hint and len(names(res)) == 1
+
+
+@pytest.mark.parametrize(
+    ("login", "answers", "code"),
+    [
+        ("oauth_client", (http_broken(Failure.TLS, "SSLError"),), "TLS_FAILED"),
+        ("oauth_client", (http_broken(Failure.TIMEOUT, "TimeoutError"),), "HTTP_TIMEOUT"),
+        ("oauth_device", (http_answer({}, 401),), "SIGN_IN_EXPIRED"),
+    ],
+)
+def test_after_the_way_there_is_gone_no_more_is_asked_for(s, server, raw, login, answers, code):
+    add_owa(s, "ann", login=login, connector={"retries": 0})
+    mail = Mail("m", [File(f"{n}.csv") for n in range(4)])
+    server.world.add(mail)
+
+    def ends(request):
+        server.on(TOKEN_PATH, refused("invalid_grant"))  # the sign-in is over meanwhile
+        (answer,) = answers
+        return answer
+
+    server.on(_bytes_of(server, mail, 1), ends)
+    res = download(s)
+    assert codes(res) == [code] and "1 file(s) came and 3 did not" in res.errors[0].hint
+    assert len([a for a in server.asked if a.endswith("$value")]) == 2
 
 
 def test_a_sign_in_that_runs_out_halfway_is_renewed_or_ends_the_call(s, server, ann, raw):

@@ -555,16 +555,3 @@ def test_a_server_on_this_computer_is_reached_without_a_proxy(s, exchange, monke
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
     ok(probe(s))
-
-
-def test_a_file_as_large_as_the_call_takes_and_not_a_byte_more(exchange):
-    config = MailConfig(max_download_bytes=9_000)
-    with inline_session(modules=(toft_mail.MODULE,), mail=config) as s:
-        ok(s.dispatch("storage.create", scope="raw", classification="internal"))
-        exchange.add_profile(s, "ann")
-        exchange.world.add(Mail("m", [File("a.bin", b"")]))  # and says so
-        exchange.on("GetAttachment", send(soap(content(b"x" * 9_000))))
-        (row,) = ok(download(s)).report["files"]
-        assert row["size"] == 9_000
-        exchange.on("GetAttachment", send(soap(content(b"x" * 9_001))))
-        failed(download(s, to_dir="more"), "TOO_MUCH_DATA")
