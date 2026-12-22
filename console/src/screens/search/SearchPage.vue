@@ -14,6 +14,7 @@ import ShapeIcon from '../../components/ShapeIcon.vue'
 import StagePill from '../../components/StagePill.vue'
 import { choicesFrom } from '../../counts'
 import { useFilters } from '../../filters'
+import { screensLike } from '../../goto'
 import { useKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { marked, piecesOf, wordsOf } from '../../marks'
@@ -117,6 +118,7 @@ usePoll<Operation[]>({
   every: () => null,
 })
 const commands = computed(() => (looked.value || only.value ? matching(operations.value, words.value) : []))
+const screens = computed(() => (only.value ? [] : screensLike(words.value, props.level)))
 const said = computed(() => {
   const operationsSaid = `${commands.value.length} operation${commands.value.length === 1 ? '' : 's'}`
   if (only.value) return `${operationsSaid} ${commands.value.length === 1 ? 'matches' : 'match'}`
@@ -186,6 +188,9 @@ const under = (hit: Hit) => {
         <div class="row"><h2 class="grow">Operations</h2><span class="muted small">{{ looked || only ? (commands.length ? `${commands.length} match` : 'none match') : operations.length }}</span></div>
         <RouterLink v-for="command in (looked || only ? commands : operations).slice(0, only ? undefined : 12)" :key="command.name" class="palette-pick" :to="pageIn(props.level, 'commands', command.name)">
           <span class="palette-label"><MarkedText :pieces="marked(command.name, words)" /><span class="palette-under"><MarkedText :pieces="marked(command.help, words)" /></span></span>
+        </RouterLink>
+        <RouterLink v-for="screen in screens" :key="screen.key" class="palette-pick" :to="screen.to">
+          <span class="palette-label"><MarkedText :pieces="screen.label" /></span><span class="palette-hint">{{ screen.hint }}</span>
         </RouterLink>
         <p class="muted small">Ctrl+K opens the short version of this anywhere. Start with &gt; to see operations only.</p>
       </aside>

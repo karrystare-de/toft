@@ -124,7 +124,7 @@ const facts = computed(() => {
         <div class="stack double-card">
           <DescriptionCard :level="level" :artifact="artifact" :fixed="fixed" :change="change" />
           <LinksCard v-model:adding="adding" :level="level" :artifact="artifact" :links="page?.links ?? []" :types="words.links" :fixed="fixed" :change="change" />
-          <TouchedBy :id="artifact.id" :level="level" />
+          <TouchedBy :id="artifact.id" :level="level" :name="artifact.name" />
         </div>
         <section class="card" aria-label="Details">
           <h2>Details</h2>

@@ -10,6 +10,7 @@ import KeyHint from '../components/KeyHint.vue'
 import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
+import { screensLike, type Way } from '../goto'
 import { useKey, useOwnKeys } from '../keys'
 import { labelOf, pageIn, start, withQuery } from '../levels'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
@@ -18,7 +19,6 @@ import { usePoll } from '../poll'
 import { visible } from '../text'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
 import { queryOf } from '../screens/artifacts/views'
-import { GLOBAL, GROUPS } from '../screens'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
 const props = defineProps<{ level: string | null }>()
@@ -27,7 +27,7 @@ const emit = defineEmits<{ close: []; open: [address: string, where: Where] }>()
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
-interface Pick { key: string; label: Piece[]; hint: string; under?: Piece[]; to: string }
+interface Pick extends Way { under?: Piece[] }
 interface Group { name: string; picks: Pick[]; old?: boolean }
 
 useOwnKeys(true)
@@ -114,7 +114,6 @@ const operationPick = ({ name, help, in: runsIn }: Operation): Pick => ({
   key: `operation ${name}`, label: marked(name, words.value), under: marked(help, words.value),
   hint: runsIn === 'runtime' ? 'starts a job' : 'operation', to: pageIn(props.level, 'commands', name),
 })
-const SCREENS = [...GROUPS.flatMap((group) => group.screens), GLOBAL]
 
 const groups = computed<Group[]>(() => {
   const all: Group[] = []
@@ -162,14 +161,7 @@ const groups = computed<Group[]>(() => {
     all.push({ name: 'Operations', picks: (onlyOperations(typed.value) ? some : some.slice(0, MOST)).map(operationPick) })
   }
   if (looked.value && !onlyOperations(typed.value)) {
-    all.push({
-      name: 'Screens',
-      picks: SCREENS.filter((screen) => words.value.every((word) => screen.label.toLowerCase().includes(word))).map((screen) => ({
-        key: `screen ${screen.path}`, label: marked(`Go to ${screen.label}`, words.value),
-        hint: screen.pages || screen === GLOBAL ? `screen ${screen.number}` : 'not built yet',
-        to: screen === GLOBAL ? pageIn(null) : pageIn(level, screen.path),
-      })),
-    })
+    all.push({ name: 'Screens', picks: screensLike(words.value, level) })
   }
   return all.filter(({ name, picks }) => picks.length || (name === 'Artifacts' && old.value))
 })

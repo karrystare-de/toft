@@ -74,6 +74,17 @@ describe('the search page', () => {
     expect(names(page)).toEqual([])
     expect(page.of('/search').map((a) => a.query.text)).toEqual(['trash'])
   })
+  it('goes to the screens whose name matches, as Ctrl+K does', async () => {
+    const page = await search('?text=runs')
+    const [link, ...others] = page.all('.commands a').filter((e) => e.textContent?.startsWith('Go to'))
+    expect([link?.textContent, link?.getAttribute('href'), others]).toEqual(['Go to Runs and jobsscreen 28', '/l/acme/runs', []])
+    await page.fill('Search everything', '>runs')
+    await later(1000)
+    expect(page.all('.commands a').filter((e) => e.textContent?.startsWith('Go to'))).toEqual([])
+    await page.fill('Search everything', '')
+    await later(1000)
+    expect(page.all('.commands a').filter((e) => e.textContent?.startsWith('Go to'))).toEqual([])
+  })
   it('an answer that comes late never takes the place of a newer one', async () => {
     const waiting: Record<string, () => void> = {}
     const page = await search('', { [`${LEVEL}/search`]: ({ query }: Asked) => new Promise((done) => {

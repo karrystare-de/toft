@@ -50,6 +50,13 @@ describe('an artifact’s page', () => {
     const page = await show({ [AT]: { ...linked, links: [run] } })
     expect(page.the('.link a', 'run:R1').getAttribute('href')).toBe('/l/acme/runs/R1')
   })
+  it('says what a run that touched it was about, when that is something else', async () => {
+    const [run] = REAL.touched.runs
+    const runs = [ID, 'sales', 'sales.orders\u202E', null].map((about, at) => ({ ...run, run_id: `R${at}`, about }))
+    const page = await show({ [`${AT}/runs`]: { runs, more: false } })
+    expect(page.all('section[aria-label="Runs that touched it"] tbody td:nth-child(2)').map((e) => e.querySelector('.under')?.textContent))
+      .toEqual([undefined, undefined, 'sales.orders⟨202E⟩', undefined])
+  })
   it('shows the runs that touched it, each opening on screen 28, and the way to all of them', async () => {
     const page = await show()
     const runs = card(page, 'Runs that touched it')

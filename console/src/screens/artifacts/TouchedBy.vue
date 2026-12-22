@@ -11,7 +11,7 @@ import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import type { RunRow } from '../runs/shapes'
 
-const props = defineProps<{ level: string; id: string }>()
+const props = defineProps<{ level: string; id: string; name: string }>()
 const found = shallowRef<{ runs: RunRow[]; more: boolean } | null>(null)
 useKept('touched', found)
 usePoll<{ runs: RunRow[]; more: boolean }>({
@@ -34,7 +34,10 @@ usePoll<{ runs: RunRow[]; more: boolean }>({
         <tbody>
           <tr v-for="run in found.runs" :key="run.run_id">
             <td><StatusPill :status="run.status" /></td>
-            <td><RouterLink class="mono strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.operation) }}</RouterLink></td>
+            <td>
+              <RouterLink class="mono strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(run.operation) }}</RouterLink>
+              <div v-if="run.about && run.about !== id && run.about !== name" class="muted under">{{ visible(run.about) }}</div>
+            </td>
             <td :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</td>
             <td>{{ visible(run.duration ?? '–') }}</td>
           </tr>
