@@ -3,9 +3,9 @@ is known only in the job: what the plan can refuse, and what a dry run says."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import IO, ClassVar
 
 import pytest
 
@@ -13,12 +13,20 @@ from toft import modules
 from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request, downloads, files
-from toft.dispatch.downloads import Delivery, DownloadInto, fixed_name, source_name, would_write
+from toft.dispatch.downloads import (
+    Delivery,
+    Downloading,
+    DownloadInto,
+    fixed_name,
+    shown,
+    would_download,
+    would_write,
+)
 from toft.session import Session
-from toft.testing import inline_session, plan_of
+from toft.testing import inline_session, ok, plan_of
 
 LEVEL = Classification.INTERNAL
 
@@ -45,8 +53,8 @@ class Get(Handler):
         p: GetParams = request.params
         if p.dry_run:
             return Outcome(report={"would_write": would_write(request, [None])})
-        name = source_name(p, p.calls_it)
         delivery = Delivery(self.context, request, classification=LEVEL)
+        name = delivery.named(p.calls_it)
         staged = delivery.staging()
         with staged.open("wb") as sink:
             sink.write(b"a")
@@ -55,13 +63,24 @@ class Get(Handler):
         return Outcome()
 
 
+@dataclass(frozen=True)
+class There:
+    """A file as the source says it: its name, and its size (10 bytes unless it has another)."""
+
+    name: str
+    size: int | None = 10
+
+
 @dataclass(frozen=True, kw_only=True)
 class GetAllParams(DownloadInto):
+    profile: str = "crm"
     calls_them: tuple[str, ...] = field(default=(), metadata={"help": "The source's names."})
+    fails: Mapping[str, str] = field(default_factory=dict, metadata={"help": "A name, a code."})
 
 
 class GetAll(Handler):
-    """A source that says in the job which files there are, as a remote folder does."""
+    """A source that says in the job which files there are, as a remote folder does. It says
+    nothing of the size of a file called `odd`, which is 10 bytes like the others."""
 
     name = "box.download_all"
     module = "box"
@@ -69,24 +88,33 @@ class GetAll(Handler):
     safety_tier = "S1"
     runs_in = "runtime"
     got: ClassVar[list[str]] = []
+    rooms: ClassVar[list[int]] = []
 
     @classmethod
     def plan(cls, params: GetAllParams, planner: Planner) -> None:
         planner.download_targets(params, classification=LEVEL)
 
     def on_handle(self, request: Request) -> Outcome:
-        delivery = Delivery(self.context, request, classification=LEVEL)
-        names = [source_name(request.params, n) for n in request.params.calls_them]
-        there = delivery.already_there(names)
-        for name in names:
-            if name in there:
-                continue
-            staged = delivery.staging()
-            with staged.open("wb") as sink:
-                sink.write(name.encode())
-            delivery.put(staged, name)
-            GetAll.got.append(name)
-        return Outcome(report={"skipped": sorted(there)})
+        p: GetAllParams = request.params
+        if p.dry_run:
+            return would_download(request, p.calls_them, "the box")
+        done = Downloading(
+            Delivery(self.context, request, classification=LEVEL),
+            profile="crm",
+            max_files=40,
+            max_bytes=400,
+            last=("GONE",),
+        )
+
+        def read(file: There, sink: IO[bytes], room: int) -> int:
+            GetAll.rooms.append(room)
+            if file.name in p.fails:
+                raise HandlerError(ErrorCategory.EXTERNAL, p.fails[file.name], file.name, "Fix it.")
+            GetAll.got.append(file.name)
+            return sink.write(b"0123456789")
+
+        done.take([There(n, None if n == "odd" else 10) for n in p.calls_them], read)
+        return done.outcome({"profile": "crm"}, LEVEL)
 
 
 @pytest.fixture
@@ -94,6 +122,7 @@ def s(monkeypatch) -> Iterator[Session]:
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
     monkeypatch.setattr(Get, "got", 0)
     monkeypatch.setattr(GetAll, "got", [])
+    monkeypatch.setattr(GetAll, "rooms", [])
     with inline_session(modules=(ModuleSpec("box", ModuleConfig, (Get, GetAll)),)) as session:
         session.dispatch("storage.create", scope="pub", classification="internal").raise_for_error()
         yield session
@@ -139,6 +168,8 @@ def test_a_file_already_there_is_refused_while_planning_when_the_call_names_it(s
 
 def test_what_the_source_calls_a_file_is_made_safe_or_refused(s):
     assert written(get(s, calls_it="../x:y.csv")) == [("x_y.csv", "x_y.csv")]
+    # a byte that is no UTF-8 (surrogateescape) can be in no file's name here, nor in JSON
+    assert written(get(s, calls_it="caf\udce9.csv")) == [("caf_xe9.csv", "caf_xe9.csv")]
     (error,) = get(s, calls_it="CON").errors
     assert error.code == "INVALID_NAME" and "to_name='" in error.hint
     # it is only told when the call names the file, so one that is no name stops nothing
@@ -178,8 +209,12 @@ def test_skip_leaves_what_is_there_and_reads_only_the_rest(s):
     written(get_all(s, "a.csv", to_name="x_{name}"))
     GetAll.got.clear()
     res = get_all(s, "a.csv", "b.csv", to_name="x_{name}", if_exists="skip")
-    assert written(res) == [("x_b.csv", "b.csv")] and GetAll.got == ["b.csv"]
-    assert res.report["skipped"] == ["a.csv"]
+    assert written(res) == [("x_a.csv", "a.csv"), ("x_b.csv", "b.csv")] and GetAll.got == ["b.csv"]
+    kept, came = res.report["files"]
+    # storage's row for a file it skips, but for the SHA-256: the file is not read
+    same = {**came, "source": "a.csv", "to_name": "x_a.csv", "action": "skipped"}
+    assert kept == {**same, "sha256": None}
+    assert came["action"] == "written" and res.report["bytes"] == 10
     assert get_all(s, "a.csv", "b.csv", to_name="x_{name}", if_exists="skip").ok
     assert GetAll.got == ["b.csv"]
 
@@ -187,22 +222,37 @@ def test_skip_leaves_what_is_there_and_reads_only_the_rest(s):
 def test_overwrite_reads_and_replaces_what_is_there(s):
     written(get_all(s, "a.csv", to_name="x.csv"))
     res = get_all(s, "b.csv", to_name="x.csv", if_exists="overwrite")
-    assert [f["action"] for f in res.report["files"]] == ["overwritten"] and held(
-        "x.csv"
-    ) == b"b.csv"
+    assert [f["action"] for f in res.report["files"]] == ["overwritten"]
+    assert held("x.csv") == b"0123456789"
 
 
 @pytest.mark.parametrize("if_exists", ["fail", "overwrite", "skip"])
-def test_two_files_of_one_name_are_refused_before_the_first_is_read(s, monkeypatch, if_exists):
+def test_two_files_of_one_name_are_refused_before_the_first_is_read(s, if_exists):
+    (error,) = get_all(s, "a.csv", "b.csv", to_name="one.csv", if_exists=if_exists).errors
+    assert error.code == "INVALID_PARAMS" and GetAll.got == []
+    assert "`a.csv` and `b.csv`" in error.message and "{name}" in error.hint
+
+
+@pytest.mark.parametrize(
+    "names", [("Day.csv", "x.csv", "day.CSV"), ("a:1.csv", "x.csv", "a_1.csv")]
+)
+def test_two_names_no_to_name_can_part_are_told_how_to_come(s, monkeypatch, names):
+    """The source's names are the ones told; its {name} would give both one name again."""
     monkeypatch.setattr(files, "NAMES_FOLD_CASE", True)
-    for names, to_name in (
-        (("Day.csv", "x.csv", "day.CSV"), None),
-        (("a.csv", "b.csv"), "one.csv"),
-    ):
-        (error,) = get_all(s, *names, to_name=to_name, if_exists=if_exists).errors
-        assert error.code == "INVALID_PARAMS" and GetAll.got == []
-        assert names[0] in error.message and names[-1] in error.message
-        assert "{name}" in error.hint
+    for to_name in (None, "new_{stem}{ext}"):
+        (error,) = get_all(s, *names, to_name=to_name).errors
+        assert f"`{names[0]}` and `{names[2]}`" in error.message
+        assert "{name}" not in error.hint and "call of its own" in error.hint
+    # two that can be no file's name are refused for the one to_name, not for their own
+    (error,) = get_all(s, "CON", "AUX", to_name="one.csv").errors
+    assert error.code == "INVALID_PARAMS" and "`CON` and `AUX`" in error.message
+    assert GetAll.got == []
+
+
+def test_a_dry_run_says_the_source_s_name_and_that_nothing_was_asked(s):
+    report = ok(get_all(s, "b:c.csv", dry_run=True)).report
+    assert [(w["source"], w["to_name"]) for w in report["would_write"]] == [("b:c.csv", "b_c.csv")]
+    assert "the box was asked nothing" in report["note"]
 
 
 @pytest.mark.skipif(files.NAMES_FOLD_CASE, reason="here the two names are one file")
@@ -215,3 +265,75 @@ def test_a_long_list_of_files_already_there_is_cut_and_counted():
     with pytest.raises(HandlerError, match=r"1500 file\(s\).*in/0000\.csv.* and \d+ more") as e:
         downloads.refuse_existing("raw", there)
     assert e.value.code == "FILE_EXISTS" and len(e.value.message) < 1000
+
+
+# -- one after another ----------------------------------------------------------------------------
+
+
+def codes(res) -> list[str]:
+    return [e.code for e in res.errors]
+
+
+def test_a_file_that_fails_does_not_stop_the_others_unless_it_is_alone(s):
+    res = get_all(s, "a", "b", "c", fails={"b": "DENIED"})
+    assert res.status is Status.PARTIAL and codes(res) == ["DENIED"]
+    assert GetAll.got == ["a", "c"] and (res.report["matched"], res.report["bytes"]) == (3, 20)
+    assert [f["to_name"] for f in res.report["files"]] == ["a", "c"]
+    alone = get_all(s, "b", fails={"b": "DENIED"})
+    assert alone.status is Status.FAILED and codes(alone) == ["DENIED"]
+    none = get_all(s, "b", "d", fails={"b": "DENIED", "d": "DENIED"})
+    assert none.status is Status.FAILED and codes(none) == ["DENIED", "DENIED"]
+    # one that is there and one that fails: something of the call is done
+    res = get_all(s, "a", "b", fails={"b": "DENIED"}, if_exists="skip")
+    assert res.status is Status.PARTIAL
+
+
+@pytest.mark.parametrize("code", ["GONE", "DISK_FULL", "TOO_MUCH_DATA"])
+def test_after_what_leaves_no_way_for_another_none_is_asked_for(s, code):
+    res = get_all(s, "a", "b", "c", "d", fails={"c": code})
+    assert res.status is Status.PARTIAL and codes(res) == [code] and GetAll.got == ["a", "b"]
+    (error,) = res.errors
+    assert "2 file(s) came and 2 did not" in error.hint and "--if-exists skip" in error.hint
+    assert codes(get_all(s, "a", "b", "c", "d", if_exists="skip")) == []
+    assert GetAll.got == ["a", "b", "c", "d"]
+
+
+def test_what_stopped_the_call_is_told_after_many_that_failed(s):
+    fails = {f"{n}": "DENIED" for n in range(30)}
+    res = get_all(s, *fails, "gone", "a", fails={**fails, "gone": "GONE"})
+    assert res.status is Status.FAILED and GetAll.got == []
+    assert codes(res) == ["DENIED"] * 19 + ["GONE", "MORE_FILES_FAILED"]
+    assert "11 more" in res.errors[-1].message
+
+
+def test_the_limits_are_the_call_s_not_each_file_s(s):
+    (error,) = get_all(s, *(f"{n}" for n in range(41))).errors
+    assert error.code == "TOO_MANY_FILES" and "41" in error.message
+    assert "box config's `max_files`" in error.hint and "'crm'" in error.message
+    ok = get_all(s, *(f"{n}" for n in range(3)), "odd")
+    assert ok.status is Status.SUCCESS and GetAll.rooms == [400, 390, 380, 370]
+
+
+def test_a_thousand_kept_files_are_shown_and_the_rest_counted(s, monkeypatch):
+    monkeypatch.setattr(downloads, "SHOWN_ROWS", 3)
+    names = [f"{n}.csv" for n in range(5)]
+    ok(get_all(s, *names))
+    res = ok(get_all(s, *names, "new.csv", if_exists="skip"))
+    assert [f["to_name"] for f in res.report["files"]] == [*names[:3], "new.csv"]
+    assert res.report["matched"] == 6
+    (warning,) = res.warnings
+    assert warning.code == "LIST_SHORTENED" and "5 file(s)" in warning.message
+    assert not ok(get_all(s, *names[:3], if_exists="skip")).warnings
+
+
+def test_a_name_that_can_be_no_file_s_says_which_and_the_others_come(s):
+    res = get_all(s, "a", "CON", "\x1b[2Jnul.csv")
+    assert codes(res) == ["INVALID_NAME"] and GetAll.got == ["a", "\x1b[2Jnul.csv"]
+    assert "`CON`" in res.errors[0].message and "to_name=" in res.errors[0].hint
+    assert [f["source"] for f in res.report["files"]] == ["a", "?[2Jnul.csv"]
+
+
+def test_a_source_s_name_is_shown_with_nothing_that_moves_a_cursor():
+    assert shown("a\x1b[2J\u202eb\r\n.csv") == "a?[2J?b??.csv"
+    assert shown("đơn hàng 1.csv") == "đơn hàng 1.csv"
+    assert shown("caf\udce9.csv") == "caf\\xe9.csv" and shown("\ud800") == "?"

@@ -15,7 +15,7 @@ from toft.core.classification import Classification
 from toft.core.shell import word
 from toft.core.tenant import toft_home
 from toft.dispatch import files as dispatch_files
-from toft.testing import add_profile, failed, inline_session, ok, plan_of
+from toft.testing import add_profile, failed, fill_disk, inline_session, ok, plan_of
 from toft_transfer.server import Entry, Kind, ServerFailed, Trouble
 
 from .conftest import SECRET, SETTINGS, add_sftp
@@ -42,6 +42,11 @@ def download(s, name: str, **params) -> ExecutionResult:
     return s.dispatch("transfer.download", profile="bank", name=name, **given)
 
 
+def rows(res: ExecutionResult) -> dict[str, str]:
+    """What each file of the report became, by the server's name for it."""
+    return {f["source"]: f["action"] for f in res.report.get("files", ())}
+
+
 @pytest.fixture(autouse=True)
 def held(server, bank, out) -> None:
     server.files = {
@@ -61,7 +66,7 @@ def test_one_file_with_its_size_and_sha256(s, server):
     }  # fmt: skip
     assert written() == {f"{row['to_dir']}/report.xlsx": DATA}
     assert res.classification == "internal" and temp_files() == []
-    assert (res.report["downloaded"], res.report["bytes"]) == (1, len(DATA))
+    assert (res.report["matched"], res.report["bytes"]) == (1, len(DATA))
     assert server.steps("folder") == []  # one file's folder need not be listed
     assert server.open_connections == 0
 
@@ -72,7 +77,7 @@ def test_every_file_a_pattern_matches(s, server):
     assert [f["source"] for f in res.report["files"]] == ["orders_1.csv", "orders_2.csv"]
     assert sorted(written().values()) == [b"id\n1\n", b"id\n2\n"]
     assert all(name.startswith("orders_") and "_2" in name for name in written())
-    assert (res.report["matched"], res.report["downloaded"], res.report["bytes"]) == (2, 2, 10)
+    assert (res.report["matched"], res.report["bytes"]) == (2, 10)
 
 
 def test_the_plan_grants_one_folder_and_connects_to_nothing(s, server):
@@ -116,9 +121,10 @@ def test_skip_downloads_only_the_rest(s, server):
     server.seen.clear()
     res = ok(download(s, "orders_*", if_exists="skip"))
     assert server.steps("open") == ["out/orders_2.csv"]
-    assert res.report["skipped"] == ["orders_1.csv"] and res.report["downloaded"] == 1
+    assert rows(res) == {"orders_1.csv": "skipped", "orders_2.csv": "written"}
+    assert res.report["bytes"] == 5  # what came
     assert written()["orders_1.csv"] == b"id\n1\n"
-    assert ok(download(s, "orders_*", if_exists="skip")).report["downloaded"] == 0
+    assert set(rows(ok(download(s, "orders_*", if_exists="skip"))).values()) == {"skipped"}
 
 
 def test_overwrite_replaces_them(s, server):
@@ -150,25 +156,26 @@ def test_a_dry_run_asks_the_server_nothing_and_writes_nothing(s, server):
 
 
 @pytest.mark.parametrize(
-    ("raw", "name"),
+    ("raw", "name", "said"),
     [
-        ("..\\..\\win.ini", "win.ini"),
-        ("../../etc/passwd", "passwd"),
-        ("C:\\Users\\x.csv", "x.csv"),
-        ("a:b*c?.csv", "a_b_c_.csv"),
-        ("a\x00b\r\n\x1b.csv", "a_b___.csv"),
-        ("end. . ", "end"),
-        ("\u0111\u01a1n.csv", "\u0111\u01a1n.csv"),
-        ("$(calc).csv", "$(calc).csv"),
+        ("..\\..\\win.ini", "win.ini", None),
+        ("../../etc/passwd", "passwd", None),
+        ("C:\\Users\\x.csv", "x.csv", None),
+        ("a:b*c?.csv", "a_b_c_.csv", None),
+        ("a\x00b\r\n\x1b.csv", "a_b___.csv", "a?b???.csv"),
+        ("end. . ", "end", None),
+        ("\u0111\u01a1n.csv", "\u0111\u01a1n.csv", None),
+        ("$(calc).csv", "$(calc).csv", None),
     ],
 )
-def test_a_name_keeps_its_last_part_made_safe(s, server, raw, name):
+def test_a_name_keeps_its_last_part_made_safe(s, server, raw, name, said):
+    """The report says the server's own name, with nothing that moves a cursor."""
     server.files = {f"out/{raw}": b"x"}
     server.folders = {"out"}
     if "/" in raw:
         server.extra = [Entry(raw, Kind.FILE, 1, NOON)]
     res = ok(download(s, "*", to_dir="in"))
-    assert list(written()) == [f"in/{name}"] and res.report["files"][0]["source"] == name
+    assert list(written()) == [f"in/{name}"] and list(rows(res)) == [said or raw]
 
 
 @pytest.mark.parametrize("raw", ["CON", "nul.csv", "..", ". .", "x" * 256, "COM1.txt", " "])
@@ -177,8 +184,8 @@ def test_a_name_that_can_be_no_file_s_is_invalid_name_and_the_rest_come(s, serve
     res = download(s, "*")
     assert res.status is Status.PARTIAL and len(written()) == 3
     (error,) = res.errors
-    assert error.code == "INVALID_NAME" and "on the server" in error.message
-    assert "to_name=" in error.hint and res.report["downloaded"] == 3
+    assert error.code == "INVALID_NAME" and f"`{raw}`" in error.message
+    assert "to_name=" in error.hint and len(rows(res)) == 3
 
 
 def test_two_names_that_are_one_on_windows_are_refused_before_the_first(s, server, monkeypatch):
@@ -249,7 +256,7 @@ def test_a_file_that_is_not_whole_is_not_kept_and_the_rest_come(s, server, node,
     res = download(s, "*")
     assert res.status is Status.PARTIAL and [e.code for e in res.errors] == [code]
     assert sorted(written()) == ["orders_2.csv", "report.xlsx"] and temp_files() == []
-    assert (res.report["matched"], res.report["downloaded"]) == (3, 2)
+    assert res.report["matched"] == 3 and len(rows(res)) == 2
 
 
 def test_a_file_that_never_ends_is_left_at_its_size(s, server):
@@ -296,7 +303,8 @@ def test_the_caps_count_what_is_still_to_come(s, server):
         ok(few.dispatch("storage.create", scope="exports", classification="internal"))
         failed(download(few, "*", if_exists="skip"), "TOO_MANY_FILES")
         ok(download(few, "[012].csv"))
-        assert ok(download(few, "*", if_exists="skip")).report["downloaded"] == 2
+        res = ok(download(few, "*", if_exists="skip"))
+        assert sorted(rows(res).values()) == ["skipped"] * 3 + ["written"] * 2
     with inline_session(
         tenant="small",
         modules=(toft_transfer.MODULE,),
@@ -306,7 +314,7 @@ def test_the_caps_count_what_is_still_to_come(s, server):
         ok(small.dispatch("storage.create", scope="exports", classification="internal"))
         failed(download(small, "*", if_exists="skip"), "TOO_MUCH_DATA")
         ok(download(small, "[012].csv"))
-        assert ok(download(small, "*", if_exists="skip")).report["downloaded"] == 2
+        assert ok(download(small, "*", if_exists="skip")).report["bytes"] == 10
 
 
 def test_a_file_that_fails_takes_no_room_while_the_others_come(s, server, monkeypatch):
@@ -348,31 +356,8 @@ def test_a_connection_lost_half_way_keeps_the_whole_files_and_says_how_to_go_on(
 
 
 def test_a_full_disk_stops_the_call(s, server, monkeypatch):
-    import errno
-
-    from toft.core.scoped_paths import ScopedPath
-
-    real = ScopedPath.open
-
-    def full(self, mode="r", **more):
-        sink = real(self, mode, **more)
-        if mode == "wb" and self.name.endswith("2.part"):
-
-            class Full:
-                def __enter__(self):
-                    sink.__enter__()
-                    return self
-
-                def write(self, data):
-                    raise OSError(errno.ENOSPC, "no space")
-
-                def __exit__(self, *exc):
-                    return sink.__exit__(*exc)
-
-            return Full()
-        return sink
-
-    monkeypatch.setattr(ScopedPath, "open", full)
+    fill_disk(monkeypatch, ends="2.part")
     res = download(s, "*")
     assert res.status is Status.PARTIAL and [e.code for e in res.errors] == ["DISK_FULL"]
-    assert "TOFT_HOME" in res.errors[0].hint and list(written()) == ["orders_1.csv"]
+    assert "orders_2.csv" in res.errors[0].message and "TOFT_HOME" in res.errors[0].hint
+    assert list(written()) == ["orders_1.csv"]

@@ -9,12 +9,10 @@ from collections.abc import Sequence
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.packages import download_command
 from toft.core.shell import word
-from toft.core.sizes import human_size
 from toft_transfer.credentials import key_unreadable
 from toft_transfer.server import HostKey, ServerFailed, Trouble
 
 FEATURE = "transfer[sftp]"
-SHOWN = 20  # names a message lists before "N more"
 _COMPARE = (
     "Ask the server's administrator for its fingerprint, by another way than this connection "
     "(on the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub)"
@@ -225,26 +223,6 @@ def list_too_long(profile: str, folder: str, seconds: float) -> HandlerError:
     )
 
 
-def too_many_files(profile: str, count: int, most: int) -> HandlerError:
-    return invalid(
-        "TOO_MANY_FILES",
-        f"profile {profile!r}: {count:_} files are to come, and one download brings {most:_} at "
-        "most",
-        "Give a narrower pattern (with --if-exists skip, the files already there don't count), or "
-        "raise the transfer config's `max_files`.",
-    )
-
-
-def too_much_data(profile: str, size: int, most: int) -> HandlerError:
-    return invalid(
-        "TOO_MUCH_DATA",
-        f"profile {profile!r}: the files come to {human_size(size)}, and one download brings "
-        f"{human_size(most)} at most",
-        "Give a narrower pattern (with --if-exists skip, the files already there don't count), or "
-        "raise the transfer config's `max_download_bytes`.",
-    )
-
-
 # -- one file -------------------------------------------------------------------------------------
 
 
@@ -268,15 +246,6 @@ def size_unknown(profile: str, path: str) -> HandlerError:
     )
 
 
-def disk_full(profile: str, path: str) -> HandlerError:
-    return HandlerError(
-        ErrorCategory.RESOURCE,
-        "DISK_FULL",
-        f"profile {profile!r}: the disk filled up while {path} was downloaded; it was not kept",
-        "Free space on the disk that holds TOFT_HOME, then try again.",
-    )
-
-
 def driver_missing() -> HandlerError:
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
@@ -285,18 +254,6 @@ def driver_missing() -> HandlerError:
         f"A runtime gets {word(FEATURE)} for a profile on sftp: download it while online "
         f"({download_command([FEATURE])}) and run the call again.",
     )
-
-
-def shown(name: str) -> str:
-    """A name the server gave, as a report or a message shows it: `?` stands for a character
-    that would move a terminal's cursor or change how the rest reads, and matches it when
-    the name is given as a pattern."""
-    return "".join(c if c.isprintable() else "?" for c in name)
-
-
-def listed(names: Sequence[str]) -> str:
-    rest = len(names) - SHOWN
-    return ", ".join(map(shown, names[:SHOWN])) + (f" and {rest} more" if rest > 0 else "")
 
 
 def place(folder: str) -> str:

@@ -1142,19 +1142,27 @@ def download_report(
                 "This is a toft bug: storage.write_file's report carries scope, rel_path, "
                 "size, sha256 and action. Report it with the run id.",
             )
-        folder, name = split_dir_name(str(report["rel_path"]))
         rows.append(
-            {
-                "source": params.get("source_name"),
-                "to_scope": report["scope"],
-                "to_dir": folder,
-                "to_name": name,
-                "size": report["size"],
-                "sha256": report["sha256"],
-                "action": report["action"],
-            }
+            download_row(
+                params.get("source_name"),
+                report["scope"],
+                str(report["rel_path"]),
+                size=report["size"],
+                sha256=report["sha256"],
+                action=report["action"],
+            )
         )
     return rows
+
+
+def download_row(
+    source: str | None, scope: str, path: str, *, size: int, sha256: str | None, action: str
+) -> dict[str, Any]:
+    """A file's row in a download's report: where it came from and what is at `path` in
+    `scope` now (`sha256` None: nobody read it)."""
+    folder, name = split_dir_name(path)
+    return {"source": source, "to_scope": scope, "to_dir": folder, "to_name": name,
+            "size": size, "sha256": sha256, "action": action}  # fmt: skip
 
 
 __all__ = [

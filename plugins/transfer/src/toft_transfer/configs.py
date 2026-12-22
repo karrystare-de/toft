@@ -13,7 +13,7 @@ from toft.core.config import ConnectorConfig, at_least
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import FetchConfig
 
-SFTP = "sftp"
+MODULE, SFTP = "transfer", "sftp"  # the module's name, and its platform's
 GIB = 1024**3
 MAX_TIMEOUT_S = 3600
 

@@ -1,6 +1,8 @@
 """What every plugin that connects with a profile does with the vault's answer
 (`vault.resolve`), so each says it in the same words: its level, its settings' refusals, a
-port, and a secret it needs and has not.
+port, and a secret it needs and has not. A plugin whose operations read one profile makes it a
+`Profile` with `planned_profile` in `plan()` and `job_profile` in the job, and a function that
+reads its own settings from the answer (`read`).
 
 A profile is tested while a call is planned, in main, so one that can't connect fails before a
 runtime is chosen or built. A refusal names the setting, never its value: a login typed in the
@@ -11,15 +13,57 @@ from __future__ import annotations
 
 import difflib
 import re
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, with_names
 from toft.core.shell import word
 
+if TYPE_CHECKING:
+    from toft.dispatch.handler import HandlerContext
+    from toft.dispatch.planner import Planner
+
+RESOLVE = "vault.resolve"  # a profile's platform and settings, never its secret
+SECRET = "vault.secret"
 PORT_FIX = "--settings port=N"
 _PORT = re.compile(r"[0-9]{1,9}")
+
+
+@dataclass(frozen=True)
+class Profile[S, C]:
+    """A profile as main resolved it, never its secret: its settings as its module reads them,
+    its connector values over their defaults, and its level."""
+
+    name: str
+    settings: S
+    config: C
+    level: Classification
+
+
+# a module's own reading of `vault.resolve`'s answer for a profile's name: it refuses another
+# platform, and settings or connector values that can't make a connection
+type ReadProfile[S, C] = Callable[[str, Mapping[str, Any]], Profile[S, C]]
+
+
+def planned_profile[S, C](
+    name: str, planner: Planner, read: ReadProfile[S, C], *, dry_run: bool = False
+) -> Profile[S, C]:
+    """A call's profile while planning, refused now for what its job would fail on. A
+    `dry_run` asks nothing of what the profile reaches, so it is resolved only: no secret is
+    fetched and no driver's feature added."""
+    return read(name, planner.ask(RESOLVE, name=name) if dry_run else planner.profile(name))
+
+
+def job_profile[S, C](name: str, context: HandlerContext, read: ReadProfile[S, C]) -> Profile[S, C]:
+    """The job's profile, as main resolved it (answered from the ticket)."""
+    return read(name, context.dispatch(RESOLVE, name=name).report)
+
+
+def job_secret(name: str, context: HandlerContext) -> str | None:
+    """The profile's secret (answered from the ticket), None for one that has none."""
+    return context.dispatch(SECRET, name=name).report["secret"]
 
 
 def level_of(resolved: Mapping[str, Any]) -> Classification:

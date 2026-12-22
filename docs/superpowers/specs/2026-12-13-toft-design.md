@@ -2979,7 +2979,9 @@ in `toft.dispatch` hold them *(call on the names)*.
   would lose one of them, and say nothing *(ticket 75)*. When only the job learns which files
   there are (a pattern over a remote folder), the job refuses them, and there too `fail` lists
   the files already there before anything is downloaded, and `skip` downloads only the rest
-  (`Delivery.already_there`).
+  (`Delivery.already_there`). The hint gives `to_name`'s `{name}` or `{stem}`, unless those are
+  the same for both (`a:1.csv` and `a_1.csv`): then a call for one with a `to_name` of its own,
+  and another for the rest.
 - **Every write goes through storage.** The processor writes into the call's temp scope.
   After the call, storage moves each file into place through a deferred `storage.write_file`
   with a folder grant (`path_under=to_dir`), one write per file. Temp scopes and `files/`
@@ -2993,7 +2995,10 @@ in `toft.dispatch` hold them *(call on the names)*.
   Main adds them to the report of every call that wrote files through storage, a `download`
   included, as `files`: rows of `source`, `to_scope`, `to_dir`, `to_name`, `size`, `sha256`
   and `action`, built by `download_report` from the `storage.write_file` effect reports when
-  it applies them.
+  it applies them. A download says nothing of how many files it wrote: a write can still be
+  refused, and only main knows. The files a job left as they were (`skip`) are rows too,
+  `skipped`, with the size and no SHA-256, since a nightly call would else read every file it
+  has: the first 1,000 of them, and `LIST_SHORTENED` for more.
 
 #### Format options *(call)*
 
@@ -3160,9 +3165,11 @@ also be called on its own.
   children, and `toft.dispatch.downloads.Delivery` is how a `download` writes, into a scope or
   for a shortcut. A module names its download (`FetchHandler.remote_file`). `downloads` also
   holds what every `download` shares when only the job learns what the source calls its file:
-  its params (`DownloadInto`), `fixed_name`, `source_name` and a dry run's `would_write`; and
-  `toft.dispatch.profiles` the refusals of a profile's settings (`port_setting`, `no_secret`,
-  ...). The limits
+  its params (`DownloadInto`), `fixed_name`, `source_name`, how a message shows a source's name
+  (`shown`) and a dry run's answer (`would_download`); a list of files brought one after another
+  within the call's limits (`Downloading` *(ticket 75)*); and
+  `toft.dispatch.profiles` a module's reading of its profile (`Profile`, `planned_profile`,
+  `job_profile`) and the refusals of its settings (`port_setting`, `no_secret`, ...). The limits
   (`max_rows`, `fetch_size`) are the calling module's, never files', and without the files
   plugin the call is `NEEDS_FILES`.
 - **A shortcut takes the read options** of `FileSource` (`format`, `columns`, `csv`, `excel`,
@@ -4951,8 +4958,8 @@ did about a scope or a lake inside a folder is gone.
     MiB of CSV (3:1) packs in 3.28 s against 3.12 s, random bytes 1.23 s against 1.21 s,
     and zeros 0.28 s (read once to measure, then stored) against 0.25 s deflated.
 - **Shared.** Both stage in a temp scope as `files.write` does (`dispatch.calls.own_temp`:
-  made, and discarded with a warning when storage can't). `writing.disk_full` and
-  `reading.BROKEN_HINT` are shared; `sources.refuse_lake` is public for pack, and unpack's
+  made, and discarded with a warning when storage can't). `toft.dispatch.files.disk_full`
+  (a download's too) and `reading.BROKEN_HINT` are shared; `sources.refuse_lake` is public for pack, and unpack's
   target refusal is it too, with its own reason and hint.
 
 ### db (`toft-db`)

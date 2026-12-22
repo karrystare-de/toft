@@ -150,6 +150,9 @@ the same way:
 | `settings_invalid(profile, what, fix)` | any other refusal (`SETTINGS_INVALID`); it names the setting, never its value |
 | `no_secret(profile, what)` | the profile needs a secret and has none (`vault.resolve`'s `has_secret` says so while planning) |
 | `level_of(resolved)`, `level_from(profile)` | the level of what is read through it, and what a refusal says set that level |
+| `Profile` | the profile as the module reads it: its name, `settings`, connector `config` and level, never its secret. A module names its own: `BoxProfile = Profile[BoxSettings, BoxConfig]`, and writes `read_profile(name, resolved)`, which makes one of `vault.resolve`'s answer |
+| `planned_profile(name, planner, read_profile, dry_run=)` | it in `plan()`: refused now for what the job would fail on (a dry run fetches no secret) |
+| `job_profile(name, context, read_profile)`, `job_secret(name, context)` | it in the job, and its secret |
 
 What a job makes of a secret (a token, a header's base64) goes to `self.context.mark_secret(...)`
 before it is used, so no output can hold it. `plugins/httpapi/` (`settings.py`, `engines.py`) and
@@ -230,8 +233,8 @@ mix in `DownloadInto` (`to_scope`, `to_dir`, `to_name`, `if_exists`, `dry_run`,
 
 ```python
 from toft.dispatch import Delivery, Handler, Outcome, Planner, Request
-from toft.dispatch.downloads import DownloadInto, would_write
-from toft.dispatch.profiles import level_from, level_of
+from toft.dispatch.downloads import Downloading, DownloadInto, would_download
+from toft.dispatch.profiles import job_profile, level_from, planned_profile
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -251,35 +254,34 @@ class Download(Handler):
 
     @classmethod
     def plan(cls, params, planner):
-        level = level_of(planner.profile(params.profile))
+        profile = planned_profile(params.profile, planner, read_profile, dry_run=params.dry_run)
         planner.download_targets(
-            params, classification=level, level_from=level_from(params.profile)
+            params, classification=profile.level, level_from=level_from(params.profile)
         )
 
     def on_handle(self, request):
-        level = level_of(self.context.dispatch("vault.resolve", name=...).report)
-        if request.params.dry_run:  # it has no secret: nothing is asked of the server
-            return Outcome(report={"dry_run": True, "would_write": would_write(request, [None])})
-        names = ...  # connect, and list the files `name` matches; none is a refusal
-        delivery = Delivery(self.context, request, classification=level)
-        delivery.refuse_many(names)  # MULTIPLE_FILES in a shortcut, before the first byte
-        there = delivery.already_there(names)  # FILE_EXISTS, or with `skip` what to leave out
-        for name in names:
-            if name in there:
-                continue
-            staged = delivery.staging()
-            with staged.open("wb") as sink:
-                ...  # stream the file into it
-            delivery.put(staged, name)  # the source's name; made safe, or `to_name`'s
-        return Outcome(report={"dry_run": False})
+        p = request.params
+        profile = job_profile(p.profile, self.context, read_profile)
+        if p.dry_run:  # it has no secret: nothing is asked of the server
+            return would_download(request, [None], "the server")
+        delivery = Delivery(self.context, request, classification=profile.level)
+        done = Downloading(
+            delivery, profile=p.profile, max_files=..., max_bytes=..., last=("BOX_GONE",)
+        )
+        with connected(profile, self.context) as box:
+            found = box.files(p.name)  # each has a `name` and a `size`; none is a refusal
+            delivery.refuse_many([f.name for f in found])  # MULTIPLE_FILES in a shortcut
+            done.take(found, lambda file, sink, room: box.read(file, sink, room))
+        return done.outcome({"profile": p.profile}, profile.level)
 ```
 
-The report's `files` rows are main's to add. When the source names its file only as it answers
-(a web server, or a folder a pattern is matched in), `fixed_name` and `source_name` say what the
-plan can refuse and what the job must, and `already_there` refuses in the job, before the first
-byte, two files written to one name and the ones already in the scope:
-see [the dispatch README](../src/toft/dispatch/README.md), "Files: sources and targets", and
-`plugins/httpapi/src/toft_httpapi/handlers.py`.
+`Downloading` holds the call to its limits and brings one file after another: what it can refuse
+before the first byte it does (two files written to one name, the ones already in the scope),
+and one that fails does not stop the others unless its code is in `last`. The report's `files`
+rows are main's to add. A call that brings one file whose name the source gives only as it
+answers (a web server) uses `Delivery` itself: see
+[the dispatch README](../src/toft/dispatch/README.md), "Files: sources and targets", and
+`plugins/httpapi/src/toft_httpapi/handlers.py`; `plugins/transfer/` is the example of many.
 
 ### A remote file as rows: a shortcut
 

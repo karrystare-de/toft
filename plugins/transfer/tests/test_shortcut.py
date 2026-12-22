@@ -50,7 +50,7 @@ def test_a_file_is_read_with_files_options_and_gone_afterwards(s, server):
     res = ok(fetch(s, "orders_1.csv", csv={"delimiter": ";"}, columns=["note"]))
     assert res.value.to_pylist() == [{"note": "a"}, {"note": "b"}]
     assert res.classification == "internal" and temp_scopes() == []
-    assert (res.report["downloaded"], res.report["matched"]) == (1, 1)
+    assert res.report["matched"] == 1 and "files" not in res.report  # none in a scope
     assert server.steps("open") == ["out/orders_1.csv"] and server.open_connections == 0
 
 

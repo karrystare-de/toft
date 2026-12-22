@@ -5,7 +5,6 @@ much of it comes each have a limit or are compared, and a link is never followed
 from __future__ import annotations
 
 import contextlib
-import errno
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -13,9 +12,10 @@ from fnmatch import fnmatchcase
 from typing import IO
 
 from toft.core.errors import HandlerError
+from toft.dispatch.downloads import shown, too_much_data
 from toft.dispatch.files import is_pattern
 from toft_transfer import errors
-from toft_transfer.configs import TransferConfig
+from toft_transfer.configs import MODULE, TransferConfig
 from toft_transfer.paths import file_path, folder_path
 from toft_transfer.server import Entry, Kind, ServerFailed, Sftp, Trouble
 
@@ -85,7 +85,7 @@ class Remote:
     def read(self, folder: str, name: str, sink: IO[bytes], room: int) -> int:
         """Read the file into `sink` and return its size, which is what the server says of
         the open file and what came; `room` is how much may."""
-        said = errors.shown(name)
+        said = shown(name)
         path = file_path(folder_path(self._base_dir, folder), name)
         with self._step(said), self._sftp.open(path) as file:
             if file.kind not in _FILES:
@@ -95,18 +95,13 @@ class Remote:
                 raise errors.size_unknown(self.profile, said)
             if size > room:
                 most = self._limits.max_download_bytes
-                raise errors.too_much_data(self.profile, most - room + size, most)
+                raise too_much_data(MODULE, self.profile, most - room + size, most)
             came = 0
             for piece in file.chunks():
                 came += len(piece)
                 if came > size:  # it grows: it is still being written, or never ends
                     raise errors.size_mismatch(self.profile, said, size, None)
-                try:
-                    sink.write(piece)
-                except OSError as exc:
-                    if exc.errno != errno.ENOSPC:
-                        raise
-                    raise errors.disk_full(self.profile, said) from None
+                sink.write(piece)
             if came != size:
                 raise errors.size_mismatch(self.profile, said, size, came)
             return size
@@ -142,11 +137,11 @@ class Remote:
     def _nothing(self, folder: str, name: str, entries: Sequence[Entry] | None) -> HandlerError:
         names = None
         if entries is not None:
-            names = [errors.shown(e.name) for e in entries if e.kind in _FILES]
+            names = [shown(e.name) for e in entries if e.kind in _FILES]
         return errors.nothing_matches(self.profile, folder, name, names)
 
     def _not_a_file(self, folder: str, entry: Entry) -> HandlerError:
-        path = file_path(folder or ".", errors.shown(entry.name))
+        path = file_path(folder or ".", shown(entry.name))
         return errors.not_a_file(self.profile, path, _WHAT[entry.kind])
 
     @contextmanager
