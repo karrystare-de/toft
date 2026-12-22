@@ -49,6 +49,7 @@ Each field says the rest in its `metadata`:
 | `choices` | Params | `False`: a `Literal` field takes any text on the command line, and `process` says what it takes |
 | `command_line` | Params | `False`: no argument of its own; `prepare` or a program fills it in |
 | `by_hand` | Params | a function of the given values that fills the field in when it is not given; its docstring says how, for the README |
+| `unrecorded` | Params | it holds data, not what to do with it: toft's run history keeps how many it was given, never the values |
 | `range` | both | `(low, high)`: a `.env` value outside it is `BAD_SETTING`, naming the key and the range |
 | `seconds` | both | a `.env` value is a number of seconds above 0 |
 | `secret` | Config | never shown: scrubbed from every message |
@@ -192,7 +193,10 @@ from Python". The rest still use `work(ctx)` (step 3 below) until they gain it.
 
    The sample utility in `toolkit/tests/kit_samples.py` shows all of these.
 4. **Write `.env`** with a comment above each key and empty values.
-5. **Add a row** to the Utilities table in [`../README.md`](../README.md).
+5. **Add a row** to the Utilities table in [`../README.md`](../README.md), and give toft what it
+   reads: `[tool.kit.interface]` (above) in the kit's `pyproject.toml`, and its dependencies as
+   an extra of the toolkit plugin, with `uv run python scripts/gen_kit_extras.py && uv lock`
+   from the repository's root.
 6. **Add notes** to `UTIL_NOTES` in `template/readme_notes.py`, then run
    `uv run python template/gen_readmes.py`.
 7. **Write tests** in `<name>/tests/test_<name>.py` with real inputs: call

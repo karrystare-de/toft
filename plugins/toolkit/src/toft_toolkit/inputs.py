@@ -167,6 +167,8 @@ def _outside(given: Given, request: Request | None) -> File:
     except HandlerError as exc:
         if given.param != "outside":
             exc.message = exc.message.replace("`outside`", f"`{given.param}`")
+            if exc.code == "FILE_NOT_FOUND":  # as likely a file in a scope, its scope left out
+                exc.hint = f"For a file in a scope, give SCOPE:DIR/NAME. {exc.hint}"
         raise
     return File(given, path.os_path_to_read(), path.name, path.name, DEFAULT_LEVEL)
 

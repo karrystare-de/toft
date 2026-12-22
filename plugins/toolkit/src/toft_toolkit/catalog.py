@@ -87,7 +87,7 @@ def _missing() -> HandlerError:
 _NOT_KEPT = {"COMMAND_FAILED": "a program that builds the bundle failed"}
 _COMMANDS = (
     (re.compile(r"\bkit cache clean\b"), "toft toolkit cache --clean all"),
-    (re.compile(r"\bkit (list|show|bundle|verify|doctor)\b"), r"toft toolkit \1"),
+    (re.compile(r"\bkit (?=(?:list|show|bundle|verify|doctor)\b)"), "toft toolkit "),
     (re.compile(r"\btoft toolkit doctor\b"), "toft toolkit doctor --network"),
 )
 

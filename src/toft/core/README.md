@@ -750,6 +750,8 @@ What it can't see, so a review must:
 - an annotation that lies (`x: ScopedPath = root + "x"`): the checker believes it;
 - a `str` param handed to a library (`pq.write_table(t, p.target)`): a field typed `str` may
   hold a path, and only text the checker can read (`"/etc/x"`, `f"{root}/x"`) is one;
+- a params class made while toft runs: the toolkit plugin makes a kit's from its script
+  (`toft_toolkit/params.py`), so the `OutsidePath` it gives each input file is not listed;
 - an attribute named like a path field (`target`) of another class in the owner's files:
   attributes are matched by name, not by type;
 - a method of an object a library made (`frame.to_csv(root + "/x.csv")`): only functions

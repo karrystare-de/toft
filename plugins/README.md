@@ -79,14 +79,22 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
     `light main` job, which installs every workspace package with no extras, imports it
     with its drivers missing;
   - `tests/unit/core/test_first_party.py` checks all of this for every plugin
-    `FIRST_PARTY` names, so a new one needs no install test of its own.
+    `FIRST_PARTY` names, so a new one needs no install test of its own;
+  - its extras are named in the root's `all` extra, which `uv sync --all-packages --extra all`
+    installs for the checks and the tests. Nothing syncs `--all-extras`: `plugins/toolkit` has
+    an extra for each of the toolkit's kits.
+- `plugins/toolkit` alone imports `toft_kit`, the toolkit's own package, for `bundle`, `verify`
+  and `cache`. `scripts/gen_kit_extras.py` writes its extras from the kits' `pyproject.toml`
+  files, and the ones that clash into the root's `[tool.uv] conflicts`; CI runs it with
+  `--check`.
 
 ## The README
 
 A plugin's README is generated above its notes markers from `[tool.toft]` (title, summary,
 module, tags and features) and its `MODULE`'s operations, in a table of each operation's
-name, where it runs, its tier and its help (the first line of the handler's docstring). Write
-your own text between the notes markers at the end; it is kept. After you change
+name, where it runs, its tier and its help (the first line of the handler's docstring). A
+plugin that makes operations from files of its own, as `plugins/toolkit` does from the kits,
+names them in `[tool.toft.made]` (`name` and `help`): they are one row. Write your own text between the notes markers at the end; it is kept. After you change
 `pyproject.toml` or an operation, regenerate it:
 
 ```sh

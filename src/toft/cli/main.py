@@ -67,6 +67,7 @@ from toft.dispatch.files import split_dir_name
 from toft.session import operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
+MOST_CHOICES = 40  # an error lists at most so many: with more, only the help does
 REST = "rest_of_operation"  # argparse dest of the words after a `params_of` field's operation
 
 
@@ -121,11 +122,14 @@ class Parser(argparse.ArgumentParser):
         hint = f"Run: {self.own or self.prog} --help"
         m = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
         if m and not message.startswith("argument -"):  # a sub-command: its name is no value
-            near = difflib.get_close_matches(m[1], re.findall(r"[\w.-]+", m[2]), n=1)
+            choices = re.findall(r"[\w.-]+", m[2])
+            near = difflib.get_close_matches(m[1], choices, n=1)
             if near:
                 hint = f"Did you mean `{near[0]}`? {hint}"
             moved = moved_hint(f"{self.prog.rpartition(' ')[2]}.{m[1].replace('-', '_')}")
             hint = moved or hint  # its old name: where it went, not a close one
+            if len(choices) > MOST_CHOICES:  # the toolkit has one for each kit
+                message = f"{message[: m.start()]}invalid choice: '{m[1]}' (of {len(choices)})"
         raise ArgError(_without_values(message), hint)
 
 

@@ -36,5 +36,64 @@ Plugin `toft-toolkit` (import `toft_toolkit`), module `toolkit`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- (none yet)
+A **kit** is a script in `toolkit/tools/` or `toolkit/utils/` that also runs with no toft at
+all. Here each is an operation, so its files come from storage, its secrets from the vault, and
+the call is in run history.
+
+```sh
+toft toolkit list                                              # the kits, and whether toft can run each
+toft toolkit csvdoctor raw orders.csv                          # what is wrong with a CSV
+toft toolkit csvdoctor raw orders.csv --to-scope work          # and write a repaired copy
+toft toolkit fixedwidth raw core.txt --layout raw:layout.csv --to-scope work --to-name "{stem}.csv"
+toft vault add papers --platform pdftools                      # asks for the PDF password
+toft toolkit pdftools text raw:a.pdf --to-scope work --to-name a.txt --profile papers
+```
+
+In a notebook: `s.toolkit.csvdoctor(scope="raw", name="orders.csv")`.
+
+### Which kits run
+
+`toft toolkit list` has a column `ready`. A kit is ready when its script has the interface
+(`Config`, `Params` and `process`; see `toolkit/utils/README.md`). Calling another is
+`KIT_NOT_READY`, and the hint is the command that runs it on its own.
+
+A kit whose packages main has (the standard library, requests, cryptography, defusedxml, DuckDB
+and pyarrow) runs in main. Any other runs in a runtime, which gets the kit's packages on its
+first call, or ahead of time with `toft runtimes install NAME --kit pdftools`. Two kits whose
+packages can't be installed together get a runtime each, and the call says so.
+
+### Files
+
+- **Input.** `SCOPE NAME`, or `--outside PATH` for a file that is in no scope. A second input
+  (fixedwidth's `--layout`), and each file of a kit that takes several, is `SCOPE:DIR/NAME`;
+  without a scope it is a path outside toft. A file with another name (a hard link) is refused.
+- **Output.** `--to-scope`, `--to-dir`, `--to-name` and `--if-exists`, as `toft files write`
+  has them. `--to-name` names the kit's main file; its others (a log, a rejects file) keep
+  the names the kit gives them. The kit writes in a temp scope, and its files are moved when
+  it is done, so a call that fails leaves none of them.
+- **Levels.** The files get the highest level among the inputs and the profile. A scope below
+  it is refused, unless `--allow-classification` says otherwise.
+- `KIT_OUTPUT_REFUSED`: the kit made a file whose name storage doesn't take (`CON`, `../x`),
+  two that are one on Windows, a link, or one outside its folder. Nothing was moved.
+
+### Settings and secrets
+
+A kit's settings are a vault profile's, by name; `toft vault add NAME --platform KIT` asks for
+them. Its secret is the profile's. The kit gets both as Python values: they are on no command
+line and in no environment variable, and what the kit says is searched for the secret before it
+is shown. A kit with several secrets takes them from one JSON secret, such as
+`{"token": "...", "other": "..."}`; a secret that is not such an object is `KIT_NOT_READY`.
+
+### What run history keeps
+
+The call's params, but for the fields a kit marks as data (regextest's lines), and an error's
+code, meaning and fix. What a kit found or said (`said`, `warnings`, its result) may hold your
+data, so you see it once, in the report, and it is not kept.
+
+### Bundles
+
+`toft toolkit bundle csvdoctor` builds a zip that runs on a machine with no toft, in `dist/` of
+the plugin's own scope or in a scope of yours (`--to-scope`). `verify` tests a zip before you
+hand it on; `cache` shows and deletes what bundles were built from. A bundle downloads uv,
+Python and packages, so it needs the network the first time.
 <!-- notes: end -->

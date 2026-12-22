@@ -3,14 +3,27 @@ and moved into place, in main and in a job alike."""
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
+from toft.api import Item
 from toft.contracts import Status
 from toft.session import operations
 from toft.testing import plan_of
 from toft_toolkit.module import module_of
 
-from .toolkit_helpers import error, folder, left_nothing, make_kit, ok, put, temp_scopes, tree
+from .toolkit_helpers import (
+    as_json,
+    error,
+    folder,
+    left_nothing,
+    make_kit,
+    ok,
+    put,
+    temp_scopes,
+    tree,
+)
 
 UPPER = """
 def beside(given):
@@ -69,11 +82,13 @@ def test_a_kit_reads_a_scopes_file_and_its_outputs_are_moved_into_a_scope(kits, 
 def test_a_kit_reads_a_file_outside_toft(kits, start, tmp_path, needs):
     make_kit(kits, "upper", UPPER, dependencies=needs, interface="writes = true")
     s = start()
-    given = tmp_path / "mine.txt"
+    given = tmp_path / "FOLDER-OUTSIDE" / "mine.txt"
+    given.parent.mkdir()
     given.write_text("abc", encoding="utf-8")
 
     res = ok(s.dispatch("toolkit.upper", outside=str(given), to_scope="work", to_name="o.txt"))
-    assert res.report["file"] == "mine.txt" and str(tmp_path) not in str(res.report)
+    assert res.report["file"] == "mine.txt"
+    assert "FOLDER-OUTSIDE" not in as_json(res)
     assert tree(folder(s, "work")) == {"mine.log": "done", "o.txt": "ABC"}
 
 
@@ -240,6 +255,31 @@ def test_a_kit_reads_several_files_from_scopes_and_outside(kits, start, tmp_path
     }
 
 
+@PLACES
+def test_a_second_input_without_its_scope_says_how_to_name_one(
+    kits, start, tmp_path, monkeypatch, needs
+):
+    make_kit(kits, "join", JOIN, dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "a")
+    monkeypatch.chdir(tmp_path)
+    parts = ["raw:a.txt", "b.txt"]
+    e = error(s.dispatch("toolkit.join", word="and", parts=parts), "FILE_NOT_FOUND")
+    assert "`parts 2`" in e.message and "b.txt" not in e.message
+    assert "SCOPE:DIR/NAME" in e.hint and "outside toft" in e.hint
+
+
+@PLACES
+def test_a_file_with_another_name_is_refused(kits, start, tmp_path, needs):
+    """A hard link: writing one name changes what the other holds."""
+    make_kit(kits, "join", JOIN, dependencies=needs, interface="writes = true")
+    s = start()
+    os.link(put(s, "a.txt", "a"), tmp_path / "twin.txt")
+    for given in ("raw:a.txt", str(tmp_path / "twin.txt")):
+        e = error(s.dispatch("toolkit.join", word="and", parts=[given]), "HARD_LINKED_FILE")
+        assert "twin.txt" not in e.message
+
+
 def test_two_outside_files_of_one_name_are_refused_in_a_job_alone(kits, start, tmp_path):
     """A job reads copies in one folder; in main each is read where it is."""
     make_kit(kits, "join", JOIN, interface="writes = true")
@@ -326,6 +366,52 @@ def test_a_kits_own_error_keeps_its_code_and_what_is_always_true_of_it(kits, sta
     assert e.message == "kit fixer: The file is empty"
     assert ".env" not in e.hint and "toft toolkit fixer --help" in e.hint
     assert res.report["said"] == "raw:nothing.csv is empty."
+
+
+@pytest.mark.parametrize(
+    ("needs", "fix"),
+    [([], "uv sync --extra main"), (FAR, "toft runtimes reset")],
+    ids=["main", "job"],
+)
+@pytest.mark.parametrize("code", ["DRIVER_MISSING", "DRIVER_LOAD_FAILED"])
+def test_a_package_the_kit_could_not_load_says_how_to_install_it_again(
+    kits, start, needs, fix, code
+):
+    """The kits' shared block raises it, so no kit's own table has it."""
+    script = f"""
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    pass
+
+
+def process(config, params):
+    raise UtilError("{code}", 4, "The segno package is not installed.", "Run with `uv run`.")
+"""
+    make_kit(kits, "codes", script, dependencies=needs, interface="")
+    res = start().dispatch("toolkit.codes")
+    e = error(res, code)
+    assert "a package it needs" in e.message and "segno" not in e.message
+    assert fix in e.hint and "--help" not in e.hint
+    assert res.report["said"] == "The segno package is not installed."
+
+
+@PLACES
+def test_a_field_that_holds_data_is_not_kept_in_run_history(kits, start, needs):
+    script = """
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    lines: tuple[str, ...] = field(default=(), metadata={"unrecorded": True})
+
+
+def process(config, params):
+    return {"count": len(params.lines)}
+"""
+    make_kit(kits, "count", script, dependencies=needs, interface="")
+    s = start()
+    res = ok(s.dispatch("toolkit.count", lines=["MARKER-VALUE-1", "b"]))
+    assert res.report["count"] == 2
+    run = ok(s.dispatch("runs.show", run_id=res.run_id)).report
+    assert "MARKER-VALUE-1" not in repr(run) and "2" in repr(run["params"]["lines"])
 
 
 def tricky(body: str) -> str:
@@ -415,6 +501,17 @@ def test_a_stop_from_the_keyboard_leaves_no_temp_scope(kits, start, needs):
     assert tree(folder(s, "work")) == {} and temp_scopes(s) == []
 
 
+@PLACES
+def test_a_disk_the_kit_filled_is_said_and_leaves_no_part_of_a_file(kits, start, needs):
+    """toft moves a kit's files into place, on one disk, so only the kit's own writes fill it."""
+    script = tricky("(out / 'a').write_text('MARKER')\nraise OSError(28, 'No space left', 'x')")
+    make_kit(kits, "tricky", script, dependencies=needs, interface="writes = true")
+    s = start()
+    e = error(s.dispatch("toolkit.tricky", to_scope="work"), "DISK_FULL")
+    assert "tricky" in e.message and tree(folder(s, "work")) == {}
+    left_nothing(s, "No space left", "MARKER")
+
+
 ODD = """
 @dataclass(frozen=True, kw_only=True)
 class Params:
@@ -428,6 +525,23 @@ def process(config, params):
     return {"nan": float("nan"), 1: Path("a"), "set": {1}, "none": None, "deep": deep,
             "said": "mine", "classification": "public"}
 """
+
+
+@PLACES
+def test_a_facade_gives_a_kits_report_as_an_item(kits, start, needs):
+    """Also one that is a list of records alone, so a kit's report is always read one way."""
+    script = """
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    pass
+
+
+def process(config, params):
+    return {"rows": [{"a": 1}, {"a": 2}]}
+"""
+    make_kit(kits, "rows", script, dependencies=needs, interface="")
+    found = start().toolkit.rows()
+    assert type(found) is Item and found["rows"] == [{"a": 1}, {"a": 2}]
 
 
 def test_a_result_no_json_holds_is_told_as_text(kits, start):

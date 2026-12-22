@@ -210,5 +210,11 @@ values could be committed.
 
 - **`kit`** (`toolkit/src/toft_kit/`): `kit list`, `show`, `bundle`, `verify`, `cache` and
   `doctor`. It finds kits here when run inside a checkout, or in the copy installed with it.
-- **toft** (later): a toolkit plugin will offer the same commands through toft's dispatcher.
-  It is not built yet; when it is, a new tool will need no change there.
+- **toft**: the toolkit plugin ([`plugins/toolkit`](../../plugins/toolkit/README.md)) has the same
+  commands, and an operation for each kit. It reads this folder, so a new tool needs no code
+  there: only its extra, which a script writes. After you add a kit or change its
+  `dependencies`, run this from the repository's root and commit both files:
+
+  ```sh
+  uv run python scripts/gen_kit_extras.py && uv lock
+  ```

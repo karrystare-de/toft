@@ -28,12 +28,18 @@ from toft_toolkit.script import failure_code
 # the report's own keys: a kit's result of one of these names is under `kit_<name>`
 OWN_KEYS = frozenset({"files", "file_count", "effects", "classification", "dry_run", "said"})
 WARNINGS = "warnings"
+SAID = "What the kit said is in the report, under `said`."  # the end of an error's hint
 MAX_DEPTH = 40  # of a result's lists and mappings, one in another; deeper is said, not shown
 # the exit codes kits share (toolkit/utils/README.md), as an error's category
 _CATEGORY = {
     2: ErrorCategory.INVALID_INPUT,
     3: ErrorCategory.PERMISSION,
     4: ErrorCategory.UNSUPPORTED,
+}
+# what the kits' shared block raises for a package (`need`), so no kit's table has it
+_PACKAGE = {
+    "DRIVER_MISSING": "a package it needs is not installed",
+    "DRIVER_LOAD_FAILED": "a package it needs could not be loaded",
 }
 # a hint that only helps someone who runs the script: its command, or its .env and the keys there
 _STANDALONE = re.compile(r"uv run|\.env\b|\.py\b|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b")
@@ -120,20 +126,27 @@ def failure(shape: Shape, exc: Any, *, profile: bool) -> HandlerError:
     code = failure_code(getattr(exc, "code", None))
     known = shape.script.failures.get(code)
     kit = shape.kit
-    meaning = known.meaning.rstrip(".") if known is not None else "it stopped"
-    return HandlerError(
-        _CATEGORY.get(getattr(exc, "exit_code", 1), ErrorCategory.EXTERNAL),
-        code,
-        f"kit {kit.name}: {meaning}",
-        _hint(shape, known.hint if known is not None else "", profile=profile),
-    )
+    if known is not None:
+        meaning, hint = known.meaning.rstrip("."), _hint(shape, known.hint, profile=profile)
+    elif code in _PACKAGE:
+        meaning, hint = _PACKAGE[code], f"{_install(kit)}. {SAID}"
+    else:
+        meaning, hint = "it stopped", _hint(shape, "", profile=profile)
+    category = _CATEGORY.get(getattr(exc, "exit_code", 1), ErrorCategory.EXTERNAL)
+    return HandlerError(category, code, f"kit {kit.name}: {meaning}", hint)
+
+
+def _install(kit: Kit) -> str:
+    """How a kit gets its packages back, where it runs."""
+    if kit.runs_in == "main":
+        return "Install main's packages again: uv sync --extra main"
+    return "Build the runtime it ran in again: toft runtimes reset"
 
 
 def _hint(shape: Shape, hint: str, *, profile: bool) -> str:
     kit = shape.kit
-    said = "What the kit said is in the report, under `said`."
     if hint and _STANDALONE.search(hint) is None:
-        return f"{shape.in_toft(hint).rstrip('.')}. {said}"
+        return f"{shape.in_toft(hint).rstrip('.')}. {SAID}"
     see = f"See what it takes: toft toolkit {kit.name} --help."
     assert kit.marks is not None
     takes = any(name == PROFILE for name in shape.params_cls.__dataclass_fields__)
@@ -142,7 +155,7 @@ def _hint(shape: Shape, hint: str, *, profile: bool) -> str:
             f" Its settings and its secret come from a profile: pass profile=NAME (toft vault "
             f"add NAME --platform {kit.marks.platform} makes one)."
         )
-    return f"{see} {said}"
+    return f"{see} {SAID}"
 
 
 def stopped(kit: Kit, exc: BaseException, line: str) -> HandlerError:

@@ -91,6 +91,7 @@ uv run toft --version                  # prints toft's version
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/architecture.py                 # the import boundary (AGENTS.md)
 uv run python scripts/gen_plugin_readmes.py --check   # every plugin's README is current
+uv run python scripts/gen_kit_extras.py --check       # every kit has its extra in plugins/toolkit
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
 ```
 

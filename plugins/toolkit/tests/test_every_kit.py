@@ -205,3 +205,9 @@ def test_the_watcher_sees_a_script_that_is_loaded(tmp_path):
     (line,) = [x for x in done.stderr.splitlines() if x.startswith("RESULT ")]
     scripts = json.loads(line.removeprefix("RESULT "))["toolkit splitfile --help"][1]
     assert {Path(s).name.partition(".")[0] for s in scripts} == {"splitfile"}
+
+
+def test_a_kits_name_typed_wrong_says_the_close_one_and_not_all_of_them(cli):
+    code, out, err = cli("toolkit", "csvdocter")
+    assert code == 2 and "Did you mean `csvdoctor`?" in err
+    assert "'csvdocter'" in err and "zookeeper" not in out + err and len(err) < 300
