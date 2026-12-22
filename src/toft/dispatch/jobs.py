@@ -78,8 +78,10 @@ def read_result(folder: str) -> RuntimeResult | None:
 
 def open_log(folder: str) -> IO[bytes]:
     """The job's log in its temp scope `folder`, open to read as its worker writes it: what
-    a live call follows. OSError, or the scope's HandlerError, when it can't be opened."""
-    return (temp_scope(folder, writable=False) / LOG_FILE).open("rb")
+    a live call follows. Its reader never keeps the temp scope: the call that waits for the
+    job discards it as the job ends. OSError, or the scope's HandlerError, when it can't be
+    opened."""
+    return (temp_scope(folder, writable=False) / LOG_FILE).open("rb", shared=True)
 
 
 def log_chunks(folder: str) -> Iterator[str]:
@@ -91,7 +93,7 @@ def log_chunks(folder: str) -> Iterator[str]:
         return
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     try:
-        with (temp_scope(folder, writable=False) / LOG_FILE).open("rb") as source:
+        with open_log(folder) as source:
             while piece := source.read(LOG_CHUNK):
                 yield decoder.decode(piece)
     except FileNotFoundError:

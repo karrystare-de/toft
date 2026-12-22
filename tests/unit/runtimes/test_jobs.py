@@ -26,7 +26,7 @@ from toft.core.processes import ProcessIdentity
 from toft.core.tenant import toft_home
 from toft.dispatch import Dispatcher, RunStart
 from toft.dispatch.channel import result_payload
-from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, write_result
+from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, open_log, write_result
 from toft.dispatch.values import temp_scope
 from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
@@ -200,6 +200,21 @@ def test_a_job_cancelled_from_another_session_ends_its_call_cancelled(make_d, d,
     e = err(other.dispatch("runs.cancel", run_id=job.run_id), "NOT_A_RUNNING_JOB")
     assert "toft runs show" in e.hint
     after()
+
+
+def test_a_log_open_as_its_job_ends_keeps_no_temp_scope(make_d, d, spawns):
+    """`toft runs cancel` and `toft runs log` read the log of a job from another process, just
+    as the call that waits for the job gives its temp scope back."""
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "real"
+    thread, box = in_a_thread(d, "echo.wait", name="never", say="hello", seconds=WAIT_S)
+    job = wait_for_a_running_job()
+    with open_log(job.temp_folder) as log:
+        ok(make_d().dispatch("runs.cancel", run_id=job.run_id))
+        thread.join(WAIT_S)
+        assert not thread.is_alive() and not box["res"].warnings
+        after()
+        assert "told to stop" in log.read().decode()  # its reader reads on
 
 
 def test_a_cursor_is_no_job_and_cannot_be_cancelled(d):
