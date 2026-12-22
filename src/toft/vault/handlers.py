@@ -24,7 +24,7 @@ from typing import Any, TypeVar, cast
 
 from toft.contracts import Issue
 from toft.core.classification import Classification
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.tenant import TenantContext
@@ -382,12 +382,6 @@ def _is_text(value: str) -> bool:
     except UnicodeEncodeError:
         return False
     return True
-
-
-def add_hint(exc: BaseException, more: str) -> None:
-    """Tell what an undo left behind, in the hint of the error that is raised."""
-    if isinstance(exc, HandlerError):
-        exc.hint = f"{exc.hint or ''} {more}".strip()
 
 
 def exists(name: str, held: str) -> HandlerError:

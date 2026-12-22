@@ -1,7 +1,7 @@
-"""The pipeline plugin as this ticket leaves it: its MODULE with its config and no operations
-yet, and the feature a runtime installs for it. Main's other rules for a first-party plugin
-(the `main` extra, FIRST_PARTY, the light part, the README) are tested for every one of them
-in tests/unit/core."""
+"""The pipeline plugin as it is so far: its MODULE with its config, its artifact type and no
+operations yet, and the feature a runtime installs for it. Main's other rules for a
+first-party plugin (the `main` extra, FIRST_PARTY, the light part, the README) are tested for
+every one of them in tests/unit/core."""
 
 from __future__ import annotations
 
@@ -19,11 +19,12 @@ from toft_pipeline.configs import PipelineConfig
 PLUGINS = Path(__file__).parents[2]  # plugins/
 
 
-def test_the_module_is_its_config_and_no_operations_yet():
+def test_the_module_has_its_config_and_artifact_type_no_scope_and_no_operations_yet():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(toft_pipeline.MODULE)
     (spec,) = d.modules()
     assert spec.name == "pipeline" and spec.config_cls is PipelineConfig
+    assert spec.artifact_types == ("pipeline",) and not spec.owns_scope
     assert spec.handlers == () and d.operations() == []
 
 

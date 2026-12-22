@@ -49,3 +49,9 @@ can. `dataset.write`'s `parquet` param changes debox `plugins/dataset/` at 1291f
       each earlier step produced.
 - [ ] No credential or bound value appears in a report, error, run history or log.
 - [ ] The plugin's and dataset's READMEs and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22, from ticket 82's review: the pipeline operations are made by ticket 85, after this
+  one. Until then the tests dispatch `pipeline.run` to stand-in handlers, as
+  `plugins/pipeline/tests/operations.py` does, and ticket 85 replaces them.
