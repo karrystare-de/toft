@@ -13,7 +13,7 @@ import pytest
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.dispatch import JsonOptions
-from toft.dispatch.jsonrows import JsonRows, Limits, Record, too_deep
+from toft.dispatch.jsonrows import MAX_DEPTH, JsonRows, Limits, Record, too_deep
 
 
 def table(
@@ -257,6 +257,55 @@ def test_one_text_column_reads_what_is_too_wide():
 def test_a_document_nested_too_deep_is_found_without_parsing_it():
     assert too_deep(b"[" * 200_000) == 1
     assert too_deep(b'[\n{"a": "' + b"[" * 5000 + b'"}]') is None  # text is no nesting
+
+
+DEEP = b"[" * (MAX_DEPTH + 1)
+
+
+@pytest.mark.parametrize(
+    ("data", "line"),
+    [
+        (b"[" * MAX_DEPTH + b"]" * MAX_DEPTH, None),
+        (b"[]" * 5_000, None),
+        (b'["a",\n"b",\n' + DEEP, 3),
+        (b'["\\"' + DEEP + b'"]', None),  # an escaped quote ends no text
+        (b'["\\\\"' + DEEP + b'"', 1),  # an escaped backslash escapes no quote
+        (b'["\\\\\\"' + DEEP + b'"]', None),
+        (b'["' + b"x" * 200_000 + b'",\n' + DEEP, 2),  # text longer than one look
+        (b'["' + b"x" * 200_000 + b'\\"' + DEEP + b'"]', None),
+        (b'["' + DEEP, None),  # text with no end: no nesting, and no JSON
+    ],
+)
+def test_brackets_count_outside_text_alone(data, line):
+    for before in (b"", b" " * 65_530, b" " * 65_535):  # wherever the look at a time ends
+        assert too_deep(before + data) == line
+
+
+class _Counted(bytes):
+    """Bytes that count how many of them are gone through: the work done, which a busy machine
+    cannot change, as it changes the time taken."""
+
+    work: list[int]
+
+    def replace(self, *args: Any) -> bytes:
+        self.work.append(len(self))
+        out = _Counted(super().replace(*args))
+        out.work = self.work
+        return out
+
+    def __getitem__(self, at: Any) -> Any:
+        part = super().__getitem__(at)
+        self.work.append(len(part))
+        return part
+
+
+@pytest.mark.parametrize("piece", [b'"\\', b'\\"', b'"', b'""', b"\\", b"[]", b'"x",', b'"\\n\\"'])
+def test_a_hostile_document_is_gone_through_a_fixed_number_of_times(piece):
+    """64 KB of `"\\` took 26 s: a text with no end was looked for from each of its quotes."""
+    data = _Counted(piece * (400_000 // len(piece)))
+    data.work = []
+    assert too_deep(data) is None
+    assert len(data) <= sum(data.work) <= 3 * len(data)
 
 
 # -- messages that name no key -----------------------------------------------------------------

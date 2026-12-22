@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import itertools
 import json
-import re
 from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -44,8 +43,7 @@ SameColumns = Callable[[int, int, Sequence[str], Sequence[str]], None]
 INT64 = (-(2**63), 2**63 - 1)  # the whole numbers int64 holds
 MAX_DEPTH = 256  # no data nests deeper; a document that does would cost time and stack per level
 _DIGITS = 4000  # a whole number longer is a Decimal: int() refuses one past 4300 digits
-# a JSON string (its brackets are text, not nesting), and every byte but a bracket
-_STRING = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL)
+_LOOK = 64 * 1024  # bytes of a document looked at at a time
 _NOT_BRACKETS = bytes(b for b in range(256) if b not in b"[]{}")
 _STEP = {ord("["): 1, ord("{"): 1, ord("]"): -1, ord("}"): -1}
 
@@ -96,19 +94,34 @@ def near_name(name: str, names: Iterable[str]) -> str:
 
 def too_deep(data: bytes) -> int | None:
     """The line where `data`'s JSON first nests deeper than MAX_DEPTH, or None: brackets
-    counted outside strings, without recursing (UTF-8 never puts a bracket's byte inside
-    another character). The common case, no deeper, costs one pass in C."""
-    stripped = _STRING.sub(b'""', data)
-    brackets = stripped.translate(None, _NOT_BRACKETS)
-    steps = map(_STEP.__getitem__, brackets)
-    if max(itertools.accumulate(steps), default=0) <= MAX_DEPTH:
-        return None
-    depth = 0
-    for found in re.finditer(rb"[\[\]{}]", stripped):
-        depth += _STEP[found.group()[0]]
+    counted outside text, without recursing (UTF-8 never puts a bracket's byte inside another
+    character). Whatever `data` holds, each byte is gone through a fixed number of times, and
+    memory is a copy of it: with its escapes gone, every quote left opens or closes a text, so
+    a piece of any length tells which of its parts are text."""
+    plain = data.replace(b"\\\\", b"").replace(b'\\"', b"")
+    depth, in_text = 0, False
+    for start in range(0, len(plain), _LOOK):
+        parts = plain[start : start + _LOOK].split(b'"')
+        brackets = b"".join(parts[in_text::2]).translate(None, _NOT_BRACKETS)
+        deepest = max(itertools.accumulate(map(_STEP.__getitem__, brackets)), default=0)
+        if depth + deepest > MAX_DEPTH:
+            return _line_too_deep(plain, start, depth, in_text)
+        depth += sum(step * brackets.count(byte) for byte, step in _STEP.items())
+        in_text ^= len(parts) % 2 == 0
+    return None
+
+
+def _line_too_deep(plain: bytes, start: int, depth: int, in_text: bool) -> int:
+    """The line in which the look from `start` first nests too deep."""
+    for at in range(start, start + _LOOK):
+        byte = plain[at]
+        if byte == ord('"'):
+            in_text = not in_text
+        elif not in_text:
+            depth += _STEP.get(byte, 0)
         if depth > MAX_DEPTH:
-            return stripped.count(b"\n", 0, found.start()) + 1
-    raise AssertionError("unreachable: the brackets nest deeper than MAX_DEPTH")
+            return plain.count(b"\n", 0, at) + 1
+    raise AssertionError("unreachable: this look nests deeper than MAX_DEPTH")
 
 
 def deep(label: str, line: int) -> HandlerError:
