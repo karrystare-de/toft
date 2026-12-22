@@ -23,6 +23,7 @@ import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { tagsOf } from '../artifacts/filters'
 import type { Hit, Hits } from '../artifacts/shapes'
+import { useWords } from '../artifacts/words'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from './operations'
 
 const props = defineProps<{ level: string }>()
@@ -91,11 +92,12 @@ const counted = (of: (hit: Hit) => string[]) => {
 const some = (value: string | null) => (value ? [value] : [])
 const levelName = (value: string) => (value === 'personal' ? 'Personal' : name.value)
 const total = computed(() => all.value.artifacts.length)
+const menus = useWords(props.level)
 const facets = computed(() => [
   { name: 'Type', keys: 'Alt+P', model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type)), { total: total.value }) },
   { name: 'Kind', keys: 'Alt+K', model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind)), { total: total.value }) },
   { name: 'Level', keys: 'Alt+L', model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'], total: total.value }) },
-  { name: 'Stage', keys: 'Alt+S', model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { total: total.value }) },
+  { name: 'Stage', keys: 'Alt+S', model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { order: menus.value.stages, total: total.value }) },
 ].filter(({ choices }) => choices.length > 1))
 const tagsOn = computed(() => tagsOf(filters.value.tags))
 const tagChips = computed(() => [...new Set([...tagsOn.value, ...counted((hit) => tagsOf(hit.tags)).map(({ value }) => value)])].slice(0, 12))

@@ -49,6 +49,14 @@ describe('the search page', () => {
     expect(said(page)).toContain('The best 2 results at acme')
     expect(page.the('[aria-label=Filters] [aria-label=Type] label', 'All').textContent).toContain('2')
   })
+  it('has the stages in the order an artifact goes through them', async () => {
+    const [first, second] = REAL.words.stages.slice(4) // by name they are the other way round
+    const page = await search('?text=x', {
+      [`${LEVEL}/search`]: { artifacts: [hit('a', { stage: second }), hit('b', { stage: second }), hit('c', { stage: first })], more: false },
+      [`${LEVEL}/artifacts/words`]: REAL.words,
+    })
+    expect(page.all('[aria-label=Filters] [aria-label=Stage] label').map((e) => e.textContent)).toEqual(['All3', `${first}1`, `${second}2`])
+  })
   it('sorts the newest first', async () => {
     const page = await search('?text=x', { [`${LEVEL}/search`]: { artifacts: [hit('old', { updated_at: '2026-01-01T00:00:00.000+00:00' }), hit('new', { updated_at: '2026-12-01T00:00:00.000+00:00' })], more: false } })
     expect(names(page)).toEqual(['old', 'new'])

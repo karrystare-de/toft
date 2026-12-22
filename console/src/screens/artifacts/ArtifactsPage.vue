@@ -22,8 +22,9 @@ import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { choicesOf, countIn, DATES, FACETS, questionOf, tagsOf } from './filters'
 import SavedViews from './SavedViews.vue'
-import type { ArtifactCount, Found, Line, Words } from './shapes'
+import type { ArtifactCount, Found, Line } from './shapes'
 import { COLUMNS, columnsOf, FILTERS, type Filters } from './views'
+import { useWords } from './words'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -73,12 +74,7 @@ const { now: countNow } = usePoll<{ counts: ArtifactCount[] }>({
   key: () => JSON.stringify({ ...questionOf(filters.value), sort: null }),
 })
 const total = computed(() => (counts.value.length ? countIn(counts.value, 'total') : null))
-const words = shallowRef<Words>({ types: [], stages: [], links: [] })
-usePoll<Words>({
-  ask: (signal) => get(inLevel(props.level, 'artifacts', 'words'), {}, signal),
-  got: (answer) => { words.value = answer },
-  every: () => null,
-})
+const words = useWords(props.level)
 const scope = computed(() => {
   if (!counts.value.length) return `The artifacts of ${name.value}.`
   const says = (n: number, where: string) => `${n} artifact${n === 1 ? '' : 's'} ${where}`

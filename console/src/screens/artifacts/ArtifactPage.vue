@@ -19,10 +19,11 @@ import { useKept } from '../../visits'
 import { useChanges } from './changes'
 import DescriptionCard from './DescriptionCard.vue'
 import LinksCard from './LinksCard.vue'
-import type { ArtifactPage, Words } from './shapes'
+import type { ArtifactPage } from './shapes'
 import StageField from './StageField.vue'
 import SupersedeForm from './SupersedeForm.vue'
 import TouchedBy from './TouchedBy.vue'
+import { useWords } from './words'
 
 const props = defineProps<{ level: string; id: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -38,12 +39,7 @@ const gone = computed(() => (failure.value?.code === 'ARTIFACT_NOT_FOUND' ? fail
 const artifact = computed(() => (gone.value ? null : page.value?.artifact))
 useTitle(() => artifact.value?.name)
 
-const words = shallowRef<Words>({ types: [], stages: [], links: [] })
-usePoll<Words>({
-  ask: (signal) => get(inLevel(props.level, 'artifacts', 'words'), {}, signal),
-  got: (answer) => { words.value = answer },
-  every: () => null,
-})
+const words = useWords(props.level)
 
 // first among the recent ones; a level that can't be changed keeps none, which is no failure
 watch(() => artifact.value?.id, (id) => {
