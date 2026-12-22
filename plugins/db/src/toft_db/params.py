@@ -123,7 +123,7 @@ class DownloadParams(FileTarget):
     )
     csv: CsvOptions | dict[str, Any] = field(
         default_factory=dict,
-        metadata={"help": 'CSV options, as JSON, e.g. {"delimiter": ";"} (default: none).'},
+        metadata={"help": 'CSV options, as JSON, e.g. {"delimiter": ";", "encoding": "cp1252"}.'},
     )
     parquet: ParquetOptions | dict[str, Any] = field(
         default_factory=dict,

@@ -10,6 +10,8 @@ import sqlite3
 
 import pytest
 
+from toft.core.tenant import toft_home
+
 from .conftest import SECRET
 
 
@@ -169,11 +171,14 @@ def test_a_fetch_takes_its_binds_as_flags(cli, profiles, many):
 def test_a_download_of_rows_asks_for_its_file_name_in_a_terminal(cli, profiles, many, monkeypatch):
     assert cli("storage", "create", "exports")[0] == 0
     asked = answers(monkeypatch, "orders.csv")
+    options = '{"delimiter": ";"}'
     code, out, err = cli("db", "download", "local", "--sql", BY_ID, "--format", "csv",
-                         "--to-scope", "exports", tty=True)  # fmt: skip
+                         "--csv", options, "--to-scope", "exports", tty=True)  # fmt: skip
     assert code == 0, out + err
     assert [p.split(" ")[0] for p in asked] == ["to_name"]
     assert "orders.csv" in out
+    written = toft_home() / "tenants" / "acme" / "files" / "exports" / "orders.csv"
+    assert written.read_text(encoding="utf-8").splitlines()[:2] == ['"id"', "0"]
 
 
 def test_off_a_terminal_a_download_of_rows_names_the_to_name_flag(cli, profiles, monkeypatch):

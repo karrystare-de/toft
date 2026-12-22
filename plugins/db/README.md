@@ -95,8 +95,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   `SQLITE_MIXED_TYPES`), so it reads the query twice.
 - **Download files.** `toft db download erp --sql "SELECT * FROM sales.orders" --to-scope
   exports --to-name "orders_{date}.parquet"` writes the rows as Parquet (`--format csv`
-  for CSV, with `--csv "delimiter=;"` or `--csv encoding=cp1252`; `--parquet
-  compression=snappy`). A query has no name, so `--to-name` is needed (a terminal asks
+  for CSV, with options as JSON: `--csv '{"delimiter": ";", "encoding": "cp1252"}'`;
+  `--parquet '{"compression": "snappy"}'`). A query has no name, so `--to-name` is needed (a terminal asks
   for it). `toft db download erp --objects SALES.ORDERS --objects SALES.LEADS --format sql
   --to-scope exports --to-dir ddl` writes each object's DDL as `{object}.sql`. Each file
   is staged in the call's temp scope and moved into place by storage, and the report's
