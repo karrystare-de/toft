@@ -107,10 +107,10 @@ jobs:
           fi
 
   # Windows runs the unit tests in six parts, on six runners at once: there the tests mostly
-  # wait on the disk. A slow runner takes 1.5 times as long as a usual one over the same tests
-  # (301 s against 200 s for one of four parts), so a part must be short enough to stay well
-  # under 5 minutes there too. Each part has the test job's steps (*test-steps) and its own
-  # check, `test (windows-latest, part I of N)`.
+  # wait on the disk. Now and then a runner takes up to twice as long as a usual one over the
+  # same tests (256 s against 124 s for one of these parts), so a part must be short enough to
+  # stay under 5 minutes there too. Each part has the test job's steps (*test-steps) and its
+  # own check, `test (windows-latest, part I of N)`.
   windows-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
