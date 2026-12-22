@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import random
 import string
+import time
 from typing import Any
 
 import pytest
@@ -337,3 +338,13 @@ def test_a_secret_marked_meanwhile_is_scrubbed_from_what_is_still_held():
     assert stream.feed("token MRKlater-9X ") == ""
     found.append("MRKlater-9X")
     assert "MRKlater" not in stream.finish()
+
+
+@pytest.mark.parametrize("piece", ["a://", "a/,@,"])
+def test_a_text_full_of_marks_is_scrubbed_in_time_that_grows_with_its_length(piece):
+    """Each place a login could start is tried once, not once for every mark near it: 5,000
+    characters of `a://` took 16 seconds. The bound is far above what a slow machine needs."""
+    text = piece * (6_000 // len(piece))
+    started = time.perf_counter()
+    redact(text)
+    assert time.perf_counter() - started < 2

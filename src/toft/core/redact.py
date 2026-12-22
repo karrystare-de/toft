@@ -52,13 +52,16 @@ SECRET_NAME = re.compile(
     rf"[\w.-]*?(?:{_LONG_NAMES})|(?:[\w.-]*[_.-])?(?:{_SHORT_NAMES})", re.IGNORECASE
 )
 
-# A URL with user info, from its scheme: up to the last @ before ? or # is the user's.
+# A URL with user info, from its scheme: up to the last @ before ? or # is the user's. Each
+# pattern `_around` looks for has the pattern of its own first character beside it.
+_URL_START = re.compile(r"(?<![\w+.-])[A-Za-z]")
 _URL = re.compile(
-    r"""(?<![\w+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://[^\s"'<>?#]{0,2048}@[^\s"'<>]{0,2048}"""
+    _URL_START.pattern + r"""[A-Za-z0-9+.-]{0,31}://[^\s"'<>?#]{0,2048}@[^\s"'<>]{0,2048}"""
 )
 # Oracle's user/password@host[:port][/service], the password up to the last @.
+_ORACLE_START = re.compile(r"(?<![\w$#./@:-])[A-Za-z]")
 _ORACLE = re.compile(
-    r"(?<![\w$#./@:-])[A-Za-z][\w$#.]{0,127}/"
+    _ORACLE_START.pattern + r"[\w$#.]{0,127}/"
     r"""[^\s"'<>]{1,1024}@[A-Za-z0-9][\w.-]{0,253}(?::\d{1,5})?(?:/[\w.$-]{1,128})?"""
 )
 # A name and its separator: the name is a secret's (`is_secret_name`) or the value is kept.
@@ -209,8 +212,8 @@ class Scrubber:
         return merged
 
     def _patterns(self, text: str) -> Iterable[tuple[int, int, str]]:
-        yield from _around(text, "://", _URL, 40, CONNECTION_STRING)
-        yield from _around(text, "@", _ORACLE, 1200, CONNECTION_STRING)
+        yield from _around(text, "://", _URL, _URL_START, 40, CONNECTION_STRING)
+        yield from _around(text, "@", _ORACLE, _ORACLE_START, 1200, CONNECTION_STRING)
         for m in _NAME_SEP.finditer(text):
             if not is_secret_name(m["name"]):
                 continue
@@ -277,21 +280,29 @@ def _grams(text: str) -> Iterable[str]:
 
 
 def _around(
-    text: str, mark: str, pattern: re.Pattern[str], before: int, replacement: str
+    text: str,
+    mark: str,
+    pattern: re.Pattern[str],
+    start: re.Pattern[str],
+    before: int,
+    replacement: str,
 ) -> Iterable[tuple[int, int, str]]:
     """Each match of `pattern` that holds `mark`, looked for only near each `mark`: a pattern
-    tried at every position of a long log costs more than one that is rare in it."""
-    at, done = text.find(mark), 0
+    tried at every position of a long log costs more than one that is rare in it. `start`
+    matches the first character of any match, which is at most `before` characters ahead of
+    its mark. A match is shorter than `MAX_SPAN`, so a start that failed once always fails:
+    each is tried once, however many marks follow it."""
+    at, done = text.find(mark), 0  # done: every start before it was tried, or is replaced
     while at >= 0:
         if at >= done:
-            m = pattern.search(text, max(at - before, done), at + MAX_SPAN)
-            while m is not None and m.end() <= at:  # an earlier one, before this mark
-                yield m.start(), m.end(), replacement
-                done = m.end()
-                m = pattern.search(text, done, at + MAX_SPAN)
-            if m is not None and m.start() <= at:
-                yield m.start(), m.end(), replacement
-                done = m.end()
+            for first in start.finditer(text, max(at - before, done), at + 1):
+                if first.start() < done:
+                    continue  # inside a match found from this mark
+                m = pattern.match(text, first.start(), first.start() + MAX_SPAN)
+                if m is not None:
+                    yield m.start(), m.end(), replacement
+                    done = m.end()
+            done = max(done, at + 1)
         at = text.find(mark, at + 1)
 
 
