@@ -149,6 +149,7 @@ tickets build all of it, in the phases of the design's "Build order".
 |---|---|---|---|
 | 104 | [A collected job's files reach their scope](2026-12-14-toft-rebuild/104-a-collected-jobs-files-reach-their-scope.md) | 30 | A download whose kernel is killed still lands: the session that finishes the job takes over its temp scope. |
 | 105 | [A query download's name and format agree](2026-12-14-toft-rebuild/105-a-query-downloads-name-and-format-agree.md) | 71 | `--to-name orders.csv` never gets a Parquet file: refused, as `files.write` refuses it. |
+| 106 | [A new catalog opened by several processes at once](2026-12-14-toft-rebuild/106-a-new-catalog-opened-by-several-at-once.md) | none | Several processes that are the first to use a tenant all succeed on a slow disk: none ends `CATALOG_BUSY`. |
 
 ## Finish
 
