@@ -2671,7 +2671,9 @@ Maintenance operations, list size, recent runs, completion.
   would (its own `INVALID_PARAMS`, never a value), and runs `Planner.for_explain` as the
   plugin. Only the executor's module may call it (`NOT_EXECUTOR`, like `dispatch_for`):
   planning asks main's questions in the plugin's name. A main-side operation gets no plan:
-  explain says it runs in main, and nothing more.
+  explain says it runs in main, and nothing more, unless its work is one runtime call
+  (`Handler.runtime_call`: a saved query's fetch is db's). Then it plans that call, and `calls`
+  names it *(ticket 72)*.
 - **The explain planner names what it leaves out.** It fetches no secret and grants no write,
   and now records both, by name: `Plan.would_ask` (the `vault.secret` answers) and
   `Plan.would_defer` (the writes, `download_targets`' folder write included).
@@ -5197,8 +5199,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     quotes of an argument;
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
-    latest SQL (as whole words), in any case and without accents, a name first. A diff is `difflib`'s, within a bound on its
-    steps; past it the report says `coarse`;
+    latest SQL (as whole words), in any case and without accents, a name first. A diff is
+    `difflib`'s, within a bound on its steps; past it the report says `coarse`;
   - `doctor(repair=False)`: the search index out of step (repair makes it again), files no row
     names (repair reads them in as revisions), revisions whose file is gone or changed, and
     from a tenant an outdated personal catalog;
