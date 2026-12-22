@@ -1,11 +1,13 @@
 """Handlers of the db module (light: no driver at import time).
 
-`probe`, `list` and `show` run in a runtime: planning one resolves its profile (the planner
-adds the platform's feature, `db[oracle]` for an oracle profile, and puts the secret in the
-ticket), checks the profile's settings and connector values, and refuses a profile that is
-no database's, all in main before any worker starts. A server profile connects with its
-settings and secret; an SQLite profile's file is opened by the child `db.sqlite`, which takes
-it as an outside path, so the Dispatcher checks it as it checks every path from outside toft.
+`probe`, `list` and `show` run in a runtime. Planning one, in main, resolves its profile (the
+planner adds the platform's feature, `db[oracle]` for an oracle profile, and puts the secret
+in the ticket), checks the profile's settings and connector values, and refuses a profile
+that is no database's. A server profile connects with its settings and secret. An SQLite
+profile's file is opened by the child `db.sqlite`, which takes it as an outside path: the
+planner checks it while planning the child, as the Dispatcher checks every path from outside
+toft (another tenant's folder and TOFT_HOME are refused), and the ticket carries what it
+found, so the runtime opens that file only and refuses one swapped in since.
 """
 
 from __future__ import annotations

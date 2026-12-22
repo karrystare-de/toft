@@ -576,7 +576,7 @@ class Dispatcher:
                 raise _cursor_in_child(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
             params = bind_outside_paths(
-                params, toft_home(), self.tenant.name if self.tenant else ""
+                params, toft_home(), self.tenant.name if self.tenant else "", rules.outside
             )
             if not ticket_call and caller is not None:
                 rules.allow(cls, caller, operation, params)
