@@ -1,16 +1,17 @@
 """Record batches as files: Parquet, CSV, JSON, JSON Lines and XML, in the option blocks of
 `toft.dispatch.files` (light: pyarrow is imported where it is used).
 
-`write_rows` writes batches as they come, none held; `db.download` and `files.write` both use
-it. A `RowFormat` is one format with its options: `refuse_columns` refuses a schema the format
-can't hold before a row is read, and `write` writes the batches. files' Excel writer is a
+A `RowFormat` is one format with its options (`row_format`): `refuse_columns` refuses a schema
+the format can't hold before a row is read, and `write` writes the batches as they come, none
+held. `files.write` and `db.download` both write with them; files' Excel writer is a
 `RowFormat` of its own (`toft_files.types.excel.writer`), since only it may import openpyxl.
 
 JSON, JSON Lines and XML are written with the standard library, one text a value, by Arrow's
 own casts: a whole number or a decimal keeps every digit, a date or a time is ISO 8601. What a
 format can't hold is refused, never changed: a union or a map in JSON, bytes in any text
-format, a NaN in JSON, a control character in XML. Messages name the column, never a value,
-and never repeat what pyarrow says (it may quote one).
+format, a NaN in JSON, a control character in XML; and so is, in every format, a value that
+is none of its type (text that is not UTF-8, a time of day past midnight). Messages name the
+column, never a value, and never repeat what pyarrow says (it may quote one).
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any, Literal, Protocol
+from typing import IO, TYPE_CHECKING, Any, Protocol
 
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
@@ -59,18 +60,16 @@ class RowFormat:
     rows: int | None = None
 
     def refuse_columns(self, schema: pa.Schema) -> None:
-        """TYPE_NOT_WRITABLE naming each column the format can't hold (a list in a CSV file),
-        and VALUE_NOT_WRITABLE for bytes in a text format, before a row is read."""
+        """TYPE_NOT_WRITABLE naming each column the format can't hold (a list or bytes in a CSV
+        file), before a row is read."""
         import pyarrow as pa
 
-        if self._opens(schema):
+        if self._takes(schema):
             return
-        if self.name != "parquet":
-            self._refuse_bytes(schema)
-        holds = {t: self._opens(pa.schema([("c", t)])) for t in set(schema.types)}
+        holds = {t: self._takes(pa.schema([("c", t)])) for t in set(schema.types)}
         bad = [f"`{f.name}` ({f.type})" for f in schema if not holds[f.type]]
         raise _invalid(
-            f"a {self.name} file can't hold {some(bad) or 'a column'}",
+            f"{_a(self.name)} file can't hold {some(bad) or 'a column'}",
             CAST_HINT if self.name != "parquet" else PARQUET_HINT,
             "TYPE_NOT_WRITABLE",
         )
@@ -79,7 +78,7 @@ class RowFormat:
         """TOO_MANY_ROWS for more rows than a file of this format holds."""
         if self.rows is not None and count > self.rows:
             raise _invalid(
-                f"an {self.name} file holds {self.rows:,} rows, and there are more; nothing "
+                f"{_a(self.name)} file holds {self.rows:,} rows, and there are more; nothing "
                 "was written",
                 "Write it as Parquet or CSV, or a part of the rows to each of several files.",
                 "TOO_MANY_ROWS",
@@ -98,7 +97,10 @@ class RowFormat:
         rows, writer = 0, self.open(sink, schema)
         try:
             for batch in batches:
+                if not batch.num_rows:  # a source may give its columns first, with no row
+                    continue
                 self.refuse_rows(rows + batch.num_rows)
+                self._refuse_no_values(batch)
                 self._put(writer, batch)
                 rows += batch.num_rows
         except BaseException:
@@ -113,7 +115,7 @@ class RowFormat:
 
         try:
             writer.write_batch(batch)
-        except (pa.ArrowException, UnicodeDecodeError):  # their text may quote the value
+        except pa.ArrowException:  # its text may quote the value
             raise refused_value(self.name, self._refused_alone(batch)) from None
 
     def _refused_alone(self, batch: pa.RecordBatch) -> str | None:
@@ -125,47 +127,43 @@ class RowFormat:
                 alone = self.open(io.BytesIO(), pa.schema([f]))
                 alone.write_batch(batch.select([i]))
                 alone.close()
-            except (pa.ArrowException, UnicodeDecodeError):
+            except pa.ArrowException:
                 return f.name
         return None
 
-    def _opens(self, schema: pa.Schema) -> bool:
+    def _refuse_no_values(self, batch: pa.RecordBatch) -> None:
+        """VALUE_NOT_WRITABLE for a column holding what is no value of its type, as Arrow says
+        of all its data: pyarrow's writers write it as it is (a CSV no one can read), or as
+        words of their own."""
         import pyarrow as pa
 
-        try:
-            self.open(io.BytesIO(), schema).close()
-        except pa.ArrowException:
+        for name, column in zip(batch.schema.names, batch.columns, strict=True):
+            try:
+                column.validate(full=True)
+            except pa.ArrowInvalid as exc:
+                why = f"no value of its type, {column.type}"
+                if "UTF8" in str(exc):
+                    why = "text that is not UTF-8"
+                raise refused_value(self.name, name, why) from None
+
+    def _takes(self, schema: pa.Schema) -> bool:
+        """Whether the format holds every type of `schema`: its writer opens, and takes a row of
+        nulls, since pyarrow's refuse some types only once a row comes."""
+        import pyarrow as pa
+
+        try:  # written to memory: an OSError is Parquet's word on a type, not a disk's
+            writer = self.open(io.BytesIO(), schema)
+        except (pa.ArrowException, OSError):
             return False
+        nulls = [pa.nulls(1, type_) for type_ in schema.types]
+        try:
+            writer.write_batch(pa.record_batch(nulls, schema=schema))
+            writer.close()
+        except pa.ArrowNotImplementedError:
+            return False
+        except pa.ArrowInvalid:  # a null, where the schema wants none
+            pass
         return True
-
-    def _refuse_bytes(self, schema: pa.Schema) -> None:
-        raw = [f"`{f.name}` ({f.type})" for f in schema if _holds_bytes(f.type)]
-        if raw:
-            raise _invalid(
-                f"{some(raw)} hold{'s' if len(raw) == 1 else ''} bytes, which can't be "
-                f"written as {self.name}; nothing was written",
-                CAST_HINT,
-                "VALUE_NOT_WRITABLE",
-            )
-
-
-def write_rows(
-    fmt: Literal["parquet", "csv", "json", "jsonl", "xml"],
-    batches: Iterator[pa.RecordBatch],
-    sink: IO[bytes],
-    *,
-    csv: CsvOptions | None = None,
-    parquet: ParquetOptions | None = None,
-    json: JsonOptions | None = None,
-    xml: XmlOptions | None = None,
-) -> int:
-    """Write record batches of one schema to `sink` as `fmt`, as they come (none is held),
-    with `fmt`'s options (refused first if they say how a file is read:
-    `validate_for_writing`); how many rows. A value the CSV encoding lacks is
-    ENCODING_FAILED, naming the encoding only. There must be one batch at least (a source
-    with no rows gives one empty batch)."""
-    options = {"csv": csv, "parquet": parquet, "json": json, "jsonl": json, "xml": xml}[fmt]
-    return row_format(fmt, options).write(batches, sink)
 
 
 def row_format(fmt: str, options: Config | None = None) -> RowFormat:
@@ -212,6 +210,10 @@ def refused_value(
     )
 
 
+def _a(fmt: str) -> str:
+    return f"{'an' if fmt in ('xml', 'xlsx') else 'a'} {fmt}"
+
+
 def some(named: Sequence[str]) -> str:
     """The first of `named`, and how many more."""
     more = len(named) - NAMED
@@ -219,14 +221,14 @@ def some(named: Sequence[str]) -> str:
 
 
 def _refuse_twice(names: Sequence[str], fmt: str) -> None:
-    """DUPLICATE_COLUMNS for a name two columns have: a JSON or XML record would hold it
-    twice, and a reader keeps one."""
+    """DUPLICATE_COLUMNS for a name two columns have: a reader of the file keeps one of them,
+    or can't tell which is meant. (A CSV's or a sheet's reader names the second anew.)"""
     seen: set[str] = set()
     twice = dict.fromkeys(name for name in names if name in seen or seen.add(name))
     if twice:
         raise _invalid(
-            f"two columns are named {some([f'`{name}`' for name in twice])}, and a {fmt} "
-            "record holds each name once",
+            f"two columns are named {some([f'`{name}`' for name in twice])}, and {_a(fmt)} "
+            "file holds each name once",
             "Rename or drop one of them before writing (table.rename_columns([...])).",
             "DUPLICATE_COLUMNS",
         )
@@ -251,8 +253,12 @@ def _holds_bytes(type_: pa.DataType) -> bool:
 
 
 def _parquet(sink: IO[bytes], schema: pa.Schema, options: ParquetOptions) -> RowWriter:
+    import pyarrow as pa
     import pyarrow.parquet as pq
 
+    _refuse_twice(schema.names, "parquet")
+    if any(pa.types.is_fixed_size_list(t) and t.list_size == 0 for t in schema.types):
+        raise pa.ArrowNotImplementedError("a list of no items is written, and can't be read")
     codec = options.compression
     return pq.ParquetWriter(sink, schema, compression=None if codec == "none" else codec)
 
@@ -285,6 +291,11 @@ class _CsvWriter:
         self._writer = pacsv.CSVWriter(self._recoded or sink, self._schema, write_options=write)
 
     def write_batch(self, batch: pa.RecordBatch) -> None:
+        for name, column in zip(batch.schema.names, batch.columns, strict=True):
+            try:
+                _refuse_far(column)
+            except ValueRefused as exc:
+                raise refused_value("csv", name, str(exc)) from None
         self._writer.write_batch(batch.cast(self._schema) if self._cast else batch)
 
     def close(self) -> None:
@@ -338,11 +349,28 @@ class ValueRefused(Exception):
     """A value of the column being written has no form in the format; why, for the message."""
 
 
+def _refuse_far(column: pa.Array) -> None:
+    """ValueRefused for a date in a year Arrow has no text for: it writes `<value out of range:
+    N>`, or in a time zone another year. Only the first and the last date are asked."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    if pa.types.is_timestamp(column.type):
+        plain = pa.timestamp(column.type.unit)
+    elif pa.types.is_date(column.type):
+        plain = column.type
+    else:
+        return
+    ends = pc.min_max(column)
+    for end in (ends["min"], ends["max"]):
+        if (end.cast(plain).cast(pa.string()).as_py() or "").startswith("<"):
+            raise ValueRefused("a date in a year past 32767")
+
+
 def texts_of(column: pa.Array) -> list[str | None]:
     """Each value of a column of single values as text, None for a null: Arrow's cast, which
     keeps every digit, with dates and times as ISO 8601. An Arrow error for a type with no
-    such text (a duration: a number of what?), a UnicodeDecodeError for text that isn't
-    UTF-8."""
+    such text (a duration: a number of what?), ValueRefused for a date with none."""
     import pyarrow as pa
     import pyarrow.compute as pc
 
@@ -353,6 +381,7 @@ def texts_of(column: pa.Array) -> list[str | None]:
         return texts_of(column.dictionary_decode())
     if t.is_nested(type_) or t.is_duration(type_) or _holds_bytes(type_):
         raise pa.ArrowNotImplementedError("no single text")
+    _refuse_far(column)
     text = pc.cast(column, pa.large_string())
     if t.is_timestamp(type_):
         text = pc.replace_substring(text, " ", "T", max_replacements=1)
@@ -373,7 +402,8 @@ def _json_texts(column: pa.Array) -> list[str]:
         return _json_texts(column.dictionary_decode())
     if t.is_struct(type_):
         return _json_objects(column, [f.name for f in type_])
-    if t.is_nested(type_) and not (t.is_map(type_) or t.is_union(type_)):
+    lists = (t.is_list, t.is_large_list, t.is_fixed_size_list, t.is_list_view, t.is_large_list_view)
+    if any(is_list(type_) for is_list in lists):
         items = iter(_json_texts(column.flatten()))  # a null list's own items left out
         return [
             "null" if n is None else f"[{', '.join(itertools.islice(items, n))}]"
@@ -431,8 +461,6 @@ class TextRowWriter:
                     columns.append(self.column_texts(column, name))
                 except ValueRefused as exc:
                     raise refused_value(self.fmt, name, str(exc)) from None
-                except UnicodeDecodeError:  # its text holds the bytes
-                    raise refused_value(self.fmt, name, "text that is not UTF-8") from None
             rows = zip(*columns, strict=True) if columns else [()] * part.num_rows
             self.sink.write(self.rows_text(rows).encode("utf-8"))
 
@@ -571,6 +599,5 @@ __all__ = [
     "row_format",
     "some",
     "texts_of",
-    "write_rows",
     "xml_texts",
 ]

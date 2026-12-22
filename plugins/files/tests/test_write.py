@@ -177,14 +177,13 @@ def test_bytes_are_refused_for_csv_before_a_row_is_read(s, work):
     reader = pa.RecordBatchReader.from_batches(schema, batches())
     res = write(s, reader, to_name="a.csv", format="csv")
     e = error(res)
-    assert e.code == "VALUE_NOT_WRITABLE" and e.category == "INVALID_INPUT"
-    assert "`blob`" in e.message and "`id`" not in e.message and "csv" in e.message
-    assert "nothing was written" in e.message and "Parquet" in e.hint
+    assert e.code == "TYPE_NOT_WRITABLE" and e.category == "INVALID_INPUT"
+    assert e.message == "a csv file can't hold `blob` (binary)" and "Parquet" in e.hint
     assert pulled == [] and temp_scopes(s) == []
     never_shown(s, res, "hunter2")
     for type_ in (pa.large_binary(), pa.binary(2)):  # every column of bytes
         table = pa.table({"b": pa.array([b"ab"], type_)})
-        assert error(write(s, table, to_name="b.csv", format="csv")).code == "VALUE_NOT_WRITABLE"
+        assert error(write(s, table, to_name="b.csv", format="csv")).code == "TYPE_NOT_WRITABLE"
     table = pa.table({"id": [1], "blob": blob})
     assert ok(write(s, table, to_name="a.parquet")).report["rows"] == 1  # Parquet holds bytes
     assert sorted(p.name for p in work.iterdir()) == ["a.parquet"]

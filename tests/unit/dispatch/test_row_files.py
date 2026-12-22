@@ -18,9 +18,10 @@ import pyarrow.parquet as pq
 import pytest
 
 from toft.contracts import ErrorCategory
+from toft.core.config import Config
 from toft.core.errors import HandlerError
 from toft.dispatch.files import CsvOptions, JsonOptions, XmlOptions
-from toft.dispatch.row_files import row_format, write_rows
+from toft.dispatch.row_files import row_format
 
 ORDERS = pa.table({"id": [1, 2], "name": ["é<1>", None]})
 TEXT_FORMATS = ("csv", "json", "jsonl", "xml")
@@ -28,14 +29,15 @@ FORMATS = ("parquet", *TEXT_FORMATS)
 CEST = dt.timezone(dt.timedelta(hours=2))
 
 
-def written(fmt: str, table: pa.Table, **options: Any) -> bytes:
+def written(fmt: str, table: pa.Table, options: Config | None = None) -> bytes:
     sink = io.BytesIO()
-    assert write_rows(fmt, iter(table.to_batches()), sink, **options) == table.num_rows
+    writer = row_format(fmt, options)
+    assert writer.write(iter(table.to_batches()), sink, schema=table.schema) == table.num_rows
     return sink.getvalue()
 
 
-def text(fmt: str, table: pa.Table, **options: Any) -> str:
-    return written(fmt, table, **options).decode("utf-8")
+def text(fmt: str, table: pa.Table, options: Config | None = None) -> str:
+    return written(fmt, table, options).decode("utf-8")
 
 
 def refused(call: Any) -> HandlerError:
@@ -66,7 +68,7 @@ def test_batches_are_written_as_they_come():
                 sizes.append(len(sink.getvalue()))
                 yield pa.record_batch({"id": [i] * 5_000})
 
-        assert write_rows(fmt, batches(), sink) == 15_000
+        assert row_format(fmt).write(batches(), sink) == 15_000
         assert sizes[1] < sizes[2], fmt
 
 
@@ -78,14 +80,14 @@ def test_json_is_a_list_of_records_and_json_lines_one_a_line():
     empty = ORDERS.slice(0, 0).to_batches() or [pa.RecordBatch.from_pylist([], ORDERS.schema)]
     for fmt, content in (("json", []), ("jsonl", None)):
         sink = io.BytesIO()
-        assert write_rows(fmt, iter(empty), sink) == 0
+        assert row_format(fmt).write(iter(empty), sink) == 0
         assert (json.loads(sink.getvalue()) if fmt == "json" else (sink.getvalue() or None)) == (
             content
         )
 
 
 def test_json_records_go_where_the_option_says():
-    document = json.loads(text("json", ORDERS, json=JsonOptions(records="data.items")))
+    document = json.loads(text("json", ORDERS, JsonOptions(records="data.items")))
     assert document == {"data": {"items": ORDERS.to_pylist()}}
 
 
@@ -141,7 +143,7 @@ def test_json_nests_lists_and_structs():
 
 def test_xml_is_an_element_a_record_and_an_element_a_column():
     table = pa.table({"id": [1, 2, 3], "note": ["a<b> & c\r\n", None, ""]})
-    document = text("xml", table, xml=XmlOptions(records="orders/order"))
+    document = text("xml", table, XmlOptions(records="orders/order"))
     assert document.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<orders>\n')
     assert "<order><id>1</id><note>a&lt;b&gt; &amp; c&#13;\n</note></order>\n" in document
     assert "<order><id>2</id><note/></order>\n" in document  # XML has no null
@@ -149,7 +151,7 @@ def test_xml_is_an_element_a_record_and_an_element_a_column():
     assert root.tag == "orders" and [r.tag for r in root] == ["order"] * 3
     assert root[0].findtext("note") == "a<b> & c\r\n"
     assert text("xml", table).startswith('<?xml version="1.0" encoding="UTF-8"?>\n<rows>\n<row>')
-    deep = text("xml", table, xml=XmlOptions(records="a/b/c"))
+    deep = text("xml", table, XmlOptions(records="a/b/c"))
     assert [e.tag for e in ElementTree.fromstring(deep).findall("b/c")] == ["c"] * 3
     assert deep.endswith("</b></a>\n")
 
@@ -162,7 +164,7 @@ def test_xml_writes_floats_as_xml_schema_spells_them():
 
 def test_a_csv_writes_the_null_text_and_a_bom():
     options = CsvOptions(delimiter=";", null_values=("NA", ""), encoding="utf-8-sig")
-    assert written("csv", ORDERS, csv=options) == '\ufeff"id";"name"\n1;"é<1>"\n2;NA\n'.encode()
+    assert written("csv", ORDERS, options) == '\ufeff"id";"name"\n1;"é<1>"\n2;NA\n'.encode()
     table = pa.table({"a": pa.array(["x"], pa.string_view())})  # a polars DataFrame's text
     assert text("csv", table) == '"a"\n"x"\n'
 
@@ -172,14 +174,14 @@ def test_a_csv_in_another_encoding_is_one_text_however_it_was_written(encoding):
     """One byte order mark, not one a write, and the shift an encoding ends with."""
     sink = io.BytesIO()
     batches = iter([pa.record_batch({"a": ["日本"] * 50_000})] * 2)
-    assert write_rows("csv", batches, sink, csv=CsvOptions(encoding=encoding)) == 100_000
+    assert row_format("csv", CsvOptions(encoding=encoding)).write(batches, sink) == 100_000
     assert sink.getvalue().decode(encoding) == '"a"\n' + '"日本"\n' * 100_000
 
 
 @pytest.mark.parametrize("options", [CsvOptions(), CsvOptions(null_values=("NA",))])
 def test_a_null_alone_on_its_line_is_still_a_row(options):
     table = pa.table({"a": pa.array([1, None, 3])})
-    content = written("csv", table, csv=options)
+    content = written("csv", table, options)
     convert = pacsv.ConvertOptions(null_values=["", "NA"])
     parse = pacsv.ParseOptions(ignore_empty_lines=False)
     back = pacsv.read_csv(io.BytesIO(content), convert_options=convert, parse_options=parse)
@@ -192,6 +194,8 @@ UNION = pa.UnionArray.from_dense(
     pa.array([0], pa.int8()), pa.array([0], pa.int32()), [pa.array([1])]
 )
 INTERVAL = pa.array([(1, 2, 3)], pa.month_day_nano_interval())
+DICT_OF_LISTS = pa.DictionaryArray.from_arrays(pa.array([0]), pa.array([["a"]]))
+RUNS = pa.RunEndEncodedArray.from_arrays([2], ["a"])
 
 
 @pytest.mark.parametrize(
@@ -200,8 +204,16 @@ INTERVAL = pa.array([(1, 2, 3)], pa.month_day_nano_interval())
         ("csv", pa.array([["a"]])),
         ("csv", pa.array([{"x": 1}])),
         ("csv", pa.array([[("k", 1)]], pa.map_(pa.string(), pa.int64()))),
+        ("csv", INTERVAL),
         ("parquet", UNION),
+        ("parquet", pa.nulls(1, pa.decimal128(5, -2))),
+        ("parquet", pa.nulls(1, pa.decimal128(2, 5))),
+        ("parquet", pa.nulls(1, pa.binary(0))),
+        ("parquet", pa.nulls(1, pa.list_(pa.int64(), 0))),  # written, it can't be read back
+        ("parquet", DICT_OF_LISTS),
         ("json", UNION),
+        ("json", RUNS),
+        ("json", pa.ListArray.from_arrays([0, 1], RUNS)),
         ("json", pa.array([[("k", 1)]], pa.map_(pa.string(), pa.int64()))),
         ("jsonl", pa.array([dt.timedelta(1)])),  # a number of what? JSON can't say
         ("json", pa.array([[(1, 2, 3)]], pa.list_(pa.month_day_nano_interval()))),
@@ -217,7 +229,7 @@ def test_columns_a_format_cannot_hold_are_named_before_a_row_is_read(fmt, bad):
     assert "`bad`" in e.message and "`worse`" in e.message and "`id`" not in e.message
     # writing refuses them too, with nothing in the sink
     sink = io.BytesIO()
-    e = refused(lambda: write_rows(fmt, iter([pa.record_batch({"bad": bad})]), sink))
+    e = refused(lambda: row_format(fmt).write(iter([pa.record_batch({"bad": bad})]), sink))
     assert e.code == "TYPE_NOT_WRITABLE" and sink.getvalue() == b""
 
 
@@ -232,20 +244,21 @@ def test_a_wide_table_of_bad_columns_names_the_first_ones():
     "type_", [pa.binary(), pa.large_binary(), pa.binary(2), pa.binary_view(), pa.uuid()]
 )
 def test_bytes_are_not_text(fmt, type_):
-    e = refused(
-        lambda: row_format(fmt).refuse_columns(pa.schema([("id", pa.int64()), ("b", type_)]))
-    )
-    assert e.code == "VALUE_NOT_WRITABLE" and "`b`" in e.message and "bytes" in e.message
+    """Refused by their type, whatever bytes there are: some are text, and the next are not."""
+    schema = pa.schema([("id", pa.int64()), ("b", type_)])
+    e = refused(lambda: row_format(fmt).refuse_columns(schema))
+    assert e.code == "TYPE_NOT_WRITABLE" and f"`b` ({type_})" in e.message
     assert "`id`" not in e.message and "Parquet" in e.hint
 
 
 def test_bytes_inside_a_json_list_are_refused_too():
     schema = pa.schema([("b", pa.list_(pa.struct([("x", pa.binary())])))])
-    assert refused(lambda: row_format("json").refuse_columns(schema)).code == "VALUE_NOT_WRITABLE"
+    assert refused(lambda: row_format("json").refuse_columns(schema)).code == "TYPE_NOT_WRITABLE"
 
 
-@pytest.mark.parametrize("fmt", ["json", "jsonl", "xml"])
+@pytest.mark.parametrize("fmt", ["json", "jsonl", "xml", "parquet"])
 def test_two_columns_of_one_name_are_refused(fmt):
+    """What reads the file back keeps one of them, or can't tell which is meant."""
     schema = pa.schema([("id", pa.int64()), ("id", pa.string()), ("x", pa.int64())])
     e = refused(lambda: row_format(fmt).refuse_columns(schema))
     assert e.code == "DUPLICATE_COLUMNS" and "`id`" in e.message and "`x`" not in e.message
@@ -283,8 +296,11 @@ BAD_UTF8 = pa.Array.from_buffers(
         ("json", pa.array([[float("-inf")]])),
         ("xml", pa.array(["hunter2\x01"])),
         ("xml", pa.array(["hunter2\uffff"])),
-        ("json", BAD_UTF8),
-        ("xml", BAD_UTF8),
+        *((fmt, BAD_UTF8) for fmt in FORMATS),
+        ("parquet", pa.DictionaryArray.from_arrays(pa.array([0]), BAD_UTF8)),
+        ("parquet", pa.StructArray.from_arrays([BAD_UTF8], ["x"])),
+        ("json", pa.ListArray.from_arrays([0, 1], BAD_UTF8)),
+        *((fmt, pa.array([-1], pa.time64("us"))) for fmt in FORMATS),  # no time of day
     ],
 )
 def test_a_value_a_format_lacks_names_its_column_only(fmt, bad):
@@ -293,6 +309,29 @@ def test_a_value_a_format_lacks_names_its_column_only(fmt, bad):
     assert e.code == "VALUE_NOT_WRITABLE" and e.category is ErrorCategory.INVALID_INPUT
     assert "a value in `bad`" in e.message and "nothing was written" in e.message
     assert "hunter2" not in e.message + e.hint
+
+
+@pytest.mark.parametrize("fmt", TEXT_FORMATS)
+@pytest.mark.parametrize("type_", [pa.timestamp("s"), pa.timestamp("s", "UTC"), pa.date64()])
+def test_a_year_arrow_has_no_text_for_is_refused(fmt, type_):
+    """Arrow writes `<value out of range: N>` for a year past 32767: no date, and the value."""
+    far = pa.array([0, 86_400 * (10**11 if type_ == pa.date64() else 2 * 10**7)], type_)
+    e = refused(lambda: written(fmt, pa.table({"bad": far})))
+    assert e.code == "VALUE_NOT_WRITABLE" and "`bad`" in e.message and "year" in e.message
+    assert "out of range" not in e.message
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_text_that_is_not_utf_8_is_said_to_be(fmt):
+    e = refused(lambda: written(fmt, pa.table({"bad": BAD_UTF8})))
+    assert "(text that is not UTF-8)" in e.message
+
+
+def test_a_field_that_may_not_be_null_is_no_reason_to_refuse_its_type():
+    inner = pa.struct([pa.field("x", pa.int64(), nullable=False)])
+    schema = pa.schema([pa.field("id", pa.int64(), nullable=False), pa.field("s", inner, False)])
+    row_format("parquet").refuse_columns(schema)
+    row_format("json").refuse_columns(schema)
 
 
 @pytest.mark.parametrize(
@@ -305,8 +344,9 @@ def test_a_batch_pyarrow_refuses_is_named_without_its_text(monkeypatch, fails, s
     real = pq.ParquetWriter.write_batch
 
     def refuse(self, batch, *args, **kw):
-        calls.append(1)
-        if fails == "always" or len(calls) == 1:
+        if batch.num_rows == ORDERS.num_rows:  # the rows, not the type's trial
+            calls.append(1)
+        if calls and (fails == "always" or len(calls) == 1):
             raise pa.ArrowInvalid("hunter2 is not a valid value")
         return real(self, batch, *args, **kw)
 
@@ -326,7 +366,7 @@ def test_a_failing_source_keeps_its_own_error():
 
     for fmt in FORMATS:
         with pytest.raises(RuntimeError, match="the source"):
-            write_rows(fmt, batches(), io.BytesIO())
+            row_format(fmt).write(batches(), io.BytesIO())
 
 
 def test_a_schema_given_writes_a_source_with_no_batch():

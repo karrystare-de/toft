@@ -136,6 +136,10 @@ def test_params_that_cannot_hold_are_invalid_params_while_planning(
     [
         ({"format": "csv", "csv": {"skip_rows": 2}}, "skip_rows"),
         ({"format": "csv", "csv": {"quote": "'"}}, "quote"),
+        ({"format": "csv", "csv": {"types": {"id": "int64"}}}, "types"),
+        # a character a number or a date holds, which a CSV writes bare
+        ({"format": "csv", "csv": {"delimiter": "-"}}, "'|'"),
+        ({"format": "csv", "csv": {"null_values": ["a,b"]}}, "null_values"),
         ({"parquet": {"compression": "lzma"}}, "compression"),
     ],
 )
@@ -147,6 +151,50 @@ def test_file_options_a_written_file_cannot_have_are_invalid_config_while_planni
                "INVALID_CONFIG")  # fmt: skip
     assert word in e.message + e.hint
     assert not oracle.connections
+
+
+@pytest.mark.parametrize("platform", ["oracle", "postgres", "sqlite"])
+def test_bytes_in_a_csv_are_refused_by_their_type(
+    s, erp, shop, local, oracle, postgres, orders_db, out, platform
+):
+    """Before a row is fetched where the server describes the columns, whatever the bytes are:
+    a day whose bytes happen to be text wrote a file, and the next one failed."""
+    sql, column = "SELECT data FROM blobs", "data"
+    raw = ("data", ORACLE_TYPES["DB_TYPE_RAW"], 16, 16, None, None, True)
+    oracle.queries[sql] = Result([raw], [(b"text",)])
+    postgres.queries[sql] = Result([PgColumn("data", 17)], [(b"text",)])
+    profile, cast = {
+        "oracle": (erp, "RAWTOHEX(x)"),
+        "postgres": (shop, "encode(x, 'hex')"),
+        "sqlite": (local, "hex(x)"),
+    }[platform]
+    if platform == "sqlite":
+        sql, column = "SELECT CAST(note AS BLOB) AS data FROM orders", "data"
+    params = {"profile": profile, "sql": sql, "to_scope": out}
+    e = failed(download(s, **params, format="csv", to_name="b.csv"), "TYPE_NOT_WRITABLE")
+    assert f"`{column}`" in e.message and "csv" in e.message
+    assert e.hint == (
+        f"Cast it to text in the SQL, e.g. {cast}, or write the rows as Parquet (format='parquet')."
+    )
+    if platform != "sqlite":  # SQLite says a column's type by reading what it holds
+        ran = {"oracle": oracle, "postgres": postgres}[platform].ran[-1]
+        assert ran.fetches == [] and ran.closed
+    assert list(exports().rglob("*")) == []
+    ok(download(s, **params, to_name="b.parquet"))  # Parquet holds bytes
+
+
+def test_a_csv_s_null_text_is_the_first_of_null_values(s, shop, postgres, out):
+    postgres.queries["SELECT 1"] = Result([PgColumn("a", 25), PgColumn("b", 23)], [("x", None)])
+    ok(download(s, profile=shop, sql="SELECT 1", format="csv", csv={"null_values": ["NA"]},
+                to_scope=out, to_name="n.csv"))  # fmt: skip
+    assert (exports() / "n.csv").read_text(encoding="utf-8") == '"a","b"\n"x",NA\n'
+
+
+def test_an_array_is_written_as_the_text_it_is_read_as(s, shop, postgres, out):
+    """No column of a database is a list: PostgreSQL's arrays are read as their text."""
+    postgres.queries["SELECT 1"] = Result([PgColumn("tags", 1009)], [("{a,b}",)])
+    ok(download(s, profile=shop, sql="SELECT 1", format="csv", to_scope=out, to_name="a.csv"))
+    assert (exports() / "a.csv").read_text(encoding="utf-8") == '"tags"\n"{a,b}"\n'
 
 
 def test_rows_are_read_only_as_a_fetch_is(s, erp, oracle, out):

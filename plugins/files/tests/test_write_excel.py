@@ -138,14 +138,13 @@ def test_a_value_excel_cannot_keep_is_refused_not_changed(s, work, value, why):
         pa.struct([("x", pa.int64())]),
         pa.timestamp("us", "UTC"),
         pa.month_day_nano_interval(),
+        pa.binary(),
     ],
 )
 def test_a_type_a_cell_cannot_hold_is_named(s, work, type_):
     table = pa.table({"id": [1], "bad": pa.nulls(1, type_)})
     e = error(write(s, table))
     assert e.code == "TYPE_NOT_WRITABLE" and "`bad`" in e.message and "`id`" not in e.message
-    table = pa.table({"bad": pa.nulls(1, pa.binary())})
-    assert error(write(s, table)).code == "VALUE_NOT_WRITABLE"
 
 
 def test_a_column_name_a_cell_cannot_hold_is_refused(s, work):

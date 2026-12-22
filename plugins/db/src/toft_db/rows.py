@@ -1,10 +1,11 @@
 """A query's rows as Arrow (light: pyarrow is imported where it is used).
 
 Each engine decides every column's Arrow type from what its driver describes, before a row
-is read (`ResultColumn`), and hands each fetch of rows to `batch_of`, which builds one record
-batch of those types. A value that does not fit its type fails, never rounds: a decimal with
-more places than the column's scale, a number too large. The error names the column and the
-type, never the value.
+is read (`ResultColumn`): it gives them first, as a batch of no rows (`columns_batch`), so
+what takes the rows can refuse a column before one is fetched. Each fetch of rows goes to
+`batch_of`, which builds one record batch of those types. A value that does not fit its type
+fails, never rounds: a decimal with more places than the column's scale, a number too large.
+The error names the column and the type, never the value.
 """
 
 from __future__ import annotations
@@ -66,8 +67,9 @@ def batch_of(rows: Sequence[Sequence[Any]], columns: Sequence[ResultColumn]) -> 
     return pa.RecordBatch.from_arrays(arrays, schema=schema_of(columns))
 
 
-def empty_batch(columns: Sequence[ResultColumn]) -> pa.RecordBatch:
-    """No rows, with the columns: what a query that finds none gives."""
+def columns_batch(columns: Sequence[ResultColumn]) -> pa.RecordBatch:
+    """The columns, with no rows: the first batch of every query, and the only one of a query
+    that finds none. DUPLICATE_COLUMNS when two share a name."""
     return batch_of([], columns)
 
 

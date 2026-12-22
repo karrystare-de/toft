@@ -80,9 +80,10 @@ options and refuses another's. The value is an Arrow table, a record batch or an
 required; `to_dir`, `if_exists` and `dry_run` are as for every file toft writes.
 
 - **Nothing is changed to fit a format.** A column a format has no way to write (a list in a
-  CSV) is `TYPE_NOT_WRITABLE`, bytes in a text format `VALUE_NOT_WRITABLE`, both before a row
-  is read. A value it can't hold is `VALUE_NOT_WRITABLE`, naming the column, never the value:
-  NaN in JSON, a control character in XML, a number with more digits than Excel keeps.
+  CSV, bytes in any but Parquet) is `TYPE_NOT_WRITABLE`, before a row is read; so are two
+  columns of one name in Parquet, JSON or XML (`DUPLICATE_COLUMNS`). A value it can't hold is
+  `VALUE_NOT_WRITABLE`, naming the column, never the value: NaN in JSON, a control character
+  in XML, a number with more digits than Excel keeps, text that is not UTF-8 in any of them.
 - **Excel.** Text stays text: a cell starting with `=`, `+`, `-` or `@` is never a formula.
   Excel shows times to the millisecond. One sheet, 1,048,575 rows at most (`TOO_MANY_ROWS`).
 - **CSV has no such guard.** Excel runs a CSV's text that starts with `=` as a formula when

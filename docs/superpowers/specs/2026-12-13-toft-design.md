@@ -3181,8 +3181,8 @@ also be called on its own.
   into the `storage.write_file` path (just the name when `to_dir` is empty).
   `staging_file(request, name)` is where the call stages a file before that write: a
   writable path in its temp scope, `name` made safe. All raise `NOT_PLANNED` outside a
-  planned call. `row_files.write_rows(fmt, batches, sink, csv=, parquet=, json=, xml=)` writes
-  record batches to a staged file as Parquet, CSV, JSON, JSON Lines or XML as they come, for
+  planned call. `row_files.row_format(fmt, options).write(batches, sink)` writes record
+  batches to a staged file as Parquet, CSV, JSON, JSON Lines or XML as they come, for
   `files.write` and `db.download` alike. Each option block's `validate_for_writing` refuses
   the options that only say how a file is read (CSV's `skip_rows`, `types` and a quote other
   than `"`) and what would break the file (a delimiter a number may hold), and `ParquetOptions`
@@ -4458,8 +4458,8 @@ fetched. Shared by the readers in `reading.py`: `chunks`, `column_names`, `INT64
 ticket 36, which added JSON, JSON Lines, XML and Excel.
 
 - **One writer per format, shared.** `toft.dispatch.row_files` writes record batches as CSV,
-  JSON, JSON Lines and XML, and Parquet through pyarrow; `write_rows` (`db.download`) and
-  `files.write` both use it, so a query's rows and a table are one file. Excel is the files
+  JSON, JSON Lines and XML, and Parquet through pyarrow; `db.download` and `files.write` both
+  use its `row_format`, so a query's rows and a table are one file. Excel is the files
   plugin's (`types/excel/writer.py`): only it may import openpyxl.
 - **`files.write(value, format="parquet"|"csv"|"json"|"jsonl"|"xml"|"xlsx", csv=, parquet=,
   json=, xml=, excel=, allow_classification=, +FileTarget)`** (S1). `WriteParams(FileTarget)` makes `to_name` required: a value has no
@@ -4492,9 +4492,16 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     or 16,384 columns: refused, never changed. toft writes the rows into the sheet's part
     itself: openpyxl would round them to 16 digits and keep them in the system's temp folder.
     A `.xlsm` name is refused.
-  - **A column the format cannot hold** (CSV: a list, a struct, a map; Parquet: a union) is
+  - **A column the format cannot hold** (CSV: a list, a struct, a map, bytes; Parquet: a
+    union, a decimal of negative scale; JSON: a run-end-encoded column) is
     `TYPE_NOT_WRITABLE` naming each such column, found by opening a writer on an empty
-    buffer per column before a row is read.
+    buffer per type, and giving it a row of nulls, before a row is read. Two columns of one
+    name are `DUPLICATE_COLUMNS` in Parquet, JSON and XML (a CSV's or a sheet's reader names
+    the second anew).
+  - **A value that is none of its type** is `VALUE_NOT_WRITABLE` in every format: text that is
+    not UTF-8 (a CSV would hold it, and no reader take it), a time of day past midnight. Each
+    batch is asked with Arrow's own full validation (62 MiB in 0.04 s). So is a date past the
+    year 32767 in a text format: pyarrow writes `<value out of range: ...>` for one.
   - **Order** *(call)*: the call's checks, then `storage.write_file(dry_run=True)` as a
     child, then the write. A refused write, and a skipped one, read no row of the value (a
     stream stays unread), and a dry run stops there and makes no temp scope. Otherwise the
@@ -4504,14 +4511,12 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     sweep takes it later).
   - A value that fails while it is read is `VALUE_STREAM_FAILED` (INVALID_INPUT), naming the
     error's type only, as `storage.write_parquet` said it.
-  - *(Fix round 1:)* A CSV refuses bytes (`binary`, `large_binary`, `fixed_size_binary`,
-    `binary_view`) up front: `VALUE_NOT_WRITABLE`, hint "Write it as Parquet, or cast the
-    column to text first.". A batch the writer still refuses (`ArrowInvalid`,
-    `ArrowNotImplementedError`: an interval in a CSV) is `VALUE_NOT_WRITABLE` too, naming
-    the first column refused when each is written alone to a scratch buffer ("a value in
-    `gap` can't be written as csv; nothing was written"), else "the value"; pyarrow's text is
-    never used. Parquet refuses its types when the writer opens (`TYPE_NOT_WRITABLE`), so a
-    Parquet write meets this rarely; its hint is "Cast the column to a type Parquet holds
+  - *(Fix round 1, changed in ticket 36:)* Bytes in a text format (`binary`, `large_binary`,
+    `fixed_size_binary`, `binary_view`) are refused by their type, whatever they hold:
+    `TYPE_NOT_WRITABLE`. A batch the writer still refuses (`ArrowInvalid`: a time zone it does
+    not know) is `VALUE_NOT_WRITABLE`, naming the first column refused when each is written
+    alone to a scratch buffer ("a value in `gap` can't be written as csv; nothing was
+    written"), else "the value"; pyarrow's text is never used. Parquet's hint is "Cast the column to a type Parquet holds
     first.". A full disk (`ENOSPC`) is `DISK_FULL` (RESOURCE), hint "Free space on the
     disk that holds TOFT_HOME, then write again.". The temp scope goes on each path. A
     `ChunkedArray` (an Arrow stream of arrays) is `INVALID_PARAMS`, as any non-table is.
@@ -4844,7 +4849,10 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | `db.download(profile, sql=None, objects=(), format="parquet", csv={}, parquet={}, +FileTarget)` | runtime | S1 | profile; `download_targets` | `extract` to a file, and `ddl` |
 
 - **`download` formats:**
-  - `parquet` or `csv` for the rows of `sql`. A query has no name of its own, so `to_name` is
+  - `parquet` or `csv` for the rows of `sql`, through the shared writer (`row_files`, ticket
+    36). Each engine gives its columns first, as a batch of no rows, so bytes in a CSV are
+    `TYPE_NOT_WRITABLE` before a row is fetched (SQLite types a column by reading it), and the
+    hint is the platform's own cast (`RAWTOHEX(x)`, `encode(x, 'hex')`, `hex(x)`). A query has no name of its own, so `to_name` is
     required (`orders_{date}.parquet`).
   - `sql` for the DDL of `objects`: one file per object, as the old `ddl` wrote, named
     `{object}.sql` unless `to_name` says otherwise.

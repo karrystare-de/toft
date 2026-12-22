@@ -19,9 +19,10 @@ from typing import IO, TYPE_CHECKING
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
-from toft.dispatch import row_files
 from toft.dispatch.files import CsvOptions, ParquetOptions, fill_name_template
+from toft.dispatch.row_files import row_format
 from toft_db.params import DownloadParams
+from toft_db.platforms import Platform
 from toft_db.reports import split_name
 
 if TYPE_CHECKING:
@@ -104,11 +105,23 @@ def parquet_options(p: DownloadParams) -> ParquetOptions:
     return ParquetOptions.from_dict(p.parquet)
 
 
-def write_rows(p: DownloadParams, batches: Iterator[pa.RecordBatch], sink: IO[bytes]) -> int:
+def write_rows(
+    p: DownloadParams, platform: Platform, batches: Iterator[pa.RecordBatch], sink: IO[bytes]
+) -> int:
     """Write the batches to `sink` as `p.format`, with its options, as they come; how many
-    rows (`row_files.write_rows`)."""
-    fmt = "csv" if p.format == "csv" else "parquet"
-    return row_files.write_rows(fmt, batches, sink, csv=csv_options(p), parquet=parquet_options(p))
+    rows. A column of bytes in a CSV is TYPE_NOT_WRITABLE, its hint the cast on `platform`:
+    the first batch has no rows, so it is refused before one is fetched."""
+    options = csv_options(p) if p.format == "csv" else parquet_options(p)
+    try:
+        return row_format(p.format, options).write(batches, sink)
+    except HandlerError as exc:
+        if exc.code != "TYPE_NOT_WRITABLE":
+            raise
+        hint = (
+            f"Cast it to text in the SQL, e.g. {platform.bytes_as_text}, or write the rows as "
+            "Parquet (format='parquet')."
+        )
+        raise HandlerError(exc.category, exc.code, exc.message, hint) from None
 
 
 def _refuse_unnamed_rows(p: DownloadParams, *, run_id: str, now: datetime) -> None:

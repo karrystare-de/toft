@@ -38,7 +38,7 @@ new in toft.
 - [x] Parquet (`compression` among the codecs pyarrow writes, a close name otherwise) and CSV
   (`delimiter`, `header`, the null text, `utf-8` or `utf-8-sig`; `quote`, `skip_rows`, `types`
   and a delimiter that would break the file refused with a hint) are written. A column the
-  format can't hold is `TYPE_NOT_WRITABLE`, and bytes in a CSV `VALUE_NOT_WRITABLE`, before any
+  format can't hold is `TYPE_NOT_WRITABLE`, bytes in a CSV too, before any
   row is read.
 - [x] JSON, JSON Lines and XML are written from record batches with the standard library, and
   Excel with openpyxl, all in main; each has its own option block and refuses another format's.
