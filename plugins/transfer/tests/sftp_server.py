@@ -157,7 +157,7 @@ FILE_MODE = stat.S_IFREG | 0o644
 DATA = os.urandom(32 * 1024)
 # seconds of the driver's work, past the step's limit; 2^32-1 would keep a thread of this very
 # process busy for two hours
-ATTRIBUTES = 4_000_000
+ATTRIBUTES = 2_000_000
 
 
 class Hostile(paramiko.SubsystemHandler):
