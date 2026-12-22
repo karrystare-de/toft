@@ -149,6 +149,7 @@ class TrashParams(Params):
         metadata={
             "help": "A file or folder in the scope, e.g. raw/a.csv (default: the whole scope).",
             "positional": True,
+            "complete": "scope_path",
         },
     )
     dry_run: bool = field(default=False, metadata={"help": "Only list what would go."})
@@ -189,7 +190,11 @@ class PathParams(Params):
     scope: str = field(metadata=SCOPE_FIELD)
     relative: str = field(
         default="",
-        metadata={"help": "A path inside the scope, e.g. raw/a.csv.", "positional": True},
+        metadata={
+            "help": "A path inside the scope, e.g. raw/a.csv.",
+            "positional": True,
+            "complete": "scope_path",
+        },
     )
     write: bool = field(
         default=False,

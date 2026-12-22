@@ -74,6 +74,9 @@ class Returns(StrEnum):
     REPORT = "report"  # the report only: a facade gives it as `Item` or `Rows`
     VALUE = "value"  # an in-process value too, a fetch's Arrow table: a facade gives that
     CURSOR = "cursor"  # a cursor left open (fetch_many), its first batch the value
+    # the report, and a table to show after it (files.show) or no value: the CLI and a
+    # notebook show both (`toft.api.Previewed`)
+    PREVIEW = "preview"
 
 
 class HandlerStateError(RuntimeError):
@@ -310,7 +313,7 @@ class OperationInfo:
     it: its name and module, its tier, its one-line help (the docstring's first line), its
     params, where it runs, whether it needs a tenant, is hidden or child-only, whether its
     params take `dry_run`, its report's tables (`Handler.tables`), and whether it returns a
-    value or opens a cursor (the fetch verbs)."""
+    value or opens a cursor (the fetch verbs), or a preview."""
 
     name: str
     module: str
@@ -325,6 +328,17 @@ class OperationInfo:
     tables: Mapping[str, Mapping[str, type]] = field(default_factory=dict, hash=False)
     returns: Returns = Returns.REPORT
     value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
+
+
+# operations of debox that toft has under another name, for whoever types the old one
+MOVED_OPERATIONS: Mapping[str, str] = MappingProxyType({"storage.write_parquet": "files.write"})
+
+
+def moved_hint(operation: str) -> str | None:
+    """Where `operation` went, if it moved (`MOVED_OPERATIONS`): what the Dispatcher, the CLI
+    and a facade say for its old name, instead of a close name."""
+    to = MOVED_OPERATIONS.get(operation)
+    return None if to is None else f"{operation} moved: use {to} (s.{to}(table, ...))"
 
 
 def value_required_error(operation: str, hint: str) -> HandlerError:

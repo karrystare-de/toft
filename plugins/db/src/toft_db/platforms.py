@@ -32,12 +32,14 @@ class Platform:
     """One platform: its name, its connector config, the check of a profile's settings
     (SETTINGS_INVALID while planning; it gives what it checked), whether it is a server, and
     for a server the call values the help gives as examples: one that acts on every call of
-    list and show, and one that acts on a query's cursor (a fetch, a download)."""
+    list and show, and one that acts on a query's cursor (a fetch, a download).
+    `bytes_as_text` is how its SQL gives a column of bytes as text, for a CSV."""
 
     name: str
     config: type[ConnectorConfig]
     check: Callable[[str, Mapping[str, Any]], Any]
     server: bool
+    bytes_as_text: str
     example: str | None = None
     query_example: str | None = None
 
@@ -45,17 +47,26 @@ class Platform:
 PLATFORMS: Mapping[str, Platform] = {
     p.name: p
     for p in (
-        Platform(ORACLE, OracleConfig, settings.oracle, True, "arraysize=500", "arraysize=50000"),
+        Platform(
+            ORACLE,
+            OracleConfig,
+            settings.oracle,
+            True,
+            "RAWTOHEX(x)",
+            "arraysize=500",
+            "arraysize=50000",
+        ),
         # list and show open no server-side cursor, so itersize would do nothing there
         Platform(
             POSTGRES,
             PostgresConfig,
             settings.postgres,
             True,
+            "encode(x, 'hex')",
             "statement_timeout_ms=30000",
             "itersize=50000",
         ),  # fmt: skip
-        Platform(SQLITE, SqliteConfig, settings.sqlite_path, False),
+        Platform(SQLITE, SqliteConfig, settings.sqlite_path, False, "hex(x)"),
     )
 }
 SERVERS: tuple[Platform, ...] = tuple(p for p in PLATFORMS.values() if p.server)

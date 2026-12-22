@@ -172,7 +172,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
 | `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`; a number is one), never the items. None stays None. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
-| `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope) or `operation`. |
+| `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope, or in the `dir` given before it), `scope_path` (the same for any path, a folder at a time), `dir_entry` (the name of a file or folder right in `dir`) or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
@@ -566,14 +566,21 @@ makes or removes a file any other way.
   - a link or junction that leads out of the scope's folder, whenever it was made, is
     `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again;
   - a hard-linked file is not read (`HARD_LINKED_FILE`): its other name may be in another
-    tenant's folder.
+    tenant's folder;
+  - a pipe or a device is not read (`NOT_A_FILE`), and opening one never waits for whoever
+    writes to it.
 
   It reads and writes itself (`open`, `read_bytes`, `read_text`, `write_bytes`,
   `write_text`, `iterdir`, `mkdir`, `unlink`, `rmdir`, `/`). `iterdir` lists every entry:
   one toft can't serve (`a:b` made on POSIX, a name another program wrote decomposed) comes
   with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
-  beside the file, then moved into place with `os.replace`; `open("a")` or `open("r+")` is
-  `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
+  beside the file, then moved into place in one rename. `open("w")` replaces what is there;
+  `open("x")` writes only where nothing is (`FileExistsError`), also when a file came while
+  this one was written. `replace_from(staged)` and `create_from(staged)` move a staged file or
+  folder in the same two ways; for many files, `HeldFolders().of(path)` holds each folder
+  from one file to the next (`.move_in(source, path.name, new=True)`, `.create(path.name)`),
+  which finds its real place once. `open("a")` or
+  `open("r+")` is `WRITE_MODE_UNSUPPORTED`. One given to read refuses every write (`PATH_READ_ONLY`), and one
   in personal read from a tenant session refuses with `PERSONAL_READ_ONLY`. A `ScopedPath`
   has no `__fspath__`, so `open(scoped)` fails rather than skip the checks. It never changes
   once storage made it: setting or deleting any of its attributes (`path.writable = True`)
@@ -711,7 +718,8 @@ path` or `outside path`, with the line and the fix. It finds:
   `sqlite3.connect` may write, so it takes the write form, or the read form through
   `read_only_uri(form)` with `uri=True` (`READ_ONLY_URIS`); without `uri=True` the URI is
   taken for a file's name, and the read form is refused there. A file a scoped path opened
-  (`with p.open("rb") as fh`) is no path, and goes anywhere;
+  (`with p.open("rb") as fh`), a file in memory (`io.BytesIO()`) and a name annotated as an
+  open file (`sink: IO[bytes]`) are no paths, and go anywhere;
 - a path derived from a form (`form / "x"`, `form.parent`): a form is given as it is;
 - a program run (`subprocess.*`, `os.system`, `os.exec*`, `os.spawn*`) with any value but a
   constant or a write form;

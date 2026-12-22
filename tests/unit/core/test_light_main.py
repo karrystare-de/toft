@@ -113,7 +113,8 @@ def test_every_driver_is_refused(no_drivers, driver):
 
 
 def test_the_extras_beyond_run_are_refused_too():
-    """files reads workbooks with openpyxl and XML with defusedxml, in a runtime only."""
+    """files reads workbooks with openpyxl and XML with defusedxml, in a runtime only. (Main
+    writes workbooks with its own openpyxl, ADR 0006, and starts without it.)"""
     assert {"openpyxl", "defusedxml"} <= set(arch.feature_packages(ROOT))
     assert "pyarrow" not in REFUSED  # main's own, in dataset's `run`
 

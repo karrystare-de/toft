@@ -1,10 +1,12 @@
-"""What the files plugin's tests share: files put straight into a scope's folder, checks on a
-result, and the check that no cell value reached a message, a hint or run history."""
+"""What the files plugin's tests share: files put straight into a scope's folder, what a
+result must hold, and that no cell value reached a message, a hint or run history."""
 
 from __future__ import annotations
 
 import contextlib
+import io
 import json
+import tarfile
 import zipfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,6 +15,7 @@ from typing import Any
 import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 from openpyxl.utils.datetime import CALENDAR_MAC_1904
 
 import toft_files
@@ -160,3 +163,112 @@ def spy_rows(monkeypatch: Any, seen: Any) -> None:
         return wb
 
     monkeypatch.setattr(openpyxl, "load_workbook", spied)
+
+
+def three_tar(content: bytes) -> bytes:
+    """A plain tar of a.csv, b.csv and c.csv, each holding `content` (at most 512 bytes): each
+    member a header block and a data block, then the end's zero blocks from byte 3,072."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as t:
+        for name in ("a.csv", "b.csv", "c.csv"):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            t.addfile(info, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+def bad_checksum(data: bytes) -> bytes:
+    broken = bytearray(data)
+    broken[1024 + 148] ^= 0x01  # b.csv's header checksum
+    return bytes(broken)
+
+
+# a `three_tar` broken in each way tarfile lists the first members of without a word
+BROKEN_TARS = [
+    pytest.param(bad_checksum, id="bad-checksum-on-the-second-header"),
+    pytest.param(lambda d: d[: 1024 + 100], id="cut-in-a-header"),
+    pytest.param(lambda d: d[:1024], id="cut-on-a-block-boundary"),
+    pytest.param(lambda d: d[:1024] + b"\x01" * 2048, id="junk-after-the-first-member"),
+    pytest.param(lambda d: d[:3072], id="no-end-marker"),
+    pytest.param(lambda d: d[:3072] + b"\0" * 512 + b"\x01", id="junk-after-the-end"),
+]
+
+
+def zipped(members: dict[str, bytes | str], method: int = zipfile.ZIP_DEFLATED) -> bytes:
+    """A zip of `members`, by name."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", method) as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+    return buffer.getvalue()
+
+
+def tarred(members: dict[str, bytes | None], mode: str = "w:gz") -> bytes:
+    """A tar of `members`; None makes a folder."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode=mode) as t:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            if data is None:
+                info.type = tarfile.DIRTYPE
+                t.addfile(info)
+            else:
+                info.size = len(data)
+                t.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def unpack(s: Session, name: str, *, scope: str = "raw", **params: Any) -> Any:
+    """files.unpack of `name` (DIR/NAME is split, as the CLI does) into `work`."""
+    folder_, _, file = name.rpartition("/")
+    params.setdefault("to_scope", "work")
+    return s.dispatch("files.unpack", scope=scope, dir=folder_, name=file, **params)
+
+
+def temp_scopes(s: Session) -> list[str]:
+    return [r["name"] for r in ok(s.dispatch("storage.list", kind="temp")).report["scopes"]]
+
+
+def tree(path: Path) -> dict[str, bytes]:
+    """Every file under `path`, by its path from there."""
+    return {
+        p.relative_to(path).as_posix(): p.read_bytes()
+        for p in sorted(path.rglob("*"))
+        if p.is_file()
+    }
+
+
+HIDDEN = "hunter2"  # in a member's content: never in a message or run history
+
+
+def failing_look(monkeypatch: Any, name: str, exc: OSError) -> None:
+    """A look (lstat) at the file `name` of a folder just listed fails with `exc`."""
+    import os
+
+    real = os.lstat
+
+    def lstat(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if Path(path).name == name:
+            raise exc
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
+def refused(
+    s: Session, res: Any, code: str, target: Path, before: dict[str, bytes] | None = None
+) -> Issue:
+    """The call failed with `code`, wrote nothing into `target`, left no temp scope and showed
+    no member's content; its error."""
+    e = error(res)
+    assert e.code == code, (e.code, e.message)
+    assert tree(target) == (before or {})
+    assert temp_scopes(s) == []
+    never_shown(s, res, HIDDEN)
+    return e
+
+
+def children(s: Session, run_id: str) -> list[str]:
+    """The operations of a run's child runs, by name."""
+    runs = ok(s.dispatch("runs.list", all=True, limit=1000)).report["runs"]
+    return sorted(r["operation"] for r in runs if r["parent"] == run_id)

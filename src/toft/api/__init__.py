@@ -15,6 +15,7 @@ from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
 from toft.api.rows import (
     Item,
+    Previewed,
     Rows,
     cell,
     heading,
@@ -27,7 +28,7 @@ from toft.api.rows import (
 from toft.contracts import ExecutionResult
 from toft.core.errors import with_names
 from toft.core.params import describe
-from toft.dispatch import OperationInfo, Returns
+from toft.dispatch import OperationInfo, Returns, moved_hint
 from toft.dispatch.fetch import WRITE_TO
 
 if TYPE_CHECKING:
@@ -39,6 +40,7 @@ __all__ = [
     "Facade",
     "Item",
     "OperationError",
+    "Previewed",
     "Rows",
     "cell",
     "command_groups",
@@ -78,12 +80,15 @@ def facade_result(
 ) -> Item | Rows | Cursor | pyarrow.Table:
     """What a facade returns for `result`, by what its operation returns (`info.returns`):
     a fetch's table itself, a `Cursor` for a call that opens one (its steps go through
-    `steps`), else the report as `Item` or `Rows` (`wrap`)."""
+    `steps`), a `Previewed` for a report with a preview, else the report as `Item` or `Rows`
+    (`wrap`)."""
     returns = info.returns if info is not None else Returns.REPORT
     if returns is Returns.CURSOR:
         return Cursor(steps, result)
     if returns is Returns.VALUE and result.value is not None:  # fetch_all(to=): the report
         return result.value
+    if returns is Returns.PREVIEW:
+        return Previewed(result.report, result, result.value)
     return wrap(result, info.tables if info is not None else None)
 
 
@@ -163,6 +168,8 @@ def _returns(info: OperationInfo, writes: bool) -> Any:
         return Cursor
     if info.returns is Returns.VALUE:  # named, not imported: pyarrow loads with the first fetch
         return "pyarrow.Table | Item" if writes else "pyarrow.Table"
+    if info.returns is Returns.PREVIEW:
+        return Previewed
     return Item | Rows
 
 
@@ -187,6 +194,9 @@ class Facade:
         module = sys.modules.get(f"toft.{group}.{name}")
         if module is not None:
             return module
+        moved = moved_hint(f"{group}.{name}")
+        if moved is not None:
+            raise AttributeError(moved)
         names = self.__dict__.get("_names", [])
         if f"{name}_" in names:
             raise AttributeError(f"`{name}` is a Python keyword: call {group}.{name}_()")

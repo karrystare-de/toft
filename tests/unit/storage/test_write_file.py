@@ -17,6 +17,7 @@ import pytest
 import toft
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.paths import LONG_PATHS_HINT
+from toft.testing import held_open, on_each_move
 
 from .conftest import as_, err, ok
 from .test_runtime_scopes import RUNTIMES, make_sealed
@@ -198,7 +199,7 @@ def test_a_path_too_long_leaves_no_folder(d, work, monkeypatch):
 
 
 def test_a_file_too_long_to_move_into_place_leaves_no_folder(d, work, monkeypatch):
-    monkeypatch.setattr(os, "replace", too_long)
+    on_each_move(monkeypatch, too_long)
     err(write(d, path="raw/a.csv"), "PATH_TOO_LONG")
     assert os.listdir(work) == []
 
@@ -206,16 +207,44 @@ def test_a_file_too_long_to_move_into_place_leaves_no_folder(d, work, monkeypatc
 def test_a_file_another_program_holds_is_resource_busy(d, work, monkeypatch):
     ok(write(d, path="a.csv"))
 
-    def busy(*args, **kwargs):
-        exc = PermissionError(13, "in use")
-        exc.winerror = 32
-        raise exc
+    def busy(source, target):
+        raise held_open()
 
-    monkeypatch.setattr(os, "replace", busy)
+    on_each_move(monkeypatch, busy)
     e = err(write(d, b"two", path="a.csv", if_exists="overwrite"), "RESOURCE_BUSY")
     assert "Close" in e.hint
     monkeypatch.undo()
     assert sorted(os.listdir(work)) == ["a.csv"] and (work / "a.csv").read_bytes() == b"hello"
+
+
+@pytest.mark.parametrize("how", ["fail", "skip", "overwrite"])
+@pytest.mark.parametrize("from_temp", [False, True], ids=["bytes", "staged"])
+def test_a_file_that_came_since_the_test_is_replaced_only_by_overwrite(
+    d, work, stage, monkeypatch, how, from_temp
+):
+    def comes(source, target):
+        if target == "a.csv" and not (work / "a.csv").exists():
+            (work / "a.csv").write_bytes(b"theirs")
+
+    src = stage() if from_temp else None
+    on_each_move(monkeypatch, comes)
+    args = {"path": "a.csv", "if_exists": how}
+    res = staged(d, src, **args) if from_temp else write(d, **args)
+    if how == "overwrite":
+        ok(res)
+        assert (work / "a.csv").read_bytes() == b"hello"
+        return
+    e = err(res, "FILE_EXISTS")
+    assert e.message == "a.csv already exists in scope 'work'" and "a-2.csv" in e.hint
+    assert (work / "a.csv").read_bytes() == b"theirs" and os.listdir(work) == ["a.csv"]
+
+
+@pytest.mark.parametrize("how", ["fail", "skip", "overwrite"])
+def test_a_link_that_leads_nowhere_is_in_the_way(d, work, link, how):
+    link(work / "a.csv", work / "gone.csv")
+    e = err(write(d, path="a.csv", if_exists=how), "FILE_EXISTS")
+    assert e.message == "a.csv already exists in scope 'work' as a link that leads nowhere"
+    assert os.listdir(work) == ["a.csv"]
 
 
 @pytest.mark.parametrize("winerror", [5, 32])

@@ -22,8 +22,8 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
+from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
-from toft.dispatch.values import temp_scope
 from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, contract_unreadable, key_of
 from toft_dataset.params import (
@@ -200,7 +200,7 @@ class Write(DatasetHandler):
         """A write to a table with no contract: straight from its rows to the commit."""
         p, delta, batch_rows = write.params, delta_engine(), self.context.config.write_batch_rows
         if p.dry_run:
-            with _scratch(self.context, write.request, purpose="dry run") as scratch:
+            with own_temp(self.context, write.request, purpose="dry run") as scratch:
                 done = delta.dry_run(
                     write.found,
                     write.data,
@@ -222,7 +222,7 @@ class Write(DatasetHandler):
     def _checked(self, write: _Writing) -> Outcome:
         """A write to a table with a contract; the outcome is as strict as what its verdicts'
         samples hold: the table's rows, the new ones and the targets'."""
-        with _scratch(self.context, write.request, purpose="contract") as scratch:
+        with own_temp(self.context, write.request, purpose="contract") as scratch:
             outcome = self._under_contract(write, scratch.folder)
         rows = write.params.classification or VALUE_LEVEL
         level = strictest(write.found.level, rows, *write.contract.levels)
@@ -421,37 +421,6 @@ def _contract_warnings(
         )
         for v in warned_rules(verdicts)
     )
-
-
-@dataclasses.dataclass
-class _Scratch:
-    """A folder of the call's own, and what storage said as it threw it away: a scope it
-    could not remove yet (`TEMP_NOT_REMOVED`, with its fix) is the call's warning."""
-
-    folder: ScopedPath
-    left: tuple[Issue, ...] = ()
-
-
-@contextlib.contextmanager
-def _scratch(context: HandlerContext, request: Request, *, purpose: str) -> Iterator[_Scratch]:
-    """A folder of the call's own (a write tries the rows on an empty copy of the table there,
-    and stages the rows it checks; DuckDB spills there): in a job, the call's temp scope (gone
-    with the call); in main, a temp scope made for it and discarded after."""
-    planned = request.planned
-    if planned is not None and planned.temp is not None:
-        yield _Scratch(temp_scope(planned.temp, writable=True))
-        return
-    made = context.dispatch(
-        "storage.temp_create",
-        purpose=f"{request.operation} {purpose} {request.run_id}",
-        session=context.dispatcher.session_id,
-    )
-    scratch = _Scratch(made.value)
-    try:
-        yield scratch
-    finally:
-        gone = context.dispatch("storage.temp_discard", scope=made.report["scope"], check=False)
-        scratch.left = (*gone.errors, *gone.warnings)
 
 
 def _own_folder(scratch: ScopedPath) -> ScopedPath:
@@ -677,7 +646,7 @@ class _QueryRows:
         self.level: Classification | None = None  # the strictest visible lake's
         self._strictest: str | None = None  # that lake, by alias
         self._query: Any = None  # engine.Query once it runs: its versions and skipped tables
-        self._spill: _Scratch | None = None  # its folder, and what storage said removing it
+        self._spill: OwnTemp | None = None  # its folder, and what storage said removing it
 
     def plan(self, ask: refs.Locator) -> None:
         refs.visible_lakes(ask)  # the paths the read needs; no scratch database
@@ -693,7 +662,7 @@ class _QueryRows:
     def batches(self, context: HandlerContext, request: Request) -> Iterator[pa.RecordBatch]:
         lakes = refs.visible_lakes(Locating(context))
         self.level, self._strictest = refs.strictest_lake({x.alias: x.lake.level for x in lakes})
-        with _scratch(context, request, purpose="query") as spill:
+        with own_temp(context, request, purpose="query") as spill:
             self._spill = spill
             size = context.config.fetch_size
             self._query = duckdb_engine().Query(self.sql, lakes, spill=spill.folder, size=size)

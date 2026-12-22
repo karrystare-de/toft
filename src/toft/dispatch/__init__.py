@@ -59,6 +59,7 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    moved_hint,
     value_required_error,
 )
 from toft.dispatch.module import (
@@ -141,5 +142,6 @@ __all__ = [
     "refuse_unless_sessions_module",
     "safe_name",
     "ticket_params",
+    "moved_hint",
     "value_required_error",
 ]

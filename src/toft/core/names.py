@@ -7,6 +7,7 @@ A catalog row's name (a lookup's) follows the segment's pattern alone, as it is 
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -72,6 +73,14 @@ def is_reserved(segment: str) -> bool:
     """Whether Windows refuses `segment` as a name: a device name before its first dot
     (spaces before the dot are dropped, so `con .txt` is `con`), in any case."""
     return segment.split(".", 1)[0].rstrip().lower() in WINDOWS_RESERVED
+
+
+def same_name_key(path: str) -> str:
+    """What two names (or paths) share when Windows or macOS may hold them as one: the same
+    but for case, or for an accent written as one character or as a letter and a combining
+    mark (Unicode's forms). Composed again after the fold, which can take a name apart."""
+    folded = unicodedata.normalize("NFC", path).casefold()
+    return unicodedata.normalize("NFC", folded)
 
 
 def name_problem(name: str) -> str | None:

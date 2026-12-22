@@ -58,6 +58,7 @@ from toft.dispatch import (
     Returns,
     cancelled_run,
     failed_result,
+    moved_hint,
     value_required_error,
 )
 from toft.dispatch.files import split_dir_name
@@ -106,6 +107,8 @@ class Parser(argparse.ArgumentParser):
             near = difflib.get_close_matches(m[1], re.findall(r"[\w.-]+", m[2]), n=1)
             if near:
                 hint = f"Did you mean `{near[0]}`? {hint}"
+            moved = moved_hint(f"{self.prog.rpartition(' ')[2]}.{m[1].replace('-', '_')}")
+            hint = moved or hint  # its old name: where it went, not a close one
         raise ArgError(_without_values(message), hint)
 
 
@@ -425,8 +428,9 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
             result = _with_warning(result, ignored)
         if info.returns is Returns.CURSOR:
             return _fetched(runner, result, args.json, fields)
-        value = result.value if info.returns is Returns.VALUE else None
-        return render(result, as_json=args.json, fields=fields, value=value)
+        value = result.value if info.returns is not Returns.REPORT else None
+        preview = info.returns is Returns.PREVIEW
+        return render(result, as_json=args.json, fields=fields, value=value, preview=preview)
     finally:
         if finder is not None:
             finder.close()

@@ -650,6 +650,9 @@ def file_not_found(folder: os.PathLike[str], name: str, scope: str) -> HandlerEr
     )
 
 
+CLOSE_HINT = "Close the program using it (Excel, an editor, a notebook, a DuckDB or Delta handle)"
+
+
 def busy_error(exc: BaseException, what: str) -> HandlerError | None:
     """RESOURCE_BUSY when Windows refuses to change `what` because another program holds a
     file in it open (a sharing violation, or access denied while moving a folder holding one
@@ -661,8 +664,7 @@ def busy_error(exc: BaseException, what: str) -> HandlerError | None:
             ErrorCategory.RESOURCE,
             "RESOURCE_BUSY",
             f"{what} is open in another program",
-            "Close the program using it (Excel, an editor, a notebook, a DuckDB or Delta "
-            "handle), then retry: nothing was changed.",
+            f"{CLOSE_HINT}, then retry: nothing was changed.",
         )
     return None
 

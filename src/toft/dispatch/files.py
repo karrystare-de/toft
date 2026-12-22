@@ -19,25 +19,27 @@ storage resolves each one to a `ScopedPath`.
 In the runtime, `planned_dir`, `planned_name` and `planned_path` fill `to_dir` and `to_name`
 exactly as main planned them: with the plan's run id and time (`Request.planned`), never the
 runtime's clock (`target_name` is the rule, for a plan too). A call stages each file it
-writes in its temp scope (`staging_file`) before storage moves it into place; `write_rows`
-writes record batches into one as Parquet or CSV.
+writes in its temp scope (`staging_file`) before storage moves it into place;
+`toft.dispatch.row_files` writes record batches into one, with the option block
+`options_for_writing` gives.
 """
 
 from __future__ import annotations
 
 import codecs
-import itertools
+import dataclasses
 import re
+import string
 import sys
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, get_args
+from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 
 from toft.core.classification import Classification
-from toft.core.config import Config
+from toft.core.config import Config, field_default
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import (
     FORBIDDEN,
@@ -51,8 +53,6 @@ from toft.core.scoped_paths import OutsidePath, ScopedPath, relative_parts, scop
 from toft.dispatch.values import temp_scope
 
 if TYPE_CHECKING:
-    import pyarrow as pa
-
     from toft.dispatch.handler import Planned, Request
 
 FileFormat = Literal["csv", "json", "jsonl", "parquet", "xlsx", "xml"]
@@ -187,12 +187,24 @@ def _bad_option(message: str, hint: str) -> HandlerError:
     return _invalid(message, hint, "INVALID_CONFIG")
 
 
+def _refuse_read_only(options: Config, names: tuple[str, ...], instead: str) -> None:
+    """INVALID_CONFIG when one of `names`, the options that say how a file is read, is given
+    for a file that is written; `instead` says what a written file has."""
+    defaults = {f.name: field_default(f) for f in dataclasses.fields(options)}
+    given = [n for n in names if getattr(options, n) != defaults[n]]
+    if given:
+        raise _bad_option(
+            f"{type(options).__name__}.{given[0]} says how a file is read, not how one is written",
+            f"Drop {', '.join(given)}: {instead}",
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class CsvOptions(Config):
     """CSV files: one-character `delimiter` and `quote`, whether the first line is a
     `header`, the `encoding` (a Python codec name), the lines to skip before the header, the
-    texts read as null, and `types`: a column's Arrow type (`arrow_type`), over the one the
-    reader would take from its values."""
+    texts read as null (the first is written for one), and `types`: a column's Arrow type
+    (`arrow_type`), over the one the reader would take from its values."""
 
     delimiter: str = ","
     quote: str = '"'
@@ -230,26 +242,40 @@ class CsvOptions(Config):
             )
         _check_types("CsvOptions", self.types)
 
+    @property
+    def null_text(self) -> str:
+        """The text a written null has: the first of `null_values` (an empty field without
+        any)."""
+        return self.null_values[0] if self.null_values else ""
+
     def validate_for_writing(self) -> None:
-        """INVALID_CONFIG for the options that say how a CSV file is read, which a written
-        one can't follow: `skip_rows`, `null_values`, `types`, and a `quote` other than `"`
-        (Arrow's writer quotes with it alone)."""
-        read_only = [
-            name
-            for name, given in (
-                ("skip_rows", self.skip_rows != 0),
-                ("null_values", self.null_values != ("",)),
-                ("types", bool(self.types)),
-                ("quote", self.quote != '"'),
-            )
-            if given
-        ]
-        if read_only:
+        """INVALID_CONFIG for what a written file can't follow: the options that say how one is
+        read (`skip_rows`, `types`), a `quote` other than `"` (Arrow's writer quotes with it
+        alone), and a `delimiter` or null text that would break its rows. Only text is
+        quoted: a number, a date or a null is written bare, so no character of one can
+        separate the fields."""
+        _refuse_read_only(
+            self,
+            ("skip_rows", "types", "quote"),
+            "a written CSV file starts with its header, holds the rows' own types and quotes "
+            'text with ".',
+        )
+        if self.delimiter in _IN_A_BARE_FIELD or not self.delimiter.isascii():
             raise _bad_option(
-                f"CsvOptions.{read_only[0]} says how a CSV file is read, not how one is written",
-                f"Drop {', '.join(read_only)}: a written CSV file has its header first, an "
-                'empty field for null, and the quote ".',
+                f"CsvOptions.delimiter {self.delimiter!r} would break the rows of a written file",
+                "Use a character no number, date or line end holds: ',' (the default), ';', "
+                "'\\t' or '|'.",
             )
+        if any(c in self.null_text for c in ('"', "\r", "\n", self.delimiter)):
+            raise _bad_option(
+                "the first of CsvOptions.null_values, which is written for a null, holds a "
+                "quote, a line end or the delimiter",
+                "Make it plain text, e.g. null_values=['NA'], or leave it out for an empty field.",
+            )
+
+
+# what a value Arrow's CSV writer does not quote may hold, and what ends a field or a row
+_IN_A_BARE_FIELD = frozenset(string.ascii_letters + string.digits + '+-.: "\r\n\0')
 
 
 def is_text_encoding(name: str) -> bool:
@@ -289,6 +315,10 @@ def cell_range(text: str) -> tuple[int, int, int, int] | None:
     if rows[0] < 1 or cols[1] > MAX_COLUMN or rows[1] > MAX_ROW:
         return None
     return cols[0], rows[0], cols[1], rows[1]
+
+
+SHEET_NAME = "Sheet1"  # a written workbook's sheet, unless `sheet` names it
+_NOT_IN_A_SHEET_NAME = re.compile(r"[:\\/?*\[\]\x00-\x1f\ufffe\uffff]|\A'|'\Z")
 
 
 def column_number(letters: str) -> int:
@@ -345,6 +375,30 @@ class ExcelOptions(Config):
             )
         _check_types("ExcelOptions", self.types)
 
+    def validate_for_writing(self) -> None:
+        """INVALID_CONFIG for the options that say how a workbook is read (a written sheet has
+        its header in row 1 and its rows below), and for a `sheet` that is no name Excel takes."""
+        _refuse_read_only(
+            self,
+            ("header_row", "range", "skip_rows", "types"),
+            "a written sheet has its header in row 1, the rows below it and their own types.",
+        )
+        if self.sheet is None:
+            return
+        name = self.sheet
+        if isinstance(name, int):
+            raise _bad_option(
+                "ExcelOptions.sheet is a position, and a written workbook has one sheet",
+                "Give the sheet a name, e.g. excel={'sheet': 'Orders'}, or leave it out "
+                f"({SHEET_NAME}).",
+            )
+        if len(name) > 31 or _NOT_IN_A_SHEET_NAME.search(name) or name.lower() == "history":
+            raise _bad_option(
+                "ExcelOptions.sheet is not a name Excel gives a sheet",
+                "Use 31 characters at most, none of : \\ / ? * [ ] or a control character, no ' "
+                "at either end, and not History, which Excel keeps for itself.",
+            )
+
     def bounds(self) -> tuple[int, int, int, int] | None:
         """`range` as (first column, first row, last column, last row); None without one."""
         return None if self.range is None else cell_range(self.range)
@@ -377,6 +431,20 @@ class JsonOptions(Config):
                 "Set `sample_rows` to how many records the types are taken from (default: 10_000).",
             )
         _check_types("JsonOptions", self.types)
+
+    def validate_for_writing(self) -> None:
+        """INVALID_CONFIG for the options that say how a document is read; `records` says where
+        a written one has its list of records."""
+        _refuse_read_only(
+            self,
+            ("flatten", "types", "sample_rows"),
+            "a written record holds each column's own value, a struct as an object.",
+        )
+        if self.records is not None and "" in self.records.split("."):
+            raise _bad_option(
+                "JsonOptions.records has an empty step",
+                "Name each object down to the list, e.g. records='data.items'.",
+            )
 
 
 _XML_NAME = re.compile(r"(?:[^\W\d][\w.-]*:)?([^\W\d][\w.-]*)")  # a prefix is left out
@@ -418,6 +486,24 @@ class XmlOptions(Config):
         if any_depth or not steps:
             raise _records_unsupported(self.records, "")
         return tuple(steps)
+
+    def validate_for_writing(self) -> None:
+        """INVALID_CONFIG for `types` (a written value is its own text), and for `records`
+        that don't say where a written record goes: a path from the root, two names at least
+        (a document has one root)."""
+        _refuse_read_only(self, ("types",), "a written value is text in its own type's form.")
+        steps = self.steps()
+        if len(steps) < 2 or any(anywhere for anywhere, _ in steps):
+            raise _bad_option(
+                "XmlOptions.records doesn't say where the records of a written file go",
+                "Name the elements from the root down to the record, e.g. "
+                "records='orders/order' (<orders> holds an <order> a row).",
+            )
+
+
+def written_records() -> XmlOptions:
+    """The XML options of a written file when none are given: `<rows>` of `<row>`."""
+    return XmlOptions(records="rows/row")
 
 
 def _records_unsupported(records: str, part: str) -> HandlerError:
@@ -464,6 +550,9 @@ class ParquetOptions(Config):
                 ),
             )
 
+    def validate_for_writing(self) -> None:
+        """Nothing more: every option is for writing, and was read when it was built."""
+
 
 _BLOCK_CLASSES: dict[str, type[Config]] = {
     "csv": CsvOptions,
@@ -471,6 +560,13 @@ _BLOCK_CLASSES: dict[str, type[Config]] = {
     "json": JsonOptions,
     "xml": XmlOptions,
 }
+# a written file's: a Parquet file has options only when it is written
+_WRITTEN_CLASSES = {**_BLOCK_CLASSES, "parquet": ParquetOptions}
+_WRITTEN_BLOCK = {**_BLOCK_OF, "parquet": "parquet"}
+_NO_RECORDS_IN_LINES = (
+    "`records` names a list inside one JSON document, and JSON Lines has none",
+    "JSON Lines has one record a line: drop records (or pass format='json' for one document).",
+)
 
 
 # -- FileSource and FileTarget --------------------------------------------------------------------
@@ -479,6 +575,38 @@ _BLOCK_CLASSES: dict[str, type[Config]] = {
 def format_of(name: str) -> FileFormat | None:
     """The format a file name's extension says (`a.CSV`, `orders_*.ndjson`), or None."""
     return _EXTENSIONS.get(PurePosixPath(name.replace("\\", "/")).suffix.lower())
+
+
+def options_for_writing(params: Params, fmt: FileFormat) -> Config:
+    """The options a written `fmt` file follows, from `params`' block of that format (`csv`,
+    `parquet`, `json`, `xml`, `excel`: JSON or built), its defaults when none is given.
+    INVALID_PARAMS for options another format takes, INVALID_CONFIG for one that says how a
+    file is read (the block's `validate_for_writing`)."""
+    own = _WRITTEN_BLOCK[fmt]
+    for block, cls in _WRITTEN_CLASSES.items():
+        if block != own and _asks(getattr(params, block), cls):
+            raise _invalid(
+                f"`{block}` options do not apply to a {fmt} file",
+                f"Remove `{block}`, or pass {own}={{...}}.",
+            )
+    given, cls = getattr(params, own), _WRITTEN_CLASSES[own]
+    options = written_records() if fmt == "xml" and given == {} else _as_block(given, cls)
+    if fmt == "jsonl" and getattr(options, "records", None) is not None:
+        raise _invalid(*_NO_RECORDS_IN_LINES)
+    options.validate_for_writing()  # type: ignore[attr-defined]
+    return options
+
+
+def _as_block(value: Any, cls: type[Config]) -> Config:
+    return value if isinstance(value, cls) else cls.from_dict(value)
+
+
+def _asks(value: Any, cls: type[Config]) -> bool:
+    """Whether a block asks for anything: a block of defaults asks for nothing (a ticket
+    carries a default block as its fields)."""
+    if isinstance(value, Mapping) and not value:
+        return False
+    return not _is_default(_as_block(value, cls))
 
 
 def _block_field(what: str, example: str) -> Any:
@@ -500,13 +628,15 @@ class FileSource(Params):
             "complete": "scope",
         },
     )
-    dir: str = field(default="", metadata={"help": "The folder inside the scope."})
+    dir: str = field(
+        default="", metadata={"help": "The folder inside the scope.", "complete": "scope_path"}
+    )
     name: str | None = field(
         default=None,
         metadata={
             "help": "The file name, a pattern (orders_*.csv), or DIR/NAME.",
             "positional": True,
-            "complete": "file",  # the scope's files, by their paths in it
+            "complete": "file",  # the scope's files, by their paths in it (or in `dir`)
         },
     )
     outside: OutsidePath | None = field(
@@ -588,7 +718,7 @@ class FileSource(Params):
         self._check_blocks()
 
     def _check_blocks(self) -> None:
-        given = [b for b in _BLOCK_CLASSES if self._block_given(b)]
+        given = [b for b, cls in _BLOCK_CLASSES.items() if _asks(getattr(self, b), cls)]
         for block in given:
             self._block(block)  # reports unknown keys and bad values
         if not given:
@@ -608,11 +738,7 @@ class FileSource(Params):
                     + (f", or pass {own}." if own else f": {found} has no options."),
                 )
         if found == "jsonl" and getattr(self._block("json"), "records", None) is not None:
-            raise _invalid(
-                "`records` names a list inside one JSON document, and JSON Lines has none",
-                "JSON Lines has one record a line: drop records (or pass format='json' for one "
-                "document).",
-            )
+            raise _invalid(*_NO_RECORDS_IN_LINES)
 
     def _format(self) -> FileFormat | None:
         if self.format is not None:
@@ -621,18 +747,8 @@ class FileSource(Params):
         text = named.given if isinstance(named, OutsidePath) else named
         return format_of(text) if text else None
 
-    def _block_given(self, block: str) -> bool:
-        """Whether `block` asks for anything: a block of defaults asks for nothing (a ticket
-        carries a default block as its fields)."""
-        value = getattr(self, block)
-        if isinstance(value, Mapping) and not value:
-            return False
-        return not _is_default(self._block(block))
-
     def _block(self, block: str) -> Config:
-        value = getattr(self, block)
-        cls = _BLOCK_CLASSES[block]
-        return value if isinstance(value, cls) else cls.from_dict(value)
+        return _as_block(getattr(self, block), _BLOCK_CLASSES[block])
 
 
 def _is_default(value: Config) -> bool:
@@ -769,14 +885,22 @@ def check_name_template(to_name: str, *, run_id: str, now: datetime) -> None:
     _plain_name(filled)
 
 
-def _plain_name(name: str) -> str:
+def own_name(to_name: str, *, run_id: str, now: datetime, example: str) -> str:
+    """The name of a file that comes from no other file (a table, an archive): the caller's
+    `to_name` with `{date}`, `{time}` and `{run_id}` filled in, refused as
+    `check_name_template` refuses one, with `example` in the hint."""
+    filled = fill_name_template(to_name, source_name=None, run_id=run_id, now=now)
+    return _plain_name(filled, example)
+
+
+def _plain_name(name: str, example: str = "{stem}_{date}{ext}") -> str:
     """`name` when it is a plain file name storage takes as it is; else the refusal
     `check_name_template` describes. Neither error repeats the name."""
     if "/" in name or "\\" in name:
         raise _invalid(
             "to_name holds a folder",
             "Put the folder in to_dir and keep to_name a file name, e.g. to_dir='orders/2026', "
-            "to_name='{stem}_{date}{ext}'.",
+            f"to_name={example!r}.",
         )
     why = name_problem(unicodedata.normalize("NFC", name))  # storage composes every name
     if why is not None:
@@ -945,82 +1069,6 @@ def split_dir_name(text: str) -> tuple[str, str]:
     return folder, leaf
 
 
-# -- writing rows ---------------------------------------------------------------------------------
-
-
-def write_rows(
-    fmt: Literal["parquet", "csv"],
-    batches: Iterator[pa.RecordBatch],
-    sink: IO[bytes],
-    *,
-    csv: CsvOptions | None = None,
-    parquet: ParquetOptions | None = None,
-) -> int:
-    """Write record batches of one schema to `sink` as `fmt`, as they come (none is held);
-    how many rows. CSV in `csv`'s delimiter, header and encoding (refused first if it says
-    how a file is read: `CsvOptions.validate_for_writing`); Parquet with `parquet`'s codec.
-    A value the encoding lacks is ENCODING_FAILED, naming the encoding only. There must be
-    one batch at least (a source with no rows gives one empty batch)."""
-    csv, parquet = csv or CsvOptions(), parquet or ParquetOptions()
-    if fmt == "csv":
-        csv.validate_for_writing()
-    first = next(batches)
-    rows, writer = 0, _writer(fmt, first.schema, sink, csv, parquet)
-    try:
-        for batch in itertools.chain((first,), batches):
-            writer.write_batch(batch)
-            rows += batch.num_rows
-    finally:
-        writer.close()
-    return rows
-
-
-def _writer(
-    fmt: str, schema: pa.Schema, sink: IO[bytes], csv: CsvOptions, parquet: ParquetOptions
-) -> Any:
-    if fmt == "parquet":
-        import pyarrow.parquet as pq
-
-        codec = parquet.compression
-        return pq.ParquetWriter(sink, schema, compression=None if codec == "none" else codec)
-    import pyarrow.csv as pacsv
-
-    out = sink if codecs.lookup(csv.encoding).name == "utf-8" else _Transcoded(sink, csv.encoding)
-    write = pacsv.WriteOptions(include_header=csv.header, delimiter=csv.delimiter)
-    return pacsv.CSVWriter(out, schema, write_options=write)
-
-
-class _Transcoded:
-    """A sink for Arrow's CSV writer, which writes UTF-8: each write re-encoded into
-    `encoding` (a character it lacks is ENCODING_FAILED, naming the encoding only)."""
-
-    def __init__(self, sink: IO[bytes], encoding: str) -> None:
-        self._sink = sink
-        self._encoding = encoding
-        self._decoder = codecs.getincrementaldecoder("utf-8")()
-        self.closed = False
-
-    def write(self, data: Any) -> int:
-        text = self._decoder.decode(bytes(data))
-        try:
-            self._sink.write(text.encode(self._encoding))
-        except UnicodeEncodeError:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "ENCODING_FAILED",
-                f"a value holds a character {self._encoding} cannot write",
-                "Write the file as utf-8 (the default), or as an encoding that has every "
-                "character of the rows.",
-            ) from None
-        return len(data)
-
-    def flush(self) -> None:
-        self._sink.flush()
-
-    def close(self) -> None:
-        self.closed = True
-
-
 # -- the files of a call's report ----------------------------------------------------------------
 
 
@@ -1079,6 +1127,8 @@ __all__ = [
     "fill_dir_template",
     "fill_name_template",
     "format_of",
+    "options_for_writing",
+    "own_name",
     "path_in_folder",
     "planned_dir",
     "planned_name",
@@ -1089,5 +1139,5 @@ __all__ = [
     "staged_name",
     "staging_file",
     "target_name",
-    "write_rows",
+    "written_records",
 ]
