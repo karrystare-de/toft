@@ -26,11 +26,11 @@ from toft.sessions.catalog import JobRecord, SessionsCatalog
 from ..conftest import job_record
 
 STEPS = {
-    "sessions.job_started": "runtimes",
-    "sessions.job_ended": "runtimes",
-    "sessions.jobs_to_collect": "runtimes",
-    "sessions.job_temps": "storage",
-    "sessions.cancel_job": "runs",
+    "sessions.job_started": ("runtimes",),
+    "sessions.job_ended": ("runtimes",),
+    "sessions.jobs_to_collect": ("runtimes", "storage"),
+    "sessions.job_temps": ("storage",),
+    "sessions.cancel_job": ("runs",),
 }
 # what each step is given, so the caller's refusal is all that can stop it
 PARAMS: dict[str, dict[str, Any]] = {
@@ -119,13 +119,18 @@ def recorded(home: Path, job: JobRecord) -> JobRecord:
 
 @pytest.mark.parametrize("operation", sorted(STEPS))
 def test_a_step_refuses_any_other_caller_before_it_reads_anything(create, operation):
-    """Before any job was recorded too: the refusal comes first, and makes no catalog."""
+    """Before any job was recorded too: the refusal comes first, and makes no catalog. The
+    modules it serves get past it."""
     home = create("acme")
     d = dispatcher(home)
-    assert step(d, "intruder", operation, **PARAMS[operation])["errors"] == ["NOT_FOR_CALLER"]
+    others = {"runtimes", "storage", "runs", "intruder"} - set(STEPS[operation])
+    for caller in sorted(others):
+        assert step(d, caller, operation, **PARAMS[operation])["errors"] == ["NOT_FOR_CALLER"]
     assert not (home / "tenants" / "acme" / "catalogs" / "sessions.sqlite").exists()
     res = d.dispatch(operation, **PARAMS[operation])
     assert [e.code for e in res.errors] == ["CHILD_ONLY"]  # never a direct call either
+    for caller in STEPS[operation]:
+        assert "NOT_FOR_CALLER" not in step(d, caller, operation, **PARAMS[operation])["errors"]
 
 
 def test_the_held_jobs_read_is_the_sessions_own_never_a_modules(create, tmp_path, gone):

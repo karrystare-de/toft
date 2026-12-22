@@ -95,6 +95,8 @@ def test_a_session_recorded_before_toft_kept_what_opened_it_still_lists(create):
     path = home / "tenants" / "acme" / "catalogs" / "sessions.sqlite"
     with closing(sqlite3.connect(path)) as con:  # as schema version 2 left it
         con.execute("ALTER TABLE sessions DROP COLUMN opened_by")
+        con.execute("ALTER TABLE jobs DROP COLUMN tries")
+        con.execute("DROP TABLE job_effects")
         con.execute("PRAGMA user_version = 2")
         con.commit()
     (listed,) = ok(session(home).dispatch("sessions.list"))["sessions"]
@@ -220,6 +222,8 @@ def test_the_session_s_own_operations_are_hidden(create):
         "sessions.doctor": False,
         # the jobs' grant records: steps of the runtimes, storage and runs modules' work
         "sessions.job_started": True,
+        "sessions.job_finishing": True,
+        "sessions.job_effect_applied": True,
         "sessions.job_ended": True,
         "sessions.jobs_to_collect": True,
         "sessions.job_temps": True,
