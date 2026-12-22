@@ -1,20 +1,15 @@
-# 86: Pipeline: core steps and sources
+# 86: Pipeline: core steps
 
 **What to build:** The core of the step catalogue: column, cleaning, row, combining, check and
-SQL steps, and the sources that bring data in (`source` through `db.fetch_all`, `api` through
-`httpapi.fetch_all`, `file` through `files.fetch_all`). Saved queries are pinned to their
-revision when the pipeline is saved, so a changed query never changes a rerun. A pipeline with
-a source step runs as one job; one without still runs in main.
+SQL steps, each a saved step and a direct function. The sources that bring data in are ticket
+103.
 
-**Blocked by:** 36 Showing, writing and packing files, 71 db: `fetch_*` and `download`, 72 The query
-plugin and the Queries screen, 74 The httpapi plugin, 85 Pipeline: handlers, run plan, CLI and the
-Pipelines screen
+**Blocked by:** 84 Pipeline: builder API and direct functions
 
 **Status:** ready-for-agent
 
-**Design:** "Step catalogue", "The pipeline document", "Locality (decided by the owner)",
-"Classification, sources and limits", "Running a pipeline: `pipeline.run`", "Quality rules",
-"SQL"
+**Design:** "Step catalogue", "The pipeline document", "Execution", "Classification, sources and
+limits", "Quality rules", "SQL"
 
 **Port from:** debox plan Task 42.
 
@@ -37,29 +32,16 @@ Pipelines screen
 - [ ] `sql("select ... from input")` sees its inputs as views named by step id and allows
       exactly one `SELECT`, through `toft.core.sql` (`single_select`, `sandbox_statements`,
       `sql_error`, none copied); anything else is refused with `READ_ONLY_SQL`.
-- [ ] Sources: `file(scope, path, format)` plans `child files.fetch_all` with `path` split into
-      `dir` and `name`, so a path that leaves its scope is refused (`PATH_OUTSIDE_SCOPE`);
-      `source(profile, query | saved_query, binds)` plans the profile and `child
-      db.fetch_all`; `api(profile, ...)` plans the profile and `child httpapi.fetch_all`.
-      Binds are saved constants or scalar `p.run` overrides only.
-- [ ] `pipeline.save` pins each saved query: a child `query.show(name)` gives its current
-      revision, stored in the step as `saved_query` and `rev`, and the plan reads the SQL with
-      `ask query.text(name, rev=<pinned rev>)`. A query changed after the save doesn't change
-      the rerun; a draft's dry run reads the current revision.
-- [ ] A pinned revision that is gone fails the plan with `QUERY_NOT_FOUND`; the hint names the
-      pipeline, the step and the revision, and says to save the pipeline again.
-- [ ] A truncated source fails the run with `SOURCE_TRUNCATED` unless its step sets
-      `max_rows`; a dry run's own sampling cap is exempt.
 - [ ] A join of a `confidential` lake table with an `internal` one, written to an `internal`
       lake, is refused with `CLASSIFICATION_BLOCKED`.
-- [ ] A pipeline with a `source`, `api` or `file` step is planned as one runtime call (one
-      job, one ticket, its writes planned children in the same runtime); one without such a
-      step still runs in main.
 - [ ] The plugin's README lists the steps with an example each, and this ticket's status in
       the plan is updated.
 
 ## Comments
 
+- 2026-12-22: the sources, and the saved queries they pin, are now ticket 103. This ticket needs
+  no operation of ticket 85's, so the two can be built at once: until 85 lands, the tests run
+  pipelines through the stand-ins in `plugins/pipeline/tests/operations.py`.
 - 2026-12-22, from ticket 28's review: `CHECK_FAILED` is this ticket's alone, for a data
   check. The runtimes doctor used the same code for a runtime whose doctor run did not pass;
   it is now `RUNTIME_DOCTOR_FAILED`, so this ticket can take `CHECK_FAILED` as written.
@@ -71,7 +53,3 @@ Pipelines screen
 - 2026-12-22, from ticket 81's review: say which way `rename` maps, `{old: new}` or
   `{new: old}`, in its docstring, the README and a test. The design doesn't, and either
   reads as right.
-- 2026-12-22, from ticket 82's review: an option block's own keys are not validated when a
-  pipeline is saved. An arg typed `CsvOptions | dict` takes `csv: {"delimeter": ";"}` without
-  a word, and the misspelt key shows only when it runs, or never. This ticket's ops validate
-  the block when the pipeline is saved, naming the close key; a test saves one.
