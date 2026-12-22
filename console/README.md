@@ -21,17 +21,20 @@ CI builds the page again and fails when it is not what is committed.
 
 | Path | What it has |
 | --- | --- |
-| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages. |
+| `src/screens.ts` | Every screen, in the navigation's order: its number, name, address and pages, and what it shows in Global (`across`). |
 | `src/screens/<name>/` | A screen's pages, and what only they use. |
-| `src/shell/` | What is around every page: the navigation, the header, Global. |
+| `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
+| `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`). |
 | `src/filters.ts` | `useFilters`: a list screen's filters, kept in the address, and typed text that waits for a pause. |
-| `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. |
+| `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first; one with other sorts asks again for all it shows (`screens/artifacts/ArtifactsPage.vue`). |
+| `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
-| `src/counts.ts`, `src/time.ts` | What `runs.counts` says; moments and today, in the reader's own time. |
+| `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
+| `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers. |
@@ -56,13 +59,13 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    const props = defineProps<{ level: string }>()
    const found = shallowRef<{ id: string; name: string }[]>([])
    useKept('found', found) // back gives it at once
-   const { now } = usePoll<{ artifacts: { id: string; name: string }[] }>({
-     ask: (signal) => get(inLevel(props.level, 'artifacts'), { type: 'lake' }, signal),
-     got: (answer) => { found.value = answer.artifacts },
+   const { now } = usePoll<{ lakes: { id: string; name: string }[] }>({
+     ask: (signal) => get(inLevel(props.level, 'lakes'), {}, signal),
+     got: (answer) => { found.value = answer.lakes },
      every: () => 5000, // null: only when something changes
    })
    async function star(id: string): Promise<void> {
-     const ask = (what: string) => post(inLevel(props.level, 'artifacts', id, what), { tags: ['star'] })
+     const ask = (what: string) => post(inLevel(props.level, 'lakes', id, what), { tags: ['star'] })
      if (await attempt(() => ask('tag'))) changed('Tagged it star.', () => ask('untag'))
      await now()
    }
@@ -70,7 +73,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    <template>
      <section class="page">
-       <h1>Artifacts</h1>
+       <h1>Lakes</h1>
        <div v-for="one in found" :key="one.id">
          {{ visible(one.name) }} <KeyButton alike small @press="star(one.id)">Star</KeyButton>
        </div>
@@ -86,7 +89,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    const text = typing('text') // v-model of a text field; one('type') of a ChoiceRow
    const { rows, more, loadOlder } = useList<Row, typeof filters.value>({
      question: () => filters.value,
-     ask: (of, before, signal) => get(inLevel(props.level, 'artifacts'), { ...of, before }, signal),
+     ask: (of, before, signal) => get(inLevel(props.level, 'lakes'), { ...of, before }, signal),
      id: (row) => row.id,
      every: () => 5000,
    })
@@ -99,20 +102,24 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
    ```ts
    {
-     number: 29, label: 'Artifacts', path: 'artifacts',
-     about: 'Everything toft keeps, by type, tag and link.',
+     number: 19, label: 'Lakes', path: 'lakes',
+     about: 'Lakes, their tables, and each table’s page.',
      pages: [
-       { path: 'artifacts', view: ArtifactsPage, title: 'Artifacts' },
-       { path: 'artifacts/:id', view: ArtifactPage, title: 'Artifact' },
+       { path: 'lakes', view: LakesPage, title: 'Lakes' },
+       { path: 'lakes/:id', view: LakePage, title: 'Lake' }, // useTitle gives its name, once known
      ],
    }
    ```
 
-   Its navigation entry is no longer grey, its addresses work, and switching level stays on it.
+   Its navigation entry is no longer grey, its addresses work, and switching level stays on it. In
+   Global it says how many runs each level had; `across: LakesAcross` shows something else there,
+   made of `shell/AcrossLevels.vue`: counts, never a name.
 
-3. Test it through the whole page: `await open('/l/acme/artifacts', { '/api/levels/acme/artifacts':
-   … })` gives a page to read, `click` and `press` keys on, and what the server was asked. An
-   error the page throws fails its test.
+3. Test it through the whole page: `await open('/l/acme/lakes', { '/api/levels/acme/lakes': … })`
+   gives a page to read, `click` and `press` keys on, and what the server was asked. An error the
+   page throws fails its test. What an empty level answers to every page is in `NOTHING`
+   (`tests/page.ts`); give each address of the screen its line in `SAMPLES`
+   (`tests/everykey.test.ts`).
 
 4. Test it with the server's own answers too, so that its types are true: a null they leave out
    stops the page. Ask for them in `tests/unit/console/test_answers.py`, of data of every kind
@@ -132,12 +139,19 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `alike` for one in every row. ESLint refuses a plain `<button>`. One that can't be pressed yet
   stays, and says why: `unavailable="Not built yet: …"`. The shell has `Alt+1` to `Alt+9` and
   `Alt+0` (the levels), `Alt+←`, `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`,
-  `Ctrl+Shift+Space`, `Alt+T` (try again), `Alt+Z` and `Alt+H` (a notice). A screen takes any other letter with Alt; a key for two things in
-  one view is an error the page shows, and `tests/everykey.test.ts` opens every address to find
-  one: give a new page its line there. A dialog's keys are its own (`useOwnKeys`).
+  `Ctrl+Shift+Space`, `Alt+T` (try again), `Alt+Z` and `Alt+H` (a notice). While there are tabs it
+  has `Alt+PgUp`, `Alt+PgDn` and `Alt+Del` too, and `Alt+V` with a page beside. A screen takes any
+  other letter with Alt. A key for two things in one view is an error the page shows, and
+  `tests/everykey.test.ts` opens every address to find one. A form's keys, such as its Enter and
+  Esc, are its own (`useOwnKeys()`), and a dialog over the page takes them all
+  (`useOwnKeys(true)`). What opens over the page or in it gives the focus back to what opened it
+  when it closes, as `ConfirmBox` does; `focused()` in a test says which button has it.
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.
+- **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's
+  body. Bind it with `v-model`: Vue writes a bound `:value` into the page's HTML too. It is never
+  given to `useKept`, an address or a `GET`, and is dropped once the call has started.
 - **Nothing to show is an `EmptyState`** that says what to do next. An error is an `ErrorBox`, with
   its hint; that of a poll, and an error of the page itself, the shell shows.
 - **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). One

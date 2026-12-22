@@ -90,11 +90,12 @@ const counted = (of: (hit: Hit) => string[]) => {
 }
 const some = (value: string | null) => (value ? [value] : [])
 const levelName = (value: string) => (value === 'personal' ? 'Personal' : name.value)
+const total = computed(() => all.value.artifacts.length)
 const facets = computed(() => [
-  { name: 'Type', keys: 'Alt+P', model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type))) },
-  { name: 'Kind', keys: 'Alt+K', model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind))) },
-  { name: 'Level', keys: 'Alt+L', model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'] }) },
-  { name: 'Stage', keys: 'Alt+S', model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage))) },
+  { name: 'Type', keys: 'Alt+P', model: type, choices: choicesFrom(type.value, counted((hit) => some(hit.type)), { total: total.value }) },
+  { name: 'Kind', keys: 'Alt+K', model: kind, choices: choicesFrom(kind.value, counted((hit) => some(hit.kind)), { total: total.value }) },
+  { name: 'Level', keys: 'Alt+L', model: ofLevel, choices: choicesFrom(ofLevel.value, counted((hit) => [hit.level]), { label: levelName, order: ['tenant', 'personal'], total: total.value }) },
+  { name: 'Stage', keys: 'Alt+S', model: stage, choices: choicesFrom(stage.value, counted((hit) => some(hit.stage)), { total: total.value }) },
 ].filter(({ choices }) => choices.length > 1))
 const tagsOn = computed(() => tagsOf(filters.value.tags))
 const tagChips = computed(() => [...new Set([...tagsOn.value, ...counted((hit) => tagsOf(hit.tags)).map(({ value }) => value)])].slice(0, 12))
@@ -114,14 +115,15 @@ usePoll<Operation[]>({
   every: () => null,
 })
 const commands = computed(() => (looked.value || only.value ? matching(operations.value, words.value) : []))
-const many = (n: number, more: boolean) => `${n}${more ? ' or more' : ''}`
 const said = computed(() => {
   const operationsSaid = `${commands.value.length} operation${commands.value.length === 1 ? '' : 's'}`
   if (only.value) return `${operationsSaid} ${commands.value.length === 1 ? 'matches' : 'match'}`
   if (!looked.value) return `Type to search what ${name.value} keeps.`
   if (waiting.value) return 'Looking…'
   const inPersonal = props.level === 'personal' ? '' : ' (Personal’s are read-only here)'
-  return `${many(results.value.length, found.value.more)} of ${many(all.value.artifacts.length, all.value.more)} results at ${name.value}${inPersonal} · ${operationsSaid}`
+  const { length } = results.value
+  const shown = found.value.more ? `The best ${length}` : all.value.more ? String(length) : `${length} of ${total.value}`
+  return `${shown} results at ${name.value}${inPersonal} · ${operationsSaid}`
 })
 const isName = (hit: Hit, text: string) => text === hit.name || `personal:${text}` === hit.name
 const under = (hit: Hit) => {

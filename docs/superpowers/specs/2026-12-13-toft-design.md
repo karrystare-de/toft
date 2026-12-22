@@ -6075,13 +6075,18 @@ criteria come from this text and its mockup.
 ### Console QoL
 
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
-  operation, recent and pinned items.
+  operation, recent and pinned items. An operation whose params or answer are rows for code
+  is not offered *(call, ticket 47)*: a notebook runs it.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
 - Every change shows a notice with **Undo** where it can be undone.
 - Tabs, two pages side by side, back and forward; keyboard hints on every button; empty
-  states that say what to do next.
+  states that say what to do next. The tabs are the page's own, by level, and in its memory
+  only: a reload leaves the page the owner is on *(call, ticket 47)*.
 - Every run form is built from the operation's typed params (`params.describe`,
-  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI.
+  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A
+  call that deletes, stops or replaces something says so and asks first (the operation's
+  `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
+  *(call, ticket 47)*.
 
 ## Knowledge base *(owner)*
 

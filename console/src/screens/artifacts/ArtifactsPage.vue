@@ -179,7 +179,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
                 <td>
                   <div class="named">
                     <LevelDot :personal="line.level === 'personal'" :read-only="line.read_only" />
-                    <RouterLink class="strong" :to="pageIn(level, 'artifacts', line.id)">{{ visible(line.name) }}</RouterLink>
+                    <RouterLink class="strong" :title="line.name.length > 60 ? visible(line.name) : undefined" :to="pageIn(level, 'artifacts', line.id)">{{ visible(line.name) }}</RouterLink>
                     <span v-if="line.broken" class="pill is-failed">broken link</span>
                   </div>
                 </td>

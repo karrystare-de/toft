@@ -148,6 +148,10 @@ export class ShownPage {
   }
 }
 
+/** What the button that has the focus says; null when the focus is anywhere else. */
+export const focused = (): string | null =>
+  document.activeElement instanceof HTMLButtonElement ? document.activeElement.textContent : null
+
 /** Let every answer arrive and the page show it; no time passes. */
 export async function settled(): Promise<void> {
   for (let i = 0; i < 12; i += 1) {

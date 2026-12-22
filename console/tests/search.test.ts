@@ -44,6 +44,11 @@ describe('the search page', () => {
     const page = await search('?text=x&type=lake', { [`${LEVEL}/search`]: ({ query }: Asked) => ({ artifacts: query.type ? [hit('b', { type: 'lake' })] : [hit('a'), hit('b', { type: 'lake' })], more: false }) })
     expect(said(page)).toContain('1 of 2 results')
   })
+  it('says that there are more than it shows', async () => {
+    const page = await search('?text=x', { [`${LEVEL}/search`]: { artifacts: [hit('a'), hit('b', { stage: null })], more: true } })
+    expect(said(page)).toContain('The best 2 results at acme')
+    expect(page.the('[aria-label=Filters] [aria-label=Type] label', 'All').textContent).toContain('2')
+  })
   it('sorts the newest first', async () => {
     const page = await search('?text=x', { [`${LEVEL}/search`]: { artifacts: [hit('old', { updated_at: '2026-01-01T00:00:00.000+00:00' }), hit('new', { updated_at: '2026-12-01T00:00:00.000+00:00' })], more: false } })
     expect(names(page)).toEqual(['old', 'new'])

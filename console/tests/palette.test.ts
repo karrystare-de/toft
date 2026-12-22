@@ -184,3 +184,12 @@ it('in Global says how many match in each level, never which, and asks for no na
   await page.press('Enter')
   expect(at()).toBe('/l/acme/search?text=orders')
 })
+
+it('in Global, opens a level’s page there also when it was asked for beside', async () => {
+  const page = await open('/global', ANSWERS)
+  await page.press('Ctrl+K')
+  await page.press('ArrowDown')
+  await page.press('Alt+Enter')
+  expect(at()).toBe('/l/acme/artifacts')
+  expect(page.all('.beside-page')).toEqual([])
+})

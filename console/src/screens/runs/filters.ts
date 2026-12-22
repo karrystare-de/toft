@@ -61,6 +61,8 @@ function labelOf(filter: string, value: string): string {
 export const choicesOf = (filter: string, picked: string, counts: Count[]): Choice[] =>
   choicesFrom(
     picked,
-    counts.flatMap(({ filter: of, value, runs }) => (of === filter && value !== null ? [{ value, count: runs }] : [])),
+    counts.length
+      ? counts.flatMap(({ filter: of, value, runs }) => (of === filter && value !== null ? [{ value, count: runs }] : []))
+      : null,
     { label: (value) => labelOf(filter, value), order: filter === 'status' ? STATUSES : [], last: NONE },
   )

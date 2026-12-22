@@ -2,7 +2,7 @@
 // each a run that Undo takes back.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { artifactOf, REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -84,7 +84,7 @@ describe('a change', () => {
     await page.fill('A tag; it may be nested: orders/daily', '#eu')
     await page.press('Enter')
     expect(notice(page)).toContain('Tagged #eu (artifacts.tag).')
-    expect(document.activeElement?.textContent).toContain('Tag')
+    expect(focused()).toContain('Tag')
     await page.press('Alt+Z')
     expect(did(page)).toEqual([[`artifacts/${ID}/tag`, { tags: ['eu'] }], [`changes/${RUN}/undo`, {}]])
     expect(notice(page)).toContain('Undone.')
@@ -128,6 +128,15 @@ describe('a change', () => {
     expect(notice(page)).toContain('Leave it out.')
     expect((page.the('textarea', '') as HTMLTextAreaElement).value).toBe('New.')
   })
+  it.each([['Alt+G', 'Tag'], ['Alt+E', 'Edit'], ['Alt+L', 'Add link'], ['Alt+S', 'Supersede']])(
+    'that is left with Esc changes nothing and gives the focus back (%s)', async (keys, button) => {
+      const page = await show()
+      await page.press(keys)
+      expect(document.activeElement?.tagName).toMatch(/INPUT|TEXTAREA/)
+      await page.press('Escape')
+      expect(focused()).toContain(button)
+      expect(did(page)).toEqual([])
+    })
   it('moves it to any stage, in one step', async () => {
     const page = await show(changes(`artifacts/${ID}/stage`))
     const stage = page.the('select', '') as HTMLSelectElement
@@ -169,7 +178,7 @@ describe('a change', () => {
     await page.press('Enter')
     expect(did(page)).toEqual([[`artifacts/${ID}/link`, { type: 'depends_on', target: 'T' }]])
     expect(notice(page)).toContain('Linked sales depends_on dwh-it (artifacts.link).')
-    expect(document.activeElement?.textContent).toContain('Add link')
+    expect(focused()).toContain('Add link')
   })
   it('removes a link of its owner, and not one a module wrote', async () => {
     const [mine] = linked.links.filter((link) => link.name === 'raw')
@@ -192,7 +201,7 @@ describe('a change', () => {
     for (const [keys, name] of [['Alt+G', 'Tag'], ['Alt+E', 'Edit'], ['Alt+L', 'Add link'], ['Alt+S', 'Supersede…']] as const) {
       await page.press(keys)
       await page.press('Escape')
-      expect(document.activeElement?.textContent).toContain(name)
+      expect(focused()).toContain(name)
     }
     expect(did(page)).toEqual([])
   })

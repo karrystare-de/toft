@@ -253,6 +253,8 @@ describe('a secret', () => {
     await page.press('Ctrl+Enter')
     expect(problems(page)).toEqual(['the two are not the same. Type it again, twice.'])
     expect(sent(page)).toEqual([])
+    await page.fill('passphrase again', SECRET)
+    expect(problems(page)).toEqual([])
   })
   it('is sent in the request’s body, then forgotten, and is nowhere else', async () => {
     const page = await show('vault.export')
@@ -291,6 +293,16 @@ describe('a secret', () => {
     await page.press('Ctrl+Enter')
     expect(page.the('.run-form [role=alert]', '').textContent).toContain('Wait.')
     expect(hidden(page)[0]?.value).toBe(SECRET)
+    expect(everywhere(page)).not.toContain(SECRET)
+  })
+  it('is not given to what suggests names, which asks by an address', async () => {
+    const [path, passphrase] = formOf('vault.export').fields
+    const fields = [{ ...path, names: true, names_need: ['passphrase'] }, passphrase]
+    const page = await show('vault.export', { [at('vault.export')]: { ...formOf('vault.export'), fields }, [`${at('vault.export')}/names`]: { names: [], more: false } })
+    await typed(page)
+    await page.fill('path', '~')
+    await later(500)
+    expect(page.of('/names').map((asked) => asked.query)).toContainEqual({ field: 'path', typed: '~', given: '{}' })
     expect(everywhere(page)).not.toContain(SECRET)
   })
   it('is not written to the console of the browser', async () => {

@@ -1,7 +1,7 @@
 // Screen 29: the list of a level's artifacts, its filters, its saved views, and Global's counts.
 import { afterEach, describe, expect, it } from 'vitest'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -39,6 +39,19 @@ describe('the list', () => {
     expect(asked(page)).toMatchObject({ tags: 'orders/eu' })
     await page.press('Alt+X')
     expect(location.search).toBe('')
+  })
+  it('says how many All is of a filter that not every artifact has, or nothing', async () => {
+    const count = (page: Page, filter: string, value: string) =>
+      page.the(`[aria-label=Filters] [aria-label=${filter}] label`, value).querySelector('.count')?.textContent
+    const page = await list()
+    expect(count(page, 'Stage', 'building')).toBe('1')
+    expect(count(page, 'Stage', 'All')).toBe(String(REAL.artifact_counts.counts[0]?.artifacts))
+    await page.click(page.the('[aria-label=Stage] label', 'building'))
+    expect(count(page, 'Stage', 'All')).toBeUndefined()
+  })
+  it('shows no count before it is told one', async () => {
+    const page = await list('?type=scope', { [`${LEVEL}/artifacts/counts`]: () => new Promise(() => undefined) })
+    expect(page.all('[aria-label=Filters] .count')).toEqual([])
   })
   it.each([
     ['Alt+P', 'type', 'scope'], ['Alt+S', 'stage', 'building'], ['Alt+L', 'level', 'tenant'], ['Alt+W', 'since', '1d'],
@@ -165,7 +178,7 @@ describe('saved views', () => {
     await save(page, 'mine')
     expect(kept.get('mine')).toMatchObject({ filter: { type: 'scope', tags: 'orders,q3', level: 'all' }, columns: ['name', 'kind', 'tags'], sort: '-name' })
     expect(page.the('[role=status] , .notice', 'Saved the view').textContent).toContain('Saved the view mine')
-    expect(document.activeElement?.textContent).toContain('Save current view')
+    expect(focused()).toContain('Save current view')
     await page.click(page.button('All'))
     expect(location.search).toBe('')
     await page.click(chip(page, 'mine'))
@@ -184,6 +197,13 @@ describe('saved views', () => {
     await page.press('Alt+Z')
     expect(kept.get('q3')).toMatchObject({ filter: { text: 'q3', level: 'all' } })
     expect(chips(page)).toEqual(['q3'])
+  })
+  it('deleting one leaves the focus beside where it was', async () => {
+    const page = await list('?text=q3', keeping(view('q3', { filter: { text: 'q3', level: 'all' } })).answers)
+    page.button('Delete it').focus()
+    await page.click(page.button('Delete it'))
+    expect(chips(page)).toEqual([])
+    expect(focused()).toContain('Save current view')
   })
   it('Undo of one saved again gives the one before', async () => {
     const { kept, answers } = keeping(view('mine', { filter: { type: 'lake' }, pinned: true }))

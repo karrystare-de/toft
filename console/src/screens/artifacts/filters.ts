@@ -35,18 +35,22 @@ export const countIn = (counts: ArtifactCount[], filter: string, value: string |
 export function choicesOf(
   filter: string, picked: string, counts: ArtifactCount[], stages: readonly string[], own: string,
 ): Choice[] {
-  const counted = counts.flatMap(({ filter: of, value, artifacts }) =>
-    of === filter && value !== null ? [{ value, count: artifacts }] : [])
+  const counted = counts.length
+    ? counts.flatMap(({ filter: of, value, artifacts }) => (of === filter && value !== null ? [{ value, count: artifacts }] : []))
+    : null
   if (filter === 'status') {
     const [all, ...each] = choicesFrom(picked === 'all' ? '' : picked, counted, { order: STATUSES })
     const active = each.find(({ value }) => value === 'active')
     return [
-      { value: '', label: 'active', count: active?.count ?? 0 },
+      { value: '', label: 'active', count: counted ? (active?.count ?? 0) : undefined },
       ...each.filter(({ value }) => value !== 'active'),
       { value: 'all', label: 'Any status', count: all?.count },
     ]
   }
+  // not every artifact has a kind or a stage: those without are in no value's count
+  const some = filter === 'kind' || filter === 'stage'
   return choicesFrom(picked, counted, {
+    total: !some ? undefined : picked ? null : countIn(counts, 'total'),
     order: filter === 'stage' ? stages : filter === 'level' ? ['tenant', 'personal'] : [],
     label: (value) => (filter !== 'level' ? value : value === 'personal' ? 'Personal' : own),
   })

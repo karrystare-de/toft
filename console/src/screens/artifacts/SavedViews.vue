@@ -64,6 +64,9 @@ async function remove(view: View): Promise<void> {
   if (!await attempt(() => change('delete', { name: view.name }))) return
   changed(`Deleted the view ${view.name} (artifacts.views).`, undoing(view.name, undefined, () => save(view)))
   await now()
+  await nextTick()
+  // the button that did it went with the view, and the focus with it
+  if (document.activeElement === document.body) saveButton.value?.focus()
 }
 async function togglePin(view: View): Promise<void> {
   const what = view.pinned ? 'unpin' : 'pin'

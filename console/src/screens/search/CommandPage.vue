@@ -42,23 +42,28 @@ watch(values, (now) => { kept.value = keepable(fields.value, now) }, { deep: tru
 const again = ref<Record<string, string>>({})
 const empty = ref(new Set<string>())
 const params = () => given(fields.value, values.value, empty.value)
+/** What the names of a field may depend on: they are asked for by an address, so no secret. */
+const open = () => given(fields.value.filter((field) => !field.secret), values.value, empty.value)
 
 const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
 const elsewhere = computed(() => problems.value.filter((problem) => !fields.value.some((field) => field.name === problem.field)))
-const boxes = useTemplateRef<InstanceType<typeof FormField>[]>('boxes')
+const box = useTemplateRef('box')
 const more = ref(false)
 async function show(found: Problem[]): Promise<void> {
   problems.value = found
   if (found.some((problem) => others.value.some((field) => field.name === problem.field))) more.value = true
   await nextTick()
-  const at = [...first.value, ...others.value].findIndex((field) => problemOf(field))
-  if (at >= 0) boxes.value?.[at]?.focus()
+  box.value?.querySelector('.param.wrong')?.querySelector<HTMLElement>('input, select, textarea')?.focus()
 }
 function set(field: Field, value: Values[string]): void {
   values.value = { ...values.value, [field.name]: value }
   problems.value = problems.value.filter((problem) => problem.field !== field.name)
   empty.value.delete(field.name)
+}
+function setAgain(field: Field, value: string): void {
+  again.value[field.name] = value
+  problems.value = problems.value.filter((problem) => problem.field !== field.name)
 }
 function giveEmpty(field: Field): void {
   empty.value.add(field.name)
@@ -163,19 +168,19 @@ const TIERS: Record<string, string> = { S0: 'only reads', S1: 'changes something
       <p>{{ visible(form.help) }}</p>
       <details v-if="form.about" class="about"><summary>More about it</summary><p class="described">{{ visible(form.about) }}</p></details>
       <div class="cards">
-        <div class="card double run-form" role="group" aria-label="Params">
+        <div ref="box" class="card double run-form" role="group" aria-label="Params">
           <h2>Params</h2>
           <p v-if="!fields.length" class="muted">It takes none.</p>
           <FormField
-            v-for="field in first" :key="field.name" ref="boxes" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="params"
-            :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="again[field.name] = $event" @empty="giveEmpty(field)"
+            v-for="field in first" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="open"
+            :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)" @empty="giveEmpty(field)"
           />
           <template v-if="others.length">
             <div><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton></div>
             <template v-if="more || !first.length">
               <FormField
-                v-for="field in others" :key="field.name" ref="boxes" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="params"
-                :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="again[field.name] = $event" @empty="giveEmpty(field)"
+                v-for="field in others" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="open"
+                :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)" @empty="giveEmpty(field)"
               />
             </template>
           </template>

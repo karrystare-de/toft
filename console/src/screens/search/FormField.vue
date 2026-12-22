@@ -17,7 +17,6 @@ const emit = defineEmits<{ empty: [] }>()
 const id = useId()
 const flag = computed(() => `--${props.field.name.replaceAll('_', '-')}`)
 const box = useTemplateRef('box')
-defineExpose({ focus: () => box.value?.querySelector<HTMLElement>('input, select, textarea')?.focus() })
 
 const texts = computed(() => (Array.isArray(value.value) ? value.value : [value.value]))
 const long = ref(false) // a text that takes more than one line

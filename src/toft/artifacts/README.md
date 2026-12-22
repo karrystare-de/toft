@@ -288,7 +288,8 @@ archived) is taken back by that module (`storage restore`), so it is not kept.
 
 `artifacts.views` keeps, per level, saved views (a `find` filter, the columns and the sort a
 list shows), pinned artifacts, and the 20 artifacts opened last. A view whose filter `find`
-would refuse is refused, so a saved one always runs; saving a name again replaces it. `pin NAME`
+would refuse is refused, so a saved one always runs; saving a name again replaces it. Its columns
+may be those of a wide list too (`level`, `links`, `broken`), which the console shows. `pin NAME`
 pins a view (it goes before the others), `pin --id ID` an artifact.
 
 ```sh
