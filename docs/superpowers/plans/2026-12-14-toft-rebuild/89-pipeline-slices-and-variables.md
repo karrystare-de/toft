@@ -6,7 +6,8 @@ or a scalar), several give a temporary table that later `sql`, `join` and `looku
 use. `var` sets a constant, and `p.run(name=value)` overrides any variable. Variables live only
 inside the pipeline and never reach a source query.
 
-**Blocked by:** 86 Pipeline: core steps and sources
+**Blocked by:** 85 Pipeline: handlers, run plan and CLI, 86 Pipeline: core steps, 103
+Pipeline: sources
 
 **Status:** ready-for-agent
 
@@ -51,7 +52,7 @@ the run's temp scope.
   - **`PipelineDocument.order()` knows only inputs.** It doesn't put a slice before a filter
     that reads its variable, as the two are not joined by an input. This ticket adds that
     too, with the cycles it makes possible (a slice of a step that waits for its variable).
-  - **Whether a source's binds may name a variable** is not settled: ticket 86 says they are
+  - **Whether a source's binds may name a variable** is not settled: ticket 103 says they are
     "saved constants or scalar `p.run` overrides only", this ticket that a `source` step
     whose args refer to a variable is refused. An override needs a name in `vars` to
     override. Settle it here.
