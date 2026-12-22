@@ -46,8 +46,8 @@ from toft_files.reading import (
     Warn,
     chunks,
     near_name,
+    opened,
     same_columns,
-    unreadable,
 )
 from toft_files.sources import Input
 
@@ -108,11 +108,7 @@ def _read(
 
 
 def _lines(index: int, item: Input, options: JsonOptions, plan: _Plan) -> Iterator[_Record]:
-    try:
-        file = item.open()
-    except OSError as exc:
-        raise unreadable(CODE, item.label, exc) from None
-    with file:
+    with opened(item, CODE) as file:
         for number, raw in enumerate(file, 1):
             line = raw.removeprefix(codecs.BOM_UTF8) if number == 1 else raw
             if _too_deep(line) is not None:
@@ -132,11 +128,8 @@ def _lines(index: int, item: Input, options: JsonOptions, plan: _Plan) -> Iterat
 
 
 def _document(index: int, item: Input, options: JsonOptions, plan: _Plan) -> Iterator[_Record]:
-    try:
-        with item.open() as file:
-            data = file.read()
-    except OSError as exc:
-        raise unreadable(CODE, item.label, exc) from None
+    with opened(item, CODE) as file:
+        data = file.read()
     if (line := _too_deep(data)) is not None:
         raise _deep(item, line)
     try:

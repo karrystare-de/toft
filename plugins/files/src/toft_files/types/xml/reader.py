@@ -54,8 +54,8 @@ from toft_files.reading import (
     chunks,
     near_name,
     no_typed_column,
+    opened,
     same_columns,
-    unreadable,
     unsafe_xml,
 )
 from toft_files.sources import Input
@@ -270,7 +270,7 @@ def _events(item: Input) -> Iterator[tuple[str, Any]]:
     from defusedxml.ElementTree import ParseError, iterparse
 
     try:
-        with item.open() as file:
+        with opened(item, CODE) as file:
             yield from iterparse(file, events=("start", "end"))
     except DefusedXmlException:
         raise unsafe_xml(item.label, UNSAFE_HINT) from None
@@ -285,8 +285,6 @@ def _events(item: Input) -> Iterator[tuple[str, Any]]:
         ) from None
     except (ValueError, LookupError):  # a multi-byte encoding, or a name Python does not know
         raise _encoding(item) from None
-    except OSError as exc:
-        raise unreadable(CODE, item.label, exc) from None
 
 
 def _encoding(item: Input) -> HandlerError:

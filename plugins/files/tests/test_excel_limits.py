@@ -229,3 +229,26 @@ def test_a_zip64_package_s_parts_are_counted_from_its_zip64_record(tmp_path, mon
     with path.open("rb") as raw:
         package.refuse_too_many(raw, "z.xlsx")
         assert raw.tell() == 0
+
+
+def test_the_workbook_s_file_is_closed_when_closing_openpyxl_fails(s, monkeypatch):
+    """The sheet's rows, their stream, the workbook and the file are each closed, though one
+    before fails."""
+    book(s, "c.xlsx", [["id"], [1]])
+    files: list = []
+    load = openpyxl.load_workbook
+
+    def failing_close(source, *args, **kwargs):
+        files.append(source)
+        wb = load(source, *args, **kwargs)
+
+        def close():
+            raise RuntimeError("closing failed")
+
+        wb.close = close
+        return wb
+
+    monkeypatch.setattr(openpyxl, "load_workbook", failing_close)
+    res = fetch(s, "c.xlsx")
+    assert error(res).category is ErrorCategory.INTERNAL
+    assert files and all(f.closed for f in files)

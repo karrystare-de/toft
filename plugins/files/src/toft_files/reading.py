@@ -12,7 +12,7 @@ with a HandlerError whose message names the file, the column and the row, never 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, Protocol
 
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 Warn = Callable[[Issue], None]
-Tagged = Iterator[tuple[int, "pa.RecordBatch"]]
+Tagged = Generator[tuple[int, "pa.RecordBatch"], None, None]
 INT64 = (-(2**63), 2**63 - 1)  # the whole numbers int64 holds
 MAX_DEPTH = 256  # no data nests deeper; a file that does would cost time and stack per level
 # what `unreadable` says to do: about a file held open, one the user may not read, or else
@@ -71,16 +71,19 @@ def rows(
     import pyarrow as pa
 
     named = False
-    for index, batch in tagged:
-        if not named:
-            _validate_names(batch.schema.names, columns, file_column, inputs[index].label)
-            named = True
-        if columns is not None:
-            batch = batch.select(list(columns))
-        if file_column is not None:
-            label = pa.array([inputs[index].label] * batch.num_rows, pa.string())
-            batch = batch.append_column(pa.field(file_column, pa.string()), label)
-        yield batch
+    try:
+        for index, batch in tagged:
+            if not named:
+                _validate_names(batch.schema.names, columns, file_column, inputs[index].label)
+                named = True
+            if columns is not None:
+                batch = batch.select(list(columns))
+            if file_column is not None:
+                label = pa.array([inputs[index].label] * batch.num_rows, pa.string())
+                batch = batch.append_column(pa.field(file_column, pa.string()), label)
+            yield batch
+    finally:  # the reader holds its file open: closed when the rows stop, however they stop
+        tagged.close()
 
 
 def _validate_names(
@@ -205,13 +208,17 @@ def unreadable(code: str, label: str, exc: BaseException) -> HandlerError:
 @contextmanager
 def opened(item: Input, code: str) -> Iterator[IO[bytes]]:
     """`item` open to read its bytes, through its scoped path (a link swapped in, or a hard
-    link, is refused naming it); a file the OS will not open is `unreadable` with `code`."""
+    link, is refused naming it); a file the OS will not open, or a read of it that fails
+    part way, is `unreadable` with `code`."""
     try:
         raw = item.open()
     except OSError as exc:
         raise unreadable(code, item.label, exc) from None
     with raw:
-        yield raw
+        try:
+            yield raw
+        except OSError as exc:
+            raise unreadable(code, item.label, exc) from None
 
 
 def unsafe_xml(label: str, hint: str) -> HandlerError:

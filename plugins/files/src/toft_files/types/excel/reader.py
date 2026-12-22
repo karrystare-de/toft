@@ -36,7 +36,7 @@ import zipfile
 import zlib
 from collections.abc import Callable, Generator, Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
@@ -53,11 +53,12 @@ from toft_files.reading import (
     column_names,
     near_name,
     no_typed_column,
+    opened,
     same_columns,
     unreadable,
     unsafe_xml,
 )
-from toft_files.sources import Input, named, xls_refused
+from toft_files.sources import Input, xls_refused
 from toft_files.types.excel import package
 from toft_files.types.excel.cells import (
     MISFIT,
@@ -288,20 +289,18 @@ class _Sheet:
         self.bad_dates: list[str] = []  # cells holding a date serial out of range
         self._taken = 0  # the rows taken from openpyxl, the header's first
         self._parts: dict[str, str] = {}  # each sheet's part, by its title casefolded
+        self._file: IO[bytes]
+        self._closing = contextlib.ExitStack()  # the file, and what reads it
 
     @property
     def where(self) -> str:
         return f"{self.item.label}, sheet {self.title}"
 
     def __enter__(self) -> _Sheet:
-        try:  # through its scoped path: a link swapped in, or a hard link, is refused
-            raw = self.item.path.open("rb")
-        except OSError as exc:
-            raise unreadable(CODE, self.item.label, exc) from None
-        except HandlerError as exc:
-            raise named(exc, self.item.label) from None
-        self._file = raw
-        try:
+        with contextlib.ExitStack() as stack:
+            # through its scoped path: a link swapped in, or a hard link, is refused
+            raw = self._file = stack.enter_context(opened(self.item, CODE))
+            stack.callback(self._close_reading)  # before the file, as it reads through it
             if raw.read(len(OLE2)) == OLE2:
                 raise xls_refused(self.item.label)
             raw.seek(0)
@@ -314,21 +313,21 @@ class _Sheet:
                 raise self._failure(exc) from None
             raw.seek(0)
             self._open()
-        except BaseException:
-            self._close()
-            raise
+            self._closing = stack.pop_all()
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self._close()
+        self._closing.close()
 
-    def _close(self) -> None:
-        self._rows.close()
-        if self._stream is not None:
-            self._stream.close()
-        if self._book is not None:
-            self._book.close()
-        self._file.close()
+    def _close_reading(self) -> None:
+        """openpyxl's rows, their stream and the workbook, each closed though one before it
+        fails."""
+        with contextlib.ExitStack() as stack:
+            if self._book is not None:
+                stack.callback(self._book.close)
+            if self._stream is not None:
+                stack.callback(self._stream.close)
+            stack.callback(self._rows.close)
 
     def _open(self) -> None:
         import openpyxl
@@ -416,7 +415,7 @@ class _Sheet:
         data = None
         try:
             # a second handle, opened as the first was: openpyxl reads through the first
-            with self.item.path.open("rb") as raw, zipfile.ZipFile(raw) as z, z.open(member) as fh:
+            with opened(self.item, CODE) as raw, zipfile.ZipFile(raw) as z, z.open(member) as fh:
                 for event, el in iterparse(fh, events=("start", "end")):
                     if event == "start":
                         if el.tag == NS + "c":
@@ -436,10 +435,6 @@ class _Sheet:
                             data.clear()
                     elif el.tag == NS + "mergeCell":
                         merged.append(el.get("ref") or "")
-        except HandlerError as exc:  # a link swapped in since the first open
-            if exc.code in ("PATH_OUTSIDE_SCOPE", "HARD_LINKED_FILE"):
-                raise named(exc, self.item.label) from None
-            raise
         except _failures() as exc:
             raise self._failure(exc) from None
         return unsaved, merged
