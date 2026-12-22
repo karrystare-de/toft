@@ -30,7 +30,7 @@ from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
 from toft.console.guard import HERE, Guard, Refusal
-from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession
+from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession, bug
 from toft.console.pages import Pages
 from toft.console.screens import ROUTES, Action, Asked, Place, Route
 from toft.console.starts import Starts
@@ -454,7 +454,7 @@ class _Handler(RequestHandler):
         """What no other answer covers: another method, or a bug, said by its kind, as its
         text may hold anything."""
         exc = (kwargs.get("exc_info") or (None, None))[1]
-        failure = WRONG_METHOD if status_code == 405 else _bug(exc)
+        failure = WRONG_METHOD if status_code == 405 else bug(exc)
         self.set_header("Content-Type", "application/json; charset=utf-8")
         self.finish(json.dumps({"error": _shown(failure)}))
 
@@ -482,15 +482,6 @@ def _refuse_unknown(given: Mapping[str, Any], takes: Sequence[str]) -> None:
 
 def _shown(problem: Issue | HandlerError | Refusal) -> dict[str, Any]:
     return {"code": problem.code, "message": problem.message, "hint": problem.hint}
-
-
-def _bug(exc: BaseException | None) -> HandlerError:
-    return _error(
-        ErrorCategory.INTERNAL,
-        "INTERNAL_ERROR",
-        f"the console failed: {type(exc).__name__}",
-        "This is a bug in toft. The same call in a terminal (toft ...) shows more.",
-    )
 
 
 def _readable(value: Any) -> Any:

@@ -37,6 +37,17 @@ def stopping() -> HandlerError:
     )
 
 
+def bug(exc: BaseException | None) -> HandlerError:
+    """What a page is told of an error that is none of toft's own: its kind alone, as its text
+    may hold anything."""
+    return HandlerError(
+        ErrorCategory.INTERNAL,
+        "INTERNAL_ERROR",
+        f"the console failed: {type(exc).__name__}",
+        "This is a bug in toft. The same call in a terminal (toft ...) shows more.",
+    )
+
+
 class Calls(Protocol):
     """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
 
@@ -110,6 +121,11 @@ class Worker[S: Calls]:
         """Take no more work; close the session once the call that runs has ended."""
         self._stopping = True
         self._asked.put(None)
+
+    @property
+    def open(self) -> bool:
+        """Whether its session may still be open: until the thread that closes it has ended."""
+        return self._thread.is_alive()
 
     def closed(self, by: float) -> None:
         """Wait until the session is closed, at most until `by`; then close it here, though a

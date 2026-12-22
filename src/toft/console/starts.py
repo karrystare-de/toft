@@ -14,27 +14,28 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any
 
-from toft.console.levels import LevelSession, OpenSession, Worker, stopping
-from toft.contracts import ExecutionResult
+from toft.console.levels import LevelSession, OpenSession, Worker, bug, stopping
+from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 
-AT_ONCE = 20  # calls that run: each holds a session and a thread
+AT_ONCE = 20  # sessions open at once: each call holds one, and a thread, until it is closed
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
 
 
 @dataclass(eq=False)
 class Started:
     """A call a page started. `token` is its session's, once that is open: its run in history
-    has it. `result` or `failure` (its session did not open, or a bug) is there once it ended;
-    its params are kept nowhere here."""
+    has it. `result` or `failure` (its session did not open, or a bug) is there once it ended.
+    Its params are kept nowhere here, nor the exception: that keeps the frames it went
+    through, and they hold the params."""
 
     level: str
     operation: str
     id: str = dataclasses.field(default_factory=new_id)
     token: str | None = None
     result: ExecutionResult | None = None
-    failure: BaseException | None = None
+    failure: Issue | None = None
 
     @property
     def ended(self) -> bool:
@@ -48,7 +49,7 @@ class Starts:
         self._open_session = open_session
         self._lock = threading.Lock()
         self._started: dict[tuple[str, str], Started] = {}  # by its level and `once`, in order
-        self._workers: dict[Started, Worker[LevelSession]] = {}  # of those that run
+        self._workers: list[Worker[LevelSession]] = []  # those whose session may be open
         self._closed = False
 
     def start(self, level: str, operation: str, params: Mapping[str, Any], once: str) -> Started:
@@ -58,6 +59,7 @@ class Starts:
                 raise stopping()
             if (before := self._started.get((level, once))) is not None:
                 return before
+            self._workers = [worker for worker in self._workers if worker.open]
             if len(self._workers) >= AT_ONCE:
                 raise HandlerError(
                     ErrorCategory.RESOURCE,
@@ -68,19 +70,20 @@ class Starts:
             self._forget()
             started = self._started[level, once] = Started(level, operation)
             worker = Worker(f"{level}-started", lambda: self._open_session(level))
-            self._workers[started] = worker
+            self._workers.append(worker)
 
         def call(session: LevelSession) -> ExecutionResult:
             started.token = session.token
             return session.dispatch(operation, from_cli=True, **params)
 
         def ended(future: Future[ExecutionResult]) -> None:
-            started.failure = future.exception()
-            if started.failure is None:  # its value is data for code, which no page shows
+            exc = future.exception()
+            if exc is None:  # its value is data for code, which no page shows
                 started.result = dataclasses.replace(future.result(), value=None)
+            else:
+                said = exc if isinstance(exc, HandlerError) else bug(exc)
+                started.failure = Issue.from_error(said)
             worker.stop()
-            with self._lock:
-                self._workers.pop(started, None)
 
         worker.ask(call).add_done_callback(ended)
         return started
@@ -108,13 +111,13 @@ class Starts:
         """Start no more, and close each session once its call has ended."""
         with self._lock:
             self._closed = True
-            workers = list(self._workers.values())
+            workers = list(self._workers)
         for worker in workers:
             worker.stop()
 
     def closed(self, by: float) -> None:
         """Wait for them until `by`, then close their sessions here (`Worker.closed`)."""
         with self._lock:
-            workers = list(self._workers.values())
+            workers = list(self._workers)
         for worker in workers:
             worker.closed(by)

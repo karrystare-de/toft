@@ -7,13 +7,14 @@ import { type Failure, failureOf, get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import ValueTable from '../../components/ValueTable.vue'
 import { labelOf, pageIn, start as console_ } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
 import CallResult from './CallResult.vue'
-import { type Begun, DRY_RUN, emptyValues, type Field, type Form, given, keepable, nothing, type Problem, type Started, type Values } from './form'
+import { about, type Begun, DRY_RUN, emptyValues, type Field, type Form, given, keepable, nothing, type Problem, type Started, type Values } from './form'
 import FormField from './FormField.vue'
 
 const props = defineProps<{ level: string; operation: string }>()
@@ -50,24 +51,33 @@ const problemOf = (field: Field) => problems.value.find((problem) => problem.fie
 const elsewhere = computed(() => problems.value.filter((problem) => !fields.value.some((field) => field.name === problem.field)))
 const box = useTemplateRef('box')
 const more = ref(false)
-async function show(found: Problem[]): Promise<void> {
+/** Say each problem on its field, and take the reader to the first: not from a field that is typed
+ * in, when nobody pressed for it (`later`). */
+async function show(found: Problem[], later = false): Promise<void> {
   problems.value = found
+  if (!found.length) return
   if (found.some((problem) => others.value.some((field) => field.name === problem.field))) more.value = true
   await nextTick()
+  if (later && document.activeElement?.matches('input, select, textarea')) return
   box.value?.querySelector('.param.wrong')?.querySelector<HTMLElement>('input, select, textarea')?.focus()
+}
+/** A change of the form takes a question back: what is confirmed is what the form shows. */
+function changed(field: Field): void {
+  asks.value = null
+  problems.value = problems.value.filter((problem) => problem.field !== field.name)
 }
 function set(field: Field, value: Values[string]): void {
   values.value = { ...values.value, [field.name]: value }
-  problems.value = problems.value.filter((problem) => problem.field !== field.name)
+  changed(field)
   empty.value.delete(field.name)
 }
 function setAgain(field: Field, value: string): void {
   again.value[field.name] = value
-  problems.value = problems.value.filter((problem) => problem.field !== field.name)
+  changed(field)
 }
 function giveEmpty(field: Field): void {
   empty.value.add(field.name)
-  problems.value = problems.value.filter((problem) => problem.field !== field.name)
+  changed(field)
 }
 
 // one press is one call: the same `once` starts nothing twice, and the button rests a moment
@@ -81,12 +91,14 @@ onBeforeUnmount(() => clearTimeout(rest))
  * one, and other params for another. */
 let asking = { of: '', once: '' }
 const refused = shallowRef<Failure | null>(null)
-const asks = shallowRef<{ sentences: string[]; params: Record<string, unknown> } | null>(null)
+const asks = shallowRef<{ sentences: string[]; params: Record<string, unknown>; about: ReturnType<typeof about> } | null>(null)
 const call = shallowRef<string | null>(null)
 useKept('call', call)
 const started = shallowRef<Started | null>(null)
 useKept('started', started)
-const running = computed(() => !!call.value && !started.value?.ended)
+/** The console does not know the call any more: it was started again, or many ended since. */
+const forgotten = computed((): boolean => lost.value?.code === 'STARTED_NOT_FOUND')
+const running = computed((): boolean => !!call.value && !started.value?.ended && !forgotten.value)
 
 async function run(dry = false): Promise<void> {
   if (busy.value) return
@@ -107,7 +119,9 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
       inLevel(props.level, 'commands', props.operation, 'start'), { params: what, once: asking.once, confirmed },
     )
     await show(begun.problems)
-    if (begun.asks.length) asks.value = { sentences: begun.asks, params: what }
+    const asked = params()
+    const still = JSON.stringify({ ...asked, ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
+    if (begun.asks.length && still) asks.value = { sentences: begun.asks, params: what, about: about(fields.value, asked) }
     if (begun.started) {
       asking = { of: '', once: '' }
       started.value = null
@@ -131,7 +145,7 @@ function forgetSecrets(): void {
 const busy = computed(() => {
   if (starting.value) return 'It is being started'
   if (asks.value) return 'Say first whether to run it'
-  if (running.value) return `${props.operation} is running`
+  if (running.value) return lost.value ? 'Its last call may still run: asking for it again' : `${props.operation} is running`
   return resting.value ? 'It was just started' : null
 })
 const cannot = computed(() => {
@@ -144,9 +158,9 @@ const { failure: lost } = usePoll<Started | null>({
   got: (answer) => {
     if (!answer) return
     started.value = answer
-    if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])))
+    if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)
   },
-  every: () => (running.value ? 700 : null),
+  every: (): number | null => (running.value ? 700 : null),
   key: () => call.value,
   own: true,
 })
@@ -191,8 +205,9 @@ const TIERS: Record<string, string> = { S0: 'only reads', S1: 'changes something
             <KeyButton v-if="form.dry_run" keys="Alt+I" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
             <span v-if="form.dry_run" class="muted small">A dry run says what it would do, and does nothing.</span>
           </div>
-          <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation)}?`" keep="Don’t run it" act="Run it" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
+          <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" act="Run it" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
             <span v-for="sentence in asks.sentences" :key="sentence">{{ visible(sentence) }}</span>
+            <ValueTable v-if="Object.keys(asks.about.all).length" :values="asks.about.all" />
           </ConfirmBox>
         </div>
         <CallResult v-if="call" :level="level" :operation="operation" :started="started" :lost="lost" />

@@ -4,11 +4,13 @@ own, with its run and its answer to ask for."""
 
 from __future__ import annotations
 
+import gc
 import json
 import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from types import FunctionType, ModuleType, TracebackType
 from typing import Any
 
 import pytest
@@ -349,15 +351,105 @@ def test_a_session_that_does_not_open_is_said_and_the_next_start_tries_again(sta
         return opened[-1]
 
     up = start(open_session=open_session)
-    said = begin(up.browser, "artifacts.types").json()
-
-    def refused() -> dict[str, Any] | None:
-        reply = up.browser.get(f"{ACME}started/{said['started']}")
-        return None if reply.status == 200 else reply.error
-
-    assert until(refused) == {"code": "TENANT_LOCKED", "message": "held", "hint": "Unset it."}
+    begun = begin(up.browser, "artifacts.types").json()
+    said = ended(up.browser, begun["started"])
+    assert (said["status"], said["report"], said["run_id"]) == ("failed", {}, None)
+    (error,) = said["errors"]
+    assert error == {
+        "code": "TENANT_LOCKED", "message": "held", "hint": "Unset it.", "field": None
+    }  # fmt: skip
     again = begin(up.browser, "artifacts.types", "k2").json()["started"]
     assert ended(up.browser, again)["status"] == "success"
+
+
+def test_a_call_that_failed_is_kept_as_its_code_and_words_alone(start):
+    """An exception keeps the frames it went through, and those the call's params."""
+
+    def broken(session, **params):
+        raise RuntimeError(MARKER)
+
+    up = start({"vault.export": broken})
+    begun = begin(up.browser, "vault.export", passphrase=MARKER, path="x").json()
+    for _ in range(3):
+        said = ended(up.browser, begun["started"])
+    assert said["errors"][0]["code"] == "INTERNAL_ERROR"
+    assert "RuntimeError" in said["errors"][0]["message"] and MARKER not in json.dumps(said)
+    kept = up.console.starts.of("acme", begun["started"])
+    assert not [o for o in reachable(kept) if isinstance(o, BaseException | TracebackType)]
+    assert MARKER not in repr(vars(kept))
+
+
+def reachable(one: object) -> list[object]:
+    """All that `one` keeps in memory, but for modules, classes and functions."""
+    found, seen, todo = [], {id(one)}, [one]
+    while todo:
+        found.append(now := todo.pop())
+        for held in gc.get_referents(now):
+            if id(held) not in seen and not isinstance(held, ModuleType | type | FunctionType):
+                seen.add(id(held))
+                todo.append(held)
+    return found
+
+
+def test_a_run_that_history_cannot_say_does_not_hide_how_the_call_went(start):
+    unread = failed("runs.list", "CATALOG_OUTDATED", ErrorCategory.CONFLICT)
+    up = start({"runs.list": unread, "artifacts.types": {"types": []}})
+    said = ended(up.browser, begin(up.browser, "artifacts.types").json()["started"])
+    assert (said["status"], said["run_id"]) == ("success", None)
+    assert [w["code"] for w in said["warnings"]] == ["CATALOG_OUTDATED"]
+
+
+@pytest.fixture
+def closes() -> Iterator[tuple[threading.Event, Callable[[str], FakeSession], list[FakeSession]]]:
+    """Sessions whose closing waits: (let it end, how one is opened, those opened)."""
+    go, opened = threading.Event(), []
+
+    class Slow(FakeSession):
+        def close(self) -> None:
+            assert go.wait(START_S)
+            super().close()
+
+    def open_session(level: str) -> FakeSession:
+        opened.append(Slow(level, {}) if opened else FakeSession(level, {}))
+        return opened[-1]
+
+    yield go, open_session, opened
+    go.set()
+
+
+def test_a_call_counts_until_its_session_is_closed(start, closes, monkeypatch):
+    monkeypatch.setattr(starts, "AT_ONCE", 1)
+    go, open_session, _ = closes
+    up = start(open_session=open_session)
+    ended(up.browser, begin(up.browser, "artifacts.types", "a").json()["started"])
+    refused = begin(up.browser, "artifacts.types", "b")
+    assert refused.error["code"] == "TOO_MANY_STARTED"
+    go.set()
+    until(lambda: begin(up.browser, "artifacts.types", "b").json().get("started"))
+
+
+def test_the_console_waits_for_a_session_that_closes(start, closes):
+    go, open_session, opened = closes
+    up = start(open_session=open_session)
+    ended(up.browser, begin(up.browser, "artifacts.types").json()["started"])
+    threading.Timer(0.2, go.set).start()
+    up.stop()
+    assert [s.closed for s in opened] == [True, True]
+
+
+def test_the_answers_of_the_last_calls_are_kept_and_no_more(start, monkeypatch):
+    monkeypatch.setattr(starts, "ENDED_KEPT", 2)
+    up = start()
+    ids = []
+    for key in "abcd":
+        ids.append(begin(up.browser, "artifacts.types", key).json()["started"])
+        ended(up.browser, ids[-1])
+    codes = [
+        up.browser.get(f"{ACME}started/{one}").json().get("error", {}).get("code") for one in ids
+    ]
+    assert codes == ["STARTED_NOT_FOUND", None, None, None]  # the one before the last start's too
+    # its key is let go of with it: the same press again would be another call
+    assert begin(up.browser, "artifacts.types", "d").json()["started"] == ids[-1]
 
 
 def test_a_refusal_goes_to_the_field_it_is_about(start):

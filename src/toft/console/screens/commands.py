@@ -16,7 +16,7 @@ from typing import Any
 from toft.api import cell
 from toft.cli.flags import is_bool
 from toft.console.screens.base import Action, Asked, Report, Route
-from toft.contracts import ExecutionResult, Issue
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import type_text
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import FieldInfo, describe, list_type, pairs_type, parse, problems_in
@@ -232,12 +232,16 @@ def started(asked: Asked) -> Report:
     """How a started call goes: its run, as soon as history has it, and its answer, once it
     ended."""
     call = asked.started(asked.path["started_id"])
-    if call.failure is not None:
-        raise call.failure
     said: Report = {"operation": call.operation, "ended": call.ended, "run_id": None}
     if call.token is not None:  # none for an operation that history leaves out
-        found = asked.read("runs.list", session=call.token, limit=1)["runs"]
+        try:
+            found = asked.read("runs.list", session=call.token, limit=1)["runs"]
+        except HandlerError as exc:  # how the call went is known all the same
+            found = []
+            asked.warnings.append(Issue.from_error(exc))
         said["run_id"] = found[0]["run_id"] if found else None
+    if call.failure is not None:
+        said |= {"status": Status.FAILED, "report": {}, "cut": {}, "errors": [_error(call.failure)]}
     if call.result is not None:
         asked.warnings += call.result.warnings
         fields = next(i.params_cls for i in asked.operations() if i.name == call.operation)
@@ -252,11 +256,12 @@ def answer(result: ExecutionResult, fields: Sequence[FieldInfo]) -> Report:
         "status": result.status,
         "report": report,
         "cut": cut,
-        "errors": [
-            {"code": e.code, "message": e.message, "hint": e.hint, "field": blamed(e, fields)}
-            for e in result.errors
-        ],
+        "errors": [_error(e, blamed(e, fields)) for e in result.errors],
     }
+
+
+def _error(error: Issue, field: str | None = None) -> Report:
+    return {"code": error.code, "message": error.message, "hint": error.hint, "field": field}
 
 
 def blamed(error: Issue, fields: Sequence[FieldInfo]) -> str | None:

@@ -113,6 +113,8 @@ describe('a run form', () => {
 })
 
 describe('one that deletes or can’t be undone', () => {
+  const MOMENT = 500 // the question takes no key before
+  const question = (page: Page) => page.all('[role=alertdialog]')[0]
   /** A server that asks first, as the real one does. */
   const asking = {
     [`POST ${at('storage.trash')}/start`]: ({ body }: Asked) =>
@@ -124,26 +126,84 @@ describe('one that deletes or can’t be undone', () => {
     await page.press('Ctrl+Enter')
     expect(page.the('[role=alertdialog]', '').textContent).toContain('It goes to the trash.')
     await page.press('Ctrl+Enter') // the key of Run says nothing to the question
+    await later(MOMENT)
     await page.press('Escape')
     expect(page.all('[role=alertdialog]')).toEqual([])
     expect(sent(page).map((body) => body.confirmed)).toEqual([undefined])
     expect(page.of('/started/S1')).toEqual([])
     expect(document.activeElement?.closest('.param')?.textContent).toContain('--scope')
   })
-  it('runs what was asked about, and just that', async () => {
+  it('names what it is about', async () => {
     const page = await show('storage.trash', asking)
     await page.fill('scope', 'sales')
     await page.press('Ctrl+Enter')
-    await page.fill('scope', 'other') // typed while it asks
+    expect(question(page)?.getAttribute('aria-label')).toBe('Run storage.trash on sales?')
+    const fields = [...formOf('storage.trash').fields.slice(0, 1), ...formOf('vault.export').fields]
+    close()
+    const more = await show('storage.trash', { ...asking, [at('storage.trash')]: { ...formOf('storage.trash'), fields } })
+    await more.fill('scope', 'sales')
+    await more.fill('path', '~/out')
+    await more.fill('passphrase', SECRET)
+    await more.fill('passphrase again', SECRET)
+    await more.press('Ctrl+Enter')
+    expect([...question(more)?.querySelectorAll('th, td') ?? []].map((e) => e.textContent?.trim()))
+      .toEqual(['scope', 'sales', 'path', '~/out', 'passphrase', 'typed hidden'])
+  })
+  it('is asked no more once the form is changed: it runs what the form shows, or nothing', async () => {
+    const page = await show('storage.trash', asking)
+    await page.fill('scope', 'keep1')
+    await page.press('Ctrl+Enter')
+    await page.fill('scope', 'keep2')
+    expect(question(page)).toBeUndefined()
+    expect(document.activeElement?.closest('.param')?.textContent).toContain('scope') // still typing
+    await page.press('Ctrl+Enter')
+    expect(question(page)?.getAttribute('aria-label')).toContain('keep2')
     await page.click(page.button('Run it'))
     expect(sent(page).map((body) => [body.params, body.confirmed])).toEqual([
-      [{ scope: 'sales' }, undefined], [{ scope: 'sales' }, REAL.begun.asks.asks],
+      [{ scope: 'keep1' }, undefined], [{ scope: 'keep2' }, undefined], [{ scope: 'keep2' }, REAL.begun.asks.asks],
     ])
+  })
+  it('is not asked about what was changed while the server was asked', async () => {
+    let answer: (body: object) => void = () => undefined
+    const page = await show('storage.trash', { [`POST ${at('storage.trash')}/start`]: () => new Promise<object>((ok) => { answer = ok }) })
+    await page.fill('scope', 'keep1')
+    await page.press('Ctrl+Enter')
+    await page.fill('scope', 'keep2')
+    answer(REAL.begun.asks)
+    await settled()
+    expect(question(page)).toBeUndefined()
+    expect(run(page).getAttribute('aria-disabled')).toBeNull()
+  })
+  it('takes no key for a moment: a second Enter was not meant for it', async () => {
+    const page = await show('storage.trash', asking)
+    await page.fill('scope', 'sales')
+    await page.press('Ctrl+Enter')
+    await later(180)
+    await page.press('Enter')
+    await page.press('Escape')
+    expect(question(page)).toBeDefined()
+    expect(sent(page)).toHaveLength(1)
+    await later(MOMENT)
+    await page.press('Enter')
+    expect(sent(page)).toHaveLength(2)
+  })
+  it('takes no Enter that is typed in a field', async () => {
+    const page = await show('storage.trash', asking)
+    await page.fill('scope', 'sales')
+    await page.press('Ctrl+Enter')
+    await later(MOMENT)
+    page.all('.param input')[0]?.focus()
+    await page.press('Enter')
+    expect(question(page)).toBeDefined()
+    expect(sent(page)).toHaveLength(1)
+    await page.press('Escape') // that keeps things as they are, from anywhere
+    expect(question(page)).toBeUndefined()
   })
   it('gives the focus back to Run', async () => {
     const page = await show('storage.trash', asking)
     run(page).focus()
     await page.click(run(page))
+    await later(MOMENT)
     await page.press('Escape')
     expect(document.activeElement).toBe(run(page))
   })
@@ -197,6 +257,44 @@ describe('a double click', () => {
     const asked = page.of('/started/S1').length
     await later(10_000)
     expect(page.of('/started/S1')).toHaveLength(asked) // it has ended: nothing more to ask
+  })
+})
+
+describe('a call that did not start, or whose answer is gone', () => {
+  const failed = { ...REAL.ended.refused, run_id: null, report: {}, errors: [{ code: 'TENANT_LOCKED', message: 'acme is held', hint: 'Unset it.', field: null }] }
+  it('says why, and can be tried again', async () => {
+    const page = await show('storage.create', { [`${LEVEL}/started/S1`]: failed })
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    const result = page.the('[aria-label=Result]', '').textContent
+    expect(result).toContain('acme is held')
+    expect(result).toContain('Unset it.')
+    expect(page.text).not.toContain('is running')
+    await page.press('Ctrl+Enter')
+    expect(sent(page)).toHaveLength(2)
+  })
+  it('is no reason to wait when the console no longer knows it', async () => {
+    const page = await show('storage.create', { [`${LEVEL}/started/S1`]: refused(404, 'STARTED_NOT_FOUND', 'the console no longer holds that call’s answer', 'Its run is in Runs and jobs.') })
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('Its run is in Runs and jobs.')
+    expect(page.text).not.toContain('is running')
+    const asked = page.of('/started/S1').length
+    await later(20_000)
+    expect(page.of('/started/S1')).toHaveLength(asked)
+    await page.press('Ctrl+Enter')
+    expect(sent(page)).toHaveLength(2)
+  })
+  it('is asked for again after an answer that got lost, and is not said to run meanwhile', async () => {
+    const page = await show('storage.create', { [`${LEVEL}/started/S1`]: refused(503, 'LEVEL_BUSY', 'another call runs', 'Wait.') })
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(page.text).not.toContain('is running')
+    await page.press('Ctrl+Enter')
+    expect(sent(page)).toHaveLength(1)
+    page.answers[`${LEVEL}/started/S1`] = REAL.ended.table
+    await later(10_000)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
   })
 })
 

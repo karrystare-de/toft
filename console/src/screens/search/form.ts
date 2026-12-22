@@ -70,6 +70,17 @@ export function given(fields: readonly Field[], values: Values, empty: ReadonlyS
   return all
 }
 
+const HIDDEN = 'typed hidden'
+/** What a call was asked for, as a question about it says it: `on` is the one value it was given,
+ * when that says it all, else each param with its value. No secret. */
+export function about(fields: readonly Field[], params: Record<string, unknown>): { on: string; all: Record<string, unknown> } {
+  const all = Object.fromEntries(Object.entries(params).map(([name, value]) =>
+    [name, fields.some((field) => field.name === name && field.secret) ? HIDDEN : value]))
+  const [only, ...others] = Object.values(all)
+  const short = !others.length && typeof only === 'string' && only !== HIDDEN && only.length <= 80 && !only.includes('\n')
+  return short ? { on: ` on ${only}`, all: {} } : { on: '', all }
+}
+
 /** What may be kept while the reader is elsewhere: nothing that is typed hidden. */
 export const keepable = (fields: readonly Field[], values: Values): Values =>
   Object.fromEntries(fields.filter(({ secret }) => !secret).map(({ name }) => [name, values[name] ?? '']))

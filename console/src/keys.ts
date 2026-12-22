@@ -67,11 +67,12 @@ function refuseTwice(): void {
 }
 
 /** This component's keys, and those of what is in it, are a view of their own, before the page's.
- * In a page, they work while the page's do. `modal` is for a dialog that keeps the page from
- * being used: no key of what is under it does anything either. */
-export function useOwnKeys(modal = false): void {
+ * In a page, they work while the page's do, and `here` says so too. `modal` is for a dialog that
+ * keeps the page from being used: no key of what is under it does anything either. */
+export function useOwnKeys(modal = false, here: () => boolean = () => true): void {
   dialogs += 1
-  const view = { above: dialogs, here: modal ? undefined : inject(VIEW, SHELL).here }
+  const under = modal ? undefined : inject(VIEW, SHELL).here
+  const view = { above: dialogs, here: () => here() && (under?.() ?? true) }
   provide(VIEW, view)
   const me = getCurrentInstance()
   if (me) own.set(me, view)

@@ -1,15 +1,20 @@
 <script setup lang="ts">
 // Asks before something that can't be undone: Esc keeps things as they are, Enter does it. In the
-// page's flow, or over the page (`over`).
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+// page's flow, or over the page (`over`). It takes no key for a moment, as the second of two quick
+// ones was pressed before anybody read the question; and no Enter that is typed somewhere else.
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { useOwnKeys } from '../keys'
 import KeyButton from './KeyButton.vue'
 
 const props = defineProps<{ title: string; keep: string; act: string; over?: boolean; danger?: boolean }>()
 const emit = defineEmits<{ keep: []; act: [] }>()
 
-useOwnKeys(props.over)
+const MOMENT = 500 // ms
+const read = ref(false)
+const reading = window.setTimeout(() => { read.value = true }, MOMENT)
+useOwnKeys(props.over, () => read.value)
 const box = useTemplateRef('box')
+const inBox = () => !!box.value?.contains(document.activeElement)
 const before = document.activeElement // what opened it gets the focus back
 onMounted(() => {
   if (props.over) box.value?.showModal()
@@ -17,8 +22,10 @@ onMounted(() => {
   box.value?.focus()
 })
 onBeforeUnmount(() => {
+  clearTimeout(reading)
+  const elsewhere = !inBox() && document.activeElement !== document.body
   box.value?.close()
-  if (before instanceof HTMLElement && before.isConnected) before.focus()
+  if (!elsewhere && before instanceof HTMLElement && before.isConnected) before.focus()
 })
 </script>
 
@@ -29,6 +36,6 @@ onBeforeUnmount(() => {
   >
     <div class="confirm-said"><b>{{ title }}</b><slot /></div>
     <KeyButton keys="Escape" @press="emit('keep')">{{ keep }}</KeyButton>
-    <KeyButton keys="Enter" :look="danger ? 'danger-main' : 'main'" @press="emit('act')">{{ act }}</KeyButton>
+    <KeyButton keys="Enter" :key-when="inBox" :look="danger ? 'danger-main' : 'main'" @press="emit('act')">{{ act }}</KeyButton>
   </dialog>
 </template>

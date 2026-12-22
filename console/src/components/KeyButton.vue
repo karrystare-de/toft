@@ -19,6 +19,8 @@ const props = defineProps<
     small?: boolean
     /** The key shows in a tip, not in the button. */
     tip?: boolean
+    /** When its key presses it: always, when it is left out. A click does at any time. */
+    keyWhen?: () => boolean
   }
 >()
 const emit = defineEmits<{ press: [] }>()
@@ -28,7 +30,7 @@ const keyInTip = computed(() => props.tip || !!props.label)
 const press = () => {
   if (!props.unavailable) emit('press')
 }
-useKey(() => props.keys, press, () => !props.unavailable, () => button.value)
+useKey(() => props.keys, press, () => !props.unavailable && (props.keyWhen?.() ?? true), () => button.value)
 defineExpose({ focus: () => button.value?.focus() })
 </script>
 
