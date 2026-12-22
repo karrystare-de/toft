@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pickle
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -522,3 +523,39 @@ def test_a_hint_never_repeats_a_literal():
     with pytest.raises(ExpressionError) as exc:
         to_sql("CODE in :code", COLUMNS, variables={"code": "scalar"})
     assert exc.value.hint == "Compare with it instead: CODE == :code."
+
+
+@pytest.mark.parametrize("piece", ["not ", "-"])
+def test_an_expression_python_s_parser_runs_out_of_stack_on_is_refused(piece):
+    """Its parser says so with a MemoryError, not a RecursionError."""
+    with pytest.raises(ExpressionError) as e:
+        parse(piece * 100_000 + "1")
+    assert "too deeply" in e.value.message
+
+
+def test_many_variables_on_one_line_are_read_in_time_that_grows_with_its_length():
+    """Each used to write the whole line again: 50,000 took 26 seconds. The bound is far above
+    what a slow machine needs for what is left."""
+    names = tuple(f"{'v' * 90}{n}" for n in range(20_000))
+    text = "a in (" + ", ".join(f":{name}" for name in names) + ")"
+    started = time.perf_counter()
+    expression = parse(text)
+    assert time.perf_counter() - started < 6
+    assert expression.variables == names
+
+
+def test_each_variable_is_found_after_text_of_more_than_one_byte_a_letter():
+    expression = parse("(é == 'đơn' and x == :a and ú in:b\n or :c == 'ñ' and y == :d)")
+    assert expression.variables == ("a", "b", "c", "d")
+    kinds = {"a": "scalar", "b": "list", "c": "scalar", "d": "scalar"}
+    compiled = to_sql("é == :a and ú in:b", ["é", "ú"], variables=kinds)
+    assert compiled.sql.startswith('(("é" = $a) AND ("ú" IN (SELECT')
+
+
+def test_an_expression_parse_gave_is_written_as_its_text_is():
+    """So what reads one to see its variables need not have it read twice."""
+    text = "upper(CODE) in :codes and AMT >= :least"
+    kinds = {"codes": "list", "least": "scalar"}
+    assert to_sql(parse(text), COLUMNS, variables=kinds) == to_sql(text, COLUMNS, variables=kinds)
+    with pytest.raises(ExpressionError, match="'AMTT' is not a column here"):
+        to_sql(parse("AMTT > 1"), COLUMNS)

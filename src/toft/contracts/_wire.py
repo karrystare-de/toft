@@ -41,7 +41,10 @@ def refuse_not_json(value: Any, where: str) -> None:
 
 
 def canonical(value: Any) -> str:
-    """`value` as JSON with sorted keys: the same data gives the same text in any order."""
+    """`value` as JSON with sorted keys, no spaces between items and its text as it is: the same
+    data gives the same text in any order. Hashes of it are stored (a saved pipeline's
+    revision is the sha256 of its UTF-8 bytes), so its text for a value never changes: another
+    way to write it would be another function."""
     return json.dumps(json_value(value), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 

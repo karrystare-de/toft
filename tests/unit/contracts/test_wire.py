@@ -4,6 +4,7 @@ cannot carry when written and anything that is not JSON when read, never quoting
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import math
 import sys
 from datetime import UTC, datetime
@@ -23,6 +24,7 @@ from toft.contracts import (
     RuntimeResult,
     Status,
     Ticket,
+    canonical,
 )
 from toft.contracts._wire import WireContract
 from toft.contracts.schema import field_of
@@ -253,3 +255,22 @@ def test_a_runtime_contract_must_name_itself_and_read_and_write_itself():
 
     with pytest.raises(TypeError, match="to_dict"):
         Unwritable()
+
+
+def test_canonical_json_never_changes():
+    """Stored hashes are of it (a saved pipeline's revision is one), so this text and its
+    sha256, taken from coreutils' sha256sum, stay as they are in every version."""
+    value = {
+        "list": [{"y": 2, "x": 1}],
+        "a": {"é": 'Đơn "hàng"\n\\/', "z": "", "b": (1, 1.0, True, None, -0.0, 1e22, 0.1)},
+        "A": [],
+    }
+    text = canonical(value)
+    assert text == (
+        '{"A":[],"a":{"b":[1,1.0,true,null,-0.0,1e+22,0.1],"z":"","é":"Đơn \\"hàng\\"\\n\\\\/"},'
+        '"list":[{"x":1,"y":2}]}'
+    )
+    assert (
+        hashlib.sha256(text.encode("utf-8")).hexdigest()
+        == "ee4a7e08a732acb8340a988f9483b4700ca9f95bae2897f53aaad4af1a3f44d2"
+    )

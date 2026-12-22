@@ -13,7 +13,7 @@ console, and the runtime contracts, the messages main and a runtime exchange for
 | `envelope.py` | `RuntimeResult` and `RUNTIME_RESULT_SCHEMA_VERSION`, with the `Effect`s in it. |
 | `cursor.py` | A cursor's messages: `BatchRequest` and `BatchMessage`. |
 | `schema.py` | How every contract is read and kept: `field_of`, `enum_of`, `located_items`, `refuse_other_version`, `invalid_contract`, `not_json`, `frozen` and `never_stored`. |
-| `_wire.py` | `WireContract`, the base of every runtime contract, and how one turns into bytes and back (private), and the one `NOT_JSON` refusal: `refuse_not_json(value, where)`, exported here with `not_json(where, found)`. |
+| `_wire.py` | `WireContract`, the base of every runtime contract, and how one turns into bytes and back (private). Exported here, with `not_json(where, found)`: the one `NOT_JSON` refusal, `refuse_not_json(value, where)`; `json_value(value)`, every mapping a dict and every tuple a list; and `canonical(value)`, its JSON with sorted keys and no spaces, the same text for the same data (a pipeline document's sha256 is of it). |
 
 `ErrorCategory` (from `toft.core.errors`) is exported here too, so a reader of results needs
 only `toft.contracts`.

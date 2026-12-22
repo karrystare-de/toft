@@ -3260,11 +3260,11 @@ and the end-to-end secret path are Task 17b.
   `passphrase`, `token` and `*_token`, `api_key`/`apikey`, `private_key`/`privatekey`,
   `credential`/`credentials`, while `token_url` or `keyspace` are no secret's name) in a
   param's mappings, at any depth (through nested mappings, lists and tuples), is redacted in
-  every operation's run history (`toft.core.params.SECRET_KEY`), so a refused setting is
+  every operation's run history (`toft.core.redact.is_secret_name`), so a refused setting is
   never kept either.
 - **Settings are never secrets.** Each setting is a name of letters, digits and `_` (it
   becomes `<PREFIX>_<SETTING>`) with one text, number or true/false; a key matching
-  `SECRET_KEY` is refused with `SECRET_IN_SETTINGS`, which names the key, never the value.
+  `is_secret_name` is refused with `SECRET_IN_SETTINGS`, which names the key, never the value.
   Two names that differ only in case (`host`, `HOST`) would be one variable:
   `SETTING_NAME_CLASH`.
 - **The secret store.** `SecretStore` (`get`, `set`, `delete`) in `toft.vault.store`; the
@@ -5444,7 +5444,37 @@ recorded run.
   the user names them. It may name the runtime it runs in (see "Each pipeline's own
   runtime").
 - The document is validated when saved and when loaded. It must be acyclic, every input must
-  exist, every op must be known, and every expression must compile.
+  exist, every op must be known, and every expression must compile, against its input's
+  columns when they are known before the run.
+- **Settled when it was built *(ticket 81)*.**
+  - **Bytes.** Its canonical JSON has sorted keys and no spaces, in UTF-8, and nothing is
+    normalized: `1` and `1.0`, or `é` written two ways, are two documents. What would not
+    come back as it was is refused: NaN, infinity, a whole number of more than 38 digits, a
+    lone surrogate, a key written twice, a fraction a double can't hold.
+  - **Reading.** It follows the contracts' rule: an unknown field is ignored, another
+    `schema_version` is `UNSUPPORTED_SCHEMA_VERSION`. A field added later is written only when
+    set, as `runtime` is, so older documents keep their sha256.
+  - **A generated id is the step's place** (`s3` is the third step), or the next number free.
+    An id is `[a-z][a-z0-9_]{0,40}` and no Windows device name, since the step's file has it.
+  - **No credential, no loosened guard.** `allow_classification`, `password`, `dsn` and
+    `connection`, in any case, are refused as arg names: a step's arg, or a field of an
+    option block an arg declares. A key its owner names (a column, a lookup's key, a header,
+    a bind) and a variable may be called anything.
+    - **A text that is a credential beyond doubt** is refused in args, `vars`, the name and
+      the description (`toft.core.redact.holds_unmistakable_credential`): a URL with a
+      password in its login, a connection string with its password, a token known by its
+      shape, a real `Bearer` or `Basic` token, a private key. The scrubber's own rule
+      (`holds_credential`) is not used here: it takes `where pass = 1` for a password, which
+      does no harm in a log but would refuse an ordinary pipeline.
+    - **By its name:** a variable whose name says password, passwd, pwd, secret, token or api
+      key holds no text (null, given at run time, is fine). In a source step's mappings,
+      `Authorization`, `Cookie` and `X-Api-Key` hold no value, and a name like those
+      variables' no text; an option block's mappings are about columns, so they are free.
+    - **Not seen:** a password typed alone, or inside an expression
+      (`coalesce(password, 'hunter2')`). Nothing tells it from data.
+  - **At most 4 MiB,** nested no deeper than a param (100, the document included).
+  - **Ops.** Each step kind adds itself to `OPS` (`toft_pipeline.ops.register`) with its
+    name, kind, inputs and args, a `Params` class; an op may also say its output's columns.
 - **The catalog.** Revisions are rows in `PipelineCatalog`, written once and never
   changed, where the revision is the sha256 of the canonical JSON. A pipeline has a catalog
   entry and no folder *(owner; changes the earlier design, which kept revision files in a

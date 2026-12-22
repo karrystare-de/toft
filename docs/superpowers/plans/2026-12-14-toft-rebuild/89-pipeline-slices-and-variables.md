@@ -41,3 +41,17 @@ the run's temp scope.
       no variable value reaches run history.
 - [ ] The plugin's README explains slices and variables with an example, and this ticket's
       status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22, from ticket 81's review:
+  - **An op can't say that its step makes a variable.** Validation knows only the variables
+    in `vars`, so the design's own example (a `slice` named `ids`, then
+    `filter("id in :ids")`) is refused until this ticket gives `Op` a way to say it.
+  - **`PipelineDocument.order()` knows only inputs.** It doesn't put a slice before a filter
+    that reads its variable, as the two are not joined by an input. This ticket adds that
+    too, with the cycles it makes possible (a slice of a step that waits for its variable).
+  - **Whether a source's binds may name a variable** is not settled: ticket 86 says they are
+    "saved constants or scalar `p.run` overrides only", this ticket that a `source` step
+    whose args refer to a variable is refused. An override needs a name in `vars` to
+    override. Settle it here.
