@@ -79,6 +79,28 @@ def test_the_readme_is_written_from_tool_toft_and_the_modules_operations(tmp_pat
     assert b"\r" not in (plugins / "echo" / "README.md").read_bytes()
 
 
+def test_a_plugin_with_no_operations_yet_says_so_instead_of_an_empty_table(tmp_path, monkeypatch):
+    """A plugin whose MODULE has its config and no operation yet, as a new one starts."""
+    folder = tmp_path / "plugins" / "nothing"
+    (folder / "src" / "toft_nothing").mkdir(parents=True)
+    echo = (ROOT / "plugins" / "echo" / "pyproject.toml").read_text(encoding="utf-8")
+    (folder / "pyproject.toml").write_text(echo.replace("echo", "nothing"), encoding="utf-8")
+    (folder / "src" / "toft_nothing" / "__init__.py").write_text(
+        "from toft.core.config import ModuleConfig\n"
+        "from toft.dispatch import ModuleSpec\n"
+        "MODULE = ModuleSpec('nothing', ModuleConfig, ())\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(folder / "src"))
+    try:
+        gen.sync(tmp_path / "plugins", check=False)
+    finally:
+        sys.modules.pop("toft_nothing", None)
+    readme = (folder / "README.md").read_text(encoding="utf-8")
+    assert "## Operations\n\nNone yet.\n\n## " in readme
+    assert "| Operation |" not in readme
+
+
 def test_the_features_get_a_table(tmp_path):
     plugins = _copy_echo(tmp_path)
     toml = plugins / "echo" / "pyproject.toml"

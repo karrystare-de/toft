@@ -23,7 +23,7 @@ the run's temp scope.
       (`child dataset.fetch_all`), and the slice is not in the chain, so the next step takes
       the slice's input.
 - [ ] One column gives a list variable, a Parquet file with the column `v` in the run's temp
-      scope; `filter("id IN :ids")`, and `:ids` in a `sql` step, compile to a subquery over it,
+      scope; `filter("id in :ids")`, and `:ids` in a `sql` step, compile to a subquery over it,
       never to pasted values.
 - [ ] A one-column, one-row result with `scalar=True` gives a scalar, bound as a DuckDB
       parameter.

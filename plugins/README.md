@@ -102,6 +102,13 @@ uv run python scripts/gen_plugin_readmes.py --check   # name them and change not
   the workspace: a plugin names toft bare (`dependencies = ["toft"]`) and takes it from the
   workspace (`[tool.uv.sources] toft = { workspace = true }`), so it always gets the toft
   beside it, and main names a first-party plugin with a lower bound only.
+  `tests/unit/core/test_dependencies.py` checks every plugin's extras as it checks main's,
+  and gives a package two plugins name (duckdb in dataset and pipeline) one bound, as it
+  does a package main and a plugin both name: a runtime with both features gets one copy.
+- A plugin depends on no other plugin, in a dependency, an extra or a uv source: it names
+  the drivers it needs itself, at the bounds the other plugin gives them. A runtime goes
+  stale when a plugin its features name changes, and only then, so a plugin it got through
+  another would change unseen. `tests/unit/core/test_first_party.py` refuses one.
 - The README's Features table names each feature as a runtime installs it: `<plugin>` for
   the `run` extra, `<plugin>[<extra>]` for another.
 

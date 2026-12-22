@@ -1,4 +1,5 @@
-"""Main's dependency rules, read from the root `pyproject.toml` and `uv.lock`."""
+"""Main's and every plugin's dependency rules, read from their `pyproject.toml` and
+`uv.lock`."""
 
 from __future__ import annotations
 
@@ -139,22 +140,29 @@ def test_mains_dependencies_follow_the_rules():
 
 
 def differing_bounds(main: dict, plugins: Mapping[str, dict]) -> list[str]:
-    """Each package a plugin's extra bounds unlike main does (its base or an extra): one
-    bound for each, so main and the runtimes that install the plugin's feature agree."""
+    """Each package a plugin's extra bounds unlike where it is first bounded (main's base or
+    an extra, else the first plugin's extra, by name): one bound for each, so main and the
+    runtimes that install any plugin's feature agree."""
     project = main["project"]
     mains = [*project.get("dependencies", [])]
     mains += [r for rs in project.get("optional-dependencies", {}).values() for r in rs]
-    bound = {canonicalize_name(Requirement(r).name): Requirement(r).specifier for r in mains}
+    first = {
+        canonicalize_name(Requirement(r).name): ("main", Requirement(r).specifier) for r in mains
+    }
     problems = []
     for plugin, pyproject in sorted(plugins.items()):
+        own = canonicalize_name(pyproject["project"].get("name", ""))
         extras = pyproject["project"].get("optional-dependencies", {})
         for extra, reqs in extras.items():
             for req in map(Requirement, reqs):
                 name = canonicalize_name(req.name)
-                if name in bound and req.specifier != bound[name]:
+                if name == own:  # one of the plugin's own extras, bounded where it is
+                    continue
+                where, bound = first.setdefault(name, (f"{plugin}'s {extra} extra", req.specifier))
+                if req.specifier != bound:
                     problems.append(
-                        f"{name}: {plugin}'s {extra} extra says {req.specifier}, main says "
-                        f"{bound[name]}; give both one bound"
+                        f"{name}: {plugin}'s {extra} extra says {req.specifier}, {where} says "
+                        f"{bound}; give both one bound"
                     )
     return problems
 
@@ -170,6 +178,20 @@ def test_differing_bounds_names_each_package_bounded_twice():
     assert differing_bounds(main, {"dataset": plugin}) == [
         "pyarrow: dataset's run extra says <27,>=18, main says <27,>=17; give both one bound"
     ]
+
+
+def test_differing_bounds_names_a_package_two_plugins_bound_unlike():
+    """duckdb is in dataset's and pipeline's run extras: a runtime with both features gets
+    one duckdb, so both name the same bound."""
+    main = {"project": {"dependencies": ["pyarrow>=17,<27"]}}
+    dataset = {"project": {"optional-dependencies": {"run": ["duckdb>=2.0,<3"]}}}
+    pipeline = {"project": {"optional-dependencies": {"run": ["duckdb>=1.1,<3"]}}}
+    assert differing_bounds(main, {"dataset": dataset, "pipeline": pipeline}) == [
+        "duckdb: pipeline's run extra says <3,>=1.1, dataset's run extra says <3,>=2.0; "
+        "give both one bound"
+    ]
+    pipeline["project"]["optional-dependencies"]["run"] = ["duckdb>=2.0,<3"]
+    assert differing_bounds(main, {"dataset": dataset, "pipeline": pipeline}) == []
 
 
 def test_main_and_its_first_party_plugins_bound_each_package_alike():
@@ -193,3 +215,67 @@ def test_main_writes_lakes_itself_so_its_main_extra_has_deltalake():
     main = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     named = {Requirement(r).name for r in main["project"]["optional-dependencies"]["main"]}
     assert {"deltalake", "toft-dataset"} <= named
+
+
+def plugin_bounds(plugins: Mapping[str, dict], locked: Mapping[str, str]) -> list[str]:
+    """Each way a plugin's extras break the rules main's follow: a package needs a lower
+    bound and a cap on the next major of the version locked, and is bounded in one extra of
+    the plugin only (another extra names that one: `toft-files[xml]`)."""
+    locked = {canonicalize_name(name): version for name, version in locked.items()}
+    problems = []
+    for plugin, pyproject in sorted(plugins.items()):
+        own = canonicalize_name(pyproject["project"]["name"])
+        seen: dict[str, str] = {}
+        for extra, reqs in pyproject["project"].get("optional-dependencies", {}).items():
+            for req in map(Requirement, reqs):
+                name = canonicalize_name(req.name)
+                if name == own:  # one of the plugin's own extras, bounded where it is
+                    continue
+                if name in seen:
+                    problems.append(
+                        f"{name}: {plugin} bounds it in its {seen[name]} and {extra} extras; "
+                        f"bound it in one, and name that extra in the other "
+                        f"({own}[{seen[name]}])"
+                    )
+                seen.setdefault(name, extra)
+                caps = [Version(s.version) for s in req.specifier if s.operator == "<"]
+                if not any(s.operator == ">=" for s in req.specifier):
+                    problems.append(f"{name}: {plugin}'s {extra} extra needs a lower bound")
+                elif name in locked and caps[:1] != [next_major(Version(locked[name]))]:
+                    problems.append(
+                        f"{name}: {plugin}'s {extra} extra should cap it on the next major "
+                        f"(<{next_major(Version(locked[name]))})"
+                    )
+    return problems
+
+
+def test_plugin_bounds_names_a_package_bounded_twice_or_capped_past_its_next_major():
+    plugin = {
+        "project": {
+            "name": "toft-files",
+            "optional-dependencies": {
+                "excel": ["openpyxl>=3.1,<4", "defusedxml>=0.7,<1"],
+                "xml": ["defusedxml>=0.7,<1"],
+                "pdf": ["pypdf", "toft-files[xml]"],
+            },
+        }
+    }
+    assert plugin_bounds({"files": plugin}, {"defusedxml": "0.7.1", "openpyxl": "3.1.5"}) == [
+        "defusedxml: files's excel extra should cap it on the next major (<0.8)",
+        "defusedxml: files bounds it in its excel and xml extras; bound it in one, and name "
+        "that extra in the other (toft-files[excel])",
+        "defusedxml: files's xml extra should cap it on the next major (<0.8)",
+        "pypdf: files's pdf extra needs a lower bound",
+    ]
+
+
+def test_every_plugin_bounds_its_extras_by_the_rules():
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
+    plugins = {
+        folder.name: tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+        for folder in sorted((ROOT / "plugins").iterdir())
+        if (folder / "pyproject.toml").is_file()
+    }
+    assert {"dataset", "pipeline"} <= set(plugins)
+    assert plugin_bounds(plugins, locked) == []

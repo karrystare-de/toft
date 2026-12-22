@@ -563,8 +563,9 @@ toft code a module or plugin may import.
 
     `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all three.
   - **`toft.core.dsl`** (plan Task 20): the expression language, from the old
-    `src/debox/mapping/dsl.py` (see "Expressions"): `parse(expr)`, `to_sql(expr, columns)`,
-    `predicate_to_sql(expr, columns)` and `ExpressionError`. `ast` in, DuckDB SQL text out.
+    `src/debox/mapping/dsl.py` (see "Expressions"): `parse(expr)` (syntax only),
+    `to_sql(expr, columns, *, variables={}) -> Compiled(sql, scalars, lists)`, `VariableKind`,
+    `FUNCTIONS` and `ExpressionError`. `ast` in, DuckDB SQL text out.
   - **`toft.core.rules`** (plan Task 20): the rule engine, from the old
     `src/debox/lake/rules.py`. It holds the rule definitions, their validation and their
     compilation to SQL text over a named view (see "Quality rules"); `expect` compiles with
@@ -3949,9 +3950,10 @@ The expression language and the rule engine in `toft.core`.
   has a hint: the allowed functions for an unknown one, the close names (else the available
   columns) for an unknown column. Its messages speak of "the expression". `parse(expr)` checks
   syntax only; column names are checked when it compiles.
-- **`predicate_to_sql(expr, columns)`** adds `== != < <= > >=`, `and`, `or` and `not` over
-  `to_sql` operands, and calls `to_sql` in one place, so Task 36 changes `to_sql` once.
-  `parse_predicate` is its syntax check, which `expect` rules use when they load.
+- **One language (ticket 80, superseding `predicate_to_sql` and `parse_predicate`).** Their
+  comparisons, `and`, `or` and `not` are folded into `to_sql`, and their syntax check into
+  `parse`, so `expect` takes the whole language, `in` included. `parse` is what `expect`
+  rules use when they load, and a rule that names a variable is refused then.
 - **`compile_rule(rule, now, *, view, columns, views)`** returns a `Query(sql, binds, kind)` for
   all ten types: `rows` (the SQL selects violating rows), `count` (`row_count`) or `schema`
   (`columns`: no SQL). `view` is a view name, quoted by the compiler.
@@ -5365,15 +5367,23 @@ recorded run.
   imports it from there *(owner)*. It keeps its approach: expressions are parsed with `ast`,
   only allowed nodes and functions pass, and the output is DuckDB SQL. Nothing is ever
   `eval`'d.
-- In Phase 9 its functions grow from 10 to a wide allow-list covering:
-  - **strings:** trim, upper, lower, pad, replace, regexp extract and replace, split, concat,
-    length, and slice (`slice(col, start, end)`, also on lists);
-  - **numbers:** round, floor, ceil, abs, safe divide, power, sqrt, log, exp;
-  - **dates:** parse, format, truncate, add, diff, extract;
-  - **conditions:** `case`/`when`, `coalesce`, `nullif`, `in`, `between`;
+- In Phase 9 its functions grow from 10 to a wide allow-list covering (ticket 80:
+  `toft.core.dsl.FUNCTIONS`, which the core README's "Expressions" lists the same):
+  - **strings:** trim, upper, lower, pad (`lpad`, `rpad`), replace, regexp extract and replace,
+    split, concat, length, and slice (`slice(col, start, end)`, also on lists); kept from the
+    old DSL: `substr`, `starts_with`, `ends_with`, `contains`;
+  - **numbers:** round, floor, ceil, abs, safe divide (`safe_divide`), power, sqrt, log (`ln`
+    and `log10`), exp;
+  - **dates:** parse (`parse_date`, and `parse_timestamp` kept from the old DSL), format
+    (`strftime`), truncate (`date_trunc`), add (`date_add`), diff (`date_diff`), extract; and
+    `cast`, kept from the old DSL;
+  - **conditions:** `case`/`when` (`case(when, then, ..., otherwise)`), `coalesce`, `nullif`,
+    `in`, `between`; kept from the old DSL: `is_null`;
   - **hashing:** md5, sha256;
   - **JSON:** `json_get`, `to_json`, `parse_json`;
-  - **lists:** contains, length, distinct, slice.
+  - **lists:** contains (`list_contains`), length (`len`), distinct (`list_distinct`), slice.
+- The language has no arithmetic operators (`+ - * /`); ticket 86 asks the owner whether its
+  `map` and `add` steps need them.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
   into SQL. The dry run shows each variable's value, with lists truncated to 20 items and a
@@ -5396,7 +5406,7 @@ Every step is also a direct function.
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
 | Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
 | Checks | the ten rules (see "Quality rules"), each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
-| Slices and variables | `slice(name, from_=step or table, where=expr, columns=[...], offset=, length=, distinct=True)`: an operation that cuts rows and columns out of its input and **stores the result under `name`, not in the step chain**. One column gives a variable: a distinct list (the usual case, for example the customer ids touched today) or a scalar. Later steps use it as `filter("id IN :ids")`, or `:ids` in a `sql` step. A list compiles to a subquery over its Parquet file, and a scalar to a bound parameter. Several columns give a temporary table, visible by `name` to later `sql`, `join` and `lookup` steps for the rest of the run. `var(name, value)` sets a constant. Any variable can be overridden with `p.run(name=value)` |
+| Slices and variables | `slice(name, from_=step or table, where=expr, columns=[...], offset=, length=, distinct=True)`: an operation that cuts rows and columns out of its input and **stores the result under `name`, not in the step chain**. One column gives a variable: a distinct list (the usual case, for example the customer ids touched today) or a scalar. Later steps use it as `filter("id in :ids")`, or `:ids` in a `sql` step. A list compiles to a subquery over its Parquet file, and a scalar to a bound parameter. Several columns give a temporary table, visible by `name` to later `sql`, `join` and `lookup` steps for the rest of the run. `var(name, value)` sets a constant. Any variable can be overridden with `p.run(name=value)` |
 | Writes | `write(table, mode=append\|overwrite\|merge, keys=...)` through `dataset.write`; `merge` is a Delta upsert by keys |
 
 ### Execution
@@ -5418,8 +5428,10 @@ Every step is also a direct function.
   - **Sources** write their Parquet as they stream.
   - **Writes** read the step's Parquet into `dataset.write`, as a dataset or stream rather
     than one Arrow table.
-  - **List variables are Parquet files too.** They are used as a subquery, not a bound
-    parameter: `customer_id IN :ids` compiles to `IN (SELECT v FROM read_parquet(<file>))`.
+  - **List variables are Parquet files too.** They are used as a subquery, their values never
+    bound: `customer_id in :ids` compiles to
+    `IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")`, the file's path bound as
+    `$ids`.
     Only scalars (constants, `p.run` overrides, one-value slices) are bound as parameters.
   - **A failed run keeps nothing *(owner)*.** The step files go with the temp scope when the
     run ends, failed or not. The report names the failed step, its error and the rows each
