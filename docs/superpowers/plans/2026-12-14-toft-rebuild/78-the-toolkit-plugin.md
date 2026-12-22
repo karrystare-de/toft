@@ -8,7 +8,7 @@ keeps the toolkit's catalog operations. Its screen is ticket 101.
 
 **Blocked by:** 77 The kit interface in the toolkit
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "How toft runs a kit", "The main notebook's kits", "Special file handling is a
 kit", "The toolkit plugin (`toft-toolkit`)", "The plugin catalog", "Catalogs"
