@@ -7,7 +7,7 @@ import pickle
 
 import pytest
 
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
+from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean, with_names
 
 CATEGORIES = [
     "INVALID_INPUT",
@@ -74,3 +74,13 @@ def test_with_names_gives_the_closest_name_and_every_one():
     said = with_names("s has no 'dmeo'.", "dmeo", ["sessions", "demo"], "Command groups")
     assert said == "s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions."
     assert with_names("No 'zz'.", "zz", ["b", "a"]) == "No 'zz'. Names: a, b."
+
+
+def test_more_is_added_to_the_hint_an_error_has_and_only_to_a_handler_error():
+    error = HandlerError(ErrorCategory.INTERNAL, "X", "it failed", "Try again.")
+    add_hint(error, "A file is left: a.csv.")
+    assert error.hint == "Try again. A file is left: a.csv."
+    bare = HandlerError(ErrorCategory.INTERNAL, "X", "it failed")
+    add_hint(bare, "A file is left: a.csv.")
+    assert bare.hint == "A file is left: a.csv."
+    add_hint(KeyboardInterrupt(), "it has no hint to add to")

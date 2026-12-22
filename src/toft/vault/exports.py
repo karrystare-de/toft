@@ -23,13 +23,13 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from toft.contracts import Issue, Status
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch import Outcome, Request
 from toft.vault import portable, profiles
 from toft.vault.catalog import ProfileRow, VaultCatalog
-from toft.vault.handlers import VaultHandler, add_hint
+from toft.vault.handlers import VaultHandler
 
 _PASSPHRASE_HELP = "The passphrase it is encrypted with (- types it hidden); never kept."
 

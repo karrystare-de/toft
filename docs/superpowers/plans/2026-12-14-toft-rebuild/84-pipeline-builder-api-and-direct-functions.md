@@ -40,3 +40,9 @@ main, with no process start and no dispatch.
       shared implementation.
 - [ ] The plugin's README (below the notes markers) shows the three forms, a dry run and a
       direct function, and this ticket's status is updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22, from ticket 82's review: the pipeline operations are made by ticket 85, after this
+  one. Until then the tests dispatch `pipeline.save` and `pipeline.run` to stand-in handlers, as
+  `plugins/pipeline/tests/operations.py` does, and ticket 85 replaces them.
