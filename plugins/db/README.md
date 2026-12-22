@@ -126,7 +126,13 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   `TYPE_NOT_WRITABLE`, whatever it holds, before a row is fetched (SQLite reads the column
   first, to know its type). Cast it in the SQL (`RAWTOHEX(x)`, `encode(x, 'hex')`, `hex(x)`),
   or write Parquet. A PostgreSQL array is read, and written, as its text. A query has no name, so `--to-name` is needed (a terminal asks
-  for it). `toft db download erp --objects SALES.ORDERS --objects SALES.LEADS --format sql
+  for it). Its ending must agree with `--format`, which is `parquet` unless you say so:
+  `orders.csv` without `--format csv`, and `orders.json` or `orders.sql` whatever the format,
+  are `INVALID_PARAMS`, and the hint gives the name or the format to use. An ending that is no
+  format's (`orders.dat`, `orders.csv.gz`), or none, is kept, and the file holds what
+  `--format` says; the name you give a file of DDL is kept too. A folder goes in `--to-dir`,
+  never in the name. A name that can't be is refused before the password is read.
+  `toft db download erp --objects SALES.ORDERS --objects SALES.LEADS --format sql
   --to-scope exports --to-dir ddl` writes each object's DDL as `{object}.sql`. Each file
   is staged in the call's temp scope and moved into place by storage, and the report's
   `files` lists each one (its `size`, `sha256` and `action`). `--if-exists fail` (the

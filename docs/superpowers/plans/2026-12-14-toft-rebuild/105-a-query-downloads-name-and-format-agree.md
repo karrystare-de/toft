@@ -6,7 +6,7 @@ is `parquet` unless it is given. `files.write` refuses such a name; db follows t
 
 **Blocked by:** 71 db: `fetch_*` and `download`
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "db (`toft-db`)", "files (`toft-files`)" (`files.write`: "an extension naming another
 format is `INVALID_PARAMS` with the right name"), "Writing files (`FileTarget`)"
@@ -15,14 +15,14 @@ format is `INVALID_PARAMS` with the right name"), "Writing files (`FileTarget`)"
 
 ## Acceptance criteria
 
-- [ ] A `to_name` whose ending names another format than `format` is `INVALID_PARAMS` before any
+- [x] A `to_name` whose ending names another format than `format` is `INVALID_PARAMS` before any
       query runs. The hint gives both ways out: `--format csv`, or the name `orders.parquet`. A
       dry run says the same.
-- [ ] An ending that no format claims, and a name with none, are kept as today.
-- [ ] `files.write` and `db.download` use one shared piece for the rule, not a second copy.
-- [ ] A name with fields (`orders_{date}.csv`) is judged by its ending too, and DDL
+- [x] An ending that no format claims, and a name with none, are kept as today.
+- [x] `files.write` and `db.download` use one shared piece for the rule, not a second copy.
+- [x] A name with fields (`orders_{date}.csv`) is judged by its ending too, and DDL
       (`--objects`, `.sql`) works as before.
-- [ ] The db README, the help text and this ticket's status are updated (`Status: done`,
+- [x] The db README, the help text and this ticket's status are updated (`Status: done`,
       criteria ticked).
 
 ## Comments
