@@ -25,7 +25,7 @@ from toft.core.errors import HandlerError, did_you_mean
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, sandbox_statements, single_select, sql_error
-from toft_dataset.refs import Located, TableRef, VisibleLake, entry_names, is_table, listed
+from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed, needs
 from toft_dataset.types.delta import tables
@@ -309,13 +309,15 @@ class Query:
         does not break every query."""
         unreadable = _unreadable()
         made: list[TableRef] = []
-        found = [lake.table(name) for lake in self.lakes for name in entry_names(lake.root)]
+        found: list[Located] = []
+        for lake in self.lakes:
+            names, skipped = scan(lake.root)
+            found += [lake.table(name) for name in names]
+            self.skipped += [_skipped(TableRef(lake.alias, n), e) for n, e in skipped.items()]
         for alias in sorted({f.ref.alias for f in found}):
             con.execute(f"CREATE SCHEMA {ident(alias)}")
         for n, table in enumerate(found):
             try:
-                if not is_table(table.path):
-                    continue  # a file, or a folder that holds no table
                 self.versions[table.ref.name] = _view(con, table, f"__lake_{n}")
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))

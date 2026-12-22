@@ -18,11 +18,13 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
 | `dataset.contract` | main | S1 | Set a lake table's contract: quality rules every write to the table must keep. |
 | `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
+| `dataset.doctor` | main | S0 | Check the lakes: their folders, notes and contracts, and lake_table artifacts. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
 | `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows added, the run. |
+| `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.restore` | main | S1 | Put a dropped lake table back from the trash, every version, and its artifact with it. |

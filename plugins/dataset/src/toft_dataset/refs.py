@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
@@ -211,21 +212,62 @@ def lake_levels(ask: Ask) -> dict[str, Classification]:
     return {str(row["alias"]): level_of(row) for row in active_lakes(ask)}
 
 
-def entry_names(lake_root: ScopedPath) -> list[str]:
-    """What the lake's folder holds, by name, each a table if `is_table`: listing reads no
-    entry, so a link planted in the lake is refused only when it is tested."""
-    if not lake_root.is_dir():
-        return []
-    return sorted(p.name for p in lake_root.iterdir())
+class Entry(NamedTuple):
+    """Something in a lake's folder: its name, whether it is a folder of its own (no link),
+    whether it is a table, and what kept toft from telling (a link, a name it can't serve, a
+    folder it can't look into)."""
+
+    name: str
+    folder: bool
+    table: bool
+    error: HandlerError | OSError | None = None
+
+
+def entries(lake_root: ScopedPath) -> list[Entry]:
+    """What the lake's folder holds, by name, each judged on its own: one bad entry hides no
+    other. An OSError when the folder itself can't be listed. The listing and one look inside
+    a folder settle nearly all; a scoped path's checks (`is_table`), which resolve the whole
+    path each time, are kept for a link, an odd name and a damaged one: a lake may hold
+    thousands of tables."""
+    with os.scandir(lake_root.os_path_to_read()) as found:
+        return [_entry(lake_root, e) for e in sorted(found, key=lambda e: e.name)]
+
+
+def _entry(lake_root: ScopedPath, entry: os.DirEntry[str]) -> Entry:
+    name = entry.name
+    linked = entry.is_symlink() or entry.is_junction()
+    folder = not linked and entry.is_dir(follow_symlinks=False)
+    if not linked and not folder:
+        return Entry(name, folder, False)
+    try:
+        path = lake_root / name
+        plain = _plainly_a_table(path) if folder else None
+        return Entry(name, folder, is_table(path) if plain is None else plain)
+    except (HandlerError, OSError) as exc:
+        return Entry(name, folder, False, exc)
+
+
+def _plainly_a_table(path: ScopedPath) -> bool | None:
+    """Whether a folder that is no link holds a Delta log; None when `is_table` must say, as
+    the log is a link itself or the name is no table's."""
+    try:
+        log = os.lstat((path / DELTA_LOG).os_path_itself())
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    if not is_table_name(path.name) or getattr(log, "st_reparse_tag", 0):
+        return None
+    return True if stat.S_ISDIR(log.st_mode) else None
 
 
 def is_table(path: ScopedPath) -> bool:
     """Whether `path` is a lake table: a folder that holds a Delta log. A link is none:
-    PATH_OUTSIDE_SCOPE for one out of the lake's scope, TABLE_IS_LINK for one inside it."""
-    if not (path / DELTA_LOG).is_dir():
-        return False
+    PATH_OUTSIDE_SCOPE for one out of the lake's scope, TABLE_IS_LINK for one inside it. An
+    OSError when toft can't look into it: a table it can't read is no table that is gone."""
     refuse_link(path, repr(path.name))
-    return True
+    try:
+        return stat.S_ISDIR((path / DELTA_LOG).stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
 
 
 def refuse_link(path: ScopedPath, name: str) -> None:
@@ -245,18 +287,13 @@ def refuse_link(path: ScopedPath, name: str) -> None:
             )
 
 
-def scan(lake_root: ScopedPath) -> tuple[list[str], dict[str, HandlerError]]:
-    """The lake's tables, and the entries that can't be tested (a link, a name toft can't
-    serve), each with why: one of them hides no table."""
-    found: list[str] = []
-    skipped: dict[str, HandlerError] = {}
-    for name in entry_names(lake_root):
-        try:
-            if is_table(lake_root / name):
-                found.append(name)
-        except HandlerError as exc:
-            skipped[name] = exc
-    return found, skipped
+def scan(lake_root: ScopedPath) -> tuple[list[str], dict[str, HandlerError | OSError]]:
+    """The lake's tables, by name, and the entries toft can't tell of, each with why; none of
+    either when the lake's folder is not there."""
+    if not lake_root.is_dir():
+        return [], {}
+    found = entries(lake_root)
+    return [e.name for e in found if e.table], {e.name: e.error for e in found if e.error}
 
 
 def table_names(lake_root: ScopedPath) -> list[str]:
@@ -271,7 +308,11 @@ def listed(names: Sequence[str], most: int = 10) -> str:
 
 def table_not_found(ref: TableRef, lake_root: ScopedPath) -> HandlerError:
     """TABLE_NOT_FOUND, with the closest table names in the lake."""
-    names = table_names(lake_root)
+    return no_such_table(ref, table_names(lake_root))
+
+
+def no_such_table(ref: TableRef, names: Sequence[str]) -> HandlerError:
+    """TABLE_NOT_FOUND for a lake that holds the tables `names`."""
     if names:
         where = f"Lake {ref.alias!r} holds: {listed(names)}."
     else:

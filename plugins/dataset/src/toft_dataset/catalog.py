@@ -124,6 +124,15 @@ class DatasetCatalog(Catalog):
             self.execute("UPDATE entries SET trash_id = NULL WHERE trash_id = ?", (trash_id,))
         return Key(row["lake_id"], row["folder"])
 
+    def remove(self, listed: Stored) -> bool:
+        """Remove a row as `entries` listed it: False, and it stays, when it has changed since
+        (set again, dropped, restored, or gone)."""
+        gone = self.execute(
+            f"DELETE FROM entries {_THIS} AND trash_id IS ? AND updated_at = ? RETURNING folder",
+            (*listed.key, listed.trash_id, listed.entry.updated_at),
+        )
+        return bool(gone)
+
     def _put(
         self, key: Key, was: Row | None, note: str | None, rules_json: str | None, now: str
     ) -> Change:

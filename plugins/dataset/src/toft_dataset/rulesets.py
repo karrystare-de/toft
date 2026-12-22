@@ -160,20 +160,21 @@ def relationship_targets(
     *,
     own: str | None = None,
     contract_of: str | None = None,
+    find: Callable[[refs.Locator, refs.TableRef], refs.Located] = refs.find_table,
 ) -> dict[str, refs.Located]:
     """Each relationship rule's other table, by the rule's `to`, and it must exist
     (TABLE_NOT_FOUND, with close names, while planning). Its current version is read: a `to`
     with `@N` is refused by `load_rules`, which runs first. `own`, the table whose contract
     the rules are, is left out: a rule that names it reads the table being checked.
     `contract_of`: the table whose stored contract holds the rules, which a refusal then
-    says to update."""
+    says to update. `find` looks a table up (the doctor's remembers what it found)."""
     targets: dict[str, refs.Located] = {}
     for place, rule in enumerate(rules, 1):
         to = rule["to"] if rule["type"] == core_rules.RuleType.RELATIONSHIP else None
         if to is None or to in targets or to == own:
             continue
         try:
-            targets[to] = refs.find_table(ask, refs.parse_table(to))
+            targets[to] = find(ask, refs.parse_table(to))
         except HandlerError as exc:
             if contract_of is None or exc.category is not ErrorCategory.NOT_FOUND:
                 raise

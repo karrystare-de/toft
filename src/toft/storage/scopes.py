@@ -22,6 +22,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.names import validate_segment
 from toft.core.paths import (
+    LAKE_TOML,
     LONG_PATHS_HINT,
     WIN_ACCESS_DENIED,
     WIN_HELD_OPEN,
@@ -74,7 +75,6 @@ _SEALED: dict[Kind, _Sealed] = {
         "runtime uses.",
     ),
 }
-LAKE_TOML = "lake.toml"
 ALIAS = re.compile(r"^[a-z0-9][a-z0-9_-]{0,99}$")
 # DuckDB schema names a lake's alias would shadow
 RESERVED_ALIASES = frozenset(

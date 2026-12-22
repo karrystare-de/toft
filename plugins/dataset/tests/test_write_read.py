@@ -58,12 +58,15 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.annotate",
         "dataset.contract",
         "dataset.contract_rules",
+        "dataset.doctor",
+        "dataset.inspect_tables",
     }
     # main reads and writes lake tables, a cursor included, and keeps their contracts
     assert {n for n, o in ops.items() if o.runs_in == "runtime"} == {
         "dataset.stats",
         "dataset.check",
         "dataset.reconcile",
+        "dataset.inspect_tables",
     }
     assert [n for n, o in ops.items() if not o.help.endswith(".")] == []
     tiers = {n: o.safety_tier for n, o in ops.items() if o.safety_tier != "S0"}

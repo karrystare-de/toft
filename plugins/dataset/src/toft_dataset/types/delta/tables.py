@@ -69,6 +69,18 @@ def exists(found: Located) -> bool:
     return (found.path / DELTA_LOG).is_dir()
 
 
+def unopened(path: ScopedPath) -> str | None:
+    """None when deltalake opens the table in `path` (its log read to the newest version);
+    otherwise the type of what it raised, for `dataset.doctor --deep` (BAD_TABLE). Only the
+    type: deltalake's message can hold paths and values."""
+    dl = deltalake()
+    try:
+        dl.DeltaTable(_read_form(path))
+    except Exception as exc:  # a boundary: whatever it raised is the finding, by its type
+        return type(exc).__name__
+    return None
+
+
 def open_table(found: Located) -> Any:
     """The table at its version (`@N`) or the latest. The latest is opened first, also for
     `@N`: a damaged log is TABLE_UNREADABLE whatever version is asked for, and an N above

@@ -94,12 +94,13 @@ class Tables(DatasetHandler):
         )
 
 
-def _not_listed(where: str, exc: HandlerError) -> Issue:
-    """TABLE_SKIPPED: an entry of a lake `tables` can't test (a link), by the error's code. It
-    is named as its maker typed it, quoted."""
+def _not_listed(where: str, exc: HandlerError | OSError) -> Issue:
+    """TABLE_SKIPPED: an entry of a lake `tables` can't tell of (a link), by the error's code
+    or type. It is named as its maker typed it, quoted."""
+    why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
     return Issue(
         "TABLE_SKIPPED",
-        f"{where!r} is not listed: toft can't read it ({exc.code})",
+        f"{where!r} is not listed: toft can't read it ({why})",
         "See what is wrong with: toft dataset doctor",
     )
 
@@ -118,10 +119,13 @@ def _active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:
     return artifact
 
 
+TRASH_TAG = "trash-"  # with the trash id: what trash_tag gives
+
+
 def trash_tag(trash_id: str) -> str:
     """The tag a dropped table's artifact gets: one word, 32 characters with a trash id,
     within the 50 a tag may have."""
-    return f"trash-{trash_id}"
+    return f"{TRASH_TAG}{trash_id}"
 
 
 class Drop(DatasetHandler):
