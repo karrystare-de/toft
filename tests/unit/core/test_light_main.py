@@ -7,9 +7,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-import re
 import sys
-import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -23,35 +21,9 @@ _spec = importlib.util.spec_from_file_location("architecture", ROOT / "scripts" 
 arch = importlib.util.module_from_spec(_spec)
 sys.modules["architecture"] = arch  # its dataclasses look their module up there
 _spec.loader.exec_module(arch)
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
-def _extra_packages(repo: Path) -> frozenset[str]:
-    """The import name of every package a plugin's extras beyond `run` install (`run` is
-    what every call of the plugin needs, pyarrow among it, which main has): a runtime that
-    reads one format installs them, main never needs them."""
-    names = set()
-    for folder in arch.plugin_folders(repo):
-        project = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
-        own = _import_name(project["project"]["name"])
-        extras = project["project"].get("optional-dependencies", {})
-        for extra, requirements in extras.items():
-            if extra == "run":
-                continue
-            for requirement in requirements:
-                found = _NAME.match(requirement)
-                assert found, requirement
-                if _import_name(found.group()) != own:  # its own extra: `toft-files[xml]`
-                    names.add(_import_name(found.group()))
-    return frozenset(names)
-
-
-def _import_name(name: str) -> str:
-    return name.lower().replace("-", "_").replace(".", "_")
-
 
 DRIVERS = arch.DRIVERS  # the checker's list: one list of drivers
-REFUSED = DRIVERS | _extra_packages(ROOT)
+REFUSED = DRIVERS | frozenset(arch.feature_packages(ROOT))  # what main may lack
 
 
 def _plugin_packages(repo: Path) -> list[Path]:
@@ -142,7 +114,7 @@ def test_every_driver_is_refused(no_drivers, driver):
 
 def test_the_extras_beyond_run_are_refused_too():
     """files reads workbooks with openpyxl and XML with defusedxml, in a runtime only."""
-    assert {"openpyxl", "defusedxml"} <= _extra_packages(ROOT)
+    assert {"openpyxl", "defusedxml"} <= set(arch.feature_packages(ROOT))
     assert "pyarrow" not in REFUSED  # main's own, in dataset's `run`
 
 
