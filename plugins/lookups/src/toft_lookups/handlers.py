@@ -26,7 +26,14 @@ from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
 from toft.dispatch import Handler, Outcome, Request, tenant_archived
 from toft_lookups.catalog import REPAIR, UPGRADE, LookupCatalog, LookupRow
-from toft_lookups.params import DoctorParams, ListParams, NameParams, SearchParams, SetParams
+from toft_lookups.params import (
+    CopyParams,
+    DoctorParams,
+    ListParams,
+    NameParams,
+    SearchParams,
+    SetParams,
+)
 from toft_lookups.values import LIST, LookupName, decode, encode, lookup_name
 
 SEARCH_EXAMPLE = "toft lookups search VND"
@@ -132,7 +139,11 @@ class Set(LookupHandler):
             if description is None and old is not None:
                 description = old.description
             changed = old is None or not old.same(value_json, tags, description)
-            row = catalog.put(at.name, value_json, tags, description) if changed else old
+            derived_from = old.derived_from if old is not None else None  # a copy stays one
+            if changed:
+                row = catalog.put(at.name, value_json, tags, description, derived_from)
+            else:
+                row = old
         report = {**entry_report(row, at), "changed": changed}
         return Outcome(report=report, metrics={"changed": int(changed)})
 
@@ -160,7 +171,56 @@ class Get(LookupHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         at = self.lookup(request.params.name)
+        if at.personal and request.caller is not None:
+            raise not_copied(at)  # a run, a job's plan: Copy to use
         return Outcome(report=entry_report(self.found(at), at))
+
+
+class Copy(LookupHandler):
+    """Copy one of personal's lookups into this tenant, for its runs and jobs to use.
+
+    The copy holds personal's value, tags and description, and records where it came from
+    (`derived_from`); changing personal's later leaves it as it is. Copying it again
+    refreshes it. A lookup of that name that is no copy of it is never overwritten: name the
+    copy with --to."""
+
+    name = "lookups.copy"
+    params_cls = CopyParams
+    safety_tier = "S1"
+    history_keys = ("name", "changed")
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: CopyParams = request.params
+        source = self.lookup(p.name)
+        if not source.personal:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "lookups.copy copies one of personal's lookups, named personal:NAME, into a tenant",
+                "From a tenant session: toft lookups copy personal:NAME (--to NAME names the "
+                "copy).",
+            )
+        target = self.lookup(p.to or source.name)
+        if target.personal:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_NAME",
+                "the copy's name names one of personal's, and a copy is the tenant's own",
+                f"Name it without the prefix: --to {target.name}",
+            )
+        row = self.found(source)
+        origin = source.shown
+        with LookupCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
+            old = catalog.entry(target.name)
+            if old is not None and old.derived_from != origin:
+                raise exists(target, origin)
+            changed = old is None or not old.same(row.value_json, row.tags, row.description)
+            if changed:
+                kept = catalog.put(target.name, row.value_json, row.tags, row.description, origin)
+            else:
+                kept = old
+        report = {**entry_report(kept, target), "changed": changed}
+        return Outcome(report=report, metrics={"changed": int(changed)})
 
 
 class List(LookupHandler):
@@ -235,6 +295,7 @@ def entry_report(row: LookupRow, at: LookupName) -> dict[str, Any]:
         "tags": list(row.tags),
         "description": row.description,
         "updated_at": row.updated_at,
+        "derived_from": row.derived_from,
     }
 
 
@@ -248,6 +309,29 @@ def line(row: LookupRow, personal: bool) -> dict[str, Any]:
         "size": human_size(row.bytes),
         "updated_at": row.updated_at,
     }
+
+
+def not_copied(at: LookupName) -> HandlerError:
+    """PERSONAL_NOT_COPIED: a run or a job's plan in a tenant asked for one of personal's
+    lookups, and a tenant's runs use only its own (Copy to use)."""
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "PERSONAL_NOT_COPIED",
+        f"a tenant's runs and jobs use only its own lookups, and `{at.shown}` is personal's",
+        f"Copy it into this tenant, then ask for the copy: toft lookups copy {at.shown} "
+        f"(here it is then `{at.name}`).",
+    )
+
+
+def exists(target: LookupName, origin: str) -> HandlerError:
+    """LOOKUP_EXISTS: the copy's name is a lookup here that is no copy of `origin`."""
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "LOOKUP_EXISTS",
+        f"there is a lookup `{target.name}` here already, and it is no copy of `{origin}`",
+        f"Name the copy: toft lookups copy {origin} --to NAME; or remove this one first: "
+        f"toft lookups remove {target.name}",
+    )
 
 
 def not_found(at: LookupName, names: list[str], theirs: bool = False) -> HandlerError:
@@ -363,4 +447,4 @@ def repaired(own: LookupCatalog | None, f: Finding) -> tuple[Finding, HandlerErr
     return f, None
 
 
-HANDLERS = (Set, Get, List, Search, Remove, Doctor)
+HANDLERS = (Set, Get, List, Search, Remove, Copy, Doctor)

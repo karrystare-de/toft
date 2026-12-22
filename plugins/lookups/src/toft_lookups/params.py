@@ -30,6 +30,20 @@ class NameParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class CopyParams(Params):
+    name: str = field(
+        metadata={
+            "help": "Personal's lookup to copy into this tenant: personal:NAME.",
+            "positional": True,
+            "complete": LOOKUP,
+        }
+    )
+    to: str | None = field(
+        default=None, metadata={"help": "The copy's name here (default: personal's name)."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class SetParams(Params):
     name: str = _name()
     data: Json = field(

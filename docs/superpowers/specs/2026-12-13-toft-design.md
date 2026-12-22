@@ -803,8 +803,8 @@ A plugin's light part (everything outside `types/`) imports with only `toft` ins
     to write is still refused *(ticket 18 review)*. The console shows personal items read-only inside a tenant, and a tenant's
     graph includes them.
   - **Copy to use *(owner)*.** To run or change a personal item in a tenant (a query, a
-    pipeline, a preset, a template, a kit), the tenant first takes a copy ("Use here"),
-    linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
+    pipeline, a preset, a template, a kit, a lookup *(owner, 2026-12-22)*), the tenant first
+    takes a copy ("Use here"), linked `derived_from` the original. A tenant's runs and jobs then depend only on its own
     items, so editing personal never changes a tenant's results, and no ticket carries
     personal's paths.
   - **Names *(owner)*.** A plain name always means the tenant's own item; a personal one
@@ -2821,7 +2821,7 @@ to select which package to install")*.
 | mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
-| lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
+| lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | none | none | documents, templates, versions, search, library, context, doctor | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
@@ -4808,7 +4808,7 @@ Ported from `git show dc3289409f21:src/debox/registry/lookups.py`. Small named r
 values.
 - **Everything runs in main.** `LookupCatalog`, with its search index of each lookup's name,
   description, tags and value.
-- **Operations:** `set`, `get`, `list`, `remove`, `search` and `doctor`. Planners read values
+- **Operations:** `set`, `get`, `list`, `remove`, `search`, `copy` and `doctor`. Planners read values
   with `ask lookups.get(name)`, which alone makes `lookups` a feature of the job (see
   "Planning a call: features"). History, diff, export and import are not ported *(ticket 73)*.
 - **A value is JSON, at most 1 MiB** *(ticket 73)*. The param is `data` (`value` is
@@ -4822,8 +4822,15 @@ values.
 - **Names are catalog rows, not files** *(ticket 73)*: the row name rule
   (`validate_row_name`), the segment's pattern without Windows' file rules.
 - **Levels** as artifacts' *(ticket 73)*: from a tenant, `personal:NAME` reads personal's,
-  read-only; list and search give personal's after the tenant's and leave an outdated
-  personal out with a `CATALOG_OUTDATED` warning. `list` and `search` never give a value; a
+  read-only, by hand; list and search give personal's after the tenant's and leave an
+  outdated personal out with a `CATALOG_OUTDATED` warning.
+- **Copy to use** *(owner, 2026-12-22)*: a tenant's runs and jobs use only its own lookups.
+  `get personal:NAME` with a caller (a plan's `ask`, another operation's call) is
+  `PERSONAL_NOT_COPIED`, whose hint is `toft lookups copy personal:NAME`. `lookups.copy`
+  (S1, main) copies the value, tags and description into the tenant, keeping
+  `derived_from: personal:NAME` in the row (a lookup is no artifact, so there is no link);
+  copying again refreshes the copy, and a lookup of that name that is no copy is never
+  overwritten (`LOOKUP_EXISTS`, `--to` names the copy). `list` and `search` never give a value; a
   search's snippet is a few words around the match, and a lookup named by the words ranks
   first.
 - **Doctor** *(ticket 73)*: `SEARCH_INDEX_STALE` (`--repair` makes the index again from the

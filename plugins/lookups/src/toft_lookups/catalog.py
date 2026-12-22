@@ -1,5 +1,6 @@
 """`LookupCatalog`: the tenant's lookups, `catalogs/lookups.sqlite`. Each lookup is a name, its
-value as JSON text, its tags (a JSON list) and its description.
+value as JSON text, its tags (a JSON list), its description, and for a copy of one of
+personal's, where it came from (`derived_from`).
 
 The search index that `lookups.search` reads (`lookups_search`, FTS5) holds each lookup's
 name, description, tags and value, under the lookup's rowid. Triggers keep it in step, so
@@ -75,7 +76,8 @@ MIGRATIONS = (
         value TEXT NOT NULL,
         tags TEXT NOT NULL DEFAULT '[]',
         description TEXT,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        derived_from TEXT
     )""",
             *SEARCH_INDEX,
         )
@@ -87,7 +89,7 @@ SNIPPET_WORDS = 12
 # then a tag, then the description and the value, so a lookup named by the words comes first.
 WEIGHTS = {"name": 8.0, "description": 1.0, "tags": 2.0, "value": 1.0}
 _RANK = f"bm25({SEARCH}, {', '.join(map(str, WEIGHTS.values()))})"
-_COLUMNS = ("name", "value AS value_json", "tags", "description", "updated_at")
+_COLUMNS = ("name", "value AS value_json", "tags", "description", "updated_at", "derived_from")
 
 
 def _row(table: str = "") -> str:
@@ -114,6 +116,7 @@ class LookupRow:
     tags: tuple[str, ...]
     description: str | None
     updated_at: str
+    derived_from: str | None  # a copy's: the lookup it was copied from (`personal:rates`)
     bytes: int
 
     @classmethod
@@ -165,17 +168,23 @@ class LookupCatalog(IndexedCatalog):
         return [r["name"] for r in self.query("SELECT name FROM lookups ORDER BY name")]
 
     def put(
-        self, name: str, value_json: str, tags: Iterable[str], description: str | None
+        self,
+        name: str,
+        value_json: str,
+        tags: Iterable[str],
+        description: str | None,
+        derived_from: str | None = None,
     ) -> LookupRow:
         """Keep `value_json` under `name` with `tags` (kept as `tag_set` gives them), made or
-        replaced, changed now; the row."""
+        replaced, changed now; the row. `derived_from` is what a copy was copied from."""
         tags_json = json.dumps(list(tag_set(tags)), ensure_ascii=False)
         (row,) = self.execute(
-            "INSERT INTO lookups (name, value, tags, description, updated_at)"
-            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value,"
-            " tags = excluded.tags, description = excluded.description,"
-            f" updated_at = excluded.updated_at RETURNING {_ROW}",
-            (name, value_json, tags_json, description, now()),
+            "INSERT INTO lookups (name, value, tags, description, updated_at, derived_from)"
+            " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET"
+            " value = excluded.value, tags = excluded.tags, description = excluded.description,"
+            " updated_at = excluded.updated_at, derived_from = excluded.derived_from"
+            f" RETURNING {_ROW}",
+            (name, value_json, tags_json, description, now(), derived_from),
             row=LookupRow.read,
         )
         return row

@@ -14,6 +14,7 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `lookups.copy` | main | S1 | Copy one of personal's lookups into this tenant, for its runs and jobs to use. |
 | `lookups.doctor` | main | S0 | List what is out of step in the level's lookups, each with its fix; --repair fixes it. |
 | `lookups.get` | main | S0 | Get a lookup: its value, tags and description. |
 | `lookups.list` | main | S0 | List the lookups by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
@@ -80,6 +81,19 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   read-only, so it never brings an older one up to date: `list` and `search` then leave
   personal out with a `CATALOG_OUTDATED` warning, `get personal:NAME` stops with it, and
   `toft --tenant personal lookups doctor` brings it up to date.
+- **Copy to use.** A tenant's runs and jobs use only its own lookups, so a plan's
+  `ask lookups.get(name="personal:rates")`, or any other operation's call for it, is
+  `PERSONAL_NOT_COPIED`; by hand, `get`, `list` and `search` read personal's. Copy it first:
+
+  ```sh
+  toft lookups copy personal:rates             # the tenant's own `rates`, derived_from it
+  toft lookups copy personal:rates --to fx     # under another name
+  ```
+
+  The copy holds personal's value, tags and description, and `get` shows `derived_from:
+  personal:rates`; changing personal's later leaves the copy as it is, and copying again
+  refreshes it. A lookup of that name that is no copy of it is never overwritten
+  (`LOOKUP_EXISTS`: name the copy with `--to`).
 - **Doctor.** `toft lookups doctor` (and `toft doctor`, which runs it) finds the search index
   out of step with the lookups (`SEARCH_INDEX_STALE`: missing, a trigger gone, damaged, or
   other text than the rows) and, from a tenant, personal's catalog outdated

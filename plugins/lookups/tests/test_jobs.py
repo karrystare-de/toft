@@ -94,3 +94,15 @@ def test_a_lookup_the_plan_did_not_ask_for_is_not_granted(s):
 def test_planning_a_missing_lookup_fails_before_any_job(s):
     out = refused(s.dispatch("reader.read", name="curency"), "LOOKUP_NOT_FOUND")
     assert "toft lookups list" in out.errors[0].hint
+
+
+def test_a_plan_from_a_tenant_never_asks_for_one_of_personal_s_lookups(s):
+    """Copy to use: a tenant's runs and jobs depend on its own lookups only, so a plan that
+    asks for personal's is refused while planning, with the command that copies it here."""
+    with inline_session("personal", modules=(toft_lookups.MODULE,)) as personal:
+        put(personal, "rates", CURRENCY)
+    out = refused(s.dispatch("reader.read", name="personal:rates"), "PERSONAL_NOT_COPIED")
+    assert "toft lookups copy personal:rates" in out.errors[0].hint
+    assert ok(s.dispatch("lookups.get", name="personal:rates")).report["value"] == CURRENCY
+    ok(s.dispatch("lookups.copy", name="personal:rates"))
+    assert ok(s.dispatch("reader.read", name="rates")).report["value"] == CURRENCY

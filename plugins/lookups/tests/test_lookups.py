@@ -39,7 +39,8 @@ def test_set_then_get_the_readme_example(s):
         ["fx"],
         "ISO 4217 numeric codes",
     )
-    assert set(got) == {"name", "value", "tags", "description", "updated_at"}
+    assert set(got) == {"name", "value", "tags", "description", "updated_at", "derived_from"}
+    assert got["derived_from"] is None  # the tenant's own: no copy
 
 
 @pytest.mark.parametrize(
@@ -365,7 +366,7 @@ def test_a_failed_write_leaves_the_lookup_and_its_search_as_they_were(s):
 def test_every_operation_runs_in_main():
     assert {h.name: h.runs_in for h in toft_lookups.MODULE.handlers} == dict.fromkeys(
         ("lookups.set", "lookups.get", "lookups.list", "lookups.search", "lookups.remove",
-         "lookups.doctor"),
+         "lookups.copy", "lookups.doctor"),
         "main",
     )  # fmt: skip
 
