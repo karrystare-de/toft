@@ -4,10 +4,10 @@
 A pipeline is kept under its artifact's id. Its name and status are the artifact's and are
 not repeated here, so a rename or an archive changes one catalog and the two never disagree.
 Each revision is a document's canonical JSON and its sha256, numbered from 1 and never
-changed; `latest` is the number of the one saved last. What a listing needs of a revision
-stands in columns of its own, before the document, so a listing reads no document: SQLite
-reads a row only as far as the last column asked for. The run index has one row for each real
-run (never a dry run's)."""
+changed (`keep` puts back what a hand changed); `latest` is the number of the one saved last.
+What a listing needs of a revision stands in columns of its own, before the document, so a
+listing reads no document: SQLite reads a row only as far as the last column asked for. The
+run index has one row for each real run (never a dry run's)."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ MIGRATIONS = (
         rev {_NUMBER.format("rev")},
         sha256 TEXT NOT NULL,
         saved_at TEXT NOT NULL,
-        schema_version INTEGER NOT NULL,
+        schema_version {_NUMBER.format("schema_version")},
         ops TEXT NOT NULL,
         description TEXT,
         document TEXT NOT NULL,
@@ -47,13 +47,13 @@ MIGRATIONS = (
     CREATE TABLE runs (
         run_id TEXT PRIMARY KEY,
         pipeline_id TEXT NOT NULL,
-        rev INTEGER NOT NULL,
+        rev {_NUMBER.format("rev")},
         status TEXT NOT NULL,
         started_at TEXT NOT NULL,
         finished_at TEXT NOT NULL,
         FOREIGN KEY (pipeline_id, rev) REFERENCES revisions (pipeline_id, rev)
     );
-    CREATE INDEX runs_of_a_pipeline ON runs (pipeline_id, started_at)
+    CREATE INDEX runs_of_a_pipeline ON runs (pipeline_id, started_at, rev)
     """,
 )
 
@@ -100,17 +100,16 @@ class PipelineCatalog(Catalog):
 
     def keep(self, pipeline_id: str, document: PipelineDocument) -> tuple[RevisionRow, bool]:
         """The revision of pipeline `pipeline_id` that holds `document`, made when none does
-        (the next number), and whether it was made. It is the latest from now on. A stored
-        text that no longer matches its sha256, when this is the document it was, is put
-        back. Runs in the caller's transaction, so two saves at once take two numbers."""
+        (the next number), and whether it was made. It is the latest from now on. The one
+        change a revision ever sees is here: what was changed by hand in the row whose
+        sha256 this document has is put back. Runs in the caller's transaction, so two saves
+        at once take two numbers."""
         text = document.to_json()
         sha256 = digest(text.encode("utf-8"))
         held = self.one(
-            "SELECT rev, CAST(document AS BLOB) = CAST(? AS BLOB) AS intact"
-            " FROM revisions WHERE pipeline_id = ? AND sha256 = ?",
-            (text, pipeline_id, sha256),
+            "SELECT rev FROM revisions WHERE pipeline_id = ? AND sha256 = ?", (pipeline_id, sha256)
         )
-        rev = held["rev"] if held is not None else self._next(pipeline_id)
+        rev = held["rev"] if held is not None else self.last(pipeline_id) + 1
         now = stamp(datetime.now(UTC))
         self.execute(
             "INSERT INTO pipelines (id, latest, created_at) VALUES (?, ?, ?)"
@@ -118,27 +117,36 @@ class PipelineCatalog(Catalog):
             " WHERE latest != excluded.latest",
             (pipeline_id, rev, now),
         )
+        said = (document.schema_version, _ops(document), _start(document), text)
         if held is None:
-            row = (sha256, now, document.schema_version, _ops(document), _start(document))
             self.execute(
                 "INSERT INTO revisions (pipeline_id, rev, sha256, saved_at, schema_version, ops,"
                 " description, document) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (pipeline_id, rev, *row, text),
+                (pipeline_id, rev, sha256, now, *said),
             )
-        elif not held["intact"]:
+        else:
             self.execute(
-                "UPDATE revisions SET document = ? WHERE pipeline_id = ? AND rev = ?",
-                (text, pipeline_id, rev),
+                "UPDATE revisions SET schema_version = ?, ops = ?, description = ?, document = ?"
+                " WHERE pipeline_id = ? AND rev = ? AND NOT (schema_version IS ? AND ops IS ?"
+                " AND description IS ? AND document IS ?)",
+                (*said, pipeline_id, rev, *said),
             )
         kept = self.revision(pipeline_id, rev)
         assert kept is not None  # it was just written, or found
         return kept, held is None
 
-    def _next(self, pipeline_id: str) -> int:
-        last = self.one(
-            "SELECT max(rev) AS rev FROM revisions WHERE pipeline_id = ?", (pipeline_id,)
+    def last(self, pipeline_id: str) -> int:
+        """The highest number a revision of the pipeline has had, as far as its latest, its
+        revisions and its runs tell; 0 when it never had one. The next is one more, so a
+        number whose row was lost never comes to mean another document."""
+        found = self.one(
+            "SELECT max("
+            "(SELECT coalesce(max(latest), 0) FROM pipelines WHERE id = ?),"
+            "(SELECT coalesce(max(rev), 0) FROM revisions WHERE pipeline_id = ?),"
+            "(SELECT coalesce(max(rev), 0) FROM runs WHERE pipeline_id = ?)) AS last",
+            (pipeline_id,) * 3,
         )
-        return ((last and last["rev"]) or 0) + 1
+        return 0 if found is None else found["last"]
 
     def latest(self, pipeline_id: str) -> int | None:
         """The number of the revision saved last, or None for no such pipeline."""

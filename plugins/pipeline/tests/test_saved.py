@@ -332,10 +332,33 @@ def test_a_revision_whose_number_was_changed_is_found_by_the_new_one(s):
     assert ok(load(s))["rev"] == 8
 
 
+def test_saving_the_same_document_puts_what_a_listing_says_of_it_back(s):
+    save(s, description="Big ones")
+    whole = listed(s)
+    edit("UPDATE revisions SET description = 'EVIL', ops = 'nope', schema_version = 7")
+    assert listed(s) != whole
+    assert save(s, description="Big ones")["new"] is False
+    assert listed(s) == whole
+
+
+@pytest.mark.parametrize("known", ["latest", "revisions", "runs"])
+def test_a_lost_revision_s_number_is_not_used_again(s, known):
+    """A recorded run names its document by the number, so it never comes to mean another."""
+    id_ = [save(s, expr=f"amount > {n}")["id"] for n in (1, 2, 3)][0]
+    if known != "latest":
+        save(s, expr="amount > 1")  # the latest again
+    if known == "runs":
+        with PipelineCatalog.for_tenant(s.context) as catalog:
+            catalog.add_run(run("R1", id_, rev=3))
+    if known != "revisions":
+        edit("DELETE FROM revisions WHERE rev = 3")
+    assert save(s, expr="amount > 9")["rev"] == 4
+
+
 @pytest.mark.parametrize("number", ["two", 1.5, 0, None])
 def test_the_catalog_takes_no_number_that_is_none(s, number):
     save(s)
-    for column in ("revisions SET rev", "pipelines SET latest"):
+    for column in ("revisions SET rev", "revisions SET schema_version", "pipelines SET latest"):
         with pytest.raises(sqlite3.IntegrityError):
             edit(f"UPDATE {column} = ?", number)
     assert ok(load(s))["rev"] == 1
@@ -712,20 +735,26 @@ def test_an_outdated_personal_artifacts_catalog_is_left_out_with_a_warning(
 # -- the run index ------------------------------------------------------------------------------
 
 
+def run(run_id: str, pipeline_id: str, rev: int, *, day: int = 20) -> RunRow:
+    """A run of a pipeline's revision, as `pipeline.record_run` will record it."""
+    at = f"2026-12-{day}T09:00:0"
+    return RunRow(
+        run_id=run_id,
+        pipeline_id=pipeline_id,
+        rev=rev,
+        status="success",
+        started_at=f"{at}0.000+00:00",
+        finished_at=f"{at}5.000+00:00",
+    )
+
+
 def test_the_run_index_keeps_each_real_run_once_the_newest_first(s):
     id_ = save(s)["id"]
     save(s, expr="amount > 2")
-    first = RunRow(
-        run_id="R1", pipeline_id=id_, rev=1, status="success",
-        started_at="2026-12-20T09:00:00.000+00:00", finished_at="2026-12-20T09:00:05.000+00:00",
-    )  # fmt: skip
-    second = RunRow(
-        run_id="R2", pipeline_id=id_, rev=2, status="failed",
-        started_at="2026-12-21T09:00:00.000+00:00", finished_at="2026-12-21T09:00:01.000+00:00",
-    )  # fmt: skip
+    first, second = run("R1", id_, rev=1), run("R2", id_, rev=2, day=21)
     with PipelineCatalog.for_tenant(s.context) as catalog:
-        for run in (first, second, first):  # recording one again changes nothing
-            catalog.add_run(run)
+        for each in (first, second, first):  # recording one again changes nothing
+            catalog.add_run(each)
         assert catalog.runs(id_, 10) == [second, first]
         assert catalog.runs(id_, 1) == [second]
         assert catalog.runs("another", 10) == []
