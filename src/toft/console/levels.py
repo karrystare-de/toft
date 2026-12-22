@@ -24,15 +24,27 @@ from typing import Any, Protocol
 from toft.console.run_script import toft_here
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import OperationInfo
 from toft.session import Session
 
 
-def _stopping() -> HandlerError:
+def stopping() -> HandlerError:
     return HandlerError(
         ErrorCategory.RESOURCE,
         "CONSOLE_STOPPING",
         "the console is stopping, so this was not done",
         "Start it again with toft console (or run.bat, run.sh), then do it again.",
+    )
+
+
+def bug(exc: BaseException | None) -> HandlerError:
+    """What a page is told of an error that is none of toft's own: its kind alone, as its text
+    may hold anything."""
+    return HandlerError(
+        ErrorCategory.INTERNAL,
+        "INTERNAL_ERROR",
+        f"the console failed: {type(exc).__name__}",
+        "This is a bug in toft. The same call in a terminal (toft ...) shows more.",
     )
 
 
@@ -45,7 +57,12 @@ class Calls(Protocol):
 
 
 class LevelSession(Calls, Protocol):
+    @property
+    def token(self) -> str | None: ...
+
     def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+    def operations(self) -> list[OperationInfo]: ...
 
 
 def reader(level: str, environment: str | None) -> Session:
@@ -86,7 +103,7 @@ class Worker[S: Calls]:
                 continue
             try:
                 if self._stopping:
-                    raise _stopping()
+                    raise stopping()
                 answer = work(self._opened())
             except Exception as exc:  # a boundary: the request that asked gets it
                 future.set_exception(exc)
@@ -104,6 +121,11 @@ class Worker[S: Calls]:
         """Take no more work; close the session once the call that runs has ended."""
         self._stopping = True
         self._asked.put(None)
+
+    @property
+    def open(self) -> bool:
+        """Whether its session may still be open: until the thread that closes it has ended."""
+        return self._thread.is_alive()
 
     def closed(self, by: float) -> None:
         """Wait until the session is closed, at most until `by`; then close it here, though a
@@ -169,13 +191,13 @@ class Levels:
                 "Pick personal or a tenant in the switcher: toft tenant list shows them.",
             )
         if self._closed:  # meanwhile: no session opens any more
-            raise _stopping()
+            raise stopping()
 
     async def _answer[S: Calls, T](
         self, worker: Worker[S], work: Callable[[S], T], of: str = ""
     ) -> T:
         if self._closed:
-            raise _stopping()
+            raise stopping()
         future = worker.ask(work)
         answer = asyncio.wrap_future(future)
         await asyncio.wait({answer}, timeout=self._busy_s)

@@ -160,10 +160,12 @@ describe('a running job', () => {
     })
     await page.press('Alt+C')
     expect(page.the('[role=alertdialog]', '').textContent).toContain('Cancel dataset.load?')
+    await later(500) // the question takes no key before
     await page.press('Escape')
     expect(page.all('[role=alertdialog]')).toEqual([])
     expect(page.of('/cancel', 'POST')).toEqual([])
     await page.press('Alt+C')
+    await later(500)
     await page.press('Enter')
     expect(page.of('/cancel', 'POST')).toHaveLength(1)
     expect(page.the('h1 + *', '').textContent + page.text).toContain('cancelled')
@@ -175,6 +177,7 @@ describe('a running job', () => {
       [`POST ${RUN}/cancel`]: refused(409, 'JOB_ENDED', 'it ended just now', 'Look at its result.'),
     })
     await page.press('Alt+C')
+    await later(500)
     await page.press('Enter')
     expect(page.the('[role=status], [role=alert]', 'it ended just now').textContent).toContain('Look at its result.')
   })

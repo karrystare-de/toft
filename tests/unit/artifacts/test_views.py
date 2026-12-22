@@ -39,6 +39,7 @@ def test_a_view_is_checked_before_it_is_saved(s):
             "INVALID_PARAMS")  # fmt: skip
     assert "Did you mean `name`?" in e.hint
     err(s.dispatch("artifacts.views", action="save", name="v", sort="-size"), "INVALID_PARAMS")
+    err(s.dispatch("artifacts.views", action="save", name="v", sort="links"), "INVALID_PARAMS")
     e = err(s.dispatch("artifacts.views", action="save"), "INVALID_PARAMS")
     assert "NAME" in e.hint
     e = err(s.dispatch("artifacts.views", action="pin", filter={"type": "x"}), "INVALID_PARAMS")
@@ -78,3 +79,67 @@ def test_views_are_per_level(home):
         assert "personal session" in e.hint
     with Session("beta") as s:
         assert views(s)["views"] == []
+
+
+def test_a_view_can_be_pinned_and_comes_first(s):
+    for name in ("a", "b", "c"):
+        views(s, action="save", name=name)
+    assert views(s, action="pin", name="c") == {"action": "pin", "name": "c"}
+    views(s, action="pin", name="c")  # again: nothing changes
+    assert [(v["name"], v["pinned"]) for v in views(s)["views"]] == [
+        ("c", True), ("a", False), ("b", False),
+    ]  # fmt: skip
+    views(s, action="save", name="c", filter={"type": "note"})  # saved again: still pinned
+    assert views(s)["views"][0]["pinned"] is True
+    views(s, action="unpin", name="c")
+    assert [v["name"] for v in views(s)["views"]] == ["a", "b", "c"]
+    err(s.dispatch("artifacts.views", action="unpin", name="c"), "VIEW_NOT_FOUND")
+    e = err(s.dispatch("artifacts.views", action="pin", name="aa"), "VIEW_NOT_FOUND")
+    assert "Did you mean `a`?" in e.hint
+    e = err(s.dispatch("artifacts.views", action="pin"), "INVALID_PARAMS")
+    assert "--id" in e.hint and "NAME" in e.hint
+
+
+def test_a_view_holds_every_filter_and_no_sort_of_find(s):
+    given = {"kind": "table", "level": "all", "since": "7d", "text": "q3", "stage": "designed"}
+    views(s, action="save", name="v", filter=given, sort="-name")
+    assert views(s)["views"][0]["filter"] == given
+    for key, value in (("sort", "name"), ("wide", "true")):
+        e = err(s.dispatch("artifacts.views", action="save", name="v", filter={key: value}),
+                "INVALID_PARAMS")  # fmt: skip
+        assert key in e.message
+
+
+def test_the_console_reads_the_same_and_how_many_each_view_shows(s):
+    a = reg(s, "a")
+    reg(s, "n", type_="note")
+    views(s, action="save", name="notes", filter={"type": "note"})
+    views(s, action="pin", id=a)
+    views(s, action="visit", id=a)
+    saved = ok(s.read("artifacts.saved"))
+    assert saved == views(s)
+    (view,) = ok(s.read("artifacts.saved", counted=True))["views"]
+    assert view["artifacts"] == 1
+    assert s.read("artifacts.views").errors[0].code == "NOT_A_READ"  # it may change something
+
+
+def test_a_visit_is_recorded_as_no_run_and_refused_where_a_change_is(home):
+    with Session("personal") as me:
+        mine = reg(me, "mine")
+    with Session("acme") as s:
+        aid = reg(s, "a")
+        before = ok(s.read("runs.list", all=True))["runs"]
+        assert ok(s.dispatch("artifacts.visit", id=aid)) == {"id": aid, "name": "a"}
+        ok(s.dispatch("artifacts.visit", id=f"personal:{mine}"))
+        assert ok(s.read("runs.list", all=True))["runs"] == before
+        recent = [(r["id"], r["name"]) for r in ok(s.read("artifacts.saved"))["recent"]]
+        assert recent == [(f"personal:{mine}", "personal:mine"), (aid, "a")]
+        err(s.personal.dispatch("artifacts.visit", id=mine), "PERSONAL_READ_ONLY")
+    with Session("beta") as other:
+        assert ok(other.read("artifacts.saved"))["recent"] == []
+
+
+def test_a_view_may_show_the_columns_of_a_wide_list(s):
+    views(s, action="save", name="v", columns=["name", "links", "level", "broken"])
+    (view,) = views(s)["views"]
+    assert view["columns"] == ["name", "links", "level", "broken"]

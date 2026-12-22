@@ -1,6 +1,6 @@
 // Each page with what the real server answers of real runs (answers.ts).
 import { afterEach, describe, expect, it } from 'vitest'
-import { REAL } from './answers'
+import { artifactOf, formOf, REAL } from './answers'
 import { type Answers, close, open, settled } from './page'
 
 afterEach(close)
@@ -47,6 +47,21 @@ describe('what the server really answers', () => {
     const page = await open('/l/acme/sessions', ANSWERS)
     expect(page.all('tbody tr')).toHaveLength(REAL.sessions.sessions.length)
     expect(page.text).toContain('load.ipynb')
+  })
+  it.each(Object.keys(REAL.artifact) as (keyof typeof REAL.artifact)[])('shows as the page of an artifact: %s', async (name) => {
+    const shown = artifactOf(name)
+    const at = `${LEVEL}/artifacts/${shown.artifact.id}`
+    const page = await open(`/l/acme/artifacts/${shown.artifact.id}`, { [at]: shown, [`${at}/runs`]: REAL.touched, [`${LEVEL}/artifacts/words`]: REAL.words, [`POST ${at}/visit`]: {} })
+    expect(page.the('h1', '').textContent).toBe(shown.artifact.name)
+    expect(page.all('.link')).toHaveLength(shown.links.length)
+    expect(page.text).not.toMatch(/null|undefined/)
+    if (shown.superseded_by) expect(page.the('dd a', '').textContent).toBe(shown.superseded_by.name)
+  })
+  it.each(Object.keys(REAL.forms) as (keyof typeof REAL.forms)[])('shows as the form of an operation: %s', async (name) => {
+    const page = await open(`/l/acme/commands/${name}`, { [`${LEVEL}/commands/${name}`]: formOf(name) })
+    const asked = formOf(name).fields.filter((field) => field.asked && field.name !== 'dry_run')
+    expect(page.all('.param').length).toBeGreaterThanOrEqual(asked.length)
+    expect(page.text).not.toMatch(/\bnull\b|undefined/)
   })
   it('shows a refusal with its hint', async () => {
     const page = await open('/l/acme/runs/X', {

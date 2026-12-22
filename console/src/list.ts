@@ -1,6 +1,6 @@
 // The rows of a list screen: the newest page is asked again and again, an older one when the
 // reader wants more. Every row belongs to the question the list answers.
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { failureOf, type Issue } from './api'
 import { usePoll } from './poll'
 import { useKept } from './visits'
@@ -9,7 +9,6 @@ export interface Page<Row> {
   rows: Row[]
   /** Whether there are older ones after these. */
   more: boolean
-  warnings?: Issue[]
 }
 interface List<Row, Question> {
   /** What the list is to show (its filters). When this is another, the list starts anew. */
@@ -25,7 +24,6 @@ interface Shown<Row, Question> {
   of: Question
   rows: Row[]
   more: boolean
-  warnings: Issue[]
 }
 
 /** The list of a page, for as long as the page is open, and when the reader comes back to it.
@@ -54,7 +52,6 @@ export function useList<Row, Question>({ question, ask, id, every }: List<Row, Q
         of,
         rows: had ? merged(had.rows, page, id) : page.rows,
         more: longer ? had.more : page.more,
-        warnings: page.warnings ?? [],
       }
     },
     every: () => every(rows.value),
@@ -90,12 +87,50 @@ export function useList<Row, Question>({ question, ask, id, every }: List<Row, Q
   return {
     rows,
     more: computed(() => !!shown.value?.more),
-    warnings: computed(() => shown.value?.warnings ?? []),
     failure,
     loading: computed(() => !answering(question())), // nothing has come yet for the question
     loadOlder,
     olderLoading: older.loading,
     olderFailure: older.failure,
+  }
+}
+
+const PAGE = 50
+/** Rows one list shows at most: more are found by a filter. */
+export const MOST = 1000
+
+/** The rows of a list that the reader sorts: all that are shown are asked for again, as the order
+ * may change anywhere. `more` doubles them, up to `MOST`. */
+export function useSortedList<Row, Question>({ question, ask, every }: {
+  /** What the list is to show: its filters and its sort. */
+  question: () => Question
+  ask: (question: Question, limit: number, signal: AbortSignal) => Promise<Page<Row>>
+  every: () => number
+}) {
+  const said = () => JSON.stringify(question())
+  const limit = ref(PAGE)
+  const shown = shallowRef<{ of: string; limit: number; page: Page<Row> } | null>(null)
+  useKept('sorted', shown)
+  watch(said, (now) => { limit.value = shown.value?.of === now ? shown.value.limit : PAGE }, { immediate: true })
+  const { failure } = usePoll({
+    ask: async (signal) => {
+      const [of, upTo] = [said(), limit.value]
+      return { of, limit: upTo, page: await ask(question(), upTo, signal) }
+    },
+    got: (answer) => { shown.value = answer },
+    every,
+    key: () => [said(), limit.value].join(' '),
+  })
+  const loading = computed(() => shown.value?.of !== said())
+  return {
+    rows: computed(() => shown.value?.page.rows ?? []),
+    more: computed(() => !!shown.value?.page.more),
+    failure,
+    loading, // nothing has come yet for the question
+    loadingMore: computed(() => !loading.value && shown.value?.limit !== limit.value),
+    /** Whether it shows as many as one list does. */
+    full: computed(() => limit.value >= MOST),
+    loadMore: () => { limit.value = Math.min(2 * limit.value, MOST) },
   }
 }
 
