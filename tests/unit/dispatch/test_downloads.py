@@ -3,7 +3,6 @@ is known only in the job: what the plan can refuse, and what a dry run says."""
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import ClassVar
@@ -203,6 +202,8 @@ def test_two_files_of_one_name_are_refused_before_the_first_is_read(s, monkeypat
         assert error.code == "INVALID_PARAMS" and GetAll.got == []
         assert names[0] in error.message and names[-1] in error.message
         assert "{name}" in error.hint
-    monkeypatch.setattr(files, "NAMES_FOLD_CASE", False)
-    if os.name != "nt":
-        assert get_all(s, "Day.csv", "day.CSV").ok
+
+
+@pytest.mark.skipif(files.NAMES_FOLD_CASE, reason="here the two names are one file")
+def test_names_that_differ_in_case_are_two_files_where_the_file_system_keeps_them_apart(s):
+    assert len(written(get_all(s, "Day.csv", "day.CSV"))) == 2
