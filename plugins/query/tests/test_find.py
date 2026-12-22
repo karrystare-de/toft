@@ -215,6 +215,28 @@ def test_a_search_of_many_words_and_a_long_one_still_answers(s):
     assert names(s.dispatch("query.search", text="x" * 1_000_000)) == []
 
 
+def test_among_equals_the_sql_that_says_it_most_comes_first(s):
+    """bm25: the word more often, in less text; then the name decides."""
+    save(s, name="a-long", sql="SELECT amount, " + ", ".join(f"c{n}" for n in range(200)))
+    save(s, name="b-short", sql="SELECT amount")
+    save(s, name="c-often", sql="SELECT amount, amount, amount, amount")
+    save(s, name="d-none", sql="SELECT 1", description="amount")
+    assert names(s.dispatch("query.search", text="amount")) == [
+        "d-none", "c-often", "b-short", "a-long",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("text", ["Đà Nẵng", "đa nang", "ĐÀ", "nẵng", "Nang", "na\u0306\u0303ng"])
+def test_a_search_folds_accents_in_what_the_owner_says_as_in_the_sql(s, text):
+    """`remove_diacritics` is the search index's: a word in a description is found the same."""
+    save(s, name="said", sql="SELECT 1", description="Đơn hàng ở Đà Nẵng")
+    tagged = save(s, name="tagged", sql="SELECT 2")
+    save(s, name="written", sql="SELECT 'Đà Nẵng' AS city")
+    save(s, name="other", sql="SELECT 'Hà Nội' AS city", description="Hà Nội")
+    ok(s.dispatch("artifacts.tag", id=tagged["id"], tags=["đà-nẵng"]))
+    assert set(names(s.dispatch("query.search", text=text))) == {"said", "tagged", "written"}
+
+
 # -- diff ------------------------------------------------------------------------------------
 
 

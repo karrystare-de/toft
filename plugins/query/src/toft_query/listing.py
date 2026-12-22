@@ -2,10 +2,10 @@
 description, tags) and the query catalog (engine, latest revision), and those that hold every
 word searched for.
 
-A word is looked for as part of a name, a description or a tag, in any case, and as whole
-words of the latest revision's SQL, through the catalog's search index. The best first: a query
-whose name holds more of the words, then more of them in its tags or description, then the SQL
-as the index ranks it, then by name."""
+A word is looked for as part of a name, a description or a tag, and as whole words of the
+latest revision's SQL, through the catalog's search index, in any case and without accents. The
+best first: a query whose name holds more of the words, then more of them in its tags or
+description, then the SQL as the search index ranks it, then by name."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from functools import cached_property
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.names import same_name_key
 from toft.core.personal import read_levels
+from toft.core.search import without_accents
 from toft.dispatch.named import NamedArtifact
 from toft_query.catalog import QueryCatalog, QueryRow
 from toft_query.saved import UPGRADE, SavedQueries, unfinished
@@ -31,7 +31,7 @@ LINE = {
     "updated": str,
     "id": str,
 }
-RANKED_WORDS = 32  # the index ranks and marks this many: more in one FTS5 query is refused
+RANKED_WORDS = 32  # the search index ranks and marks this many: more in one FTS5 query is refused
 
 
 @dataclass(frozen=True)
@@ -58,13 +58,13 @@ class Listed:
 
     @cached_property
     def name_key(self) -> str:
-        return same_name_key(self.artifact.name.name)
+        return without_accents(self.artifact.name.name)
 
     @cached_property
     def said_keys(self) -> tuple[str, ...]:
         """What the owner says of it: its description and its tags."""
         said = (self.artifact.description or "", *self.artifact.tags)
-        return tuple(same_name_key(text) for text in said)
+        return tuple(without_accents(text) for text in said)
 
 
 @dataclass(frozen=True)
@@ -105,7 +105,7 @@ def found(level: Level, words: Sequence[str], limit: int) -> list[Hit]:
     catalog, left = level.catalog, level.queries
     if limit < 1:
         return []
-    keys = {same_name_key(word): word for word in words}
+    keys = {without_accents(word): word for word in words}
     for key, word in keys.items():
         if not left:
             return []

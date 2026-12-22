@@ -32,6 +32,7 @@ _MOST_MATCHES = 1000  # and looks for the best place among this many
 _LONGEST = 200  # a longer word is not looked for
 _WORD = re.compile(r"[^\W_]+")  # as unicode61 reads a word: `_` parts two
 _SPACES = re.compile(r"\s+")
+_ACCENTS = re.compile("[\u0300-\u036f]+")
 _FTS5_PARTS = ("data", "idx", "content", "docsize", "config")
 _SETTINGS_VERSION = 4  # of FTS5's config table, as FTS5 itself writes it into a new one
 
@@ -107,6 +108,14 @@ def snippet_of(text: str, words: Iterable[str]) -> str | None:
         at = stop
     parts.append(text[at : at + 2 * AROUND_CHARS])
     return _bounded([_one_line(part) for part in parts])
+
+
+def without_accents(text: str) -> str:
+    """`text` as a search compares it, in lower case with no accents, for what is looked through
+    outside a search index: the index reads its own text so (`remove_diacritics`). A letter
+    that is no letter with an accent (`đ`) stays itself, here and there."""
+    parts = unicodedata.normalize("NFD", text.casefold())
+    return unicodedata.normalize("NFC", _ACCENTS.sub("", parts))
 
 
 def _folded(text: str) -> str:

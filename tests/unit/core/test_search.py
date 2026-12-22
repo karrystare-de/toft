@@ -20,6 +20,7 @@ from toft.core.search import (
     fts_query,
     phrase,
     snippet_of,
+    without_accents,
 )
 
 
@@ -149,6 +150,15 @@ def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
         catalog.execute("DELETE FROM notes_search")
     with Notes(path, read_only=True) as catalog:
         assert "holds other text than the notes" in (catalog.index_problem() or "")
+
+
+@pytest.mark.parametrize(
+    "text, folded",
+    [("ĐÀ Nẵng", "đa nang"), ("na\u0306\u0303ng", "nang"), ("STRASSE", "strasse"),
+     ("straße", "strasse"), ("한국어", "한국어"), ("a_b-1", "a_b-1")],
+)  # fmt: skip
+def test_a_text_without_accents_is_what_the_search_index_reads(text, folded):
+    assert without_accents(text) == folded
 
 
 # -- snippet_of --------------------------------------------------------------------------------

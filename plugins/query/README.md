@@ -125,6 +125,9 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   A save never writes over a file: with files that the catalog has no revision for (a save's
   process died, or the catalog was lost), it takes the next number after them and says so
   (`REVISION_NOT_LISTED`).
+- **`search`** finds the queries that hold every word, in any case and with or without accents
+  (`nang` finds `Nẵng`): as part of a name, a description or a tag, or as a whole word of the
+  latest SQL. A name comes first, then what you say of the query, then the SQL that says it most.
 - **The search index** lives in the catalog and is made from the files, so nothing is lost with
   it. When it is missing or damaged, `search` is `SEARCH_INDEX_STALE`, and everything else
   goes on: a save keeps the query and warns that a search does not find the new text yet.
