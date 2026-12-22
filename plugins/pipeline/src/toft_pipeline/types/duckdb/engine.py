@@ -48,6 +48,9 @@ def opened(folder: ScopedPath, *, memory_bytes: int, threads: int) -> Iterator[S
     limits = {
         "memory_limit": f"{memory_bytes // 2**20}MiB",
         "threads": str(min(threads, os.cpu_count() or threads)),
+        # by them COPY knows that a column holds no null now, and marks it required in the file;
+        # a lake table keeps that, and refuses the next day's null
+        "disabled_optimizers": "statistics_propagation",
     }
     with closing(sandboxed(lambda: duckdb.connect(config=limits), path, [path])) as con:
         yield StepRows(con, folder)

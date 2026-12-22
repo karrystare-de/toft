@@ -22,6 +22,10 @@ def lake(table: str) -> tuple[str, dict[str, Any]]:
     return ("lake", {"table": table})
 
 
+def write(table: str, mode: str = "append") -> tuple[str, dict[str, Any]]:
+    return ("write", {"table": table, "mode": mode})
+
+
 def put(s: Session, table: str, rows: pa.Table) -> None:
     ok(s.dispatch("dataset.write", rows, table=table, mode="overwrite"))
 
@@ -52,3 +56,45 @@ def test_a_nan_inside_a_struct_or_a_list_is_seen(lakes):
         step = ("raw", {"sql": sql}, ["s1"])
         ok(run(lakes, lake("sales.f"), step, ("look", {})))
         assert [row["id"] for row in Look.seen[-1].rows] == [1], part
+
+
+# -- columns that hold no null -----------------------------------------------------------------
+
+
+def day(*amounts: float | None) -> pa.Table:
+    size = len(amounts)
+    held = {"id": range(1, size + 1), "amount": pa.array(amounts, pa.float64()), "n": ["a"] * size}
+    return pa.table(held)
+
+
+def nullable(s: Session, table: str) -> dict[str, bool]:
+    schema = s.dispatch("dataset.fetch_all", table=table).raise_for_error().value.schema
+    return {field.name: field.nullable for field in schema}
+
+
+def test_what_the_first_day_held_makes_no_column_required(lakes):
+    """DuckDB marks a column required in the file it writes when it knows of no null in it, and
+    a lake table keeps that: the next day's null would be refused."""
+    every = {"id": True, "amount": True, "n": True}
+    steps = (lake("sales.raw"), KEEP_ALL, write("sales.t"))
+    put(lakes, "sales.raw", day(1.0, 2.0))
+    ok(run(lakes, *steps))
+    assert nullable(lakes, "sales.t") == every
+    put(lakes, "sales.raw", day(1.0, None))
+    ok(run(lakes, *steps))
+    assert ok(lakes.dispatch("dataset.show", table="sales.t"))["rows"] == 4
+    put(lakes, "sales.raw", day(1.0, 2.0))
+    ok(run(lakes, lake("sales.raw"), KEEP_ALL, write("sales.t", "overwrite")))
+    assert nullable(lakes, "sales.t") == every
+
+
+def test_a_required_column_stays_so_in_a_copy_and_takes_a_step_s_rows(lakes):
+    """What the source's schema says is kept as it is; rows of a query, which promises nothing,
+    go into the table while none of them is null."""
+    schema = pa.schema([pa.field("id", pa.int64(), nullable=False), ("v", pa.string())])
+    put(lakes, "sales.raw", pa.table({"id": [1, 2], "v": ["a", "b"]}, schema=schema))
+    ok(run(lakes, lake("sales.raw"), write("sales.copy")))
+    assert nullable(lakes, "sales.copy") == {"id": False, "v": True}
+    ok(run(lakes, lake("sales.raw"), KEEP_ALL, write("sales.copy")))
+    assert nullable(lakes, "sales.copy") == {"id": False, "v": True}
+    assert ok(lakes.dispatch("dataset.show", table="sales.copy"))["rows"] == 4
