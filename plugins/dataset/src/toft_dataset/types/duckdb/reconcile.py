@@ -29,7 +29,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.sql import ident, literal, sql_error
+from toft.core.sql import SQL_ERROR, ident, literal, sql_error
 
 LEFT, RIGHT = "__left", "__right"
 _NUMERIC = re.compile(r"^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|U\w*INT|DECIMAL\((\d+),(\d+)\))$")
@@ -90,7 +90,7 @@ def compare(
 def _failed(exc: BaseException) -> HandlerError:
     """`sql_error` (its text is safe to keep), with a hint for a comparison."""
     error = sql_error(exc)
-    if error.code != "SQL_ERROR":
+    if error.code != SQL_ERROR:
         return error
     return HandlerError(
         error.category,

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import sys
 from decimal import Decimal
 from pathlib import Path
 
@@ -658,3 +659,17 @@ def test_the_facade_gives_stats_and_check_as_rows_with_the_result(t):
     failed = e.value.result
     assert failed.report["verdicts"][0]["violations"] == 1 and failed.status is Status.FAILED
     assert e.value.code == "RULE_FAILED"
+
+
+def test_without_duckdb_stats_check_and_reconcile_say_how_to_get_it(s, monkeypatch):
+    ok(write(s, "sales.orders", orders()))
+    monkeypatch.setitem(sys.modules, "duckdb", None)  # importing it raises ModuleNotFoundError
+    for res in (
+        stats(s, "sales.orders"),
+        check(s, "sales.orders", rules=[{"type": "not_null", "column": "id"}]),
+        s.dispatch("dataset.reconcile", left="sales.orders", right="sales.orders", keys=["id"]),
+    ):
+        e = error(res)
+        assert (e.code, e.category) == ("NOT_INSTALLED", ErrorCategory.UNSUPPORTED)
+        assert "duckdb is not installed" in e.message
+        assert "toft runtimes install RUNTIME dataset" in e.hint

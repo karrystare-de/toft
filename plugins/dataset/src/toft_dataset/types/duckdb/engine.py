@@ -15,10 +15,10 @@ from datetime import datetime
 from typing import Any
 
 from toft.core import rules as core_rules
-from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, sandbox_statements, sql_error
 from toft_dataset.refs import Located
+from toft_dataset.types import needs
 from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
@@ -26,18 +26,13 @@ DATA = core_rules.DATA  # the view stats and check read the table as; a `sql` ru
 
 
 def duckdb() -> Any:
-    try:
+    with needs(
+        "duckdb",
+        "lake tables cannot be summarized, checked or compared",
+        "stats, check and reconcile run in a runtime, which gets duckdb with the `dataset` "
+        "feature: toft runtimes install RUNTIME dataset.",
+    ):
         import duckdb
-    except ModuleNotFoundError as exc:
-        if exc.name != "duckdb":  # duckdb is there; something it imports is not
-            raise
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "NOT_INSTALLED",
-            "duckdb is not installed, so lake tables cannot be summarized, checked or compared",
-            "stats, check and reconcile run in a runtime, which gets duckdb with the `dataset` "
-            "feature: toft runtimes install RUNTIME dataset.",
-        ) from None
     return duckdb
 
 
