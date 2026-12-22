@@ -30,6 +30,7 @@ SQL_TEXT_ERRORS = frozenset({"ParserException", "BinderException", "CatalogExcep
 SANDBOX_ERROR = "PermissionException"  # DuckDB's, when the sandbox refuses an access
 _LOOK_S = 0.05  # how often a call that waits for a query looks for Ctrl-C
 _STOP_S = 10.0  # the longest wait for a query that was asked to stop
+_END_S = 1.0  # the longest wait for a closed connection's thread, which has nothing left to do
 SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # DuckDB's error kinds that hold no value themselves. A failure while a result streams
 # reaches the caller as Arrow's plain OSError whose text starts "<kind> Error: ..."; only a
@@ -292,7 +293,11 @@ class Stoppable[C: Running]:
         self._thread = threading.Thread(
             target=_do_each, args=(self._jobs,), name="toft-duckdb", daemon=True
         )
-        self._thread.start()
+        try:
+            self._thread.start()
+        except BaseException:  # Ctrl-C, before anyone has this to close it
+            self._jobs.put(None)
+            raise
 
     def run[R](self, work: Callable[[C], R]) -> R:
         """What `work` gives of the connection. Stopped by Ctrl-C it is over before this raises
@@ -364,6 +369,8 @@ class Stoppable[C: Running]:
         finally:
             self._closed = True
             self._jobs.put(None)
+            if threading.current_thread() is not self._thread:
+                self._thread.join(_END_S)
 
 
 def _do_each(jobs: SimpleQueue[Callable[[], None] | None]) -> None:

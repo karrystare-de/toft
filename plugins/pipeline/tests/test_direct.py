@@ -331,6 +331,15 @@ def test_a_column_a_file_could_not_hold_is_refused_without_its_value(lakes):
     assert refusal(lambda: lakes.pipeline.raw(pa.table({"a": seconds}), sql="SELECT 1")).hint
 
 
+def test_a_column_duckdb_can_t_take_is_refused_by_name(lakes):
+    """Not with DuckDB's own exception, which no `except HandlerError` catches."""
+    kinds, places = pa.array([0, 1], pa.int8()), pa.array([0, 0], pa.int32())
+    either = pa.UnionArray.from_dense(kinds, places, [pa.array([1]), pa.array(["a"])])
+    table = pa.table({"n": [1, 2], "either": either})
+    error = refusal(lambda: lakes.pipeline.filter(table, "n > 0"))
+    assert error.code == "COLUMN_NOT_READ" and "`either`" in error.message and error.hint
+
+
 def test_ctrl_c_stops_it(lakes):
     def working() -> list[threading.Thread]:
         return [t for t in threading.enumerate() if t.name == "toft-duckdb"]

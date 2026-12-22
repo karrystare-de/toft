@@ -72,9 +72,28 @@ class Tables:
         self.inputs = tuple(starmap(self._register, tables.items()))  # as the op is told of them
 
     def _register(self, view: str, table: pa.Table) -> Input:
-        self._con.register(view, table)
+        if not self._takes(view, table):
+            # one by one, as DuckDB's words name the type and not the column
+            taken = (self._takes(view, table.select([n])) for n in range(table.num_columns))
+            field = table.schema.field(list(taken).index(False))
+            raise HandlerError(
+                ErrorCategory.UNSUPPORTED,
+                "COLUMN_NOT_READ",
+                f"DuckDB can't read the column `{field.name}` ({field.type})",
+                "Cast the column to another type first, or leave it out.",
+            )
         _, described = engine.ran(self._con, f"DESCRIBE {ident(view)}")
         return Input(ident(view), {name: kind for name, kind, *_ in described})
+
+    def _takes(self, view: str, table: pa.Table) -> bool:
+        """Make `table` the view `view`, or say that a column's type is none DuckDB reads."""
+        import duckdb
+
+        try:
+            self._con.register(view, table)
+        except duckdb.NotImplementedException:
+            return False
+        return True
 
     def select(self, query: Compiled) -> pa.Table:
         """The rows of a step's SELECT, which is read as a run reads it (`engine.columns_of`)."""

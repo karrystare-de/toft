@@ -9,12 +9,14 @@ from __future__ import annotations
 import contextlib
 import json
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft.core import sql
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import (
     Stoppable,
@@ -455,6 +457,36 @@ def test_a_stoppable_connection_answers_as_its_own_does():
     with pytest.raises(ValueError, match="closed"):  # as its own does, and at once
         stoppable.execute("SELECT 1")
     stoppable.close()  # again: nothing
+
+
+def test_the_thread_of_a_closed_connection_is_over(monkeypatch):
+    """Else a caller that looks right after finds DuckDB still there, on a slow machine."""
+
+    def slowly(jobs: Any, do_each: Any = sql._do_each) -> None:
+        do_each(jobs)
+        time.sleep(0.2)
+
+    monkeypatch.setattr(sql, "_do_each", slowly)
+    before = query_threads()
+    Stoppable(Answers()).close()
+    assert query_threads() == before
+
+
+def test_ctrl_c_as_a_connection_s_thread_starts_leaves_no_thread(monkeypatch):
+    """Nobody has the connection yet, so nobody else can end its thread."""
+    start = threading.Thread.start
+
+    def pressed(thread: threading.Thread) -> None:
+        start(thread)
+        raise KeyboardInterrupt
+
+    before = query_threads()
+    monkeypatch.setattr(threading.Thread, "start", pressed)
+    with pytest.raises(KeyboardInterrupt):
+        Stoppable(Answers())
+    for thread in query_threads():
+        thread.join(1)
+    assert query_threads() == before
 
 
 def test_what_a_stoppable_connection_runs_may_use_it(tmp_path):
