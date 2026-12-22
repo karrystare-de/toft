@@ -4,11 +4,11 @@ paramiko does the protocol, and never its own policy: the server's key is handed
 `toft_transfer.engines` to compare, and no known hosts, key file, `~/.ssh` or agent is read.
 
 Every call of it runs in the connection's one helper thread with a time limit (`_Steps`).
-paramiko's own limits don't hold against a server that means harm: a server that sends a byte a
-second is never late for it, and one short answer that claims 2^32 attributes keeps it busy for
-two hours, a closed connection or not. A step that is late ends the connection, and the thread
-is left behind: it is a daemon, and ends with the job's process at the latest. What paramiko
-would read or count without end is refused first (`guarded`).
+paramiko's own limits don't hold against a server that means harm: one that sends a byte a
+second is never late for it. A step that is late ends the connection, and the thread is left
+behind: it is a daemon, and ends with the job's process at the latest. What paramiko would read
+or count without end (one short answer that claims 2^32 attributes is two hours of work, a
+closed connection or not) is refused first (`guarded`).
 """
 
 from __future__ import annotations

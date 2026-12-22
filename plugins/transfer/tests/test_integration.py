@@ -377,7 +377,7 @@ def test_nothing_listens(s):
     [
         ("endless names", "TOO_MANY_NAMES"),
         ("endless nothing", "SFTP_TIMEOUT"),
-        ("attributes", "SFTP_TIMEOUT"),
+        ("attributes", "SFTP_BROKEN"),
         ("claims names", "SFTP_BROKEN"),
         ("long name", "SFTP_BROKEN"),
         ("garbage", "SFTP_BROKEN"),
@@ -405,6 +405,7 @@ def test_a_listing_that_lies_ends_in_time(case, code):
         ("grows", "SIZE_MISMATCH"),
         ("no size", "SIZE_UNKNOWN"),
         ("pipe", "NOT_A_FILE"),
+        ("attributes", "SFTP_BROKEN"),
         ("garbage", "SFTP_BROKEN"),
         ("no kind", None),
     ],
@@ -495,6 +496,7 @@ def test_a_large_folder(s, tmp_path):
             for n in range(20_000):
                 each = paramiko.SFTPAttributes()
                 each.filename, each.st_mode, each.st_size = f"n{n:06}.csv", 0o100644, n
+                each.attr = {"tag@bank.example": "x"}  # one of the server's own: passed over
                 made.append(each)
             return made
 
@@ -502,6 +504,7 @@ def test_a_large_folder(s, tmp_path):
         add(s, server, timeout_s=30)
         res = ok(s.dispatch("transfer.list", profile="bank", name="n0?????.csv"))
         assert res.report["matched"] == 20_000 and len(res.report["files"]) == 1000
+        assert [f["bytes"] for f in res.report["files"]] == list(range(1000))
 
 
 # -- secrets ----------------------------------------------------------------------------------

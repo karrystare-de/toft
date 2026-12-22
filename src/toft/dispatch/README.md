@@ -953,10 +953,10 @@ after it. Outside a planned call they are `NOT_PLANNED`.
 
 **Names from a source** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
 keeps the last segment and replaces what Windows forbids with `_` (`../../etc/passwd` gives
-`passwd`, `a:b.csv` gives `a_b.csv`; a byte that is no
-UTF-8 is written out: `caf_xe9.csv`); an empty, reserved (`CON.txt`) or over 255-byte name is
-`INVALID_NAME`. `planned_name` runs it on the source's name, and fills `to_name`'s `{name}`,
-`{stem}` and `{ext}` from the safe one. **The caller's own `to_name` is never rewritten**:
+`passwd`, `a:b.csv` gives `a_b.csv`; a byte that is no UTF-8 is written out: `caf_xe9.csv`); an
+empty, reserved (`CON.txt`) or over 255-byte name is `INVALID_NAME`. `planned_name` runs it on
+the source's name, and fills `to_name`'s `{name}`, `{stem}` and `{ext}` from the safe one.
+**The caller's own `to_name` is never rewritten**:
 `check_name_template` (run by `download_targets` while planning) refuses one that holds a
 folder (`sub/a.csv`: `INVALID_PARAMS`, put it in `to_dir`) or that Windows would refuse or
 change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a hint.

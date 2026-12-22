@@ -5236,10 +5236,10 @@ Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
   files and the bytes of a download are capped. A size is the open file's own, and one that comes
   short or grows is `SIZE_MISMATCH`. Links, devices and pipes are never read. An error never
   repeats the server's words, and a name is shown with `?` for a control character. paramiko's
-  own time limits don't hold against a server that drips, or claims 2^32 attributes in one
-  answer, so each step of it runs in a helper thread with a limit. Nor does it limit what it
-  takes into memory: a packet above 256 KiB (OpenSSH's own limit) is refused by the length it
-  claims, and a login's questions by their number, before the key is compared or after. Measured
+  own time limits don't hold against a server that drips, so each step of it runs in a helper
+  thread with a limit. Nor does it doubt a number it is told: a packet above 256 KiB (OpenSSH's
+  own limit), a login's questions, a folder's names and a file's attributes are refused by the
+  number the server claims, before the key is compared or after. Measured
   on a packet that claims 300 MB and on 2^32-1 questions: 43 and 44 MiB at the peak, where
   paramiko alone took all it was given (1.2 GiB, and 100 MiB more each second).
 - **A name on a server is bytes** *(ticket 75)*. One that is no UTF-8 text is a file like the

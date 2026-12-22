@@ -155,9 +155,7 @@ def _text(data: bytes) -> bytes:
 
 FILE_MODE = stat.S_IFREG | 0o644
 DATA = os.urandom(32 * 1024)
-# seconds of the driver's work, past the step's limit; 2^32-1 would keep a thread of this very
-# process busy for two hours
-ATTRIBUTES = 2_000_000
+ATTRIBUTES = 2_000_000  # a second or two of paramiko's work, where 2^32-1 are two hours of it
 
 
 class Hostile(paramiko.SubsystemHandler):
@@ -226,6 +224,8 @@ class Hostile(paramiko.SubsystemHandler):
 
     def _attributes(self) -> bytes:
         mode = {"no kind": 0o644, "pipe": stat.S_IFIFO | 0o644}.get(self.case, FILE_MODE)
+        if self.case == "attributes":
+            return _u32(0x80000000) + _u32(ATTRIBUTES)
         if self.case == "no size":
             return _u32(4) + _u32(mode)
         return _u32(5) + struct.pack(">Q", self.size) + _u32(mode)
@@ -246,8 +246,7 @@ class Hostile(paramiko.SubsystemHandler):
             self._send(104, asked + _u32(2**32 - 1) + _text(b"a.csv") + nothing)
             return
         elif self.case == "attributes":
-            claims = _text(b"") + _u32(0x80000000) + _u32(ATTRIBUTES)
-            self._send(104, asked + _u32(1) + _text(b"a.csv") + claims)
+            self._send(104, asked + _u32(1) + _text(b"a.csv") + _text(b"") + self._attributes())
             return
         else:
             odd = {
@@ -313,6 +312,8 @@ def sftp_server(policy: Policy, host_key: Any = None) -> Iterator[Running]:
         finally:
             for transport in running.transports:
                 transport.close()
+            with contextlib.suppress(OSError):  # Linux: a close alone doesn't end an accept()
+                listener.shutdown(socket.SHUT_RDWR)
     thread.join(5)
 
 

@@ -54,3 +54,21 @@ verb", "Files from outside toft"
 - 2026-12-22, the owner's call: files over HTTP go through httpapi only, so this plugin covers
   SFTP. Two plugins on the `http` platform made each other's settings invalid, `vault test`
   reached only the first one's probe, and a web server has no file list to offer.
+- 2026-12-23, after the standards and spec reviews:
+  - No secret that holds a private key, a `.ppk` or a public key line is sent as a password: the
+    key is found wherever its `-----BEGIN` line is, or the secret is `KEY_UNREADABLE`.
+  - A name on a server is bytes. One that is no UTF-8 text is listed as `caf\xe9.csv`, taken by
+    that name or by a pattern, and saved as `caf_xe9.csv`; it no longer fails its whole folder.
+    `*`, `?` and `[` are always a pattern (`[*].csv` names a file called `*.csv`).
+  - A packet above 256 KiB, a login of more than 100 questions, and more names or attributes than
+    an answer has room for are refused by the number they claim.
+  - What transfer and httpapi both do is in `toft.dispatch` (`profiles.Profile`,
+    `downloads.Downloading`, `would_download`, `shown`, `listed`, `files.onto_disk`), and a file
+    already there means the same in both: `FILE_EXISTS` before it is read, or a `skipped` row,
+    whose `sha256` is empty since the file was not read. The report has no `downloaded` count:
+    main writes the files after the job, and `files` says what became of each.
+  - A runtime locks for every variable a package's marker may ask of this Python and system
+    (`storage/envdef.py`), not for four of them.
+  - CI's Linux job runs `integration and sftp`; without it no CI job loaded the adapter.
+  - Left as they are: a pinned RSA key where the server offers another kind first (the message
+    says so), and a login of two steps (`LOGIN_NEEDS_MORE`).

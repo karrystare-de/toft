@@ -1,5 +1,6 @@
 """paramiko's own classes where they take a server's word for something: how large a packet is,
-how many questions a login asks, and that every name and message is UTF-8 text.
+how many questions a login asks and attributes a file has, and that every name and message is
+UTF-8 text.
 
 They are made inside functions, since paramiko is imported only once a job connects."""
 
@@ -18,6 +19,7 @@ LONGEST_PACKET = 256 * 1024 + 64
 MOST_PARTS = 100  # questions of a login, or extensions, in one message
 AHEAD = 50  # requests on their way for a folder's names, so a far server is not waited for each
 SMALLEST_NAME = 12  # bytes of a name in a listing: two empty texts and no attributes
+SMALLEST_ATTRIBUTE = 8  # bytes of an attribute of the server's own: two empty texts
 
 
 @cache
@@ -58,6 +60,12 @@ def client() -> type[paramiko.SFTPClient]:
     numbers = {sftp.SFTP_NO_SUCH_FILE: errno.ENOENT, sftp.SFTP_PERMISSION_DENIED: errno.EACCES}
 
     class Guarded(paramiko.SFTPClient):
+        def _request(self, kind: Any, *args: Any) -> tuple[int, Any]:
+            kind, answer = super()._request(kind, *args)
+            if kind == sftp.CMD_ATTRS:
+                _refuse_claimed_attributes(answer)
+            return kind, answer
+
         def real_path(self, path: bytes) -> bytes:
             kind, answer = self._request(sftp.CMD_REALPATH, path)
             if kind != sftp.CMD_NAME or answer.get_int() != 1:
@@ -116,6 +124,31 @@ def _names_in(answer: Any) -> Iterator[tuple[bytes, Any]]:
     for _ in range(count):
         name = answer.get_binary()
         answer.get_binary()  # the line `ls -l` would show
+        _refuse_claimed_attributes(answer)
         attributes = paramiko.SFTPAttributes._from_msg(answer)
         if name not in (b".", b".."):
             yield name, attributes
+
+
+def _refuse_claimed_attributes(answer: Any) -> None:
+    """Refuse more attributes of a file than the answer has room for, before paramiko counts to
+    the number it claims: 2^32 of them take it two hours. `answer` is read on from where it
+    was."""
+    import paramiko
+    from paramiko import SFTPAttributes as Known
+
+    start = answer.packet.tell()
+    flags = answer.get_int()
+    if flags & Known.FLAG_EXTENDED:
+        before = {
+            Known.FLAG_SIZE: 8,
+            Known.FLAG_UIDGID: 8,
+            Known.FLAG_PERMISSIONS: 4,
+            Known.FLAG_AMTIME: 8,
+        }
+        answer.get_bytes(sum(size for flag, size in before.items() if flags & flag))
+        claimed = answer.get_int()
+        room = answer.packet.getbuffer().nbytes - answer.packet.tell()
+        if claimed * SMALLEST_ATTRIBUTE > room:
+            raise paramiko.SFTPError("more attributes than the answer has room for")
+    answer.packet.seek(start)
