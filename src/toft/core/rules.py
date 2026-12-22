@@ -39,6 +39,18 @@ from toft.core.sql import (
 )
 
 INVALID_RULES = "INVALID_RULES"
+# DuckDB's errors (by class name) that a rule brings on itself: its SQL, what the sandbox
+# refuses, a value its casts or bounds don't fit. Any other (an interrupt, no memory left, a
+# file that can't be read) says nothing of the rule
+_RULE_ERRORS = SQL_TEXT_ERRORS | {
+    SANDBOX_ERROR,
+    "ConversionException",
+    "InvalidInputException",
+    "InvalidTypeException",
+    "NotImplementedException",
+    "OutOfRangeException",
+    "TypeMismatchException",
+}
 MESSAGE_CHARS = 300
 DATA = "data"  # the view a `sql` rule reads
 # what a rule holds of the data (values, bounds, an expression, SQL), and its name, which may:
@@ -484,11 +496,13 @@ class RuleNotRun(HandlerError):
     or expression in the database's words. A caller that must keep nothing of the rule's own (a
     stored contract's: a bound or its SQL may hold a value) names it by its `place`
     (from 1) and its type, and says `safe`, "" when all there is to say repeats the rule, and
-    `safe_hint`."""
+    `safe_hint`. `rule_is_wrong`: False when its query was cut short, by no fault of the rule."""
 
-    def __init__(self, exc: HandlerError, place: int, rule: Mapping[str, Any]) -> None:
+    def __init__(
+        self, exc: HandlerError, place: int, rule: Mapping[str, Any], *, rule_is_wrong: bool = True
+    ) -> None:
         super().__init__(exc.category, exc.code, f"{_who(place, rule)}: {exc.message}", exc.hint)
-        self.place, self.rule = place, rule
+        self.place, self.rule, self.rule_is_wrong = place, rule, rule_is_wrong
         self.safe = "" if exc.code in (INVALID_RULES, dsl.EXPRESSION_INVALID) else exc.message
         self.safe_hint = (exc.hint or "").removesuffix(SEE_MESSAGE).rstrip()
 
@@ -520,7 +534,8 @@ def evaluate(
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            not_run = RuleNotRun(_driver_error(exc, rule["type"], columns), n, rule)
+            safe = _driver_error(exc, rule["type"], columns)
+            not_run = RuleNotRun(safe, n, rule, rule_is_wrong=type(exc).__name__ in _RULE_ERRORS)
         else:
             verdicts.append(verdict(n, rule, not failed, count, rows, detail))
             continue

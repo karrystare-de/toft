@@ -273,10 +273,11 @@ def rule_cannot_run(exc: core_rules.RuleNotRun, table: str) -> core_rules.Verdic
     """A rule of `table`'s contract that cannot run on it (a column the table does not have,
     SQL the engine or its sandbox refuses). An error-level one refuses the call: the contract
     is what to fix. A warn-level one never stops a write, so it is a failed verdict, which
-    says so (`UNABLE`). What the engine says of it can repeat the rule, which may hold a value,
-    so that is left out: a check with the same rules says it."""
+    says so (`UNABLE`); but one that was cut short (an interrupt, no memory left) tells nothing
+    of the table, and refuses the call too. What the engine says of a rule can repeat it, and it
+    may hold a value, so that is left out: a check with the same rules says it."""
     kind = exc.rule["type"]
-    if exc.rule.get("level") == _WARN:
+    if exc.rule_is_wrong and exc.rule.get("level") == _WARN:
         return core_rules.verdict(exc.place, exc.rule, passed=False, detail=UNABLE)
     raise HandlerError(
         exc.category,

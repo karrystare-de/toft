@@ -605,6 +605,25 @@ def test_unable_says_what_a_rule_that_cannot_run_is_and_the_others_still_run():
     assert len(verdicts) == 2 and verdicts[0].to_dict()["level"] == "warn"
 
 
+def test_a_rule_that_was_cut_short_is_told_from_one_that_is_wrong():
+    """An interrupted query, or one out of memory, says nothing of the rule: a caller that
+    lets a wrong rule pass must still stop."""
+
+    class InterruptException(Exception):
+        """DuckDB's, by name."""
+
+    rules = [{"type": "sql", "sql": "SELECT 1", "level": "warn"}]
+    seen = {}
+    for err in (BinderException("no"), InterruptException("stop"), RuntimeError("stop")):
+        with pytest.raises(RuleNotRun) as exc:
+            _run(rules, FakeConnection(fail=("SELECT 1", err)))
+        seen[type(err).__name__] = exc.value.rule_is_wrong
+    assert seen == {"BinderException": True, "InterruptException": False, "RuntimeError": False}
+    with pytest.raises(RuleNotRun) as exc:  # refused before it ran: its own fault
+        _run([{"type": "expect", "expr": "nope > 1"}], FakeConnection())
+    assert exc.value.rule_is_wrong
+
+
 def test_json_safe_uuid_interval_and_map_keys():
     ident = uuid.UUID("12345678-1234-5678-1234-567812345678")
     sample = {

@@ -4030,7 +4030,8 @@ The expression language and the rule engine in `toft.core`.
   violation with `detail` such as `3 rows, min 5`. `sample=0` still counts.
   A rule that cannot run is a `RuleNotRun`: the error, with the rule's `place` and what may
   be said of it without repeating the rule (`safe`, `safe_hint`); `unable` makes a verdict of
-  it instead *(ticket 34's review)*.
+  it instead. `rule_is_wrong` is False for a query that was cut short (an interrupt, no memory
+  left), which refuses a write at either level *(ticket 34's review)*.
   An error about the SQL text or schema is `INVALID_RULES` naming the rule; a sandbox refusal is
   `SQL_SANDBOX_REFUSED`; any other driver error names its type only. Samples pass through
   `json_safe` (Decimal as text, dates as ISO text, bytes as hex).

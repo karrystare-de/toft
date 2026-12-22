@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import deltalake
+import duckdb
 import pyarrow as pa
 import pytest
 
@@ -394,6 +395,30 @@ def test_a_warn_rule_that_cannot_run_lets_the_write_through_with_a_warning(t, ru
     ok(contract(t, rules=[{**rule, "level": "error"}]))  # the same rule, as an error
     e = error(write(t, "sales.orders", ids_only))
     assert "rule 1" in e.message and "cannot run on the table" in e.message
+
+
+def test_a_warn_rule_that_is_cut_short_still_refuses_the_write(t, monkeypatch):
+    """An interrupt (Ctrl-C), or no memory left, says nothing of the rule."""
+
+    class Interrupted:
+        def __init__(self, con: Any) -> None:
+            self.con = con
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.con, name)
+
+        def execute(self, sql: str, *binds: Any) -> Any:
+            if "count(*)" in sql and "id < 0" in sql:
+                raise duckdb.InterruptException("INTERRUPT Error: Interrupted!")
+            return self.con.execute(sql, *binds)
+
+    real = engine.sandboxed
+    monkeypatch.setattr(engine, "sandboxed", lambda spill: Interrupted(real(spill)))
+    rule = {"type": "sql", "sql": "SELECT * FROM data WHERE id < 0", "level": "warn"}
+    ok(contract(t, rules=[rule]))
+    e = error(write(t, "sales.orders", with_ids(2)))
+    assert e.code == "SQL_ERROR" and "InterruptException" in e.message
+    assert shown(t)["version"] == 0
 
 
 @pytest.mark.parametrize("name", ["__new", "__current", "__NEW"])
