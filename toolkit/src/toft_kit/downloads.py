@@ -1,7 +1,9 @@
 """Download and cache what box and package bundles carry: uv, Python, wheels, Instant Client.
 
 Every download is checked against a SHA-256 before it is moved into the cache, and nothing is
-downloaded twice. Tests inject ``fetch`` and ``run`` so they never touch the network.
+downloaded twice, but a uv that is no longer what was put there: it runs on another machine, so
+its own hash, kept next to it, is compared each time. Tests inject ``fetch`` and ``run`` so they
+never touch the network.
 """
 
 from __future__ import annotations
@@ -307,8 +309,11 @@ class CachedDownloads:
     def uv_binary(self, target: Target) -> Path:
         folder = self.cache_dir / "uv" / UV_VERSION / target
         exe = folder / ("uv.exe" if target == "windows" else "uv")
+        record = exe.with_name(exe.name + ".sha256")
         if exe.is_file():
-            return exe
+            if record.is_file() and record.read_bytes() == _sha256(exe).encode("ascii"):
+                return exe
+            self._notice(f"the uv in the cache for {target} is damaged: downloading it again")
         ext = "zip" if target == "windows" else "tar.gz"
         url = (
             f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/"
@@ -324,9 +329,13 @@ class CachedDownloads:
             folder.mkdir(parents=True, exist_ok=True)
             data = self._extract_member(archive, exe.name)
         tmp = exe.with_name(exe.name + ".part")
-        tmp.write_bytes(data)
-        tmp.chmod(0o755)
-        os.replace(tmp, exe)
+        try:
+            tmp.write_bytes(data)
+            tmp.chmod(0o755)
+            os.replace(tmp, exe)
+        finally:
+            tmp.unlink(missing_ok=True)
+        record.write_bytes(hashlib.sha256(data).hexdigest().encode("ascii"))
         return exe
 
     @staticmethod

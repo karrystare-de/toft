@@ -52,11 +52,12 @@ def make_kit(
     folder = root / "toolkit" / where / name
     folder.mkdir(parents=True)
     if text is None:
+        kind = 'kind = "utility"\nshape = "oneshot"\n' if where == "utils" else ""
         text = (
             f'[project]\nname = "kit-{name}"\nversion = "0.1.0"\n'
             f"dependencies = {json.dumps(list(dependencies))}\n[tool.kit]\n"
             f'title = "{name.capitalize()}"\nsummary = "Does {name}."\nengine = "data"\n'
-            f'script = "{name}.py"\ntags = ["utility"]\n'
+            f'script = "{name}.py"\n{kind}tags = ["utility"]\n'
         )
         if interface is not None:
             text += f"[tool.kit.interface]\n{interface}\n"

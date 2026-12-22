@@ -197,8 +197,10 @@ def test_no_kits_script_is_loaded_until_its_operation_is_used(watched):
     for command in [*map(" ".join, COMMANDS), "operations"]:
         code, read = watched[command]
         assert code in (0, None) or (command == "doctor" and code == 5), command
-        scripts = [f for f in read if not f.endswith("pyproject.toml")]
-        assert scripts == [] and (read == [] or command in looks), command
+        scripts = {Path(f).name.partition(".")[0] for f in read if not f.endswith(".toml")}
+        # the settings of a kit's platform are in its script: `show` of that one kit loads it
+        assert scripts == ({"csvdoctor"} if command == "toolkit show csvdoctor" else set())
+        assert read == [] or command in looks, command
 
 
 def test_the_watcher_sees_a_script_that_is_loaded(watched):

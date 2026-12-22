@@ -16,11 +16,11 @@ Plugin `toft-toolkit` (import `toft_toolkit`), module `toolkit`.
 |---|---|---|---|
 | `toolkit.bundle` | main | S1 | Build a zip of a kit for another machine, where it runs without toft. |
 | `toolkit.cache` | main | S1 | Show what bundles were built from (uv, Python, packages, Oracle's client), or delete it. |
-| `toolkit.connector_schema` | main | S0 | List a platform's connector fields; with `values`, test them (vault.add, vault.edit). |
+| `toolkit.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `toolkit.doctor` | main | S0 | Look over the kits, each problem with its fix. It changes nothing. |
 | `toolkit.list` | main | S0 | List the kits: what each does, where it runs, and whether toft can run it yet. |
-| `toolkit.show` | main | S0 | Show one kit: its files, its packages, the keys of its .env and how it runs. |
-| `toolkit.verify` | main | S0 | Check a bundle: its checksum, its .env and whether the kit has changed since. |
+| `toolkit.show` | main | S0 | Show one kit: its files, its packages, the keys of its .env, what a vault profile gives |
+| `toolkit.verify` | main | S0 | Look over a bundle: its checksum, its .env and whether the kit has changed since. |
 | `toolkit.<kit>` | main or runtime | S0 or S1 | One for each kit, e.g. `toolkit.csvdoctor`; `toft toolkit list` lists them, with where each runs and whether toft can run it yet. |
 
 ## Features
@@ -89,8 +89,15 @@ packages can't be installed together get a runtime each, and the call says so.
 
 ### Settings and secrets
 
-A kit's settings are a vault profile's, by name; `toft vault add NAME --platform KIT` asks for
-them. Its secret is the profile's. The kit gets both as Python values: they are on no command
+A kit's settings are a vault profile's, by name, and its secret is the profile's. The kit's
+`--help` and `toft toolkit show KIT` name both. `toft vault add` asks for the secret; you give
+the settings, and one the kit has not is refused with the closest name:
+
+```sh
+toft vault add slow --platform netpath --settings timeout=10
+```
+
+The kit gets both as Python values: they are on no command
 line and in no environment variable, and what the kit says is searched for the secret before it
 is shown. A kit with several secrets takes them from one JSON secret, such as
 `{"token": "...", "other": "..."}`; a secret that is not such an object is `KIT_NOT_READY`.

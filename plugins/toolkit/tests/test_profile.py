@@ -3,11 +3,16 @@ fields, and never anywhere else."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
+from pathlib import Path
 
 import pytest
 
 from toft.testing import add_profile, plan_of
+from toft_toolkit import script
+from toft_toolkit.kits import kits_of
+from toft_toolkit.params import shape_of
 
 from .toolkit_helpers import (
     as_json,
@@ -125,7 +130,6 @@ def test_a_dry_run_and_a_plan_read_no_secret(kits, start, needs, monkeypatch):
     ("platform", "settings", "code", "said"),
     [
         ("sqlite", {"database": "x.db"}, "NOT_A_KIT_PROFILE", "takes one on 'send'"),
-        ("send", {"hots": "h"}, "SETTINGS_INVALID", "hots"),
         ("send", {"port": "hunter2"}, "SETTINGS_INVALID", "`port`"),
         ("send", {"port": 100}, "SETTINGS_INVALID", "`port` setting must be 1 to 99"),
         ("send", {"wait": -1}, "SETTINGS_INVALID", "`wait`"),
@@ -138,6 +142,72 @@ def test_a_profile_the_kit_cannot_use_is_refused(
     add_profile(s, "p", platform, settings=settings)
     e = error(s.dispatch("toolkit.send", profile="p"), code)
     assert said in e.message and "hunter2" not in f"{e.message}{e.hint}"
+
+
+def test_a_wrong_setting_is_refused_when_the_profile_is_made_and_changed(kits, start):
+    s = send(kits, start, interface=OWN + '\nsettings = { port = "port_number" }')
+    given = {"name": "p", "platform": "send"}
+    for settings, near in (({"hots": "hunter2"}, "`host`"), ({"port_numbr": 7}, "`port_number`")):
+        e = error(s.dispatch("vault.add", **given, settings=settings), "SETTINGS_INVALID")
+        assert f"Did you mean {near}? Settings: host, port_number, wait." in e.hint
+        assert "hunter2" not in f"{e.message}{e.hint}"
+    assert ok(s.dispatch("vault.list")).report["profiles"] == []
+
+    add_profile(s, "p", "send", settings={"host": "h", "port_number": 7})
+    e = error(s.dispatch("vault.edit", name="p", settings={"hots": "x"}), "SETTINGS_INVALID")
+    assert "`host`" in e.hint
+    ok(s.dispatch("vault.edit", name="p", settings={"hots": None, "host": "b"}))
+    assert ok(s.dispatch("toolkit.send", profile="p")).report["host"] == "b"
+
+
+def test_a_setting_the_kit_has_no_more_is_refused_at_the_call(kits, start):
+    s = send(kits, start, script=SEND.replace("host:", "server:").replace(".host", ".server"))
+    add_profile(s, "p", "send", settings={"server": "h"})
+    file = kits / "toolkit/utils/send/send.py"
+    text = file.read_text(encoding="utf-8")
+    text = text.replace("server:", "host:").replace(".server", ".host")
+    file.write_text(text, encoding="utf-8", newline="\n")
+    script._loaded.clear()  # toft started again, with the kit as it is now
+    e = error(s.dispatch("toolkit.send", profile="p"), "SETTINGS_INVALID")
+    assert "`server`" in e.message
+    ok(s.dispatch("vault.edit", name="p", settings={"server": None}))  # the hint's way out
+    ok(s.dispatch("toolkit.send", profile="p"))
+
+
+@pytest.fixture
+def shown_kits(kits) -> Path:
+    """A checkout toft_kit, which `toolkit.show` asks, finds kits in."""
+    (kits / "toolkit" / "tools").mkdir(parents=True)
+    (kits / "toolkit" / "pyproject.toml").write_text(
+        '[project]\nname = "toft-kit"\n', encoding="utf-8", newline="\n"
+    )
+    return kits
+
+
+def test_help_and_show_name_a_kits_settings_and_its_secret(shown_kits, start):
+    s = send(shown_kits, start, interface=OWN + '\nsettings = { port = "port_number" }')
+    (shown_kits / "toolkit/utils/send/.env").write_text("", encoding="utf-8")
+    made = shape_of(kits_of(shown_kits).by_name["send"]).params_cls
+    (profile,) = [f for f in dataclasses.fields(made) if f.name == "profile"]
+    assert profile.metadata["help"] == (
+        "The vault profile (platform send) with the kit's settings (host, port_number, wait) "
+        "and its secret (token)."
+    )
+    shown = ok(s.dispatch("toolkit.show", name="send")).report
+    assert [(x["name"], x["type"], x["default"]) for x in shown["settings"]] == [
+        ("host", "str", "localhost"),
+        ("port_number", "int", "1"),
+        ("wait", "float", "1.0"),
+    ]
+    assert shown["secrets"] == ["token"]
+
+
+def test_show_says_what_it_can_of_a_kit_whose_script_is_broken(shown_kits, start):
+    s = send(shown_kits, start, script="1 / 0")
+    (shown_kits / "toolkit/utils/send/.env").write_text("", encoding="utf-8")
+    res = ok(s.dispatch("toolkit.show", name="send"))
+    assert res.report["settings"] is None
+    assert [w.code for w in res.warnings] == ["KIT_BROKEN"]
 
 
 @PLACES

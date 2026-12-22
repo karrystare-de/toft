@@ -31,8 +31,7 @@ MAIN_HAS = frozenset({"requests", "cryptography", "defusedxml", "duckdb", "pyarr
 CATALOG = frozenset(
     {"list", "show", "bundle", "verify", "cache", "doctor", "connector_schema", "probe"}
 )
-_NAME = re.compile(r"[a-z][a-z0-9_]*")  # an operation's name: what a kit's folder may be called
-_PLATFORM = re.compile(r"[a-z][a-z0-9_]*")
+_NAME = re.compile(r"[a-z][a-z0-9_]*")  # an operation's, so a kit's folder's, and a platform's
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[)?")
 _MARKS = ("writes", "platform", "settings")
 
@@ -262,7 +261,7 @@ def _marks(table: Any) -> Marks | None:
     if not isinstance(writes, bool | str) or writes == "":
         raise ValueError(f"has a `writes` in {where} that is no true, false or field's name")
     if platform is not None and not (
-        isinstance(platform, str) and _PLATFORM.fullmatch(platform) is not None
+        isinstance(platform, str) and _NAME.fullmatch(platform) is not None
     ):
         raise ValueError(f"has a `platform` in {where} that is no platform's name")
     if not isinstance(settings, dict) or not all(isinstance(v, str) for v in settings.values()):

@@ -348,6 +348,9 @@ def cache_clean(what: str = "all", cache_dir: Path | None = None) -> dict[str, A
         if folder.is_dir():
             removed += _size(folder)
             shutil.rmtree(folder)
+        elif folder.is_file():  # nothing could be cached while it lies there
+            removed += folder.stat().st_size
+            folder.unlink()
     return {"path": str(root), "removed": what, "bytes": removed}
 
 

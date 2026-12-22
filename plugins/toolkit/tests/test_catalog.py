@@ -94,7 +94,8 @@ def test_show_gives_a_kits_files_and_how_it_runs(s):
     report = ok(s.dispatch("toolkit.show", name="csvdoctor", file="pyproject.toml")).report
     assert "[tool.kit]" in report["content"] and "csvdoctor.py" in report["files"]
     assert (report["operation"], report["runs_in"]) == ("toolkit.csvdoctor", "main")
-    assert str(checkout()) not in str({k: v for k, v in report.items() if k != "content"})
+    said = {k: v for k, v in report.items() if k not in ("content", "standalone")}
+    assert str(checkout()) not in str(said) and checkout().as_posix() not in str(said)
 
 
 @pytest.mark.parametrize(

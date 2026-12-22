@@ -57,11 +57,12 @@ def config_values(
     """What the kit's `Config` is made with, and the secret texts in it. Without a profile, its
     defaults; PROFILE_REQUIRED when a setting has none."""
     if profile is None:
-        lacking = [f.name for f in _fields(script) if required(f)]
+        fields = (*script.settings.values(), *script.secrets.values())
+        lacking = [f.name for f in fields if required(f)]
         if lacking:
             raise _needs_profile(script.kit, lacking)
         return {}, ()
-    secrets = {f.name: f for f in _fields(script) if f.metadata.get("secret")}
+    secrets = script.secrets
     if not secrets:
         return profile.settings, ()
     text = job_secret(profile.name, context)
@@ -69,10 +70,6 @@ def config_values(
     for part in parts.values():
         context.mark_secret(part)
     return {**profile.settings, **parts}, tuple(parts.values())
-
-
-def _fields(script: Script) -> tuple[dataclasses.Field[Any], ...]:
-    return dataclasses.fields(script.config_cls)
 
 
 def _reading(script: Script) -> Any:
@@ -93,7 +90,7 @@ def _reading(script: Script) -> Any:
             )
         settings = resolved.get("settings") or {}
         found = _settings(script, name, settings, str(wanted))
-        needs = [f.name for f in _fields(script) if f.metadata.get("secret") and required(f)]
+        needs = [name for name, f in script.secrets.items() if required(f)]
         if needs and not resolved.get("has_secret"):
             raise no_secret(name, f"has no secret, which kit {kit.name} needs ({needs[0]})")
         return Profile(name, found, None, level_of(resolved))
@@ -105,15 +102,10 @@ def _settings(
     script: Script, profile: str, settings: Mapping[str, Any], platform: str
 ) -> dict[str, Any]:
     """The `Config` fields the profile's settings fill, each of its field's type."""
-    marks = script.kit.marks
-    assert marks is not None
-    plain = [f for f in _fields(script) if not f.metadata.get("secret")]
-    keys = {f.name: marks.settings.get(f.name, f.name) for f in plain}
     if platform == script.kit.name:  # a profile of its own: a setting it does not know is a slip
-        known_settings(profile, settings, platform, list(keys.values()))
+        known_settings(profile, settings, platform, list(script.settings))
     found: dict[str, Any] = {}
-    for f in plain:
-        key = keys[f.name]
+    for key, f in script.settings.items():
         value = settings.get(key)
         if value is None:
             if required(f):

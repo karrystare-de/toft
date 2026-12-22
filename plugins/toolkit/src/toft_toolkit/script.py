@@ -54,6 +54,25 @@ class Script:
     config_types: Mapping[str, Any]
     params_types: Mapping[str, Any]
 
+    @property
+    def settings(self) -> dict[str, dataclasses.Field[Any]]:
+        """The fields a vault profile's settings fill, by the setting's name."""
+        assert self.kit.marks is not None  # script_of saw to it
+        names = self.kit.marks.settings
+        return {names.get(f.name, f.name): f for f in self._config() if not _secret(f)}
+
+    @property
+    def secrets(self) -> dict[str, dataclasses.Field[Any]]:
+        """The fields a profile's secret fills, by name."""
+        return {f.name: f for f in self._config() if _secret(f)}
+
+    def _config(self) -> tuple[dataclasses.Field[Any], ...]:
+        return dataclasses.fields(self.config_cls)
+
+
+def _secret(f: dataclasses.Field[Any]) -> bool:
+    return bool(f.metadata.get("secret"))
+
 
 def script_of(kit: Kit) -> Script:
     """The interface of `kit`, its script loaded the first time. The kit's own problem when

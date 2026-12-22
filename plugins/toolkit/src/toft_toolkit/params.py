@@ -340,8 +340,10 @@ class _Maker:
         return found.metadata.get("help")
 
     def _profile(self) -> None:
-        platform = self.marks.platform
-        text = f"The vault profile with the kit's settings (platform {platform})."
+        own = (("settings", self.script.settings), ("secret", self.script.secrets))
+        has = " and ".join(f"its {what} ({', '.join(names)})" for what, names in own if names)
+        text = f"The vault profile (platform {self.marks.platform})"
+        text += f" with {has.replace('its', "the kit's", 1)}." if has else "."
         self.fields.append(
             (
                 PROFILE,

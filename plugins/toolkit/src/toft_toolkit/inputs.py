@@ -77,7 +77,7 @@ def given_of(shape: Shape, params: Params) -> list[Given]:
         value = getattr(params, item.own)
         paths = value if isinstance(value, tuple) else (value,) if value is not None else ()
         if item.required and not paths:
-            raise _invalid(
+            raise invalid(
                 f"`{item.own}` names no file",
                 f"Give {item.own} a file: SCOPE:DIR/NAME, or a path outside toft.",
             )
@@ -118,7 +118,7 @@ def find(files: Sequence[Given], where: Where, request: Request | None = None) -
 def _in_scope(given: Given, where: Where) -> File:
     folder, name = split_dir_name(given.relative)
     if any(c in name for c in "*?"):
-        raise _invalid(
+        raise invalid(
             f"`{given.param}` is a pattern, and a kit reads the files it is given",
             "Name one file; for several, a call for each.",
         )
@@ -145,7 +145,7 @@ def _missing(
     given: Given, where: Where, folder: str, name: str, path: ScopedPath, label: str
 ) -> HandlerError:
     if path.exists():
-        return _invalid(f"{label} is no regular file", "Name one file in it.", "NOT_A_FILE")
+        return invalid(f"{label} is no regular file", "Name one file in it.", "NOT_A_FILE")
     try:
         there = [p.name for p in path.parent.iterdir()]
     except (OSError, HandlerError):
@@ -193,7 +193,7 @@ def stage(files: Sequence[File], planner: Planner) -> None:
             copied[key] = path.given
             planner.stage(path)
         elif copied[key] != path.given:
-            raise _invalid(
+            raise invalid(
                 f"two files outside toft are both called {name}",
                 "The kit works on copies in one folder: copy one of them into a scope (toft "
                 "storage copy-in SCOPE FILE --path NAME) and name it SCOPE:NAME.",
@@ -236,7 +236,7 @@ def _seen(file: File) -> _Seen:
             if found.st_size <= SMALL:
                 digest = hashlib.sha256(raw.read()).digest()
     except OSError as exc:
-        raise _unreadable(exc, file.label) or exc from None
+        raise unreadable(exc, file.label) or exc from None
     return _Seen(_stat(found), digest)
 
 
@@ -276,10 +276,12 @@ def busy(exc: BaseException, files: Sequence[File]) -> HandlerError | None:
         return None
     name = getattr(exc, "filename", None)
     label = next((f.label for f in files if str(f.path) == str(name)), "a file the kit uses")
-    return _unreadable(exc, label)
+    return unreadable(exc, label)
 
 
-def _unreadable(exc: BaseException, label: str) -> HandlerError | None:
+def unreadable(exc: BaseException, label: str) -> HandlerError | None:
+    """RESOURCE_BUSY or SOURCE_NOT_READABLE when `exc` is why the file `label` can't be read;
+    None for anything else."""
     if held_open(exc):
         return HandlerError(
             ErrorCategory.RESOURCE,
@@ -332,5 +334,5 @@ def planned_by(planner: Planner) -> Where:
     return where
 
 
-def _invalid(message: str, hint: str, code: str = "INVALID_PARAMS") -> HandlerError:
+def invalid(message: str, hint: str, code: str = "INVALID_PARAMS") -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, code, message, hint)
