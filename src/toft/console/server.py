@@ -3,8 +3,10 @@
 Every request goes through one handler, which asks the guard before anything else, a file's
 request and a request that is no path of the console's included. What a page asks of a level is
 answered by the `Route` that takes it, in that level's session. Tornado reads and writes HTTP
-(why: the pull request that added the console); ticket 48's JupyterLab, web sockets included,
-goes through this same handler's `prepare`."""
+(why: the pull request that added the console).
+
+The handler takes GET and POST, and no web socket. A handler for anything else, as ticket 48's
+JupyterLab will need, has to ask the guard first too: `_Handler.prepare` is where."""
 
 from __future__ import annotations
 
@@ -91,6 +93,7 @@ class Console:
         self,
         *,
         open_session: OpenSession,
+        open_reader: OpenSession,
         open_commands: OpenCommands,
         pages: Pages,
         selected: str | None = None,
@@ -103,7 +106,7 @@ class Console:
         self.address: tuple[str, int] = self._socket.getsockname()
         self.guard = Guard(self.address[1])
         self.toft = toft  # what a command line starts with, as the owner types it
-        self.levels = Levels(open_session, open_commands, busy_s=limits.busy_s)
+        self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
         self.link_used: Callable[[], None] = _nothing
         self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -370,7 +373,8 @@ class _Handler(RequestHandler):
             report = route.answer(asked)
             return {**report, "warnings": [_shown(w) for w in asked.warnings]}
 
-        return await self.console.levels.ask(level, work)
+        levels = self.console.levels
+        return await (levels.ask if route.opens else levels.look)(level, work)
 
     def _query(self) -> dict[str, str]:
         try:

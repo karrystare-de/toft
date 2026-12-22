@@ -52,7 +52,7 @@ def finish(asked: Action) -> Report:
 
 ROUTES = (
     Route("GET", "runs", runs, takes=(*FILTERS, "before")),
-    Route("GET", "runs/counts", counts, takes=FILTERS),
+    Route("GET", "runs/counts", counts, takes=FILTERS, opens=False),
     Route("GET", "runs/{run_id}", run),
     Route("GET", "runs/{run_id}/log", log, takes=("after", "before")),
     Route("POST", "runs/{run_id}/cancel", cancel),

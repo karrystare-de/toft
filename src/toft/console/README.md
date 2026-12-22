@@ -67,8 +67,9 @@ only reads (a list, a run, a log that is followed) is read with recording off (`
 looking around adds nothing to `toft runs list`. Reading does count as use: a level's session does
 not expire while its page is open.
 
-A level's session opens the first time that level is asked for something. As `toft.init()` does,
-that finishes the level's expired sessions.
+A level's session opens when you first open a page of that level. As `toft.init()` does, that
+finishes the level's expired sessions. Global opens none: it counts each level's runs through a
+session that keeps no record of itself (`levels.reader`) and leaves the level as it was.
 
 ## Who can use it
 
@@ -111,6 +112,10 @@ as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202
   console's cookie if you open its page. Its page cannot ask the console anything, but the program
   has seen the token. Two consoles do not mix: the cookie's name has the port.
 - *Another user of this machine* who can reach your `127.0.0.1` still needs the token.
+- *A program that keeps the console busy.* Any program of this machine can connect without a
+  token. The console holds 100 connections at once and closes each that says nothing for 15 s, so
+  2,000 that say nothing kept your browser out for about 11 s. Nothing is lost: it answers again
+  once they are gone.
 
 ## Limits
 
@@ -150,6 +155,9 @@ ROUTES = (
     Route("POST", "artifacts/{id}/untag", untag, takes=("tags",)),
 )
 ```
+
+A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
+of a level that has none.
 
 A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
 that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is

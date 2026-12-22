@@ -50,12 +50,16 @@ class Action(Asked):
 class Route:
     """What a page may ask of a level: `GET` or `POST` to `/api/levels/LEVEL/<path>`, whose
     `{name}` parts are the function's `path`, and the names it `takes` besides (a GET's query, a
-    POST's JSON fields). Any other name is refused."""
+    POST's JSON fields). Any other name is refused.
+
+    A GET that `opens` nothing is answered without a session of the level's own while it has
+    none: what Global asks of every level."""
 
     method: Literal["GET", "POST"]
     path: str
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
+    opens: bool = True
 
     def match(self, parts: list[str]) -> dict[str, str] | None:
         """The values of the path's `{name}` parts, when `parts` is this route's path."""

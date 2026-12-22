@@ -133,6 +133,15 @@ describe('global', () => {
   })
 })
 
+it('global does not wait for a level that is busy', async () => {
+  const page = await open('/global', {
+    '/api/levels/acme/runs/counts': () => new Promise(() => undefined),
+    '/api/levels/borealis/runs/counts': counts(4),
+  })
+  expect(page.the('main a', 'acme').textContent).toContain('…')
+  expect(page.the('main a', 'borealis').textContent).toContain('4 runs today')
+})
+
 describe('the running jobs in the header', () => {
   it('counts what runs in the level, and leads to it', async () => {
     let running = 2

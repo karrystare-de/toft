@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from toft import modules
+from toft.console.levels import reader
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.contracts import ExecutionResult, Issue, Status
@@ -258,6 +259,7 @@ def start() -> Iterator[Callable[..., Setup]]:
             commands = FakeSession("", {"tenant.list": tenants})
             console = Console(
                 open_session=open_session or open_fake,
+                open_reader=fields.pop("open_reader", open_session or open_fake),
                 open_commands=lambda: commands,
                 pages=fields.pop("pages", PAGES),
                 limits=limits or Limits(),
@@ -286,6 +288,7 @@ def over_own_sessions(**fields: Any) -> Iterator[Browser]:
     """A browser in a console over toft's own sessions."""
     console = Console(
         open_session=lambda level: Session(level, opened_by="console"),
+        open_reader=lambda level: reader(level, None),
         open_commands=TenantCommands,
         pages=PAGES,
         **fields,

@@ -17,26 +17,23 @@ const said = reactive<Record<string, string>>({})
 const leaving = new AbortController()
 onBeforeUnmount(() => leaving.abort())
 
-// one level after another: asking a level opens its session
-async function count(): Promise<void> {
-  for (const { name } of start.value?.levels ?? []) {
-    try {
-      const { counts } = await get<Counts>(
-        inLevel(name, 'runs', 'counts'), { since: midnight() }, leaving.signal,
-      )
-      const running = countOf(counts, 'status', 'running')
-      said[name] = [
-        `${countOf(counts, 'total')} runs today`,
-        `${countOf(counts, 'status', 'failed')} failed`,
-        ...(running ? [`${running} running`] : []),
-      ].join(' · ')
-    } catch (error) {
-      if (leaving.signal.aborted) return
-      said[name] = visible(failureOf(error).message)
-    }
+// all at once, so that a busy level holds up no other; it opens no session of a level
+async function count(level: string): Promise<void> {
+  try {
+    const { counts } = await get<Counts>(
+      inLevel(level, 'runs', 'counts'), { since: midnight() }, leaving.signal,
+    )
+    const running = countOf(counts, 'status', 'running')
+    said[level] = [
+      `${countOf(counts, 'total')} runs today`,
+      `${countOf(counts, 'status', 'failed')} failed`,
+      ...(running ? [`${running} running`] : []),
+    ].join(' · ')
+  } catch (error) {
+    if (!leaving.signal.aborted) said[level] = visible(failureOf(error).message)
   }
 }
-void count()
+for (const { name } of start.value?.levels ?? []) void count(name)
 </script>
 
 <template>

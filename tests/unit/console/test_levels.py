@@ -18,6 +18,7 @@ from toft.cli.main import main
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.tenant import TenantContext, toft_home
 from toft.session import current_session
 from toft.sessions import catalog as sessions_catalog
 
@@ -237,7 +238,12 @@ def test_a_call_that_still_runs_does_not_hold_the_stop(start):
 def test_a_console_told_to_stop_before_it_serves_ends_as_it_starts():
     """Ctrl-C the moment after `toft console`."""
     commands = FakeSession("", {})
-    console = Console(open_session=pytest.fail, open_commands=lambda: commands, pages=PAGES)
+    console = Console(
+        open_session=pytest.fail,
+        open_reader=pytest.fail,
+        open_commands=lambda: commands,
+        pages=PAGES,
+    )
     console.stop()
     asyncio.run(asyncio.wait_for(console.serve(), 5))
 
@@ -263,6 +269,43 @@ def test_opening_a_level_finishes_its_expired_sessions(real, monkeypatch, gone_s
     monkeypatch.setattr(sessions_catalog, "now", lambda: later)
     listed = real.get("/api/levels/acme/sessions").json()["sessions"]
     assert [s["token"] for s in listed if not s["current"]] == [], token
+
+
+COUNTS = "/api/levels/acme/runs/counts"
+
+
+def test_counting_a_levels_runs_opens_no_session_of_it(real, monkeypatch, gone_session):
+    """Global counts the runs of every level: one that is only counted stays as it was."""
+    token = gone_session("acme")
+    later = sessions_catalog.now() + sessions_catalog.IDLE * 2
+    monkeypatch.setattr(sessions_catalog, "now", lambda: later)
+
+    def files() -> dict[str, tuple[int, int]]:
+        root = TenantContext.at(toft_home(), "acme").root
+        return {str(p): (p.stat().st_size, p.stat().st_mtime_ns) for p in root.rglob("*")}
+
+    before = files()
+    assert real.get(COUNTS).json()["counts"] == [{"filter": "total", "value": None, "runs": 0}]
+    assert files() == before
+    # the page of the level is what opens one, which finishes the expired one
+    listed = real.get("/api/levels/acme/sessions").json()["sessions"]
+    assert [s["current"] for s in listed] == [True], token
+
+
+def test_a_level_with_a_session_is_counted_through_it(start):
+    readers = []
+
+    def open_reader(level: str) -> FakeSession:
+        readers.append(FakeSession(level, {}))
+        return readers[-1]
+
+    up = start(open_reader=open_reader)
+    assert up.browser.get(COUNTS).status == 200
+    assert up.opened == [] and [(r.level, r.closed) for r in readers] == [("acme", True)]
+    assert up.browser.get(runs("acme")).status == 200
+    assert up.browser.get(COUNTS).status == 200
+    assert len(readers) == 1 and [c[1] for c in up.calls] == ["runs.list", "runs.counts"]
+    assert up.browser.get("/api/levels/acne/runs/counts").error["code"] == "LEVEL_NOT_FOUND"
 
 
 def test_pages_come_from_a_folder_read_once(web):

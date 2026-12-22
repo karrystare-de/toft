@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from toft.cli.flags import add_globals
 from toft.cli.render import EXIT_TERMINATED, json_text, render
+from toft.console.levels import reader
 from toft.console.run_script import refuse_checkout, toft_here
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import resolve_tenant, toft_home
@@ -98,6 +99,7 @@ def _console(args: argparse.Namespace) -> Console:
     environment = args.environment
     return Console(
         open_session=lambda level: Session(level, environment, opened_by="console"),
+        open_reader=lambda level: reader(level, environment),
         open_commands=TenantCommands,
         pages=pages.Pages.read(pages.WEB),
         selected=selected,

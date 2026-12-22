@@ -5,6 +5,9 @@ A level's session has a thread of its own, which opens it, makes each of its cal
 time, and closes it: two levels answer at once, and nothing of one is ever in the other's
 hands. The sessions are the console's own (`Session(...)`), never the process's current one.
 
+A level that is only looked at (Global counts every level's runs) gets no session: a reader
+answers (`Levels.look`), which leaves nothing in the level and is closed again.
+
 A call that waits (for a job, say) holds its own level's other requests: one that waits more
 than `busy_s` for its turn is LEVEL_BUSY, and was not done."""
 
@@ -21,6 +24,7 @@ from typing import Any, Protocol
 from toft.console.run_script import toft_here
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.session import Session
 
 
 def _stopping() -> HandlerError:
@@ -42,6 +46,12 @@ class Calls(Protocol):
 
 class LevelSession(Calls, Protocol):
     def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+
+def reader(level: str, environment: str | None) -> Session:
+    """A session that keeps no record of itself, so it finishes no expired session either, and
+    sweeps nothing: what it reads leaves the level as it was."""
+    return Session(level, environment, record=False, runs=False, opened_by="console")
 
 
 type OpenSession = Callable[[str], LevelSession]
@@ -107,12 +117,18 @@ class Levels:
     """The levels there are, and a worker for each one used so far."""
 
     def __init__(
-        self, open_session: OpenSession, open_commands: OpenCommands, *, busy_s: float
+        self,
+        open_session: OpenSession,
+        open_reader: OpenSession,
+        open_commands: OpenCommands,
+        *,
+        busy_s: float,
     ) -> None:
-        self._open_session = open_session
+        self._open_session, self._open_reader = open_session, open_reader
         self._busy_s = busy_s
         self._commands = Worker("tenants", open_commands)
         self._workers: dict[str, Worker[LevelSession]] = {}
+        self._readers: set[Worker[LevelSession]] = set()  # those that answer now
         self._closed = False
 
     async def listed(self) -> list[dict[str, Any]]:
@@ -124,18 +140,36 @@ class Levels:
     async def ask[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
         """What `work` makes of `level`'s session; LEVEL_NOT_FOUND for a level there is not."""
         if level not in self._workers:
-            if level not in {found["name"] for found in await self.listed()}:
-                raise HandlerError(
-                    ErrorCategory.NOT_FOUND,
-                    "LEVEL_NOT_FOUND",
-                    "no level has that name",
-                    "Pick personal or a tenant in the switcher: toft tenant list shows them.",
-                )
-            if self._closed:  # meanwhile: no session opens any more
-                raise _stopping()
+            await self._find(level)
             if level not in self._workers:  # another request may have made it meanwhile
                 self._workers[level] = Worker(level, lambda: self._open_session(level))
         return await self._answer(self._workers[level], work, of=f"--tenant {level} ")
+
+    async def look[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
+        """What `work` reads of `level`: through its session when it has one, else a reader."""
+        if level not in self._workers:
+            await self._find(level)
+        if level in self._workers:
+            return await self.ask(level, work)
+        worker = Worker(f"{level}-reader", lambda: self._open_reader(level))
+        self._readers.add(worker)
+        try:
+            return await self._answer(worker, work)
+        finally:
+            worker.stop()
+            self._readers.discard(worker)
+
+    async def _find(self, level: str) -> None:
+        """LEVEL_NOT_FOUND for a level there is not."""
+        if level not in {found["name"] for found in await self.listed()}:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "LEVEL_NOT_FOUND",
+                "no level has that name",
+                "Pick personal or a tenant in the switcher: toft tenant list shows them.",
+            )
+        if self._closed:  # meanwhile: no session opens any more
+            raise _stopping()
 
     async def _answer[S: Calls, T](
         self, worker: Worker[S], work: Callable[[S], T], of: str = ""
@@ -158,7 +192,7 @@ class Levels:
     def close(self, within_s: float) -> None:
         """Close every session. Closing again does nothing more."""
         self._closed = True
-        workers = [*self._workers.values(), self._commands]
+        workers = [*self._workers.values(), *self._readers, self._commands]
         for worker in workers:
             worker.stop()
         by = time.monotonic() + within_s
