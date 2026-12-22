@@ -4,9 +4,11 @@ what pack writes, unpack accepts; and nothing is read before storage has tested 
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import sys
+import threading
 import tracemalloc
 import zipfile
 from pathlib import Path
@@ -25,6 +27,7 @@ from .files_helpers import (
     cannot_open,
     capped,
     error,
+    failing_look,
     folder,
     never_shown,
     ok,
@@ -554,12 +557,25 @@ def test_a_fifo_is_never_read(s, work, monkeypatch):
     left_out(ok(pack(s, "in", "*", "pipe", to_name="one.zip")), "in/pipe")
     (folder(s) / "in" / "pipe").unlink()
 
+    waited = []
+
+    def write_nothing() -> None:  # lets a reader that waits go on, so this test ends
+        waited.append(True)
+        os.close(os.open(b, os.O_WRONLY | os.O_NONBLOCK))
+
     def swap() -> None:
         b.unlink()
         os.mkfifo(b)
 
     once_walked(monkeypatch, swap)
-    res = ok(pack(s, "in", "a.csv", "b.csv"))
+    late = threading.Timer(20, write_nothing)
+    late.start()
+    try:
+        res = ok(pack(s, "in", "a.csv", "b.csv"))
+    finally:
+        late.cancel()
+        late.join()
+    assert not waited
     left_out(res, "in/b.csv")
 
 
@@ -695,3 +711,31 @@ def test_a_dry_run_makes_no_temp_scope(s, work, temps_made):
     ok(pack(s, "in", "a.csv"))
     ok(pack(s, "in", "a.csv", if_exists="skip"))
     assert len(temps_made) == 1  # the real call's
+
+
+def test_a_file_whose_path_is_too_long_is_never_left_out_without_a_word(s, work, monkeypatch):
+    """With long paths off, Windows says such a file is not there."""
+    put(s, "in/a.csv", SECRET)
+    put(s, "in/d/b.csv", SECRET)
+    gone = FileNotFoundError(errno.ENOENT, "The system cannot find the path specified")
+    gone.winerror = 3
+    failing_look(monkeypatch, "b.csv", gone)
+    monkeypatch.setattr("toft.core.paths.MAX_PATH", 10)
+    never_read(monkeypatch)
+    e = refused(s, pack(s, "in", "a.csv", "d"), "PATH_TOO_LONG", work)
+    assert e.category is ErrorCategory.RESOURCE and e.message.startswith("in/d/b.csv: ")
+    assert "LongPathsEnabled" in e.hint
+
+
+def test_a_file_the_walk_may_not_look_at_is_named(s, work, monkeypatch):
+    put(s, "in/a.csv", SECRET)
+    failing_look(monkeypatch, "a.csv", PermissionError(errno.EACCES, "Permission denied"))
+    e = refused(s, pack(s, "in", "*"), "FILE_UNREADABLE", work)
+    assert e.message == "in/a.csv could not be read (PermissionError)" and e.hint == READ_IT
+
+
+def test_a_file_deleted_as_pack_walks_is_not_packed(s, work, monkeypatch):
+    put(s, "in/a.csv", SECRET)
+    put(s, "in/b.csv", SECRET)
+    failing_look(monkeypatch, "b.csv", FileNotFoundError(errno.ENOENT, "gone"))
+    assert ok(pack(s, "in", "*")).report["members"] == ["a.csv"]

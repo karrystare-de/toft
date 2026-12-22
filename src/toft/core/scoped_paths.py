@@ -105,6 +105,12 @@ OUTSIDE_HINT = (
 )
 _DRIVE_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 _READ_MODES = frozenset({"r", "rb", "rt"})
+_READING = (  # never through a link, never waiting for a pipe's writer (each where there is one)
+    os.O_RDONLY
+    | getattr(os, "O_BINARY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+)
 _WRITE_MODES = frozenset({"w", "wb", "wt"})
 
 
@@ -184,6 +190,15 @@ def _hard_link_refusal() -> HandlerError:
         "HARD_LINKED_FILE",
         "the file has other names (it is hard-linked), so toft can't tell whose it is",
         "Copy it to a plain file (a copy, not a link) and use the copy.",
+    )
+
+
+def _special_file_refusal() -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "NOT_A_FILE",
+        "the path is a pipe or a device, not a regular file",
+        "Copy what it gives into a regular file, and use that.",
     )
 
 
@@ -614,22 +629,26 @@ class _Guarded:
     def _open_to_read(self, real: Path) -> int:
         """`real` opened to read, and checked to be the file meant: on POSIX opened next to a
         held folder without following a link, on Windows checked by the path its handle
-        gives, so a link swapped in after `_real()` is refused, never read through."""
+        gives, so a link swapped in after `_real()` is refused, never read through. A pipe is
+        opened without waiting for whoever writes to it, and refused, as a device is."""
         if _BY_HANDLE:
             with _Held(self._root, real.parent, self._led_out()) as held:
                 try:
-                    fd = os.open(real.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=held.fd)
+                    fd = os.open(real.name, _READING, dir_fd=held.fd)
                 except OSError as e:
                     if e.errno == errno.ELOOP:
                         raise self._led_out() from None
                     raise
         else:
-            fd = os.open(real, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+            fd = os.open(real, _READING)
             if _WINDOWS and not _same_path(_final_path_of_file(fd), real):
                 os.close(fd)
                 raise self._led_out()
         try:
-            if hard_link_refused(os.fstat(fd), self._home_device()):
+            found = os.fstat(fd)
+            if not (stat.S_ISREG(found.st_mode) or stat.S_ISDIR(found.st_mode)):
+                raise _special_file_refusal()  # a folder is the opener's IsADirectoryError
+            if hard_link_refused(found, self._home_device()):
                 raise _hard_link_refusal()
         except BaseException:
             os.close(fd)

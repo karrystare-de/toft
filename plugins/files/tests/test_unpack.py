@@ -11,6 +11,7 @@ import errno
 import gzip
 import io
 import os
+import shlex
 import struct
 import sys
 import tarfile
@@ -411,10 +412,17 @@ def test_a_tar_that_does_not_end_as_a_tar_is_corrupt(s, work, shape, gz):
     ("suffix", "mode"), [(".tar", "w"), (".tgz", "w:gz"), (".tbz2", "w:bz2"), (".txz", "w:xz")]
 )
 @pytest.mark.parametrize("size", ["-100000000", "-1", "-512"])
-def test_a_negative_tar_size_is_corrupt(s, work, size, suffix, mode):
+@pytest.mark.parametrize("python", ["this one", "before 3.12.12"])
+def test_a_negative_tar_size_is_corrupt(s, work, monkeypatch, size, suffix, mode, python):
     """A pax header that says a member's size is negative is ARCHIVE_CORRUPT, to unpack and
     to show, whatever tarfile does with it: Python 3.12.10 follows it back (re-listing a
     member, or reading the next one from the wrong place), later ones list nothing."""
+    if python != "this one":  # its rounding of a size to whole blocks, which refused none
+
+        def blocks(self: tarfile.TarInfo, count: int) -> int:
+            return -(-count // tarfile.BLOCKSIZE) * tarfile.BLOCKSIZE
+
+        monkeypatch.setattr(tarfile.TarInfo, "_block", blocks)
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode=mode, format=tarfile.PAX_FORMAT) as t:
         neg = tarfile.TarInfo("neg.csv")
@@ -546,7 +554,7 @@ def test_a_write_failure_mid_way_is_partial(s, work, monkeypatch):
     real = os.replace
 
     def replace(a, b, *args, **kw):
-        if Path(b) == work / "d" / "b.csv":
+        if Path(b).name == "b.csv":  # storage moves it by its name, in a folder it holds
             exc = PermissionError(13, "The process cannot access the file")
             exc.winerror = 32
             raise exc
@@ -605,6 +613,16 @@ def test_an_archive_with_no_files_is_a_warning(s, work, data, dry_run):
     assert res.report["member_count"] == 0 and res.report["written"] == []
     assert tree(work) == {} and temp_scopes(s) == []
     assert "storage.write_files" not in children(s, res.run_id)
+
+
+def test_the_command_a_hint_gives_runs(s, work, cli):
+    """Its file's name needs quotes in a shell."""
+    put(s, "in/no files.zip", zipped({}))
+    (w,) = ok(unpack(s, "in/no files.zip")).warnings
+    said, _, command = w.hint.partition("toft ")
+    assert said == "See what it lists: "
+    code, _, err = cli(*shlex.split(command))
+    assert code == 0, err
 
 
 def test_unpack_takes_the_archive_s_level(s, work):

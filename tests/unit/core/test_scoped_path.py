@@ -8,6 +8,7 @@ import os
 import shutil
 import stat
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -457,6 +458,26 @@ def test_a_read_only_path_refuses_every_write_and_reads(home):
     with (root / "files/kept.txt").open() as fh:
         assert fh.read() == "kept"
     assert sorted(p.name for p in root.iterdir()) == ["catalogs", "files", "temp"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="a pipe is a file on POSIX only")
+def test_a_pipe_is_refused_without_waiting_for_its_writer(work):
+    """Opened plainly, a pipe waits for a writer that may never come."""
+    os.mkfifo(work / "a.csv")
+    waited = []
+
+    def write_nothing() -> None:  # lets a reader that waits go on, so this test ends
+        waited.append(True)
+        os.close(os.open(work / "a.csv", os.O_WRONLY | os.O_NONBLOCK))
+
+    late = threading.Timer(10, write_nothing)
+    late.start()
+    try:
+        refused("NOT_A_FILE", scoped(work, "a.csv").open, "rb")
+    finally:
+        late.cancel()
+        late.join()
+    assert not waited
 
 
 def test_a_hard_linked_file_in_a_scope_is_not_read(home, work):

@@ -29,6 +29,7 @@ from toft.contracts import Issue
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import same_name_key
+from toft.core.paths import path_too_long
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request
@@ -39,7 +40,15 @@ from toft_files.archives import RATIO
 from toft_files.handlers import Locating
 from toft_files.params import PackParams
 from toft_files.reading import unreadable
-from toft_files.sources import bracket_note, close_names, named, patterned, refuse_lake
+from toft_files.sources import (
+    bracket_note,
+    close_names,
+    is_link,
+    named,
+    patterned,
+    refuse_lake,
+    too_long,
+)
 from toft_files.writing import onto_disk
 
 CHUNK = 2**20
@@ -114,17 +123,17 @@ class Pack(Handler):
         call = _Call(p, folder, level)
         if p.dry_run or tested["action"] == "would_skip":  # what is there stays
             done = tested if p.dry_run else {**tested, "action": "skipped"}
-            return call.outcome(done, files, got.skipped)
+            return call.outcome(done, files, list(got.skipped))
         with own_temp(self.context, request) as temp:
             staged = temp.folder / name
             with onto_disk(staged) as sink:
                 swapped = build(files, sink, folder=folder)
-            files = [f for f in files if f not in swapped]
+            files = [f for f in files if f.name not in swapped]
             if not files:
                 raise _nothing_to_pack(p.scope, folder, p.names)
             made = str(staged.os_path_to_read())
             done = self.context.dispatch("storage.write_file", staged=made, **target).report
-        left_out = [*got.skipped, *(path_in_folder(folder, f.name) for f in swapped)]
+        left_out = [*got.skipped, *(path_in_folder(folder, name) for name in swapped)]
         outcome = call.outcome(done, files, left_out)
         return dataclasses.replace(outcome, warnings=(*outcome.warnings, *temp.left))
 
@@ -185,10 +194,10 @@ class Packed:
 @dataclass
 class Gathered:
     """What `names` take: the files to pack in order, and the links and special files left
-    out."""
+    out, in order too (a dict's keys)."""
 
     files: list[Packed] = field(default_factory=list)
-    skipped: list[str] = field(default_factory=list)
+    skipped: dict[str, None] = field(default_factory=dict)
 
 
 def _invalid(message: str, hint: str, code: str = "INVALID_PARAMS") -> HandlerError:
@@ -295,9 +304,11 @@ class _Walk:
             real = above / path.name
             try:
                 found = os.lstat(real)
-            except FileNotFoundError:  # gone since its folder was listed
-                continue
-            if stat.S_ISREG(found.st_mode) and not _is_link(found):
+            except OSError as exc:
+                if isinstance(exc, FileNotFoundError) and not path_too_long(exc, real):
+                    continue  # gone since its folder was listed
+                raise _unlooked(label, exc, real) from None
+            if stat.S_ISREG(found.st_mode) and not is_link(found):
                 if name not in self.seen:
                     self.seen.add(name)
                     if found.st_nlink > 1:
@@ -306,7 +317,7 @@ class _Walk:
                     got.files.append(Packed(path, name, found.st_size, _identity(found), real))
                     if len(got.files) > archives.MAX_MEMBERS + 1:  # one may be the archive
                         raise archives.too_many_to_pack(self.archive)
-            elif stat.S_ISDIR(found.st_mode) and not _is_link(found):
+            elif stat.S_ISDIR(found.st_mode) and not is_link(found):
                 inside = _entries(path, real, label)
                 if inside is None:
                     self._skip(label)
@@ -316,8 +327,7 @@ class _Walk:
                 self._skip(label)
 
     def _skip(self, label: str) -> None:
-        if label not in self.gathered.skipped:
-            self.gathered.skipped.append(label)
+        self.gathered.skipped[label] = None  # each once: a name may be given twice
 
 
 def _entries(folder: ScopedPath, real: ReadOnlyPath, label: str) -> list[ScopedPath] | None:
@@ -332,7 +342,15 @@ def _entries(folder: ScopedPath, real: ReadOnlyPath, label: str) -> list[ScopedP
             return None
         raise named(exc, label) from None
     except OSError as exc:
-        raise unreadable("FILE_UNREADABLE", label, exc) from None
+        raise _unlooked(label, exc, real) from None
+
+
+def _unlooked(label: str, exc: OSError, real: ReadOnlyPath) -> HandlerError:
+    """Why the walk can't look at `label` (`real`): PATH_TOO_LONG, or FILE_UNREADABLE with the
+    readers' hints."""
+    if path_too_long(exc, real):
+        return too_long(label)
+    return unreadable("FILE_UNREADABLE", label, exc)
 
 
 @contextmanager
@@ -350,10 +368,6 @@ def _refuse_unservable(path: ScopedPath, label: str) -> None:
     if path.note is not None:
         what = f"{label}: its name {path.note}"
         raise _invalid(what, archives.PACK_HINT, "ARCHIVE_UNSAFE_NAME")
-
-
-def _is_link(found: os.stat_result) -> bool:
-    return stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
 
 
 def _identity(found: os.stat_result) -> tuple[int, int]:
@@ -427,13 +441,14 @@ def _not_found(scope: str, folder: str, name: str, names: list[str]) -> HandlerE
 # -- the zip -------------------------------------------------------------------------------
 
 
-def build(files: Sequence[Packed], sink: IO[bytes], *, folder: str) -> list[Packed]:
+def build(files: Sequence[Packed], sink: IO[bytes], *, folder: str) -> dict[str, None]:
     """Write `files` into `sink` as a zip, deflated, or stored where deflate shrinks a file
-    past unpack's ratio rule; the files left out, since each was swapped for another after the
-    walk. A file that cannot be read is FILE_UNREADABLE with the readers' hints (`folder` is
-    `dir`, to name it)."""
+    past unpack's ratio rule; the names of those left out, in order, since each was swapped
+    for another after the walk. A file that cannot be read is FILE_UNREADABLE with the
+    readers' hints (`folder` is `dir`, to name it)."""
     with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
-        return [f for f in files if not _add(archive, f, path_in_folder(folder, f.name))]
+        added = ((f.name, _add(archive, f, path_in_folder(folder, f.name))) for f in files)
+        return {name: None for name, packed in added if not packed}
 
 
 def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
@@ -447,8 +462,7 @@ def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
         return False
     with source:
         found = os.fstat(source.fileno())
-        # a FIFO made where the file was deleted takes its inode on ext4: same identity
-        if not stat.S_ISREG(found.st_mode) or _identity(found) != item.key:
+        if _identity(found) != item.key:
             return False
         info = zipfile.ZipInfo(item.name, _stamp(found.st_mtime))
         info.external_attr = (found.st_mode & 0xFFFF) << 16
@@ -461,13 +475,14 @@ def _add(archive: zipfile.ZipFile, item: Packed, label: str) -> bool:
 
 
 def _open(item: Packed, label: str) -> IO[bytes] | None:
-    """The file open to read, through its scoped path; None when a link is on its way now."""
+    """The file open to read, through its scoped path; None when a link is on its way now, or
+    a pipe is in its place (opened without waiting for its writer)."""
     try:
         if item.path.os_path_itself() != item.real or item.path.is_link():
             return None
         return item.path.open("rb")
     except HandlerError as exc:
-        if exc.code == "PATH_OUTSIDE_SCOPE":
+        if exc.code in ("PATH_OUTSIDE_SCOPE", "NOT_A_FILE"):
             return None
         raise named(exc, label) from None
     except OSError as exc:

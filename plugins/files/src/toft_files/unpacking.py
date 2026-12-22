@@ -14,6 +14,7 @@ from typing import Any
 from toft.contracts import Issue, Status
 from toft.core.classification import Classification
 from toft.core.errors import HandlerError
+from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.calls import own_temp
 from toft.dispatch.files import check_folder, fill_dir_template
@@ -167,7 +168,7 @@ class _Call:
         warning = Issue(
             "ARCHIVE_EMPTY",
             "the archive holds no files; nothing was written",
-            f"See what it lists: toft files show {self.params.scope} {self.item.label}",
+            f"See what it lists: toft files show {word(self.params.scope)} {word(self.item.label)}",
         )
         nothing = self.outcome((), {"written": (), "skipped": (), "bytes": 0})
         return dataclasses.replace(nothing, warnings=(warning,))

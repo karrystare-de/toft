@@ -25,6 +25,7 @@ from toft.core.classification import Classification, strictest
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import name_problem
+from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.dispatch import Request
 from toft.dispatch.fetch import Ask
@@ -341,6 +342,23 @@ def _pattern(params: SourceParams, found: Place) -> Found:
     return Found(inputs, fmt, level_, (skipped,), pattern=True)
 
 
+def too_long(label: str) -> HandlerError:
+    """PATH_TOO_LONG for a file in a scope toft can't open: Windows, with long paths off, says
+    of one past its limit that it is not there, so it is never left out as deleted."""
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "PATH_TOO_LONG",
+        f"{label}: its path is longer than the system allows",
+        LONG_PATHS_HINT,
+    )
+
+
+def is_link(found: os.stat_result) -> bool:
+    """Whether an lstat is a link's, a junction's or another reparse point's, as a scoped
+    path's own `is_link` tells."""
+    return stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
+
+
 def _matching(
     folder: ScopedPath, pattern: str
 ) -> tuple[list[tuple[ScopedPath, os.stat_result]], int]:
@@ -366,9 +384,11 @@ def _matching(
                 raise named(exc, name) from None
         try:
             found = os.lstat(real / name)
-        except FileNotFoundError:  # gone since the folder was listed
-            continue
-        if stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0):
+        except FileNotFoundError as exc:
+            if path_too_long(exc, real / name):  # Windows says it is not there
+                raise too_long(name) from None
+            continue  # gone since the folder was listed
+        if is_link(found):
             links += 1
         elif stat.S_ISREG(found.st_mode):
             entries.append((entry, found))

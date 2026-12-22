@@ -241,6 +241,20 @@ def tree(path: Path) -> dict[str, bytes]:
 HIDDEN = "hunter2"  # in a member's content: never in a message or run history
 
 
+def failing_look(monkeypatch: Any, name: str, exc: OSError) -> None:
+    """A look (lstat) at the file `name` of a folder just listed fails with `exc`."""
+    import os
+
+    real = os.lstat
+
+    def lstat(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if Path(path).name == name:
+            raise exc
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
 def refused(
     s: Session, res: Any, code: str, target: Path, before: dict[str, bytes] | None = None
 ) -> Issue:

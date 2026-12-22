@@ -545,7 +545,9 @@ makes or removes a file any other way.
   - a link or junction that leads out of the scope's folder, whenever it was made, is
     `PATH_OUTSIDE_SCOPE` at the use it would redirect: every use resolves the path again;
   - a hard-linked file is not read (`HARD_LINKED_FILE`): its other name may be in another
-    tenant's folder.
+    tenant's folder;
+  - a pipe or a device is not read (`NOT_A_FILE`), and opening one never waits for whoever
+    writes to it.
 
   It reads and writes itself (`open`, `read_bytes`, `read_text`, `write_bytes`,
   `write_text`, `iterdir`, `mkdir`, `unlink`, `rmdir`, `/`). `iterdir` lists every entry:
