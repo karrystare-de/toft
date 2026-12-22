@@ -505,6 +505,26 @@ def test_an_op_s_own_rule_across_its_args_is_the_step_s_refusal():
     assert names_step(error, "s2") and "keys=['id']" in error.hint
 
 
+def test_a_write_step_that_merges_needs_keys_its_input_has():
+    def write(**args: Any) -> Step:
+        return Step(op="write", inputs=("s2",), args={"table": "sales.big", **args})
+
+    steps = read(), pick("id", "day", of="s1")
+    doc(*steps, write(mode="merge", keys=["id", "DAY"])).validate()
+    error = invalid(*steps, write(mode="merge"))
+    assert names_step(error, "s3") and "`keys`" in error.message
+    for mode in ("append", "overwrite"):
+        error = invalid(*steps, write(mode=mode, keys=["id"]))
+        assert names_step(error, "s3") and "`keys`" in error.message and "merge" in error.hint
+    error = invalid(*steps, write(mode="merge", keys=["id", "dya"]))
+    assert names_step(error, "s3") and "column 2 of `keys`" in error.message
+    assert "Did you mean `day`?" in error.hint and "day, id" in error.hint
+    # columns nobody knows yet are the write's to look for, once it runs
+    doc(
+        read(), Step(op="write", inputs=("s1",), args=write(mode="merge", keys=["x"]).args)
+    ).validate()
+
+
 def test_a_pipeline_with_no_steps_is_refused():
     assert "step" in invalid().hint
 
