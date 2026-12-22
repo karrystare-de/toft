@@ -345,16 +345,17 @@ def parse(expr: str) -> Expression:
 
 @_not_too_deep
 def to_sql(
-    expr: str,
+    expr: str | Expression,
     columns: Collection[str],
     *,
     variables: Mapping[str, VariableKind] = {},
 ) -> Compiled:
-    """`expr` as DuckDB SQL over `columns`, with `variables` (name -> kind; its text,
-    `scalar` or `list`, is taken too) as parameters. Their values are never given here: they
-    are bound when the SQL runs (`Compiled`)."""
+    """`expr`, a text or what `parse` gave for one, as DuckDB SQL over `columns`, with
+    `variables` (name -> kind; its text, `scalar` or `list`, is taken too) as parameters.
+    Their values are never given here: they are bound when the SQL runs (`Compiled`)."""
     kinds = _kinds(variables)
-    return _Compiler(parse(expr), frozenset(columns), kinds).compiled()
+    expression = expr if isinstance(expr, Expression) else parse(expr)
+    return _Compiler(expression, frozenset(columns), kinds).compiled()
 
 
 def _read(expr: object) -> Expression:

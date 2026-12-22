@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.redact import holds_credential
+from toft.core.redact import holds_unmistakable_credential
 from toft_pipeline.ops import NAME
 
 WHERE = "pipeline document"
@@ -32,7 +32,7 @@ def too_big() -> HandlerError:
 
 def is_name(text: str) -> bool:
     """Whether `text` may be said in a message: a name by the rule, and no token's shape."""
-    return NAME.fullmatch(text) is not None and not holds_credential(text)
+    return NAME.fullmatch(text) is not None and not holds_unmistakable_credential(text)
 
 
 def entries(value: Any) -> Iterable[tuple[str | None, Any]]:

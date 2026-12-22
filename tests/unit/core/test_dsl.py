@@ -550,3 +550,12 @@ def test_each_variable_is_found_after_text_of_more_than_one_byte_a_letter():
     kinds = {"a": "scalar", "b": "list", "c": "scalar", "d": "scalar"}
     compiled = to_sql("é == :a and ú in:b", ["é", "ú"], variables=kinds)
     assert compiled.sql.startswith('(("é" = $a) AND ("ú" IN (SELECT')
+
+
+def test_an_expression_parse_gave_is_written_as_its_text_is():
+    """So what reads one to see its variables need not have it read twice."""
+    text = "upper(CODE) in :codes and AMT >= :least"
+    kinds = {"codes": "list", "least": "scalar"}
+    assert to_sql(parse(text), COLUMNS, variables=kinds) == to_sql(text, COLUMNS, variables=kinds)
+    with pytest.raises(ExpressionError, match="'AMTT' is not a column here"):
+        to_sql(parse("AMTT > 1"), COLUMNS)

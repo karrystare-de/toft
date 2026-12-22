@@ -4,30 +4,46 @@
 would run: its op, its number of inputs, its args and its expressions, against its input's
 columns where they are known before the run. The first thing wrong is INVALID_PIPELINE, naming
 the step and the arg but never a value; a name that breaks the name rule may be a value typed
-in the wrong place, so its place is said instead."""
+in the wrong place, so its place is said instead.
+
+No credential may be saved in one. What is refused is what is a credential beyond doubt: a
+text of its shape (`toft.core.redact.holds_unmistakable_credential`), a text in a variable
+whose name says password, secret, token or the like, and one under a secret header or such a
+name in a source step's mapping. A password typed alone, as any plain value, can't be told
+from data. No arg may loosen a guard or name a login either (`toft_pipeline.ops.BANNED_ARGS`);
+a column, a header, a bind or a variable may have any name."""
 
 from __future__ import annotations
 
 import ast
 import dataclasses
+import re
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING
 
 from toft.contracts import json_value
-from toft.core.dsl import VARIABLE_NAME, Expression, VariableKind, parse, to_sql
+from toft.core.config import field_types
+from toft.core.dsl import VARIABLE_NAME, VariableKind, parse, to_sql
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import SEGMENT_HINT, is_segment
-from toft.core.params import Params
+from toft.core.params import Params, is_option_block
 from toft.core.params import parse as parse_params
-from toft.core.redact import holds_credential, is_secret_name
+from toft.core.redact import holds_unmistakable_credential
 from toft_pipeline._common import MAX_DOCUMENT_BYTES, entries, inside, is_name, refused, too_big
-from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind
+from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 
 if TYPE_CHECKING:
     from toft_pipeline.document import PipelineDocument, Step
 
 MAX_VARIABLE_CHARS = 64
-_HOLDS = "holds a credential (a login, a password, a token or a connection string)"
+# A name that says its text is a credential. `account_key`, `secretary` and `token_type` say
+# something else, as a column or a variable may.
+_SECRET_WORD = re.compile(
+    r"(?:passw(?:or)?d|pwd|secret(?:[_-]?(?:access[_-]?)?key)?|token|api[_-]?key)\d*\Z",
+    re.IGNORECASE,
+)
+_SECRET_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie", "x-api-key"})
+_HOLDS = "holds a credential (a login, a token, a private key or a connection string)"
 _VAULT = (
     "Keep the credential in the vault (toft vault add NAME --platform PLATFORM --secret -, "
     "typed hidden) and name its profile here."
@@ -40,7 +56,7 @@ def validate(document: PipelineDocument) -> None:
     if len(document.to_json().encode("utf-8")) > MAX_DOCUMENT_BYTES:
         raise too_big()
     for name in ("name", "description", "runtime"):
-        if holds_credential(getattr(document, name) or ""):
+        if holds_unmistakable_credential(getattr(document, name) or ""):
             raise _credential(f"`{name}`")
     if document.runtime is not None and not is_segment(document.runtime):
         raise refused("`runtime` is no runtime's name", SEGMENT_HINT)
@@ -57,15 +73,10 @@ def _credential(what: str, why: str = _HOLDS, more: str = "", who: str = "") -> 
     return refused(f"{what} {why}, and a saved pipeline never holds one", _VAULT + more, who)
 
 
-def _refuse_banned(key: str, what: str, who: str = "") -> None:
-    banned = key.casefold()
-    if banned not in BANNED_ARGS:
-        return
-    if banned in OVERRIDES:
-        fix = f"Give {banned} each time the pipeline runs: a saved one never loosens a guard."
-    else:
-        fix = f"{_VAULT} A column of that name can be no key here: rename it before this step."
-    raise refused(f"{what} may not hold `{banned}`", fix, who)
+def _holds_text(value: object) -> bool:
+    """Whether a value is a text, or a list with one in it, that is not empty."""
+    held = value if isinstance(value, tuple) else (value,)
+    return any(isinstance(item, str) and item for item in held)
 
 
 def _variable_kinds(vars: Mapping[str, object]) -> dict[str, VariableKind]:
@@ -77,14 +88,13 @@ def _variable_kinds(vars: Mapping[str, object]) -> dict[str, VariableKind]:
         if (
             not VARIABLE_NAME.fullmatch(name)
             or len(name) > MAX_VARIABLE_CHARS
-            or holds_credential(name)
+            or holds_unmistakable_credential(name)
         ):
             raise refused(
                 f"`vars`: the name of variable {n} breaks the rule",
                 "A variable's name is letters a-z in either case, digits and _, starts with a "
                 f"letter and has at most {MAX_VARIABLE_CHARS} characters.",
             )
-        _refuse_banned(name, "it", "`vars`")
         other = lower.setdefault(name.lower(), name)
         if other != name:
             raise refused(
@@ -97,14 +107,14 @@ def _variable_kinds(vars: Mapping[str, object]) -> dict[str, VariableKind]:
                 f"the variable `{name}` is neither one value nor a list of values",
                 "Give it text, a number, true, false or null, or a list of those.",
             )
-        if any(isinstance(item, str) and holds_credential(item) for item in held):
+        if any(isinstance(item, str) and holds_unmistakable_credential(item) for item in held):
             raise _credential(f"the variable `{name}`")
-        if value is not None and is_secret_name(name):
+        if _SECRET_WORD.search(name) and _holds_text(value):
             raise _credential(
                 f"the variable `{name}`",
-                "is named after a credential and has a value",
-                " A value given only when the pipeline runs is null here; anything else needs "
-                "a name that is no secret's.",
+                "is named after a credential and holds a text",
+                " A variable given only when the pipeline runs is null here; one that is no "
+                "secret needs another name.",
             )
         kinds[name] = VariableKind.LIST if isinstance(value, tuple) else VariableKind.SCALAR
     return kinds
@@ -123,9 +133,7 @@ class _StepValidator:
         """The columns of the step's output, from its inputs' columns, once nothing in the
         step is refused."""
         self._refuse_input_count(len(inputs))
-        for key, _ in inside(self.step.args):
-            if key is not None:
-                _refuse_banned(key, "its args", self.who)
+        self._refuse_banned()
         args = self._read_args()
         self._refuse_credentials()
         # with one input, its columns are the ones an expression names; with more, the op's
@@ -180,31 +188,39 @@ class _StepValidator:
         except HandlerError as exc:
             raise self._refused(exc.message.removeprefix(f"{args.__name__}: "), exc.hint) from None
 
-    def _refuse_credentials(self) -> None:
-        """Refuse a credential typed as a value or a key. An expression's text is left to
-        `_literal_credential`: `token == :t` reads like a password being set, and is none."""
-        for name, value in self.step.args.items():
-            for key, item in inside([value]):
-                texts = (key,) if name in self.op.expressions else (key, item)
-                if any(isinstance(text, str) and holds_credential(text) for text in texts):
-                    raise _credential(f"`{name}`", who=self.who)
-                # a source's mapping goes to another system (headers, binds); in any other
-                # step its keys are columns, and a column may be called `token`
-                named = key is not None and item is not None and is_secret_name(key)
-                if named and self.op.kind is OpKind.SOURCE:
-                    raise _credential(
-                        f"`{name}`", "has a key named after a credential", who=self.who
+    def _refuse_banned(self) -> None:
+        for name in names_given(self.op.args, self.step.args):
+            banned = name.casefold()
+            if banned in BANNED_ARGS:
+                fix = _VAULT
+                if banned in OVERRIDES:
+                    fix = (
+                        f"Give {banned} each time the pipeline runs: a saved one never loosens "
+                        "a guard."
                     )
+                raise self._refused(f"its args may not hold `{banned}`", fix)
+
+    def _refuse_credentials(self) -> None:
+        """Refuse a credential typed as a value or a key, an expression's text included."""
+        kinds = field_types(self.op.args)
+        for name, value in self.step.args.items():
+            # a source's mapping goes to another system (headers, binds). In an option block,
+            # and in any other step, its keys are columns: one may be called `token`
+            sent = self.op.kind is OpKind.SOURCE and not is_option_block(kinds[name])
+            for key, item in inside([value]):
+                texts = (text for text in (key, item) if isinstance(text, str))
+                if any(map(holds_unmistakable_credential, texts)):
+                    raise _credential(f"`{name}`", who=self.who)
+                if sent and key is not None and _sends_credential(key, item):
+                    why = "has a value under a credential's name"
+                    raise _credential(f"`{name}`", why, who=self.who)
 
     def _refuse_expressions(self, columns: Columns) -> None:
         for place, text in self._expressions():
             try:
-                expression = self._compile(text, columns)
+                self._refuse_expression(text, columns)
             except HandlerError as exc:
                 raise self._refused(f"{place}: {exc.message}", exc.hint) from None
-            if _literal_credential(expression.tree):
-                more = " Or compare with a variable (:name), given when the pipeline runs."
-                raise _credential(place, more=more, who=self.who)
 
     def _expressions(self) -> Iterator[tuple[str, str]]:
         """Each expression in the step's args, after where it is: `` `columns`, `total` ``."""
@@ -217,35 +233,25 @@ class _StepValidator:
                     named = key is not None and is_name(key)
                     yield f"`{name}`, {f'`{key}`' if named else f'entry {n}'}", text
 
-    def _compile(self, text: str, columns: Columns) -> Expression:
-        """Read `text` as DuckDB SQL would be made from it. With `columns` not known yet, any
-        name is taken for a column, and the rest is read all the same."""
+    def _refuse_expression(self, text: str, columns: Columns) -> None:
+        """Refuse `text` unless DuckDB SQL can be made from it. With `columns` not known yet,
+        any name is taken for a column, and the rest is read all the same."""
         expression = parse(text)
+        for name in expression.variables:
+            if name not in self.kinds:
+                near = did_you_mean(name, self.kinds)
+                add = f"Add `{name}` to `vars`: null when it is given as the pipeline runs."
+                raise refused(f"`{name}` is no variable here", f"{near} {add}".lstrip())
         if columns is None:
             names = (n.id for n in ast.walk(expression.tree) if isinstance(n, ast.Name))
             columns = frozenset(names)
-        used = {name: self.kinds[name] for name in expression.variables if name in self.kinds}
-        # only those it uses, as each call reads them all; every one when one is unknown, so
-        # the refusal names the close ones
-        known = used if len(used) == len(expression.variables) else self.kinds
-        to_sql(text, columns, variables=known)
-        return expression
+        # only the kinds it uses, as each call reads all it is given
+        to_sql(expression, columns, variables={n: self.kinds[n] for n in expression.variables})
 
 
-def _literal_credential(tree: ast.expr) -> bool:
-    """Whether an expression holds a credential: in a text it writes, or as the text it
-    compares a column named after a secret with (`password == 'x'`)."""
-    for node in ast.walk(tree):
-        if _is_text(node) and holds_credential(node.value):
-            return True
-        if isinstance(node, ast.Compare):
-            sides = [node.left, *node.comparators]
-            sides += [e for s in sides if isinstance(s, ast.Tuple | ast.List) for e in s.elts]
-            secret = any(isinstance(s, ast.Name) and is_secret_name(s.id) for s in sides)
-            if secret and any(_is_text(s) for s in sides):
-                return True
-    return False
-
-
-def _is_text(node: ast.AST) -> bool:
-    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+def _sends_credential(key: str, value: object) -> bool:
+    """Whether a source's mapping gives a credential under `key`: a secret header with a
+    value, or a text under a name that says it is one."""
+    if key.lower() in _SECRET_HEADERS:
+        return value is not None and value != ""
+    return _SECRET_WORD.search(key) is not None and _holds_text(value)

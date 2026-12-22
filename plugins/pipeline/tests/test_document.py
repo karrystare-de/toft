@@ -516,7 +516,17 @@ def test_a_variable_is_a_list_or_one_value():
 
 def test_an_unknown_variable_is_refused_with_the_close_one():
     error = invalid(read(), keep("d >= :sinse", "s1"), vars={"since": "2026-03-01"})
-    assert names_step(error, "s2") and ":since" in error.hint
+    assert names_step(error, "s2") and "`sinse`" in error.message
+    assert "Did you mean `since`?" in error.hint
+
+
+@pytest.mark.parametrize("vars", [{}, {"since": "2026-03-01"}])
+@pytest.mark.parametrize("expr", ["id in :ids", "a > 1 and id == :ids"])
+def test_an_unknown_variable_s_hint_says_to_add_it(vars, expr):
+    error = invalid(read(), keep(expr, "s1"), vars=vars)
+    assert names_step(error, "s2") and "`ids`" in error.message
+    assert "Add `ids` to `vars`" in error.hint and "null" in error.hint
+    assert "write the value itself" not in error.hint
 
 
 @pytest.mark.parametrize("name", ["", "1x", "a-b", "_x", "x\n", "é", "x" * 65, MARKER + "!"])
@@ -536,36 +546,51 @@ def test_a_variable_holds_no_mapping_and_no_list_of_lists(value):
 
 # -- what it never holds --------------------------------------------------------------------
 
+BANNED = ["allow_classification", "password", "dsn", "connection"]
 
-@pytest.mark.parametrize("name", ["allow_classification", "password", "dsn", "connection"])
+
+@pytest.mark.parametrize("name", BANNED)
 @pytest.mark.parametrize("spelled", [str.lower, str.upper, str.title])
-def test_the_banned_args_are_refused_at_any_depth_and_in_any_case(name, spelled):
+def test_no_arg_and_no_field_of_an_option_block_has_a_banned_name(name, spelled):
     key = spelled(name)
-    for args in ({key: MARKER}, {"options": {key: MARKER}}, {"options": {"a": [{"b": {key: 1}}]}}):
-        error = invalid(read(), store("s1", **args))
-        assert names_step(error, "s2") and f"`{name}`" in error.message
-    assert f"`{name}`" in invalid(read(), vars={key: None}).message
+    for step in (read(id="x", **{key: MARKER}), read(id="x", csv={"delimiter": ";", key: MARKER})):
+        error = invalid(step)
+        assert names_step(error, "x") and f"`{name}`" in error.message
 
 
-def test_a_banned_name_is_a_value_like_any_other():
-    doc(read(), pick("password", "dsn", of="s1"), vars={"x": "connection"}).validate()
+@pytest.mark.parametrize("name", BANNED)
+def test_a_banned_name_is_free_where_the_owner_names_things(name):
+    """A column, a header, a bind, a variable or a value: none of them is an arg."""
+    doc(
+        read(headers={name.title(): None}, binds={name: 1}, csv={"types": {name: "varchar"}}),
+        pick(name, "id", of="s1"),
+        Step(op="fake_add", inputs=("s2",), args={"columns": {name: "id"}}),
+        keep(f"{name} == 'x'", "s3"),
+        store("s4", options={"rename": {name: "other"}, "map": [{name: 1}]}),
+        vars={name: None, "x": name},
+    ).validate()
 
 
 CREDENTIAL_TEXTS = [
-    f"postgresql://scott:{MARKER}@db1/erp",
-    f"scott/{MARKER}@db1:1521/erp",
+    f"https://user:{MARKER}@host/x",
+    f"Server=db;User Id=sa;Password={MARKER}",
     f"host=db1 user=scott password={MARKER}",
-    f"password={MARKER}",
-    "ghp_" + "a1B2" * 9,
+    "gh" + "p_" + "a1B2" * 9,
+    "s" + "k-" + "Ab1" * 12,
+    "AK" + "IA" + "IOSFODNN7" + "EXAMPLE",
+    "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+    "Authorization: Bearer " + "q7ZtK2mV9xRb4LwP8sNc" * 2,
+    "-----BEGIN PRIVATE KEY-----",
 ]
 
 
-@pytest.mark.parametrize("text", CREDENTIAL_TEXTS)
+@pytest.mark.parametrize("text", CREDENTIAL_TEXTS, ids=lambda t: t[:12])
 def test_a_credential_typed_as_a_value_is_refused_wherever_it_is(text):
     for step in (
         store("s1", options={"a": [text]}),
         store("s1", options={text: 1}),
         store("s1", table=text),
+        keep(f"url == '{text}'", "s1"),
     ):
         error = invalid(read(), step)
         assert names_step(error, "s2") and "credential" in error.message
@@ -576,46 +601,91 @@ def test_a_credential_typed_as_a_value_is_refused_wherever_it_is(text):
     assert "`name`" in invalid(read(), name=text).message
 
 
-def test_a_variable_named_after_a_secret_holds_no_value():
-    assert "`api_token`" in invalid(read(), vars={"api_token": MARKER}).message
-    doc(read(), vars={"api_token": None}).validate()  # given when the pipeline runs
-
-
-def test_a_source_s_mapping_holds_no_key_that_names_a_secret():
-    error = invalid(read(headers={"Accept": "text/csv", "X-Api-Key": MARKER}))
-    assert names_step(error, "s1") and "`headers`" in error.message
-    # elsewhere such a key is a column or a value of the data
-    doc(read(), store("s1", options={"pass": 1, "token": "text"})).validate()
+@pytest.mark.parametrize(
+    "text",
+    [
+        "select * from a join d b on a.account_key = b.account_key",
+        "select * from a where account_key = :k",
+        "select * from a where token = :t and pass = 1 /* second pass: dedupe */",
+        "raw/orders@2026-03.csv",
+        "https://api.example.com/users/@me/orders",
+        "Basic Subscription",
+        "Basic cleaning of orders",
+        "First pass: trims the names",
+    ],
+)
+def test_text_that_only_looks_like_a_credential_is_accepted(text):
+    doc(
+        read(table=text, binds={"account_key": 1001}),
+        store("s1", options={"lookup": {text: "basic", "pass": 1, "token": "text"}}),
+        name=text,
+        description=text,
+        vars={"x": text, "account_key": 1001},
+    ).validate()
 
 
 @pytest.mark.parametrize(
     "expr",
     [
+        "token != ''",
+        "token == 'abc'",
         "token == :t",
         "pwd == 1",
         "signature == other",
-        "token == None",
+        "account_key == '1001'",
+        "secretary == 'Anna'",
+        "plan == 'Basic Subscription'",
         "upper(token) in ('A', 'B')",
     ],
 )
-def test_comparing_a_column_named_after_a_secret_is_no_credential(expr):
+def test_an_expression_may_compare_a_column_named_after_a_secret(expr):
     doc(read(), keep(expr, "s1"), vars={"t": None}).validate()
 
 
 @pytest.mark.parametrize(
-    "expr",
+    "name",
     [
-        f"password == '{MARKER}'",
-        f"'{MARKER}' == password",
-        f"password != '{MARKER}'",
-        f"api_key in ('x', '{MARKER}')",
-        f"url == 'postgresql://scott:{MARKER}@db1/erp'",
-        f"note == 'password: {MARKER}'",
+        "password",
+        "db_passwd",
+        "PWD",
+        "client_secret",
+        "secret_key",
+        "api_token",
+        "apiKey",
+        "API_KEY",
     ],
 )
-def test_an_expression_that_holds_a_credential_is_refused(expr):
-    error = invalid(read(), keep(expr, "s1"))
-    assert names_step(error, "s2") and "credential" in error.message and "`expr`" in error.message
+def test_a_variable_named_after_a_secret_holds_no_text(name):
+    for value in (MARKER, ["", MARKER]):
+        error = invalid(read(), vars={name: value})
+        assert f"`{name}`" in error.message and "null" in error.hint
+    for value in (None, "", 5, True, [1, 2]):
+        doc(read(), vars={name: value}).validate()
+
+
+@pytest.mark.parametrize(
+    "name", ["account_key", "pass", "signature", "secretary", "tokens", "token_type", "connection"]
+)
+def test_a_variable_of_any_other_name_holds_text(name):
+    doc(read(), vars={name: "Anna"}).validate()
+
+
+@pytest.mark.parametrize("key", ["Authorization", "Cookie", "X-Api-Key", "x-auth-token"])
+def test_a_source_s_mapping_holds_no_secret_header(key):
+    for headers in ({"Accept": "text/csv", key: MARKER}, {"more": [{key.lower(): MARKER}]}):
+        error = invalid(read(headers=headers))
+        assert names_step(error, "s1") and "`headers`" in error.message
+    doc(read(headers={key: None}), store("s1", options={key: "text"})).validate()
+
+
+def test_a_source_s_other_headers_and_binds_are_accepted():
+    doc(
+        read(
+            headers={"Connection": "keep-alive", "Accept": "text/csv", "X-Pass": "2"},
+            binds={"account_key": "1001", "token": 5, "pass": "first"},
+            csv={"types": {"token": "varchar"}},  # an option block's: a column of the file
+        )
+    ).validate()
 
 
 # -- its order ------------------------------------------------------------------------------

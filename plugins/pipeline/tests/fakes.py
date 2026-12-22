@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft_pipeline.ops import OPS, Columns, Op, OpKind
@@ -25,11 +26,21 @@ def kept_ops() -> Iterator[None]:
 
 
 @dataclass(frozen=True, kw_only=True)
+class CsvOptions(Config):
+    """An option block: its fields are args, and `types` is a mapping its owner fills."""
+
+    delimiter: str = ","
+    types: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, kw_only=True)
 class ReadArgs(Params):
     """Read a source."""
 
     table: str
     headers: Mapping[str, Any] = field(default_factory=dict)
+    binds: Mapping[str, Any] = field(default_factory=dict)
+    csv: CsvOptions | dict[str, Any] = field(default_factory=CsvOptions)
     rows: int | None = None
 
 

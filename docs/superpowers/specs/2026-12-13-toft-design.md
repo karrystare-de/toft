@@ -5421,12 +5421,22 @@ recorded run.
     set, as `runtime` is, so older documents keep their sha256.
   - **A generated id is the step's place** (`s3` is the third step), or the next number free.
     An id is `[a-z][a-z0-9_]{0,40}` and no Windows device name, since the step's file has it.
-  - **No credential, no loosened guard.** No key in a step's args or in `vars`, at any depth
-    and in any case, is `allow_classification`, `password`, `dsn` or `connection`. A value
-    that holds a credential (`toft.core.redact.holds_credential`) is refused too, as is a
-    variable named after a secret that has a value, and a key named after one in a source
-    step's mapping. An expression may compare such a column with a variable (`token == :t`),
-    not with a text it writes.
+  - **No credential, no loosened guard.** `allow_classification`, `password`, `dsn` and
+    `connection`, in any case, are refused as arg names: a step's arg, or a field of an
+    option block an arg declares. A key its owner names (a column, a lookup's key, a header,
+    a bind) and a variable may be called anything.
+    - **A text that is a credential beyond doubt** is refused in args, `vars`, the name and
+      the description (`toft.core.redact.holds_unmistakable_credential`): a URL with a
+      password in its login, a connection string with its password, a token known by its
+      shape, a real `Bearer` or `Basic` token, a private key. The scrubber's own rule
+      (`holds_credential`) is not used here: it takes `where pass = 1` for a password, which
+      does no harm in a log but would refuse an ordinary pipeline.
+    - **By its name:** a variable whose name says password, passwd, pwd, secret, token or api
+      key holds no text (null, given at run time, is fine). In a source step's mappings,
+      `Authorization`, `Cookie` and `X-Api-Key` hold no value, and a name like those
+      variables' no text; an option block's mappings are about columns, so they are free.
+    - **Not seen:** a password typed alone, or inside an expression
+      (`coalesce(password, 'hunter2')`). Nothing tells it from data.
   - **At most 4 MiB,** nested no deeper than a param (100, the document included).
   - **Ops.** Each step kind adds itself to `OPS` (`toft_pipeline.ops.register`) with its
     name, kind, inputs and args, a `Params` class; an op may also say its output's columns.

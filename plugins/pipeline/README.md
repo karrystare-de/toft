@@ -77,14 +77,26 @@ True
   than the op takes, args it does not take, and an expression that does not compile. An
   expression is read against its input's columns when those are known before the pipeline
   runs, such as after a step that picks them; other names are left to the run.
-- **It holds no credential and loosens no guard.** `allow_classification`, `password`, `dsn`
-  and `connection` are refused as the name of an arg or a variable, and as a key anywhere in
-  them, in any case. So is a value that holds a login in a URL, a connection string,
-  `password=...` or a token of a known shape, a variable named after a secret that has a
-  value, and a key named after one in a source step's mapping (`X-Api-Key` in its headers).
-  In an expression, `token == :t` is fine and `token == 'abc'` is refused. This does not stop
-  a password typed alone where a plain value goes, or in a mapping of another kind of step:
-  nothing tells it from data. Keep credentials in the vault, and name the profile.
+- **An expression names variables that `vars` holds.** One that is missing is refused, and
+  the hint says to add it: null when it is given as the pipeline runs.
+- **It loosens no guard.** No arg, and no field of an arg's option block, is called
+  `allow_classification`, `password`, `dsn` or `connection`, in any case. What you name
+  yourself may be: a column, a header, a bind, a lookup's key, a variable.
+- **It holds no credential.** Refused, wherever it is typed:
+  - a URL with a password in its login, a connection string with its password, a private
+    key, a `Bearer` or `Basic` token, and a token known by its shape (GitHub's, Slack's, an
+    AWS key id, a JWT, `sk-...`);
+  - a text in a variable whose name ends in password, passwd, pwd, secret, token or api key.
+    Without a value (null) any name is fine, as is `account_key` or `secretary` with one;
+  - in a source step, a value under `Authorization`, `Cookie` or `X-Api-Key`, and a text
+    under a name like the variables' above.
+
+  What only names a secret is accepted: `where token = :t`, `token == 'abc'`,
+  `a.account_key = b.account_key`.
+- **What that can't see.** A password typed alone, where any plain value goes, looks like
+  data: `{"note": "hunter2"}`, `password == 'hunter2'`, `coalesce(password, 'hunter2')`. So
+  does Oracle's `user/password@host`, which reads like a path. Keep credentials in the vault,
+  and name the profile.
 - **Limits.** At most 4 MiB of JSON, nested 100 deep with the document itself. Keep data in a
   lake table or a file, and name that.
 
