@@ -1,0 +1,47 @@
+<script setup lang="ts">
+// The one button of the console. It has a key, which it shows: `keys` press it from anywhere on
+// the page; one of many `alike` (a button in each row of a table) is reached with Tab and
+// pressed with Enter, which it shows while it has the focus.
+import { computed, useTemplateRef } from 'vue'
+import { ariaKeys, useKey } from '../keys'
+import KeyHint from './KeyHint.vue'
+
+type Keyed = { keys: string; alike?: never } | { alike: true; keys?: never }
+const props = defineProps<
+  Keyed & {
+    look?: 'plain' | 'main' | 'danger' | 'danger-main' | 'icon' | 'link' | 'segment' | 'search'
+    /** Its name, for a button that shows only an icon; it shows in the tip too. */
+    label?: string
+    /** Why it can't be pressed now: it stays where it is, and says so. */
+    unavailable?: string | null
+    /** For one that switches something on and off. */
+    on?: boolean
+    small?: boolean
+    /** The key shows in a tip, not in the button. */
+    tip?: boolean
+  }
+>()
+const emit = defineEmits<{ press: [] }>()
+
+const button = useTemplateRef('button')
+const tipped = computed(() => props.tip || !!props.label || !!props.unavailable)
+const press = () => {
+  if (!props.unavailable) emit('press')
+}
+useKey(() => props.keys, press, () => !props.unavailable, () => button.value)
+defineExpose({ focus: () => button.value?.focus() })
+</script>
+
+<template>
+  <button
+    ref="button" type="button" class="button" :class="[look ?? 'plain', { small }]"
+    :aria-label="label" :aria-disabled="unavailable ? 'true' : undefined"
+    :aria-pressed="on === undefined ? undefined : on"
+    :aria-keyshortcuts="keys ? ariaKeys(keys) : undefined" @click="press"
+  >
+    <slot />
+    <KeyHint v-if="alike" class="focused" keys="Enter" />
+    <KeyHint v-else-if="keys && !tipped" :keys="keys" />
+    <span v-if="tipped" class="tip">{{ unavailable || label }} <KeyHint v-if="keys" :keys="keys" /></span>
+  </button>
+</template>

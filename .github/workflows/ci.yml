@@ -192,6 +192,52 @@ jobs:
         if: steps.scope.outputs.skip != 'true'
         run: uv run --no-sync pytest tests/unit/core/test_light_main.py
 
+  # The console's front end (console/): lint, types and its own tests, with the packages its lock
+  # file names and none of their install scripts. The page it builds is committed
+  # (src/toft/console/web), as the owner may have no Node: it is built again here, and what is
+  # committed must be that, byte for byte.
+  console:
+    name: console front end
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *checkout
+      - *uv
+      - *scope
+      - name: Node
+        if: steps.scope.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22.14.0"
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - name: Install the locked packages
+        if: steps.scope.outputs.skip != 'true'
+        working-directory: console
+        run: npm ci --ignore-scripts
+      - name: Lint, types and tests
+        if: steps.scope.outputs.skip != 'true'
+        working-directory: console
+        run: |
+          npm run lint
+          npm run types
+          npm run test
+      - name: The committed page is this build
+        if: steps.scope.outputs.skip != 'true'
+        working-directory: console
+        run: |
+          npm run build
+          changes=$(git -C ../src/toft/console/web status --porcelain -- .)
+          if [ -n "$changes" ]; then
+            echo "src/toft/console/web is not what console/ builds. Run this and commit the result:"
+            echo "  cd console && npm ci --ignore-scripts && npm run build"
+            echo "$changes"
+            exit 1
+          fi
+
   # The end-to-end tests: a real runtime (uv builds its venv from the package store, which its
   # one download fills: the only step that uses the network), a real worker, JupyterLab and
   # debugpy. They run on their own, as AGENTS.md's checks run them; finding none fails too

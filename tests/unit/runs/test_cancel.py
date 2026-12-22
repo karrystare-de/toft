@@ -35,6 +35,8 @@ def test_cancel_stops_a_running_job_and_records_its_run_cancelled(home, s, runni
     assert shown["result"]["reason"] == "cancelled with toft runs cancel"
     placed = shown["result"]["report"]  # where it ran, as a live job's run keeps it
     assert placed == {"runtime": "etl", "installed": "dataset", "ticket_id": running_job.ticket_id}
+    log = ok(s.dispatch("runs.log", run_id=running_job.run_id))  # its main is not there to keep it
+    assert log["log"] is None and "cancelled" in log["note"] and "kernel" in log["note"]
     e = err(s.dispatch("runs.cancel", run_id=running_job.run_id))
     assert (e.code, e.category) == ("NOT_A_RUNNING_JOB", ErrorCategory.CONFLICT)
     assert f"toft runs show {running_job.run_id}" in e.hint and "toft sessions list" in e.hint

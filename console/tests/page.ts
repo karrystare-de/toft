@@ -1,0 +1,171 @@
+// The whole page with a server made up for the test: what a person sees and presses, and what
+// the server is asked.
+import { createApp, nextTick, type App as VueApp } from 'vue'
+import { vi } from 'vitest'
+import App from '../src/App.vue'
+import { opened } from '../src/opened'
+import { hide } from '../src/notices'
+import { start } from '../src/levels'
+import { newRouter } from '../src/router'
+
+export interface Asked {
+  method: string
+  path: string
+  query: Record<string, string>
+  body: unknown
+}
+type Answer = object | ((asked: Asked) => unknown)
+/** Answers by `METHOD /path` or `/path` (a GET). */
+export type Answers = Record<string, Answer>
+
+export const refused = (status: number, code: string, message: string, hint: string) =>
+  new Response(JSON.stringify({ error: { code, message, hint } }), { status })
+
+const level = (name: string, more = {}) => ({
+  name, display_name: null, status: 'active', current: false, ...more,
+})
+export const START = {
+  levels: [level('personal'), level('acme'), level('borealis')], selected: 'acme', version: '1.2.3',
+}
+const NO_RUNS = { runs: [], more: false, warnings: [] }
+const NO_COUNTS = { counts: [{ filter: 'total', value: null, runs: 0 }], warnings: [] }
+
+let app: VueApp | undefined
+
+export class ShownPage {
+  readonly asked: Asked[] = []
+  readonly answers: Answers
+
+  constructor(answers: Answers) {
+    this.answers = { '/api/start': START, ...answers }
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => this.#answer(path, init))
+  }
+
+  async #answer(address: string, init: RequestInit = {}): Promise<Response> {
+    const url = new URL(address, 'http://127.0.0.1')
+    const asked: Asked = {
+      method: init.method ?? 'GET',
+      path: url.pathname,
+      query: Object.fromEntries(url.searchParams),
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+    }
+    this.asked.push(asked)
+    const name = asked.method === 'GET' ? asked.path : `${asked.method} ${asked.path}`
+    let answer: unknown = this.answers[name]
+    if (answer === undefined && name.endsWith('/runs')) answer = NO_RUNS
+    if (answer === undefined && name.endsWith('/runs/counts')) answer = NO_COUNTS
+    if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
+    const said = await (typeof answer === 'function' ? answer(asked) : answer)
+    init.signal?.throwIfAborted()
+    return said instanceof Response ? said : new Response(JSON.stringify(said))
+  }
+
+  /** What was asked of `path` (its end), in order. */
+  of(path: string, method = 'GET'): Asked[] {
+    return this.asked.filter((a) => a.method === method && a.path.endsWith(path))
+  }
+
+  get text(): string {
+    return (document.body.textContent ?? '').replace(/\s+/g, ' ')
+  }
+
+  /** All a person or a screen reader meets: the text, the tips and the names. */
+  get shown(): string {
+    const said = this.all('[title], [aria-label], [placeholder]').flatMap((e) =>
+      ['title', 'aria-label', 'placeholder'].map((name) => e.getAttribute(name)))
+    return [document.body.textContent, ...said].join('\n')
+  }
+
+  all<E extends Element = HTMLElement>(selector: string): E[] {
+    return [...document.body.querySelectorAll<E>(selector)]
+  }
+
+  /** The one element of `selector` whose text or label holds `name`. */
+  the(selector: string, name: string): HTMLElement {
+    const said = (e: Element) => `${e.getAttribute('aria-label') ?? ''} ${e.textContent ?? ''}`
+    const found = this.all(selector).filter((e) => said(e).includes(name))
+    if (found.length !== 1) throw new Error(`${found.length} of ${selector} say "${name}": ${this.text}`)
+    return found[0] as HTMLElement
+  }
+
+  button = (name: string) => this.the('button', name)
+  link = (name: string) => this.the('a', name)
+
+  async click(element: HTMLElement): Promise<void> {
+    element.click()
+    await settled()
+  }
+
+  async press(keys: string, on: Element = document.activeElement ?? document.body): Promise<void> {
+    const parts = keys.split('+')
+    const key = parts.pop() ?? ''
+    const code = /^[A-Z]$/.test(key) ? `Key${key}` : /^\d$/.test(key) ? `Digit${key}` : key
+    on.dispatchEvent(new KeyboardEvent('keydown', {
+      key: key.length === 1 ? key.toLowerCase() : key, code, bubbles: true, cancelable: true,
+      altKey: parts.includes('Alt'), ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'),
+    }))
+    await settled()
+  }
+
+  async type(field: string, text: string): Promise<void> {
+    const input = this.the('input[type=search]', field) as HTMLInputElement
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await later(1000)
+  }
+}
+
+/** Let every answer arrive and the page show it; no time passes. */
+export async function settled(): Promise<void> {
+  for (let i = 0; i < 12; i += 1) {
+    await vi.advanceTimersByTimeAsync(0)
+    await nextTick()
+  }
+}
+
+/** Let time pass, in the page's own clock. */
+export async function later(ms: number): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms)
+  await settled()
+}
+
+export async function open(address: string, answers: Answers = {}): Promise<ShownPage> {
+  vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
+  const page = new ShownPage(answers)
+  window.history.replaceState(null, '', address)
+  const place = document.createElement('div')
+  place.id = 'app'
+  document.body.replaceChildren(place)
+  app = createApp(App)
+  app.config.warnHandler = (message) => {
+    throw new Error(message)
+  }
+  await opened(app, newRouter())
+  await settled()
+  return page
+}
+
+/** After each test. */
+export function close(): void {
+  app?.unmount()
+  app = undefined
+  start.value = null
+  hide()
+  document.body.replaceChildren()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+}
+
+export const row = (run_id: string, more = {}) => ({
+  run_id, operation: 'db.query', level: 'tenant', status: 'success', started: '2026-12-22 14:00:00',
+  duration: '12ms', children: 0, parent: null, about: 'erp', module: 'db', runs_in: 'spark',
+  environment: 'prod', opened_by: 'notebook', notebook: 'orders.ipynb',
+  started_at: '2026-12-22T14:00:00.000+00:00', parent_operation: null, ...more,
+})
+export const counts = (total: number, ...others: [string, string, number][]) => ({
+  counts: [
+    { filter: 'total', value: null, runs: total },
+    ...others.map(([filter, value, runs]) => ({ filter, value, runs })),
+  ],
+  warnings: [],
+})

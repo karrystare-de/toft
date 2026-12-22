@@ -1,0 +1,194 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { type Answers, type Asked, close, later, open, refused, row } from './page'
+
+afterEach(close)
+const RUN = '/api/levels/acme/runs/R'
+const run = (more = {}) => ({
+  run_id: 'R', operation: 'dataset.load', status: 'success', module: 'dataset', caller: null,
+  parent_run_id: null, tenant: 'acme', level: 'tenant', environment: 'prod', runs_in: 'spark',
+  session_id: 'S', opened_by: 'notebook', notebook: 'orders.ipynb', job: false,
+  started_at: '2026-12-22T14:00:00.000+00:00', finished_at: '2026-12-22T14:00:07.000+00:00',
+  duration: '7s', params: { table: 'sales.orders', columns: ['id', 'amount'] },
+  result: { report: { rows: 1200, runtime: 'spark' }, warnings: [], errors: [], metrics: {} },
+  artifacts: [], children: [], warnings: [], ...more,
+})
+const log = (text: string | null, more = {}) => ({
+  run_id: 'R', operation: 'dataset.load', live: false, log: text, start: 0, end: text?.length ?? 0,
+  size: text?.length ?? 0, warnings: [], ...more,
+})
+const show = (more: object, logged: object = log('done\n'), answers: Answers = {}) =>
+  open('/l/acme/runs/R', { [RUN]: run(more), [`${RUN}/log`]: logged, ...answers })
+const shownLog = (page: { the: (s: string, n: string) => HTMLElement }) =>
+  page.the('[role=log]', '').textContent ?? ''
+
+describe('a run’s page', () => {
+  it('shows its params, result, child runs, artifacts and log', async () => {
+    const page = await show({
+      artifacts: [
+        { id: '1', type: 'table', name: 'sales.orders', read_only: false },
+        { id: '2', type: 'query', name: 'daily', read_only: true },
+      ],
+      children: [row('K', { operation: 'storage.write', status: 'failed' })],
+    }, log('reading orders.csv\n'))
+    expect(page.the('h1', '').textContent).toBe('dataset.load')
+    expect(page.the('section.card', 'Params').textContent).toMatch(/table.*sales\.orders.*columns.*id.*amount/s)
+    expect(page.the('section.card', 'Params').textContent).toContain('sanitized before it was kept')
+    expect(page.the('section.card', 'Result').textContent).toMatch(/rows.*1200/s)
+    expect(page.link('storage.write').getAttribute('href')).toBe('/l/acme/runs/K')
+    const [mine, personal] = page.all('[data-artifact]').map((a) => a.textContent)
+    expect(mine).toContain('sales.orders')
+    expect(mine).not.toContain('read-only')
+    expect(personal).toMatch(/daily.*personal, read-only/s)
+    expect(shownLog(page)).toContain('reading orders.csv')
+    expect(document.title).toBe('dataset.load · acme · toft')
+  })
+  it('shows why it failed and how to fix it', async () => {
+    const page = await show({
+      status: 'failed',
+      result: { report: {}, warnings: [{ code: 'W', message: 'one row skipped', hint: 'Look.' }], errors: [{ code: 'SCHEMA_MISMATCH', message: 'amount is text', hint: 'Cast it first.' }] },
+    })
+    const result = page.the('section.card', 'Result').textContent
+    expect(result).toMatch(/SCHEMA_MISMATCH.*amount is text.*How to fix:.*Cast it first\./s)
+    expect(result).toContain('one row skipped')
+  })
+  it('asks nothing more once the run ended', async () => {
+    const page = await show({})
+    page.asked.length = 0
+    await later(60_000)
+    expect(page.asked.filter((a) => a.path.startsWith(RUN))).toEqual([])
+  })
+  it('leads to the run it is part of, and says where a child’s log is', async () => {
+    const page = await show({ parent_run_id: 'P' }, log(null, { note: 'kept with its first run', kept_in: 'P' }))
+    expect(page.link('run it is part of').getAttribute('href')).toBe('/l/acme/runs/P')
+    expect(shownLog(page)).toContain('kept with its first run')
+    expect(page.link('Open that run').getAttribute('href')).toBe('/l/acme/runs/P')
+  })
+  it('says so when there is no such run', async () => {
+    const page = await open('/l/acme/runs/R', { [RUN]: refused(404, 'RUN_NOT_FOUND', 'no run R in this tenant', 'See toft runs list.') })
+    expect(page.the('[role=alert]', '').textContent).toMatch(/no run R in this tenant.*See toft runs list/s)
+  })
+  it('shows stored text as text, whatever is in it', async () => {
+    const nasty = '<script>alert(1)</script>\x1b[2J\u2066x'
+    const issue = { code: nasty, message: nasty, hint: nasty }
+    const page = await show({
+      operation: nasty, environment: nasty, runs_in: nasty, notebook: nasty, status: nasty, session_id: nasty,
+      params: { [nasty]: nasty, deep: { [nasty]: [nasty] } },
+      result: { report: { [nasty]: nasty }, errors: [issue], warnings: [issue] },
+      artifacts: [{ id: '1', type: nasty, name: nasty, read_only: false }],
+      children: [row('K', { operation: nasty, status: nasty, duration: nasty })],
+    }, log(`${nasty}\n`, { note: nasty }))
+    expect(page.all('script')).toEqual([])
+    expect(shownLog(page)).toContain('<script>alert(1)</script>^[[2J⟨2066⟩x')
+    expect(page.shown + document.title).not.toMatch(/[\x1b\u2066]/)
+  })
+})
+
+describe('a running job', () => {
+  const RUNNING = { status: 'running', job: true, result: null, finished_at: null }
+
+  it('has its log followed as it writes, then shown as it was kept', async () => {
+    let state: object = run(RUNNING)
+    const lines = ['one\n', 'two\n', 'three\n']
+    let written = 1
+    const page = await open('/l/acme/runs/R', {
+      [RUN]: () => state,
+      [`${RUN}/log`]: ({ query }: Asked) => {
+        const all = lines.slice(0, written).join('')
+        const from = Number(query.after ?? 0)
+        const live = (state as { status: string }).status === 'running'
+        return live ? log(all.slice(from), { live, start: from, end: all.length, size: all.length })
+          // what is kept is another text, cut and redacted: a place in the first means nothing
+          : log(`kept: ${all}`.slice(from), { start: from, note: 'the first 3 MiB were cut' })
+      },
+    })
+    expect(shownLog(page)).toContain('one')
+    expect(page.the('section.card', 'Result').textContent).toContain('The result arrives when the job ends')
+    written = 2
+    await later(1000)
+    expect(shownLog(page)).toContain('one\ntwo\n')
+    expect(page.of('/R/log').at(-1)?.query).toEqual({ after: '4' })
+    written = 3
+    state = run({ status: 'success' })
+    await later(3000)
+    expect(shownLog(page)).toContain('kept: one\ntwo\nthree\n')
+    expect(page.text).toContain('the first 3 MiB were cut')
+    expect(page.text).toContain('succeeded')
+  })
+  it('stops following when asked, and goes on from there', async () => {
+    const page = await show(RUNNING, ({ query }: Asked) =>
+      query.after ? log('two\n', { live: true, start: 4, end: 8, size: 8 }) : log('one\n', { live: true }))
+    await page.press('F')
+    const before = page.of('/R/log').length
+    await later(10_000)
+    expect(page.of('/R/log').length).toBe(before)
+    await page.press('F')
+    expect(shownLog(page)).toContain('one\ntwo\n')
+  })
+  it('is read back a part at a time, and again from its end', async () => {
+    const page = await show(RUNNING, ({ query }: Asked) =>
+      query.before === '100' ? log('older\n', { live: true, start: 94, end: 100, size: 106 })
+      : log('newer\n', { live: true, start: 100, end: 106, size: 106 }))
+    await page.click(page.button('Earlier'))
+    expect(shownLog(page)).toContain('older\nnewer\n')
+  })
+  it('is cancelled once that is confirmed, by keys alone', async () => {
+    let state: object = run(RUNNING)
+    const page = await open('/l/acme/runs/R', {
+      [RUN]: () => state,
+      [`${RUN}/log`]: log('one\n', { live: true }),
+      [`POST ${RUN}/cancel`]: () => {
+        state = run({ status: 'cancelled', result: null })
+        return { run_id: 'R', status: 'cancelled' }
+      },
+    })
+    await page.press('Alt+C')
+    expect(page.the('[role=alertdialog]', '').textContent).toContain('Cancel dataset.load?')
+    await page.press('Escape')
+    expect(page.all('[role=alertdialog]')).toEqual([])
+    expect(page.of('/cancel', 'POST')).toEqual([])
+    await page.press('Alt+C')
+    await page.press('Enter')
+    expect(page.of('/cancel', 'POST')).toHaveLength(1)
+    expect(page.the('h1 + *', '').textContent + page.text).toContain('cancelled')
+    expect(page.the('[role=status]', '').textContent).toContain('This can\'t be undone')
+    expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)
+  })
+  it('says why when it can’t be cancelled', async () => {
+    const page = await show(RUNNING, log('one\n', { live: true }), {
+      [`POST ${RUN}/cancel`]: refused(409, 'JOB_ENDED', 'it ended just now', 'Look at its result.'),
+    })
+    await page.press('Alt+C')
+    await page.press('Enter')
+    expect(page.the('[role=status], [role=alert]', 'it ended just now').textContent).toContain('Look at its result.')
+  })
+  it('that is no job has nothing to cancel here', async () => {
+    const page = await show({ ...RUNNING, job: false, runs_in: 'main' }, log(null, { note: 'none yet' }))
+    expect(page.all('button').some((b) => b.textContent?.includes('Cancel job'))).toBe(false)
+    expect(page.text).toContain('It runs in main: stop it where it was started')
+  })
+})
+
+describe('copying the log', () => {
+  it('copies what is shown, which does nothing in a terminal either', async () => {
+    const copied: string[] = []
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { copied.push(text) } } })
+    const page = await show({}, log('one\x1b[2J\n'))
+    await page.press('Alt+Y')
+    expect(copied).toEqual(['one^[[2J\n'])
+    expect(page.button('Copied')).toBeTruthy()
+  })
+  it('says how to copy it when the browser does not allow that', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.reject(new Error('denied')) } })
+    const page = await show({})
+    await page.press('Alt+Y')
+    expect(page.the('[role=alert]', '').textContent).toContain('Select the text and copy it')
+  })
+})
+
+it('says plainly that a run can’t be run again yet', async () => {
+  const page = await show({})
+  for (const name of ['Re-run', 'Save as preset', 'Copy as command']) {
+    expect(page.button(name).getAttribute('aria-disabled')).toBe('true')
+    expect(page.button(name).textContent).toContain('Not built yet')
+  }
+})

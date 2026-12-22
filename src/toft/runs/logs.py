@@ -217,6 +217,11 @@ class Log(Read):
             return "it is still running: its log is kept when it ends"
         if status == INTERRUPTED:
             return "its process ended before it finished, so no log was kept"
+        if status == "cancelled":
+            return (
+                "no log was kept for it: a job cancelled once its kernel is gone leaves none, "
+                "nor does any run with RunsConfig.max_log_bytes at 0"
+            )
         return "no log was kept for it (RunsConfig.max_log_bytes was 0)"
 
 
