@@ -29,7 +29,6 @@ import contextlib
 import errno
 import os
 import re
-import sqlite3
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -428,6 +427,7 @@ class _LeftJobs(InlineExecutor):
             ends_with_main=granted.ends_with_main,
             pid=os.getpid(),
             process_started=_GONE,
+            main_started=_GONE,
         )
         result, _ = self.send(ticket, call.request.value)
         write_result(temp.scoped(writable=True), result_payload(result))
@@ -465,11 +465,7 @@ def killed_mid_job(session: Session, operation: str, /, **params: Any) -> str:
     history = _KilledHistory(session._store)
     with _another_session(session, history, executor) as kernel:
         kernel.dispatch(operation, **params).raise_for_error()
-    # its Dispatcher is closed, so its session's lock is free; now its process is gone too
-    catalog = session.context.catalog_path("sessions")
-    with contextlib.closing(sqlite3.connect(catalog)) as con, con:
-        con.execute("UPDATE jobs SET main_started = ? WHERE run_id = ?", (_GONE, history.run_id))
-    return history.run_id
+    return history.run_id  # its Dispatcher is closed, so its session's lock is free
 
 
 def finish_left_jobs(session: Session) -> list[Mapping[str, Any]]:

@@ -53,6 +53,9 @@ class JobStartedParams(Params):
     pid: int = field(metadata={"help": "Its worker's pid."})
     process_started: str = field(metadata={"help": "When its worker started (its identity)."})
     job_object: str | None = field(default=None, metadata={"help": "Windows: its job's name."})
+    main_started: str | None = field(
+        default=None, metadata={"help": "When main started (its identity); None: this process."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -133,7 +136,7 @@ class JobStarted(_JobStep):
             process_started=p.process_started,
             job_object=p.job_object,
             main_pid=me,
-            main_started=start_or_empty(me),
+            main_started=start_or_empty(me) if p.main_started is None else p.main_started,
             status=JobStatus.RUNNING,
             started_at=_now(),
         )
