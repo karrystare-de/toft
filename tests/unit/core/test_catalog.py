@@ -546,15 +546,20 @@ def test_a_new_catalog_is_private_before_it_is_moved_into_place(path, monkeypatc
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
 
 
-def test_a_catalog_that_is_a_link_to_a_file_not_made_yet_is_made_where_it_leads(path, tmp_path):
-    kept = tmp_path / "elsewhere" / "kept.sqlite"
+def linked(path: Path, folder: Path) -> Path:
+    """Make `path` a link to a file in `folder` that is not made yet, and return that file."""
+    kept = folder / "elsewhere" / "kept.sqlite"
     kept.parent.mkdir()
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         path.symlink_to(kept)
     except OSError:
         pytest.skip("this Windows user may not make a link")
+    return kept
 
+
+def test_a_catalog_that_is_a_link_to_a_file_not_made_yet_is_made_where_it_leads(path, tmp_path):
+    kept = linked(path, tmp_path)
     for _ in range(2):
         with Probe(path) as cat:
             cat.execute("INSERT INTO a (v) VALUES ('x')")
@@ -562,29 +567,42 @@ def test_a_catalog_that_is_a_link_to_a_file_not_made_yet_is_made_where_it_leads(
     assert path.is_symlink() and tables(kept) == {"a", "b"}
     assert names(kept.parent) == ["kept.sqlite"] and names(path.parent) == ["probe.sqlite"]
 
-    kept.unlink()
-    assert dies_at(path, 8).returncode == 9
-    assert not kept.exists() and names(kept.parent)  # half of it is there
-    with Probe(path):
-        pass
+    if sys.platform != "win32":
+        assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+
+    kept.unlink()  # made in its place, so a killed process leaves a part for the next to go on
+    assert dies_at(path, 5).returncode == 9
+    assert kept.exists() and user_version(kept) < len(SHORT)
+    assert steps_applied(path, SHORT) == [1, 2]
     assert names(kept.parent) == ["kept.sqlite"] and names(path.parent) == ["probe.sqlite"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows moves a file without a hard link")
-def test_a_new_catalog_on_a_volume_without_hard_links_is_made_in_its_place(path, monkeypatch):
+@pytest.mark.parametrize("comes_first", [False, True], ids=["alone", "another comes first"])
+def test_a_new_catalog_on_a_volume_without_hard_links_is_made_in_its_place(
+    path, monkeypatch, comes_first
+):
     """There, a move could replace a catalog another process made a moment before, and what
     it wrote into it: so it is made in place, where SQLite's own lock keeps it whole."""
 
     def no_links(*args: object, **kwargs: object) -> None:
+        if comes_first and not path.exists():
+            con = sqlite3.connect(path, autocommit=True)
+            for step, migration in enumerate(Probe.MIGRATIONS, 1):
+                con.executescript(f"{migration}; PRAGMA user_version = {step};")
+            con.execute("INSERT INTO a (v) VALUES ('theirs')")
+            con.close()
         raise OSError(errno.EPERM, "Operation not permitted")
 
     monkeypatch.setattr(os, "link", no_links)
     with Probe(path) as cat:
-        cat.execute("INSERT INTO a (v) VALUES ('x')")
+        cat.execute("INSERT INTO a (v) VALUES ('ours')")
+        rows = [r["v"] for r in cat.query("SELECT v FROM a")]
 
+    assert rows == (["theirs", "ours"] if comes_first else ["ours"])
     assert tables(path) == {"a", "b"}
     assert names(path.parent) == ["probe.sqlite"]
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert comes_first or stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="POSIX moves a file that is open")
@@ -604,7 +622,8 @@ def test_a_new_catalog_a_scanner_reads_for_a_moment_is_moved_once_it_is_let_go(p
     assert names(path.parent) == ["probe.sqlite"]
 
 
-def test_a_new_catalog_takes_nothing_from_what_an_old_one_left_beside_it(path, tmp_path):
+@pytest.mark.parametrize("link", [False, True], ids=["a file", "a link"])
+def test_a_new_catalog_takes_nothing_from_what_an_old_one_left_beside_it(path, tmp_path, link):
     """A catalog moved aside, as CATALOG_CORRUPT's hint says, can leave its -wal file: SQLite
     would read the old one's pages from it into a whole file put in its place."""
     with Probe(path) as cat:
@@ -612,13 +631,15 @@ def test_a_new_catalog_takes_nothing_from_what_an_old_one_left_beside_it(path, t
         for file in path.parent.iterdir():
             shutil.copy(file, tmp_path / file.name)  # with its -wal, as a killed process has it
     path.unlink()
-    shutil.copy(tmp_path / "probe.sqlite-wal", path.parent)
+    kept = linked(path, tmp_path) if link else path
+    for at in {path, kept}:  # Windows looks for a link's beside it, Linux beside what it leads to
+        shutil.copy(tmp_path / "probe.sqlite-wal", f"{at}-wal")
 
     other = with_migrations("CREATE TABLE z (v TEXT); INSERT INTO z VALUES ('new')")
     with other(path) as cat:
         assert cat.query("SELECT v FROM z") == [{"v": "new"}]
         assert cat.one("PRAGMA integrity_check") == {"integrity_check": "ok"}
-    assert tables(path) == {"z"} and names(path.parent) == ["probe.sqlite"]
+    assert tables(path) == {"z"} and (link or names(path.parent) == ["probe.sqlite"])
 
 
 @pytest.mark.parametrize("made", [0, 1], ids=["an empty file", "one of its migrations"])

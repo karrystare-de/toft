@@ -282,17 +282,19 @@ class Catalog:
         then moved in. So no process waits for another that makes it too, none sees a half of
         it, and one killed on the way leaves none. Several may make it at once: the first one
         moved in is the catalog, and the others drop theirs."""
-        place = self.path
-        if place.is_symlink():  # it leads nowhere yet: what it leads to is made, and it stays
-            place = Path(os.path.realpath(place))
-            _remove_abandoned(place.parent)
-        if any(os.path.exists(f"{at}{s}") for at in (self.path, place) for s in _FILES[1:]):
-            # An old catalog left them (it was moved aside alone), or another process made this
-            # one just now. SQLite would read an old -wal file's pages into a whole catalog put
-            # beside it. It drops the file for an empty one, so this is made in its place.
-            _make_private_file(place)
+        # In two cases it is made in its place instead, empty first, and the others wait for it
+        # under SQLite's own lock:
+        # - Its name is a link that leads nowhere yet: what the link leads to is made.
+        # - A file of SQLite's own stands beside it. An old catalog left it (it was moved aside
+        #   alone), or another process made this catalog just now. SQLite would read an old
+        #   -wal file's pages into a whole catalog put there, and drops it for an empty one.
+        if self.path.is_symlink():
+            _make_private_file(Path(os.path.realpath(self.path)))
             return
-        with _new_file(place.parent) as made:
+        if any(os.path.exists(f"{self.path}{suffix}") for suffix in _FILES[1:]):
+            _make_private_file(self.path)
+            return
+        with _new_file(self.path.parent) as made:
             con = sqlite3.connect(made, autocommit=True)
             try:
                 self._set_up(con, "OFF")  # nobody has it yet: it is flushed whole, below
@@ -307,10 +309,10 @@ class Catalog:
                 # as SQLite does with each -wal file it makes.
                 with open(made, "r+b") as fh:
                     os.fsync(fh.fileno())
-            if not _move_in(made, place):
+            if not _move_in(made, self.path):
                 # No hard links there, and a move could replace a catalog that came a moment
-                # before: it is made in its place, under SQLite's own lock.
-                _make_private_file(place)
+                # before: it is made in its place here too.
+                _make_private_file(self.path)
 
     def _connect_read_only(self) -> sqlite3.Connection:
         if not self.path.is_file():  # a read never makes the file

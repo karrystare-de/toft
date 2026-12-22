@@ -443,10 +443,13 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
     `.new-<id>.lock`, tells them from those of a process still at work: the system drops it
     when its process ends.
   - A failed migration of a new catalog leaves no file.
-  - In two cases it is made in its place instead, and the others wait for it, as for a
-    migration: on a volume without hard links (exFAT on Linux or macOS), which can't promise
-    that the move replaces nothing, and where an old catalog's `-wal` or `-journal` file
-    still stands, whose pages SQLite would otherwise read into the new one.
+  - In three cases it is made in its place instead. The others then wait for it, as for a
+    migration, and what a killed process made of it stays, for the next to go on with:
+    - on a volume without hard links (exFAT on Linux or macOS), which can't promise that the
+      move replaces nothing;
+    - where an old catalog's `-wal` or `-journal` file still stands, whose pages SQLite would
+      otherwise read into the new one;
+    - where its name is a link to a file that is not there yet.
 - **Migrations.** `PRAGMA user_version` counts the migrations a file has. Opening reads it
   first. When the file is behind (an older toft made it), each missing migration runs in its
   own `BEGIN IMMEDIATE`, which reads the version again under the lock, so two processes
