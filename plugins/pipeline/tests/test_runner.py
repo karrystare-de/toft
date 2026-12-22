@@ -409,6 +409,13 @@ def test_a_verdict_on_a_source_s_first_rows_says_that_it_is_one(lakes):
     (verdict,) = ok(whole)["verdicts"]
     assert (verdict["first_rows"], verdict["passed"]) == (None, True)
     ok(run(lakes, *steps))
+    # a warn-level rule's warning says so too
+    mild = [{**rules[0], "level": "warn"}]
+    lakes.dispatch("dataset.contract", table="sales.full", rules=mild).raise_for_error()
+    res = run(lakes, *steps, dry_run=True)
+    assert res.status == "success" and res.report["verdicts"][0]["first_rows"] == 1000
+    said = {warning.code: warning.message for warning in res.warnings}
+    assert said["CONTRACT_WARNING"].endswith("of a source: a real run may differ)")
 
 
 def test_only_a_rule_that_failed_is_a_finding(lakes):

@@ -307,7 +307,7 @@ class _Run:
         One that answers with an error and what it wrote was committed: it failed after that."""
         (given,) = inputs
         output = dataclasses.replace(given, columns=self.db.show(ready.id, given.file.name))
-        res = self._child(ready, ready.call(given.file, self.cap))
+        res = self._child(ready, ready.call(given.file, self.cap), given.first_rows)
         wrote = None
         if res.ok:
             done = {name: res.report[name] for name in ("table", "version", "rows")}
@@ -320,13 +320,15 @@ class _Run:
             report.child_error(res, given.file),
         )
 
-    def _child(self, ready: _Runnable, call: Call) -> ExecutionResult:
+    def _child(
+        self, ready: _Runnable, call: Call, first_rows: int | None = None
+    ) -> ExecutionResult:
         """Run a step's operation as a child of the run, whose warnings, level and artifacts
-        are the run's too."""
+        are the run's too. `first_rows` is its input's."""
         res = self.context.dispatch(call.operation, check=False, **call.params)
         if res.classification is not None:  # its verdicts hold rows of the target's as well
             self.levels.append(Classification(res.classification))
-        self.warnings += [report.of_step(w, ready.name, None) for w in res.warnings]
+        self.warnings += [report.of_step(w, ready.name, first_rows) for w in res.warnings]
         self.artifacts += res.artifacts
         return res
 
