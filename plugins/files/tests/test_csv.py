@@ -186,6 +186,36 @@ def test_csv_wrong_encoding_is_reported(s):
     assert "csv={'encoding': 'latin-1'}" in error(fetch(s, "odd.csv")).hint
 
 
+def test_a_bytes_codec_is_refused_before_the_file_is_read(s):
+    put(s, "a.csv", "id\n1\n")
+    for codec in ("rot13", "base64", "hex", "zlib", "uu"):
+        assert error(fetch(s, "a.csv", csv={"encoding": codec})).code == "INVALID_CONFIG"
+
+
+def test_bytes_the_encoding_cannot_decode_name_the_line(s):
+    """Python's UTF-16 decoder needs a byte order mark: without one it fails with a bare
+    UnicodeError, which named no byte and was a bug in toft."""
+    put(s, "sj.csv", "id,name\n1,日本語\n2,カタカナ\n".encode("shift_jis"))
+    res = fetch(s, "sj.csv", csv={"encoding": "utf-16"})
+    e = error(res)
+    assert e.code == "CSV_UNREADABLE" and "sj.csv, line 1" in e.message
+    assert "(UnicodeError)" in e.message and "csv={'encoding':" in e.hint
+    never_shown(s, res, "日本", "カタ")
+
+
+def test_a_byte_order_mark_names_the_encoding_to_pass(s):
+    for codec, bom in (("utf-16", "utf-16"), ("utf-32", "utf-32"), ("utf-16-be", "utf-16")):
+        data = "id,name\nCafé,1\n".encode(codec)
+        if codec == "utf-16-be":
+            data = b"\xfe\xff" + data
+        put(s, f"{codec}.csv", data)
+        e = error(fetch(s, f"{codec}.csv"))
+        assert e.code == "ENCODING_MISMATCH", codec
+        assert f"csv={{'encoding': '{bom}'}}" in e.hint and "byte order mark" in e.hint, e.hint
+        table = ok(fetch(s, f"{codec}.csv", csv={"encoding": bom})).value
+        assert table.to_pylist() == [{"id": "Café", "name": 1}]
+
+
 def test_csv_with_a_byte_order_mark(s):
     put(s, "bom.csv", b"\xef\xbb\xbfa,b\n1,x\n")
     res = ok(fetch(s, "bom.csv"))

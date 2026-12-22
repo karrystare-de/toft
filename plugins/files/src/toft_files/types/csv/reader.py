@@ -524,7 +524,7 @@ def _check_decoding(item: Input, options: CsvOptions) -> bool:
     encoding = options.encoding
     decoder = codecs.getincrementaldecoder(encoding)()
     quotes = _Quotes(options.quote, options.delimiter, options.skip_rows)
-    offset, text = 0, False
+    offset, text, lines = 0, False, 0
     try:
         with item.open() as file:
             while True:
@@ -534,7 +534,10 @@ def _check_decoding(item: Input, options: CsvOptions) -> bool:
                     decoded = decoder.decode(chunk, final=not chunk)
                 except UnicodeDecodeError as exc:
                     raise _mismatch(item, encoding, offset - pending + exc.start) from None
+                except UnicodeError as exc:  # no byte named: UTF-16 with no byte order mark
+                    raise _undecoded(item, encoding, lines + 1, exc) from None
                 text = text or bool(decoded.strip(BLANK))
+                lines += decoded.count("\n")
                 quotes.feed(decoded, final=not chunk)
                 if not chunk:
                     break
@@ -548,11 +551,9 @@ def _check_decoding(item: Input, options: CsvOptions) -> bool:
 
 def _mismatch(item: Input, encoding: str, offset: int) -> HandlerError:
     other = _suggest(item, encoding)
-    why = (
-        "it decodes any byte: check that the text reads right"
-        if other == "latin-1"
-        else "the whole file decodes as it"
-    )
+    why = _why(other)
+    if other in (name for _, name in BOMS) and offset == 0:
+        why = f"it starts with {other}'s byte order mark, and {why}"
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "ENCODING_MISMATCH",
@@ -561,10 +562,51 @@ def _mismatch(item: Input, encoding: str, offset: int) -> HandlerError:
     )
 
 
+def _undecoded(item: Input, encoding: str, line: int, exc: UnicodeError) -> HandlerError:
+    """CSV_UNREADABLE for bytes `encoding` failed on without naming one, from `line` on."""
+    failed = unreadable("CSV_UNREADABLE", f"{item.label}, line {line}", exc)
+    other = _suggest(item, encoding)
+    return HandlerError(
+        failed.category,
+        failed.code,
+        f"{failed.message}: its bytes are not {encoding} text",
+        f"Pass the file's encoding: csv={{'encoding': {other!r}}} ({_why(other)}).",
+    )
+
+
+# a byte order mark, and the encoding that reads it (UTF-32's first: FF FE 00 00 starts
+# with UTF-16's FF FE)
+BOMS = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+)
+
+
+def _marked(item: Input) -> str | None:
+    """The encoding the file's byte order mark names, if it starts with one of UTF-16's or
+    UTF-32's (UTF-8's is read as UTF-8)."""
+    with item.open() as file:
+        start = file.read(4)
+    return next((name for bom, name in BOMS if start.startswith(bom)), None)
+
+
+def _why(other: str) -> str:
+    if other == "latin-1":
+        return "it decodes any byte: check that the text reads right"
+    return "the whole file decodes as it"
+
+
 def _suggest(item: Input, encoding: str) -> str:
-    """The first of utf-8 and cp1252 (other than `encoding`) the whole file decodes as; else
-    latin-1, which decodes any byte."""
-    for candidate in ("utf-8", "cp1252"):
+    """The encoding the file's byte order mark names, or the first of utf-8 and cp1252
+    (other than `encoding`), that the whole file decodes as; else latin-1, which decodes any
+    byte."""
+    try:
+        marked = _marked(item)
+    except OSError:
+        marked = None
+    for candidate in (*((marked,) if marked else ()), "utf-8", "cp1252"):
         if candidate == codecs.lookup(encoding).name:
             continue
         decoder = codecs.getincrementaldecoder(candidate)()

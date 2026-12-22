@@ -205,15 +205,42 @@ class CsvOptions(Config):
                 "CsvOptions.skip_rows must be 0 or more",
                 "Set `skip_rows` to the number of lines to skip before the header (0 for none).",
             )
-        try:
-            codecs.lookup(self.encoding)
-        except LookupError:
+        if not is_text_encoding(self.encoding):
             raise _bad_option(
-                "CsvOptions.encoding is not an encoding Python knows",
-                "Use a Python codec name, e.g. utf-8, utf-8-sig (UTF-8 with a BOM), cp1252 or "
-                "latin-1.",
-            ) from None
+                "CsvOptions.encoding is not a text encoding Python knows",
+                " ".join(
+                    part
+                    for part in (
+                        did_you_mean(self.encoding, text_encodings()),
+                        "Use a Python codec name, e.g. utf-8, utf-8-sig (UTF-8 with a BOM), "
+                        "utf-16, cp1252 or latin-1.",
+                    )
+                    if part
+                ),
+            )
         _check_types("CsvOptions", self.types)
+
+
+def is_text_encoding(name: str) -> bool:
+    """Whether `name` is a codec Python decodes bytes into text with: rot13, base64, hex,
+    zlib and uu are codecs too, but turn bytes into bytes. bytes.decode refuses those with
+    LookupError, as it refuses a name it does not know (an empty input is never decoded, so
+    one byte is given; what it says of that byte is no matter)."""
+    try:
+        b"x".decode(name)
+    except LookupError:
+        return False
+    except UnicodeError:
+        return True
+    return True
+
+
+def text_encodings() -> list[str]:
+    """The text encodings Python knows, by their codec names (`utf-8`, `cp1252`)."""
+    import encodings.aliases
+
+    known = set(encodings.aliases.aliases) | set(encodings.aliases.aliases.values())
+    return sorted({codecs.lookup(n).name for n in known if is_text_encoding(n)})
 
 
 _CELL_RANGE = re.compile(r"^\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)$", re.IGNORECASE)
