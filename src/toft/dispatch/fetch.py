@@ -58,8 +58,7 @@ from toft.dispatch.handler import (
     Outcome,
     Request,
     Returns,
-    child_result,
-    with_child_run,
+    raised_or_errors,
 )
 from toft.dispatch.shortcuts import Calls, RemoteFile
 from toft.dispatch.values import shared_file, write_parquet
@@ -958,19 +957,14 @@ class FetchAll(_Verb):
             reader.schema, sent.counted(itertools.chain(() if first is None else (first,), batches))
         )
         done = self.context.dispatch(LAKE_WRITE, rows, check=False, **write)
-        if not done.ok:
-            if sent.failed is not None:
-                raise sent.failed
-            if not done.report:  # it raised: nothing to keep but the error
-                child_result(done)
+        if not done.ok and sent.failed is not None:
+            raise sent.failed
+        errors = raised_or_errors(done)
         problem = reader.close()
         return Outcome(
             status=done.status,
             report={**self.source_report(), "written": dict(done.report)},
-            errors=tuple(
-                dataclasses.replace(e, hint=with_child_run(e.hint, done.run_id))
-                for e in done.errors
-            ),
+            errors=errors,
             # the write's own (a cut timestamp, a contract's) are the call's too
             warnings=(*((problem,) if problem else ()), *self.source_warnings(), *done.warnings),
             metrics={**done.metrics, "rows": sent.rows},  # the write's, its batches too

@@ -3,11 +3,14 @@ matches, the limit check, and a search index found out of step and made again.""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from toft.core.errors import HandlerError
 from toft.core.search import (
     AROUND_CHARS,
+    HIGHLIGHT,
     INDEX_STALE,
     MATCH_CHARS,
     IndexedCatalog,
@@ -16,6 +19,8 @@ from toft.core.search import (
     check_limit,
     fts_query,
     phrase,
+    snippet_of,
+    without_accents,
 )
 
 
@@ -118,6 +123,21 @@ def test_a_write_the_missing_index_fails_says_how_to_make_it_again(notes):
     assert raised.value.hint == "Make it again from the notes: toft notes doctor --repair"
 
 
+@pytest.mark.parametrize("part", ["data", "idx", "content", "docsize", "config"])
+def test_an_index_with_a_part_gone_is_told_from_a_damaged_catalog_and_rebuilt(notes, part):
+    """SQLite says of most of these that the file is damaged, or that the statement is wrong."""
+    notes.execute(f"DROP TABLE notes_search_{part}")
+    notes.close()  # an open one may still have what it read of the part
+    with pytest.raises(HandlerError) as raised:
+        notes.execute("INSERT INTO notes (body) VALUES ('pear')")
+    assert raised.value.code == INDEX_STALE
+    assert notes.index_problem() == "the search index is damaged"
+    notes.rebuild_index()
+    assert notes.index_problem() is None
+    notes.execute("INSERT INTO notes (body) VALUES ('pear')")
+    assert notes.query("SELECT rowid FROM notes_search WHERE notes_search MATCH 'pear'")
+
+
 def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
     """FTS5's integrity check is an INSERT, which a read-only catalog (personal's, read from
     a tenant) refuses: it is left out there, and the rest of the check still runs."""
@@ -130,3 +150,56 @@ def test_a_read_only_catalog_checks_its_index_without_writing(tmp_path):
         catalog.execute("DELETE FROM notes_search")
     with Notes(path, read_only=True) as catalog:
         assert "holds other text than the notes" in (catalog.index_problem() or "")
+
+
+@pytest.mark.parametrize(
+    "text, folded",
+    [("ĐÀ Nẵng", "đa nang"), ("na\u0306\u0303ng", "nang"), ("STRASSE", "strasse"),
+     ("straße", "strasse"), ("한국어", "한국어"), ("a_b-1", "a_b-1")],
+)  # fmt: skip
+def test_a_text_without_accents_is_what_the_search_index_reads(text, folded):
+    assert without_accents(text) == folded
+
+
+# -- snippet_of --------------------------------------------------------------------------------
+
+
+def test_a_snippet_marks_the_words_a_text_holds_where_most_of_them_are_near():
+    sql = (
+        "SELECT id, region -- all\nFROM orders\n" + "-- filler\n" * 50 + "WHERE region = :r AND day"
+    )
+    assert snippet_of("one two three", ["two"]) == "one **two** three"
+    found = snippet_of(sql, ["region", "day", "WHERE"])
+    assert found is not None
+    assert "**WHERE** **region** = :r AND **day**" in found and "SELECT" not in found
+    assert snippet_of(sql, ["nothing"]) is None and snippet_of("", ["x"]) is None
+
+
+@pytest.mark.parametrize(
+    "word, marked",
+    [
+        ("ORDERS_daily", "**orders_daily**"),  # one word typed, two the tokenizer reads
+        ("order", None),  # a whole word only
+        ("don", None),
+        ("hang", "**hàng**"),  # as the index: any case, any accent
+        ("HÀNG", "**hàng**"),
+        ("count(*)", "**COUNT**"),
+        ("*", None),
+        ('"', None),
+        ("a.b", "**a . b**"),
+    ],
+)
+def test_a_snippet_finds_a_word_as_the_index_reads_it(word, marked):
+    text = "SELECT COUNT(*), a . b FROM orders_daily -- Đơn hàng"
+    found = snippet_of(text, [word])
+    assert found is None if marked is None else marked in found
+    if found is not None:
+        assert found.replace(HIGHLIGHT, "") == text
+
+
+def test_a_snippet_of_a_text_full_of_the_word_is_short_and_quick():
+    start = time.perf_counter()
+    for text in ("a " * 500_000, "x" * 1_000_000, "a" + " " * 999_998 + "b", "é" * 1_000_000):
+        found = snippet_of(text, ["a", "a b", "é"])
+        assert found is None or len(found) < 600
+    assert time.perf_counter() - start < 10  # FTS5's own snippet: minutes

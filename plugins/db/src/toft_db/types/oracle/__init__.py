@@ -33,9 +33,10 @@ from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.sql_text import ORACLE
 from toft_db import rows as arrow
 from toft_db import settings as profile_settings
-from toft_db.configs import ORACLE, OracleConfig
+from toft_db.configs import OracleConfig
 from toft_db.engines import Access, DbObject, Login, TableColumn, config_of, fetch_size
 from toft_db.errors import Refusal, driver_missing, read_only_sql, refused
 

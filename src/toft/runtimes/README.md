@@ -413,7 +413,10 @@ allowed (`profiles`, `scopes`, and the operation names under `reads`, `children`
 `writes`). When `default` could not take the features, `on_conflict` says what the call
 would make instead.
 Explaining fetches no secret, grants no write and never shows a value; run history keeps
-its `params` redacted. A main-side operation is said to run in main, with nothing to plan.
+its `params` redacted. A main-side operation is said to run in main, with nothing to plan,
+unless its work is one call that runs in a runtime, as a saved query's fetch is db's: then
+`calls` names that call, and the rest is what it needs (`toft runtimes explain query.fetch_all
+orders shop --binds region=EU`).
 Tab completes operation names after `explain`, then that operation's own flags.
 
 ## Config

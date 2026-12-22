@@ -142,9 +142,10 @@ def explain_plan(
     get, made in explain mode: as its own module, with no secret fetched and nothing granted
     (`Plan.would_ask` and `Plan.would_defer` name what would be; a call that is a dry run
     itself would be granted no write, so it names none). No plan for an operation that runs
-    in main: it never gets one. Raises what the call would: UNKNOWN_OPERATION (with a close
-    name), its own INVALID_PARAMS, an outside path's refusal (OTHER_TENANT_PATH), a planner
-    error. Only the executor's module may
+    in main: it never gets one; when it says which runtime call it makes
+    (`Handler.runtime_call`), the handler and the plan are that call's. Raises what the call
+    would: UNKNOWN_OPERATION (with a close name), its own INVALID_PARAMS, an outside path's
+    refusal (OTHER_TENANT_PATH), a planner error. Only the executor's module may
     (NOT_EXECUTOR): planning asks main's questions as the plugin."""
     dispatcher = context.dispatcher
     holder = dispatcher.executor_module()
@@ -157,18 +158,27 @@ def explain_plan(
             "do with: toft runtimes explain OPERATION"
             + (f" (the executor is `{holder}`)." if holder else "."),
         )
+    return _explained(context, operation, params, None)
+
+
+def _explained(
+    context: HandlerContext, operation: str, params: Mapping[str, Any], caller: str | None
+) -> tuple[type[Handler], Plan | None]:
+    """`explain_plan` of a call `caller` makes (None: a top-level one)."""
+    dispatcher = context.dispatcher
     cls = dispatcher.handler_for(operation)
-    parsed = parse(cls.params_cls, params)  # as a top-level call: its internal fields refused
+    parsed = parse(cls.params_cls, params, caller=caller)  # a top-level call sets nothing internal
     parsed = dispatcher.bound(parsed)  # its outside paths bound, as a call's before it is planned
-    if cls.runs_in != "runtime":
-        return cls, None
     planner = dispatcher.planner_for(
         context,
         cls.module,
         dry_run=getattr(parsed, "dry_run", False) is True,  # its writes would not be granted
         explain=True,
     )
-    return cls, planner.plan(cls, parsed)
+    if cls.runs_in == "runtime":
+        return cls, planner.plan(cls, parsed)
+    called = cls.runtime_call(parsed, planner)
+    return (cls, None) if called is None else _explained(context, *called, cls.module)
 
 
 def ticket_for(

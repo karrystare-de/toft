@@ -90,10 +90,11 @@ toft --tenant acme artifacts recent --limit 5              # what the latest run
 **`@last`** in a field that takes an artifact names the last artifact the tenant's runs
 touched (its id); in a scope field, the last scope, project or lake (its name); in a
 project field (`storage run`, `test`, `git`...), the last project (its name); in a runtime
-field (`runtimes show`, `install`...), the last runtime made or changed (its name). An archived
-one counts too, and the operation refuses what it can't take: `storage trash @last` twice
-trashes the scope once, and the second call is `SCOPE_NOT_FOUND`. A read (`get`, `find`)
-touches nothing, so it never moves `@last`. Each tenant has its own. `recent --of scope`
+field (`runtimes show`, `install`...), the last runtime made or changed (its name); in a
+query field (`query show`, `fetch-all`...), the last saved query (its name). An archived one
+counts too, and the operation refuses what it can't take: `storage trash @last` twice trashes
+the scope once, and the second call is `SCOPE_NOT_FOUND`. A read (`get`, `find`) touches
+nothing, so it never moves `@last`. Each tenant has its own. `recent --of scope`
 (or `--of project`, `--of runtime`) lists what `@last` reads in that field.
 
 **`personal:`** names one of personal's artifacts from a tenant: `personal:orders`, or
