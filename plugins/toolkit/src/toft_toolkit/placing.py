@@ -248,14 +248,11 @@ def plan_target(target: Target, known: Sequence[str], planner: Planner, level_fr
         )
 
 
-def test_target(target: Target, known: Sequence[str], context: HandlerContext) -> None:
+def try_target(target: Target, known: Sequence[str], context: HandlerContext) -> None:
     """`plan_target` for a kit that runs in main: storage tests its own write of the files."""
     p = target.params
     _refuse_lake(context.dispatch("storage.path", scope=p.to_scope, relative=target.folder).report)
     _write_files(target, known, context, dry_run=True)
-
-
-test_target.__test__ = False  # type: ignore[attr-defined]  # a name pytest would collect
 
 
 def _refuse_lake(answer: Mapping[str, Any]) -> None:

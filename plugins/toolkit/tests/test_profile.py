@@ -216,7 +216,7 @@ def test_the_profiles_level_goes_to_what_is_written(kits, start, needs):
     add_profile(s, "p", "send", classification="restricted")
     asked = {"profile": "p", "to_scope": "work", "to_name": "o"}
     e = error(s.dispatch("toolkit.send", **asked), "CLASSIFICATION_BLOCKED")
-    assert e.hint
+    assert not needs or "profile p, where they are read from" in e.hint  # a plan knows it
     assert ok(s.dispatch("toolkit.send", profile="p")).classification == "restricted"
 
 

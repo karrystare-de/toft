@@ -13,6 +13,7 @@ from toft.api import Item
 from toft.contracts import Status
 from toft.session import operations
 from toft.testing import plan_of
+from toft_toolkit import placing
 from toft_toolkit.module import module_of
 
 from .toolkit_helpers import (
@@ -187,7 +188,8 @@ def test_the_inputs_level_goes_to_what_is_written(kits, start, needs):
     put(s, "a.txt", "abc", scope="secretive")
     asked = {"scope": "secretive", "name": "a.txt", "to_scope": "open", "to_name": "o.txt"}
 
-    error(s.dispatch("toolkit.upper", **asked), "CLASSIFICATION_BLOCKED")
+    e = error(s.dispatch("toolkit.upper", **asked), "CLASSIFICATION_BLOCKED")
+    assert not needs or "secretive:a.txt, which the kit reads" in e.hint  # a plan knows it
     assert tree(folder(s, "open")) == {}
     res = ok(s.dispatch("toolkit.upper", allow_classification="confidential", **asked))
     assert res.classification == "confidential" == res.report["classification"]
@@ -427,6 +429,55 @@ def process(config, params):
 {lines}
     return {{}}
 """
+
+
+THREE = "[(out / n).write_text(n) for n in ('a.txt', 'b.txt', 'c.txt')]"
+
+
+@PLACES
+def test_a_name_only_the_kit_knew_is_refused_before_anything_is_placed(kits, start, needs):
+    make_kit(kits, "tricky", tricky(THREE), dependencies=needs, interface="writes = true")
+    s = start()
+    put(s, "b.txt", "there", scope="work")
+    e = error(s.dispatch("toolkit.tricky", to_scope="work"), "FILE_EXISTS")
+    assert "b.txt" in e.message
+    assert tree(folder(s, "work")) == {"b.txt": "there"} and temp_scopes(s) == []
+
+
+@PLACES
+def test_what_a_kit_wrote_before_its_findings_is_kept(kits, start, needs):
+    body = f"{THREE}\nraise UtilError('ODD', 1, 'one is odd', result={{'odd': 1}})"
+    make_kit(kits, "tricky", tricky(body), dependencies=needs, interface="writes = true")
+    s = start()
+    res = s.dispatch("toolkit.tricky", to_scope="work")
+    assert res.status is Status.PARTIAL and [e.code for e in res.errors] == ["ODD"]
+    assert (res.report["odd"], res.report["file_count"], len(res.report["files"])) == (1, 3, 3)
+    assert set(tree(folder(s, "work"))) == {"a.txt", "b.txt", "c.txt"}
+
+
+@PLACES
+def test_files_written_with_no_scope_to_go_to_are_said(kits, start, needs):
+    script = FIX.replace(
+        "    if not params.fix:", "    (params.out / 'x').write_text('')\n    if 0:"
+    )
+    make_kit(kits, "fixer", script, dependencies=needs, interface='writes = "fix"')
+    s = start()
+    put(s, "a.csv", "1")
+    res = ok(s.dispatch("toolkit.fixer", scope="raw", name="a.csv"))
+    (warning,) = res.warnings
+    assert warning.code == "FILES_NOT_KEPT" and "2 file(s)" in warning.message
+    assert "--to-scope SCOPE" in warning.hint and "files" not in res.report
+    assert temp_scopes(s) == []
+
+
+@PLACES
+def test_more_files_than_one_call_moves_are_refused(kits, start, needs, monkeypatch):
+    monkeypatch.setattr(placing, "MAX_FILES", 2)
+    make_kit(kits, "tricky", tricky(THREE), dependencies=needs, interface="writes = true")
+    s = start()
+    e = error(s.dispatch("toolkit.tricky", to_scope="work"), "KIT_OUTPUT_REFUSED")
+    assert "more than 2 files" in e.message
+    assert tree(folder(s, "work")) == {} and temp_scopes(s) == []
 
 
 def makes(body: str, folder: Path, name: str) -> bool:

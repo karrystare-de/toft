@@ -4,6 +4,7 @@ take, its files named as every file toft reads and writes is."""
 from __future__ import annotations
 
 import dataclasses
+import sys
 
 import pytest
 
@@ -189,6 +190,8 @@ def test_a_scripts_own_faults_break_its_operation_alone(kits, start):
         e = error(s.dispatch(f"toolkit.{name}"), "KIT_BROKEN")
         assert f"kit {name}: toolkit/utils/{name}/{name}.py" in e.message
         assert "hunter2" not in f"{e.message}{e.hint}"
+        # nothing half loaded is left for another import to find
+        assert f"toft_kit_{name}" not in sys.modules or name == "empty"
     assert "line " in error(s.dispatch("toolkit.raises"), "KIT_BROKEN").message
     assert "gone" in s.dispatch("toolkit.gone").errors[0].message
     later = error(s.dispatch("toolkit.later"), "KIT_NOT_READY")

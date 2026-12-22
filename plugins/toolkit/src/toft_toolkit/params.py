@@ -20,7 +20,7 @@ import re
 import threading
 import types
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import MISSING, dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -100,8 +100,7 @@ class Shape:
     @property
     def file(self) -> Output | None:
         """The output `to_name` names: the file the kit has to be told, else its first."""
-        files = [o for o in self.outputs if not o.folder]
-        return next((o for o in files if o.by_hand is None), files[0] if files else None)
+        return _file_of(self.outputs)
 
     @property
     def folder(self) -> Output | None:
@@ -305,7 +304,7 @@ class _Maker:
         field), or whose outputs all have a default, takes no `to_scope` when it writes
         none."""
         always = self.marks.writes is True and any(o.required or o.by_hand for o in self.outputs)
-        file = self._file()
+        file = _file_of(self.outputs)
         named = file is not None and file.required and not any(o.folder for o in self.outputs)
         for f, kind in _fields_of(DownloadInto, TARGET):
             meta, needed = dict(f.metadata), None
@@ -323,10 +322,6 @@ class _Maker:
             elif f.name == "if_exists" and f"--{FORCE}" in self.words:
                 meta["was"] = {**meta.get("was", {}), f"--{FORCE}": "--if-exists overwrite"}
             self.fields.append((f.name, kind, _like(f, meta, needed=needed)))
-
-    def _file(self) -> Output | None:
-        files = [o for o in self.outputs if not o.folder]
-        return next((o for o in files if o.by_hand is None), files[0] if files else None)
 
     def _name_help(self, file: Output | None) -> str:
         template = "may use the source's {name}, {stem} and {ext}, and {date} and {time}"
@@ -367,6 +362,12 @@ class _Maker:
 
 
 _OUTPUTS = ("output", "output_dir")
+
+
+def _file_of(outputs: Sequence[Output]) -> Output | None:
+    """The one file `to_name` names: what the kit has to be told, else its first."""
+    files = [o for o in outputs if not o.folder]
+    return next((o for o in files if o.by_hand is None), files[0] if files else None)
 
 
 def _fields_of(cls: type, names: tuple[str, ...]) -> list[tuple[Any, Any]]:

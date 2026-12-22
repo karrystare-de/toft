@@ -157,7 +157,7 @@ class KitOperation(Handler):
                 return self._failed(asked, reporting.Words.of(shape, files), exc)
             if not job:  # a job's plan did
                 names = placing.known_names(asked.target, outputs)
-                placing.test_target(asked.target, names, self.context)
+                placing.try_target(asked.target, names, self.context)
             if dry_run:
                 rows = placing.would_write(asked.target, outputs)
                 return self._not_run(asked, {"would_write": rows})
