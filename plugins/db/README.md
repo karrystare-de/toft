@@ -77,14 +77,30 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   `CAST(%(day)s AS date)`). A bound value reaches the database only: run history keeps
   the bind's name, never its value.
 - **A query only reads.** `sql` is one SELECT (or `WITH ... SELECT`; VALUES and TABLE on
-  PostgreSQL); anything else is `READ_ONLY_SQL` before a runtime starts. Each database
-  refuses a write besides: PostgreSQL runs the query as a server-side cursor in a `BEGIN
-  READ ONLY` transaction, which takes one SELECT and no `SET`; Oracle refuses a change
-  made from inside a query (ORA-14551); SQLite's connection refuses all but a read. What
-  only the login can stop is a function that writes in a transaction of its own (Oracle's
-  autonomous transactions, PostgreSQL's dblink) and Oracle's `SELECT ... FOR UPDATE`
-  locks, so give a db profile a login that may only read (Oracle's READ grants, not
-  SELECT).
+  PostgreSQL). Main refuses anything else as `READ_ONLY_SQL` before a runtime starts, and
+  so it does PL/SQL declared in the query (Oracle's `WITH FUNCTION`, at any depth, and the
+  `WITH_PLSQL` hint), a sequence's `NEXTVAL`, and a quote or comment that never ends. Each
+  database refuses a write besides: PostgreSQL runs the query as a server-side cursor in a
+  `BEGIN READ ONLY` transaction that ends in ROLLBACK; Oracle runs it in `SET TRANSACTION
+  READ ONLY`, which refuses `SELECT ... FOR UPDATE` too, and refuses a change made from
+  inside a query (ORA-14551); SQLite's connection refuses all but a read. A table Oracle
+  saw created or altered seconds ago can't be read in that transaction yet
+  (`TABLE_JUST_CHANGED`): run it again. A PostgreSQL superuser login is refused
+  (`SUPERUSER_LOGIN`; `toft vault test` warns of it).
+- **A login that may only read.** What only the login stops is a function it may call
+  that writes in a transaction of its own (Oracle's autonomous transactions), through
+  another connection (PostgreSQL's dblink) or outside the database (server files and
+  programs), and advisory locks a query takes. So give each db profile a login of its own
+  that may read and nothing more:
+  - PostgreSQL: `CREATE ROLE toft_reader LOGIN PASSWORD '...'; GRANT pg_read_all_data TO
+    toft_reader;` (PostgreSQL 14 and later), or `GRANT USAGE ON SCHEMA sales TO
+    toft_reader; GRANT SELECT ON ALL TABLES IN SCHEMA sales TO toft_reader;`.
+  - Oracle: `CREATE USER toft_reader IDENTIFIED BY "..."; GRANT CREATE SESSION TO
+    toft_reader; GRANT READ ON sales.orders TO toft_reader;` (READ, not SELECT, which
+    also lets it lock rows), one grant per table or view it reads.
+  - Then `toft vault edit erp --settings user=toft_reader --secret -`. Never a superuser,
+    and on Oracle never a login with DBA or RESOURCE, or EXECUTE on a procedure that
+    writes: whatever the login may do, a query may make it do.
 - **Types.** Each column's type is decided before a row is read: Oracle NUMBER(p,s) and
   PostgreSQL numeric(p,s) are decimals, NUMBER(p) up to 18 digits and the integer types
   integers, DATE and TIMESTAMP timestamps (timestamptz in UTC), text and LOBs text or
@@ -92,7 +108,12 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   with no declared scale is read at `number_scale` places (`UNCONSTRAINED_NUMBER`); a
   value that does not fit fails (`VALUE_DOES_NOT_FIT`), naming the column, never the
   value. SQLite types each column by what it holds (a mix is read as text,
-  `SQLITE_MIXED_TYPES`), so it reads the query twice.
+  `SQLITE_MIXED_TYPES`), so it reads the query twice: for `fetch-one`, `fetch-all
+  --max-rows N` and `fetch-many --size N`, only the rows the call reads first (1, N + 1,
+  N); for `fetch-all` and a download, every row. A cursor's later row of another type fails
+  (`VALUE_DOES_NOT_FIT`, naming the column): cast it in the query (`CAST(v AS TEXT)`).
+  Each database fetches no more rows at a time than the call reads first, so `fetch-one`
+  fetches one row.
 - **Download files.** `toft db download erp --sql "SELECT * FROM sales.orders" --to-scope
   exports --to-name "orders_{date}.parquet"` writes the rows as Parquet (`--format csv`
   for CSV, with options as JSON: `--csv '{"delimiter": ";", "encoding": "cp1252"}'`;
@@ -102,8 +123,12 @@ Plugin `toft-db` (import `toft_db`), module `db`.
   is staged in the call's temp scope and moved into place by storage, and the report's
   `files` lists each one (its `size`, `sha256` and `action`). `--if-exists fail` (the
   default) refuses, before anything is read, listing every file already there;
-  `overwrite` replaces them; `skip` keeps them (`skipped`). `--dry-run` lists what would
-  be written and reads nothing.
+  `overwrite` replaces them; `skip` keeps them (`skipped`). A scope below the profile's
+  level is `CLASSIFICATION_BLOCKED` before anything is read (`--allow-classification
+  LEVEL` lets it take them, as storage would). Two objects written to one file (`"a.b"`
+  and `a.b`; `orders` and `ORDERS` on Windows and macOS), or an object no file can be
+  named after (`"a/b"`), are refused while planning: give each a `--to-name` of its own.
+  `--dry-run` lists what would be written, reads nothing and fetches no password.
 - **Connector values.** Each is optional; give a profile its own with `--connector
   KEY=VALUE` on `toft vault add` or `toft vault edit`, and one call its own with
   `--oracle KEY=VALUE` or `--postgres KEY=VALUE` (`oracle={...}` in a notebook). The class

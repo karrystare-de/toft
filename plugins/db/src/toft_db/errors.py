@@ -130,7 +130,8 @@ def refused(kind: Refusal, profile: str, code: str | None, why: str) -> HandlerE
 
 def superuser_login(profile: str) -> HandlerError:
     """SUPERUSER_LOGIN: profile `profile` logs in to PostgreSQL as a superuser, which may
-    write past a read-only transaction (COPY ... TO PROGRAM, lo_export, dblink)."""
+    write past a read-only transaction (lo_export() writes a server file, dblink connects
+    anew)."""
     issue = superuser_warning(profile)
     return HandlerError(ErrorCategory.PERMISSION, issue.code, issue.message, issue.hint)
 

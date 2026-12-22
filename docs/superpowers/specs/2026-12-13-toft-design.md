@@ -4835,30 +4835,51 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     queries only. Any statement can turn it off (`SET default_transaction_read_only = off`,
     `BEGIN READ WRITE`), so a call that runs the caller's SQL (`db.fetch_*`, `db.download`)
     has a guard of its own, the next point.
-- **The caller's SQL can't write** *(ticket 71)*. Main refuses, while planning, SQL whose
-  first word (after comments and brackets) is not SELECT, WITH, VALUES or TABLE
-  (`READ_ONLY_SQL`), so `SET`, `RESET`, `BEGIN` and every DML or DDL statement stop there.
-  That check is only words, so each engine stops a write itself as well:
-  - PostgreSQL runs the SQL only as the query of a server-side cursor, `DECLARE <name>
-    CURSOR FOR <sql>`, inside `BEGIN READ ONLY`. The server then refuses each way out:
-    DECLARE takes one SELECT or VALUES (no `SET`, no data-modifying WITH: 0A000); psycopg
-    sends it by the extended protocol, which runs one statement (a `;`-joined one is
-    42601); the transaction refuses any write a function makes (25006); and its read-only
-    mode can't be changed once it has run a query (25001).
-  - Oracle: a cursor runs one statement, so no `;`-joined statement or PL/SQL block follows;
-    main refuses a WITH that declares PL/SQL (`WITH FUNCTION`); and Oracle refuses any
-    change a function makes from inside a query (ORA-14551, ORA-14552). No `SET
-    TRANSACTION READ ONLY`: it adds no guard against a write, and it refuses to read a table
-    changed in the last few seconds (ORA-01466), as one an ETL job has just truncated is.
-  - SQLite: the authorizer above, and sqlite3 runs one statement at a time.
-  - What none of these stops: a function the login may call that writes through a
-    transaction or a connection of its own (Oracle's `PRAGMA AUTONOMOUS_TRANSACTION`,
-    PostgreSQL's `dblink`), and Oracle's `SELECT ... FOR UPDATE`, which locks rows until
-    the call ends. Only the login stops those: give a db profile a login whose grants only
-    read (Oracle's READ, not SELECT; PostgreSQL's `pg_read_all_data` or SELECT grants, and
-    no EXECUTE on such functions). Rejected: a textual parse of the whole SQL for `;` and
-    every writing construct, as each dialect's quoting (`q'[...]'`, `$$...$$`) makes it a
-    parser to keep, and the servers refuse those already.
+- **The caller's SQL can't write, short of the login** *(ticket 71, and its review)*. Three
+  guards, then the login:
+  - **Main screens the text** while planning (`toft_db.queries.screen_sql`), and the
+    runtime again. It splits the SQL as the platform's parser does: comments (`--`, `/* */`,
+    nested on PostgreSQL), quoted names, strings, Oracle's `q'[...]'`, PostgreSQL's `E'...'`
+    and `$tag$...$tag$`. It refuses, as `READ_ONLY_SQL` (one code, category and hint
+    wherever it is raised, core's `toft.core.sql.READ_ONLY_SQL`): a first word other than
+    SELECT or WITH (and VALUES, PostgreSQL's TABLE), so SET, RESET, BEGIN and every DML or
+    DDL statement stop there; on Oracle, `WITH FUNCTION` or `WITH PROCEDURE` at any depth
+    and the `WITH_PLSQL` hint, in the SQL or in a comment (inline PL/SQL may declare
+    `PRAGMA AUTONOMOUS_TRANSACTION` and commit a write of its own, which no read-only
+    transaction stops); `NEXTVAL` outside strings and comments, which advances a sequence;
+    and a quote or a comment that never ends, which would hide what follows.
+  - **The session refuses writes.** PostgreSQL runs the SQL only as the query of a
+    server-side cursor, `DECLARE <name> CURSOR FOR <sql>`, inside `BEGIN READ ONLY`, which
+    psycopg sends by the extended protocol: DECLARE takes one SELECT or VALUES (no data-
+    modifying WITH: 0A000), the protocol runs one statement (42601), the transaction refuses
+    a write a function makes (25006), and its mode can't change once it ran a query (25001).
+    It ends in ROLLBACK, never COMMIT, so a `pg_notify()` the query sent is never delivered.
+    Oracle runs it in `SET TRANSACTION READ ONLY`, which refuses DML and `SELECT ... FOR
+    UPDATE` (ORA-01456), ends in a rollback, and refuses any change a function makes from
+    inside a query (ORA-14551, ORA-14552); a cursor runs one statement. A read-only
+    transaction can't read a table created or altered in the last seconds (ORA-01466): that
+    is `TABLE_JUST_CHANGED`, whose hint says to run it again. SQLite: the authorizer above,
+    and sqlite3 runs one statement at a time.
+  - **No superuser.** A PostgreSQL superuser may write past a read-only transaction
+    (`lo_export()` writes a server file, `pg_terminate_backend()` ends other sessions,
+    `dblink` connects anew), so a fetch or a download
+    refuses a login whose `rolsuper` is set (`SUPERUSER_LOGIN`, PERMISSION, hinting the
+    read-only login recipe), and `db.probe` warns of it.
+  - **What none of these stops**, and only a login that may only read does:
+    - a stored function or procedure the login may EXECUTE that writes in a transaction of
+      its own (Oracle's `PRAGMA AUTONOMOUS_TRANSACTION`), through another connection
+      (PostgreSQL's `dblink`, `postgres_fdw`), or outside the database (server programs and
+      files: Oracle's `UTL_FILE`, `DBMS_SCHEDULER`; PostgreSQL's `pg_read_file` kin for its
+      roles that hold them);
+    - PostgreSQL's advisory locks (`pg_advisory_lock`), which a query may take and which are
+      held for the cursor's life (its connection closes when the call ends);
+    - sequences a function advances, and anything else a function the login may call does.
+    The README's "A login that may only read" gives the grants: PostgreSQL's
+    `pg_read_all_data` or SELECT grants, Oracle's `CREATE SESSION` and `READ` grants, and no
+    superuser, DBA or RESOURCE login.
+  - Rejected: relying on the text screen alone (a parser to keep in step with each dialect;
+    the servers refuse most writes already), and refusing every function call (a query
+    calls functions all the time: `upper`, `coalesce`, `to_char`).
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 
@@ -4876,9 +4897,13 @@ Ported from `git show dc3289409f21:src/debox/queries/`.
   - `text(name, rev=None)`: hidden, child-only, for the pipeline planner. An unknown name or
     revision gives `QUERY_NOT_FOUND` (the old query module's code);
   - `fetch_*(name, profile, binds={}, rev=None)`, which replaces `run`. It reads the SQL,
-    checks the declared bind names against `binds` exactly, then child-dispatches the same
-    verb on db (`db.fetch_many` for `fetch_many`), which goes to a runtime. It returns db's
-    result: the table, or the cursor.
+    checks the declared bind names against `binds` exactly, then runs the same verb on db
+    with it as `sql`, so db's screen refuses what is no plain query (`READ_ONLY_SQL`), in a
+    runtime. `fetch_one` and `fetch_all` child-dispatch it and return db's table. A child
+    `db.fetch_many` is `CURSOR_IN_CHILD` ("Only a top-level call opens one"), so how
+    `query.fetch_many` gives a cursor is ticket 72's choice *(open)*: hand the saved SQL to
+    a top-level `db.fetch_many` run (recommended), let a parent return its child's cursor,
+    or drop `query.fetch_many`. A test steps and closes the cursor it returns.
 
 ### lookups (`toft-lookups`)
 

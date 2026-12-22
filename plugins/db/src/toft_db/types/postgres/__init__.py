@@ -12,9 +12,12 @@ psycopg sends by the extended query protocol. So the server itself refuses a wri
 takes one SELECT or VALUES, never SET, RESET, BEGIN, COMMIT or a WITH that changes data; the
 extended protocol runs one statement, so nothing `;`-joined follows it; and the read-only
 transaction refuses a write by any function the query calls, and `transaction_read_only`
-can't be turned off once it runs. What none of these stops is a call that writes through
-another connection (dblink) or an admin function the login is allowed: only a role that may
-only read stops those. The cursor fetches `itersize` rows at a time.
+can't be turned off once it runs. The transaction ends in ROLLBACK, so a `pg_notify()` the
+query sent is never delivered. A superuser login is refused first (SUPERUSER_LOGIN): it may
+write past all of this. What none of these stops is a function the login may call that
+writes through another connection (dblink) or outside the database, and an advisory lock a
+query takes, held until the call ends: only a role that may only read stops those. The
+cursor fetches `itersize` rows at a time, no more than the call reads first.
 
 Each column's Arrow type comes from its type's oid before a row is read: integers keep their
 width, numeric(p,s) is a decimal and numeric with no scale a decimal at `number_scale`
