@@ -10,12 +10,11 @@ from pathlib import Path
 
 import openpyxl
 import pytest
-from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 
 from toft.core.errors import ErrorCategory
 from toft_files.configs import FilesConfig
 
-from .files_helpers import book, capped, error, fetch, never_shown, ok, rewrite
+from .files_helpers import book, capped, error, fetch, never_shown, ok, rewrite, spy_rows
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 SHARED = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -187,10 +186,10 @@ def test_a_row_wider_than_excel_s_last_column_is_refused(s, monkeypatch):
         lambda t: t.replace("</sheetData>", f'<row r="3">{cells}</row></sheetData>'),
     )
 
-    def rows(*args, **kwargs):
+    def rows(asked):
         raise AssertionError("the sheet's rows were read")
 
-    monkeypatch.setattr(ReadOnlyWorksheet, "iter_rows", rows)
+    spy_rows(monkeypatch, rows)
     res = fetch(s, "wide.xlsx")
     e = error(res)
     assert (e.code, e.category) == ("EXCEL_ROW_TOO_WIDE", ErrorCategory.INVALID_INPUT)

@@ -12,7 +12,7 @@ import pytest
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 
-from .files_helpers import as_json, error, explain, ok, put, put_parquet
+from .files_helpers import as_json, cannot_open, error, explain, ok, put, put_parquet
 
 
 def temp_files(name: str) -> list[Path]:
@@ -176,22 +176,9 @@ def test_an_outside_file_that_cannot_be_read_says_why(s, tmp_path, monkeypatch, 
     """On Windows a CSV open in Excel is held with no sharing, the commonest outside read
     that fails: main's copy says so (RESOURCE_BUSY, naming Excel), as it says a file the user
     may not read is SOURCE_NOT_READABLE, never a bug in toft."""
-    import errno
-    import os
-
     source = tmp_path / "held.csv"
     source.write_bytes(b"id\n1\n")
-    real_open = os.open
-
-    def refuse(path, *args, **kw):  # how storage.copy_in's open of the source fails
-        if isinstance(path, (str, os.PathLike)) and Path(path).name == "held.csv":
-            exc = PermissionError(errno.EACCES, "Permission denied", os.fspath(path))
-            if winerror is not None:
-                exc.winerror = winerror
-            raise exc
-        return real_open(path, *args, **kw)
-
-    monkeypatch.setattr(os, "open", refuse)
+    cannot_open(monkeypatch, "held.csv", winerror)  # as storage.copy_in's open fails
     e = error(s.dispatch("files.fetch_all", outside=str(source)))
     assert e.code == code
     assert "Excel" in e.hint if code == "RESOURCE_BUSY" else "readable to you" in e.hint

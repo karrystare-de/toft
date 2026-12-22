@@ -359,14 +359,14 @@ def test_csv_quotes_that_close_read_as_pyarrow_reads_them(s):
     ],
 )
 def test_csv_quote_scan_gives_one_answer_however_the_text_is_cut(text, open_):
-    from toft_files.types.csv.reader import _Quotes
+    from toft_files.types.csv.reader import QuoteScan
 
-    whole = _Quotes('"', ",", 0)
+    whole = QuoteScan('"', ",", 0)
     whole.feed(text, final=True)
     assert whole.open is open_
     for cut in range(len(text) + 1):
         for second in range(cut, len(text) + 1):
-            scan = _Quotes('"', ",", 0)
+            scan = QuoteScan('"', ",", 0)
             for part in (text[:cut], text[cut:second], text[second:]):
                 scan.feed(part, final=False)
             scan.feed("", final=True)
@@ -375,10 +375,10 @@ def test_csv_quote_scan_gives_one_answer_however_the_text_is_cut(text, open_):
 
 @pytest.mark.parametrize("text", ['"t\r\n"u\r\nx,"y"\n', '"t\r"u\rx\n', '"t\n"u\nx\r\n'])
 def test_csv_quote_scan_skips_lines_however_they_end(text):
-    from toft_files.types.csv.reader import _Quotes
+    from toft_files.types.csv.reader import QuoteScan
 
     for cut in range(len(text) + 1):
-        scan = _Quotes('"', ",", 2)
+        scan = QuoteScan('"', ",", 2)
         scan.feed(text[:cut], final=False)
         scan.feed(text[cut:], final=True)
         assert scan.open is False, cut

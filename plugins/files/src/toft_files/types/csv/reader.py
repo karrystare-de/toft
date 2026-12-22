@@ -739,7 +739,7 @@ class _Stacked:
         return [i for i in columns if not casts(self.column(i), type_)]
 
 
-class _Quotes:
+class QuoteScan:
     """Whether a CSV text ends inside a quoted value, read as pyarrow reads it: a quote opens
     a value only where the value starts (after a delimiter or a line end), "" inside one is a
     quote, and the next quote closes it; any other quote is a character. The first `skip`
@@ -801,7 +801,7 @@ def _decode_strictly(item: Input, file: _View, options: CsvOptions) -> bool:
     Returns whether the text ends inside a quoted value."""
     encoding = options.encoding
     decoder = codecs.getincrementaldecoder(encoding)()
-    quotes = _Quotes(options.quote, options.delimiter, options.skip_rows)
+    quotes = QuoteScan(options.quote, options.delimiter, options.skip_rows)
     offset, text, lines = 0, False, 0
     try:
         while True:

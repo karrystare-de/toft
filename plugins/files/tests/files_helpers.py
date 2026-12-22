@@ -140,3 +140,23 @@ def rewrite(path: Path, member: str, change) -> None:
     with zipfile.ZipFile(path, "w") as z:
         for info, data in parts:
             z.writestr(info, change(data.decode()).encode() if info.filename == member else data)
+
+
+def spy_rows(monkeypatch: Any, seen: Any) -> None:
+    """Every `iter_rows` call on a workbook openpyxl loads, its keywords passed to `seen`
+    first (which may raise): through openpyxl's public `load_workbook`, as the reader loads
+    one."""
+    load = openpyxl.load_workbook
+
+    def spied(*args: Any, **kwargs: Any) -> Any:
+        wb = load(*args, **kwargs)
+        for ws in wb.worksheets:
+
+            def iter_rows(*a: Any, _real: Any = ws.iter_rows, **k: Any) -> Any:
+                seen(k)
+                return _real(*a, **k)
+
+            ws.iter_rows = iter_rows
+        return wb
+
+    monkeypatch.setattr(openpyxl, "load_workbook", spied)

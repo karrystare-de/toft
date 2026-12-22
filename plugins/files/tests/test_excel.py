@@ -17,7 +17,7 @@ import pytest
 from toft.core.errors import ErrorCategory
 from toft_files.types.excel import reader as excel_reader
 
-from .files_helpers import book, error, explain, fetch, never_shown, ok, put, rewrite
+from .files_helpers import book, error, explain, fetch, never_shown, ok, put, rewrite, spy_rows
 
 LOL = (
     '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "hunter2">'
@@ -366,20 +366,7 @@ def test_cells_far_right_are_counted_from_the_sheet_and_openpyxl_reads_the_heade
     rows = [["id", "name"], [0, "s"]] + [[i, "x", *[None] * 16_381, "z"] for i in range(1, 4)]
     book(s, "far.xlsx", rows)
     asked: list[int | None] = []
-    load = openpyxl.load_workbook
-
-    def spied(*args, **kwargs):
-        wb = load(*args, **kwargs)
-        for ws in wb.worksheets:
-
-            def iter_rows(*a, _real=ws.iter_rows, **k):
-                asked.append(k.get("max_col"))
-                return _real(*a, **k)
-
-            ws.iter_rows = iter_rows
-        return wb
-
-    monkeypatch.setattr(openpyxl, "load_workbook", spied)
+    spy_rows(monkeypatch, lambda k: asked.append(k.get("max_col")))
     res = ok(fetch(s, "far.xlsx", excel={"skip_rows": 2}))
     assert res.value.column("id").to_pylist() == [2, 3]
     (left,) = res.warnings
