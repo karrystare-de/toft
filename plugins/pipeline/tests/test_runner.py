@@ -15,16 +15,30 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from toft.core.classification import Classification
+from toft.core.scoped_paths import ScopedPath
 from toft.session import Session
 from toft_pipeline.configs import PipelineConfig
-from toft_pipeline.ops import OPS, OpKind
+from toft_pipeline.document import PipelineDocument
+from toft_pipeline.ops import OPS, Call, Op, OpKind, StepFile, child_call
 
 from .conftest import ok, real_session, refused
-from .running import Look, Numbers, chain, ids, lake_files, orders, run, temp_scopes
+from .running import (
+    Look,
+    NoArgs,
+    Numbers,
+    chain,
+    ids,
+    lake_files,
+    orders,
+    run,
+    temp_scopes,
+)
 
 LAKE = ("lake", {"table": "sales.orders"})
 BIG = ("filter", {"expr": "amount >= 3"})
 UNIQUE = [{"type": "unique", "columns": ["id"]}]
+MARKER = "MARKER-VALUE-9d20"
 
 
 def write(table: str = "sales.big", mode: str = "append") -> tuple[str, dict[str, Any]]:
@@ -52,7 +66,7 @@ def test_the_real_ops_are_registered():
 def test_a_lake_s_rows_are_filtered_and_written(lakes):
     res = run(lakes, LAKE, BIG, write())
     columns = {"id": "BIGINT", "amount": "DOUBLE", "day": "DATE", "note": "VARCHAR"}
-    line = {"columns": columns, "findings": [], "error": None}
+    line = {"columns": columns, "first_rows": None, "findings": [], "error": None}
     assert timeless(ok(res)) == {
         "name": "p",
         "dry_run": False,
@@ -64,6 +78,8 @@ def test_a_lake_s_rows_are_filtered_and_written(lakes):
         "failed": None,
         "variables": [],
         "writes": [{"step": "s3", "table": "sales.big", "version": 0, "rows": 3}],
+        "samples": {},
+        "verdicts": [],
     }
     assert ids(lakes, "sales.big") == [3, 4, 5]
     assert res.classification == "internal" and res.metrics == {"steps": 3, "rows": 3}
@@ -71,6 +87,60 @@ def test_a_lake_s_rows_are_filtered_and_written(lakes):
     assert again["writes"][0]["version"] == 1 and ids(lakes, "sales.big") == [3, 4, 5] * 2
     over = ok(run(lakes, LAKE, BIG, write(mode="overwrite")))
     assert over["writes"][0]["version"] == 2 and ids(lakes, "sales.big") == [3, 4, 5]
+
+
+def test_the_readme_s_document_runs_as_it_is_written(lakes):
+    """And gives the report the README says it does, its seconds aside."""
+    text = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    section = text.split("**Running a pipeline.**")[1]
+    document, report = (json.loads(b.split("```")[0]) for b in section.split("```json")[1:3])
+    kept = orders(6).drop_columns(["note"])
+    lakes.dispatch("dataset.write", kept, table="sales.orders", mode="overwrite").raise_for_error()
+    assert PipelineDocument.from_json(json.dumps(document)).to_dict()["name"] == "big_orders"
+    res = lakes.dispatch("pipeline.run", document=document)
+    assert timeless(ok(res)) == timeless(report)
+    assert ids(lakes, "sales.big") == [3, 4, 5]
+
+
+def test_a_write_s_rows_are_those_it_wrote(lakes):
+    """Not those it was given, which the steps after it take."""
+    report = ok(run(lakes, LAKE, ("half", {}), ("filter", {"expr": "id >= 0"})))
+    assert [step["rows"] for step in report["steps"]] == [6, 3, 6]
+    assert report["writes"] == [{"step": "s2", "table": "sales.half", "version": 4, "rows": 3}]
+
+
+def test_what_its_writes_touched_is_the_run_s_too(lakes):
+    """What `@last` finds, and what the plan links to the run."""
+    res = run(lakes, LAKE, write("sales.a"), write("sales.b"), write("sales.a"))
+    ok(res)
+    tables = [lakes.dispatch("dataset.show", table=t).report for t in ("sales.a", "sales.b")]
+    assert list(res.artifacts) == [table["artifact_id"] for table in tables]
+
+
+def test_a_step_s_warnings_are_the_run_s_and_name_the_step(lakes):
+    fine = pa.table({"id": [1], "at": pa.array([1_001], pa.timestamp("ns"))})
+    nanos = ("raw", {"sql": "SELECT 1 AS id, make_timestamp_ns(1001) AS at"})
+    res = run(lakes, nanos, write("sales.times"))
+    assert res.status == "success", res.errors
+    (warning,) = res.warnings
+    direct = lakes.dispatch("dataset.write", fine, table="sales.direct").warnings[0]
+    assert warning.code == direct.code == "TIMESTAMP_TRUNCATED" and warning.hint == direct.hint
+    assert warning.message.startswith("step `s2` (write): sales.times keeps timestamps")
+
+
+def test_a_temp_scope_that_stays_is_said(lakes, monkeypatch):
+    """As when another program holds one of its files on Windows."""
+
+    def busy(self: Any, *args: Any, **kwargs: Any) -> None:
+        exc = PermissionError(13, "the OS's own words")
+        exc.winerror = 32
+        raise exc
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ScopedPath, "rmdir", busy)
+        res = run(lakes, LAKE, BIG)
+    assert res.status == "success" and [w.code for w in res.warnings] == ["TEMP_NOT_REMOVED"]
+    assert res.warnings[0].hint and len(temp_scopes(lakes)) == 1  # the session's sweep takes it
 
 
 def test_a_version_of_a_lake_table_can_be_read(lakes):
@@ -268,10 +338,10 @@ def test_a_dry_run_runs_every_step_and_writes_nothing(lakes):
     assert report["dry_run"] is True
     assert [step["rows"] for step in report["steps"]] == [6, 3, 3]
     assert report["writes"] == [{"step": "s3", "table": "sales.big", "version": 0, "rows": 3}]
-    sample = report["steps"][1]["sample"]
-    assert sample[0] == {"id": 3, "amount": 3.0, "day": "2026-03-04", "note": "x"}
-    assert [row["id"] for row in sample] == [3, 4, 5]
-    assert len(report["steps"][0]["sample"]) == 5  # of its 6 rows
+    samples = report["samples"]
+    assert samples["s2"][0] == {"id": 3, "amount": 3.0, "day": "2026-03-04", "note": "x"}
+    assert [row["id"] for row in samples["s2"]] == [3, 4, 5] and samples["s3"] == samples["s2"]
+    assert len(samples["s1"]) == 5  # of its 6 rows
     assert lake_files(lakes) == before and temp_scopes(lakes) == []
     assert ok(lakes.dispatch("dataset.tables")) == tables
     assert ok(lakes.dispatch("artifacts.find")) == artifacts
@@ -288,16 +358,137 @@ def test_run_history_labels_a_dry_run_and_no_real_one(lakes):
 @pytest.mark.parametrize(("rows", "read"), [(4, 4), (1, 1), (99, 30)])
 def test_a_dry_run_reads_at_most_rows_of_each_source(lakes, rows, read):
     """A source that can't be told to stop gives its batch, and is asked for no other."""
-    report = ok(run(lakes, ("numbers", {"n": 30}), dry_run=True, rows=rows))
-    assert report["steps"][0]["rows"] == read
+    res = run(lakes, ("numbers", {"n": 30}), dry_run=True, rows=rows)
+    assert res.status == "success" and res.report["steps"][0]["rows"] == read
     assert sum(Numbers.given) == (10 if rows < 10 else 30) and Numbers.closed == [True]
 
 
 def test_a_dry_run_reads_1000_rows_of_each_source_unless_told(lakes):
     lakes.dispatch("dataset.write", orders(1500), table="sales.many").raise_for_error()
     many = ("lake", {"table": "sales.many"})
-    assert ok(run(lakes, many, dry_run=True))["steps"][0]["rows"] == 1000
+    assert run(lakes, many, dry_run=True).report["steps"][0]["rows"] == 1000
     assert ok(run(lakes, many))["steps"][0]["rows"] == 1500  # a real run reads all of it
+
+
+def test_a_dry_run_says_of_which_sources_it_read_the_first_rows_only(lakes):
+    """And in each step whose rows come from one: a total of them is no total."""
+    steps = (
+        {"id": "few", "op": "lake", "args": {"table": "sales.orders"}},
+        {"id": "many", "op": "numbers", "args": {"n": 30}},
+        {"id": "both", "op": "stack", "inputs": ["few", "many"], "args": {}},
+        {"id": "some", "op": "filter", "inputs": ["few"], "args": {"expr": "id > 1"}},
+        {"id": "more", "op": "numbers", "args": {"n": 90}},
+    )
+    res = run(lakes, *steps, dry_run=True, rows=10)
+    first = {step["id"]: step["first_rows"] for step in res.report["steps"]}
+    assert first == {"few": None, "many": 10, "both": 10, "some": None, "more": 10}
+    (warning,) = res.warnings
+    assert warning.code == "FIRST_ROWS_ONLY" and "`rows`" in warning.hint
+    assert warning.message == (
+        "this dry run read only the first 10 rows of step `many` (numbers), step `more` (numbers)"
+    )
+    assert ok(run(lakes, *steps))["steps"][2]["first_rows"] is None  # a real run reads it all
+
+
+def test_a_verdict_on_a_source_s_first_rows_says_that_it_is_one(lakes):
+    """A contract the whole source keeps can fail on its first rows, and the other way round."""
+    lakes.dispatch("dataset.write", orders(3000), table="sales.many").raise_for_error()
+    ok(run(lakes, LAKE, write("sales.full", "overwrite")))
+    rules = [{"type": "row_count", "min": 2000}]
+    lakes.dispatch("dataset.contract", table="sales.full", rules=rules).raise_for_error()
+    steps = (("lake", {"table": "sales.many"}), write("sales.full", "overwrite"))
+    res = run(lakes, *steps, dry_run=True)
+    error = refused(res, "CONTRACT_FAILED")
+    assert error.message.endswith(
+        "rule 1 (row_count): 1000 rows (seen with only the first 1,000 rows of a source: a real "
+        "run may differ)"
+    )
+    (verdict,) = res.report["verdicts"]
+    assert (verdict["step"], verdict["first_rows"], verdict["passed"]) == ("s2", 1000, False)
+    whole = run(lakes, *steps, dry_run=True, rows=5000)
+    (verdict,) = ok(whole)["verdicts"]
+    assert (verdict["first_rows"], verdict["passed"]) == (None, True)
+    ok(run(lakes, *steps))
+    # a warn-level rule's warning says so too
+    mild = [{**rules[0], "level": "warn"}]
+    lakes.dispatch("dataset.contract", table="sales.full", rules=mild).raise_for_error()
+    res = run(lakes, *steps, dry_run=True)
+    assert res.status == "success" and res.report["verdicts"][0]["first_rows"] == 1000
+    said = {warning.code: warning.message for warning in res.warnings}
+    assert said["CONTRACT_WARNING"].endswith("of a source: a real run may differ)")
+
+
+def test_only_a_rule_that_failed_is_a_finding(lakes):
+    """`verdicts` hold the others too. A finding holds no row and none of the rule's own text,
+    which may hold a value: run history can keep it."""
+    ok(run(lakes, LAKE, write()))
+    rules = [
+        {"type": "not_null", "column": "id"},
+        {"type": "unique", "columns": ["id"], "name": "MARKER-VALUE"},
+        {"type": "row_count", "max": 7, "level": "warn"},
+    ]
+    lakes.dispatch("dataset.contract", table="sales.big", rules=rules).raise_for_error()
+    res = run(lakes, LAKE, write())
+    refused(res, "CONTRACT_FAILED")
+    report = json.loads(json.dumps(res.to_dict()["report"]))
+    assert report["steps"][1]["findings"] == [
+        {"rule": 2, "type": "unique", "level": "error", "violations": 6},
+        {"rule": 3, "type": "row_count", "level": "warn", "violations": 1},
+    ]
+    assert [(v["step"], v["type"], v["passed"]) for v in report["verdicts"]] == [
+        ("s2", "not_null", True),
+        ("s2", "unique", False),
+        ("s2", "row_count", False),
+    ]
+    assert report["verdicts"][1]["rule"] == "MARKER-VALUE" and report["verdicts"][1]["sample"]
+    (warning,) = res.warnings
+    assert warning.message.startswith("step `s2` (write): a warn-level rule")
+
+
+def test_steps_and_writes_hold_no_row_for_run_history_to_keep_them(lakes):
+    """The rows a report shows are under `samples` and `verdicts` alone."""
+    lakes.dispatch("dataset.write", orders(9, note=MARKER), table="sales.notes").raise_for_error()
+    source = ("lake", {"table": "sales.notes"})
+    ok(run(lakes, source, write()))
+    rules = [{"type": "unique", "columns": ["note"]}]
+    lakes.dispatch("dataset.contract", table="sales.big", rules=rules).raise_for_error()
+    res = run(lakes, source, write(), write("sales.other"), dry_run=True)
+    refused(res, "CONTRACT_FAILED")
+    report = json.loads(json.dumps(res.to_dict()["report"]))
+    assert MARKER in json.dumps(report.pop("samples"))
+    assert MARKER in json.dumps(report.pop("verdicts"))
+    assert set(report) == {"name", "dry_run", "steps", "failed", "variables", "writes"}
+    assert MARKER not in json.dumps(report) and len(report["steps"]) == 3
+
+
+def test_a_dry_run_goes_on_after_a_write_that_is_refused(lakes):
+    """It is for finding all that is wrong, and a refused write changed neither a table nor
+    its rows, whatever refused it."""
+    ok(run(lakes, LAKE, write("sales.kept")))
+    lakes.dispatch("dataset.contract", table="sales.kept", rules=UNIQUE).raise_for_error()
+    lakes.dispatch("dataset.write", orders(2), table="hr.staff").raise_for_error()
+    steps = (
+        LAKE,
+        write("sales.kept"),
+        ("raw", {"sql": "SELECT id FROM {0}"}),
+        write("sales.orders"),
+        write("nolake.t"),
+        {"id": "staff", "op": "lake", "args": {"table": "hr.staff"}},
+        write("sales.staff"),
+        ("filter", {"expr": "id > 0"}),
+        write("hr.last"),
+    )
+    res = run(lakes, *steps, dry_run=True)
+    codes = ["CONTRACT_FAILED", "SCHEMA_MISMATCH", "LAKE_NOT_FOUND", "CLASSIFICATION_BLOCKED"]
+    assert [error.code for error in res.errors] == codes
+    assert res.report["failed"] == "s2"
+    lines = res.report["steps"]
+    assert [line["rows"] for line in lines] == [6, None, 6, None, None, 2, None, 1, 1]
+    assert [w["table"] for w in res.report["writes"]] == ["hr.last"]
+    # a real run stops at the first
+    real = run(lakes, *steps)
+    refused(real, "CONTRACT_FAILED")
+    assert len(real.report["steps"]) == 2
 
 
 def test_a_dry_run_tests_the_target_s_contract(lakes):
@@ -312,7 +503,7 @@ def test_a_dry_run_tests_the_target_s_contract(lakes):
     report = json.loads(json.dumps(res.to_dict()["report"]))
     assert report["failed"] == "s2" and [s["rows"] for s in report["steps"]] == [6, None, 4, 4]
     (finding,) = report["steps"][1]["findings"]
-    assert (finding["type"], finding["passed"], finding["violations"]) == ("unique", False, 6)
+    assert (finding["type"], finding["violations"]) == ("unique", 6)
     assert report["writes"] == [{"step": "s4", "table": "sales.other", "version": 0, "rows": 4}]
     assert lake_files(lakes) == before
     lakes.dispatch("dataset.contract", table="sales.big", clear=True).raise_for_error()
@@ -325,14 +516,51 @@ def test_a_sample_shows_values_as_json_and_cuts_a_long_one(lakes):
     )
     lakes.dispatch("dataset.write", odd, table="sales.odd").raise_for_error()
     res = run(lakes, ("lake", {"table": "sales.odd"}), dry_run=True)
-    (row,) = ok(res)["steps"][0]["sample"]
+    (row,) = ok(res)["samples"]["s1"]
     assert row["b"] == "01ff" and row["n"] == "NaN" and row["id"] == 1
     assert row["t"].startswith("ééé") and len(row["t"]) <= 201 and len(row["l"]) <= 201
 
 
-def test_a_real_run_s_report_holds_no_row(lakes):
-    res = run(lakes, LAKE, BIG, write())
-    assert all("sample" not in step for step in ok(res)["steps"])
+def test_a_real_run_shows_no_sample(lakes):
+    assert ok(run(lakes, LAKE, BIG, write()))["samples"] == {}
+
+
+# -- what a step's operation is given -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("own", "cap", "read", "first_rows"),
+    [(7, None, 7, None), (7, 20, 7, None), (20, 20, 20, None), (25, 20, 20, 20)],
+)
+def test_a_source_s_own_cap_and_a_dry_run_s(lakes, own, cap, read, first_rows):
+    """The lower one holds. What the source's own cap leaves out, a real run leaves out too."""
+    more = {} if cap is None else {"dry_run": True, "rows": cap}
+    res = run(lakes, ("numbers", {"n": 30, "max_rows": own}), **more)
+    (line,) = res.report["steps"]
+    assert (line["rows"], line["first_rows"]) == (read, first_rows), res.errors
+
+
+def test_the_whole_call_of_a_step_is_made_in_one_place():
+    """A plan names each child with every param the run gives it, or it is NOT_GRANTED."""
+    lake, store = (OPS[name] for name in ("lake", "write"))
+    read = child_call("a", lake, lake.args(table="sales.orders"), cap=10)
+    assert read == Call(
+        "dataset.fetch_all", {"table": "sales.orders", "to_parquet": "a.parquet", "max_rows": 10}
+    )
+    rows = StepFile("a.parquet", Classification.CONFIDENTIAL, "step `a` (lake)")
+    kept = child_call("b", store, store.args(table="hr.a"), rows=rows)
+    assert kept == Call(
+        "dataset.write",
+        {
+            "table": "hr.a",
+            "mode": "append",
+            "parquet": "a.parquet",
+            "classification": "confidential",
+            "level_from": "step `a` (lake)",
+            "dry_run": False,
+        },
+    )
+    assert child_call("b", store, store.args(table="hr.a"), rows=rows, cap=5).params["dry_run"]
 
 
 # -- refused before anything runs ----------------------------------------------------------------
@@ -353,6 +581,17 @@ def test_what_cannot_run_is_refused_before_a_row_is_read(lakes):
         error = refused(run(lakes, *steps, **more), code)
         assert error.hint
     assert Numbers.given == [] and lake_files(lakes) == before and temp_scopes(lakes) == []
+
+
+def test_a_step_of_a_kind_with_no_runner_is_refused_by_its_kind(lakes):
+    """Never taken for a write, though its op says how it runs. `register` refuses the op, as
+    this toft does; a kind that gets a way to run needs a runner as well."""
+    OPS["tests"] = Op("tests", OpKind.CHECK, NoArgs, call=lambda args: Call("probe.look", {}))
+    for op, kind in (("tests", "check"), ("later", "python")):
+        error = refused(run(lakes, ("numbers", {"n": 5}), (op, {})), "STEP_NOT_RUNNABLE")
+        assert error.message.startswith(f"step `s2` ({op}): this toft can save a pipeline with")
+        assert f"a `{kind}` step" in error.message and error.hint
+    assert Numbers.given == [] and Look.seen == []
 
 
 def test_a_document_is_never_kept_in_run_history(lakes):

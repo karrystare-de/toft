@@ -53,3 +53,12 @@ limits", "Quality rules", "SQL"
 - 2026-12-22, from ticket 81's review: say which way `rename` maps, `{old: new}` or
   `{new: old}`, in its docstring, the README and a test. The design doesn't, and either
   reads as right.
+- 2026-12-23, from ticket 83's review:
+  - **The `sql` step's level.** Its views are its declared inputs' alone, but its text can name
+    the file of any step before it, in the run's temp scope. So its rows take the strictest
+    level of all the steps that have run, not of its inputs. Test it with a `confidential` step
+    that is no input.
+  - **A null variable filters out everything.** `day >= :since` with `since` null is null for
+    every row, so the filter keeps none and the run succeeds. A variable that is null in the
+    document is meant to be given when it runs: say so when it is not, or say in the README what
+    comes of it.

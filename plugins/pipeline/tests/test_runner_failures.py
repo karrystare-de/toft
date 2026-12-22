@@ -32,6 +32,11 @@ def write(table: str) -> tuple[str, dict[str, Any]]:
     return ("write", {"table": table})
 
 
+def ok_json(res: Any) -> dict[str, Any]:
+    """A report as its JSON gives it."""
+    return json.loads(json.dumps(res.to_dict()["report"]))
+
+
 def scope_folders() -> list[Path]:
     folder = TenantContext.at(toft_home(), "t").temp / "scopes"
     return list(folder.iterdir()) if folder.is_dir() else []
@@ -69,6 +74,93 @@ def test_the_second_of_three_writes_fails(lakes):
     lakes.dispatch("dataset.contract", table="sales.b", clear=True).raise_for_error()
     ok(run(lakes, *steps))
     assert ids(lakes, "sales.a") == list(range(6)) * 2
+
+
+def test_the_error_names_every_write_before_it(lakes):
+    ok(run(lakes, LAKE, write("sales.a")))
+    steps = (LAKE, write("sales.a"), write("sales.b"), ("filter", {"expr": "nothing > 1"}))
+    error = refused(run(lakes, *steps), "EXPRESSION_INVALID")
+    assert error.hint.startswith(
+        "Written before it, and kept: sales.a version 1, sales.b version 0. "
+    )
+
+
+def test_a_write_that_fails_once_it_is_committed_is_said_to_be_there(lakes):
+    """`dataset.write` commits, and then registers a new table. When that fails, the rows are
+    there: an owner told otherwise runs it again and has them twice."""
+    steps = (LAKE, write("sales.a"), ("half", {"fails": True}), write("sales.c"))
+    res = run(lakes, *steps)
+    error = refused(res, "REGISTER_FAILED")
+    assert error.message == "step `s3` (half): it was written, and not registered"
+    assert error.hint.startswith(
+        "This step's rows are in sales.half version 4 all the same: running the pipeline again "
+        "writes them again. Written before it, and kept: sales.a version 0. Register it. "
+        "(child run "
+    )
+    report = ok_json(res)
+    assert report["writes"] == [
+        {"step": "s2", "table": "sales.a", "version": 0, "rows": 6},
+        {"step": "s3", "table": "sales.half", "version": 4, "rows": 3},
+    ]
+    assert report["failed"] == "s3" and [s["rows"] for s in report["steps"]] == [6, 6, 3]
+    assert report["steps"][2]["error"]["code"] == "REGISTER_FAILED"
+    assert "half-artifact" in res.artifacts and res.metrics["rows"] == 9
+    assert lakes.dispatch("dataset.show", table="sales.c").errors[0].code == "TABLE_NOT_FOUND"
+    assert nothing_left(lakes)
+
+
+def test_a_failed_dry_run_says_of_no_write_that_it_was_kept(lakes):
+    steps = (LAKE, write("sales.a"), ("filter", {"expr": "nothing > 1"}))
+    res = run(lakes, *steps, dry_run=True)
+    error = refused(res, "EXPRESSION_INVALID")
+    assert len(res.report["writes"]) == 1  # what it would have written
+    assert "kept" not in error.hint and "sales.a" not in error.hint
+
+
+# -- hints a pipeline's owner can follow -------------------------------------------------------
+
+
+def test_a_failed_contract_s_hint_fits_a_run(lakes):
+    """It says where its verdicts are, and that this step alone wrote nothing."""
+    ok(run(lakes, LAKE, write("sales.b")))
+    lakes.dispatch("dataset.contract", table="sales.b", rules=UNIQUE).raise_for_error()
+    res = run(lakes, LAKE, write("sales.a"), write("sales.b"))
+    hint = refused(res, "CONTRACT_FAILED").hint
+    assert hint.startswith(
+        "Written before it, and kept: sales.a version 0. This step wrote nothing. The report's "
+        "`verdicts` hold every rule's result"
+    )
+    assert "Nothing was written" not in hint
+    (verdict,) = res.report["verdicts"]
+    assert (verdict["step"], verdict["violations"], len(verdict["sample"])) == ("s3", 6, 6)
+    alone = refused(run(lakes, LAKE, write("sales.b")), "CONTRACT_FAILED").hint
+    assert alone.startswith("This step wrote nothing. The report's `verdicts` hold")
+
+
+def test_a_blocked_level_s_hint_names_no_override_as_no_pipeline_takes_one(lakes):
+    steps = ({"id": "n", "op": "numbers", "args": {"n": 3, "level": "restricted"}}, write("hr.n"))
+    error = refused(run(lakes, *steps), "CLASSIFICATION_BLOCKED")
+    assert error.hint.startswith(
+        "The rows are restricted because of step `n` (numbers). Write them to a lake that holds "
+        "restricted data: toft storage create SCOPE --kind lake --classification restricted "
+        "makes one. "
+    )
+    assert "scope 'work/hr'" in error.message
+    assert "toft storage mark SCOPE --classification restricted" in error.hint
+    assert "allow" not in error.hint
+    # and it works
+    lakes.dispatch(
+        "storage.create", scope="work/top", kind="lake", classification="restricted"
+    ).raise_for_error()
+    ok(run(lakes, steps[0], write("top.n")))
+
+
+def test_a_hint_s_flag_is_said_as_the_step_s_arg(lakes):
+    fewer = ("raw", {"sql": "SELECT id FROM {0}"})
+    steps = (LAKE, fewer, write("sales.orders"))
+    error = refused(run(lakes, *steps), "SCHEMA_MISMATCH")
+    assert '`mode="overwrite"` in this step' in error.hint and "--mode" not in error.hint
+    ok(run(lakes, *steps[:2], ("write", {"table": "sales.orders", "mode": "overwrite"})))
 
 
 @pytest.mark.parametrize(
@@ -290,7 +382,7 @@ def test_a_row_is_in_a_dry_run_s_report_and_nowhere_else(lakes, capfd):
     source = ("lake", {"table": "hr.notes"})
     capfd.readouterr()
     dry = run(lakes, source, ("write", {"table": "hr.kept"}), dry_run=True)
-    assert [row["note"] for row in dry.report["steps"][0]["sample"]] == [MARKER] * 2
+    assert [row["note"] for row in dry.report["samples"]["s1"]] == [MARKER] * 2
     assert dry.classification == "confidential"  # what the rows it shows are
     real = run(lakes, source, ("write", {"table": "hr.kept"}))
     for res in (dry, real):

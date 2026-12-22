@@ -5635,7 +5635,9 @@ project's venv and variables.
 - **`p.dry_run(rows=None)`** reads at most `rows` from each source (by default
   `PipelineConfig.dry_run_rows`, 1000) and runs every step. It computes variables and
   evaluates checks and contracts, and writes nothing. For each step it reports the row count,
-  output columns and types, 5 sample rows, timing, and check or contract findings. It works on
+  output columns and types, 5 sample rows, timing, and check or contract findings. It says of
+  which sources it read the first rows only, and beside each verdict on such rows that it is
+  about those *(ticket 83)*. It works on
   a draft too: a pipeline with unsaved changes is passed as `document` (see "Running a
   pipeline: `pipeline.run`").
 - **`p.save()`** stores the pipeline in the catalog as an immutable revision.
@@ -5817,8 +5819,10 @@ Every step is also a direct function.
   - **DuckDB steps** read their inputs with `read_parquet` and write with `COPY ... TO`, so
     DuckDB streams and spills to its `temp_directory` instead of loading everything. The run's
     temp scope is added to the sandbox's allowed directories.
-  - **Python steps** (XML) read and write in record batches, through a pyarrow dataset scanner
-    and a Parquet writer, never a whole table.
+  - **Python steps** (XML) read and write in record batches, never a whole table: they read a
+    step's file as a write does, a few MiB at a time and letting go of what was read, and
+    write with a Parquet writer. A pyarrow dataset scanner reads ahead and holds the rows (see
+    "Settled when it was built" below).
   - **Sources** write their Parquet as they stream.
   - **Writes** read the step's Parquet into `dataset.write`, as a dataset or stream rather
     than one Arrow table.
@@ -5843,7 +5847,20 @@ Every step is also a direct function.
     - **The run's DuckDB has a memory limit of its own** (`memory_bytes`): its default is most of
       the machine's memory, and for wide rows it uses what it may.
     - **A query runs on a thread of its own,** so Ctrl-C stops it at once.
-    - **A failed contract in a dry run is a finding.** The steps after it still run.
+    - **A refused write in a dry run is a finding.** The steps after it still run, on the rows
+      the write was given: a failed contract, a level (`CLASSIFICATION_BLOCKED`), other columns
+      (`SCHEMA_MISMATCH`) or a lake that isn't there changed nothing, whichever it is. The dry
+      run ends as failed. A step of another kind that fails has no rows to go on with, so the
+      run stops there.
+    - **A dry run says what it did not read.** A source that gave as many rows as the dry run's
+      cap is named in a `FIRST_ROWS_ONLY` warning, and `first_rows` stands beside each step and
+      each verdict on its rows: a contract with `row_count` fails on 1,000 rows of 3,000.
+    - **The report's rows stand apart.** `steps` and `writes` hold no row and no rule's own
+      text, so run history may keep them; a dry run's `samples` and each contract's `verdicts`
+      hold rows, and it never does.
+    - **A write that fails after its commit was written.** `dataset.write` then answers
+      `partial`, with the table, the version and the rows; the report and the error list it as
+      committed, and the run stops.
     - **Two columns of one name** are `DUPLICATE_COLUMNS`: DuckDB would rename the second.
   - **Direct functions** (`pipeline.trim(table)`) still take and return Arrow tables, because
     the caller passed one in.
