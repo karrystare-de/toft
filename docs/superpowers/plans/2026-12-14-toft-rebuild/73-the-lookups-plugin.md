@@ -37,3 +37,16 @@ and the ticket", "Catalogs"
 - [x] The old lookups tests are ported to toft's names; names complete in the shell, and a
       missing name is asked for in a terminal.
 - [x] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22, settled in review: a value of no JSON type as the whole value (a date, a set,
+  bytes) is `INVALID_PARAMS`, not `INVALID_VALUE`. It comes from the Dispatcher's own check
+  of `data`'s declared type, which refuses it before the handler (a params field is never
+  `Any`), and the hint names the JSON types. Inside a list or a mapping, and a mapping key
+  that is no text at any level, it is `INVALID_VALUE`. A value nested deeper than core's
+  `MAX_NESTING` (100) is core's `INVALID_PARAMS` too, JSON text given with `--json-value`
+  included.
+- 2026-12-22, the owner's answer: Copy to use covers lookups. A tenant's plan or run that
+  asks for `personal:NAME` is `PERSONAL_NOT_COPIED`; `toft lookups copy personal:NAME`
+  takes a copy, `derived_from` it.
