@@ -99,6 +99,7 @@ class Read(FetchHandler):
         elif planner.is_call_scope(params.scope):  # a shortcut's: its download is yet to run
             fmt = params.source_format()
         else:
+            sources.refuse_level_from(params)
             fmt = sources.in_scope(params, Planning(planner)).format
         sources.options(params, fmt)
         feature = sources.FEATURES.get(fmt)

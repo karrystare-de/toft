@@ -26,15 +26,16 @@ from __future__ import annotations
 import itertools
 import json
 import re
-from collections.abc import Callable, Iterable, Iterator, Sequence, Set
+from collections.abc import Callable, Sequence, Set
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import JsonOptions, arrow_type
 from toft.dispatch.jsonvalues import ANY_KIND, DIGITS, Unfit, array, fitting, kind, kinds, unfit
+from toft.dispatch.readers import INT64, MAX_DEPTH, near_name
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -42,8 +43,6 @@ if TYPE_CHECKING:
 Warn = Callable[[Issue], None]
 # (the first input, this one, the first's columns, this one's): refuses columns that differ
 SameColumns = Callable[[int, int, Sequence[str], Sequence[str]], None]
-INT64 = (-(2**63), 2**63 - 1)  # the whole numbers int64 holds
-MAX_DEPTH = 256  # no data nests deeper; a document that does would cost time and stack per level
 _DIGITS = 4000  # a whole number longer is a Decimal: int() refuses one past 4300 digits
 # half of a character JSON writes as two (`\ud83d\ude00`), or either half of a whole one; then
 # every escape, a whole character's pair as one, `half` for a half alone
@@ -73,34 +72,6 @@ class Limits:
 
     columns: int
     name: int = 1_000
-
-
-class FromInput(Protocol):
-    """A record or a row a reader made, and the input it came from."""
-
-    @property
-    def index(self) -> int: ...
-
-
-def chunks[Item: FromInput](items: Iterable[Item], size: int) -> Iterator[list[Item]]:
-    """`items` in lists of `size` at most, each from one input: a batch names one file."""
-    chunk: list[Item] = []
-    for item in items:
-        if chunk and (len(chunk) >= size or item.index != chunk[0].index):
-            yield chunk
-            chunk = []
-        chunk.append(item)
-    if chunk:
-        yield chunk
-
-
-def near_name(name: str, names: Iterable[str]) -> str:
-    """The hint's "Did you mean `amount`? " (`did_you_mean`, with the space before the hint's
-    next sentence), else "". Only a close name is ever given: a file with no header row read
-    with one takes its first row for the column names, so they could be values (card
-    numbers)."""
-    near = did_you_mean(name, names)
-    return f"{near} " if near else ""
 
 
 def too_deep(data: bytes) -> int | None:

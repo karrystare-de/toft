@@ -13,7 +13,8 @@ import pytest
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.dispatch import JsonOptions
-from toft.dispatch.jsonrows import MAX_DEPTH, JsonRows, Limits, Record, too_deep
+from toft.dispatch.jsonrows import JsonRows, Limits, Record, too_deep
+from toft.dispatch.readers import MAX_DEPTH
 
 
 def table(

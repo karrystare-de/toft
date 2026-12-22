@@ -239,11 +239,23 @@ def relative(params: SourceParams) -> str:
     return path_in_folder(params.dir.strip("/"), str(params.name))
 
 
+def refuse_level_from(params: SourceParams) -> None:
+    """INVALID_PARAMS: a file in a scope other than the call's own temp scope is read with
+    `level_from`, which stands in for the scope's level (`level`) and would hide it."""
+    if params.level_from is not None:
+        raise _invalid(
+            "`level_from` is for a file the call itself downloaded, and this one is in a scope, "
+            "which sets its level",
+            "Leave `level_from` out. `classification` alone makes the rows' level stricter than "
+            "their scope's.",
+        )
+
+
 def level(params: SourceParams, ask: Ask) -> Classification:
     """The level of the rows: the file's place, or `internal` for a file from outside
     toft; never laxer than the level the calling operation passed (`classification`). A
     shortcut's file has its caller's level alone (`level_from` says what set it): the call's
-    own temp scope, where it is, has none to ask for."""
+    own temp scope, where it is, has none to ask for (`refuse_level_from`: no other scope)."""
     if params.outside is not None:
         return strictest(Classification.INTERNAL, params.classification)
     if params.level_from is not None:

@@ -25,7 +25,7 @@ class SourceParams(FileSource):
         default=None,
         metadata={
             "help": "What sets `classification`, in a few words, for a refused write's hint "
-            "(profile erp).",
+            "(profile erp). A shortcut's own download only.",
             "internal": True,
         },
     )
