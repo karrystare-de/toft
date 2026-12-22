@@ -161,7 +161,13 @@ toft files fetch-all landing in/codes.csv --csv '{"delimiter": ";", "types": {"a
 
 - The bytes are decoded strictly: a file that is not in `encoding` fails with
   `ENCODING_MISMATCH`, the offset of the first bad byte and an encoding that works
-  (`{"encoding": "cp1252"}`). A UTF-8 byte order mark is fine.
+  (`{"encoding": "cp1252"}`). A UTF-8 byte order mark is fine. `encoding` takes any text
+  encoding Python knows (`cp1252`, `utf-16`); an unknown one, or one that is not a text
+  encoding (`rot13`), is `INVALID_CONFIG`, with the close name.
+- A row longer than `max_csv_row_bytes` (64 MiB) is `CSV_ROW_TOO_LONG`, naming the row. A
+  file with more columns than `max_csv_columns` (16,384, a worksheet's) is `CSV_TOO_WIDE`,
+  once they are counted and before its rows are read: pyarrow holds every column's arrays,
+  and 100,000 columns of one row took 800 MiB. See [Limits](#limits-filesconfig).
 - A row with too many or too few fields is `CSV_BAD_ROW`; a value that does not fit a type
   from `types` is `CSV_CAST_FAILED`. Both name the file, the column and the row (rows count
   from 1 with the header and skipped lines; blank lines are not rows), never the value.
@@ -198,10 +204,19 @@ list of records (or whose `records` names none), or a record that is not an obje
   (`SCHEMA_MISMATCH` otherwise); a file with no records adds nothing.
 - A bad line is `JSON_BAD_LINE` with its number; a key twice in one object warns
   `JSON_DUPLICATE_KEY` (the last value is kept).
+- A document or line that nests more than 256 deep is `JSON_TOO_DEEP`, found before it is
+  parsed: no data nests that deep, and parsing costs time and stack for each level.
 
 ### Parquet
 
 Read as written, a batch at a time. A pattern's files need the same columns and types.
+
+- A batch holds `fetch_size` rows at most, and fewer when the rows are large (as many as
+  64 MiB holds, by the bytes the file's metadata declares a row), so `fetch-one` never
+  decodes a whole row group.
+- A column chunk over 1 MiB that declares more than 100 times its packed size is
+  `PARQUET_UNSAFE`, from the metadata, before a page is read: a value of 1 MiB in 1,600 rows
+  zips to 77 KB.
 
 ### Excel (`--excel '{...}'`)
 
@@ -243,7 +258,8 @@ toft files fetch-all landing 'in/sales_*.xlsx' --excel '{"sheet": 0, "header_row
   it, from the sizes its package declares, in a fraction of a second: a part over 1 MiB that
   unpacks to more than 100 times its zipped size is `WORKBOOK_UNSAFE` (spreadsheet XML zips
   to about a tenth), and so is a `[Content_Types].xml` over 16 MiB (a workbook's is a few
-  KiB). Parts that unpack to more than `max_unpack_bytes` (10 GiB) in all, or shared strings
+  KiB) and a package that declares more than 10,000 parts (a workbook of a thousand sheets
+  holds a few thousand). Parts that unpack to more than `max_unpack_bytes` (10 GiB) in all, or shared strings
   (the workbook's text, held in memory whole) over `max_shared_strings_bytes` (512 MiB), are
   `WORKBOOK_TOO_LARGE`; see [Limits](#limits-filesconfig). A row of more than 16,384 cells
   (past column XFD, which Excel never writes) is `EXCEL_ROW_TOO_WIDE`, counted as the sheet's
@@ -308,7 +324,8 @@ Every message names the file, the sheet or record, the row and the column, never
 ### Limits (`FilesConfig`)
 
 The files module's config sets, besides the fetch verbs' `max_rows`, `fetch_size` and
-`cursor_idle_s`, how much a workbook may unpack to. Raise a limit for one session in Python:
+`cursor_idle_s`, how much a workbook may unpack to and how long and wide a CSV file's rows
+may be. Raise a limit for one session in Python:
 
 ```python
 import toft
@@ -322,4 +339,6 @@ with toft.init(files=FilesConfig(max_shared_strings_bytes=2 * 2**30)) as s:
 |---|---|---|
 | `max_unpack_bytes` | 10 GiB | a workbook whose parts unpack to more in all (`WORKBOOK_TOO_LARGE`) |
 | `max_shared_strings_bytes` | 512 MiB | a workbook's shared strings, held in memory whole (`WORKBOOK_TOO_LARGE`) |
+| `max_csv_row_bytes` | 64 MiB | one CSV row (`CSV_ROW_TOO_LONG`) |
+| `max_csv_columns` | 16,384 | a CSV file's columns (`CSV_TOO_WIDE`) |
 <!-- notes: end -->

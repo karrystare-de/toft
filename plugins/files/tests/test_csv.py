@@ -191,6 +191,28 @@ def test_a_row_longer_than_a_block_is_read(s):
     assert ok(fetch(s, "lines.csv")).value.column("id").to_pylist() == [1, 2]
 
 
+def test_a_file_wider_than_the_column_limit_is_refused_before_its_rows_are_read():
+    """pyarrow holds every column's arrays: 100,000 columns of one row took 800 MiB. A file
+    with more columns than FilesConfig max_csv_columns (a worksheet's 16,384) is CSV_TOO_WIDE
+    once they are counted, naming both; as many as the limit read. Its values never show."""
+    with capped(max_csv_columns=3) as s:
+        put(s, "three.csv", "a,b,c\n1,2,3\n")
+        assert ok(fetch(s, "three.csv")).value.column_names == ["a", "b", "c"]
+        put(s, "wide.csv", "a,b,c,d\nhunter2,2,3,4\n")
+        res = fetch(s, "wide.csv")
+        e = error(res)
+        assert e.code == "CSV_TOO_WIDE"
+        assert "wide.csv: 4 columns, more than the 3 FilesConfig max_csv_columns" in e.message
+        assert "FilesConfig(max_csv_columns=" in e.hint
+        never_shown(s, res, "hunter2")
+        put(
+            s,
+            "rows.csv",
+            "a\n1,2,3,4\n",
+        )  # a later row as wide is CSV_BAD_ROW, as before
+        assert error(fetch(s, "rows.csv")).code == "CSV_BAD_ROW"
+
+
 def test_a_row_past_the_limit_names_the_row_and_the_limit():
     with capped(max_csv_row_bytes=2**21) as s:
         put(s, "long.csv", "id,v\n1,a\n2," + "hunter2" * 750_000 + "\n")

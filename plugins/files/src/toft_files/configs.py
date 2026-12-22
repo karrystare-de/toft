@@ -12,7 +12,7 @@ from toft.dispatch import FetchConfig
 class FilesConfig(FetchConfig):
     """The fetch verbs' limits (`max_rows`, `fetch_size`, `cursor_idle_s`), how much a
     workbook (a zip of XML) may unpack to (one past either limit is refused before it is
-    opened), and how long a CSV row may be."""
+    opened), and how long and how wide a CSV file's rows may be."""
 
     max_unpack_bytes: int = field(
         default=10 * 2**30,
@@ -36,14 +36,32 @@ class FilesConfig(FetchConfig):
             "is CSV_ROW_TOO_LONG."
         },
     )
+    max_csv_columns: int = field(
+        default=16_384,
+        metadata={
+            "help": "The columns a CSV file may have (default 16,384, a worksheet's): pyarrow "
+            "holds each column's arrays (100,000 columns of one row took 800 MiB), so a wider "
+            "file is CSV_TOO_WIDE once they are counted, before its rows are read."
+        },
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        for name in ("max_unpack_bytes", "max_shared_strings_bytes", "max_csv_row_bytes"):
+        for name, unit in LIMITS.items():
             if getattr(self, name) < 1:
+                default = getattr(FilesConfig, name)
                 raise HandlerError(
                     ErrorCategory.INVALID_INPUT,
                     "INVALID_CONFIG",
                     f"{type(self).__name__}.{name} must be 1 or more",
-                    f"Set `{name}` to a number of bytes (default: {getattr(FilesConfig, name):_}).",
+                    f"Set `{name}` to a number of {unit} (default: {default:_}).",
                 )
+
+
+# each limit, and what it counts
+LIMITS = {
+    "max_unpack_bytes": "bytes",
+    "max_shared_strings_bytes": "bytes",
+    "max_csv_row_bytes": "bytes",
+    "max_csv_columns": "columns",
+}

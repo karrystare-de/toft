@@ -295,3 +295,21 @@ def test_a_pattern_s_csv_files_are_opened_once_each(s, monkeypatch):
     table = ok(fetch(s, "in/p_*.csv")).value
     assert table.column("id").to_pylist() == [0, 0, 1, 1, 2, 2]
     assert len([n for n in opened if n.startswith("p_")]) == 6
+
+
+def test_a_pattern_s_small_files_are_typed_together(s, monkeypatch):
+    """The plan asks its type questions of many small files' rows at once, not of each
+    file's (a dozen pyarrow calls a batch made 2,000 files of two rows slow): one stack of
+    values (one run-end decode of their columns) for these three files. The types still come
+    from them all: the third file's `x` keeps `v` text."""
+    import pyarrow.compute as pc
+
+    for i, v in enumerate(["1", "2", "x"]):
+        put(s, f"in/q_{i}.csv", f"id,v\n{i},{v}\n")
+    stacks = []
+    real = pc.run_end_decode
+    monkeypatch.setattr(pc, "run_end_decode", lambda *a, **k: stacks.append(1) or real(*a, **k))
+    table = ok(fetch(s, "in/q_*.csv")).value
+    assert table.column("v").to_pylist() == ["1", "2", "x"]
+    assert table.schema.field("id").type == pa.int64()
+    assert len(stacks) == 1, stacks

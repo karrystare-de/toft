@@ -58,6 +58,9 @@ if TYPE_CHECKING:
 CHUNK = 1 << 20  # bytes decoded at a time while checking the encoding
 KEPT_BYTES = 64 << 20  # the text kept between the passes, so small files are read once
 BLOCK = 1 << 20  # bytes pyarrow parses at a time, at first: it grows for a longer row
+# the text the plan pools before it asks its type questions: a dozen pyarrow calls a batch,
+# whatever its size, made 2,000 files of two rows slow; a block's batch is asked at once
+POOLED_BYTES = BLOCK
 # what pyarrow says of a row longer than its block: in the middle, or as the first row
 LONG_ROW = ("straddling object", "CSV parse error: Empty CSV file or block")
 UTF8_MAX = 4  # the most UTF-8 bytes pyarrow's transcoding makes of one byte of the file
@@ -88,7 +91,7 @@ def read(inputs: Sequence[Input], options: CsvOptions, config: FilesConfig, warn
     plan: _Plan | None = None
     kept = _Kept(KEPT_BYTES)
     for item in inputs:
-        file = _File(item, options, config.max_csv_row_bytes)
+        file = _File(item, options, config.max_csv_row_bytes, config.max_csv_columns)
         with file.held():
             file.read_header()
             if plan is None:
@@ -191,8 +194,8 @@ class _File:
     block at a time, which grows (doubling, up to `limit` bytes) when a row is longer: a read
     that met one starts again, past the rows it gave."""
 
-    def __init__(self, item: Input, options: CsvOptions, limit: int) -> None:
-        self.item, self.options, self.limit = item, options, limit
+    def __init__(self, item: Input, options: CsvOptions, limit: int, max_columns: int) -> None:
+        self.item, self.options, self.limit, self.max_columns = item, options, limit, max_columns
         self.block = min(BLOCK, limit)
         name = codecs.lookup(options.encoding).name
         # pyarrow reads UTF-8 itself (a BOM included); other encodings through Python's codec
@@ -224,6 +227,8 @@ class _File:
         pass, while it is held."""
         unclosed = _decode_strictly(self.item, self._view(), self.options)
         self.count = self._count()
+        if self.count > self.max_columns:  # before pyarrow holds an array of each
+            raise self._too_wide()
         if unclosed:
             raise self._unclosed()
         self.header = self._header() if self.options.header else None
@@ -471,6 +476,16 @@ class _File:
             "it, raise the limit: toft.init(files=FilesConfig(max_csv_row_bytes=N)).",
         )
 
+    def _too_wide(self) -> HandlerError:
+        return HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "CSV_TOO_WIDE",
+            f"{self.item.label}: {self.count:,} columns, more than the {self.max_columns:,} "
+            "FilesConfig max_csv_columns lets a file have",
+            "Check the delimiter and that the file is the one you meant; to read it, raise the "
+            "limit: toft.init(files=FilesConfig(max_csv_columns=N)).",
+        )
+
     def _bad_row(self, row: Any) -> HandlerError:
         where = "the header has" if self.options.header else "the first row has"
         at = f", row {row.number}" if row.number is not None else ""
@@ -548,8 +563,8 @@ class _Stats:
 
 class _Plan:
     """Each column's type: from `types` when given, else from every file's values, added a
-    batch at a time. The columns are the first file's; a name `types` gives that it has not
-    is COLUMN_NOT_FOUND."""
+    batch at a time and asked of in pools of POOLED_BYTES. The columns are the first file's;
+    a name `types` gives that it has not is COLUMN_NOT_FOUND."""
 
     def __init__(self, first: _File, options: CsvOptions) -> None:
         self.names, self.options = first.names, options
@@ -557,17 +572,34 @@ class _Plan:
             if name not in self.names:
                 raise no_typed_column(first.item.label, name, self.names, "csv")
         self.stats = {n: _Stats() for n in self.names if n not in options.types}
+        self._pool: list[pa.RecordBatch] = []
+        self._pooled = 0
 
     def add(self, batch: pa.RecordBatch) -> None:
-        """Narrow each column's stats by the batch's values: every column at once, a pyarrow
-        call per question asked of the batch, never per column (a CSV of 100,000 columns
-        took 2.4 ms a column)."""
+        """Pool the batch's values (any file's: each has the first file's columns), and narrow
+        the stats once the pool holds POOLED_BYTES."""
+        if not self.stats:
+            return
+        self._pool.append(batch)
+        self._pooled += batch.nbytes
+        if self._pooled >= POOLED_BYTES:
+            self._ask()
+
+    def _ask(self) -> None:
+        """Narrow each column's stats by the pooled values: every column at once, a pyarrow
+        call per question asked, never per column (a CSV of 100,000 columns took 2.4 ms a
+        column)."""
         import pyarrow as pa
 
-        stats = list(self.stats.values())
-        if not stats:
+        pool, self._pool, self._pooled = self._pool, [], 0
+        if not pool:
             return
-        values = _Stacked.of([batch.column(n) for n in self.stats])
+        stats = list(self.stats.values())
+        if len(pool) == 1:  # a block's batch: no copy (100,000 columns are 100,000 calls)
+            columns = [pool[0].column(n) for n in self.stats]
+        else:
+            columns = [pa.concat_arrays([b.column(n) for b in pool]) for n in self.stats]
+        values = _Stacked.of(columns)
         for i in values.present:
             stats[i].seen = True
         for kind, pattern in PATTERNS.items():
@@ -596,6 +628,7 @@ class _Plan:
                     stats[i].kinds.discard(kind)
 
     def decide(self, warn: Warn) -> dict[str, pa.DataType]:
+        self._ask()  # what is pooled still
         plan: dict[str, pa.DataType] = {}
         kept: list[str] = []
         for name in self.names:
