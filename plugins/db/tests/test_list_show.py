@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 
 from toft.api import Rows
+from toft.core.scoped_paths import OutsidePath
+from toft.core.tenant import toft_home
 from toft.testing import add_profile
 from toft_db import reports
 
@@ -233,6 +235,63 @@ def test_a_file_changed_while_it_is_read_is_refused(s, tmp_path, monkeypatch):
     monkeypatch.setattr(reports, "list_report", written_meanwhile)
     error = failed(s.dispatch("db.list", profile="wal"), "DB_CHANGED")
     assert str(wal) not in error.message + error.hint
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "PRAGMA query_only = OFF",  # what read-only rests on, turned off by the SQL it guards
+        "ATTACH DATABASE 'file:{victim}?mode=rwc' AS w",  # another file, opened to write
+        "VACUUM INTO '{victim}'",  # a copy written elsewhere: an ATTACH to SQLite
+        "INSERT INTO orders (amount) VALUES (1)",
+        "UPDATE orders SET note = 'x'",
+        "DELETE FROM orders",
+        "CREATE TABLE more (a)",
+        "CREATE TEMP TABLE scratch (a)",
+        "DROP VIEW big",
+        "ALTER TABLE orders ADD COLUMN extra",
+        "CREATE INDEX more_amount ON orders (note)",
+        "ANALYZE",
+        "REINDEX",
+        "PRAGMA journal_mode = WAL",
+        "PRAGMA user_version = 3",
+        "PRAGMA wal_checkpoint",  # a pragma that acts, with no value
+        "PRAGMA optimize",
+    ],
+)
+def test_the_sqlite_connection_itself_refuses_every_change(tmp_path, app_db, sql):
+    """The connection a caller's SQL will run on (ticket 71's fetch) refuses every change
+    itself: `query_only` alone is turned off by a plain PRAGMA, and an ATTACH opens another
+    file to write. The engine is driven directly: no operation takes SQL yet."""
+    from toft_db.types import sqlite as engine
+
+    victim = (tmp_path / "made.db").as_posix()
+    database = OutsidePath(app_db).bound(toft_home(), "acme", "database")
+    before = _folder(app_db)
+    with engine.opened(database, "local") as db:
+        # the authorizer's refusal, in SQLite's words (an ATTACH: "authorization denied")
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized|authorization denied"):
+            db.connection.execute(sql.format(victim=victim))
+        assert db.connection.execute("PRAGMA query_only").fetchone() == (1,)
+    assert _folder(app_db) == before and not (tmp_path / "made.db").exists()
+
+
+def test_the_sqlite_connection_still_reads(app_db):
+    from toft_db.types import sqlite as engine
+
+    database = OutsidePath(app_db).bound(toft_home(), "acme", "database")
+    with engine.opened(database, "local") as db:
+        run = db.connection.execute
+        assert run("SELECT count(*) FROM orders JOIN big USING (id)").fetchone() == (0,)
+        assert [r[1] for r in run("PRAGMA main.table_xinfo('orders')")] == ["id", "amount", "note"]
+        assert [r[1] for r in run("SELECT * FROM pragma_table_info('orders')")][0] == "id"
+        assert run("PRAGMA user_version").fetchone() == (0,)
+        assert run(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3) "
+            "SELECT max(i) FROM n"
+        ).fetchone() == (3,)
+        run("SAVEPOINT a")
+        run("RELEASE a")
 
 
 def test_a_file_that_is_no_database_is_refused(s, tmp_path):

@@ -4801,6 +4801,20 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
   - Rejected: copying the file (and its -wal) into the call's temp scope and opening the
     copy. It would read every write, but it costs a whole copy of a file that may be large
     for a list of names, and the two files copied one after the other can disagree.
+- **The connection refuses changes itself** *(ticket 70's review)*, since SQL run on it can
+  undo what opened it read-only:
+  - SQLite: `query_only` is turned off by a plain `PRAGMA query_only = OFF`, and
+    `ATTACH 'file:X?mode=rwc'` (or `VACUUM INTO`, an ATTACH to SQLite) writes another file.
+    An authorizer (`set_authorizer`) allows reads alone: SELECT, reading a table, functions
+    (extensions are never enabled), recursive CTEs, transactions and savepoints, and the
+    pragmas that only read (`table_info` and its kin; `user_version` and other settings read
+    bare). It refuses every other action, an unknown one included.
+  - PostgreSQL: the login's `default_transaction_read_only=on` guards db's own catalog
+    queries only. Any statement can turn it off (`SET default_transaction_read_only = off`,
+    `BEGIN READ WRITE`), so a call that runs the caller's SQL (`db.fetch_*`, ticket 71)
+    needs a real guard: a login whose role may only read, or the session's settings
+    refused (a `SET` or `RESET` of it, `BEGIN READ WRITE`, `SET TRANSACTION READ WRITE`),
+    decided there.
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 

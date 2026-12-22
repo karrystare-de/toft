@@ -708,7 +708,12 @@ What it can't see, so a review must:
 - a method of an object a library made (`frame.to_csv(root + "/x.csv")`): only functions
   reached through an import are checked for text paths;
 - what a library does with a form it is given: it opens the path again itself (see the race
-  above).
+  above);
+- `read_only_uri` rebound (`read_only_uri = other`, or another function imported under that
+  name): `sqlite3.connect(read_only_uri(form), uri=True)` counts as a read by the name;
+- SQL run on a connection it allowed: an `ATTACH` or a `PRAGMA query_only = OFF` writes
+  through a connection opened to read. The checker sees the open, never the SQL; a
+  connection that runs a caller's SQL refuses changes itself (db's SQLite authorizer).
 
 ## Contracts
 

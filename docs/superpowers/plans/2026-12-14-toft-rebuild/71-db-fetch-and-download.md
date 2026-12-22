@@ -49,3 +49,13 @@ list, show
 - [ ] Unit tests run through the inline executor with fake drivers; an integration test per
       engine (`oracle`, `postgres`) runs a real fetch and a real download.
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22, from ticket 70's review: a fetch runs the caller's SQL, which can undo a
+  read-only open. On SQLite the connection's authorizer already refuses every change (ATTACH,
+  `PRAGMA query_only = OFF`, writes; see the design, db). On PostgreSQL the login's
+  `default_transaction_read_only=on` is no guard: a plain `SET default_transaction_read_only
+  = off` or `BEGIN READ WRITE` turns it off. The fetch needs a real one: a login whose role
+  may only read, or those statements refused before they reach the server. Decide which, and
+  test that a write through the caller's SQL is refused.

@@ -49,7 +49,8 @@ Plugin `toft-db` (import `toft_db`), module `db`.
     folder, checked in main when the call is planned).
 - **An SQLite file is read, never changed.** It is opened read-only and immutable, so
   nothing is made beside it: no -wal or -shm file, even for a database in WAL mode, and
-  no lock. The trade-off: the file alone is read. Writes another program still holds in
+  no lock. The connection itself refuses every statement but a read (an ATTACH, a write,
+  a pragma that changes a setting). The trade-off: the file alone is read. Writes another program still holds in
   its -wal or -journal file are not read, and the call warns `DB_WRITES_NOT_READ`; run
   it again once that program has closed the file. A file changed while it is read is
   refused (`DB_CHANGED`): run it again.

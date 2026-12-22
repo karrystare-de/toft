@@ -2,7 +2,9 @@
 
 The file comes as an outside path (`db.sqlite`'s `database`) and is someone else's, so it is
 read and nothing beside it is made or changed: it is opened through its read form, read-only
-and immutable (`mode=ro&immutable=1`, then `query_only`). SQLite then makes no -wal or -shm
+and immutable (`mode=ro&immutable=1`, then `query_only`), and an authorizer on the connection
+refuses every statement but a read, so no SQL run on it can turn either off, ATTACH another
+file or change a setting. SQLite then makes no -wal or -shm
 file and takes no lock, at a cost: it reads the file alone, so writes another program still
 holds in a -wal or -journal file beside it are not read (DB_WRITES_NOT_READ says so), and a
 file that changes during the read is refused (DB_CHANGED), as its pages could mix old and
@@ -32,6 +34,27 @@ _LISTED = ("table", "view", "trigger")
 _WITH_COLUMNS = ("table", "view")
 # where SQLite keeps writes beside a file until it copies them in: WAL mode, rollback mode
 _BESIDE = ("-wal", "-journal")
+# what SQL on the connection may do (`_refuse_changes`): read, and nothing else
+_READS = frozenset(
+    {
+        sqlite3.SQLITE_SELECT,
+        sqlite3.SQLITE_READ,
+        sqlite3.SQLITE_FUNCTION,  # load_extension stays refused: extensions are never enabled
+        sqlite3.SQLITE_RECURSIVE,
+        sqlite3.SQLITE_TRANSACTION,
+        sqlite3.SQLITE_SAVEPOINT,
+    }
+)
+# pragmas that only read: these take an object's name; _READ_SETTINGS are read bare only
+_READ_PRAGMAS = frozenset(
+    {"table_info", "table_xinfo", "table_list", "index_list", "index_info", "index_xinfo"}
+    | {"foreign_key_list"}
+)
+_READ_SETTINGS = frozenset(
+    {"database_list", "collation_list", "encoding", "page_size", "page_count"}
+    | {"freelist_count", "user_version", "application_id", "schema_version", "data_version"}
+    | {"query_only"}
+)
 
 
 @contextlib.contextmanager
@@ -47,6 +70,7 @@ def opened(database: OutsidePath, profile: str) -> Iterator[SqliteDatabase]:
         raise _refused(profile, exc) from None
     try:
         conn.execute("PRAGMA query_only = ON")
+        conn.set_authorizer(_refuse_changes)  # a plain PRAGMA turns query_only off
         yield SqliteDatabase(conn)
     except (sqlite3.Error, HandlerError) as exc:
         if _stamp(path) != before:
@@ -73,6 +97,18 @@ def writes_not_read(database: OutsidePath, profile: str) -> Issue | None:
         "Run it again once that program has closed the file, or has copied its writes in "
         "(PRAGMA wal_checkpoint in WAL mode).",
     )
+
+
+def _refuse_changes(
+    action: int, arg1: str | None, arg2: str | None, _db: str | None, _trigger: str | None
+) -> int:
+    """SQLite's authorizer for the connection: it allows reading and nothing else, so no SQL
+    run on it changes the file or reaches another (ATTACH, which VACUUM INTO is too), turns
+    query_only off or changes a setting. An action not named here is refused."""
+    if action == sqlite3.SQLITE_PRAGMA:
+        reads = arg1 in _READ_PRAGMAS or (arg1 in _READ_SETTINGS and arg2 is None)
+        return sqlite3.SQLITE_OK if reads else sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK if action in _READS else sqlite3.SQLITE_DENY
 
 
 def _changed(profile: str) -> HandlerError:
@@ -109,6 +145,12 @@ class SqliteDatabase:
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
+
+    @property
+    def connection(self) -> sqlite3.Connection:
+        """The open connection, which refuses every change itself (`_refuse_changes`): a
+        caller's SQL runs on it."""
+        return self._conn
 
     def access(self) -> Access:
         # the one trivial call reads the file's header: a file that is no database fails here
