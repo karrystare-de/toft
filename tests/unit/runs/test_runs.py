@@ -4,6 +4,7 @@ the owner reaches it; the logs are in test_logs.py."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -12,12 +13,15 @@ import subprocess
 import sys
 import warnings
 from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
 
 import toft
 from toft.cli import main
-from toft.runs import RunsConfig
+from toft.contracts import ExecutionResult, Status
+from toft.dispatch import RunLog, RunStart
+from toft.runs import RunHistory, RunsConfig
 from toft.runs.catalog import RunCatalog, pid_alive
 from toft.session import Session
 
@@ -26,6 +30,21 @@ from .conftest import LEAK, MARKER, VAULT_SECRET, Login, catalog_bytes, err, ok,
 
 def log(s, run_id: str) -> dict:
     return ok(s.dispatch("runs.log", run_id=run_id))
+
+
+# a run as the Dispatcher records it when it starts, but for its id
+START: dict[str, Any] = {
+    "operation": "probe.ok",
+    "module": "probe",
+    "safety_tier": "S0",
+    "caller": None,
+    "parent_run_id": None,
+    "tenant": "acme",
+    "level": "tenant",
+    "environment": None,
+    "session_id": "01JSESSION0000000000000000",
+    "params": {},
+}
 
 
 # -- every dispatch is a run ------------------------------------------------------------------
@@ -93,6 +112,45 @@ def test_child_runs_carry_their_parents_id(s):
     child = show(s, kids[0]["run_id"])
     assert child["parent_run_id"] == top.run_id and child["caller"] == "probe"
     assert show(s, kids[2]["run_id"])["parent_run_id"] == kids[1]["run_id"]
+
+
+def succeeded(run_id: str) -> ExecutionResult:
+    return ExecutionResult(run_id=run_id, operation="probe.ok", status=Status.SUCCESS)
+
+
+@pytest.mark.parametrize("keeps", [0, 1000], ids=["no logs kept", "logs kept"])
+def test_only_the_end_of_a_call_folds_what_it_recorded_into_the_catalog(home, keeps):
+    """A child is recorded while its caller may hold its own catalog's lock (`pipeline.save`
+    does). Each record opens the catalog alone, and the last one to close it folds the -wal
+    file in and deletes it: two flushes, and one more for the next record, which makes the
+    file again. So a call's records leave the file for the call's end to fold in."""
+    wal = home / "tenants" / "acme" / "catalogs" / "runs.sqlite-wal"
+    seen: list[bool] = []
+
+    class Watched(RunHistory):
+        def started(self, run):
+            super().started(run)
+            seen.append(wal.exists())
+
+        def finished(self, result, **kw):
+            super().finished(result, **kw)
+            seen.append(wal.exists())
+
+    with toft.init(tenant="acme", runs=RunsConfig(max_log_bytes=keeps)) as s:
+        history = Watched(s.context, RunsConfig(max_log_bytes=keeps))
+        call, child = RunStart(**START, run_id="01CALL"), RunStart(**START, run_id="01CHILD")
+        history.started(call)
+        history.started(dataclasses.replace(child, parent_run_id="01CALL"))
+        history.finished(succeeded("01CHILD"))
+        log = RunLog("said\n", 5) if keeps else None
+        history.finished(succeeded("01CALL"), log=log)
+
+    assert seen == [True, True, True, False]
+    ended = "SELECT id, status FROM runs WHERE id LIKE '01C%' ORDER BY id"
+    assert [tuple(r.values()) for r in rows(home, ended)] == [
+        ("01CALL", "success"),
+        ("01CHILD", "success"),
+    ]
 
 
 def test_a_read_of_personal_is_in_the_tenants_history_at_the_personal_level(s, home):

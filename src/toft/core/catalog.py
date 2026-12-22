@@ -1,9 +1,13 @@
 """Catalogs: a module's own SQLite file, migrated in numbered steps.
 
+A new file is made whole beside its place, flushed to disk once and moved in (`Catalog._make`),
+so several processes that open a new catalog at once never wait for each other, and one killed
+on the way leaves no half-made file.
+
 `PRAGMA user_version` counts the migrations a file has. Opening reads it first and takes the
-write lock only when the file is behind; each missing migration then runs in its own
-`BEGIN IMMEDIATE`, which reads the version again under the lock, so two processes opening a
-new file never apply one twice, and opening an up-to-date file never waits for a writer.
+write lock only when the file is behind (an older toft made it); each missing migration then
+runs in its own `BEGIN IMMEDIATE`, which reads the version again under the lock, so two
+processes never apply one twice, and opening an up-to-date file never waits for a writer.
 
 No error a catalog raises quotes SQLite's text: SQLite puts values in some of its messages
 (an FTS5 query, a JSON path, a trigger's `RAISE`), so each error names the file and SQLite's
@@ -12,6 +16,8 @@ error code instead, and the error SQLite raised is chained to nothing.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import functools
 import os
 import sqlite3
@@ -20,15 +26,22 @@ import urllib.parse
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path, PurePath
-from typing import Any, Protocol, Self, overload
+from typing import IO, Any, Protocol, Self, overload
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.scoped_paths import ReadOnlyPath
+from toft.core.locks import DENIED_POLL_S, DENIED_S, MAKE_TRIES, drop, try_lock, unlock
+from toft.core.scoped_paths import ReadOnlyPath, move_new_file
 
 BUSY_TIMEOUT_MS = 5000
 # How hard each commit is flushed to disk (PRAGMA synchronous). FULL survives a power cut. The
 # root conftest.py sets OFF: tests never need that, and the flushes were most of their time.
 SYNCHRONOUS = "FULL"
+# A new catalog is made in a file `.new-<id>` beside its place, while its maker holds the lock
+# `.new-<id>.lock`. The OS drops the lock when the maker's process ends, so a file whose lock is
+# free is what a dead one left (`_remove_abandoned`).
+_NEW = ".new-"
+_LOCK = ".lock"
+_FILES = ("", "-journal", "-wal", "-shm")  # a catalog's file, and what SQLite makes beside it
 
 type Row = dict[str, Any]
 # An error's SQLite code (0 when it has none) and name (SQLITE_ERROR) to its refusal.
@@ -147,6 +160,13 @@ class Catalog:
             self._con.close()
             self._con = None
 
+    def leave_wal(self) -> None:
+        """Closing this catalog leaves the -wal file beside it, with what was written, for a
+        later one to fold in. Otherwise the last to close it folds the file in and deletes
+        it, which flushes twice, and the next write makes it again, which flushes once more:
+        too much for a short write that others follow while another catalog's lock is held."""
+        self._connection().setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+
     # -- refusals: one place decides which code an error gets ---------------------------------
 
     def _attempt[T](self, work: Callable[[], T], failed: Refusal) -> T:
@@ -257,9 +277,37 @@ class Catalog:
         if self.read_only:
             return self._connect_read_only()
         os.makedirs(self.path.parent, mode=0o700, exist_ok=True)
-        if not self.path.exists():  # private before SQLite writes anything into it
-            os.close(os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600))
+        _remove_abandoned(self.path.parent)
+        if not self.path.exists():
+            self._make()
         return sqlite3.connect(self.path, autocommit=True)
+
+    def _make(self) -> None:
+        """Make the new catalog: whole, in a file beside its place, flushed to disk once and
+        then moved in. So no process waits for another that makes it too, none sees a half of
+        it, and one killed on the way leaves none. Several may make it at once: the first one
+        moved in is the catalog, and the others drop theirs."""
+        # a link that leads nowhere yet: what it leads to is made, there, and the link stays
+        place = Path(os.path.realpath(self.path)) if self.path.is_symlink() else self.path
+        with _new_file(place.parent) as made:
+            con = sqlite3.connect(made, autocommit=True)
+            try:
+                self._set_up(con, "OFF")  # nobody has it yet: it is flushed whole, below
+                con.execute("PRAGMA journal_mode = MEMORY")
+                self._migrate(con)
+                self._use_wal(con)  # last, so no -wal file holds a part of it
+            finally:
+                con.close()
+            if SYNCHRONOUS != "OFF":
+                # Before the move: after a power cut the name leads to a whole file or to none.
+                # The folder needs no flush here: the first commit to come flushes it as well,
+                # as SQLite does with each -wal file it makes.
+                with open(made, "r+b") as fh:
+                    os.fsync(fh.fileno())
+            if not _move_in(made, place):
+                # No hard links there, and a move could replace a catalog that came a moment
+                # before: it is made in its place, under SQLite's own lock.
+                _make_private_file(place)
 
     def _connect_read_only(self) -> sqlite3.Connection:
         if not self.path.is_file():  # a read never makes the file
@@ -275,19 +323,25 @@ class Catalog:
         return sqlite3.connect(read_only_uri(self.path.absolute()), uri=True, autocommit=True)
 
     def _prepare(self, con: sqlite3.Connection) -> None:
-        con.row_factory = sqlite3.Row
-        con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
-        con.execute("PRAGMA foreign_keys = ON")
         if self.read_only:
+            self._set_up(con, None)
             con.execute("PRAGMA query_only = ON")
             self._refuse_outdated(con)
             return
         # Before the first write, which turns WAL on: that one is flushed by this setting too.
-        con.execute(f"PRAGMA synchronous = {SYNCHRONOUS}")
+        self._set_up(con, SYNCHRONOUS)
         self._use_wal(con)
-        if self.SECURE_DELETE:
-            con.execute("PRAGMA secure_delete = ON")
         self._migrate(con)
+
+    def _set_up(self, con: sqlite3.Connection, synchronous: str | None) -> None:
+        """What a connection keeps for itself; `synchronous` is None for one that only reads."""
+        con.row_factory = sqlite3.Row
+        con.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        con.execute("PRAGMA foreign_keys = ON")
+        if synchronous is not None:
+            con.execute(f"PRAGMA synchronous = {synchronous}")
+            if self.SECURE_DELETE:
+                con.execute("PRAGMA secure_delete = ON")
 
     def _use_wal(self, con: sqlite3.Connection) -> None:
         if con.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
@@ -307,7 +361,7 @@ class Catalog:
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "CATALOG_WAL_UNAVAILABLE",
-                f"{self.path.name} cannot use SQLite's WAL mode here (it stayed in {mode} mode)",
+                f"{self.path.name} cannot use SQLite's WAL mode here",
                 "Keep TOFT_HOME on a local disk: WAL needs shared memory, which a network "
                 "share does not give.",
             )
@@ -425,6 +479,84 @@ class Catalog:
 
         found = self._attempt(fetch, self._statement_failed)
         return None if found is None else _typed(found, row)
+
+
+# -- making a new catalog ---------------------------------------------------------------------
+
+
+def _make_private_file(path: Path) -> None:
+    """An empty file at `path`, unless one is there: private (0600) before SQLite writes
+    anything into it, or into the files it makes beside it, which take its mode."""
+    os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+
+
+@contextmanager
+def _new_file(beside: Path) -> Iterator[Path]:
+    """A new private file in `beside` to make a catalog in, gone when the block ends unless it
+    was moved. Its lock is held from before it is there until after it is gone (`_NEW`)."""
+    for _ in range(MAKE_TRIES):
+        made = beside / f"{_NEW}{os.urandom(4).hex()}"
+        lock = try_lock(_lock_of(made))
+        if lock is not None:  # None: another process looked at the lock's new file just then
+            break
+    else:
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+    try:
+        _make_private_file(made)
+        yield made
+    finally:
+        _remove(made, lock)
+
+
+def _lock_of(made: Path) -> Path:
+    return made.with_name(made.name + _LOCK)
+
+
+def _remove(made: Path, lock: IO[bytes]) -> None:
+    """Delete the files a catalog was made in, and then the file of their `lock`, which the
+    caller holds. If one can't go now (Windows: a virus scanner reads it), the lock's file
+    stays too, for the next `_remove_abandoned`."""
+    kept = False
+    for suffix in _FILES:
+        try:
+            os.unlink(f"{made}{suffix}")
+        except FileNotFoundError:
+            pass
+        except OSError:
+            kept = True
+    if kept:
+        unlock(lock)
+    else:
+        drop(lock, _lock_of(made))
+
+
+def _remove_abandoned(beside: Path) -> None:
+    """Delete what each process that died while it made a catalog in `beside` left there. One
+    still at work holds its lock, and keeps its files. It never raises, and never waits for
+    a maker: what can't be deleted now is left for the next open."""
+    with contextlib.suppress(OSError):
+        for name in os.listdir(beside):
+            if name.startswith(_NEW) and name.endswith(_LOCK):
+                with contextlib.suppress(OSError):  # its maker is deleting it
+                    if (lock := try_lock(beside / name)) is not None:
+                        _remove(beside / name.removesuffix(_LOCK), lock)
+
+
+def _move_in(made: Path, place: Path) -> bool:
+    """Move the catalog `made` to its `place`, unless another process's came first. False,
+    with nothing moved, where a move can't promise to replace nothing (`move_new_file`).
+    Windows refuses to move a file someone has open, and a virus scanner reads each new one
+    for a moment: it is tried again for up to DENIED_S."""
+    deadline = time.monotonic() + DENIED_S
+    while True:
+        try:
+            return move_new_file(made, place)
+        except FileExistsError:
+            return True
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline:
+                raise
+        time.sleep(DENIED_POLL_S)
 
 
 def _typed(found: sqlite3.Row, row: Callable[..., Any] | None) -> Any:

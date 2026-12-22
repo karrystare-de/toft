@@ -207,7 +207,11 @@ class RunHistory:
     """The RunStore a tenant session injects (`ModuleSpec.run_store`, through
     `for_session`). Each event opens the catalog briefly, so the store works from any thread
     and holds no lock between runs. `clock` gives the time each event is stamped with (tests
-    pass their own)."""
+    pass their own).
+
+    A run's start, and a child's end, leave the catalog's -wal file for the end of the call to
+    fold in (`Catalog.leave_wal`): one flush each, not four, as a caller may hold the lock of
+    its own catalog over its children (`pipeline.save` does)."""
 
     def __init__(
         self,
@@ -263,6 +267,7 @@ class RunHistory:
                     opener.notebook if opener else None,
                 ),
             )
+            cat.leave_wal()  # for the record of the call's end to fold in
 
     def finished(
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
@@ -317,6 +322,8 @@ class RunHistory:
                 pruned = self._update(cat, *ended, log, moment)
             if pruned:  # the WAL still holds the pruned text: fold it in, empty it
                 cat.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            elif _is_child(cat, run_id):  # its caller may hold a lock, and ends with a record too
+                cat.leave_wal()
 
     def _update(
         self,
@@ -355,6 +362,11 @@ class RunHistory:
             (log_cutoff(moment, self.keep_log_days),),
         )
         return len(pruned)
+
+
+def _is_child(cat: RunCatalog, run_id: str) -> bool:
+    row = cat.one("SELECT parent_run_id FROM runs WHERE id = ?", (run_id,))
+    return row is not None and row["parent_run_id"] is not None
 
 
 def _log_known(cat: RunCatalog, run_id: str) -> bool:
