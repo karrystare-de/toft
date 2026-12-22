@@ -6052,8 +6052,8 @@ can, otherwise in their own runtime.
 
 **Settled when it was built *(ticket 84)*.**
 - **One op, one implementation.** An op's `select` makes the SELECT for a run's step and for the
-  direct function; the engine's checks of it are shared too. `OPS` alone gives an op its methods
-  and its direct function, with a signature and help from its `Params` class.
+  direct function, and the engine refuses the same of it in both. `OPS` alone gives an op its
+  methods and its direct function, with a signature and help from its `Params` class.
 - **A table in memory is made what a step's file would hold.** Parquet has fewer types than
   Arrow and DuckDB, so a direct function changes those columns as the file does, going in and
   coming out: a duration is its number, a HUGEINT (a sum of whole numbers) a DOUBLE, an ENUM
