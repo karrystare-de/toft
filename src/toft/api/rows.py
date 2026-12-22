@@ -1,5 +1,6 @@
-"""Facade results: `Item` (one record) and `Rows` (a list of records), with a plain table, an
-HTML table for notebooks, Arrow and pandas."""
+"""Facade results: `Item` (one record), `Previewed` (one with a table to show after it) and
+`Rows` (a list of records), with a plain table, an HTML table for notebooks, Arrow and
+pandas."""
 
 from __future__ import annotations
 
@@ -222,6 +223,37 @@ class Item(_Table, Mapping[str, Any]):
                 f"Take one table: {listed} (or .to_pandas()).",
             )
         return [dict(self._data)]
+
+
+class Previewed(Item):
+    """A report with a preview of the rows it is about (`files.show`): it reads as the
+    report's `Item`, a notebook shows the preview below it, and `to_arrow()` and `to_pandas()`
+    give the preview (None when there was nothing to show)."""
+
+    def __init__(
+        self, data: Mapping[str, Any], result: ExecutionResult | None, preview: pyarrow.Table | None
+    ) -> None:
+        super().__init__(data, result)
+        self._preview = preview
+
+    def to_arrow(self) -> pyarrow.Table | None:  # type: ignore[override]
+        return self._preview
+
+    def to_pandas(self) -> Any:
+        return None if self._preview is None else pandas().DataFrame(self._preview.to_pylist())
+
+    def __repr__(self) -> str:
+        report = super().__repr__()
+        return report if self._preview is None else f"{report}\n\n{table_text(self._preview)}"
+
+    def _repr_html_(self) -> str:
+        report = super()._repr_html_()
+        if self._preview is None:
+            return report
+        names = self._preview.column_names
+        rows = self._preview.slice(0, HTML_ROWS).to_pylist()
+        body = [[r.get(c) for c in names] for r in rows]
+        return f"{report}\n{html_table(names, body, self._preview.num_rows - len(rows))}"
 
 
 class Rows(_Table, Sequence[dict[str, Any]]):

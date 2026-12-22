@@ -62,10 +62,13 @@ class NameFinder:
         self._tenantless = tenantless if tenantless is not None else LazyRunner(TenantCommands)
         self.shortcuts = shortcuts_of(specs)
 
-    def names(self, kind: str | None, known: Mapping[str, object] | None = None) -> list[str]:
+    def names(
+        self, kind: str | None, known: Mapping[str, object] | None = None, typed: str = ""
+    ) -> list[str]:
         """The names of type `kind`; `known` holds the values already given for the command
-        being completed, which a name list may need (`NameSource.given`). An operation's
-        name (explain's OPERATION) is one of the operations the CLI knows."""
+        being completed, which a name list may need (`NameSource.given`), and `typed` the
+        start of the name, for a list that takes it. An operation's name (explain's
+        OPERATION) is one of the operations the CLI knows."""
         if kind == OPERATION_NAMES:
             return sorted(self._needs_tenant)
         source = self._sources.get(kind) if kind else None
@@ -75,6 +78,9 @@ class NameFinder:
         if any(not isinstance(known.get(name), str) for name in source.given):
             return []
         params = {**source.params, **{name: known[name] for name in source.given}}
+        params |= {name: known[name] for name in source.maybe if isinstance(known.get(name), str)}
+        if source.typed is not None:
+            params[source.typed] = typed
         needs_tenant = self._needs_tenant.get(source.operation, True)
         try:
             runner = (self._in_tenant if needs_tenant else self._tenantless).get()
@@ -102,19 +108,25 @@ class NameFinder:
 
 
 def values(
-    f: FieldInfo, finder: NameFinder | None, known: Mapping[str, object] | None = None
+    f: FieldInfo,
+    finder: NameFinder | None,
+    known: Mapping[str, object] | None = None,
+    typed: str = "",
 ) -> list[str]:
     """What a field takes, to list: a Literal's choices, else the known names of its type
-    (`known`: the values given so far, which some name lists need)."""
+    (`known`: the values given so far, which some name lists need; `typed`: the start of the
+    value, for a list that takes it)."""
     if f.choices:
         return [str(c) for c in f.choices]
-    return finder.names(f.complete, known) if finder is not None else []
+    return finder.names(f.complete, known, typed) if finder is not None else []
 
 
-def _completions(f: FieldInfo, finder: NameFinder, known: Mapping[str, str]) -> list[str]:
+def _completions(
+    f: FieldInfo, finder: NameFinder, known: Mapping[str, str], typed: str
+) -> list[str]:
     """Values to offer on Tab: choices, known names and the shortcut words filled for them."""
     filled = [w for w in SHORTCUT_WORDS if filling(finder.shortcuts, w, f.complete)]
-    return values(f, finder, known) + filled
+    return values(f, finder, known, typed) + filled
 
 
 def _join_equals(words: list[str]) -> list[str]:
@@ -211,12 +223,12 @@ def _for_operation(
             else:
                 listed.append(w)
     if prev in valued:
-        return _completions(valued[prev], finder, known)
+        return _completions(valued[prev], finder, known, cur)
     if cur.startswith("-"):  # before `--`, an option is toft's
         return operation_flags(info, fields)
     if used == len(positional) or positional[used].rest:
         return []  # a word passed on is the tool's
-    return [c for c in _completions(positional[used], finder, known) if c not in listed]
+    return [c for c in _completions(positional[used], finder, known, cur) if c not in listed]
 
 
 def complete(words: list[str], ops: list[OperationInfo], specs: Iterable[ModuleSpec]) -> list[str]:

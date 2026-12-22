@@ -163,21 +163,18 @@ class SqliteRows:
         self.close()
 
     def batches(self, warnings: list[Issue], first: int | None = None) -> Iterator[pa.RecordBatch]:
-        """The rows, FETCH_ROWS at a time (no more than `first`); one empty batch with the
-        columns for none. Each column's type comes from the storage classes of the rows the
+        """The columns as a batch of no rows, then the rows, FETCH_ROWS at a time (no more than
+        `first`). Each column's type comes from the storage classes of the rows the
         call reads first (`first`; every row when None), read before the rows are; a column
         of mixed classes is text (SQLITE_MIXED_TYPES, added to `warnings`)."""
         assert self._conn is not None, "batches() after close()"
         done = False
         try:
             select, columns = self._typed(first, warnings)
-            cur = self._conn.execute(select, self._binds)
-            sent, size = False, fetch_size(FETCH_ROWS, first)
+            yield arrow.columns_batch(columns)
+            cur, size = self._conn.execute(select, self._binds), fetch_size(FETCH_ROWS, first)
             while fetched := cur.fetchmany(size):
                 yield arrow.batch_of(fetched, columns)
-                sent = True
-            if not sent:
-                yield arrow.empty_batch(columns)
             done = True
         except sqlite3.Error as exc:
             raise self._watch.failed(exc) from None

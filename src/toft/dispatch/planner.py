@@ -54,6 +54,7 @@ from toft.core.classification import Classification, check_classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
+from toft.core.names import same_name_key
 from toft.core.params import Params, parse
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
@@ -828,8 +829,8 @@ def _refuse_shared_names(names: Sequence[str]) -> None:
     in any case, where the file system folds it), named by their places."""
     seen: dict[str, int] = {}
     for place, name in enumerate(names, start=1):
-        key = unicodedata.normalize("NFC", name)  # storage composes every name
-        key = key.casefold() if files.NAMES_FOLD_CASE else key
+        composed = unicodedata.normalize("NFC", name)  # storage composes every name
+        key = same_name_key(name) if files.NAMES_FOLD_CASE else composed
         if key in seen:
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,

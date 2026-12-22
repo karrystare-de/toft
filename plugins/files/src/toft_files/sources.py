@@ -25,6 +25,7 @@ from toft.core.classification import Classification, strictest
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import name_problem
+from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.dispatch import Request
 from toft.dispatch.fetch import Ask
@@ -285,17 +286,45 @@ def in_scope(params: SourceParams, locator: Locator) -> Found:
     return Found((item,), params.source_format(), level_)
 
 
-def refuse_lake(answer: Mapping[str, Any]) -> None:
+def one_file(params: SourceParams, locator: Locator, reads: str) -> tuple[Input, Classification]:
+    """The one file `params` names in a scope, and its level, refused as `in_scope` refuses
+    it, whatever its format (files.show looks at any file). A pattern is INVALID_PARAMS:
+    `reads` says what the operation does with its one file ("show looks at")."""
+    params.check()  # a name that is empty, or holds a folder
+    found = place(params, locator)
+    refuse_lake(found.answer)
+    if is_pattern(params, found):
+        name = str(params.name)
+        exact = ""
+        if name_problem(name) is None and _file(params, found).is_link():
+            exact = f"{name!r} is a link, never followed for a name holding `*`, `?` or `[`. "
+        elif "[" in name:
+            exact = f"No file is named exactly {name!r}, and `[` starts a pattern. "
+        raise _invalid(
+            f"`name` {name!r} is a pattern, and {reads} one file",
+            f"{exact}Name one file; to list the files it matches: toft storage search "
+            f"--scope {params.scope} --name '{name}'",
+        )
+    return _one(params, found)
+
+
+READ_LAKE = (
+    "its files are the versions of its tables, deleted rows included until they are vacuumed",
+    "Read the table instead: toft dataset fetch-all ALIAS.TABLE (toft dataset tables lists them).",
+)
+
+
+def refuse_lake(answer: Mapping[str, Any], why: tuple[str, str] = READ_LAKE) -> None:
     """LAKE_FILES_REFUSED when `storage.path`'s `answer` is in a lake: its files are its
-    tables' versions."""
+    tables' versions. `why` is the message's reason and the hint: a read's by default
+    (files.pack's too); files.unpack's target gives its own."""
     if answer["kind"] == "lake":
+        reason, hint = why
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "LAKE_FILES_REFUSED",
-            f"{answer['scope']} is a lake: its files are the versions of its tables, deleted "
-            "rows included until they are vacuumed",
-            "Read the table instead: toft dataset fetch-all ALIAS.TABLE (toft dataset tables "
-            "lists them).",
+            f"{answer['scope']} is a lake: {reason}",
+            hint,
         )
 
 
@@ -331,6 +360,23 @@ def _pattern(params: SourceParams, found: Place) -> Found:
     return Found(inputs, fmt, level_, (skipped,), pattern=True)
 
 
+def too_long(label: str) -> HandlerError:
+    """PATH_TOO_LONG for a file in a scope toft can't open: Windows, with long paths off, says
+    of one past its limit that it is not there, so it is never left out as deleted."""
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "PATH_TOO_LONG",
+        f"{label}: its path is longer than the system allows",
+        LONG_PATHS_HINT,
+    )
+
+
+def is_link(found: os.stat_result) -> bool:
+    """Whether an lstat is a link's, a junction's or another reparse point's, as a scoped
+    path's own `is_link` tells."""
+    return stat.S_ISLNK(found.st_mode) or bool(getattr(found, "st_reparse_tag", 0))
+
+
 def _matching(
     folder: ScopedPath, pattern: str
 ) -> tuple[list[tuple[ScopedPath, os.stat_result]], int]:
@@ -356,9 +402,11 @@ def _matching(
                 raise named(exc, name) from None
         try:
             found = os.lstat(real / name)
-        except FileNotFoundError:  # gone since the folder was listed
-            continue
-        if stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0):
+        except FileNotFoundError as exc:
+            if path_too_long(exc, real / name):  # Windows says it is not there
+                raise too_long(name) from None
+            continue  # gone since the folder was listed
+        if is_link(found):
             links += 1
         elif stat.S_ISREG(found.st_mode):
             entries.append((entry, found))

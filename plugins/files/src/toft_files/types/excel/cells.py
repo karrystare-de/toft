@@ -18,6 +18,22 @@ NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 EXACT = 2**53  # the whole numbers a double holds exactly
 MISFIT = object()  # a value the column's type cannot hold
 _CELL = re.compile(r"^\$?([A-Za-z]{1,3})\$?\d+$")
+# Excel reads _x000D_ in a cell's text as the character with that number, so text that only
+# looks like one has its _ written as _x005F_
+_ESCAPE_LIKE = re.compile(r"_(?=x[0-9A-Fa-f]{4}_)")
+_ESCAPED = re.compile(r"_x005F_(?=x[0-9A-Fa-f]{4}_)")
+
+
+def escaped(text: str) -> str:
+    """`text` as a cell holds it, so that Excel shows it as it is."""
+    return _ESCAPE_LIKE.sub("_x005F_", text)
+
+
+def unescaped(value: Any) -> Any:
+    """A cell's value with `escaped` undone, which openpyxl does for shared text only."""
+    if value.__class__ is str and "_x005F_" in value:
+        return _ESCAPED.sub("_", value)
+    return value
 
 
 class Merges:

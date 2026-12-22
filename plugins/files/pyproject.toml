@@ -1,7 +1,7 @@
 [project]
 name = "toft-files"
 version = "0.1.0"
-description = "Files into Arrow: read CSV, JSON, JSON Lines, Parquet, Excel and XML, from a scope or from outside toft."
+description = "Files in scopes: read and write CSV, JSON, JSON Lines, Parquet, Excel and XML, show a file, pack and unpack archives."
 requires-python = ">=3.12,<3.13"
 dependencies = ["toft"]
 
@@ -18,13 +18,13 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Files"
-summary = "Read files into Arrow: CSV, JSON, JSON Lines, Parquet, Excel and XML, from a scope, a pattern of files or a path outside toft."
+summary = "Read files into Arrow and write them from it (CSV, JSON, JSON Lines, Parquet, Excel and XML), show what a file holds, and pack and unpack archives, in a scope's folders."
 module = "files"
-tags = ["files", "csv", "json", "parquet", "excel", "xml"]
+tags = ["files", "csv", "json", "parquet", "excel", "xml", "zip", "tar"]
 
 [tool.toft.features]
 run = "nothing more: CSV, JSON, JSON Lines and Parquet are read with pyarrow, which toft has"
-excel = "installs openpyxl and defusedxml: read .xlsx and .xlsm workbooks"
+excel = "installs openpyxl and defusedxml: read .xlsx and .xlsm workbooks (main has openpyxl of its own, to write .xlsx)"
 xml = "installs defusedxml: read XML files"
 
 [build-system]

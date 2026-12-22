@@ -117,6 +117,7 @@ from toft.dispatch.handler import (
     RunsIn,
     SafetyTier,
     Tenant,
+    moved_hint,
     value_required_error,
 )
 from toft.dispatch.module import SHORTCUT_WORDS, ModuleSpec
@@ -919,6 +920,8 @@ class Dispatcher:
         refused = self._rules.unknown(None, operation)
         if refused is not None:  # a runtime has only what the ticket needs
             return refused
+        if moved := moved_hint(operation):
+            return _unknown_operation(operation, moved)
         module = operation.split(".")[0]
         names = sorted(self._ops)
         ops = [n for n in names if n.split(".")[0] == module]
@@ -930,12 +933,7 @@ class Dispatcher:
             if ops
             else f"Modules: {', '.join(modules) or '(none registered)'}."
         )
-        return HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "UNKNOWN_OPERATION",
-            f"unknown operation {operation!r}",
-            f"{near} {listing}".lstrip(),
-        )
+        return _unknown_operation(operation, f"{near} {listing}".lstrip())
 
     def _acquire(self, cls: type[Handler], notes: list[Issue]) -> Handler:
         """The handler of `cls`, started on its first call. A failed init is retried on the
@@ -1409,6 +1407,12 @@ def _operation_info(handler: type[Handler]) -> OperationInfo:
         tables={name: dict(columns) for name, columns in handler.tables.items()},
         returns=handler.returns,
         value_required=handler.value_required,
+    )
+
+
+def _unknown_operation(operation: str, hint: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.NOT_FOUND, "UNKNOWN_OPERATION", f"unknown operation {operation!r}", hint
     )
 
 

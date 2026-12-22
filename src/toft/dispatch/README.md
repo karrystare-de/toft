@@ -13,7 +13,8 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
-| `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
+| `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
+| `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
 | `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), `DownloadInto`, the params they share, `fixed_name` / `source_name` / `would_write` for a file whose name only the job learns, and `kept_file`, how a reader finds the file a shortcut kept. |
 | `shortcuts.py` | A fetch that reads one remote file: `RemoteFile`, what a module gives to name its download, and the two child calls made of it. See "Shortcuts: a fetch that downloads its file". |
 | `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`, `port_setting`, `no_secret`), which name the setting and never its value. |
@@ -26,7 +27,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`) but those marked `child_in_runtime`; `BufferedRunStore` keeps the runtime's child runs for main. |
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
-| `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket. |
+| `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket; and `own_temp`, a temp scope of its own for an operation that makes a file in main, discarded however the call ends (`TEMP_NOT_REMOVED` when storage can't). |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 | `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and the command that fixes it (`runtime_name`, `doctor_hint`: `toft runtimes doctor NAME, then toft runtimes reset NAME`). See `src/toft/worker/README.md`. |
 | `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`) and the path a `storage.path` answer carries (`answered_path`): the one `ScopedPath` maker outside storage. |
@@ -131,7 +132,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
-| `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={})`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. The CLI's completion and prompts dispatch it. |
+| `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={}, maybe=(), typed=None)`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. A `maybe` field's value goes along when it is typed (a file's `dir`), and the param `typed` names takes the word typed so far, for a list too long to give whole. The CLI's completion and prompts dispatch it. |
 | `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
 | `facade` | What wraps the module's command group facade (`s.<module>`, `toft.<module>`): the session calls it once with the generic facade and gives what it returns. `None` (the default) gives the generic facade. dataset's adds `s.dataset["alias.table"]`. |
 
@@ -189,7 +190,8 @@ its name, module, safety tier, one-line help (the docstring's first line), `para
 `needs_tenant`, `hidden`, `child_only`, `runs_in`, `dry_run` (whether its params take
 one), and `returns`: a `Returns`, what the call gives beside its report (`REPORT`, the
 default; a fetch's `VALUE`, its Arrow table; `fetch_many`'s `CURSOR`, an open cursor whose
-first batch is the value). The CLI's help, shell completion and the facades' signatures read it, and leave out
+first batch is the value; `PREVIEW`, a table to show after the report, such as `files.show`'s
+first rows, or no value when there is nothing to show). The CLI's help, shell completion and the facades' signatures read it, and leave out
 the hidden and child-only operations.
 
 `Dispatcher.register(spec)` refuses a spec that breaks a rule, registers nothing of it, and
@@ -227,7 +229,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
 - **Params first.** It builds `params_cls` from the call before the handler runs, so a bad
   call fails with `INVALID_PARAMS` and the handler never runs.
 - **Refused before it runs.** An unknown operation is `UNKNOWN_OPERATION`, with a "Did you
-  mean" hint and the module's operations. A `child_only` operation called at the top level is
+  mean" hint and the module's operations; a name debox had (`MOVED_OPERATIONS`) answers with
+  where it went: "storage.write_parquet moved: use files.write". A `child_only` operation called at the top level is
   `CHILD_ONLY`. Without a tenant, an operation that needs one is `TENANT_REQUIRED`, whose
   hint says how to name one; the Dispatcher does not read the tenant list for it, so a
   damaged list cannot change the refusal. In an archived tenant, an `S1` or

@@ -3,7 +3,7 @@
 A small file can declare columns that unpack to gigabytes (a value of 1 MiB in 1,600 rows,
 written without a dictionary, zips to 77 KB): a column chunk over 1 MiB that declares more
 than 100 times its packed size is PARQUET_UNSAFE from the metadata, before a page is read
-(the archives' rule, `archives.expands_too_much`). A batch holds `fetch_size` rows at most,
+(the archives' rule, `listing.expands_too_much`). A batch holds `fetch_size` rows at most,
 and fewer when the row group's rows are large: as many as BATCH_BYTES holds, by the bytes the
 metadata declares a row, so fetch_one never decodes a whole row group.
 """
@@ -11,13 +11,14 @@ metadata declares a row, so fetch_one never decodes a whole row group.
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sizes import human_size
-from toft_files.archives import RATIO, expands_too_much
 from toft_files.configs import FilesConfig
+from toft_files.listing import RATIO, expands_too_much
 from toft_files.reading import Tagged, Warn, opened, same_columns, same_type, unreadable
 from toft_files.sources import Input
 
@@ -53,15 +54,39 @@ def read(
                     target = pa.schema([f.with_nullable(True) for f in file.schema_arrow])
                 else:
                     _match(file.schema_arrow, target, inputs[0], item)
-                for group in range(file.metadata.num_row_groups):
-                    size = _batch_rows(file.metadata.row_group(group), config.fetch_size)
-                    batches = file.iter_batches(batch_size=size, row_groups=[group])
-                    while (batch := _next(batches, item)) is not None:
-                        any_rows = True
-                        columns = batch.select(target.names).columns  # the first file's order
-                        yield index, pa.RecordBatch.from_arrays(columns, schema=target)
+                for batch in _batches(file, config.fetch_size, item):
+                    any_rows = True
+                    columns = batch.select(target.names).columns  # the first file's order
+                    yield index, pa.RecordBatch.from_arrays(columns, schema=target)
     if not any_rows and target is not None:  # no rows at all: the columns still
         yield 0, pa.RecordBatch.from_pylist([], schema=target)
+
+
+@contextmanager
+def footer_and_rows(
+    item: Input, rows: int
+) -> Iterator[tuple[pa.Schema, int, Iterator[pa.RecordBatch]]]:
+    """What files.show shows of a file: its columns and row count, from its footer, and its
+    rows from the first, at most `rows` a batch; refused as a read refuses it."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    with opened(item, CODE) as raw:
+        try:
+            file = pq.ParquetFile(raw)
+        except (pa.ArrowException, OSError) as exc:
+            raise unreadable(CODE, item.label, exc) from None
+        with file:
+            _refuse_unsafe(file.metadata, item)
+            yield file.schema_arrow, file.metadata.num_rows, _batches(file, rows, item)
+
+
+def _batches(file: pq.ParquetFile, rows: int, item: Input) -> Iterator[pa.RecordBatch]:
+    for group in range(file.metadata.num_row_groups):
+        size = _batch_rows(file.metadata.row_group(group), rows)
+        batches = file.iter_batches(batch_size=size, row_groups=[group])
+        while (batch := _next(batches, item)) is not None:
+            yield batch
 
 
 def _refuse_unsafe(metadata: pq.FileMetaData, item: Input) -> None:

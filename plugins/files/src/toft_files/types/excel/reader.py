@@ -71,6 +71,7 @@ from toft_files.types.excel.cells import (
     row_number,
     scan_row,
     text,
+    unescaped,
 )
 
 if TYPE_CHECKING:
@@ -501,7 +502,7 @@ class _Sheet:
             block: list[tuple[Any, ...]] = []
             with self._quiet(), self._library(self._next_row):
                 for row in itertools.islice(self._stream, BLOCK):
-                    block.append(row)
+                    block.append(tuple(map(unescaped, row)))
                     self._taken += 1
             if not block:
                 return

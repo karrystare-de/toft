@@ -93,7 +93,7 @@ A name Windows refuses or changes (`CON`, `nul.txt`, `a.csv.`, `a.csv `, a strea
 A path may write only when it was asked for with `write=True`, which storage grants only to
 the scope's **owner**: a module in its own scope, the dataset module in a lake, and you, at
 the top level, in your own scopes. Every write is atomic: the file is written beside its
-place and moved there with `os.replace`. Anyone else writes with `storage.write_file`; a
+place and moved there in one rename. Anyone else writes with `storage.write_file`; a
 path given to read refuses every write (`PATH_READ_ONLY`). From a tenant session, personal
 is only read: a path into personal refuses every write with `PERSONAL_READ_ONLY`, and
 `write=True` there is refused at once. So is `write=True` in an archived tenant
@@ -108,7 +108,7 @@ file or folder any other way.
 
 `storage.write_file` writes bytes, or moves a staged file into place, in any scope it may
 write in; `storage.mkdir` makes a folder. Each goes through a scoped path and writes
-atomically: the bytes are written beside their place and moved there with `os.replace`.
+atomically: the bytes are written beside their place and moved there in one rename.
 
 ```python
 context.dispatch("storage.write_file", b"id\n1\n", scope="work/q3", path="raw/a.csv")
@@ -128,7 +128,12 @@ where the file came from, `source_name` (a remote file's name, `b:c.csv`): stora
 nothing with it but keep it in the write's params, and the call's `files` rows show it as
 `source` (see the dispatch README, "Files: sources and targets"). `if_exists` is `fail` (the
 default: `FILE_EXISTS`, naming the file and free names), `overwrite` or `skip`; on Windows and
-macOS a name that differs only in case counts as existing. The report has `path`, `scope`,
+macOS a name that differs only in case counts as existing. Only `overwrite` ever replaces a
+file: one that another program writes there while the call runs stays, and the write is
+`FILE_EXISTS` (the move refuses it; on a volume without hard links outside Windows, exFAT for
+one, a file that comes in the instant between the last look and the rename is still
+replaced). A folder, or a link that leads nowhere, is `FILE_EXISTS` whatever `if_exists`
+says. The report has `path`, `scope`,
 `rel_path`, `size`, `sha256` and `action`: `written`, `overwritten` or `skipped` (with the
 size and SHA-256 of what is on disk). `--overwrite` is not a flag: the CLI points at
 `--if-exists overwrite`.
@@ -157,6 +162,40 @@ The tests come in this order, so a dry run says what the write would:
 `toft runs list --where dry_run=true` finds dry runs. `storage.mkdir` takes the same names,
 gate and folder rules, and reports whether it `created` the folder; a folder another program
 holds (Windows) is `RESOURCE_BUSY` for both, with nothing made.
+
+### Many files in one call
+
+`storage.write_files` moves many staged files into a scope in one call, for a module that
+unpacks or gathers many at once (`files.unpack`). It is hidden: the CLI and the facades leave
+it out.
+
+```python
+context.dispatch(
+    "storage.write_files",
+    scope="work/q3",
+    dir="in/2026",
+    names=["a.csv", "d/b.csv"],  # each file's path under `dir`
+    staged=str(folder_in_my_temp_scope),  # holds each file at its name
+    classification="internal",
+)
+```
+
+It takes `write_file`'s tests in the same order, each for every file before the next, so a
+call that is refused has written nothing: every name (`INVALID_NAME`, saying which by its
+place), the gate, the level, every target (`FILE_EXISTS`, whose hint offers `--if-exists` or
+an empty folder, as each file keeps its own path; `NOT_A_FOLDER`), two names for one file or
+a file another name needs as a folder (`INVALID_PARAMS`), and every staged file
+(`NOT_STAGED`, `FILE_NOT_FOUND`; one a skip leaves alone is not needed). Then it moves them
+one by one, and stops at a file that came meanwhile (`FILE_EXISTS`; only `overwrite` replaces
+it). A failure once one is written makes the call **partial**: what was written stays, listed
+in `written`, and the hint says how to trash it, or carry on with `--if-exists overwrite` after
+an `overwrite` and `--if-exists skip` after the others. A failure before that fails the call,
+and a full disk is `DISK_FULL`.
+
+The report has `written` and `skipped` (paths in the scope), `written_count`,
+`skipped_count` and `bytes`; run history keeps the counts and `bytes`, and `names` as how many
+there were. `dry_run=True` needs no staged files and adds `actions`, what each file's write
+would do. Moving 2,000 files takes about 10 seconds on Windows, testing them under one.
 
 ## Copying in
 
@@ -258,6 +297,11 @@ and `truncated` says when it did. A search never enters a folder link or junctio
 a file link only when it stays in its scope (`skipped_links` counts the rest). It skips
 `.git`, `.venv`, `node_modules` and `__pycache__`. A search of every scope leaves out
 runtimes and the store; naming one searches it. A temp scope is `TEMP_MANAGED`.
+
+`storage.entries` is hidden: the shell's Tab asks it for the paths in one folder of a scope
+that start with what is typed, 200 at most (`truncated` says when there are more). A folder's
+path ends in `/`. A link that leaves the scope is left out, and so is a dotted name until its
+dot is typed.
 
 ## Module scopes
 

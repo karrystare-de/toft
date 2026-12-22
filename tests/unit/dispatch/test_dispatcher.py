@@ -403,6 +403,13 @@ def test_an_unknown_operation_suggests_the_closest(tenant):
     assert e.code == "UNKNOWN_OPERATION" and "(none registered)" in e.hint
 
 
+def test_an_operation_that_moved_says_where(tenant):
+    """debox's storage.write_parquet: a person is sent to files.write, not to a close name."""
+    e = err(make(tenant).dispatch("storage.write_parquet", scope="work", path="a.parquet"))
+    assert e.code == "UNKNOWN_OPERATION"
+    assert e.hint == "storage.write_parquet moved: use files.write (s.files.write(table, ...))"
+
+
 def test_an_unexpected_exception_names_its_type_only(tenant, store, marker):
     res = make(tenant, store).dispatch("a.boom", dsn=f"oracle://scott:{marker}@db")
     e = err(res)

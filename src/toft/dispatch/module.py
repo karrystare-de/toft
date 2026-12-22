@@ -24,7 +24,10 @@ class NameSource:
     the records whose fields hold the values in `where` count (`{"status": "active"}`). It
     runs with `params` (none by default: `{"type": "profile"}` lists one artifact type), and
     the values of the `given` fields already typed for the command being completed (a
-    project's tasks need its `scope`); with one of them not typed yet, there are no names."""
+    project's tasks need its `scope`); with one of them not typed yet, there are no names. A
+    `maybe` field's value goes along when it is typed. For names too many to list, the
+    param `typed` takes the word as it is typed so far, and the operation lists those that
+    start with it."""
 
     operation: str
     key: str
@@ -32,6 +35,8 @@ class NameSource:
     where: Mapping[str, Any] = MappingProxyType({})
     given: tuple[str, ...] = ()
     params: Mapping[str, Any] = MappingProxyType({})
+    maybe: tuple[str, ...] = ()
+    typed: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "where", MappingProxyType(dict(self.where)))
