@@ -17,10 +17,9 @@ toft = "toft.cli:main"
 main = [
     "cryptography>=44,<47",
     "deltalake>=1.7,<2",  # dataset reads and writes lake tables in main too (ADR 0004)
+    "duckdb>=2.0,<3",  # and runs one sandboxed SELECT over them (ADR 0004)
     "keyring>=25.6,<26",
-    # main runs dataset's lake reads, writes and queries (ADR 0004), so it takes the plugin's
-    # feature, as a runtime does: duckdb's bound is the plugin's alone (plugins/README.md)
-    "toft-dataset[run]>=0.1",
+    "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-db>=0.1",
     "toft-lookups>=0.1",
 ]

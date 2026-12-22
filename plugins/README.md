@@ -63,17 +63,15 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
   `pyproject.toml`'s `main` extra, its `[tool.uv.sources]` (`{ workspace = true }`), and
   `toft.modules.FIRST_PARTY`. `toft.modules.MODULES` imports `toft_<name>` when it is first
   read, never when `toft.modules` is imported. `dataset` is the example:
-  - the `main` extra names the plugin with a lower bound only (`"toft-db>=0.1"`): it comes
-    from the workspace beside main, as toft comes to a plugin, so a cap would only block the
-    plugin's own next release (`tests/unit/core/test_dependencies.py` refuses one);
-  - it names the plugin bare, without its extras: its drivers stay in its `run` extra, which
-    a runtime gets with the plugin's feature. A plugin whose operations main runs itself,
-    drivers and all, is named with that feature, as a runtime installs it
-    (`"toft-dataset[run]>=0.1"`), and only with an ADR that says why (ADR 0004: dataset's
-    lake reads, writes and queries need deltalake and duckdb in main). Each driver's bound is
-    then in one place, the plugin's extra; `tests/unit/core/test_first_party.py` lists these
-    plugins (`RUN_IN_MAIN`). A package main also names itself (pyarrow, and deltalake by its
-    own name for ADR 0004) takes the same bound in both, which `test_dependencies.py` checks;
+  - the `main` extra names the plugin without its extras, with a lower bound only
+    (`"toft-dataset>=0.1"`): it comes from the workspace beside main, as toft comes to a
+    plugin, so a cap would only block the plugin's own next release
+    (`tests/unit/core/test_dependencies.py` refuses one);
+  - a driver main itself runs the plugin with goes in the `main` extra by its own name, and
+    only with an ADR that says why (deltalake and duckdb: ADR 0004). Its other drivers stay
+    in the plugin's `run` extra, which a runtime gets with the plugin's feature. A package
+    both name (pyarrow, deltalake, duckdb) takes the same bound in both, which the same test
+    checks;
   - run `uv lock`, commit `uv.lock`, then `uv run python scripts/gen_plugin_readmes.py`;
   - main without the plugin is `NOT_INSTALLED` (hint `uv sync --extra main`), and CI's
     `light main` job, which installs every workspace package with no extras, imports it

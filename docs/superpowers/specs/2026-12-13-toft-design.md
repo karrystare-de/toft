@@ -476,10 +476,10 @@ console/                the console's front end (Vue 3, TypeScript, Vite), built
   18a)"); `FIRST_PARTY` names those plugins (`dataset`, `files`).
 - **Main's dependencies.** The base dependencies are `pyarrow` and `tzdata` (Windows only).
   The `main` extra adds what main itself uses (duckdb, keyring, requests, cryptography,
-  defusedxml, deltalake for dataset (ADR 0004), openpyxl for `files.write`, the console's
-  server, the first-party plugins), and `notebook` adds JupyterLab. Runtimes install
+  defusedxml, deltalake and duckdb for dataset (ADR 0004), openpyxl for `files.write`, the
+  console's server, the first-party plugins), and `notebook` adds JupyterLab. Runtimes install
   `toft` with no extras, plus the features a call needs. Drivers live in plugin extras, never
-  in main's, except deltalake (ADR 0004); openpyxl is a file library, not a driver.
+  in main's, except deltalake and duckdb (ADR 0004); openpyxl is a file library, not a driver.
 - **The managing modules stay in `src/toft/`:** tenants, storage, notebook, runs, artifacts,
   vault, runtimes and sessions.
 - **These are plugins:** db (with the oracle, postgres and sqlite engines), dataset, query,
