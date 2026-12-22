@@ -83,6 +83,12 @@ toft dataset drop sales.orders            # to the trash; prints its restore com
 toft dataset restore TRASH_ID
 ```
 
+- **Rows in a file.** An operation that has made too many rows to pass as a value (a pipeline's
+  write step) gives them as `parquet`: a Parquet file inside its own run's temp scope, read a
+  batch at a time. Every rule here holds for them too, the contract's test over the file
+  included. A path that leaves that temp scope, a link, a folder and a file that is not Parquet
+  are refused, and a person can't pass it at all (`INVALID_PARAMS`), nor the rows' level
+  (`classification`): both are the calling operation's to set.
 - **Lossless appends.** An append keeps the table's columns: a missing or extra column, or one
   whose type does not fit the table's, is `SCHEMA_MISMATCH` (`--mode overwrite` replaces the
   columns too), a value too large for its column is `VALUE_DOES_NOT_FIT`, and a type Delta

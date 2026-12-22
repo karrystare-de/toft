@@ -24,6 +24,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
 from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
+from toft.dispatch.values import shared_file
 from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, contract_unreadable, key_of
 from toft_dataset.params import (
@@ -107,6 +108,7 @@ class Write(DatasetHandler):
 
     The rows are the call's value: a pyarrow.Table (or RecordBatch) from Python, or a
     pyarrow.RecordBatchReader from an operation that writes what it reads (fetch_all's to=).
+    A pipeline's write step gives a Parquet file in its run's temp scope instead.
     Each write makes a new version and keeps the old ones readable (alias.table@N).
     `dry_run=True` checks the table and the columns and counts the rows, and writes nothing.
     Rows above the lake's level are refused unless `allow_classification` allows them. From
@@ -160,15 +162,34 @@ class Write(DatasetHandler):
         ref = _target(p)
         found = refs.locate(Locating(self.context), ref, write=not p.dry_run)
         delta = delta_engine()
-        data = delta.arrow_value(request.value)
-        _validate_columns(ref, data)
         override = _allowed_level(p, found)
-        there = delta.exists(found)
-        with _held(found, request) as stamp:
-            if there and not delta.exists(found):  # a drop moved it before this write's hold
-                raise delta.table_gone(found)
-            write = self._begin(request, found, data, override, stamp)
-            return self._checked(write) if write.contract.rules else self._unchecked(write)
+        with self._rows(request) as data:
+            _validate_columns(ref, data)
+            there = delta.exists(found)
+            with _held(found, request) as stamp:
+                if there and not delta.exists(found):  # a drop moved it before this write's hold
+                    raise delta.table_gone(found)
+                write = self._begin(request, found, data, override, stamp)
+                return self._checked(write) if write.contract.rules else self._unchecked(write)
+
+    @contextlib.contextmanager
+    def _rows(self, request: Request) -> Iterator[pa.Table | pa.RecordBatchReader]:
+        """The rows to write: the call's value, or the Parquet file its caller shares with it
+        (`parquet`), read as the write asks and closed when it is over."""
+        delta, parquet = delta_engine(), request.params.parquet
+        if parquet is None:
+            yield delta.arrow_value(request.value)
+            return
+        if request.value is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "dataset.write was given its rows twice: as `parquet` and as a value",
+                "Pass one of them.",
+            )
+        file = shared_file(self.context, request, parquet)
+        with delta.parquet_rows(file, self.context.config.write_batch_rows) as rows:
+            yield rows
 
     def _begin(
         self,

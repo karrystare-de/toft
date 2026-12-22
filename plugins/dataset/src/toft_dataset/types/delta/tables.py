@@ -159,6 +159,38 @@ def arrow_value(value: Any) -> pa.Table | pa.RecordBatchReader:
     )
 
 
+@contextlib.contextmanager
+def parquet_rows(file: ScopedPath, size: int) -> Iterator[pa.RecordBatchReader]:
+    """The rows of Parquet file `file`, which the calling operation made, up to `size` at a
+    time. It is open until the block ends, on every path. One that is not there is
+    VALUE_NOT_FOUND, and one that is no Parquet file VALUE_UNREADABLE; what fails as its rows
+    are read is the write's to say (VALUE_STREAM_FAILED)."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    with contextlib.ExitStack() as held:
+        try:
+            raw = held.enter_context(file.open("rb"))
+            rows = held.enter_context(pq.ParquetFile(raw))
+        except FileNotFoundError:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "VALUE_NOT_FOUND",
+                "the file with the rows to write is not in the calling operation's temp scope",
+                "Nothing was written. Run the operation again; if it repeats, report it with the "
+                "run id.",
+            ) from None
+        except (pa.ArrowException, OSError) as exc:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "VALUE_UNREADABLE",
+                f"the file with the rows to write is no Parquet file ({type(exc).__name__})",
+                "Nothing was written. Run the operation again; if it repeats, report it with the "
+                "run id.",
+            ) from None
+        yield pa.RecordBatchReader.from_batches(rows.schema_arrow, rows.iter_batches(size))
+
+
 def read_batches(found: Located, size: int) -> tuple[int, Iterator[pa.RecordBatch]]:
     """The version read (the latest, or `@N`) and its rows in batches of up to `size`,
     one empty batch when it has none. The table is opened now, the files as they are read."""
