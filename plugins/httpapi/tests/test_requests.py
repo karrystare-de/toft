@@ -1,0 +1,231 @@
+"""What a call's path, params, body and binds make: values filled as values, never as text of
+the request, and a path that never says where the request goes."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+import toft_httpapi
+from toft import modules
+from toft.testing import inline_session, plan_of
+
+from .conftest import add_http, failed, ok
+from .fakes import answer
+
+EVIL = "../admin?x=1&y=2#z"
+LINES = "a\r\nX-Evil: 1\r\n\r\nGET /other HTTP/1.1"
+
+
+def fetched(s, server, crm: str, **params):
+    """The one request a fetch with `params` sends."""
+    server.sent.clear()
+    server._replies = _Any()
+    ok(s.dispatch("httpapi.fetch_all", profile=crm, **params))
+    (sent,) = server.sent
+    return sent
+
+
+class _Any(dict):
+    """Every path answers with one record."""
+
+    def get(self, key, default=None):
+        return [answer([{"id": 1}])]
+
+
+# -- the path never leaves the profile's host or its base ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "//evil.test/x",
+        "https://evil.test/x",
+        "http://evil.test",
+        "HTTPS://evil.test/x",
+        "\\\\evil.test\\x",
+        "/a\\..\\b",
+        "/v1/../../admin",
+        "..",
+        "/./x",
+        "/a//b",
+        "/orders?since=1",
+        "/orders#top",
+        "/orders\r\nX-Evil: 1",
+        "/orders\n",
+        "/orders\x00",
+        "file:///etc/passwd",
+    ],
+)
+def test_a_path_that_is_no_plain_path_is_refused_before_a_request(s, server, crm, path):
+    for operation, more in (("fetch_all", {}), ("download", {"to_scope": "pub"})):
+        s.dispatch("storage.create", scope="pub")
+        error = failed(
+            s.dispatch(f"httpapi.{operation}", profile=crm, path=path, **more), "INVALID_PATH"
+        )
+        assert "evil" not in f"{error.message}{error.hint}"
+    assert server.sent == []
+
+
+@pytest.mark.parametrize(
+    ("path", "target"),
+    [
+        ("v1/orders", "/base/v1/orders"),
+        ("/v1/orders/", "/base/v1/orders/"),
+        ("", "/base"),
+        ("/", "/base"),
+        ("@evil.test/x", "/base/@evil.test/x"),
+        ("/users/@me", "/base/users/@me"),
+        ("evil.test:443/x", "/base/evil.test:443/x"),
+        ("/%2e%2e/%2f%2fevil.test", "/base/%252e%252e/%252f%252fevil.test"),
+        ("/a b/é", "/base/a%20b/%C3%A9"),
+        ("/...", "/base/..."),
+    ],
+)
+def test_a_path_goes_under_the_profile_s_base_encoded(s, server, crm, path, target):
+    sent = fetched(s, server, crm, path=path)
+    assert sent.target == target and sent.site.origin == "https://api.test"
+
+
+# -- binds ---------------------------------------------------------------------------------------
+
+
+def test_a_bind_is_filled_as_a_value_wherever_it_stands(s, server, crm):
+    sent = fetched(
+        s, server, crm, path="/acct/{{acct}}/items", method="POST",
+        params={"q": "{{q}}", "note": "from {{ q }}!", "n": "{{n}}", "ids": ["{{n}}", 2]},
+        body={"n": "{{n}}", "list": ["{{q}}", {"deep": "{{none}}"}], "text": "n={{n}}, {{yes}}"},
+        binds={"acct": EVIL, "q": "a&b=c {{n}}", "n": 7, "none": None, "yes": True},
+    )  # fmt: skip
+    assert sent.target.partition("?")[0] == "/base/acct/..%2Fadmin%3Fx%3D1%26y%3D2%23z/items"
+    assert server.query() == [
+        ("q", "a&b=c {{n}}"),  # a value is never read for {{...}} again
+        ("note", "from a&b=c {{n}}!"),
+        ("n", "7"),
+        ("ids", "7"),
+        ("ids", "2"),
+    ]
+    assert json.loads(sent.body) == {
+        "n": 7,  # a value alone keeps its type
+        "list": ["a&b=c {{n}}", {"deep": None}],
+        "text": "n=7, true",
+    }
+
+
+def test_a_line_break_in_a_param_or_a_bind_starts_no_header(s, server, crm):
+    sent = fetched(s, server, crm, path="/o", params={"a": LINES, "b": "{{x}}"}, binds={"x": LINES})
+    assert "\r" not in sent.target and "\n" not in sent.target and " " not in sent.target
+    assert server.query() == [("a", LINES), ("b", LINES)]
+
+
+@pytest.mark.parametrize("value", [LINES, "..", ".", "", None, "a\nb"])
+def test_a_bind_the_path_can_t_take_is_refused(s, server, crm, value):
+    error = failed(
+        s.dispatch("httpapi.fetch_all", profile=crm, path="/o/{{x}}", binds={"x": value}),
+        "INVALID_PATH",
+    )
+    assert "part 2" in error.message and server.sent == []
+
+
+@pytest.mark.parametrize(
+    ("params", "code"),
+    [
+        ({"path": "/o/{{x}}"}, "BIND_MISMATCH"),
+        ({"path": "/o", "binds": {"x": 1}}, "BIND_MISMATCH"),
+        ({"path": "/o", "params": {"a": "{{ x-y }}"}}, "INVALID_TEMPLATE"),
+        ({"path": "/o", "params": {"a": "{{x"}}, "INVALID_TEMPLATE"),
+        ({"path": "/o", "params": {"a": "{{}}"}}, "INVALID_TEMPLATE"),
+        ({"path": "/o", "params": {"{{x}}": 1}, "binds": {"x": 1}}, "INVALID_TEMPLATE"),
+        ({"path": "/o", "params": {"": 1}}, "INVALID_TEMPLATE"),
+        ({"path": "/o", "params": {"a": {"b": 1}}}, "INVALID_PARAMS"),
+        ({"path": "/o", "params": {"a": "\ud800"}}, "INVALID_PARAMS"),
+        ({"path": "/o/{{x}}", "binds": {"x": [1]}}, "INVALID_PARAMS"),
+        ({"path": "/o", "binds": {"x y": 1}}, "INVALID_PARAMS"),
+        (
+            {"path": "/o", "method": "POST", "body": {"{{x}}": 1}, "binds": {"x": 1}},
+            "INVALID_TEMPLATE",
+        ),
+        ({"path": "/o", "method": "POST", "body": {"a": float("nan")}}, "INVALID_PARAMS"),
+    ],
+)
+def test_a_request_that_can_t_be_made_is_refused_before_it_is_sent(s, server, crm, params, code):
+    failed(s.dispatch("httpapi.fetch_all", profile=crm, **params), code)
+    assert server.sent == []
+
+
+def test_a_name_that_may_be_a_value_is_told_by_its_place(s, server, crm):
+    error = failed(
+        s.dispatch("httpapi.fetch_all", profile=crm, path="/o", params={"a": 1, "4417 1234": {}}),
+        "INVALID_PARAMS",
+    )
+    assert "param 2" in error.message and "4417" not in f"{error.message}{error.hint}"
+
+
+# -- lookups -------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def with_lookups(server):
+    with inline_session(modules=(toft_httpapi.MODULE,)) as s:
+        add_http(s, "crm")
+        s.dispatch("lookups.set", name="crm.branches", data=["HN", "SG"]).raise_for_error()
+        s.dispatch("lookups.set", name="crm.region", data="north/east").raise_for_error()
+        yield s
+
+
+TEMPLATE = {
+    "path": "/r/{{lookup:crm.region}}",
+    "params": {"branch": "{{ lookup:crm.branches }}", "region": "{{lookup:crm.region}}"},
+}
+
+
+def test_a_lookup_is_asked_for_while_planning(with_lookups, server):
+    plan = plan_of(with_lookups, "httpapi.fetch_all", profile="crm", **TEMPLATE)
+    asked = [a.call.params["name"] for a in plan.answers if a.call.operation == "lookups.get"]
+    assert sorted(asked) == ["crm.branches", "crm.region"]  # each once
+    assert server.sent == []
+
+
+def test_the_job_fills_a_lookup_from_its_ticket(with_lookups, server):
+    server.on("/base/r/north%2Feast", answer([{"id": 1}]))
+    ok(with_lookups.dispatch("httpapi.fetch_all", profile="crm", **TEMPLATE))
+    assert server.query() == [("branch", "HN"), ("branch", "SG"), ("region", "north/east")]
+    server.on("/base/find", answer([{"id": 1}]))
+    ok(with_lookups.dispatch("httpapi.fetch_all", profile="crm", path="/find", method="POST",
+                             body={"in": "{{lookup:crm.branches}}"}))  # fmt: skip
+    assert json.loads(server.sent[-1].body) == {"in": ["HN", "SG"]}
+
+
+def test_a_lookup_that_is_not_there_is_refused_before_a_request(with_lookups, server):
+    error = failed(
+        with_lookups.dispatch("httpapi.fetch_all", profile="crm", path="/{{lookup:crm.regio}}"),
+        "LOOKUP_NOT_FOUND",
+    )
+    assert "crm.region" in error.hint and server.sent == []
+    failed(  # a list has no text of its own
+        with_lookups.dispatch("httpapi.fetch_all", profile="crm", path="/{{lookup:crm.branches}}"),
+        "INVALID_PARAMS",
+    )
+
+
+def test_a_lookup_without_the_lookups_plugin_says_what_it_needs(server, monkeypatch):
+    monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)  # no plugin but ours
+    with inline_session(modules=(toft_httpapi.MODULE,)) as s:
+        add_http(s, "crm")
+        res = s.dispatch("httpapi.fetch_all", profile="crm", path="/{{lookup:x}}")
+    assert "binds" in failed(res, "NEEDS_LOOKUPS").hint and server.sent == []
+
+
+# -- run history ---------------------------------------------------------------------------------
+
+
+def test_run_history_keeps_no_value_of_a_request(s, server, crm):
+    server.on("/base/o", answer([{"id": 1}]))
+    res = ok(s.dispatch(
+        "httpapi.fetch_all", profile=crm, path="/o", method="POST",
+        params={"key": "value-one"}, body={"pin": "value-two", "n": "{{x}}"},
+        binds={"x": "value-three"},
+    ))  # fmt: skip
+    kept = s.dispatch("runs.show", run_id=res.run_id).raise_for_error().report
+    assert "'key'" in str(kept) and "value-" not in str(kept)

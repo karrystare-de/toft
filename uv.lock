@@ -9,6 +9,7 @@ members = [
     "toft-db",
     "toft-echo",
     "toft-files",
+    "toft-httpapi",
     "toft-lookups",
     "toft-pipeline",
 ]
@@ -1520,6 +1521,7 @@ main = [
     { name = "toft-dataset" },
     { name = "toft-db" },
     { name = "toft-files" },
+    { name = "toft-httpapi" },
     { name = "toft-lookups" },
     { name = "toft-pipeline" },
 ]
@@ -1550,6 +1552,7 @@ requires-dist = [
     { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-db", marker = "extra == 'main'", editable = "plugins/db" },
     { name = "toft-files", marker = "extra == 'main'", editable = "plugins/files" },
+    { name = "toft-httpapi", marker = "extra == 'main'", editable = "plugins/httpapi" },
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "toft-pipeline", marker = "extra == 'main'", editable = "plugins/pipeline" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
@@ -1655,6 +1658,26 @@ requires-dist = [
     { name = "toft-files", extras = ["xml"], marker = "extra == 'excel'", editable = "plugins/files" },
 ]
 provides-extras = ["run", "excel", "xml"]
+
+[[package]]
+name = "toft-httpapi"
+version = "0.1.0"
+source = { editable = "plugins/httpapi" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.optional-dependencies]
+run = [
+    { name = "pyarrow" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pyarrow", marker = "extra == 'run'", specifier = ">=17,<27" },
+    { name = "toft", editable = "." },
+]
+provides-extras = ["run", "http"]
 
 [[package]]
 name = "toft-lookups"

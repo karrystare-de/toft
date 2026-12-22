@@ -4968,9 +4968,15 @@ values.
 ### httpapi (`toft-httpapi`)
 
 Ported from `git show dc3289409f21:src/debox/modules/api/`.
-- **Feature.** `httpapi`, with HTTP through the standard library as on main, and pyarrow for
-  the result.
-- **Connector config.** `HttpConfig(timeout_s=30, retries=2, page_size=None)`.
+- **Features.** `httpapi`, with pyarrow for the result, and `httpapi[http]` for the platform:
+  HTTP through the standard library as on main, so it installs nothing.
+- **Connector config.** `HttpConfig(timeout_s=30, retries=2, page_size=None)`. The module's own
+  config caps what a server can send: `max_pages`, `max_page_bytes` and `max_download_bytes`.
+- **Profile settings** *(ticket 74)*: `base_url`; `login` (`none`, `bearer`, `basic`,
+  `api_key_header`, `api_key_query` or `oauth_client`) with that login's own settings; and one
+  `header_NAME` for each header more. They are flat, and named so, by the vault's rules: a
+  setting is one value, and none is named like a secret (the old `auth`, `token_url` and
+  `headers` were).
 - **Operations:**
   - `connector_schema` (main);
   - `probe(profile)` (runtime);
@@ -4984,8 +4990,28 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
       options (`csv={...}`, ...).
     - It plans the profile and `fetch_targets`. If a template refers to a lookup, it plans
       `ask lookups.get(name)`.
+    - Two params more *(ticket 74)*: `binds`, whose values fill `{{name}}` in `path`, `params`
+      and `body` as values (a bind in the path stays one part of it), as `{{lookup:NAME}}` is
+      filled from a lookup; and `repeat_post`, which says a POST only reads, so it may be tried
+      again. A GET always may.
   - `download(profile, path, method="GET", params={}, body=None, +FileTarget)` (runtime, S1).
-    `to_name` defaults to the name in `Content-Disposition`, else the URL's last segment.
+    `to_name` defaults to the name in `Content-Disposition`, else the URL's last segment. A
+    `to_name` that needs neither is known while planning, so `FILE_EXISTS` is too; otherwise the
+    job refuses a bad name before it reads the file, and storage a file already there *(ticket
+    74)*.
+- **A profile's calls go to its own address only** *(ticket 74)*: the scheme, host and port of
+  its `base_url`. `path` is encoded part by part and can't name another. A redirect or a next
+  page that leads elsewhere is `OFF_SITE_URL`, and is not followed; a GET follows five
+  redirects at most on that address, a POST none. The one other place a secret goes is
+  `oauth_client`'s own `login_url`.
+- **TLS is always verified** *(ticket 74)*. The old `verify_tls` is not ported: a company's own
+  authority is added to the computer's trusted certificates, or named in `SSL_CERT_FILE`.
+- **A server's answer is untrusted** *(ticket 74)*. Its size, as sent and unpacked, its pages,
+  its nesting and its columns are capped; a page asked for twice is `PAGE_LOOP`; an answer that
+  stops short is `RESPONSE_INCOMPLETE`, never a short table. An error names the status and the
+  page, never the server's words.
+- **Not ported** *(ticket 74)*: `verify_tls`, `rate_limit_per_s` (a 429 is waited for instead)
+  and `password_env`.
 
 ### transfer (`toft-transfer`)
 
