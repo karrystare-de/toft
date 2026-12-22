@@ -18,6 +18,7 @@ import { useList } from '../../list'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
 import { type Count, countOf, type Counts } from './counts'
 import { addressOf, askedOf, choicesOf, FACETS, type Filters, filtersOf, openedBy, ranIn, STARTED } from './filters'
 import RunsTabs from './RunsTabs.vue'
@@ -63,6 +64,7 @@ const { rows, more, warnings, failure, loading, loadOlder, olderLoading, olderFa
 })
 
 const counts = shallowRef<Count[]>([])
+useKept('counts', counts)
 usePoll<Counts>({
   ask: (signal) => get(inLevel(props.level, 'runs', 'counts'), askedOf(filters.value), signal),
   got: (answer) => { counts.value = answer.counts },

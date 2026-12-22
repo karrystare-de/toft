@@ -11,6 +11,7 @@ import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, until, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
 import { openedBy } from './filters'
 import RunsTabs from './RunsTabs.vue'
 import type { Session } from './shapes'
@@ -18,6 +19,7 @@ import type { Session } from './shapes'
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const sessions = shallowRef<Session[] | null>(null)
+useKept('sessions', sessions)
 const { failure, now } = usePoll<{ sessions: Session[] }>({
   ask: (signal) => get(inLevel(props.level, 'sessions'), {}, signal),
   got: (answer) => { sessions.value = answer.sessions },

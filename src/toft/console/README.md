@@ -46,7 +46,8 @@ as open until they expire, or until **Finish now**.
   status, where a run ran, module, environment, what started it and when; or type part of an
   operation, of what it was about, or of a run id. Text with `=` is a param that run history
   keeps, as `toft runs list --where` takes it: `table=sales.orders`. Filters are in the address,
-  so back, forward and a reload keep them.
+  so back, forward and a reload keep them; back and forward keep the older runs you loaded and
+  your place in them too.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
   follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,

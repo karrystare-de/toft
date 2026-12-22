@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, shallowReactive, shallowRef, watch } from 'vue'
 import { type Failure, failureOf } from './api'
 
 const AFTER_FAILURE = 5000 // ms, at least
@@ -22,7 +22,6 @@ export const failing = shallowReactive(new Map<object, { failure: Failure; now: 
  * not while nobody sees the page. */
 export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
   const failure = shallowRef<Failure | null>(null)
-  const loading = ref(true) // nothing has come yet for the present key
   let timer: number | undefined
   let asked: AbortController | undefined
   let due = false // it was time while the page was hidden
@@ -47,7 +46,6 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
     failure.value = error
     if (error) failing.set(me, { failure: error, now })
     else failing.delete(me)
-    loading.value = false
     const wait = every()
     if (wait === null) return
     const rest = Math.max(wait, REST * (performance.now() - began), error ? AFTER_FAILURE : 0)
@@ -62,10 +60,7 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
   }
 
   if (key) {
-    watch(key, () => {
-      loading.value = true
-      void now()
-    })
+    watch(key, () => void now())
   }
   onMounted(() => {
     document.addEventListener('visibilitychange', seen)
@@ -77,5 +72,5 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
     asked?.abort()
     failing.delete(me)
   })
-  return { failure, loading, now }
+  return { failure, now }
 }

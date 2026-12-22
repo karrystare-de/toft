@@ -3,6 +3,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { failureOf, type Issue } from './api'
 import { usePoll } from './poll'
+import { useKept } from './visits'
 
 export interface Page<Row> {
   rows: Row[]
@@ -27,20 +28,26 @@ interface Shown<Row, Question> {
   warnings: Issue[]
 }
 
-/** The list of a page, for as long as the page is open. */
+/** The list of a page, for as long as the page is open, and when the reader comes back to it.
+ * A page has one. */
 export function useList<Row, Question>({ question, ask, id, every }: List<Row, Question>) {
   const shown = shallowRef<Shown<Row, Question> | null>(null)
   const rows = computed(() => shown.value?.rows ?? [])
+  useKept('list', shown)
+  /** What is shown, when it answers `of`: a question that says the same is the same. */
+  const answering = (of: Question) =>
+    shown.value && JSON.stringify(shown.value.of) === JSON.stringify(of) ? shown.value : null
   const older = { failure: shallowRef<Issue | null>(null), loading: ref(false) }
   let asked: AbortController | undefined
 
-  const { failure, loading } = usePoll({
+  const { failure } = usePoll({
     ask: async (signal) => {
       const of = question()
       return { of, page: await ask(of, undefined, signal) }
     },
     got: ({ of, page }) => {
-      const had = shown.value?.of === of ? shown.value : null
+      const now = answering(of)
+      const had = now && !missed(now.rows, page, id) ? now : null
       if (!had) stopOlder()
       const longer = had && page.more && had.rows.length > page.rows.length
       shown.value = {
@@ -70,8 +77,8 @@ export function useList<Row, Question>({ question, ask, id, every }: List<Row, Q
     const mine = (asked = new AbortController())
     try {
       const page = await ask(to.of, id(last), mine.signal)
-      const now = shown.value
-      if (mine.signal.aborted || now?.of !== to.of) return
+      const now = answering(to.of)
+      if (mine.signal.aborted || !now) return
       shown.value = { ...now, rows: merged(now.rows, page, id, id(last)), more: page.more }
     } catch (error) {
       if (!mine.signal.aborted) older.failure.value = failureOf(error)
@@ -85,11 +92,17 @@ export function useList<Row, Question>({ question, ask, id, every }: List<Row, Q
     more: computed(() => !!shown.value?.more),
     warnings: computed(() => shown.value?.warnings ?? []),
     failure,
-    loading,
+    loading: computed(() => !answering(question())), // nothing has come yet for the question
     loadOlder,
     olderLoading: older.loading,
     olderFailure: older.failure,
   }
+}
+
+/** Whether the newest page no longer reaches the rows there are: runs between may be on neither. */
+const missed = <Row>(rows: readonly Row[], page: Page<Row>, id: (row: Row) => string): boolean => {
+  const [oldest, newest] = [page.rows.at(-1), rows[0]]
+  return page.more && !!oldest && !!newest && id(oldest) > id(newest)
 }
 
 /** `rows` with `page` in its place: the page is what there is now from its newest row (or from

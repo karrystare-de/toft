@@ -26,6 +26,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`). |
+| `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. |
+| `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers. |
@@ -45,9 +47,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    import { attempt, changed } from '../../notices'
    import { usePoll } from '../../poll'
    import { visible } from '../../text'
+   import { useKept } from '../../visits'
 
    const props = defineProps<{ level: string }>()
    const found = shallowRef<{ id: string; name: string }[]>([])
+   useKept('found', found) // back gives it at once
    const { now } = usePoll<{ artifacts: { id: string; name: string }[] }>({
      ask: (signal) => get(inLevel(props.level, 'artifacts'), { type: 'lake' }, signal),
      got: (answer) => { found.value = answer.artifacts },

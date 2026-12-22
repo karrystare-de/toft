@@ -3,6 +3,7 @@ import GlobalPage from './shell/GlobalPage.vue'
 import LaterPage from './shell/LaterPage.vue'
 import OpeningPage from './shell/OpeningPage.vue'
 import { GROUPS, type Screen } from './screens'
+import { followVisits } from './visits'
 
 function routesOf(screen: Screen): RouteRecordRaw[] {
   if (!screen.pages) {
@@ -19,8 +20,8 @@ function routesOf(screen: Screen): RouteRecordRaw[] {
 }
 
 /** `/l/LEVEL/SCREEN...`, and `/global/SCREEN`; back and forward are the browser's own. */
-export const newRouter = () =>
-  createRouter({
+export function newRouter() {
+  const router = createRouter({
     history: createWebHistory('/'),
     routes: [
       ...GROUPS.flatMap((group) => group.screens.flatMap(routesOf)),
@@ -30,3 +31,6 @@ export const newRouter = () =>
     ],
     scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
   })
+  followVisits(router)
+  return router
+}

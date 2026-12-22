@@ -14,12 +14,14 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
+import { useKept } from '../../visits'
 import { openedBy, ranIn } from './filters'
 import RunLog from './RunLog.vue'
 import type { Run } from './shapes'
 
 const props = defineProps<{ level: string; runId: string }>()
 const run = shallowRef<Run | null>(null)
+useKept('run', run)
 const { failure, now } = usePoll<Run>({
   ask: (signal) => get(inLevel(props.level, 'runs', props.runId), {}, signal),
   got: (answer) => { run.value = answer },
