@@ -1,8 +1,9 @@
 """How a screen's server part is written: a `Route` for each thing its page asks, answered by a
 function that makes dispatches in the level's session, and nothing else.
 
-A GET route's function gets an `Asked`, which can only read (S0, with recording off, so browsing
-is no run); a POST route's gets an `Action`, whose `do` makes a recorded run."""
+A GET route's function gets an `Asked`, which can only read, with recording off, so browsing is
+no run: the operations whose handler says it changes nothing (`Handler.reads_only`). A POST
+route's gets an `Action`, whose `do` makes a recorded run."""
 
 from __future__ import annotations
 

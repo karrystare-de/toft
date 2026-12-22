@@ -141,8 +141,11 @@ def no_runs(message: str, hint: str, *, elsewhere: bool = False) -> HandlerError
 
 
 class Read(Handler):
+    """A read of run history: it opens the catalog there is, and runs SELECTs on it."""
+
     module = "runs"
     safety_tier = "S0"
+    reads_only = True
     recorded = False
 
     @property

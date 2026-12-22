@@ -205,6 +205,7 @@ class RunningJob(_JobStep):
     """The running job of a run, or none: where a log viewer reads what it writes."""
 
     name = "sessions.running_job"
+    reads_only = True
     params_cls = JobRunParams
     callers = ("runs",)
 

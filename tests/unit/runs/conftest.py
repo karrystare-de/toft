@@ -77,6 +77,7 @@ class Ok(_Probe):
     """Succeed, writing to stderr when asked."""
 
     name = "probe.ok"
+    reads_only = True
     history_keys = ("text", "n", "flag")
 
     def on_handle(self, request: Request) -> Outcome:
@@ -128,6 +129,7 @@ class Parent(_Probe):
     """Run two children, one of them nested."""
 
     name = "probe.parent"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         print("parent says", file=sys.stderr)
@@ -140,6 +142,7 @@ class Nest(_Probe):
     """A child with its own child."""
 
     name = "probe.nest"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         self.context.dispatch("probe.ok", text="grandchild")

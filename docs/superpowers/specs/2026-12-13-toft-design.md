@@ -668,7 +668,8 @@ toft code a module or plugin may import.
   Nobody calls the hooks but the Dispatcher.
 - **What a handler declares:** a stable `<module>.<operation>` name, `params_cls`,
   `safety_tier`, `module`, and `runs_in: Literal["main", "runtime"]`, default `"main"`
-  *(call)*. `Dispatcher.register` refuses any other `runs_in` with `INVALID_RUNS_IN`.
+  *(call)*. `Dispatcher.register` refuses any other `runs_in` with `INVALID_RUNS_IN`. One that
+  changes nothing, whatever its params, may set `reads_only` (S0 in main only) *(ticket 46)*.
 - **A runtime handler may implement `plan(params, planner)`** (see "Planning a call").
 - **An operation that needs its value** (dataset.write's rows) sets `value_required` to a
   hint that says how to give one: main refuses a top-level call with none, `VALUE_REQUIRED`,
@@ -5951,8 +5952,10 @@ CLI stays for small lookups, record changes and triggers.
   in one request. Long actions are jobs, and live logs follow the run log.
 - **What is recorded *(call)*.** Everything that changes something or starts a job is a
   recorded run. The console's own reads (page loads, polling running jobs, `[[` suggestions,
-  search as you type) dispatch S0 operations with recording off, so run history holds work,
-  not page views. The CLI and notebooks record reads as today.
+  search as you type) dispatch with recording off, so run history holds work, not page views.
+  Only an operation that says it changes nothing may (`reads_only`, off by default: an S0
+  operation may repair or end something) *(ticket 46)*. The CLI and notebooks record reads as
+  today.
 - **Web first.** It runs in the owner's browser. An optional pywebview window that wraps the
   same app may come later.
 - **Stack:** Vue 3, TypeScript and Vite for the front end, built to static files and served by

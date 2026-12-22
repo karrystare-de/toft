@@ -200,6 +200,7 @@ says how to fix it:
 | Code | When |
 |---|---|
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
+| `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
 | `HANDLER_NAME_INVALID` | A handler has no `name`, or it is not `<module>.<operation>` with the operation in lower-case letters, digits and `_`, starting with a letter. |
@@ -279,12 +280,16 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   recorded like any call, then goes to the executor instead of to its handler. The one
   module whose spec sets `executor` provides it, built on the first runtime call and closed
   with the Dispatcher. With none, the call is `NO_EXECUTOR`.
-- **Reads with recording off.** `read(operation, **params)` runs an S0 operation that runs in
-  main and records nothing, the reads it makes included; a child that changes something or
-  starts a job is still recorded, as a top-level run. It is for a caller's own reads that are
-  no work of the owner's: the console's page loads and polls (`Session.read`). Anything else
-  is `NOT_A_READ`. Some S0 operations end something that is gone (`sessions.finish`): no read,
-  so `dispatch` them.
+- **Reads with recording off.** `read(operation, **params)` runs an operation whose handler
+  says `reads_only = True`, and records nothing, the children that say it too included; any
+  other child is still recorded, as a top-level run. It is for a caller's own reads that are
+  no work of the owner's: the console's page loads and polls (`Session.read`). Any other
+  operation is `NOT_A_READ`.
+- **`reads_only`** says that an operation changes nothing, whatever its params: no file, no
+  record, no program or job started. It is off by default, and only an S0 operation in main can
+  say it (`INVALID_READS_ONLY`). The tier is not enough: `artifacts.doctor --repair`,
+  `sessions.finish` and `storage.open` are S0 too. To say it of an operation, add a case to
+  `tests/unit/test_reads_only.py`, which runs each one and compares the whole home.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
   Anything else is `NOT_CHILD_ONLY`; a child-only operation whose handler does not set

@@ -128,7 +128,9 @@ ROUTES = (
 )
 ```
 
-A `GET` can only `read` (an S0 operation, recorded as no run); a `POST` can `do` (a recorded run).
+A `GET` can only `read`, recorded as no run: an operation whose handler says `reads_only = True`,
+that it changes nothing ([dispatch](../dispatch/README.md) says when it may). Any other is
+`NOT_A_READ`. A `POST` can `do` (a recorded run).
 Both only call operations: a screen that needs something no operation gives needs an operation, in
 the module that owns the data. An unknown name in a request is refused before the function runs;
 what the names hold is the operation's to parse, as the command line's words are. An operation's

@@ -362,6 +362,7 @@ class ListSessions(Handler):
     name = "sessions.list"
     module = "sessions"
     safety_tier = "S0"
+    reads_only = True  # it finishes no session: an expired one shows as expired
 
     def on_handle(self, request: Request) -> Outcome:
         mine = self.context.dispatcher.session_id

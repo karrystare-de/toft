@@ -643,8 +643,8 @@ class Session(_Facades):
     def read(self, operation: str, /, *, from_cli: bool = False, **params: Any) -> ExecutionResult:
         """Run `operation`, a read, with recording off (`Dispatcher.read`): the console's own
         page loads and polls, so run history holds the owner's work. Any other call goes
-        through `dispatch`: NOT_A_READ for one that is not S0 in main; and an S0 operation
-        that ends something (`sessions.finish`) is no read either, so dispatch it."""
+        through `dispatch`: NOT_A_READ for one that does not say it only reads
+        (`Handler.reads_only`), an S0 one that ends something (`sessions.finish`) included."""
         return self._call(operation, None, params, from_cli=from_cli, personal=False, quiet=True)
 
     def _call(

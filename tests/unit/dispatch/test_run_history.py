@@ -37,6 +37,7 @@ class Say(_H):
     """Write to stderr, then run `then` as a child."""
 
     name = "h.say"
+    reads_only = True
     history_keys = ("text", "times", "flag", "long", "nested", "nothing")
 
     def on_handle(self, request: Request) -> Outcome:
@@ -251,8 +252,16 @@ def test_a_child_that_changes_something_is_recorded_under_a_read_with_recording_
     assert (child["operation"], child["parent_run_id"]) == ("h.change", None)
 
 
-@pytest.mark.parametrize("operation", ["h.change", "h.fetch"])
-def test_only_a_read_that_runs_in_main_can_leave_recording_off(tenant, store, operation):
+def test_a_child_that_does_not_say_it_only_reads_is_recorded_under_one_too(tenant, store):
+    assert make(tenant, store).read("h.say", then="h.secret").ok
+    assert [r["operation"] for r in store.started_runs] == ["h.secret"]
+
+
+# an S0 operation may end or repair something: its tier alone does not say that it only reads
+@pytest.mark.parametrize("operation", ["h.change", "h.fetch", "h.metrics"])
+def test_only_an_operation_that_says_it_only_reads_can_leave_recording_off(
+    tenant, store, operation
+):
     result = make(tenant, store).read(operation)
     (error,) = result.errors
     assert (error.code, error.category) == ("NOT_A_READ", ErrorCategory.INTERNAL)

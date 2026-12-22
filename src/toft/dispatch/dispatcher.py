@@ -336,18 +336,12 @@ class _Cursors:
             return self._ended.get(cursor_id)
 
 
-def _reads_in_main(cls: type[Handler]) -> bool:
-    """Whether `cls` only reads and starts no job: what may run with recording off."""
-    return cls.safety_tier == "S0" and cls.runs_in == "main"
-
-
 def _not_a_read(cls: type[Handler]) -> HandlerError:
-    why = "it runs in a runtime" if cls.runs_in == "runtime" else f"it is {cls.safety_tier}"
     return _internal(
         "NOT_A_READ",
-        f"{cls.name} is not a read that may leave recording off: {why}",
-        "Call it with dispatch(), which records it: only an S0 operation that runs in main "
-        "goes through read().",
+        f"{cls.name} may not leave recording off: it does not say that it only reads",
+        "Call it with dispatch(), which records it. If it changes nothing, whatever its "
+        "params, its handler may say so: `reads_only = True`.",
     )
 
 
@@ -592,10 +586,10 @@ class Dispatcher:
     def read(self, operation: str, /, *, from_cli: bool = False, **raw: Any) -> ExecutionResult:
         """Run `operation`, a read, with recording off: the console's own page loads and
         polls, which are no work of the owner's. The reads it makes are not recorded either;
-        a child that changes something or starts a job is. NOT_A_READ for an operation that
-        is not S0 or does not run in main: that is a run, so `dispatch` it."""
+        any other child is. NOT_A_READ for an operation that does not say it only reads
+        (`Handler.reads_only`): that is a run, so `dispatch` it."""
         cls = self._ops.get(operation)
-        if cls is not None and not _reads_in_main(cls):
+        if cls is not None and not cls.reads_only and not cls.child_only:  # CHILD_ONLY below
             return failed_result(operation, _not_a_read(cls))
         return self._from_outside(operation, None, from_cli=from_cli, raw=raw, quiet=True)
 
@@ -670,7 +664,7 @@ class Dispatcher:
         capture = outer.capture if outer else None
         if ticket_call:  # what the runtime learns is secret, no result it sends back holds
             capture = self._ticket_capture = Capture(self._store.max_log_bytes)
-        quiet = (quiet or (outer is not None and outer.quiet)) and _reads_in_main(cls)
+        quiet = (quiet or (outer is not None and outer.quiet)) and cls.reads_only
         if not cls.recorded or ticket_call or quiet:
             started = outer.started if outer else None
             frame = _Frame((*runs, run_id), recorded, capture, quiet=quiet, started=started)
@@ -1869,6 +1863,13 @@ def _check_handler(h: type[Handler], module: str) -> None:
             "INVALID_RUNS_IN",
             f"handler {h.__name__} has runs_in {getattr(h, 'runs_in', None)!r}",
             f"Set `runs_in` to one of: {', '.join(RUNS_IN)}.",
+        )
+    if h.reads_only and (h.safety_tier, h.runs_in) != ("S0", "main"):
+        raise _internal(
+            "INVALID_READS_ONLY",
+            f"handler {h.__name__} says it only reads, and is {h.safety_tier} in {h.runs_in}: "
+            "only an S0 operation that runs in main can say that",
+            f"Remove `reads_only` from {h.__name__}: its calls are recorded, as every run is.",
         )
     taken = [f.name for f in dataclasses.fields(h.params_cls) if f.name in DISPATCH_KEYWORDS]
     if taken:

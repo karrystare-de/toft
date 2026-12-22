@@ -62,7 +62,7 @@ Arrow; a failure raises `OperationError` with its code, message and hint (see
 [the api README](../api/README.md)). `s.run("sessions.list")` does the same by name, and
 `s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising, and
 `s.read("sessions.list")` does it with recording off, for a read that is no work of yours (the
-console's page loads and polls: S0 in main only, else `NOT_A_READ`). The
+console's page loads and polls: only an operation that says it changes nothing, else `NOT_A_READ`). The
 tenant commands have no facade: they run only without a tenant, from a terminal
 (`toft tenant list`).
 

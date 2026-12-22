@@ -83,6 +83,17 @@ def test_an_unknown_safety_tier_is_refused(tier):
     assert "S0, S1, S2" in e.hint
 
 
+@pytest.mark.parametrize("fact", [{"safety_tier": "S1"}, {"runs_in": "runtime"}])
+def test_one_that_says_it_only_reads_is_s0_and_runs_in_main(fact):
+    """It may run with recording off, so what changes something or starts a job can't say so."""
+    reads = {"safety_tier": "S0", "reads_only": True}
+    e = refused(ModuleSpec("y", ModuleConfig, (handler(**reads | fact),)), "INVALID_READS_ONLY")
+    assert "S0" in e.message and "main" in e.message
+    Dispatcher(None, {}, NullRunStore()).register(
+        ModuleSpec("y", ModuleConfig, (handler(**reads),))
+    )
+
+
 def test_a_handler_of_another_module_is_refused():
     e = refused(ModuleSpec("z", ModuleConfig, (Echo,)), "HANDLER_MODULE_MISMATCH")
     assert "module = 'z'" in e.hint

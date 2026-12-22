@@ -118,7 +118,11 @@ class NoParams(Params):
 
 
 class Read(ArtifactsHandler):
+    """A read of artifacts: it opens the catalogs there are, and runs SELECTs on them. One
+    that also changes something when asked (`doctor --repair`) is no `Read`."""
+
     safety_tier = "S0"
+    reads_only = True
     touches = False
 
 
