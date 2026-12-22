@@ -6,6 +6,11 @@ help. A module that builds steps adds each with `register`, and a pipeline docum
 name it. Which args are expressions, and which columns come out, are the op's to say too, so
 a document's expressions are read before anything runs.
 
+It says how its steps run as well: an SQL op writes the SELECT that makes the step's rows
+(`select`), and a source or a write names the operation that brings them in or takes them out
+(`call`). `child_call` adds what every source or write is told, and `toft_pipeline.runner` does
+the rest, so an op never sees a row, a file or a path.
+
 Light: main reads a document with it, with no driver."""
 
 from __future__ import annotations
@@ -16,7 +21,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from toft.core.classification import Classification
 from toft.core.config import Config, field_types, union_members
+from toft.core.dsl import Compiled, VariableKind
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params, describe
 
@@ -48,6 +55,39 @@ class OpKind(StrEnum):
 
 
 @dataclass(frozen=True)
+class Input:
+    """An input of an SQL step, as the step's SELECT reads it: the view that holds its rows,
+    quoted already, and each of its columns with its DuckDB type, in order."""
+
+    view: str
+    columns: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class Call:
+    """What a source or a write step runs, as a child of the run: an operation and the params
+    the step's args give it, which `child_call` adds the run's own to."""
+
+    operation: str
+    params: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class StepFile:
+    """A step's rows, as an operation of another step is told of them: their file's name in the
+    run's temp scope, their level, and what that level came in with."""
+
+    name: str
+    level: Classification
+    level_from: str
+
+
+# An SQL step's SELECT, from its args, its inputs and each variable's kind. A variable's value
+# is in none of it: the runner binds what `Compiled` names.
+type Select = Callable[[Any, tuple[Input, ...], Mapping[str, VariableKind]], Compiled]
+
+
+@dataclass(frozen=True)
 class Op:
     """One op. `args` is a `Params` class; a rule across its fields is its `__post_init__`'s,
     which raises `HandlerError`. A step takes `min_inputs` to `max_inputs` inputs (None: any
@@ -55,7 +95,9 @@ class Op:
     without reading a row; an op without it has columns known only once it runs.
     `expressions` names the args that hold toft's expression language: one text, a list of
     them, or a mapping of a name to each. `sql` names the arg that holds SQL text, which a
-    saved pipeline is shown with by its sha256."""
+    saved pipeline is shown with by its sha256. `select` is how an SQL op's step runs, and
+    `call` how a source's or a write's does; a pipeline with an op that has neither can be
+    saved, and not run (STEP_NOT_RUNNABLE)."""
 
     name: str
     kind: OpKind
@@ -65,7 +107,43 @@ class Op:
     columns: Callable[[Any, tuple[Columns, ...]], Columns] | None = None
     expressions: tuple[str, ...] = ()
     sql: str | None = None
+    select: Select | None = None
+    call: Callable[[Any], Call] | None = None
 
+
+def file_name(step: str) -> str:
+    """The name of the file that holds the rows of the step with id `step`."""
+    return f"{step}.parquet"
+
+
+def child_call(
+    step: str, op: Op, args: Any, *, rows: StepFile | None = None, cap: int | None = None
+) -> Call:
+    """The whole call of the source or the write step with id `step`: what a plan names and the
+    run dispatches, so both give the same params, each one of them. `cap` is a dry run's, None
+    in a real one.
+
+    A source gets the file its rows go to and how many it may give: the lower of `cap` and a
+    `max_rows` its op gives itself. A write gets its input's `rows` and whether it is a dry
+    run."""
+    assert op.call is not None
+    call = op.call(args)
+    if op.kind is OpKind.SOURCE:
+        own = call.params.get("max_rows")
+        most = min((n for n in (own, cap) if n is not None), default=None)
+        given = {"to_parquet": file_name(step), "max_rows": most}
+    else:
+        assert rows is not None
+        given = {
+            "parquet": rows.name,
+            "classification": rows.level,
+            "level_from": rows.level_from,
+            "dry_run": cap is not None,
+        }
+    return Call(call.operation, {**call.params, **given})
+
+
+_RUN_BY = {"select": (OpKind.SQL,), "call": (OpKind.SOURCE, OpKind.WRITE)}
 
 OPS: dict[str, Op] = {}
 
@@ -97,6 +175,7 @@ def register(op: Op) -> Op:
             f"the args of the op `{op.name}` are no Params class",
             "Subclass toft.core.params.Params, with one field per arg.",
         )
+    _refuse_other_way_to_run(op)
     fields = [f.name for f in describe(op.args)]
     held = [("expressions", name) for name in op.expressions]
     held += [("sql", op.sql)] if op.sql is not None else []
@@ -114,6 +193,16 @@ def register(op: Op) -> Op:
         )
     OPS[op.name] = op
     return op
+
+
+def _refuse_other_way_to_run(op: Op) -> None:
+    """INVALID_OP for an op that says how another kind of op runs."""
+    for name, kinds in _RUN_BY.items():
+        if getattr(op, name) is not None and op.kind not in kinds:
+            raise _invalid(
+                f"the op `{op.name}` is a {op.kind}, which has no `{name}`",
+                "An SQL op has `select`; a source or a write has `call`.",
+            )
 
 
 def names_given(cls: type[Params | Config], given: Mapping[str, Any]) -> Iterator[str]:

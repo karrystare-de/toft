@@ -27,10 +27,10 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`) but those marked `child_in_runtime`; `BufferedRunStore` keeps the runtime's child runs for main. |
 | `apply.py` | `apply_result`: what main does with a runtime's result, once (child runs recorded, then effects in order). |
-| `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket; and `own_temp`, a temp scope of its own for an operation that makes a file in main, discarded however the call ends (`TEMP_NOT_REMOVED` when storage can't). |
+| `calls.py` | Main's side of a runtime call, for every executor: its temp scope, its plan and its ticket; and `own_temp`, a temp scope of its own for an operation that makes a file in main, discarded however the call ends (`TEMP_NOT_REMOVED` when storage can't); the call's children find a file there by its name (`values.shared_file`). |
 | `_inline.py` | `InlineExecutor` (private): the whole ticket path in this process, for tests (`toft.testing.inline_session`). |
 | `channel.py` | The frames between main and a worker (`write_frame`, `read_frame`, `MAX_FRAME`), main's end of them (`WorkerChannel`), the worker's result payload (`result_payload`), the command that starts a worker (`worker_argv`), and how a hint names a runtime and the command that fixes it (`runtime_name`, `doctor_hint`: `toft runtimes doctor NAME, then toft runtimes reset NAME`). See `src/toft/worker/README.md`. |
-| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`) and the path a `storage.path` answer carries (`answered_path`): the one `ScopedPath` maker outside storage. |
+| `values.py` | A call's Arrow value as a file in its temp scope, through `ScopedPath`: `write_value`, `write_value_in`, `read_value`, and `temp_scope`, a call's temp scope inside a runtime (`ticket_temp`, `files.staged_file`) and the path a `storage.path` answer carries (`answered_path`): the one `ScopedPath` maker outside storage. And a table a child call shares with its caller, as a Parquet file in the caller's temp scope: `shared_file` finds it, `write_parquet` writes it. |
 | `debug.py` | `TOFT_DEBUG`: with it set to `1` (or `debug_on()`, the worker's `--debug`), a bug a call hits prints where it happened on stderr (`print_where`), its type, file and line, never its message. |
 
 `HandlerError` (from `toft.core.errors`) is exported here too.
@@ -752,6 +752,17 @@ check what the call reads), and `written` has `rows` 0. `max_rows` with `to` is
 (dataset's) validate their params in main as they would while planning
 (`validate_params`).
 
+**Rows too many for a value.** An operation that runs a `fetch_all` as its child can have the
+rows kept in its own temp scope instead of returned: `to_parquet="rows.parquet"`, a path inside
+that scope, with the operation's temp scope open (`own_temp`; in a job, the one all its calls
+share). They are written as they come, `fetch_size` at a time, and `metrics["rows"]` counts
+them. `max_rows` is then the caller's own cap: without it every row is kept, and with it the
+source is asked for no row past it, with no `TRUNCATED`. Records with no columns are
+`NO_RECORDS`. A caller with no temp scope is `NO_CALLER_TEMP`, a path that leaves it
+`PATH_OUTSIDE_SCOPE`, a file that can't be written (a full disk) or is there already
+`VALUE_NOT_WRITTEN`, and with `to` it is `INVALID_PARAMS`. Only a child call may give it: from
+a person it is `INVALID_PARAMS`. `dataset.write`'s `parquet` takes such a file.
+
 ```python
 from collections.abc import Iterator
 
@@ -781,7 +792,7 @@ MODULE = ModuleSpec("shop", FetchConfig, (*Orders.verbs(),))
   1 or more, and `cursor_idle_s=600`, above 0: else `INVALID_CONFIG`). A verb of a module
   without one is `NOT_A_FETCH_CONFIG`. `cursor_idle_s` is only for a cursor main holds (below).
 - A source param named like a verb's own (`size`, `max_rows`, `to`, `mode`, `keys`,
-  `allow_classification`) is `FETCH_PARAM_CLASH` when `verbs()` builds them.
+  `allow_classification`, `to_parquet`) is `FETCH_PARAM_CLASH` when `verbs()` builds them.
 - `batches` yields one schema throughout (another is `SCHEMA_CHANGED`) and, with no rows,
   one empty batch with the schema. A failure to close the source is a `SOURCE_NOT_CLOSED`
   warning naming the error's type only: the rows read are complete.

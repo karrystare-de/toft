@@ -6,7 +6,6 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import json
-import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,6 +20,7 @@ from toft.dispatch import Dispatcher, NullRunStore
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
+from toft.testing import LINK_KINDS as LINK_KINDS
 from toft.testing import MemorySecrets, inline_session, ok
 from toft.vault.configs import VaultConfig
 from toft_dataset.catalog import DatasetCatalog
@@ -121,8 +121,6 @@ def artifact_ids(s: Session, status: str = "active") -> dict[str, str]:
     return {a["name"]: a["id"] for a in found.report["artifacts"]}
 
 
-# Windows has junctions as well as symlinks; a planted link of either kind must be caught
-LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
 UNIQUE = [{"type": "unique", "columns": ["id"]}]
 NOT_NULL = {"type": "not_null", "column": "id"}
 

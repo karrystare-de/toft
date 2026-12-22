@@ -50,6 +50,11 @@ _VAULT = (
 )
 
 
+def read_args(op: Op, step: Step) -> Params:
+    """The step's args as its op declares them."""
+    return parse_params(op.args, json_value(step.args))
+
+
 def validate(document: PipelineDocument) -> None:
     """Refuse a document that may not be saved or run (see the module). Reads no row and asks
     no other module. Each step is looked at once, in time that grows with the document."""
@@ -60,7 +65,7 @@ def validate(document: PipelineDocument) -> None:
             raise _credential(f"`{name}`")
     if document.runtime is not None and not is_segment(document.runtime):
         raise refused("`runtime` is no runtime's name", SEGMENT_HINT)
-    kinds = _variable_kinds(document.vars)
+    kinds = variable_kinds(document.vars)
     if not document.steps:
         raise refused("the pipeline has no steps", "Give it at least one step.")
     columns: dict[str, Columns] = {}
@@ -79,7 +84,7 @@ def _holds_text(value: object) -> bool:
     return any(isinstance(item, str) and item for item in held)
 
 
-def _variable_kinds(vars: Mapping[str, object]) -> dict[str, VariableKind]:
+def variable_kinds(vars: Mapping[str, object]) -> dict[str, VariableKind]:
     """Each variable's kind, from its value; a variable no expression could name, or whose
     value is neither one value nor a list of them, is refused, and so is a credential."""
     kinds: dict[str, VariableKind] = {}
@@ -184,7 +189,7 @@ class _StepValidator:
                 takes = ", ".join(f"`{f.name}`" for f in dataclasses.fields(args)) or "no args"
                 raise self._refused(f"arg {n} is none `{self.op.name}` takes", f"It takes {takes}.")
         try:
-            return parse_params(args, json_value(self.step.args))
+            return read_args(self.op, self.step)
         except HandlerError as exc:
             raise self._refused(exc.message.removeprefix(f"{args.__name__}: "), exc.hint) from None
 
