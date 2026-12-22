@@ -5,12 +5,14 @@ process's current one."""
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 import toft
+from toft.cli.main import main
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
@@ -110,6 +112,34 @@ def test_a_request_that_waits_too_long_for_its_level_says_so_and_does_nothing(st
             go.set()
         assert first.result(START_S).status == 200  # one that runs is waited for
     assert [op for _, op, _ in up.calls] == ["runs.list"]
+
+
+@pytest.mark.parametrize("level", ["personal", "acme"])
+def test_a_busy_level_says_how_to_see_what_runs_without_the_console(start, capsys, level):
+    """Its own screens wait for the level too: the hint is a command that works meanwhile."""
+    began, go = threading.Event(), threading.Event()
+
+    def answer(session, **params):
+        began.set()
+        assert go.wait(START_S)
+        return {"runs": []}
+
+    main(["tenant", "create", "acme"])
+    up = start({"runs.list": answer}, limits=Limits(busy_s=0.2))
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(up.browser.get, runs(level))
+        try:
+            assert began.wait(START_S)
+            hint = up.browser.get(f"{runs(level)}/counts").error["hint"]
+        finally:
+            go.set()
+        first.result(START_S)
+    program, *command = hint.partition(": ")[2].split()
+    assert program == "toft"
+    capsys.readouterr()
+    assert main([*command, "--json"]) == 0
+    said = json.loads(capsys.readouterr().out)
+    assert said["operation"] == "runs.list" and said["report"]["runs"] == []
 
 
 def test_a_session_that_does_not_open_says_why_and_is_tried_again(start):

@@ -302,6 +302,36 @@ describe('what could not be asked', () => {
     expect(page.of('/acme/runs/counts')).toHaveLength(2) // the header's, and the filters'
     expect(page.all('[role=alert]')).toEqual([])
   })
+  it('is asked again soon when the level was busy, however long that took to say', async () => {
+    let free = false
+    const page = await open('/l/acme/runs', {
+      [RUNS]: async () => {
+        if (free) return { runs: [row('A')], more: false }
+        await new Promise((done) => setTimeout(done, 30_000))
+        return busy
+      },
+    })
+    await later(30_000)
+    expect(page.the('[role=alert]', 'acme is busy')).toBeTruthy()
+    free = true
+    await later(5000)
+    expect(page.all('[role=alert]')).toEqual([])
+    expect(page.link('db.query')).toBeTruthy()
+  })
+  it('is never old for long, though its last answer waited behind another call', async () => {
+    let wait = 25_000
+    const page = await open('/l/acme/runs', {
+      [RUNS]: async () => {
+        await new Promise((done) => setTimeout(done, wait))
+        return { runs: [], more: false }
+      },
+    })
+    await later(wait)
+    wait = 0
+    expect(page.of('/acme/runs')).toHaveLength(1)
+    await later(15_000)
+    expect(page.of('/acme/runs')).toHaveLength(2)
+  })
   it('is said also when only the numbers beside a list are missing', async () => {
     const page = await open('/l/acme/runs', { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.') })
     expect(page.the('[role=alert]', 'no counts').textContent).toContain('Look.')

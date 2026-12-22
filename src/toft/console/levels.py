@@ -18,6 +18,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from typing import Any, Protocol
 
+from toft.console.run_script import toft_here
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
 
@@ -121,9 +122,11 @@ class Levels:
                 )
             if level not in self._workers:  # another request may have made it meanwhile
                 self._workers[level] = Worker(level, lambda: self._open_session(level))
-        return await self._answer(self._workers[level], work)
+        return await self._answer(self._workers[level], work, of=f"--tenant {level} ")
 
-    async def _answer[S: Calls, T](self, worker: Worker[S], work: Callable[[S], T]) -> T:
+    async def _answer[S: Calls, T](
+        self, worker: Worker[S], work: Callable[[S], T], of: str = ""
+    ) -> T:
         future = worker.ask(work)
         answer = asyncio.wrap_future(future)
         await asyncio.wait({answer}, timeout=self._busy_s)
@@ -132,7 +135,8 @@ class Levels:
                 ErrorCategory.RESOURCE,
                 "LEVEL_BUSY",
                 "another call of this level still runs, so this one was not made",
-                "Try again when it has ended: Runs and jobs shows what runs.",
+                "Try again when it has ended. To see what runs meanwhile, in a terminal: "
+                f"{toft_here()} {of}runs list --status running",
             )
         return await answer
 

@@ -3,6 +3,7 @@ import { type Failure, failureOf } from './api'
 
 const AFTER_FAILURE = 5000 // ms, at least
 const REST = 10 // a question that takes a second is asked every ten: at most a tenth of the time
+const LONGEST_REST = 15_000 // the time it took may be its wait behind another call
 
 interface Poll<T> {
   ask: (signal: AbortSignal) => Promise<T>
@@ -48,7 +49,9 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
     else failing.delete(me)
     const wait = every()
     if (wait === null) return
-    const rest = Math.max(wait, REST * (performance.now() - began), error ? AFTER_FAILURE : 0)
+    // a level that said it was busy did no work for the question, and may be free any moment
+    const work = error?.code === 'LEVEL_BUSY' ? 0 : REST * (performance.now() - began)
+    const rest = Math.max(wait, Math.min(work, LONGEST_REST), error ? AFTER_FAILURE : 0)
     timer = window.setTimeout(() => {
       if (every() === null) return // it was put off meanwhile
       if (document.hidden) due = true
