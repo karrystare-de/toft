@@ -13,8 +13,8 @@ IN_MAIN_OR_A_RUNTIME = (
 
 
 class Needed(NamedTuple):
-    """Why a driver is needed, for NOT_INSTALLED: what cannot run without it (`so`) and how
-    to get it (`hint`)."""
+    """Why a driver is needed, for NOT_INSTALLED: what cannot run without it (`cannot`) and
+    how to get it (`hint`)."""
 
-    so: str
+    cannot: str
     hint: str

@@ -1,5 +1,5 @@
-"""What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, and
-quoting (`ident` for a name, `literal` for text).
+"""What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, a query
+that Ctrl-C stops (`Stoppable`), and quoting (`ident` for a name, `literal` for text).
 
 The `sql` rule (`toft.core.rules`), dataset's DuckDB and the pipeline's steps use it. Core
 imports no driver: `sandboxed` is given the driver's `connect`, `single_select` takes the
@@ -9,10 +9,15 @@ and `sandbox_statements` is text.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import Future
 from pathlib import Path
+from queue import SimpleQueue
 from typing import Any, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -23,6 +28,8 @@ SQL_SANDBOX_REFUSED = "SQL_SANDBOX_REFUSED"
 # errors about the SQL text and the schema, never about row values: their message is kept
 SQL_TEXT_ERRORS = frozenset({"ParserException", "BinderException", "CatalogException"})
 SANDBOX_ERROR = "PermissionException"  # DuckDB's, when the sandbox refuses an access
+_LOOK_S = 0.05  # how often a call that waits for a query looks for Ctrl-C
+_STOP_S = 10.0  # the longest wait for a query that was asked to stop
 SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # DuckDB's error kinds that hold no value themselves. A failure while a result streams
 # reaches the caller as Arrow's plain OSError whose text starts "<kind> Error: ..."; only a
@@ -76,6 +83,16 @@ class Opened(Protocol):
     """What `sandboxed` needs of a new connection."""
 
     def execute(self, sql: str, /) -> Any: ...
+
+    def close(self) -> None: ...
+
+
+class Running(Statements, Protocol):
+    """What `Stoppable` needs of a connection: a DuckDB connection has it."""
+
+    def register(self, view_name: str, python_object: Any, /) -> Any: ...
+
+    def interrupt(self) -> None: ...
 
     def close(self) -> None: ...
 
@@ -197,13 +214,18 @@ def sql_error(exc: BaseException) -> HandlerError:
     )
 
 
-def sandboxed[C: Opened](connect: Callable[[], C], temp: Path, allowed: Sequence[Path] = ()) -> C:
+def sandboxed[C: Opened](
+    connect: Callable[[], C],
+    temp: Path,
+    allowed: Sequence[Path] = (),
+    files: Sequence[Path] = (),
+) -> C:
     """A new connection from `connect` (the driver's, for a database in memory), locked in by
     `sandbox_statements` before anything else runs on it; closed again if a SET fails. The
     caller closes it. Every DuckDB of toft's is opened here, so all have the same lock."""
     con = connect()
     try:
-        for statement in sandbox_statements(allowed, temp):
+        for statement in sandbox_statements(allowed, temp, files):
             con.execute(statement)
     except BaseException:
         con.close()
@@ -211,10 +233,13 @@ def sandboxed[C: Opened](connect: Callable[[], C], temp: Path, allowed: Sequence
     return con
 
 
-def sandbox_statements(allowed: Sequence[Path], temp: Path) -> list[str]:
+def sandbox_statements(
+    allowed: Sequence[Path], temp: Path, files: Sequence[Path] = ()
+) -> list[str]:
     """The SETs that lock a new DuckDB connection in: UTC timestamps, no extension installed
     or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
-    folders), files only in `allowed`, and no other file, extension or database. Run them in
+    folders), the files in the folders `allowed` and `files` themselves, and no other file,
+    extension or database. Run them in
     order, before anything else. Turning external access off locks only the folders and
     itself; the last SET, `lock_configuration`, makes DuckDB refuse to change any setting
     after it, so a later statement cannot undo these."""
@@ -229,9 +254,106 @@ def sandbox_statements(allowed: Sequence[Path], temp: Path) -> list[str]:
         f"SET secret_directory = {_quoted(temp / SPILL_FOLDER / 'secrets')}",
         f"SET home_directory = {_quoted(temp / SPILL_FOLDER)}",
         f"SET allowed_directories = [{folders}]",
+        f"SET allowed_paths = [{', '.join(_quoted(p) for p in files)}]",
         "SET enable_external_access = false",
         "SET lock_configuration = true",
     ]
+
+
+class Stoppable[C: Running]:
+    """Connection `con`, whose queries stop within a second of Ctrl-C (or SIGTERM).
+
+    DuckDB's client looks for Ctrl-C only between two of its tasks, and a long sort or group-by
+    can be one task for minutes. So all that `con` does is done on one thread of its own (`run`),
+    while the caller's waits and looks. It is used as `con` is; close it when done."""
+
+    def __init__(self, con: C) -> None:
+        self._con = con
+        self._closed = False
+        self._jobs: SimpleQueue[Callable[[], None] | None] = SimpleQueue()
+        # a daemon: a query that would not stop must not keep the process alive
+        self._thread = threading.Thread(
+            target=_do_each, args=(self._jobs,), name="toft-duckdb", daemon=True
+        )
+        self._thread.start()
+
+    def run[R](self, work: Callable[[C], R]) -> R:
+        """What `work` gives of the connection. Stopped by Ctrl-C it is over before this raises
+        KeyboardInterrupt, so the caller can close what the query used."""
+        # closed, it has its own error for that; and its thread can't wait for itself, as when
+        # Python drops there a query that nobody read to its end
+        if self._closed or threading.current_thread() is self._thread:
+            return work(self._con)
+        ran: Future[R] = Future()
+        over = threading.Event()
+
+        def job() -> None:
+            try:
+                ran.set_result(work(self._con))
+            except BaseException as exc:
+                ran.set_exception(exc)
+            finally:
+                over.set()
+
+        try:
+            self._jobs.put(job)
+            while not over.wait(_LOOK_S):
+                pass
+        except BaseException:
+            # on a thread: a second Ctrl-C comes to this one only
+            threading.Thread(target=self._stop, args=(over,), daemon=True).start()
+            _sit_out(over)
+            raise
+        return ran.result()
+
+    def _stop(self, over: threading.Event) -> None:
+        # asked again and again, as one that comes before the query starts is lost
+        while not over.wait(_LOOK_S) and not self._closed:
+            self._con.interrupt()
+
+    def execute(self, sql: str, /, *parameters: Any) -> Stoppable[C]:
+        self.run(lambda con: con.execute(sql, *parameters))
+        return self
+
+    @property
+    def description(self) -> Sequence[Sequence[Any]]:
+        return self.run(lambda con: con.description)  # type: ignore[attr-defined]
+
+    def fetchall(self) -> Sequence[Sequence[Any]]:
+        return self.run(lambda con: con.fetchall())  # type: ignore[attr-defined]
+
+    def fetchone(self) -> Sequence[Any] | None:
+        return self.run(lambda con: con.fetchone())  # type: ignore[attr-defined]
+
+    def extract_statements(self, sql: str, /) -> Sequence[Statement]:
+        return self.run(lambda con: con.extract_statements(sql))
+
+    def register(self, view_name: str, python_object: Any, /) -> Any:
+        return self.run(lambda con: con.register(view_name, python_object))
+
+    def close(self) -> None:
+        """Close the connection, once what it is at is over, and end its thread."""
+        if self._closed:
+            return
+        try:
+            self.run(lambda con: con.close())
+        finally:
+            self._closed = True
+            self._jobs.put(None)
+
+
+def _do_each(jobs: SimpleQueue[Callable[[], None] | None]) -> None:
+    for job in iter(jobs.get, None):
+        job()
+        del job  # what it holds goes now, not when the next one comes
+
+
+def _sit_out(over: threading.Event) -> None:
+    """Wait for `over`, whatever else is pressed meanwhile, `_STOP_S` at most."""
+    until = time.monotonic() + _STOP_S
+    while not over.is_set() and time.monotonic() < until:
+        with contextlib.suppress(BaseException):  # one more Ctrl-C asks for what is under way
+            over.wait(_LOOK_S)
 
 
 def _stream_kind(exc: BaseException) -> str | None:

@@ -58,7 +58,7 @@ _MISSING_FUNCTION = re.compile(r'Function with name "?[^"\s!]+"? (?:does not exi
 
 def duckdb(needed: Needed = FOR_QUALITY) -> Any:
     """The driver, or NOT_INSTALLED saying what cannot run without it and how to get it."""
-    with needs("duckdb", needed.so, needed.hint):
+    with needs("duckdb", needed.cannot, needed.hint):
         import duckdb
     return duckdb
 
@@ -79,14 +79,11 @@ def sandboxed(spill: ScopedPath) -> Lake:
 
 
 @contextmanager
-def connected(spill: ScopedPath) -> Iterator[Lake]:
-    """A sandboxed connection (`sandboxed`) for one call, closed when the block ends, on
-    every path."""
-    con = sandboxed(spill)
-    try:
+def connected(spill: ScopedPath) -> Iterator[core_sql.Stoppable[Any]]:
+    """A sandboxed connection (`sandboxed`) for one call, whose queries Ctrl-C stops; closed
+    when the block ends, on every path."""
+    with closing(core_sql.Stoppable(sandboxed(spill))) as con:
         yield con
-    finally:
-        con.close()
 
 
 def _register(con: Lake, found: Located, name: str) -> int:
@@ -303,11 +300,13 @@ class Query:
             single_select(con, self.sql)  # before any lake is read: refused, nothing opened
             views = self._views(con)
             try:
-                reader = con.sql(self.sql).to_arrow_reader(self.size)
+                reader = con.run(lambda db: db.sql(self.sql).to_arrow_reader(self.size))
             except (db.Error, pa.ArrowException, OSError) as exc:
                 raise _query_error(db, exc, views) from None
-            with closing(reader):
-                yield from _rows(db, reader)
+            try:
+                yield from _rows(db, con, reader)
+            finally:
+                con.run(lambda _: reader.close())
 
     def _views(self, con: Lake) -> list[TableRef]:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
@@ -367,7 +366,9 @@ def _skipped(ref: TableRef, exc: BaseException) -> Issue:
     )
 
 
-def _rows(db: Any, reader: pa.RecordBatchReader) -> Iterator[pa.RecordBatch]:
+def _rows(
+    db: Any, con: core_sql.Stoppable[Any], reader: pa.RecordBatchReader
+) -> Iterator[pa.RecordBatch]:
     """The reader's batches. A failure while they stream (a value that does not cast) comes
     through Arrow with DuckDB's message, which can hold the value: `sql_error` keeps only
     its type, or DuckDB's kind."""
@@ -377,11 +378,11 @@ def _rows(db: Any, reader: pa.RecordBatchReader) -> Iterator[pa.RecordBatch]:
     empty = True
     while True:
         try:
-            batch = next(batches)
-        except StopIteration:
-            break
+            batch = con.run(lambda _: next(batches, None))
         except (db.Error, pa.ArrowException, OSError) as exc:
             raise sql_error(exc) from None
+        if batch is None:
+            break
         empty = False
         yield batch
     if empty:  # the verbs keep the columns from it

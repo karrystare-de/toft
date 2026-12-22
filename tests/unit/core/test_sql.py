@@ -6,7 +6,9 @@ named like DuckDB's: `sql_error` judges an exception by its class name.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,7 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import (
+    Stoppable,
     ident,
     literal,
     sandbox_statements,
@@ -22,6 +25,7 @@ from toft.core.sql import (
     single_select,
     sql_error,
 )
+from toft.testing import ctrl_c
 
 from .conftest import (
     BinderException,
@@ -318,7 +322,7 @@ def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind):
 
 def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
     temp = tmp_path / "temp"
-    got = sandbox_statements([temp, tmp_path / "other"], temp)
+    got = sandbox_statements([temp, tmp_path / "other"], temp, [tmp_path / "it's.parquet"])
     assert got == [
         "SET TimeZone = 'UTC'",
         "SET autoinstall_known_extensions = false",
@@ -328,6 +332,7 @@ def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
         f"SET secret_directory = '{temp / 'duckdb' / 'secrets'}'",
         f"SET home_directory = '{temp / 'duckdb'}'",
         f"SET allowed_directories = ['{temp}', '{tmp_path / 'other'}']",
+        f"SET allowed_paths = ['{tmp_path / "it''s.parquet"}']",
         # off, it locks only temp_directory, allowed_directories and itself
         "SET enable_external_access = false",
         # last: DuckDB then refuses to change any setting, the ones above included
@@ -375,14 +380,101 @@ def test_a_connection_that_cannot_be_locked_in_is_closed(tmp_path):
     assert con.closed
 
 
+class Long:
+    """A connection whose query goes on until it was asked to stop `stubborn` times."""
+
+    def __init__(self, stubborn: int = 1) -> None:
+        self.left, self.running, self.closed = stubborn, False, False
+        self.asked = threading.Semaphore(0)
+
+    def execute(self, sql: str, /, *parameters: Any) -> Long:
+        self.running = True
+        while self.left:
+            self.asked.acquire()
+            self.left -= 1
+        self.running = False
+        raise RuntimeError("INTERRUPT Error: Interrupted!")
+
+    def interrupt(self) -> None:
+        self.asked.release()
+
+    def close(self) -> None:
+        assert not self.running  # DuckDB frees what the query is at
+        self.closed = True
+
+
+def query_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name.startswith("toft-duckdb") and t.is_alive()]
+
+
+@pytest.mark.parametrize("presses", [1, 3])
+def test_ctrl_c_stops_a_query_however_often_it_is_pressed(presses):
+    con = Long(stubborn=4)
+    with contextlib.closing(Stoppable(con)) as stoppable:
+        with ctrl_c(lambda: con.running, presses):
+            stoppable.execute("SELECT 1")
+        assert not con.running  # nothing is left at work, whatever comes next
+    assert con.closed
+    for thread in query_threads():
+        thread.join(10)
+    assert not query_threads()
+
+
+class Answers(FakeCursor):
+    """A connection that is its own cursor, as DuckDB's is."""
+
+    def __init__(self) -> None:
+        super().__init__([(1,), (2,)], ["n"])
+        self.ran: list[tuple[Any, ...]] = []
+        self.closed = False
+
+    def execute(self, sql: str, /, *parameters: Any) -> Answers:
+        if self.closed:
+            raise ValueError("the connection is closed")
+        self.ran.append((sql, *parameters))
+        return self
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_stoppable_connection_answers_as_its_own_does():
+    con = Answers()
+
+    def fails(raw: Any) -> None:
+        raise ValueError(f"{raw is con}: its own error")
+
+    with contextlib.closing(Stoppable(con)) as stoppable:
+        cursor = stoppable.execute("SELECT ?", [2])
+        assert [column[0] for column in cursor.description] == ["n"]
+        assert cursor.fetchall() == [(1,), (2,)]
+        with pytest.raises(ValueError, match="True: its own error"):
+            stoppable.run(fails)
+        stoppable.execute("SELECT 1")  # which goes on after it
+    assert con.ran == [("SELECT ?", [2]), ("SELECT 1",)] and con.closed
+    with pytest.raises(ValueError, match="closed"):  # as its own does, and at once
+        stoppable.execute("SELECT 1")
+    stoppable.close()  # again: nothing
+
+
+def test_what_a_stoppable_connection_runs_may_use_it(tmp_path):
+    """DuckDB's thread can be where Python drops a query nobody reads on: it is closed there."""
+    with contextlib.closing(Stoppable(Answers())) as stoppable:
+        assert stoppable.run(lambda _: stoppable.execute("SELECT ?", [2]).fetchall()) == [
+            (1,),
+            (2,),
+        ]
+
+
 def test_a_json_path_error_keeps_no_part_of_the_path():
     """The one text error in which DuckDB repeats a literal of the query's."""
     e = sql_error(BinderException(f"Binder Error: JSON path error near '.[{SENTINEL}'"))
     assert e.message == "Binder Error: JSON path error" and SENTINEL not in e.hint
 
 
-def test_no_allowed_folder_is_an_empty_list(tmp_path):
-    assert "SET allowed_directories = []" in sandbox_statements([], tmp_path)
+def test_no_allowed_folder_and_no_file_are_empty_lists(tmp_path):
+    got = sandbox_statements([], tmp_path)
+    assert "SET allowed_directories = []" in got and "SET allowed_paths = []" in got
 
 
 def test_ident_and_literal_quote_a_name_and_text_doubling_their_quote():

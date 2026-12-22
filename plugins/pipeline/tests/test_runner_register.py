@@ -3,8 +3,6 @@ says, `dataset.write` included (test_runner_failures.py has the same with a stan
 
 from __future__ import annotations
 
-import pytest
-
 from toft import modules
 
 from .conftest import ok, refused

@@ -31,17 +31,20 @@ def package_name(spec: str) -> str:
 
 
 @contextmanager
-def needs(driver: str, so: str, hint: str) -> Iterator[None]:
-    """Run a driver's lazy import: NOT_INSTALLED, naming what can't run (`so`) and how to get
-    it, when `driver` itself is missing. Something the driver imports in turn is a real error:
-    it passes through."""
+def needs(driver: str, cannot: str, hint: str) -> Iterator[None]:
+    """Run a driver's lazy import: NOT_INSTALLED when `driver` itself is missing, saying what
+    can't be done without it (`cannot`: "a pipeline cannot run") and how to get it. Something
+    the driver imports in turn is a real error: it passes through."""
     try:
         yield
     except ModuleNotFoundError as exc:
         if exc.name != driver:
             raise
         raise HandlerError(
-            ErrorCategory.UNSUPPORTED, "NOT_INSTALLED", f"{driver} is not installed, so {so}", hint
+            ErrorCategory.UNSUPPORTED,
+            "NOT_INSTALLED",
+            f"{driver} is not installed, so {cannot}",
+            hint,
         ) from None
 
 

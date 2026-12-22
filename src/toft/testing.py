@@ -20,17 +20,20 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
 place, to fail a move or to make what came meanwhile. `ArrowHeld` says how much Arrow held
-while a block ran, for a test that rows are never all in memory.
+while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C while
+one runs.
 """
 
 from __future__ import annotations
 
+import _thread
 import contextlib
 import errno
 import os
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
@@ -274,6 +277,43 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
             _real(source, target, *args, **kwargs)
 
         monkeypatch.setattr(os, call, move)
+
+
+class Stopped:
+    """What `ctrl_c` gives: `after`, the seconds from the first press to the end of the block."""
+
+    after: float
+
+
+@contextlib.contextmanager
+def ctrl_c(when: Callable[[], bool], presses: int = 1) -> Iterator[Stopped]:
+    """Press Ctrl-C once `when()` is true while the block runs on the main thread: `presses`
+    times, 20 ms apart, as a person who is not answered does. The block must end in
+    KeyboardInterrupt; a press that comes after its end is taken here."""
+    got, first, over = Stopped(), [], threading.Event()
+    ended = threading.Event()
+
+    def press() -> None:
+        while not when() and not ended.wait(0.01):
+            pass
+        first.append(time.monotonic())
+        for _ in range(presses):
+            _thread.interrupt_main()
+            over.wait(0.02)
+        over.set()
+
+    threading.Thread(target=press, daemon=True).start()
+    stopped = False
+    try:
+        yield got
+    except KeyboardInterrupt:
+        stopped, got.after = True, time.monotonic() - first[0]
+    finally:
+        ended.set()
+        while not over.is_set():
+            with contextlib.suppress(KeyboardInterrupt):
+                over.wait(0.05)
+    assert stopped, "Ctrl-C did not stop the block"
 
 
 class ArrowHeld:

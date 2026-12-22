@@ -600,8 +600,8 @@ def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
     main, one storage makes for the call and removes when its cursor closes."""
     from toft.core import sql
 
-    def small(allowed, temp):  # a test-only memory limit, set before the sandbox's lock
-        *sets, lock = sandbox_statements(allowed, temp)
+    def small(*places):  # a test-only memory limit, set before the sandbox's lock
+        *sets, lock = sandbox_statements(*places)
         return [*sets, "SET memory_limit = '32MB'", "SET threads = 1", lock]
 
     monkeypatch.setattr(sql, "sandbox_statements", small)
