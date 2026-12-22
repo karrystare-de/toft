@@ -26,7 +26,7 @@ class Asked:
     given: Mapping[str, Any]
     warnings: list[Issue] = field(default_factory=list)
 
-    def read(self, operation: str, **params: Any) -> Report:
+    def read(self, operation: str, /, **params: Any) -> Report:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
         page to show. Text is read as the CLI reads it."""
         return self._report(self._session.read(operation, from_cli=True, **params))
@@ -40,7 +40,7 @@ class Asked:
 class Action(Asked):
     """A request that changes something, or starts a job."""
 
-    def do(self, operation: str, **params: Any) -> Report:
+    def do(self, operation: str, /, **params: Any) -> Report:
         """The report of a change, a recorded run of the level."""
         return self._report(self._session.dispatch(operation, from_cli=True, **params))
 

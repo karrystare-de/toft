@@ -39,6 +39,7 @@ def test_the_switcher_lists_personal_and_every_tenant(start):
     said = up.browser.get("/api/start").json()
     assert [level["name"] for level in said["levels"]] == ["personal", "acme", "beta"]
     assert said["version"] == toft.__version__
+    assert "root" not in said["levels"][1]  # where toft's folders are is not the page's to know
 
 
 def test_the_level_chosen_at_the_start_is_the_one_the_page_opens_at(start):

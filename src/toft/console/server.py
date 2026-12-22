@@ -34,6 +34,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 API = "/api/"
 LEVELS = "/api/levels/"
 APP_PATHS = ("/l/", "/global")  # the page's own addresses, beside `/`: it reads the rest itself
+LEVEL_KEYS = ("name", "display_name", "status", "current")  # what the page is told of a level
 SAFE_INT = 2**53 - 1  # the largest whole number a browser reads exactly
 QUERY_FIELDS = 50
 
@@ -300,8 +301,9 @@ class _Handler(RequestHandler):
 
     async def _start(self) -> dict[str, Any]:
         """What the page starts from: the levels there are, and the one asked for."""
+        listed = await self.console.levels.listed()
         return {
-            "levels": await self.console.levels.listed(),
+            "levels": [{key: level.get(key) for key in LEVEL_KEYS} for level in listed],
             "selected": self.console.selected,
             "version": toft.__version__,
         }

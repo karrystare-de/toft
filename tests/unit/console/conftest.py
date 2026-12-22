@@ -168,7 +168,12 @@ def running(console: Console) -> Iterator[Callable[[], None]]:
         stop()
 
 
-TENANTS = {"tenants": [{"name": n, "status": "active"} for n in ("personal", "acme", "beta")]}
+TENANTS = {
+    "tenants": [
+        {"name": n, "status": "active", "root": f"/home/me/{n}"}
+        for n in ("personal", "acme", "beta")
+    ]
+}
 PAGES = Pages({"/index.html": (b"<!doctype html><title>toft</title>", "text/html"),
                "/assets/app-1.js": (b"export {}", "text/javascript")})  # fmt: skip
 

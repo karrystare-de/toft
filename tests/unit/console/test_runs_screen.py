@@ -37,6 +37,11 @@ SHOWN = {"runs.show": {"run_id": RUN, "artifacts": ["A1"]},
             [("read", "runs.list", {"wide": True, "limit": 51, "status": "failed",
                                     "find": "load", "before": RUN})],
         ),
+        (
+            "runs?operation=storage&level=personal",
+            [("read", "runs.list", {"wide": True, "limit": 51, "operation": "storage",
+                                    "level": "personal"})],
+        ),
         ("runs/counts?module=etl", [("read", "runs.counts", {"module": "etl"})]),
         (
             f"runs/{RUN}",
