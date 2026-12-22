@@ -46,9 +46,8 @@ class RowsParams(Params):
             "help": "One SELECT over every active lake's tables, each a view "
             '"alias"."table" (e.g. SELECT * FROM sales.orders); it reads no file, extension or '
             "database, and timestamps come back in UTC. The result is as strict as the "
-            "strictest active lake. Not with table. Run history keeps its length, not its text.",
-            # the caller's own query, which may quote values: run history keeps its length
-            "unrecorded": True,
+            "strictest active lake. Not with table. Run history keeps it, with any token, "
+            "password or connection string in it hidden.",
         },
     )
 

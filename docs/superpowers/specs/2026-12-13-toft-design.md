@@ -3646,6 +3646,11 @@ access off alone locks only the folders and itself, and `TimeZone` or extension 
 could be set again. Each active lake's tables are views `"<alias>"."<table>"` (see "Settled
 when it was built (Task 19)").
 
+**Run history keeps the query *(owner, 2026-12-22)*.** A fetch's `sql` is recorded as typed,
+through the secret scrubber (`toft.core.redact`): a token, a password or a connection string
+in it is hidden. A value it quotes (`WHERE customer = 'ACME'`) is kept with it, and DuckDB's
+parser and binder errors keep their words, which can repeat part of the query.
+
 ### Settled when it was built (Task 18a)
 
 The plugin, its packaging and `dataset.write`, with reads, `show` and `history`. Task 18b

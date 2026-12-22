@@ -130,7 +130,9 @@ cur = s.dataset.fetch_many(sql="SELECT * FROM sales.orders", size=1000)
 - **Errors keep no values.** An unknown table hints the closest view
   (`Did you mean "sales"."orders"?`), an unknown function says only DuckDB's built-in
   functions run, and an unknown column points to `toft dataset show`. Any other DuckDB error names its type only,
-  as its message can quote row values. Run history keeps the query's length, not its text.
+  as its message can quote row values. Run history keeps the query, with any token,
+  password or connection string in it hidden (the owner's call, 2026-12-22): a value it
+  quotes (`WHERE name = 'ACME'`) is kept with it.
 
 ### Stats, check and reconcile
 

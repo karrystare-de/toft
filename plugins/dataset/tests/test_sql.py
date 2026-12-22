@@ -340,19 +340,29 @@ def test_sql_error_keeps_values_out_of_history(lakes):
     assert "nme" in e.message and "toft dataset show" in e.hint
 
 
-def test_run_history_keeps_the_querys_length_not_its_text(lakes):
-    """The design says nothing of keeping a fetch's SQL, and a query can quote values
-    (`WHERE name = '...'`): run history keeps how long it is, never the text."""
-    query = f"SELECT count(*) AS n FROM crm.customer WHERE name <> '{SENTINEL}'"
+def test_run_history_keeps_the_query_with_its_secrets_scrubbed(lakes):
+    """The owner's call (2026-12-22): run history keeps a fetch's SQL, so a run says what it
+    read. It goes through the secret scrubber first: a token, a connection string or a
+    password quoted in it is hidden, the rest kept as typed."""
+    token = "ghp_" + "a1B2c3D4e5" * 4  # a GitHub token's shape
+    query = (
+        "SELECT count(*) AS n FROM crm.customer "
+        f"WHERE name NOT IN ('{token}', 'postgresql://ann:pw@db/x') AND name <> 'password=hunter22'"
+    )
     res = ok(sql(lakes, query))
     run = ok(lakes.dispatch("runs.show", run_id=res.run_id)).report
-    assert run["params"]["sql"] == f"<{len(query)} not recorded>"
+    assert run["params"]["sql"] == (
+        "SELECT count(*) AS n FROM crm.customer "
+        "WHERE name NOT IN ('<redacted>', '<connection string>') AND name <> 'password=<redacted>'"
+    )
     home = Path(os.environ["TOFT_HOME"])
     runs = sqlite3.connect(home / "tenants" / "t" / "catalogs" / "runs.sqlite")
     try:
-        assert SENTINEL not in repr(runs.execute("SELECT * FROM runs").fetchall())
+        kept = repr(runs.execute("SELECT * FROM runs").fetchall())
     finally:
         runs.close()
+    assert "crm.customer" in kept
+    assert token not in kept and "hunter22" not in kept and "ann:pw" not in kept
 
 
 def test_an_unknown_view_gets_close_names(lakes):
