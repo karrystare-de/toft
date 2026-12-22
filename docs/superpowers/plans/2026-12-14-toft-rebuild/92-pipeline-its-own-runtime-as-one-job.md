@@ -48,3 +48,14 @@ can't run gets a runtime. The runtime side extends debox `src/debox/runtimes/` a
       links) once.
 - [ ] The plugin's README, the runtimes README, the help text and this ticket's status in the
       plan are updated.
+
+## Comments
+
+- 2026-12-22, from ticket 82's review:
+  - **The runtime's name.** `pipeline-<name>` breaks the scope name rule for some names a
+    pipeline may have: one of more than 91 characters (the prefix takes 9 of the 100), and
+    one that ends in a dot. Say what the runtime is called then, and test both.
+  - **A rename.** The runtime is made for `pipeline:<name>`, and a pipeline can be renamed
+    (`pipeline.rename`, ticket 85). Say what becomes of its runtime: renamed with it, made
+    again under the new name with the old one left to `runtimes gc`, or named by the
+    pipeline's id.

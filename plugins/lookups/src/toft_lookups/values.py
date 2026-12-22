@@ -1,9 +1,7 @@
-"""What a lookup may be called and hold. Its name follows the row name rule
-(`toft.core.names`), with `personal:` before it for one of personal's, read from a tenant; at
-personal itself the prefix names its own. Its value is JSON, at most 1 MiB of it (nested no
-deeper than core's params allow, `toft.core.params.MAX_NESTING`), and holds no credential: no
-key that names a secret or holds one, and no text that holds one. Ported from debox
-dc3289409f21, `debox.registry.lookups` (`encode`, `check_name`)."""
+"""What a lookup may hold. Its value is JSON, at most 1 MiB of it (nested no deeper than
+core's params allow, `toft.core.params.MAX_NESTING`), and holds no credential: no key that
+names a secret or holds one, and no text that holds one. Ported from debox dc3289409f21,
+`debox.registry.lookups` (`encode`)."""
 
 from __future__ import annotations
 
@@ -14,9 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import validate_row_name
 from toft.core.params import nested_too_deep, too_deep
-from toft.core.personal import PREFIX, personal_part
 from toft.core.redact import holds_credential, is_secret_name
 from toft_lookups.params import SetParams
 
@@ -31,30 +27,6 @@ _VAULT = (
     "Keep the credential in the vault: toft vault add NAME --platform PLATFORM --secret - "
     "(typed hidden). Keep only plain values here: a URL or a host without its login."
 )
-
-
-@dataclass(frozen=True)
-class LookupName:
-    """A lookup's name as a call gives it: its name in its catalog, and whether it is one of
-    personal's, read from a tenant (`personal`)."""
-
-    name: str
-    personal: bool = False
-
-    @property
-    def shown(self) -> str:
-        """The name as the call's level names it: `personal:` before one of personal's."""
-        return PREFIX + self.name if self.personal else self.name
-
-
-def lookup_name(text: str, *, from_tenant: bool) -> LookupName:
-    """The lookup `text` names; INVALID_NAME, whose hint states the rule, when the name (what
-    follows `personal:`) breaks it. `from_tenant`: the call runs in a tenant, from which the
-    prefix reaches personal."""
-    part = personal_part(text)
-    name = text if part is None else part
-    validate_row_name(name, "the lookup's name")
-    return LookupName(name, personal=part is not None and from_tenant)
 
 
 def encode(value: Any) -> str:

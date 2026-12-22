@@ -76,6 +76,14 @@ def test_an_expression_arg_is_one_the_op_has():
     assert refused(replace(KEEP, expressions="expr")).code == "INVALID_OP"
 
 
+def test_the_arg_that_holds_sql_is_one_the_op_has():
+    register(replace(KEEP, sql="expr"))
+    assert OPS["fake_keep"].sql == "expr"
+    error = refused(replace(KEEP, name="fake_other", sql="exrp"))
+    assert error.code == "INVALID_OP" and "`exrp`" in error.message
+    assert "Did you mean `expr`?" in error.hint
+
+
 @pytest.mark.parametrize("name", ["", "Keep", "keep it", "2keep", "keep\n", "k" * 42])
 def test_an_op_name_follows_the_name_rule(name):
     error = refused(replace(KEEP, name=name))

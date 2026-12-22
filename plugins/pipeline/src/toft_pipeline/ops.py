@@ -54,7 +54,8 @@ class Op:
     number). `columns` gives the output's columns from the args and each input's columns,
     without reading a row; an op without it has columns known only once it runs.
     `expressions` names the args that hold toft's expression language: one text, a list of
-    them, or a mapping of a name to each."""
+    them, or a mapping of a name to each. `sql` names the arg that holds SQL text, which a
+    saved pipeline is shown with by its sha256."""
 
     name: str
     kind: OpKind
@@ -63,6 +64,7 @@ class Op:
     max_inputs: int | None = 1
     columns: Callable[[Any, tuple[Columns, ...]], Columns] | None = None
     expressions: tuple[str, ...] = ()
+    sql: str | None = None
 
 
 OPS: dict[str, Op] = {}
@@ -96,11 +98,13 @@ def register(op: Op) -> Op:
             "Subclass toft.core.params.Params, with one field per arg.",
         )
     fields = [f.name for f in describe(op.args)]
-    for name in op.expressions:
+    held = [("expressions", name) for name in op.expressions]
+    held += [("sql", op.sql)] if op.sql is not None else []
+    for what, name in held:
         if name not in fields:
             raise _invalid(
-                f"the op `{op.name}` has no arg `{name}` to hold expressions",
-                did_you_mean(name, fields) or "Name args of the op in `expressions`.",
+                f"the op `{op.name}` has no arg `{name}`, which its `{what}` names",
+                did_you_mean(name, fields) or f"Name args of the op in `{what}`.",
             )
     banned = [name for name in _declared(op.args) if name.casefold() in BANNED_ARGS]
     if banned:

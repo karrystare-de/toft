@@ -16,9 +16,13 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import (
     OUTDATED,
     PREFIX,
+    LevelName,
     from_tenant,
+    level_catalog,
+    level_name,
     personal_catalog,
     personal_read_only,
+    read_levels,
     refuse_change,
 )
 from toft.core.search import INDEX_STALE, check_limit, fts_query
@@ -34,7 +38,7 @@ from toft_lookups.params import (
     SearchParams,
     SetParams,
 )
-from toft_lookups.values import LIST, LookupName, decode, encode, lookup_name
+from toft_lookups.values import LIST, decode, encode
 
 SEARCH_EXAMPLE = "toft lookups search VND"
 _LINE = {"name": str, "tags": list, "description": str, "bytes": int, "size": str}
@@ -53,10 +57,10 @@ class LookupHandler(Handler):
         """Whether the call runs in a tenant, from which `personal:` reaches personal."""
         return from_tenant(self.tenant)
 
-    def lookup(self, text: str) -> LookupName:
-        return lookup_name(text, from_tenant=self.from_tenant)
+    def lookup(self, text: str) -> LevelName:
+        return level_name(text, "the lookup's name", from_tenant=self.from_tenant)
 
-    def refuse_change(self, at: LookupName) -> None:
+    def refuse_change(self, at: LevelName) -> None:
         """PERSONAL_READ_ONLY for a change to one of personal's lookups, read from a tenant."""
         refuse_change(at.personal, self.name)
 
@@ -64,28 +68,19 @@ class LookupHandler(Handler):
         """The call's own catalog, or personal's, opened read-only, when `personal`; None
         when that level has no lookup yet. CATALOG_OUTDATED, with the command that brings it
         up to date, when personal's is older than this toft."""
-        if personal:
-            return personal_catalog(LookupCatalog, UPGRADE)
-        return LookupCatalog.existing(self.tenant)
+        return level_catalog(LookupCatalog, self.tenant, UPGRADE, personal=personal)
 
     def readable(self, warnings: list[Issue]) -> Iterator[tuple[bool, LookupCatalog]]:
         """Each catalog a list or a search reads, opened, with whether it is personal's read
         from a tenant: the call's own, then, from a tenant, personal's. An outdated personal
         is left out, with a warning in `warnings` that says how to bring it in."""
-        for personal in (False, True) if self.from_tenant else (False,):
-            try:
-                catalog = self.existing(personal)
-            except HandlerError as exc:
-                if not personal or exc.code != OUTDATED:
-                    raise
-                what = f"personal's lookups are left out: {exc.message}"
-                warnings.append(Issue(exc.code, what, exc.hint))
-                continue
-            if catalog is not None:
-                with catalog:
-                    yield personal, catalog
+        for level in read_levels(LookupCatalog, self.tenant, UPGRADE, "lookups"):
+            if why := level.left_out:
+                warnings.append(Issue(why.code, why.message, why.hint))
+            if level.catalog is not None:
+                yield level.personal, level.catalog
 
-    def found(self, at: LookupName) -> LookupRow:
+    def found(self, at: LevelName) -> LookupRow:
         """The lookup `at` names; LOOKUP_NOT_FOUND, with the closest names, when there is none:
         from a tenant, personal's own when it has that very name."""
         catalog = self.existing(at.personal)
@@ -97,7 +92,7 @@ class LookupHandler(Handler):
                 raise not_found(at, catalog.names(), self.personal_has(at))
             return row
 
-    def personal_has(self, at: LookupName) -> bool:
+    def personal_has(self, at: LevelName) -> bool:
         """Whether `at`, the call's own and missing, is a name personal has, read from a
         tenant; never when personal's catalog is outdated, which the hint can't read."""
         if at.personal or not self.from_tenant:
@@ -287,7 +282,7 @@ class Remove(LookupHandler):
         return Outcome(report=entry_report(row, at))
 
 
-def entry_report(row: LookupRow, at: LookupName) -> dict[str, Any]:
+def entry_report(row: LookupRow, at: LevelName) -> dict[str, Any]:
     """A lookup as `get` gives it, named as the call's level names it."""
     return {
         "name": at.shown,
@@ -311,7 +306,7 @@ def line(row: LookupRow, personal: bool) -> dict[str, Any]:
     }
 
 
-def not_copied(at: LookupName) -> HandlerError:
+def not_copied(at: LevelName) -> HandlerError:
     """PERSONAL_NOT_COPIED: a run or a job's plan in a tenant asked for one of personal's
     lookups, and a tenant's runs use only its own (Copy to use)."""
     return HandlerError(
@@ -323,7 +318,7 @@ def not_copied(at: LookupName) -> HandlerError:
     )
 
 
-def exists(target: LookupName, origin: str) -> HandlerError:
+def exists(target: LevelName, origin: str) -> HandlerError:
     """LOOKUP_EXISTS: the copy's name is a lookup here that is no copy of `origin`."""
     return HandlerError(
         ErrorCategory.CONFLICT,
@@ -334,7 +329,7 @@ def exists(target: LookupName, origin: str) -> HandlerError:
     )
 
 
-def not_found(at: LookupName, names: list[str], theirs: bool = False) -> HandlerError:
+def not_found(at: LevelName, names: list[str], theirs: bool = False) -> HandlerError:
     """LOOKUP_NOT_FOUND for `at`, with the closest of `names` (its level's), named as `at` is;
     with `theirs`, personal's of that very name."""
     shown = [PREFIX + n if at.personal else n for n in names]
