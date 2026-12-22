@@ -3,6 +3,7 @@ in main (ADR 0004); `test_jobs_quality.py` runs it in a job, `test_cli.py` from 
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 from decimal import Decimal
@@ -12,7 +13,8 @@ import pytest
 
 import toft_dataset
 from toft.contracts import Status
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch.values import temp_scope
 from toft.testing import inline_session
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.params import ReconcileParams
@@ -369,39 +371,33 @@ def test_facade_reconcile_returns_the_report_and_raises_on_a_difference(s):
     assert e.value.result.errors[0].code == "TABLES_DIFFER"
 
 
-def test_a_decimal_too_wide_for_the_common_scale_fails_safely_and_closes(s, monkeypatch):
-    from toft_dataset.types.duckdb import engine
-
+def test_a_decimal_too_wide_for_the_common_scale_fails_safely(s):
     huge = Decimal(10**37 + 12345)
     two(
         s,
         pa.table({"id": [1], "v": pa.array([huge], pa.decimal128(38, 0))}),
         pa.table({"id": [1], "v": pa.array([Decimal("1.5")], pa.decimal128(38, 10))}),
     )
-    opened = []
-    real = engine.sandboxed
-
-    class Watched:
-        def __init__(self, con):
-            self.con, self.closed = con, False
-
-        def __getattr__(self, name):
-            return getattr(self.con, name)
-
-        def close(self):
-            self.closed = True
-            self.con.close()
-
-    def sandboxed(temp):
-        opened.append(Watched(real(temp)))
-        return opened[-1]
-
-    monkeypatch.setattr(engine, "sandboxed", sandboxed)
     e = error(reconcile(s))
     assert e.code == "SQL_ERROR"
     assert "12345" not in e.message and "10000000" not in e.message
     assert "DECIMAL" in e.hint and "exclude" in e.hint
-    assert len(opened) == 1 and opened[0].closed
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_engine_s_connection_is_closed_when_its_call_ends_on_every_path(tmp_path, fails):
+    """stats, check and reconcile each hold their sandboxed connection in `connected`."""
+    import duckdb
+
+    from toft_dataset.types.duckdb import engine
+
+    spill = temp_scope(str(tmp_path), writable=True)
+    with contextlib.suppress(HandlerError), engine.connected(spill) as con:
+        assert con.execute("SELECT 1").fetchall() == [(1,)]
+        if fails:
+            raise HandlerError(ErrorCategory.EXTERNAL, "SQL_ERROR", "the query failed")
+    with pytest.raises(duckdb.ConnectionException):
+        con.execute("SELECT 1")
 
 
 def test_an_unknown_exclude_is_ignored_with_a_warning(s):

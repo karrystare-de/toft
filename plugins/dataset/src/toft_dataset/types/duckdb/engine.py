@@ -10,7 +10,8 @@ touches a lake. The connection is closed on every path.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 
@@ -52,6 +53,17 @@ def sandboxed(spill: ScopedPath) -> Any:
     return con
 
 
+@contextmanager
+def connected(spill: ScopedPath) -> Iterator[Any]:
+    """A sandboxed connection (`sandboxed`) for one call, closed when the block ends, on
+    every path."""
+    con = sandboxed(spill)
+    try:
+        yield con
+    finally:
+        con.close()
+
+
 def _register(con: Any, found: Located, name: str) -> int:
     """The table at its version (`@N`, else the latest) as view `name`, every data file it
     names there (`refuse_missing_files`); that version."""
@@ -71,8 +83,7 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
     import pyarrow as pa
 
     db = duckdb()
-    con = sandboxed(spill)
-    try:
+    with connected(spill) as con:
         version = _register(con, found, DATA)
         try:
             cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
@@ -82,8 +93,6 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
         except (db.Error, pa.ArrowException, OSError) as exc:
             raise sql_error(exc) from None
         return version, core_rules.json_safe([_column(c, nulls) for c in summary])
-    finally:
-        con.close()
 
 
 def _null_counts(con: Any, columns: Sequence[str]) -> dict[str, int]:
@@ -123,16 +132,13 @@ def check(
     """The rules over the table (view `data`), each relationship target a view of its own,
     `__to_N` (`targets` maps a rule's `to` to the table): the table's version and a verdict
     per rule. A `sql` rule sees `data` and the targets' views, no other table of any lake."""
-    con = sandboxed(spill)
-    try:
+    with connected(spill) as con:
         version = _register(con, found, DATA)
         views: dict[str, str] = {}
         for n, (to, target) in enumerate(targets.items()):
             views[to] = f"__to_{n}"
             _register(con, target, views[to])
         return version, core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
-    finally:
-        con.close()
 
 
 def reconcile(
@@ -149,8 +155,7 @@ def reconcile(
 ) -> tuple[int, int, reconcile_sql.Comparison]:
     """The two tables, each at its version, as views `__left` and `__right` (so one table
     at two versions works), compared: both versions and the comparison."""
-    con = sandboxed(spill)
-    try:
+    with connected(spill) as con:
         left_version = _register(con, left, reconcile_sql.LEFT)
         right_version = _register(con, right, reconcile_sql.RIGHT)
         got = reconcile_sql.compare(
@@ -163,5 +168,3 @@ def reconcile(
             sample=sample,
         )
         return left_version, right_version, got
-    finally:
-        con.close()
