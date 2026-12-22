@@ -300,8 +300,8 @@ def test_processes_opening_a_new_catalog_at_once_apply_each_migration_exactly_on
 def test_processes_bringing_an_older_catalog_up_to_date_at_once_apply_each_step_once(
     path, tmp_path
 ):
-    """One an older toft made is migrated in place, under the lock: as many rows as it has
-    could be in it, so nobody makes another one beside it."""
+    """One an older toft made holds what was saved in it, so it is migrated where it is, under
+    the lock."""
     with with_migrations(*LOGGED[:1])(path) as cat:
         cat.execute("CREATE TABLE kept AS SELECT 'mine' AS v")
 
