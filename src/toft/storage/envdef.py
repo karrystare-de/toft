@@ -326,10 +326,13 @@ def requirements(feats: Mapping[str, Feature], packages: Sequence[str]) -> list[
 
 def this_system() -> str:
     """The PEP 508 marker of main's Python, which the store's wheels are resolved for (the
-    download compiles with `--python sys.executable`)."""
+    download compiles with `--python sys.executable`). It names the Python both ways a
+    package's own marker may (cffi's is `platform_python_implementation != 'PyPy'`): what it
+    leaves open uv solves for as well, and the store has no wheel for a PyPy."""
     return (
         f"sys_platform == {sys.platform!r} and platform_machine == {platform.machine()!r} "
-        f"and implementation_name == {sys.implementation.name!r}"
+        f"and implementation_name == {sys.implementation.name!r} "
+        f"and platform_python_implementation == {platform.python_implementation()!r}"
     )
 
 

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from packaging.markers import Marker
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.contracts import ExecutionResult, Status
@@ -534,6 +535,16 @@ def test_a_broken_runtime_toml_is_bad_runtime_toml(d, uv, root, text):
     (root / "runtime.toml").write_text(text, encoding="utf-8")
     e = err(rt(d, "env_status", scope=DEV), "BAD_RUNTIME_TOML")
     assert "toft runtimes" in e.hint
+
+
+def test_the_system_a_runtime_locks_for_leaves_no_other_python_to_solve_for():
+    """cffi, which paramiko, oracledb and exchangelib bring, is `platform_python_implementation
+    != 'PyPy'`. Unless the system's marker settles that too, uv solves for a PyPy as well once
+    cffi is in the lock, finds no wheel for it, and the next feature is ENV_CONFLICT."""
+    system = envdef.this_system()
+    assert Marker(system).evaluate()
+    pypy = {"platform_python_implementation": "PyPy"}
+    assert not Marker(system).evaluate(pypy)
 
 
 def test_env_add_writes_the_project_from_the_checkout(d, uv, root):
