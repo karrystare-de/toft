@@ -13,9 +13,10 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 from toft.core import rules as core_rules
+from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, sandbox_statements, sql_error
 from toft_dataset.refs import Located
@@ -37,7 +38,14 @@ def duckdb() -> Any:
     return duckdb
 
 
-def sandboxed(spill: ScopedPath) -> Any:
+class Lake(Connection, Protocol):
+    """A DuckDB connection, as the engine uses it: a rule's queries, and the views it
+    registers a lake table's Arrow dataset as."""
+
+    def register(self, view_name: str, python_object: Any, /) -> Any: ...
+
+
+def sandboxed(spill: ScopedPath) -> Lake:
     """A new in-memory DuckDB connection (no database file), locked in by the sandbox
     before anything else runs on it; closed again if a SET fails. No folder is allowed:
     DuckDB allows its own spill folder in `spill` (a folder of the call's own), and nothing
@@ -54,7 +62,7 @@ def sandboxed(spill: ScopedPath) -> Any:
 
 
 @contextmanager
-def connected(spill: ScopedPath) -> Iterator[Any]:
+def connected(spill: ScopedPath) -> Iterator[Lake]:
     """A sandboxed connection (`sandboxed`) for one call, closed when the block ends, on
     every path."""
     con = sandboxed(spill)
@@ -64,7 +72,7 @@ def connected(spill: ScopedPath) -> Iterator[Any]:
         con.close()
 
 
-def _register(con: Any, found: Located, name: str) -> int:
+def _register(con: Lake, found: Located, name: str) -> int:
     """The table at its version (`@N`, else the latest) as view `name`, every data file it
     names there (`refuse_missing_files`); that version."""
     table = tables.open_table(found)
@@ -95,7 +103,7 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
         return version, core_rules.json_safe([_column(c, nulls) for c in summary])
 
 
-def _null_counts(con: Any, columns: Sequence[str]) -> dict[str, int]:
+def _null_counts(con: Connection, columns: Sequence[str]) -> dict[str, int]:
     """Each column's nulls, counted exactly: one aggregate over every row for all of them."""
     if not columns:
         return {}
