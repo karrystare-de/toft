@@ -12,7 +12,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from toft.api import cell, heading, is_table, table_text, text_table, visible
+from toft.api import cell, heading, is_records, is_table, table_text, text_table, visible
 from toft.cli.flags import flag
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
@@ -95,7 +95,8 @@ def issue_lines(kind: str, issue: Issue) -> list[str]:
 
 def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> str:
     """A report as a table (one list of records) or `key: value` lines, never a raw dict;
-    text of several lines as `key:` and its lines indented below. `shape` decides which
+    text of several lines, and a value that holds a list of records (a contract's rules), as
+    `key:` and its lines indented below. `shape` decides which
     (the report itself by default): a result's `own_report()`, so the keys an executor added
     to say where it ran the call do not keep a list of records from being a table, which then
     shows alone; `--json` shows them."""
@@ -103,6 +104,11 @@ def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> 
     if is_table(shape):
         ((key, rows),) = shape.items()
         return text_table(for_people(rows)) if rows else f"(no {heading(key)})"
+    return "\n".join(_key_lines(report))
+
+
+def _key_lines(report: Mapping[str, Any]) -> list[str]:
+    """`plain`'s lines for a report that is no table by itself: each key and its value."""
     lines = []
     for key, v in report.items():
         k = heading(key)  # a key is escaped as a value is
@@ -110,13 +116,15 @@ def plain(report: Mapping[str, Any], shape: Mapping[str, Any] | None = None) -> 
             lines.append(f"{k}: none")  # JSON keeps the empty container; plain says so
         elif is_table({key: v}):
             lines += [f"{k}:", *("  " + x for x in text_table(for_people(v)).splitlines())]
+        elif isinstance(v, Mapping) and any(x and is_records(x) for x in v.values()):
+            lines += [f"{k}:", *("  " + x for x in _key_lines(v))]
         elif isinstance(v, list | tuple) and not any(isinstance(x, Mapping | list) for x in v):
             lines.append(f"{k}: {', '.join(map(cell, v))}")  # names read better bare
         elif isinstance(v, str) and "\n" in v:  # a log, say: it reads as lines
             lines += [f"{k}:", *("  " + visible(x) for x in v.splitlines())]
         else:
             lines.append(f"{k}: {cell(v)}")
-    return "\n".join(lines)
+    return lines
 
 
 SIZE_COLUMNS = ("size", "bytes")  # a readable size, and the same in bytes for programs

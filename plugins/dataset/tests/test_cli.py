@@ -194,7 +194,7 @@ def test_a_failed_check_prints_its_verdicts_and_exits_1(tenant, run):
     rules = '[{"type": "not_null", "column": "amt"}, {"type": "row_count", "min": 1}]'
     code, out, err = run("dataset", "check", "sales.orders", "--rules", rules)
     assert code == 1 and "RULE_FAILED" in err and "hint:" in err
-    assert "1:not_null (2 violations)" in err and "row_count" not in err
+    assert "rule 1 (not_null): 2 violations" in err and "row_count" not in err
     assert "verdicts" in out and "not_null" in out  # the verdicts, on stdout
     code, out, _ = run("--json", "dataset", "check", "sales.orders", "--rules", rules)
     data = json.loads(out)
@@ -271,7 +271,14 @@ def test_a_note_and_a_contract_from_the_cli(tenant, run):
     code, out, err = run("dataset", "contract", "sales.orders", "--rules", rules)
     assert code == 0, err
     code, out, _ = run("dataset", "show", "sales.orders")
-    assert code == 0 and "The web shop's orders." in out and "unique" in out
+    lines = out.splitlines()
+    assert code == 0 and "note: The web shop's orders." in lines
+    assert [x.split() for x in lines[lines.index("contract:") + 1 :]] == [
+        ["count:", "1"],
+        ["rules:"],
+        ["type", "columns", "level"],
+        ["unique", '["id"]', "error"],
+    ]
     code, out, _ = run("--json", "dataset", "fetch-all", "sales.orders", "--to", "sales.orders")
     doc = json.loads(out)  # its own rows again: every id twice
     assert code == 1 and [e["code"] for e in doc["errors"]] == ["CONTRACT_FAILED"]

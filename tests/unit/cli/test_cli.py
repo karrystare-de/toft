@@ -246,6 +246,28 @@ def test_a_reports_keys_are_escaped_as_its_values_are():
     assert plain({"rows\x1b": []}) == "(no rows\\x1b)"
 
 
+def test_records_inside_a_value_print_as_a_table_below_its_key():
+    """A contract's rules in `dataset show`, say: never one long line of JSON."""
+    rules = [{"type": "unique", "columns": ["id"]}, {"type": "range", "column": "amt", "min": 0}]
+    text = plain({"table": "sales.orders", "contract": {"count": 2, "rules": rules}})
+    assert text.splitlines() == [
+        "table: sales.orders",
+        "contract:",
+        "  count: 2",
+        "  rules:",
+        "    type    columns  column  min",
+        '    unique  ["id"]   -       -',
+        "    range   -        amt     0",
+    ]
+    assert plain({"contract": {"rules": rules[:1]}, "n": 1}).splitlines()[:3] == [
+        "contract:",
+        "  rules:",
+        "    type    columns",
+    ]
+    # a value with no records in it stays on one line
+    assert plain({"a": {"b": 1}, "c": {"rows": []}}) == 'a: {"b":1}\nc: {"rows":[]}'
+
+
 def test_an_error_prints_its_code_message_and_hint(run):
     code, out, err = run("tenant", "show", "nope")
     assert code == 3 and out == ""
