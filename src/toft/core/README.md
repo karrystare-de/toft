@@ -462,14 +462,9 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
 - **Reads never wait.** In WAL mode a read goes ahead while another process writes, and
   opening an up-to-date catalog takes no lock. A write, and an open that must migrate, waits
   up to 5 seconds for the lock, and then is `CATALOG_BUSY`.
-- **Keep a transaction short.** Others wait until it ends, and a child call inside it writes
-  to catalogs of its own, each write flushed to disk. The last one to close a catalog also
-  folds its `-wal` file in, which flushes twice, and the next write makes the file again,
-  which flushes once more. Where short writes follow each other, call `leave_wal()` before
-  closing: the file then stays for a later one to fold in, and each write flushes once. Run
-  history does so for the runs inside a call. Nothing is lost by it: a write is on disk once
-  its transaction ends. On a disk that takes a third of a second or more to flush, a
-  transaction with child calls can still keep another process waiting for 5 seconds.
+- **Keep a transaction short, and call no operation inside it.** Others wait until it ends. A
+  child call inside it writes to catalogs of its own, run history's at least, and flushes each
+  write to disk, so on a slow disk a few of them hold the others up for longer than 5 seconds.
 - **Windows.** A catalog's connection belongs to the thread that opened it. Close it (leave
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`

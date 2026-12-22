@@ -160,13 +160,6 @@ class Catalog:
             self._con.close()
             self._con = None
 
-    def leave_wal(self) -> None:
-        """Closing this catalog leaves the -wal file beside it, with what was written, for a
-        later one to fold in. Otherwise the last to close it folds the file in and deletes
-        it, which flushes twice, and the next write makes it again, which flushes once more:
-        too much for a short write that others follow while another catalog's lock is held."""
-        self._connection().setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
-
     # -- refusals: one place decides which code an error gets ---------------------------------
 
     def _attempt[T](self, work: Callable[[], T], failed: Refusal) -> T:

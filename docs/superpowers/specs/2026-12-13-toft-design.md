@@ -505,10 +505,6 @@ toft code a module or plugin may import.
     wait for each other, and one killed on the way leaves no half-made file. It is made in
     place, under SQLite's lock, only on a volume without hard links and where an old
     catalog's `-wal` or `-journal` file still stands.
-  - **Short writes under another catalog's lock *(ticket 106)*:** `leave_wal()` leaves a
-    catalog's `-wal` file for a later close to fold in, so a write flushes once, not four
-    times. Run history does so for a run's start and a child's end; the end of the call
-    folds the file in.
   - **Methods:** `transaction()` (a context manager) and `query`/`execute` helpers returning
     typed rows.
   - Subclasses add their tables as migrations. The base has no domain tables.
