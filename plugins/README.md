@@ -55,8 +55,10 @@ part with the drivers refused, and fails on a plugin laid out another way; CI ru
   imported only in `types/<engine>/`, lazily: inside `on_init` or `on_handle`, never at the
   top of a module. `deltalake` and `duckdb` belong to the `dataset` and `pipeline` plugins
   only. `keyring` belongs to main's vault: a plugin never imports it.
-- The packages of a plugin's other extras (its features) are imported only in `types/`,
-  lazily, like drivers: main may not have them.
+- The packages of a plugin's other extras (its features) are imported only in its
+  `types/<engine>/`, lazily, like drivers: main may not have them, nor a runtime built for
+  another feature. `scripts/architecture.py` reads them from each plugin's `pyproject.toml`
+  and finds an import elsewhere (rule `feature package`); `test_light_main.py` refuses them.
 - A plugin that exists only for tests sets `[tool.toft] internal = true`. Main does not
   depend on it and `toft.modules` does not list it; tests register it.
 - A first-party plugin (main installs it) is named in three places: the root

@@ -281,5 +281,5 @@ def test_every_plugin_bounds_its_extras_by_the_rules():
         for folder in sorted((ROOT / "plugins").iterdir())
         if (folder / "pyproject.toml").is_file()
     }
-    assert {"dataset", "pipeline"} <= set(plugins)
+    assert {"dataset", "files", "pipeline"} <= set(plugins)
     assert plugin_bounds(plugins, locked) == []

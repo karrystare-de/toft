@@ -38,7 +38,7 @@ from toft.cli.flags import (
     is_bool,
     operation_flags,
 )
-from toft.cli.prompts import ask_for_more, ask_missing, interactive, read_secrets
+from toft.cli.prompts import ask_for_more, ask_missing, asked_after, interactive, read_secrets
 from toft.cli.render import (
     EXIT_INTERRUPTED,
     EXIT_OTHER,
@@ -390,6 +390,7 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         return render(failed_result(info.name, refused), as_json=args.json, fields=fields)
     nested: _Nested | None = None
     said = fields  # what an error names by flag: none for one phrased for the CLI already
+    ask = False
     try:
         try:
             said = []  # what OPERATION's own command says of its words
@@ -416,6 +417,8 @@ def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]
         except HandlerError as exc:
             return render(failed_result(info.name, exc), as_json=args.json, fields=said)
         result = runner.dispatch(info.name, from_cli=True, **raw)
+        if ask and finder is not None and (again := asked_after(result, raw, fields, finder)):
+            result = runner.dispatch(info.name, from_cli=True, **again)
         if not info.needs_tenant and (ignored := _flags_ignored(args)) is not None:
             result = _with_warning(result, ignored)
         if info.returns is Returns.CURSOR:

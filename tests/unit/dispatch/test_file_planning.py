@@ -343,6 +343,25 @@ def test_stage_refuses_a_folder_and_a_missing_file_even_in_a_dry_run(d, outside,
         assert (e.code, e.category) == ("FILE_NOT_FOUND", ErrorCategory.NOT_FOUND)
 
 
+def test_explain_binds_an_outside_path_as_a_call_does(d, outside, tmp_path):
+    """Explain plans the call a top-level call would get: its outside path bound first, so
+    one in another tenant is OTHER_TENANT_PATH there too, a folder OUTSIDE_NOT_A_FILE, and a
+    file is planned without being copied."""
+    from toft.dispatch.calls import explain_plan
+
+    STAGED.clear()
+    other = toft_home() / "tenants" / "other" / "a.csv"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"id\n1\n")
+    context = executor_context(d)
+    e = refused(lambda: explain_plan(context, "dl.read", {"outside": str(other)}))
+    assert e.code == "OTHER_TENANT_PATH"
+    e = refused(lambda: explain_plan(context, "dl.read", {"outside": str(outside.parent)}))
+    assert e.code == "OUTSIDE_NOT_A_FILE"
+    explain_plan(context, "dl.read", {"outside": str(outside)})
+    assert STAGED == ["in.csv"]
+
+
 def test_a_missing_outside_file_named_like_scope_path_says_how_to_read_a_scopes_file(d):
     e = refused(lambda: planner(d).stage(bound("raw:2026/a.csv")))
     assert e.code == "FILE_NOT_FOUND" and "SCOPE DIR/NAME" in e.hint

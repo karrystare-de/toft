@@ -16,21 +16,13 @@ import pytest
 import toft_echo
 from toft import modules
 from toft.cli.main import main
-from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
-from toft.dispatch._inline import InlineExecutor
-from toft.testing import EXECUTOR_MODULE, without_runtimes
+from toft.testing import INLINE_RUNTIMES, without_runtimes
 
 from .conftest import MANAGING
 
-
-def _executor(context: HandlerContext) -> InlineExecutor:
-    return InlineExecutor(context)
-
-
-RUNTIMES = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor)
-OTHERS = without_runtimes(MANAGING)  # the stand-in above replaces it
+OTHERS = without_runtimes(MANAGING)  # INLINE_RUNTIMES replaces it
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,7 +50,7 @@ PROBE = ModuleSpec("probe", FetchConfig, Probe.verbs())
 @pytest.fixture(autouse=True)
 def echo(demo, monkeypatch, acme) -> None:
     """toft's modules, echo, the probe and an inline runtime: what these commands see."""
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, toft_echo.MODULE, PROBE, RUNTIMES))
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, toft_echo.MODULE, PROBE, INLINE_RUNTIMES))
 
 
 def answers(monkeypatch, *typed: str) -> list[str]:
@@ -229,7 +221,7 @@ def test_ctrl_c_at_the_prompt_closes_the_cursor_as_closing_early_does(
     monkeypatch.setattr(
         modules,
         "MODULES",
-        (*without_runtimes(modules.MANAGING), toft_echo.MODULE, RUNTIMES),
+        (*without_runtimes(modules.MANAGING), toft_echo.MODULE, INLINE_RUNTIMES),
     )
 
     def interrupt(prompt: str = "") -> str:

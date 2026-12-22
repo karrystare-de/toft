@@ -765,6 +765,8 @@ MODULE = ModuleSpec("shop", FetchConfig, (*Orders.verbs(),))
 - Optional: `stage_source(params, planner)`, a classmethod, for a source that reads a file
   from outside toft (`planner.stage(params.outside)`). The verbs plan it last, after the
   source's own `plan()` and `fetch_all`'s `to=` write, so a call those refuse copies nothing.
+  In the job, `batches` finds the copy from the call itself: `self.request` is the call being
+  read, set by its verb (`files.staged_file(self.request, params.outside)`).
 
 ### Cursors
 
@@ -901,8 +903,9 @@ change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a h
   `HARD_LINKED_FILE`) and copy_in checks it again. The file's identity, size and change time
   are compared before and after the copy: a file written to or replaced meanwhile is
   `SOURCE_CHANGED`, never read torn. A folder is `OUTSIDE_NOT_A_FILE`, no file
-  `FILE_NOT_FOUND`, no executor the Dispatcher's own `NO_EXECUTOR`; a dry run or explain
-  copies nothing. A fetch source stages in `stage_source`.
+  `FILE_NOT_FOUND` (`files.validate_outside`, which a plugin's `plan()` calls too, so a dry run
+  or explain, which copy nothing, refuse them alike), no executor the Dispatcher's own
+  `NO_EXECUTOR`. A fetch source stages in `stage_source`.
 - `planner.download_targets(params, classification=...)` checks `to_name`
   (`check_name_template`), asks `storage.show(to_scope)` (`SCOPE_NOT_FOUND`, hint `toft
   storage create SCOPE`) and `storage.path(to_scope, to_dir)` (`PATH_OUTSIDE_SCOPE` for a

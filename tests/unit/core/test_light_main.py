@@ -1,6 +1,7 @@
 """Main imports every plugin's light part with no driver installed (the design, "Rules every
 plugin follows"). CI's `light main` job runs this file with main installed without any plugin
-extras; elsewhere an import hook refuses the drivers that are installed."""
+extras; elsewhere an import hook refuses the drivers that are installed, and what every
+plugin's extras beyond `run` install (files' openpyxl and defusedxml)."""
 
 from __future__ import annotations
 
@@ -13,22 +14,16 @@ from pathlib import Path
 import pytest
 
 from toft.dispatch import ModuleSpec
+from toft.testing import refused_imports
 
 ROOT = Path(__file__).parents[3]
 _spec = importlib.util.spec_from_file_location("architecture", ROOT / "scripts" / "architecture.py")
 arch = importlib.util.module_from_spec(_spec)
 sys.modules["architecture"] = arch  # its dataclasses look their module up there
 _spec.loader.exec_module(arch)
+
 DRIVERS = arch.DRIVERS  # the checker's list: one list of drivers
-
-
-class _Refuse:
-    """A meta-path finder that fails every import of a driver, as where it is not installed."""
-
-    def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in DRIVERS:
-            raise ModuleNotFoundError(f"No module named {name!r} (refused by the test)", name=name)
-        return None
+REFUSED = DRIVERS | frozenset(arch.feature_packages(ROOT))  # what main may lack
 
 
 def _plugin_packages(repo: Path) -> list[Path]:
@@ -56,22 +51,20 @@ def _light_submodules(folder: Path) -> list[str]:
 
 @pytest.fixture
 def no_drivers() -> Iterator[None]:
-    """Drivers refused, plugins imported afresh; afterwards sys.modules is as it was."""
+    """Drivers refused (`toft.testing.refused_imports`, db's helper too), plugins imported
+    afresh; afterwards sys.modules is as it was."""
     saved = dict(sys.modules)
     for name in list(sys.modules):
-        top = name.split(".")[0]
-        if top in DRIVERS or top.startswith(arch.PLUGIN_PREFIX):
+        if name.split(".")[0].startswith(arch.PLUGIN_PREFIX):
             del sys.modules[name]
     # toft.modules stays imported and keeps MODULES once read: one built here would hold
     # the fresh plugins' specs after the real ones are back
     modules = saved.get(f"{arch.TOP}.modules")
     built = vars(modules).get("MODULES") if modules is not None else None
-    finder = _Refuse()
-    sys.meta_path.insert(0, finder)
     try:
-        yield
+        with refused_imports(REFUSED):
+            yield
     finally:
-        sys.meta_path.remove(finder)
         for name in set(sys.modules) - set(saved):
             del sys.modules[name]
         sys.modules.update(saved)
@@ -113,10 +106,16 @@ def test_plugins_import_without_drivers(no_drivers, capsys):
     assert main(["completion", "bash"]) == 0
 
 
-@pytest.mark.parametrize("driver", sorted(DRIVERS))
+@pytest.mark.parametrize("driver", sorted(REFUSED))
 def test_every_driver_is_refused(no_drivers, driver):
     with pytest.raises(ModuleNotFoundError, match="refused by the test"):
         importlib.import_module(driver)
+
+
+def test_the_extras_beyond_run_are_refused_too():
+    """files reads workbooks with openpyxl and XML with defusedxml, in a runtime only."""
+    assert {"openpyxl", "defusedxml"} <= set(arch.feature_packages(ROOT))
+    assert "pyarrow" not in REFUSED  # main's own, in dataset's `run`
 
 
 def test_a_plugin_that_imports_a_driver_in_its_light_part_fails(no_drivers, tmp_path):

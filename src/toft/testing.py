@@ -166,6 +166,18 @@ class InlineExplain(Explain):
     module = EXECUTOR_MODULE
 
 
+def _inline_executor(context: HandlerContext) -> InlineExecutor:
+    return InlineExecutor(context)
+
+
+# the runtimes module's stand-in for the CLI's own session (`toft.modules` lists it in place of
+# the real one: `(*without_runtimes(modules.MODULES), INLINE_RUNTIMES)`): runtime calls run
+# inline, and `runtimes explain` plans them, as in `inline_session`
+INLINE_RUNTIMES = ModuleSpec(
+    EXECUTOR_MODULE, ModuleConfig, (InlineExplain,), executor=_inline_executor
+)
+
+
 def inline_session(
     tenant: str = "t",
     *,

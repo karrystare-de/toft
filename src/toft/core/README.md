@@ -172,11 +172,12 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `secret` | Never recorded: run history keeps `<redacted>`. The CLI asks for it hidden. |
 | `unrecorded` | Run history keeps how many items it holds (`<2 not recorded>`; a number is one), never the items. None stays None. |
 | `names_only` | A mapping: run history keeps its names, sorted, never its values, and `<redacted>` for a key no name looks like (a profile's settings and connector values, where a person may type a secret by mistake). |
-| `complete` | What the shell completes for it: `profile`, `scope` or `operation`. |
+| `complete` | What the shell completes for it: `profile`, `scope`, `file` (a file of the scope given before it, by its path in the scope) or `operation`. |
 | `internal` | Only a child call may set it. A top-level caller gets `INVALID_PARAMS`. |
 | `positional` | The CLI takes it without its flag. |
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
+| `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
 | `params_of` | It holds the params of the operation another field names (`"operation"`). |
 | `rest` | A positional list of the words an operation passes on to a tool, kept as given (never read as JSON): the CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`). |
 
@@ -196,7 +197,7 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of` and `rest`, for the CLI, the facade
+`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest` and `ask_after`, for the CLI, the facade
 and completion to build on:
 
 ```python

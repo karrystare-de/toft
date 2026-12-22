@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import typing
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -983,9 +984,18 @@ def test_an_outside_path_field_refuses_anything_but_text_or_a_path():
     assert e.value.code == "INVALID_PARAMS" and "OutsidePath" in e.value.message
 
 
-def test_run_history_keeps_an_outside_path_as_it_was_given(tmp_path):
-    kept = sanitize(parse(CopyInParams, {"source": str(tmp_path / "a.csv")}))
-    assert kept == {"source": str(tmp_path / "a.csv"), "also": None}
+def test_run_history_keeps_an_outside_path_as_it_was_given_its_home_folder_hidden(
+    tmp_path, monkeypatch
+):
+    """A path under the home folder holds the user's name (C:\\Users\\ann\\...): history
+    keeps it with the home folder as `~`, as messages show it (`shown_home`)."""
+    home = tmp_path / "Users" / "ann"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    elsewhere = tmp_path / "data" / "a.csv"
+    given = {"source": str(elsewhere), "also": str(home / "Downloads" / "b.csv")}
+    kept = sanitize(parse(CopyInParams, given))
+    assert kept == {"source": str(elsewhere), "also": str(Path("~") / "Downloads" / "b.csv")}
+    assert "ann" not in json.dumps(kept)
 
 
 # -- redacting text: what a run's log and its errors keep -----------------------------------

@@ -173,6 +173,15 @@ def test_the_zsh_script_loads_compinit_when_it_is_missing(run):
     assert "autoload -U compinit" in out
 
 
+def test_a_value_toft_has_no_names_for_gets_the_shell_s_file_completion(run):
+    """An outside path (files' --outside, copy-in's SOURCE) has no names: `_complete` offers
+    none, and each shell then completes a path itself. bash's `-o default` and PowerShell
+    do so already; zsh needs `_files`."""
+    scripts = {shell: run("completion", shell)[1] for shell in ("bash", "zsh")}
+    assert "complete -o default" in scripts["bash"]
+    assert "(( ${#c} )) && compadd -a c || _files" in scripts["zsh"]
+
+
 def test_an_unknown_shell_names_the_ones_there_are(run):
     code, _, err = run("completion", "fish")
     assert code == 2 and "bash" in err and "powershell" in err

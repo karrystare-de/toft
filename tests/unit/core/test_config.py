@@ -287,3 +287,22 @@ def test_at_least_refuses_a_value_below_with_its_default_as_it_is_typed():
     assert (e.value.code, e.value.message) == ("INVALID_CONFIG", "_Knobs.batch must be 1 or more")
     assert e.value.hint == "Set `batch` to 1 or more (default: 10000)."  # not 10_000: JSON
     assert _Knobs(batch=1).batch == 1
+
+
+def test_field_default_is_a_field_s_default_its_factory_s_or_missing():
+    """One place reads a dataclass field's default: describe, describe_config and files'
+    options all use it."""
+    import dataclasses
+
+    from toft.core.config import field_default
+
+    @dataclasses.dataclass(kw_only=True)
+    class Shape:
+        name: str
+        sides: int = 4
+        tags: list[str] = dataclasses.field(default_factory=lambda: ["flat"])
+
+    name, sides, tags = dataclasses.fields(Shape)
+    assert field_default(name) is dataclasses.MISSING
+    assert field_default(sides) == 4
+    assert field_default(tags) == ["flat"] and field_default(tags) is not field_default(tags)

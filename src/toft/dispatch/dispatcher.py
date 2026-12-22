@@ -83,6 +83,7 @@ from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import (
     GLOBAL_FLAG_NAMES,
+    Params,
     bind_outside_paths,
     global_flag_clashes,
     parse,
@@ -91,6 +92,7 @@ from toft.core.params import (
 )
 from toft.core.personal import PERSONAL, personal_read_only
 from toft.core.redact import Scrubber, redact
+from toft.core.scoped_paths import OutsidePlacement
 from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch.channel import doctor_hint
 from toft.dispatch.connectors import (
@@ -481,6 +483,16 @@ class Dispatcher:
                 raise self._unknown(operation)
             return cls
 
+    def bound[P: Params](
+        self, params: P, placed: Mapping[str, OutsidePlacement] | None = None
+    ) -> P:
+        """`params` with each outside path bound to this Dispatcher's tenant in TOFT_HOME (in a
+        runtime, from what main `placed`), and checked (`bind_outside_paths`): a call's before
+        it is planned or run, a planned child's and an explained call's alike, so every call
+        binds them here."""
+        tenant = self.tenant.name if self.tenant else ""
+        return bind_outside_paths(params, toft_home(), tenant, placed)
+
     def refuse_by_tenant(self, cls: type[Handler]) -> None:
         """Raise if this Dispatcher's tenant refuses a call of `cls` before it runs, unless
         `cls` needs no tenant: TENANT_REQUIRED when there is none, TENANT_ARCHIVED for one
@@ -575,9 +587,7 @@ class Dispatcher:
             if cls.returns is Returns.CURSOR and caller is not None:
                 raise _cursor_in_child(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
-            params = bind_outside_paths(
-                params, toft_home(), self.tenant.name if self.tenant else "", rules.outside
-            )
+            params = self.bound(params, rules.outside)
             if not ticket_call and caller is not None:
                 rules.allow(cls, caller, operation, params)
             if caller is None and not ticket_call and value is None and cls.value_required:

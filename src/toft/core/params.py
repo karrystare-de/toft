@@ -19,6 +19,7 @@ from toft.core.config import (
     Config,
     as_declared,
     field_choices,
+    field_default,
     field_types,
     fix_hint,
     is_choice,
@@ -30,6 +31,7 @@ from toft.core.config import (
     union_members,
 )
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.paths import home_hidden
 from toft.core.redact import REDACTED, SECRET_NAME, is_secret_name, redact
 from toft.core.scoped_paths import Outside, OutsidePath, OutsidePlacement, scope_path
 
@@ -84,8 +86,10 @@ class Params:
     positional list of the words an operation passes on to a tool, kept as given: the CLI gives
     it every word after `--`, options too) and was (a flag the field replaced, or that people
     expect, and what to type now: `{"--overwrite": "--if-exists overwrite"}`, which the CLI
-    names when it is given). ask_unless names the fields that stand in for an `ask` field: it
-    is not asked when one of them is given (a lake table, when an SQL query is).
+    names when it is given) and ask_after (the codes of the refusals the field answers when it
+    is left out: a terminal shows the refusal, then asks for the field once). ask_unless names
+    the fields that stand in for an `ask` field: it is not asked when one of them is given (a
+    lake table, when an SQL query is).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -125,6 +129,9 @@ class FieldInfo:
     # flags the operation once took (or people expect) and what to type now, which the CLI
     # names when one is given: (("--overwrite", "--if-exists overwrite"),)
     was: tuple[tuple[str, str], ...] = ()
+    # the codes of refusals the field answers when it is left out: a terminal shows the
+    # refusal, then asks for it once (files' `format`, for FORMAT_REQUIRED)
+    ask_after: tuple[str, ...] = ()
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -135,9 +142,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
         if f.metadata.get("internal"):
             continue
         ann = hints[f.name]
-        default = None if f.default is dataclasses.MISSING else f.default
-        if f.default_factory is not dataclasses.MISSING:
-            default = f.default_factory()
+        default = None if required(f) else field_default(f)
         out.append(
             FieldInfo(
                 name=f.name,
@@ -155,6 +160,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 ask_unless=tuple(f.metadata.get("ask_unless", ())),
                 rest=bool(f.metadata.get("rest")),
                 was=tuple(f.metadata.get("was", {}).items()),
+                ask_after=tuple(f.metadata.get("ask_after", ())),
             )
         )
     return out
@@ -578,8 +584,8 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
     to `hidden`), else with each value under a secret's name hidden the same way, and each
     text kept through `scrub`. A config is walked as a mapping of its fields."""
-    if isinstance(value, OutsidePath):
-        value = value.given  # as the caller gave it: run history keeps text
+    if isinstance(value, OutsidePath):  # as the caller gave it, the user's name left out
+        value = home_hidden(value.given)
     if isinstance(value, Config):
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):

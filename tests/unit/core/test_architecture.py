@@ -296,6 +296,46 @@ def test_a_driver_outside_its_plugins_engine_is_a_violation(tmp_path, driver, pl
     assert all(v.rule is Rule.DRIVER and home in v.fix for v in found)
 
 
+SHEETS = """[project]
+name = "toft-sheets"
+
+[project.optional-dependencies]
+run = ["pyarrow>=17,<27"]  # every call's: main has it
+excel = ["openpyxl>=3.1,<4", "toft-sheets[xml]"]
+xml = ["defusedxml>=0.7,<0.8"]
+oracle = ["oracledb>=3.0,<4"]  # a driver keeps the driver rule
+"""
+
+
+def test_a_plugin_s_feature_packages_are_imported_only_in_its_engines(tmp_path):
+    """What a plugin's extras beyond `run` install (its features), read from its
+    pyproject.toml, is imported only in its own `types/<engine>/`, as a driver is: main and
+    a runtime built for another feature lack it."""
+    _write(tmp_path, "plugins/sheets/pyproject.toml", SHEETS)
+    _plugin(tmp_path, "sheets", "types/excel/reader.py", "import openpyxl\nimport pyarrow\n")
+    _plugin(tmp_path, "sheets", "types/xml/lazy.py", "def read():\n    import defusedxml.sax\n")
+    assert _find(tmp_path) == []
+    assert arch.feature_packages(tmp_path) == {
+        "openpyxl": (("sheets", "excel"),),
+        "defusedxml": (("sheets", "xml"),),
+    }
+
+    _plugin(tmp_path, "sheets", "handlers.py", "def on_init():\n    import openpyxl\n")  # lazy
+    _plugin(tmp_path, "sheets", "types/flat.py", "from defusedxml import ElementTree\n")
+    _plugin(tmp_path, "other", "types/x/reader.py", "import openpyxl.reader\n")
+    _main(tmp_path, "a/types/x/reader.py", "import defusedxml\n")
+    found = _find(tmp_path)
+    assert _where(found) == [
+        "src/toft/a/types/x/reader.py:1: imports defusedxml",
+        "plugins/other/src/toft_other/types/x/reader.py:1: imports openpyxl.reader",
+        "plugins/sheets/src/toft_sheets/handlers.py:2: imports openpyxl",
+        "plugins/sheets/src/toft_sheets/types/flat.py:1: imports defusedxml",
+    ]
+    assert all(v.rule is Rule.FEATURE for v in found)
+    assert "sheets's excel feature" in found[1].fix
+    assert "plugins/sheets/src/toft_sheets/types/<engine>/" in found[1].fix
+
+
 @pytest.mark.parametrize(
     ("driver", "place"),
     [
@@ -1169,6 +1209,15 @@ PASSES = {
         "def f(src: ScopedPath) -> None:\n"
         "    sqlite3.connect(read_only_uri(src.os_path_to_read()), uri=True).close()\n"
         "    sqlite3.connect(database=read_only_uri(src.os_path_to_read()), uri=True)\n"
+    ),
+    "a file the files plugin's reading.opened opened, given to a library": (
+        "from toft_files.reading import opened\n"
+        "def f(item) -> None:\n"
+        "    with opened(item, 'X') as fh:\n"
+        "        zipfile.ZipFile(fh).namelist()\n"
+        "    with contextlib.ExitStack() as stack:\n"
+        "        raw = stack.enter_context(opened(item, 'X'))\n"
+        "        zipfile.ZipFile(raw).namelist()\n"
     ),
     "a file a ScopedPath opened, given to a library": (
         "def f(src: ScopedPath) -> None:\n"

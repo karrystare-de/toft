@@ -27,7 +27,7 @@ from toft.contracts import Issue, Status
 from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.core.paths import held_open, shown_home
+from toft.core.paths import held_open, home_hidden, shown_home
 from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
@@ -145,8 +145,8 @@ def source_of(cat: StorageCatalog | None, tenant: TenantContext, given: OutsideP
     any scope, at its level (SCOPE_NOT_FOUND, with the closest name, for a scope there is
     not), else the outside path the Dispatcher checked (`internal`). FILE_NOT_FOUND when
     nothing is there, NOT_A_FILE for a pipe or a device."""
-    label = given.given
-    in_scope = scope_path(label)
+    in_scope = scope_path(given.given)
+    label = home_hidden(given.given)  # as it was given, with no user's name
     row = None
     if in_scope is not None:
         row = find_scope(cat, in_scope[0])

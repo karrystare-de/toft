@@ -268,6 +268,14 @@ def required(f: dataclasses.Field[Any]) -> bool:
     return f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
 
 
+def field_default(f: dataclasses.Field[Any]) -> Any:
+    """A dataclass field's default: its `default`, a fresh value of its `default_factory`,
+    or `dataclasses.MISSING` for a required field (never equal to a value given)."""
+    if f.default_factory is not dataclasses.MISSING:
+        return f.default_factory()
+    return f.default
+
+
 def _refuse_unknown_keys(cls: type, keys: Any) -> None:
     """INVALID_CONFIG for keys `cls` has no field for. It never repeats them: an unknown key
     can be a value typed in the wrong place, a secret even (a profile's connector values). The

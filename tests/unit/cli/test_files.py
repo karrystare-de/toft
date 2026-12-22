@@ -28,18 +28,11 @@ from toft.dispatch import (
     Planner,
     Request,
 )
-from toft.dispatch._inline import InlineExecutor
-from toft.testing import EXECUTOR_MODULE, without_runtimes
+from toft.testing import INLINE_RUNTIMES, without_runtimes
 
 from .conftest import MANAGING
 
-
-def _executor(context: HandlerContext) -> InlineExecutor:
-    return InlineExecutor(context)
-
-
-RUNTIMES = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (), executor=_executor)
-OTHERS = without_runtimes(MANAGING)  # the stand-in above replaces it
+OTHERS = without_runtimes(MANAGING)  # INLINE_RUNTIMES replaces it
 
 
 class Given(FetchHandler):
@@ -71,7 +64,7 @@ FILES = ModuleSpec("files", FetchConfig, Given.verbs())
 def files(demo, monkeypatch, acme, run) -> None:
     """toft's modules (artifacts too: a scope is one), the files source and an inline
     runtime, and a scope `landing`."""
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, RUNTIMES))
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, INLINE_RUNTIMES))
     assert run("storage", "create", "landing")[0] == 0
 
 
@@ -116,7 +109,12 @@ def test_a_dir_name_with_no_folder_or_no_name_is_invalid_args(run, bad):
 
 def test_the_json_block_is_json_opts_and_json_stays_the_global_flag(run):
     row = given(run, "landing", "in/a.json", "--json-opts", '{"records": "data.items"}')
-    assert json.loads(row["options"]) == {"records": "data.items"}
+    assert json.loads(row["options"]) == {
+        "records": "data.items",
+        "flatten": "dotted",
+        "types": {},
+        "sample_rows": 10_000,
+    }
 
 
 def test_an_option_block_takes_json_and_a_list_for_a_tuple(run):
@@ -163,7 +161,7 @@ class Shout(Handler):
 
 def test_any_other_param_named_like_a_global_flag_is_param_name_reserved(run, monkeypatch):
     loud = ModuleSpec("loud", ModuleConfig, (Shout,))
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, RUNTIMES, loud))
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, INLINE_RUNTIMES, loud))
     code, out, err = run("storage", "list", "--json")
     assert code != 0
     assert "PARAM_NAME_RESERVED" in out + err and "loud.shout" in out + err
