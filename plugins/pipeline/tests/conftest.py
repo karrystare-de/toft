@@ -11,15 +11,14 @@ from typing import Any
 import pytest
 
 from toft.core.sql import sandbox_statements
-from toft_pipeline.ops import OPS
+
+from .fakes import kept_ops
 
 
 @pytest.fixture(autouse=True)
 def ops_put_back() -> Iterator[None]:
-    before = dict(OPS)
-    yield
-    OPS.clear()
-    OPS.update(before)
+    with kept_ops():
+        yield
 
 
 @pytest.fixture

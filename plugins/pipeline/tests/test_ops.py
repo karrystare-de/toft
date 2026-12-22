@@ -8,19 +8,22 @@ from typing import Any
 
 import pytest
 
+from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft_pipeline.ops import OPS, Op, OpKind, register
+
+from .fakes import kept_ops
 
 
 @dataclass(frozen=True, kw_only=True)
 class KeepArgs(Params):
     """Keep the rows `expr` is true for."""
 
-    expr: str = field(metadata={"expression": True})
+    expr: str
 
 
-KEEP = Op("fake_keep", OpKind.SQL, KeepArgs)
+KEEP = Op("fake_keep", OpKind.SQL, KeepArgs, expressions=("expr",))
 
 
 def refused(op: Op) -> HandlerError:
@@ -45,13 +48,32 @@ def test_a_name_registered_twice_is_refused_and_the_first_op_stays():
     assert OPS["fake_keep"] is KEEP
 
 
-@pytest.mark.parametrize("test", ["one", "the next"])
-def test_an_op_a_test_registers_is_gone_in_the_next_test(test):
-    register(KEEP)  # OP_EXISTS in the second, had the first left it there
+def test_an_op_a_test_registers_is_gone_when_the_test_ends(request):
+    before = dict(OPS)
+    with kept_ops():
+        register(KEEP)
+    assert before == OPS
+    assert "ops_put_back" in request.fixturenames  # which runs every test inside kept_ops
 
 
 def test_the_kinds_are_the_six_a_step_may_be():
     assert [str(k) for k in OpKind] == ["source", "sql", "python", "check", "write", "slice"]
+
+
+@pytest.mark.parametrize("kind", ["sql", "source", "nonsense", None, 1])
+def test_a_kind_is_an_op_kind_never_its_text(kind):
+    """`source` as text would pass for no source step where a kind is told by `is`."""
+    error = refused(replace(KEEP, kind=kind))
+    assert error.code == "INVALID_OP" and "`fake_keep`" in error.message
+    assert "OpKind" in error.hint and "fake_keep" not in OPS
+
+
+def test_an_expression_arg_is_one_the_op_has():
+    """A name spelt wrong would leave its expressions unread until the pipeline runs."""
+    error = refused(replace(KEEP, expressions=("exrp",)))
+    assert error.code == "INVALID_OP" and "`exrp`" in error.message
+    assert "Did you mean `expr`?" in error.hint
+    assert refused(replace(KEEP, expressions="expr")).code == "INVALID_OP"
 
 
 @pytest.mark.parametrize("name", ["", "Keep", "keep it", "2keep", "keep\n", "k" * 42])
@@ -78,8 +100,23 @@ class LooseArgs(Params):
     allow_classification: Mapping[str, Any] = field(default_factory=dict)
 
 
+@dataclass(frozen=True, kw_only=True)
+class LoginOptions(Config):
+    Connection: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class BlockArgs(Params):
+    login: LoginOptions | dict[str, Any] = field(default_factory=LoginOptions)
+
+
 @pytest.mark.parametrize(
-    ("args", "named"), [(LoginArgs, "password"), (LooseArgs, "allow_classification")]
+    ("args", "named"),
+    [
+        (LoginArgs, "password"),
+        (LooseArgs, "allow_classification"),
+        (BlockArgs, "Connection"),
+    ],
 )
 def test_an_op_that_declares_an_arg_no_document_may_hold_is_refused(args, named):
     error = refused(Op("fake_login", OpKind.WRITE, args))

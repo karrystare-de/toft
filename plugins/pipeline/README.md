@@ -90,9 +90,10 @@ True
 
 **Ops.** `toft_pipeline.ops.OPS` holds every op a step may name. A module that builds steps
 adds each with `register(Op(...))`: its name, its kind (`source`, `sql`, `python`, `check`,
-`write` or `slice`), its args (a `Params` class; a field with `expression: True` in its
-metadata holds expressions) and how many inputs it takes. A name taken already is
-`OP_EXISTS`. `columns` gives an op's output columns from its args, for the steps after it.
+`write` or `slice`), its args (a `Params` class), which of them hold expressions
+(`expressions=("expr",)`) and how many inputs it takes. A name taken already is `OP_EXISTS`;
+a kind that is no `OpKind`, or an expression arg the op doesn't have, is `INVALID_OP`.
+`columns` gives an op's output columns from its args, for the steps after it.
 
 **Config.** `PipelineConfig(dry_run_rows=1000)`: the most rows a dry run reads from each
 source when it is given no `rows` of its own. Below 1 is `INVALID_CONFIG`.

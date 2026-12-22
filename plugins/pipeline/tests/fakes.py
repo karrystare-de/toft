@@ -1,15 +1,27 @@
 """Ops made up for the document's tests: one of each shape a real op will have. Registered by
-the `fakes` fixture, under names no real op takes."""
+the `fakes` fixture, under names no real op takes. `kept_ops` puts OPS back as it was."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft_pipeline.ops import Columns, Op, OpKind
+from toft_pipeline.ops import OPS, Columns, Op, OpKind
+
+
+@contextmanager
+def kept_ops() -> Iterator[None]:
+    """Take back what is registered meanwhile."""
+    before = dict(OPS)
+    try:
+        yield
+    finally:
+        OPS.clear()
+        OPS.update(before)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -32,15 +44,15 @@ class PickArgs(Params):
 class KeepArgs(Params):
     """Keep the rows `expr` is true for."""
 
-    expr: str = field(metadata={"expression": True})
+    expr: str
 
 
 @dataclass(frozen=True, kw_only=True)
 class AddArgs(Params):
     """Add a column from each expression."""
 
-    columns: Mapping[str, str] = field(metadata={"expression": True})
-    where: Sequence[str] = field(default=(), metadata={"expression": True})
+    columns: Mapping[str, str]
+    where: Sequence[str] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,7 +61,7 @@ class PairArgs(Params):
 
     on: str
     how: Literal["inner", "left"] = "inner"
-    expr: str | None = field(default=None, metadata={"expression": True})
+    expr: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -100,9 +112,9 @@ def _added(args: AddArgs, inputs: tuple[Columns, ...]) -> Columns:
 FAKES = (
     Op("fake_read", OpKind.SOURCE, ReadArgs, min_inputs=0, max_inputs=0),
     Op("fake_pick", OpKind.SQL, PickArgs, columns=_picked),
-    Op("fake_keep", OpKind.SQL, KeepArgs, columns=_same),
-    Op("fake_add", OpKind.SQL, AddArgs, columns=_added),
-    Op("fake_pair", OpKind.SQL, PairArgs, min_inputs=2, max_inputs=2),
+    Op("fake_keep", OpKind.SQL, KeepArgs, expressions=("expr",), columns=_same),
+    Op("fake_add", OpKind.SQL, AddArgs, expressions=("columns", "where"), columns=_added),
+    Op("fake_pair", OpKind.SQL, PairArgs, min_inputs=2, max_inputs=2, expressions=("expr",)),
     Op("fake_stack", OpKind.SQL, StackArgs, max_inputs=None),
     Op("fake_store", OpKind.WRITE, StoreArgs, columns=_same),
 )

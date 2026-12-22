@@ -614,10 +614,9 @@ def _read_args(who: str, op: Op, step: Step) -> Params:
 def _refuse_credentials(who: str, op: Op, step: Step) -> None:
     """Refuse a credential typed as a value or a key. An expression's text is left to
     `_literal_credential`: `token == :t` reads like a password being set, and is none."""
-    expressions = _expression_args(op)
     for name, value in step.args.items():
         for key, item in _inside([value]):
-            texts = (key,) if name in expressions else (key, item)
+            texts = (key,) if name in op.expressions else (key, item)
             if any(isinstance(text, str) and holds_credential(text) for text in texts):
                 raise _credential(f"`{name}`", who=who)
             # a source's mapping goes to another system (headers, binds); in any other step
@@ -631,22 +630,16 @@ def _names_secret(key: str) -> bool:
     return len(key) <= _SECRET_NAME_CHARS and is_secret_name(key)
 
 
-def _expression_args(op: Op) -> frozenset[str]:
-    return frozenset(f.name for f in dataclasses.fields(op.args) if f.metadata.get("expression"))
-
-
 def _expressions(op: Op, step: Step) -> Iterator[tuple[str, str]]:
     """Each expression in the step's args, after where it is: `` `columns`, `total` ``."""
-    for f in dataclasses.fields(op.args):
-        value = step.args.get(f.name)
-        if value is None or not f.metadata.get("expression"):
-            continue
+    for name in op.expressions:
+        value = step.args.get(name)
         if isinstance(value, str):
-            yield f"`{f.name}`", value
-            continue
-        for n, (key, text) in enumerate(_entries(value), 1):
-            named = key is not None and _is_name(key)
-            yield f"`{f.name}`, {f'`{key}`' if named else f'entry {n}'}", text
+            yield f"`{name}`", value
+        elif value is not None:
+            for n, (key, text) in enumerate(_entries(value), 1):
+                named = key is not None and _is_name(key)
+                yield f"`{name}`, {f'`{key}`' if named else f'entry {n}'}", text
 
 
 def _compile(text: str, columns: Columns, kinds: Mapping[str, VariableKind]) -> Expression:
