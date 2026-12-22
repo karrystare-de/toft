@@ -161,7 +161,8 @@ def test_bad_max_age_is_invalid_rules_naming_the_rule():
 
 
 @pytest.mark.parametrize(
-    "expr", ["amount >=", "__import__('os')", "amount in (1, 2)", "evil(amount) > 1"]
+    "expr",
+    ["amount >=", "__import__('os')", "amount in ()", "evil(amount) > 1", "id + 1 > 0", ":since"],
 )
 def test_a_bad_expect_expression_is_expression_invalid_naming_the_rule(expr):
     with pytest.raises(ExpressionError) as exc:
@@ -169,6 +170,13 @@ def test_a_bad_expect_expression_is_expression_invalid_naming_the_rule(expr):
     assert exc.value.code == "EXPRESSION_INVALID"
     assert exc.value.category is ErrorCategory.INVALID_INPUT
     assert exc.value.message.startswith("rule 2 (expect): ") and exc.value.hint
+
+
+def test_an_expect_rule_with_a_variable_is_refused_when_the_rules_load():
+    with pytest.raises(ExpressionError) as exc:
+        load_rules([{"type": "expect", "expr": "amount > :since and code in :ids"}])
+    assert exc.value.message == "rule 1 (expect): a rule has no variables (:since, :ids)"
+    assert "no variables" in exc.value.hint
 
 
 def test_an_unknown_function_names_the_allowed_ones():
@@ -262,6 +270,19 @@ def test_expect_rule_compiles_with_core_dsl():
         (),
         "rows",
     )
+
+
+def test_expect_takes_the_whole_expression_language_but_its_variables():
+    """`in` and the conditions of `toft.core.dsl` work in an expect rule (ticket 80); a
+    rule has no variables, so `:name` is refused when the rule compiles."""
+    q = _compile({"type": "expect", "expr": "country in ('VN', 'US') and between(amount, 0, 9)"})
+    assert q.sql == (
+        "SELECT * FROM \"v\" WHERE NOT COALESCE(((\"country\" IN ('VN', 'US')) AND "
+        '("amount" BETWEEN 0 AND 9)), false)'
+    )
+    with pytest.raises(ExpressionError) as exc:
+        _compile({"type": "expect", "expr": "amount > :since"})
+    assert "no variables" in exc.value.hint
 
 
 def test_expect_with_unknown_column_is_a_hinted_expression_error():

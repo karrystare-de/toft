@@ -9,6 +9,7 @@ members = [
     "toft-db",
     "toft-echo",
     "toft-lookups",
+    "toft-pipeline",
 ]
 
 [[package]]
@@ -1497,6 +1498,7 @@ main = [
     { name = "toft-dataset" },
     { name = "toft-db" },
     { name = "toft-lookups" },
+    { name = "toft-pipeline" },
 ]
 notebook = [
     { name = "ipykernel" },
@@ -1525,6 +1527,7 @@ requires-dist = [
     { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-db", marker = "extra == 'main'", editable = "plugins/db" },
     { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
+    { name = "toft-pipeline", marker = "extra == 'main'", editable = "plugins/pipeline" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
 ]
 provides-extras = ["main", "notebook"]
@@ -1613,6 +1616,30 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
+
+[[package]]
+name = "toft-pipeline"
+version = "0.1.0"
+source = { editable = "plugins/pipeline" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.optional-dependencies]
+run = [
+    { name = "defusedxml" },
+    { name = "duckdb" },
+    { name = "pyarrow" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "defusedxml", marker = "extra == 'run'", specifier = ">=0.7,<0.8" },
+    { name = "duckdb", marker = "extra == 'run'", specifier = ">=2.0,<3" },
+    { name = "pyarrow", marker = "extra == 'run'", specifier = ">=17,<27" },
+    { name = "toft", editable = "." },
+]
 provides-extras = ["run"]
 
 [[package]]
