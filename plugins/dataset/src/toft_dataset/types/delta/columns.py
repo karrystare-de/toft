@@ -14,10 +14,10 @@ value (1.5 into int64 is 1, a number into text is text).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -214,6 +214,45 @@ def repeated_names(fields: Iterable[pa.Field], path: str = "") -> list[str]:
         for struct in _structs(field.type):
             said += repeated_names(struct, f"{path}{field.name}.")
     return said
+
+
+def key_columns(
+    table: str, keys: Sequence[str], given: pa.Schema, current: pa.Schema | None
+) -> tuple[str, ...]:
+    """The columns a merge's `keys` name, in whatever case, as the new rows (`given`) have them.
+    INVALID_PARAMS for one that the rows or the table (`current`; None: there is none yet)
+    lack, for one named twice, and for one of lists, maps or structs, which have no equal that
+    both the merge and its contract's test would find."""
+    import pyarrow as pa
+
+    columns = {field.name.lower(): field for field in given}
+    sides = [("the new rows", given)] + ([(table, current)] if current is not None else [])
+    for side, schema in sides:
+        names = {name.lower(): name for name in schema.names}
+        if missing := [key for key in keys if key.lower() not in names]:
+            near = "".join(f"{did_you_mean(key, schema.names)} " for key in missing).lstrip()
+            raise _bad_keys(
+                f"names what is no column of {side}: {', '.join(missing)}",
+                f"{near}`keys` are columns of both the new rows and the table; {side} "
+                f"{'has' if schema is current else 'have'}: {', '.join(schema.names)}.",
+            )
+    found = [columns[key.lower()] for key in keys]
+    names = [field.name for field in found]
+    if twice := [name for name in dict.fromkeys(names) if names.count(name) > 1]:
+        raise _bad_keys(
+            f"names a column twice: {', '.join(twice)}",
+            "Name each column in `keys` once; its case does not matter.",
+        )
+    if nested := [f"{f.name} ({f.type})" for f in found if pa.types.is_nested(stored(f.type))]:
+        raise _bad_keys(
+            f"names a column whose values are not single ones: {', '.join(nested)}",
+            "Name columns of numbers, text, dates and the like in `keys`.",
+        )
+    return tuple(names)
+
+
+def _bad_keys(problem: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", f"`keys` {problem}", hint)
 
 
 def _structs(type_: pa.DataType) -> Iterator[pa.StructType]:

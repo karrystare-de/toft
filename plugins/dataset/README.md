@@ -23,7 +23,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
-| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows added, the run. |
+| `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows written, the run. |
 | `dataset.inspect_tables` | runtime | S0 | Open each table of a lake with deltalake, for dataset.doctor --deep. |
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
@@ -31,7 +31,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
-| `dataset.write` | main | S1 | Write rows to a lake table: append them, or overwrite the table; the first write makes it. |
+| `dataset.write` | main | S1 | Write rows to a lake table: append, overwrite or merge by key; the first write makes it. |
 
 ## Features
 

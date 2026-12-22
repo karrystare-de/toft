@@ -15,7 +15,7 @@ import operator
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -24,9 +24,10 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.packages import needs
 from toft.core.scoped_paths import ScopedPath
+from toft.core.sql import ident
 from toft_dataset.refs import DELTA_LOG, Located, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
-from toft_dataset.types.delta.columns import Fit, fits
+from toft_dataset.types.delta.columns import Fit, fits, key_columns
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -61,11 +62,14 @@ class Written:
 
 @dataclass(frozen=True)
 class Writable:
-    """Rows a write takes: the version it would make, and the types its rows are written as
-    (`Fit`)."""
+    """Rows a write takes: the version it would make, the types its rows are written as
+    (`Fit`), and a merge's key columns as the rows name them. `table_id` is the table's own id,
+    which a new table in its place does not have (None: there is no table yet)."""
 
     version: int
     fit: Fit
+    table_id: str | None = None
+    keys: tuple[str, ...] = ()
 
 
 def deltalake() -> Any:
@@ -315,18 +319,20 @@ def describe(found: Located) -> dict[str, Any]:
 
 
 def history(found: Located, limit: int) -> list[dict[str, Any]]:
-    """The newest `limit` versions: when, what, rows added and the toft run. Never the
-    operation's parameters: a delete's or a merge's predicate can hold values."""
+    """The newest `limit` versions: when, what, the rows written (a merge's are the new rows it
+    was given) and the toft run. Never the operation's parameters: a delete's or a merge's
+    predicate can hold values."""
     commits = []
     for commit in open_table(found).history(limit):
-        added = (commit.get("operationMetrics") or {}).get("num_added_rows")
+        counts = commit.get("operationMetrics") or {}
+        rows = counts.get("num_added_rows", counts.get("num_source_rows"))
         run_id = commit.get(RUN_ID_KEY)
         commits.append(
             {
                 "version": int(commit["version"]),
                 "at": datetime.fromtimestamp(commit["timestamp"] / 1000, UTC).isoformat(),
                 "operation": str(commit.get("operation")),
-                "rows": None if added is None else int(added),
+                "rows": None if rows is None else int(rows),
                 "run_id": None if run_id is None else str(run_id),
             }
         )
@@ -366,20 +372,28 @@ def count(
 
 
 def fit_for_write(
-    found: Located, schema: pa.Schema, mode: WriteMode, scratch: ScopedPath
+    found: Located,
+    schema: pa.Schema,
+    mode: WriteMode,
+    scratch: ScopedPath,
+    keys: Sequence[str] = (),
 ) -> Writable:
     """SCHEMA_MISMATCH unless rows of `schema` can be written with `mode`; the version the
-    write would make, and the types it writes them as. An append's columns must fit the
-    table's (`require_append_fits`); then the rows' types are tried on an empty copy of the table in
+    write would make, and the types it writes them as. The columns of an append or a merge must
+    fit the table's (`require_append_fits`), once a merge's `keys` are among them
+    (`key_columns`); then the rows' types are tried on an empty copy of the table in
     `scratch` (a writable folder of the call's own), where deltalake refuses missing and
     extra columns."""
     if not exists(found):
-        return Writable(0, Fit(found.ref.name, schema, None))
+        named = key_columns(found.ref.name, keys, schema, None)
+        return Writable(0, Fit(found.ref.name, schema, None), keys=named)
     dl = deltalake()
     table = open_table(found)
-    if mode != "append":
-        return Writable(table.version() + 1, Fit(found.ref.name, schema, None))
+    table_id, version = _identity(table)
+    if mode == "overwrite":
+        return Writable(version + 1, Fit(found.ref.name, schema, None), table_id)
     current = _schema(table)
+    named = key_columns(found.ref.name, keys, schema, current)
     fit = Fit(found.ref.name, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
     require_append_fits(found, current, schema)
     # nothing to remove afterwards: the call's scratch folder goes with the call
@@ -389,7 +403,7 @@ def fit_for_write(
         dl.write_deltalake(probe, fit.schema.empty_table(), mode="append")
     except dl.exceptions.SchemaMismatchError:
         raise schema_mismatch(found, current, schema) from None
-    return Writable(table.version() + 1, fit)
+    return Writable(version + 1, fit, table_id, named)
 
 
 def unchanged(found: Located, seen: Writable) -> bool:
@@ -398,7 +412,13 @@ def unchanged(found: Located, seen: Writable) -> bool:
     log is read."""
     if not exists(found):
         return seen.version == 0
-    return open_table(found).version() + 1 == seen.version
+    return _identity(open_table(found)) == (seen.table_id, seen.version - 1)
+
+
+def _identity(table: Any) -> tuple[str, int]:
+    """Which table this is, and at which version: a table made in another's place starts at
+    version 0 again, with an id of its own."""
+    return table.metadata().id, table.version()
 
 
 def require_append_fits(found: Located, current: pa.Schema, given: pa.Schema) -> None:
@@ -425,6 +445,7 @@ def write(
 ) -> Written:
     """Append to or overwrite the table (made if missing); overwrite replaces its columns
     too. The commit carries `run_id`. Batches go to deltalake at most `batch_rows` at a time.
+    A merge comes here for a table's first rows only (`merge`), and fails when one is there.
 
     The version reported is the one this write committed, also when another writer commits
     to the table at the same time: deltalake moves the DeltaTable it writes through to its
@@ -438,9 +459,11 @@ def write(
     made = not found.path.exists()
     pieces = _Pieces(data, batch_rows, None)
     extra = {"schema_mode": "overwrite"} if mode == "overwrite" else {}
+    tries = {"max_commit_retries": 0} if mode == "merge" else {}  # or it is added to a new one
     table = None
     try:
-        table = _existing(found)  # in the try: a damaged log is TABLE_NOT_WRITTEN, as before
+        if mode != "merge":
+            table = _existing(found)  # in the try: a damaged log is TABLE_NOT_WRITTEN, as before
         current = None if table is None or mode != "append" else _schema(table)
         pieces.fit = Fit(found.ref.name, data.schema, current)  # TYPE_NOT_IN_DELTA first
         if current is not None:  # deltalake casts what does not fit
@@ -450,8 +473,8 @@ def write(
             dl.write_deltalake(
                 _write_form(found.path) if table is None else table,
                 pa.RecordBatchReader.from_batches(pieces.fit.schema, iter(rows)),
-                mode=mode,
-                commit_properties=dl.CommitProperties(custom_metadata={RUN_ID_KEY: run_id}),
+                mode="error" if mode == "merge" else mode,
+                commit_properties=dl.CommitProperties({RUN_ID_KEY: run_id}, **tries),
                 writer_properties=dl.WriterProperties(max_row_group_size=rows.group_rows),
                 **extra,
             )
@@ -459,24 +482,107 @@ def write(
         raise _and_left(exc, _remove_made(found, made)) from None
     except Exception as exc:  # deltalake's text can hold values: report the type only
         left = _remove_made(found, made)
-        if pieces.failed is not None:
-            raise _and_left(_stream_failed(pieces.failed), left) from None
-        if not _from_the_writer(exc):
-            raise  # a bug, not the table: the Dispatcher names its type (UNEXPECTED_ERROR)
-        if isinstance(exc, dl.exceptions.SchemaMismatchError):
-            current = _schema(dl.DeltaTable(_read_form(found.path)))
-            raise _and_left(schema_mismatch(found, current, data.schema), left) from None
-        failed = HandlerError(
-            ErrorCategory.EXTERNAL,
-            "TABLE_NOT_WRITTEN",
-            f"{found.ref.name} was not written ({type(exc).__name__})",
-            "Nothing was written. Check that every value fits its column's type (see them "
-            f"with: toft dataset show {found.ref.name}), or replace the table with "
-            "--mode overwrite; if it repeats, report it with the run id.",
-        )
+        failed = _why_not(found, pieces, data.schema, exc)
+        if failed is None:
+            raise
         raise _and_left(failed, left) from None
     written = dl.DeltaTable(_read_form(found.path)) if table is None else table
     return Written(written.version(), pieces.rows, pieces.batches, dict(pieces.fit.truncated))
+
+
+def _why_not(
+    found: Located, pieces: _Pieces, given: pa.Schema, exc: Exception
+) -> HandlerError | None:
+    """The error of a write of `given`'s columns that `exc` ended, by its type only; None for a
+    bug, not the table: the Dispatcher names its type (UNEXPECTED_ERROR)."""
+    dl = deltalake()
+    if pieces.failed is not None:
+        return _stream_failed(pieces.failed)
+    if not _from_the_writer(exc):
+        return None
+    if isinstance(exc, dl.exceptions.SchemaMismatchError):
+        return schema_mismatch(found, _schema(dl.DeltaTable(_read_form(found.path))), given)
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        "TABLE_NOT_WRITTEN",
+        f"{found.ref.name} was not written ({type(exc).__name__})",
+        "Nothing was written. Check that every value fits its column's type (see them "
+        f"with: toft dataset show {found.ref.name}), or replace the table with "
+        "--mode overwrite; if it repeats, report it with the run id.",
+    )
+
+
+def merge(
+    found: Located,
+    data: pa.Table | pa.RecordBatchReader,
+    *,
+    seen: Writable,
+    nulls: Collection[str],
+    run_id: str,
+    batch_rows: int,
+) -> Written | None:
+    """Merge the rows into the table as `seen` saw it: each takes the place of every row with
+    its key, or is added when there is none. Its keys come once (`duckdb.engine.new_keys`,
+    which gives `nulls` too: the keys some row has no value for). No rows make no version.
+
+    None when the table is not as it was seen, now or as the merge commits: another tool wrote
+    it, or a write that takes no lock. deltalake would commit after some of those, though the
+    rows were matched, and the contract tested, without them.
+
+    deltalake holds every row of each file with a match in memory, and Ctrl-C is answered once
+    it is done."""
+    import pyarrow as pa
+
+    if seen.table_id is None:
+        try:
+            return write(found, data, mode="merge", run_id=run_id, batch_rows=batch_rows)
+        except HandlerError:
+            if exists(found):  # another write made it
+                return None
+            raise
+    dl = deltalake()
+    pieces = _Pieces(data, batch_rows, seen.fit)
+    try:
+        table = _existing(found)
+        if table is None or _identity(table) != (seen.table_id, seen.version - 1):
+            return None
+        rows = _HandedOn(pieces, None)
+        columns = {f"t.{ident(name)}": f"s.{ident(name)}" for name in seen.fit.schema.names}
+        merging = table.merge(
+            pa.RecordBatchReader.from_batches(seen.fit.schema, iter(rows)),
+            _same_key(seen, nulls),
+            source_alias="s",
+            target_alias="t",
+            commit_properties=dl.CommitProperties({RUN_ID_KEY: run_id}, max_commit_retries=0),
+            writer_properties=dl.WriterProperties(max_row_group_size=rows.group_rows),
+        )
+        merging.when_matched_update(columns).when_not_matched_insert(columns).execute()
+    except Exception as exc:
+        failed = _why_not(found, pieces, data.schema, exc)
+        if failed is None:
+            raise
+        if pieces.failed is None and not unchanged(found, seen):
+            return None
+        raise failed from None
+    return Written(table.version(), pieces.rows, pieces.batches, dict(seen.fit.truncated))
+
+
+def _same_key(seen: Writable, nulls: Collection[str]) -> str:
+    """When a row of the table (`t`) and a new one (`s`) have the same key: null is null, any
+    NaN any other, and 0.0 is -0.0, as DuckDB has it, which tests the contract on the merged
+    rows. deltalake compares a NaN's bits. A null takes a comparison that reads every file, so
+    only a key with one among the new rows gets it."""
+    import pyarrow as pa
+
+    def same(name: str) -> str:
+        type_ = seen.fit.schema.field(name).type
+        old, new = f"t.{ident(name)}", f"s.{ident(name)}"
+        if pa.types.is_floating(type_):
+            nan = f"CAST('NaN' AS {'REAL' if type_ == pa.float32() else 'DOUBLE'})"
+            old, new = f"nanvl({old}, {nan})", f"nanvl({new}, {nan})"
+        return f"({old} {'IS NOT DISTINCT FROM' if name in nulls else '='} {new})"
+
+    return " AND ".join(map(same, seen.keys))
 
 
 def table_gone(found: Located) -> HandlerError:
@@ -742,9 +848,10 @@ class _HandedOn:
 
     deltalake takes batches faster than it writes them and lets them queue. So each is a copy
     in `pool`, which counts what deltalake still holds, and the next rows are read once that is
-    `QUEUED` pieces or fewer. Rows of a table in memory go as they are: nothing more is held."""
+    `QUEUED` pieces or fewer. Rows of a table in memory go as they are: nothing more is held.
+    So do all rows with no pool: a merge keeps them until it is done."""
 
-    def __init__(self, pieces: _Pieces, pool: pa.MemoryPool) -> None:
+    def __init__(self, pieces: _Pieces, pool: pa.MemoryPool | None) -> None:
         self._pieces, self._pool = pieces, pool
         self._kept = 0  # what deltalake keeps for good, as far as was seen
         self._rest = self._copied()
@@ -777,7 +884,7 @@ class _HandedOn:
     def _copied(self) -> Iterator[pa.RecordBatch]:
         import pyarrow as pa
 
-        as_it_is = self._pieces.in_memory
+        as_it_is = self._pool is None or self._pieces.in_memory
         for parts in self._pieces.by_weight():
             if as_it_is and len(parts) == 1:
                 yield parts.pop()
@@ -795,6 +902,8 @@ class _HandedOn:
     def _wait(self, most: int) -> None:
         """Until deltalake holds `most` bytes or fewer. What it has not let go of after `DRAIN_S`
         it keeps: the write goes on, and that much more may be held."""
+        if self._pool is None:
+            return
         until = time.monotonic() + DRAIN_S
         while (held := self._pool.bytes_allocated()) > self._kept + most:
             if time.monotonic() > until:

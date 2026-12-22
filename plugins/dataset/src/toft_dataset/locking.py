@@ -12,8 +12,9 @@ table's own folder: a drop holds them while that folder moves away.
   under way, then gives up (TABLE_BUSY, naming their runs), and a write that starts meanwhile
   waits for it. So no write commits under other rules than the ones it tested, and none makes
   a dropped table again.
-- **A write under a contract** holds the write lock too, while it tests the rows and commits
-  (`one_write`): two can't both pass a `unique` rule with the same rows.
+- **A write under a contract, and every merge,** holds the write lock too, while it tests the
+  rows and commits (`one_write`): two can't both pass a `unique` rule with the same rows, nor
+  both add the row of a new key.
 - **The contract's stamp** (`contract-<id>.stamp`, an empty file) has a new id after each
   change. A job reads the contract as it is planned and writes later, where it can ask main
   nothing: it asks for the rules by the stamp it finds then, and only the planned one has an
@@ -39,7 +40,7 @@ STAMP = "contract-{}.stamp"  # its id is in its name: a look at it opens no file
 CHANGE, WRITE = "change", "write"  # the locks one holder takes at a time (`<name>.lock`)
 _LOCK_FILES = (f"{CHANGE}.lock", f"{WRITE}.lock")
 CHANGE_WAIT_S = 5.0  # how long a change waits for the writes under way, or another change
-WRITE_WAIT_S = 60.0  # how long a write waits for a change, or for another checked write
+WRITE_WAIT_S = 60.0  # how long a write waits for a change, or for the write lock
 
 
 @contextlib.contextmanager
@@ -93,8 +94,8 @@ def unchanged(found: Located) -> Iterator[str | None]:
 
 @contextlib.contextmanager
 def one_write(found: Located) -> Iterator[None]:
-    """The table's write lock: one write under a contract at a time, each other waiting up to
-    `WRITE_WAIT_S` for it (TABLE_BUSY)."""
+    """The table's write lock: one merge, or write under a contract, at a time, each other
+    waiting up to `WRITE_WAIT_S` for it (TABLE_BUSY)."""
     with _one_at_a_time(found, _folder(found), WRITE, wait_s=WRITE_WAIT_S):
         yield
 
@@ -211,7 +212,7 @@ def _failing(found: Located) -> Iterator[None]:
 
 def _held(found: Located, name: str, wait_s: float) -> HandlerError:
     if name == WRITE:
-        what = "is being written by another call, and a table with a contract takes one at a time"
+        what = "is being written by another call: a merge, or a write under a contract, waits"
     else:
         what = "is being changed by another call (its contract, a drop or a restore)"
     return HandlerError(

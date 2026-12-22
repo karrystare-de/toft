@@ -36,6 +36,8 @@ from toft_dataset.types.duckdb import reconcile as reconcile_sql
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from toft.dispatch.fetch import WriteMode
+
 DATA = core_rules.DATA  # the view stats and check read the table as; a `sql` rule reads it
 # what cannot run without duckdb, and how to get it: stats, check and reconcile run in a
 # runtime only; an SQL fetch runs in main too
@@ -46,6 +48,7 @@ FOR_QUALITY = Needed(
 )
 FOR_SQL = Needed("lake tables cannot be queried with SQL", IN_MAIN_OR_A_RUNTIME)
 FOR_CONTRACT = Needed("a table with a contract cannot be written", IN_MAIN_OR_A_RUNTIME)
+FOR_MERGE = Needed("rows cannot be merged into a table", IN_MAIN_OR_A_RUNTIME)
 # the table a catalog or binder error names: `Table with name x does not exist`, `Table
 # with name "a.x" does not exist because ...`, `Referenced table "a.x" not found`
 _MISSING_TABLE = re.compile(
@@ -190,25 +193,30 @@ def contract(
     rules: Sequence[Mapping[str, Any]],
     targets: Mapping[str, Located | None],
     *,
-    append: bool,
+    mode: WriteMode,
+    keys: Sequence[str] = (),
     spill: ScopedPath,
     now: datetime,
     sample: int,
 ) -> tuple[int | None, list[core_rules.Verdict]]:
     """A table's contract over the table as a write would leave it (view `data`): for an
-    append its rows and the new ones (`new`, an Arrow table or dataset), else the new rows
-    alone. The table's version now (None when there is none yet) and a verdict per rule. In
-    the same sandbox as any other call's: DuckDB reads no file, only Arrow data. The views
-    `data` is made of have names no rule can know: a `sql` rule reads what a check of the
-    contract reads, `data` and the targets."""
+    append its rows and the new ones (`new`, an Arrow table or dataset), for a merge by `keys`
+    what `_merged` says, else the new rows alone. The table's version now (None when there is
+    none yet) and a verdict per rule. In the same sandbox as any other call's: DuckDB reads no
+    file, only Arrow data. The views `data` is made of have names no rule can know: a `sql` rule
+    reads what a check of the contract reads, `data` and the targets."""
     db = duckdb(FOR_CONTRACT)
     added, current = f"__new_{new_id()}", f"__current_{new_id()}"
     with connected(spill) as con:
         con.register(added, new)
         rows, version = f"SELECT * FROM {ident(added)}", None
-        if tables.exists(found) and append:
+        if tables.exists(found) and mode != "overwrite":
             version = _register(con, found, current)
-            rows = f"SELECT * FROM {ident(current)} UNION ALL BY NAME {rows}"
+            rows = (
+                _merged(current, added, keys)
+                if mode == "merge"
+                else f"SELECT * FROM {ident(current)} UNION ALL BY NAME {rows}"
+            )
         elif tables.exists(found):  # its rows go: a missing data file is no reason to refuse
             version = tables.open_table(found).version()
         try:
@@ -216,6 +224,36 @@ def contract(
         except db.Error as exc:
             raise sql_error(exc, "") from None
         return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
+
+
+def _merged(current: str, added: str, keys: Sequence[str]) -> str:
+    """The rows of view `current` as a merge of `added`'s leaves them: those whose key no new
+    row has, and each new row once, or as often as `current` has its key: a merge updates them
+    all. `tables.merge` finds the same keys equal."""
+    same = " AND ".join(f"c.{ident(k)} IS NOT DISTINCT FROM n.{ident(k)}" for k in keys)
+    return (
+        f"SELECT c.* FROM {ident(current)} c ANTI JOIN {ident(added)} n ON {same} "
+        f"UNION ALL BY NAME SELECT n.* FROM {ident(added)} n LEFT JOIN {ident(current)} c ON {same}"
+    )
+
+
+def new_keys(new: Any, keys: Sequence[str], *, spill: ScopedPath) -> tuple[int, set[str]]:
+    """Of the rows a merge brings (`new`, an Arrow table or dataset): how many keys more than
+    one of them has, and which of `keys` some row has no value for."""
+    db = duckdb(FOR_MERGE)
+    named = ", ".join(f"{ident(key)} AS k{i}" for i, key in enumerate(keys))
+    nulls = ", ".join(f"coalesce(bool_or(k{i} IS NULL), false)" for i in range(len(keys)))
+    with connected(spill) as con:
+        con.register("rows", new)
+        try:
+            found = con.execute(
+                f"SELECT count(*) FILTER (times > 1), {nulls} "
+                f'FROM (SELECT {named}, count(*) AS times FROM "rows" GROUP BY ALL)'
+            ).fetchone()
+        except db.Error as exc:
+            raise sql_error(exc, "") from None
+    repeated, *missing = found
+    return int(repeated), {k for k, null in zip(keys, missing, strict=True) if null}
 
 
 def _verdicts(

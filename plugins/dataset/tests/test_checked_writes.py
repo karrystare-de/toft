@@ -664,9 +664,9 @@ def test_a_table_another_writer_changed_meanwhile_has_its_schema_compared_again(
     compared: list[str] = []
     real = delta_tables.fit_for_write
 
-    def counted(found: Any, schema: Any, mode: Any, scratch: Any) -> Any:
+    def counted(found: Any, schema: Any, mode: Any, *rest: Any) -> Any:
         compared.append(mode)
-        return real(found, schema, mode, scratch)
+        return real(found, schema, mode, *rest)
 
     monkeypatch.setattr(delta_tables, "fit_for_write", counted)
     ok(write(t, "sales.orders", with_ids(5)))
