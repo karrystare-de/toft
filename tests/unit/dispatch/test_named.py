@@ -1,0 +1,155 @@
+"""What a plugin keeps by name (`toft.dispatch.named`): its artifacts found at the call's level
+and at personal's, a name that is none refused with the plugin's own code and what may have
+been meant, and a first save's artifact registered and taken back. `box` is a test module that
+keeps `note`s so."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.contracts import ExecutionResult
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.core.personal import level_name
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
+from toft.dispatch.named import NamedArtifacts, ranges
+from toft.testing import failed, inline_session, ok
+
+
+@dataclass(frozen=True, kw_only=True)
+class BoxParams(Params):
+    act: str
+    name: str = ""
+    text: str | None = None
+
+
+class Box(Handler):
+    name = "box.do"
+    module = "box"
+    safety_tier = "S1"
+    params_cls = BoxParams
+
+    def on_handle(self, request: Request[BoxParams]) -> Outcome:
+        p = request.params
+        notes = NamedArtifacts(self.context, "note", "NOTE_NOT_FOUND", "toft box list")
+        if p.act == "register":
+            return Outcome(report={"id": notes.register(p.name, p.text)})
+        if p.act in ("every", "personal"):
+            found, warnings = notes.every(personal=p.act == "personal")
+            return Outcome(report={"names": [n.name.shown for n in found]}, warnings=warnings)
+        name = level_name(p.name, "the note's name", from_tenant=notes.from_tenant)
+        if p.act == "active":
+            one = notes.active(name)
+            return Outcome(report={"id": None if one is None else one.id})
+        one = notes.found(name)
+        if p.act == "describe":
+            notes.describe(one, p.text or "")
+        if p.act == "take back":
+            notes.take_back(one.id)
+        said = {"id": one.id, "shown_id": one.shown_id, "status": one.status, "where": one.where}
+        said |= {"name": one.name.shown, "description": one.description, "tags": list(one.tags)}
+        return Outcome(report=said)
+
+
+BOX = ModuleSpec("box", ModuleConfig, (Box,), artifact_types=("note",))
+
+
+@pytest.fixture
+def s():
+    with inline_session(modules=(BOX,)) as session:
+        yield session
+
+
+@pytest.fixture
+def personal(s):
+    with inline_session("personal", modules=(BOX,)) as session:
+        yield session
+
+
+def test_personal_s_catalog_from_an_older_toft_is_said_and_no_name_is_missing(
+    s, personal, monkeypatch
+):
+    """Its names can't be read: a name looked for there is not "not found"."""
+    do(personal, "register", "orders")
+    do(s, "register", "mine")
+    newer = (*ArtifactCatalog.MIGRATIONS, "CREATE TABLE later (id TEXT) STRICT")
+    monkeypatch.setattr(ArtifactCatalog, "MIGRATIONS", newer)
+    do(s, "describe", "mine", "brought up to date by a write")
+    for act in ("found", "active"):
+        res = s.dispatch("box.do", act=act, name="personal:orders")
+        assert "toft --tenant personal" in (failed(res, "CATALOG_OUTDATED").hint or "")
+    res = ok(s.dispatch("box.do", act="personal"))
+    assert (res.report["names"], [w.code for w in res.warnings]) == ([], ["CATALOG_OUTDATED"])
+    assert do(s, "found", "mine")["name"] == "mine"
+
+
+def do(s, act: str, name: str = "", text: str | None = None) -> dict[str, Any]:
+    return dict(ok(s.dispatch("box.do", act=act, name=name, text=text)).report)
+
+
+def refusal(result: ExecutionResult) -> tuple[str, str]:
+    issue = failed(result, "NOTE_NOT_FOUND")
+    return issue.message, issue.hint or ""
+
+
+def test_one_is_found_by_its_name_with_what_the_owner_says_of_it(s):
+    id_ = do(s, "register", "orders", "weekly")["id"]
+    ok(s.dispatch("artifacts.tag", id=id_, tags=["a", "b/c"]))
+    assert do(s, "found", "orders") == {
+        "id": id_, "shown_id": id_, "status": "active", "where": "`orders`",
+        "name": "orders", "description": "weekly", "tags": ["a", "b/c"],
+    }  # fmt: skip
+    do(s, "describe", "orders", "")
+    assert do(s, "found", "orders")["description"] is None
+    assert do(s, "every") == {"names": ["orders"]} and do(s, "active", "nope") == {"id": None}
+    do(s, "take back", "orders")
+    assert do(s, "every") == {"names": []}
+
+
+def test_personal_s_are_found_with_the_prefix_and_named_so(s, personal):
+    id_ = do(personal, "register", "orders")["id"]
+    theirs = do(s, "found", "personal:orders")
+    assert (theirs["id"], theirs["shown_id"]) == (id_, f"personal:{id_}")
+    assert (theirs["name"], theirs["where"]) == (
+        "personal:orders",
+        "`orders` in a personal session",
+    )
+    assert do(s, "personal") == {"names": ["personal:orders"]} and do(s, "every") == {"names": []}
+    assert do(personal, "found", "personal:orders")["name"] == "orders"  # its own prefix
+
+
+def test_a_name_that_is_none_is_refused_with_the_closest(s, personal):
+    do(s, "register", "orders")
+    do(personal, "register", "customers")
+    message, hint = refusal(s.dispatch("box.do", act="found", name="order"))
+    assert message == "there is no note `order` here"
+    assert hint == "Did you mean `orders`? List them: toft box list"
+    message, hint = refusal(s.dispatch("box.do", act="found", name="customers"))
+    assert "Did you mean `personal:customers`?" in hint
+    message, hint = refusal(s.dispatch("box.do", act="found", name="personal:customer"))
+    assert "in personal" in message and "Did you mean `personal:customers`?" in hint
+    message, hint = refusal(personal.dispatch("box.do", act="found", name="orders"))
+    assert hint == "List them: toft box list"  # personal reads no tenant
+
+
+def test_one_archived_or_superseded_says_what_became_of_it(s):
+    old, new = do(s, "register", "old")["id"], do(s, "register", "new")["id"]
+    ok(s.dispatch("artifacts.set_status", id=old, status="archived"))
+    message, hint = refusal(s.dispatch("box.do", act="found", name="old"))
+    assert message == "the note `old` is archived"
+    assert hint == f"Make it active again: toft artifacts set_status {old} active"
+    ok(s.dispatch("artifacts.set_status", id=old, status="active"))
+    ok(s.dispatch("artifacts.link", source=new, type="supersedes", target=old))
+    message, hint = refusal(s.dispatch("box.do", act="found", name="old"))
+    assert "is superseded" in message and f"toft artifacts get {old} shows" in hint
+
+
+@pytest.mark.parametrize(
+    "numbers, said", [([], ""), ([1], "1"), ([1, 2, 3, 5, 7, 8], "1-3, 5, 7-8")]
+)
+def test_numbers_are_said_as_ranges(numbers, said):
+    assert ranges(numbers) == said

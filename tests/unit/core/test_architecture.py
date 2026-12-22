@@ -882,6 +882,7 @@ LISTED = [
     ("vault", "ImportParams", "path"),
     ("backup", "BackupConfig", "dir"),
     ("db", "FileParams", "database"),
+    ("query", "SaveParams", "file"),
     ("toolkit", "Given", "outside"),
     ("toolkit", "VerifyParams", "zip"),
 ]

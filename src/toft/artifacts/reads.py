@@ -136,6 +136,7 @@ def line(found: Found) -> Report:
         "status": row.status,
         "stage": row.stage,
         "tags": ", ".join(row.tags),
+        "description": row.description,
         "updated": row.updated_at[:19].replace("T", " "),
     }
 

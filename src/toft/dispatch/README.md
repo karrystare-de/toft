@@ -12,6 +12,8 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
+| `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
+| `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (a saved query) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one, and registers a new one. `ranges` says revision numbers in a few words. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
@@ -427,7 +429,8 @@ would be granted; none when the call is a dry run itself). A plan made any other
 executor's own `explain` operation (`runtimes.explain`; `toft.dispatch.explain.Explain` is
 its base): it parses `params` with the operation's own params class (`INVALID_PARAMS`
 otherwise) and gives back the handler and, for a runtime operation, its explain plan (None
-for a main-side one, which has nothing to plan). Another module's context is
+for a main-side one, which has nothing to plan, unless its `Handler.runtime_call` names the
+runtime call it makes: then both are that call's). Another module's context is
 `NOT_EXECUTOR`.
 
 Here a stand-in executor plans each runtime call and gives back the plan instead of running
@@ -597,6 +600,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLATFORM_REMOVED` | The profile is on `local`, a platform toft's predecessor had, and no plugin provides it: local files come in with `toft storage copy-in`. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
+| `PERSONAL_NOT_COPIED` | A tenant's plan asked for a path in one of personal's scopes (`personal:NAME`). A job uses only its tenant's own files: copy what it needs there. |
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
 | `PATH_UNDER_NOT_SUPPORTED` | `path_under` was given for an operation other than `storage.write_file`. |
@@ -845,6 +849,28 @@ Only a top-level call opens a cursor: a child's `fetch_many` is `CURSOR_IN_CHILD
 nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there). The one
 exception is a runtime call that is a `fetch_many` itself and gives its child's cursor as its
 own: a shortcut, below. Main steps and closes that one as it does any other.
+
+**A cursor handed off.** A `fetch_many` that runs in main and only finds out what to fetch (a
+saved query's) can't open the cursor as its child. It gives the call that opens it as its
+outcome's value:
+
+```python
+params = {"profile": "erp", "sql": sql, "binds": binds}
+return Outcome(report={"query": "orders"}, value=HandOff("db.fetch_many", params, own))
+```
+
+The Dispatcher then makes that call as a top-level one. Its result is what the caller gets,
+with the first call's warnings and what its report adds, so the cursor's id is the opened
+call's run, stepped and closed as any other. When the opened call fails, so does the first
+one: the caller gets the first call's failed result, each hint naming the opened call's run.
+`own` puts an issue of the opened call in the first module's words (`query.fetch_all` for
+`db.fetch_all`).
+
+Run history has two runs: the first with its own params and `history_keys`, never the params it
+handed over, and the cursor's, which keeps the first one's id (`RunStart.handed_by`), so two
+cursors open at once, or one left `interrupted`, can be told apart. Only a `fetch_many` that
+runs in main hands off, only to one that opens its cursor (`INVALID_HAND_OFF`), and a child call
+of one is still `CURSOR_IN_CHILD`.
 
 Where the cursor lives is the executor's business (`Executor.next_batch`, `Executor.close_cursor`): the inline executor keeps its `TicketRun`
 in this process, and a runtime's worker keeps it there. Inside the runtime each step runs in

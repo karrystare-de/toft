@@ -1,0 +1,465 @@
+"""The query operations. Every one runs in main, on the catalogs and files of the call's level;
+the plugin starts no runtime and opens no connection. A fetch turns the saved query into the
+call db takes (its SQL, the profile, its binds) and makes it: `fetch_one` and `fetch_all` as a
+child, so db's screen, its read-only connection and the profile's level hold as for SQL typed by
+hand; `fetch_many` hands its call off (`toft.dispatch.HandOff`), because the caller steps and
+closes the cursor, and only a top-level call opens one.
+
+A save and a rename name the query's artifact on their run, which `@last` reads. A read and a
+fetch name none, as toft's other reads: looking at one query never moves `@last` off the one
+just saved. Ported from debox dc3289409f21,
+`debox.queries.handlers`."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Iterator
+from typing import Any, ClassVar
+
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.personal import LevelName, from_tenant
+from toft.core.search import INDEX_STALE, check_limit, search_words
+from toft.core.sql_text import bind_names
+from toft.dispatch import Handler, HandOff, Outcome, Planner, Request, Returns
+from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
+from toft.dispatch.handler import raised_or_errors
+from toft.dispatch.named import ranges
+from toft_query.binds import matched
+from toft_query.catalog import INDEX, RevisionRow
+from toft_query.configs import QueriesConfig
+from toft_query.diff import TextDiff, text_diff
+from toft_query.listing import LINE, found, levels
+from toft_query.params import (
+    DiffParams,
+    FetchAllParams,
+    FetchManyParams,
+    FetchOneParams,
+    FetchParams,
+    RenameParams,
+    SaveParams,
+    SearchParams,
+    ShowParams,
+    TextParams,
+)
+from toft_query.saved import NOT_LISTED, SAVE_AGAIN, QueryAt, SavedQueries, sql_in
+from toft_query.saving import Saved
+
+type Report = dict[str, Any]
+
+SEARCH_EXAMPLE = 'toft query search "orders region"'
+
+
+class QueryHandler(Handler):
+    module = "query"
+    safety_tier = "S0"
+
+    @property
+    def saved(self) -> SavedQueries:
+        return SavedQueries(self.context)
+
+
+class Save(QueryHandler):
+    """Keep SQL under a name: a new query, or a new revision of one when the text changed.
+
+    A query is written for one engine, and its values are binds. Every revision is kept; the
+    one saved last is what show, search and a fetch read."""
+
+    name = "query.save"
+    params_cls = SaveParams
+    safety_tier = "S1"
+    history_keys = ("name", "engine", "rev", "latest", "new", "sha256")
+
+    def on_handle(self, request: Request[SaveParams]) -> Outcome:
+        p, config = request.params, self.context.config
+        assert isinstance(config, QueriesConfig)  # the spec's config_cls
+        most = config.max_text_bytes
+        sql = p.sql
+        if sql is None:
+            assert p.file is not None  # the params take one of the two
+            sql = sql_in(p.file, most)
+        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most)
+        report = {
+            "name": name.name,
+            "id": saved.id,
+            "engine": p.engine,
+            "rev": saved.revision.rev,
+            "latest": saved.latest,
+            "new": saved.new,
+            "restored": saved.restored,
+            "sha256": saved.revision.sha256,
+            "bytes": saved.revision.bytes,
+            "binds": list(bind_names(sql, p.engine)),
+            "saved_at": saved.revision.saved_at,
+        }
+        warnings = tuple(told(name, saved))
+        return Outcome(report=report, warnings=warnings, artifacts=(saved.id,))
+
+
+class Show(QueryHandler):
+    """Show a query: its SQL, its binds, its engine, and its revisions, the newest first."""
+
+    name = "query.show"
+    params_cls = ShowParams
+    history_keys = ("name", "engine", "rev", "latest", "sha256")
+
+    def on_handle(self, request: Request[ShowParams]) -> Outcome:
+        p, saved = request.params, self.saved
+        check_limit(p.limit)
+        name = saved.name(p.name)
+        refuse_uncopied(name, request)
+        at = saved.at(name, p.rev)
+        catalog = saved.catalog(personal=name.personal)
+        assert catalog is not None  # `at` was read from it
+        with catalog:
+            revisions = catalog.revisions(at.query.id, p.limit)
+            count = len(catalog.numbers(at.query.id))
+        sql, warnings = None, ()
+        try:
+            sql = saved.text(at)
+        except HandlerError as exc:
+            if exc.code != "QUERY_CORRUPT":
+                raise
+            warnings = (Issue.from_error(exc),)  # the rest of it is still worth showing
+        report = {
+            "name": name.shown,
+            "id": at.artifact.shown_id,
+            "engine": at.query.engine,
+            "rev": at.revision.rev,
+            "latest": at.query.latest,
+            "description": at.artifact.description,
+            "tags": list(at.artifact.tags),
+            "sha256": at.revision.sha256,
+            "bytes": at.revision.bytes,
+            "saved_at": at.revision.saved_at,
+            "binds": None if sql is None else list(bind_names(sql, at.query.engine)),
+            "sql": sql,
+            "revisions": [revision_line(row) for row in revisions],
+            "count": count,
+        }
+        return Outcome(report=report, warnings=warnings)
+
+
+class Text(QueryHandler):
+    """The SQL of a query's revision, for an operation or a job's plan that asks for it."""
+
+    name = "query.text"
+    params_cls = TextParams
+    hidden = True
+    child_only = True
+    history_keys = ("name", "engine", "rev", "sha256")
+
+    def on_handle(self, request: Request[TextParams]) -> Outcome:
+        p, saved = request.params, self.saved
+        name = saved.name(p.name)
+        refuse_uncopied(name, request)
+        at = saved.at(name, p.rev)
+        sql = saved.text(at)
+        report = {
+            "name": name.shown,
+            "id": at.artifact.shown_id,
+            "engine": at.query.engine,
+            "rev": at.revision.rev,
+            "sha256": at.revision.sha256,
+            "binds": list(bind_names(sql, at.query.engine)),
+            "sql": sql,
+        }
+        return Outcome(report=report)
+
+
+class List(QueryHandler):
+    """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME)."""
+
+    name = "query.list"
+    reads_only = True
+    tables = {"queries": LINE}
+
+    def on_handle(self, request: Request) -> Outcome:
+        warnings: list[Issue] = []
+        rows = [one.line for level in levels(self.saved, warnings) for one in level.queries]
+        report, metrics = {"queries": rows}, {"queries": len(rows)}
+        return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
+
+
+class Search(QueryHandler):
+    """Search the queries' names, descriptions, tags and latest SQL for words, the best first.
+
+    Each word must be in the query: part of its name, its description or a tag, or a word of
+    its SQL, in any case and with or without its accents. The tenant's come first, then, from
+    a tenant, personal's."""
+
+    name = "query.search"
+    params_cls = SearchParams
+    reads_only = True
+    tables = {"queries": {**LINE, "snippet": str}}
+
+    def on_handle(self, request: Request[SearchParams]) -> Outcome:
+        p = request.params
+        words = search_words(p.text, SEARCH_EXAMPLE)
+        check_limit(p.limit)
+        warnings: list[Issue] = []
+        rows: list[Report] = []
+        for level in levels(self.saved, warnings):
+            hits = found(level, words, p.limit - len(rows))
+            rows += [{**hit.query.line, "snippet": hit.snippet} for hit in hits]
+        report, metrics = {"queries": rows}, {"queries": len(rows)}
+        return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
+
+
+class Diff(QueryHandler):
+    """Compare two revisions of a query: what changed in its SQL from revision A to B."""
+
+    name = "query.diff"
+    params_cls = DiffParams
+    history_keys = ("name", "a", "b", "added", "removed")  # never the SQL
+
+    def on_handle(self, request: Request[DiffParams]) -> Outcome:
+        p, saved = request.params, self.saved
+        name = saved.name(p.name)
+        refuse_uncopied(name, request)
+        one, other = saved.at(name, p.a), saved.at(name, p.b)
+        diff = text_diff(
+            saved.text(one),
+            saved.text(other),
+            before=f"{name.shown} revision {p.a}",
+            after=f"{name.shown} revision {p.b}",
+        )
+        report = {
+            "name": name.shown,
+            "id": one.artifact.shown_id,
+            "engine": one.query.engine,
+            "a": p.a,
+            "b": p.b,
+            "added": diff.added,
+            "removed": diff.removed,
+            "coarse": diff.coarse,
+            "diff": diff.text,
+        }
+        return Outcome(report=report, warnings=tuple(told_of_diff(diff, p.a, p.b)))
+
+
+class Rename(QueryHandler):
+    """Give a query another name; its revisions, tags and links stay with it."""
+
+    name = "query.rename"
+    params_cls = RenameParams
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request[RenameParams]) -> Outcome:
+        p = request.params
+        id_, name = self.saved.rename(p.name, p.to)
+        return Outcome(report={"name": name.name, "id": id_}, artifacts=(id_,))
+
+
+class QueryFetch(QueryHandler):
+    """Base of the fetch verbs: the db call a saved query is."""
+
+    params_cls = FetchParams
+    history_keys = ("query", "rev", "engine")
+    operation: ClassVar[str]  # db's verb
+    verb: ClassVar[type[FetchOne] | type[FetchMany] | type[FetchAll]]
+
+    @classmethod
+    def runtime_call(cls, params: FetchParams, planner: Planner) -> tuple[str, dict[str, Any]]:
+        """Db's call, for an explain, which refuses what `call` does."""
+        query = planner.ask("query.text", name=params.name, rev=params.rev)
+        profile = planner.ask("vault.resolve", name=params.profile)
+        refuse_other_platform(query["name"], query["engine"], params.profile, profile["platform"])
+        return cls.operation, cls.db_params(params, query["name"], query["engine"], query["sql"])
+
+    @classmethod
+    def db_params(cls, p: FetchParams, name: str, engine: str, sql: str) -> dict[str, Any]:
+        """The params of db's verb that run `sql`, the query's: its binds are given and no
+        other, and the verb's own options are given on."""
+        binds = matched(bind_names(sql, engine), p.binds, engine=engine, query=name)
+        options = {option: getattr(p, option) for option, *_ in cls.verb.own_fields()}
+        return {"profile": p.profile, "sql": sql, "binds": binds, **options}
+
+    def call(self, request: Request) -> tuple[QueryAt, dict[str, Any]]:
+        """The query's revision, and the params of db's verb that run it. Refused in this
+        order: a query that may not run here, a profile on another platform, a text that is not
+        the one saved, binds that are not the SQL's; all before db is asked anything."""
+        p, saved = request.params, self.saved
+        name = saved.name(p.name)
+        self.refuse_personal(name)
+        at = saved.at(name, p.rev)
+        platform = self.context.dispatch("vault.resolve", name=p.profile).report["platform"]
+        refuse_other_platform(name.shown, at.query.engine, p.profile, platform)
+        return at, self.db_params(p, name.shown, at.query.engine, saved.text(at))
+
+    def refuse_personal(self, name: LevelName) -> None:
+        """PERSONAL_NOT_COPIED for one of personal's queries in a tenant session, through the
+        prefix or through `s.personal`: a tenant's runs use only its own (Copy to use)."""
+        tenant = self.saved.tenant
+        if name.personal or (not from_tenant(tenant) and tenant.read_only):
+            raise not_copied(LevelName(name.name, personal=True))
+
+    def source(self, at: QueryAt) -> Report:
+        """What a fetch's report says of the query it ran."""
+        return {
+            "query": at.artifact.name.shown,
+            "rev": at.revision.rev,
+            "engine": at.query.engine,
+        }
+
+
+class ChildFetch(QueryFetch):
+    """A verb whose rows are whole when it ends: db's call is its child, and its result, the
+    rows, their level, a partial one's error, is the child's."""
+
+    returns = Returns.VALUE
+
+    def on_handle(self, request: Request) -> Outcome:
+        at, params = self.call(request)
+        done = self.context.dispatch(self.operation, check=False, **params)
+        done = dataclasses.replace(
+            done,
+            warnings=tuple(map(own, done.warnings)),
+            errors=tuple(map(own, done.errors)),
+        )
+        return Outcome(
+            status=done.status,
+            report={**done.report, **self.source(at)},
+            value=done.value,
+            errors=raised_or_errors(done),
+            warnings=done.warnings,
+            metrics=done.metrics,
+            classification=done.classification,
+        )
+
+
+class QueryFetchOne(ChildFetch):
+    """Run a saved query and get its first row, as a one-row table."""
+
+    name = "query.fetch_one"
+    params_cls = FetchOneParams
+    operation = "db.fetch_one"
+    verb = FetchOne
+
+
+class QueryFetchAll(ChildFetch):
+    """Run a saved query and get every row, up to max_rows, or write them all to a lake table."""
+
+    name = "query.fetch_all"
+    params_cls = FetchAllParams
+    operation = "db.fetch_all"
+    verb = FetchAll
+
+
+class QueryFetchMany(QueryFetch):
+    """Run a saved query and read its rows in batches, with a cursor to step and close.
+
+    Two runs: this one, which finds the SQL and matches the binds, and the db.fetch_many it
+    opens, which holds the rows and whose id the cursor is."""
+
+    name = "query.fetch_many"
+    params_cls = FetchManyParams
+    returns = Returns.CURSOR
+    operation = "db.fetch_many"
+    verb = FetchMany
+
+    def on_handle(self, request: Request) -> Outcome:
+        at, params = self.call(request)
+        call = HandOff(self.operation, params, own)
+        return Outcome(report=self.source(at), value=call)
+
+
+def refuse_other_platform(query: str, engine: str, profile: str, platform: str) -> None:
+    """ENGINE_MISMATCH: SQL written for one platform, sent to another, gives its driver's errors
+    at best."""
+    if platform != engine:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "ENGINE_MISMATCH",
+            f"the query `{query}` is written for {engine}, and the profile `{profile}` is on "
+            f"{platform}",
+            f"Run it with a profile on {engine} (toft vault list), or save its text for "
+            f"{platform} under another name.",
+        )
+
+
+def own(issue: Issue) -> Issue:
+    """What db's call says, in this module's words: it names db's verbs (`read it in batches
+    with db.fetch_many`), and the caller ran this module's, which take the same params."""
+    said = (issue.message, issue.hint)
+    message, hint = (text and text.replace("db.fetch_", "query.fetch_") for text in said)
+    return dataclasses.replace(issue, message=message, hint=hint)
+
+
+def told_of_diff(diff: TextDiff, a: int, b: int) -> Iterator[Issue]:
+    """What a reader of the diff's text would not see in it."""
+    if diff.coarse:
+        yield Issue(
+            "DIFF_COARSE",
+            "the texts have too many equal lines to compare every pair: the diff is true, but "
+            "its blocks of changed lines hold lines that did not change",
+        )
+    if diff.endings:
+        which = f"line{'s' * (len(diff.endings) > 1)} {ranges(diff.endings)} of revision {b}"
+        differ = "differ" if len(diff.endings) > 1 else "differs"
+        yield Issue(
+            "LINE_ENDINGS",
+            f"{which} {differ} from revision {a}'s only in how a line ends: `\\r\\n` or `\\n`",
+        )
+
+
+def told(name: LevelName, saved: Saved) -> Iterator[Issue]:
+    """What the owner should know of a save that kept the text."""
+    rev, latest = saved.revision.rev, saved.latest
+    if rev != latest:
+        yield Issue(
+            "LATEST_KEPT",
+            f"revision {rev} of the query `{name.shown}` holds this text, and its file was "
+            f"damaged: the file is put back, and revision {latest} stays the latest",
+            f"To make revision {rev} the latest, save its text once more.",
+        )
+    if not saved.indexed:
+        yield Issue(
+            INDEX_STALE,
+            f"the query `{name.shown}` is saved, but the search index can't be written: a "
+            "search does not find this text",
+            f"Make the search index again: {INDEX.repair}",
+        )
+    if saved.unlisted:
+        yield Issue(
+            NOT_LISTED,
+            f"the query `{name.shown}` has files its catalog has no revision for, which "
+            f"this save left as they are: {ranges(saved.unlisted)}",
+            f"Read them in as revisions of it: {INDEX.repair}",
+        )
+
+
+def revision_line(row: RevisionRow) -> Report:
+    return {"rev": row.rev, "saved_at": row.saved_at, "bytes": row.bytes, "sha256": row.sha256}
+
+
+def refuse_uncopied(name: LevelName, request: Request) -> None:
+    """PERSONAL_NOT_COPIED for one of personal's queries asked for by another operation or a
+    job's plan in a tenant, as lookups refuse it: a person reads it, and nothing runs it."""
+    if name.personal and request.caller is not None:
+        raise not_copied(name)
+
+
+def not_copied(name: LevelName) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "PERSONAL_NOT_COPIED",
+        f"a tenant's runs and jobs use only its own queries, and `{name.shown}` is personal's",
+        "Take a copy into this tenant and run that. Its SQL and engine: "
+        f"toft query show {name.shown}. Keep them here: "
+        f"{SAVE_AGAIN.format(name=name.name, engine='ENGINE')}",
+    )
+
+
+HANDLERS: tuple[type[Handler], ...] = (
+    Save,
+    Show,
+    Text,
+    List,
+    Search,
+    Diff,
+    Rename,
+    QueryFetchOne,
+    QueryFetchMany,
+    QueryFetchAll,
+)

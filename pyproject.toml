@@ -30,6 +30,7 @@ main = [
     "toft-lookups>=0.1",
     "toft-mail>=0.1",
     "toft-pipeline>=0.1",
+    "toft-query>=0.1",
     "toft-toolkit>=0.1",
     "toft-transfer>=0.1",
     "tornado>=6.5,<7",  # the console's server (JupyterLab brings it to `notebook` too)
@@ -51,6 +52,7 @@ all = [
     "toft-lookups[run]>=0.1",
     "toft-mail[ews,owa,run]>=0.1",
     "toft-pipeline[run]>=0.1",
+    "toft-query[run]>=0.1",
     "toft-toolkit[run]>=0.1",
     "toft-transfer[run,sftp]>=0.1",
 ]
@@ -69,6 +71,7 @@ toft-kit = { path = "toolkit", editable = true }
 toft-lookups = { workspace = true }
 toft-mail = { workspace = true }
 toft-pipeline = { workspace = true }
+toft-query = { workspace = true }
 toft-toolkit = { workspace = true }
 toft-transfer = { workspace = true }
 

@@ -23,9 +23,10 @@ HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, Views, Doctor)
 
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
 # lake, by name), `project` (a project, by name), `profile` (a vault profile, by name),
-# `runtime` (a runtime, by name) and `lake_table` (a lake table, alias.table); `artifacts.recent
-# --of` reads which artifact types a field type takes from the module that lists its names
-LAST = frozenset({"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE})
+# `runtime` (a runtime, by name), `lake_table` (a lake table, alias.table) and `query` (a saved
+# query, by name); `artifacts.recent --of` reads which artifact types a field type takes from the
+# module that lists its names
+LAST = frozenset({"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE, "query"})
 
 
 def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:

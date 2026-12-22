@@ -89,6 +89,12 @@ MIGRATIONS = (
         runtime, opened_by, pid, finished_at, started_at);
     CREATE INDEX runs_by_status ON runs (status, id)
     """,
+    # the run that handed this call over (a saved query's fetch_many, for the db cursor it
+    # opened): neither is the other's child
+    """
+    ALTER TABLE runs ADD COLUMN handed_by TEXT;
+    CREATE INDEX runs_handed_by ON runs (handed_by) WHERE handed_by IS NOT NULL
+    """,
 )
 
 
@@ -153,15 +159,17 @@ class RunRow:
     opened_by: OpenedBy | None
     notebook: str | None
     runtime: str | None
+    handed_by: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
 class ListedRow(RunRow):
-    """A run as `runs.list` reads it: with how many child runs it has, and the operation of
-    the run it is a child of."""
+    """A run as `runs.list` reads it: with how many child runs it has, the operation of the
+    run it is a child of, and the params of the one that handed it over."""
 
     children: int
     parent_operation: str | None
+    handing_params_json: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -242,8 +250,8 @@ class RunHistory:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
-                "params_json, opened_by, notebook) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "params_json, opened_by, notebook, handed_by) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run.run_id,
                     run.operation,
@@ -261,6 +269,7 @@ class RunHistory:
                     json.dumps(_fit(run.params), default=str),
                     opener.kind if opener else None,
                     opener.notebook if opener else None,
+                    run.handed_by,
                 ),
             )
 

@@ -28,6 +28,7 @@ from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import word
+from toft.core.sql_text import SQLITE
 from toft.dispatch import (
     FetchHandler,
     Handler,
@@ -41,7 +42,6 @@ from toft.dispatch.downloads import Delivery, would_write
 from toft.dispatch.profiles import level_from, level_of
 from toft_db import downloads, reports
 from toft_db import settings as profile_settings
-from toft_db.configs import SQLITE
 from toft_db.engines import Database, Login, ServerDatabase, engine
 from toft_db.params import (
     DownloadParams,
