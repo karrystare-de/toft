@@ -1,0 +1,22 @@
+"""toft-query: saved queries. SQL under a name, every version of it, kept and found in main,
+and run on a profile's database through db, whose rules it never changes."""
+
+from __future__ import annotations
+
+from toft.dispatch import ModuleSpec, NameSource
+from toft_query.configs import QueriesConfig
+from toft_query.handlers import HANDLERS
+from toft_query.params import QUERY
+from toft_query.saved import ARTIFACT_TYPE
+
+MODULE = ModuleSpec(
+    "query",
+    QueriesConfig,
+    HANDLERS,
+    owns_scope=True,  # each revision's SQL file: only this module writes them
+    artifact_types=(ARTIFACT_TYPE,),
+    # a query field completes the names `list` gives: the tenant's, then personal:NAME
+    names={QUERY: NameSource("query.list", key="queries")},
+)
+
+__all__ = ["MODULE"]

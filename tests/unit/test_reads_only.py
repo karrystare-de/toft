@@ -29,6 +29,8 @@ CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.related": {"id": "{artifact}", "depth": 2},
     "artifacts.search": {"text": "raw"},
     "artifacts.types": {},
+    "query.list": {},
+    "query.search": {"text": "raw"},
     "runs.counts": {"all": True},
     "runs.list": {"all": True, "wide": True},
     "runs.log": {"run_id": "{job}"},
@@ -42,13 +44,15 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 @pytest.fixture
 def level(start_job) -> Iterator[dict[str, str]]:
-    """Tenant acme with artifacts, runs, a job that runs and an open session; the ids that
-    CASES name."""
+    """Tenant acme with artifacts, runs, a saved query, a job that runs and an open session;
+    the ids that CASES name."""
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
     with Session("acme", opened_by="script") as s:
         made = s.dispatch("storage.create", scope="raw", kind="folder").raise_for_error()
         s.dispatch("artifacts.tag", id=made.artifacts[0], tags=["star"]).raise_for_error()
+        saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
+        s.dispatch("query.save", **saved).raise_for_error()
         job = start_job(s)
         yield {"artifact": made.artifacts[0], "run": made.run_id, "job": job.run_id}
 

@@ -41,6 +41,7 @@ FIRST_PARTY: tuple[str, ...] = (
     "httpapi",
     "lookups",
     "pipeline",
+    "query",
     "transfer",
 )
 

@@ -1,0 +1,127 @@
+"""The query commands from the CLI: `--json`, names on Tab and as `@last`, a missing name asked
+for, paging in a terminal, and that a hidden operation is no command."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from toft.testing import TenantCli, answer_prompts, inline_session, row_ids
+
+from .conftest import MODULES, ORDERS, save
+
+
+def report(cli: TenantCli, *argv: str) -> dict:
+    code, out, err = cli("--json", *argv)
+    assert code == 0, out + err
+    return json.loads(out)["report"]
+
+
+def complete(cli: TenantCli, *words: str) -> list[str]:
+    code, out, err = cli("_complete", "--tenant", "acme", *words)
+    assert code == 0 and err == "", err
+    return out.split()
+
+
+@pytest.fixture
+def orders(cli) -> None:
+    code, out, err = cli("query", "save", "orders", ORDERS, "--engine", "sqlite",
+                         "--description", "Orders of a region")  # fmt: skip
+    assert code == 0, out + err
+
+
+@pytest.fixture
+def local(cli, tmp_path) -> Path:
+    """Profile local on an SQLite file with 1,500 orders."""
+    path = tmp_path / "data" / "many.db"
+    path.parent.mkdir()
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, region TEXT, amount REAL)")
+        rows = [(n, "EU", n / 2) for n in range(1500)]
+        conn.executemany("INSERT INTO orders VALUES (?, ?, ?)", rows)
+    conn.close()
+    code, out, err = cli(
+        "vault", "add", "local", "--platform", "sqlite", "--settings", f"path={path}"
+    )
+    assert code == 0, out + err
+    return path
+
+
+def test_every_command_works_with_json(cli, orders):
+    saved = report(cli, "query", "save", "orders", "SELECT 2", "--engine", "sqlite")
+    assert (saved["rev"], saved["new"]) == (2, True)
+    shown = report(cli, "query", "show", "orders", "--rev", "1")
+    assert (shown["sql"], shown["binds"], shown["count"]) == (ORDERS, ["region"], 2)
+    (row,) = report(cli, "query", "list")["queries"]
+    assert (row["name"], row["rev"], row["description"]) == ("orders", 2, "Orders of a region")
+    (hit,) = report(cli, "query", "search", "region")["queries"]
+    assert hit["name"] == "orders"
+    assert report(cli, "query", "diff", "orders", "1", "2")["removed"] == 1
+    assert report(cli, "query", "rename", "orders", "by-region")["name"] == "by-region"
+    code, out, err = cli("--json", "query", "show", "orders")
+    (error,) = json.loads(out)["errors"]
+    assert code != 0 and error["code"] == "QUERY_NOT_FOUND"
+
+
+def test_the_plain_output_shows_the_sql_and_the_diff_as_they_are(cli, orders):
+    cli("query", "save", "orders", "SELECT id\nFROM orders", "--engine", "sqlite")
+    code, out, err = cli("query", "show", "orders")
+    assert code == 0 and "SELECT id\nFROM orders" in out.replace("\n  ", "\n"), out + err
+    code, out, err = cli("query", "diff", "orders", "1", "2")
+    assert code == 0 and "+SELECT id\n" in out.replace("\n  ", "\n"), out + err
+    code, out, err = cli("query", "list")
+    assert code == 0 and "Orders of a region" in out, out + err
+
+
+def test_names_complete_with_last_and_personal_s_after_the_tenant_s(cli, orders):
+    with inline_session("personal", modules=MODULES) as personal:
+        save(personal, name="shared")
+    cli("query", "save", "customers", "SELECT 1", "--engine", "sqlite")
+    names = ["customers", "orders", "personal:shared", "@last"]
+    for op in ("show", "save", "rename", "diff", "fetch-one", "fetch-many", "fetch-all"):
+        assert complete(cli, "query", op, "") == names, op
+    assert complete(cli, "query", "") == [
+        "diff", "fetch_all", "fetch_many", "fetch_one", "list", "rename", "save", "search", "show",
+    ]  # fmt: skip
+    assert complete(cli, "query", "save", "x", "SELECT 1", "--engine", "") == [
+        "oracle",
+        "postgres",
+        "sqlite",
+    ]
+
+
+def test_last_is_the_query_saved_or_run_last(cli, orders, local):
+    cli("query", "save", "customers", "SELECT 1", "--engine", "sqlite")
+    assert report(cli, "query", "show", "@last")["name"] == "customers"
+    argv = ("fetch-one", "orders", "local", "--binds", "region=EU")
+    assert cli("query", *argv)[0] == 0
+    assert report(cli, "query", "show", "@last")["name"] == "orders"
+
+
+def test_a_missing_name_is_asked_for_in_a_terminal_with_the_known_names(cli, orders, monkeypatch):
+    asked = answer_prompts(monkeypatch, "1")
+    code, out, err = cli("query", "show", tty=True)
+    assert code == 0 and "1) orders" in out, out + err
+    assert [p.split(" ")[0] for p in asked] == ["name"]
+    code, out, err = cli("query", "show")
+    assert code == 2 and "missing required parameter `NAME`" in err
+
+
+def test_a_fetch_takes_its_binds_as_flags_and_pages_in_a_terminal(cli, orders, local, monkeypatch):
+    argv = ("orders", "local", "--binds", "region=EU")
+    code, out, err = cli("--json", "query", "fetch-all", *argv, "--max-rows", "2")
+    assert [r["id"] for r in json.loads(out)["value"]] == [0, 1], out + err
+    asked = answer_prompts(monkeypatch, "y")
+    code, out, err = cli("query", "fetch-many", *argv, "--size", "1000", tty=True)
+    assert code == 0, out + err
+    assert row_ids(out) == list(range(1500)) and asked == ["more? [y/N] "]
+    code, out, err = cli("--json", "query", "fetch-many", *argv, "--size", "3")
+    assert [r["id"] for r in json.loads(out)["value"]] == [0, 1, 2], out + err
+
+
+def test_text_is_no_command(cli, orders):
+    code, out, err = cli("query", "text", "orders")
+    assert code != 0 and "SELECT" not in out

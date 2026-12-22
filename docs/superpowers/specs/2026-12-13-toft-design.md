@@ -1095,6 +1095,10 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   (`SCOPE_RESERVED`, with free names to pick instead).
 - Writes into an owned scope are refused unless `request.caller == owner` (`SCOPE_OWNED`,
   whose hint names the owning module and its operations). Reads are open to everyone.
+- From a tenant, a module reads its own scope of personal's as `personal:<scope>`, for what it
+  shows the tenant of personal's (a saved query's SQL) *(ticket 72)*. Any other scope of
+  personal's, any other caller and any write are refused, so a param that names a scope never
+  takes personal's files into a tenant's job.
 - Users cannot rename, trash or re-kind module scopes; they can `mark` one (alias,
   classification, purpose).
 - The vault owns no scope.
@@ -2064,6 +2068,13 @@ for a source that runs in main (see "A cursor main holds" below):
   with `fetch_one`. One exception *(ticket 74)*: a runtime call that is a `fetch_many` itself
   may give its own child's cursor as its own, which is how a shortcut's `fetch_many` reads the
   file it downloaded. Main steps and closes that cursor as the call's, so nothing stays open.
+- **A `fetch_many` in main may hand its cursor off** *(ticket 72)*. One that only finds out what
+  to fetch (`query.fetch_many`: a saved query's SQL, its profile, its binds) gives a `HandOff`
+  as its value: an operation and its params. Its own run ends there, and the Dispatcher makes
+  that call as a top-level one, whose run is the cursor. The caller gets the opened call's
+  result, with the first call's warnings and what its report adds. The params handed over are
+  not recorded with the first run. One step only, from a fetch_many to a fetch_many
+  (`INVALID_HAND_OFF`), and a child that would hand off is `CURSOR_IN_CHILD` still.
 - **One thread per cursor.** A `Cursor` takes no lock. Two threads using one cursor race: a
   `close()` in one can run while the other's batch is being read, and the cursor's
   `to_arrow()`, rows and batches can mix steps from both. Use each cursor from one thread, or
@@ -2846,7 +2857,7 @@ to select which package to install")*.
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
 | dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
-| query | none | none | save, show, list, search, diff, rename, text, fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
+| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
@@ -5092,26 +5103,57 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 
 ### query (`toft-query`)
 
-Ported from `git show dc3289409f21:src/debox/queries/`.
+Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
 - **Runs in main.** It has no execution part of its own.
-- **Config.** `QueriesConfig(max_text_bytes=1_000_000)`. `max_rows` and `fetch_size` are db's,
-  because db does the fetching.
-- **Storage.** `QueryCatalog` indexes revisions, and the SQL files live in the `query` scope
-  (owner).
+- **Config.** `QueriesConfig(max_text_bytes=1_000_000)`, in bytes of UTF-8. `max_rows` and
+  `fetch_size` are db's, because db does the fetching.
+- **Storage.** A query's name, description, tags and status are its artifact's (type `query`),
+  so a rename touches one catalog. `QueryCatalog` indexes revisions under the artifact's id,
+  with the search index of each query's latest SQL. The SQL files live in the `query` scope
+  (owner), one for each revision, `<id>/<rev>.sql`: named by the id, so no name has to be one
+  a file system takes.
+  - A save holds the catalog's write lock over all of it: the artifact (a first save), the
+    file, then the row that makes it count. A process that dies on the way leaves an artifact
+    with no revision, listed as such, or a file no row names; the next save of that name
+    completes the one and writes over the other.
+  - The row keeps the file's size and sha256. A file changed or removed by hand is
+    `QUERY_CORRUPT` when it is read, and never runs; saving its text again puts it back.
+  - A text the query has kept before is that revision again, and the latest one.
+  - From a tenant, `query.show` and `query.diff` read personal's files through
+    `storage.path("personal:query")`: a module may read its own scope of personal's from a
+    tenant, and no other.
+- **What a save refuses:** a name that breaks the row name rule (`BAD_QUERY_NAME`), too long a
+  text (`QUERY_TOO_LARGE`), another engine than the query's (`ENGINE_MISMATCH`), SQL whose
+  binds can't be read (`SQL_UNREADABLE`), and SQL that holds a credential (`SECRET_IN_TEXT`).
+  It does not screen for one SELECT: db does at each run, and only its answer counts.
+- **Binds** are what the SQL declares as its engine reads it (`toft.core.sql_text`, which db's
+  screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
+  any case) and SQLite, `%(name)s` on PostgreSQL.
 - **Operations:**
   - `save(name, sql, engine, description=None)`, which registers a `query` artifact;
-  - `show`, `list`, `search`, `diff(name, a, b)`, `rename`;
+  - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
+    search looks for each word in the names, descriptions and tags (as part of one) and in the
+    latest SQL (as whole words), a name first;
   - `text(name, rev=None)`: hidden, child-only, for the pipeline planner. An unknown name or
     revision gives `QUERY_NOT_FOUND` (the old query module's code);
-  - `fetch_*(name, profile, binds={}, rev=None)`, which replaces `run`. It reads the SQL,
-    checks the declared bind names against `binds` exactly, then runs the same verb on db
-    with it as `sql`, so db's screen refuses what is no plain query (`READ_ONLY_SQL`), in a
-    runtime. `fetch_one` and `fetch_all` child-dispatch it and return db's table. A child
-    `db.fetch_many` is `CURSOR_IN_CHILD` ("Only a top-level call opens one"; ticket 74's
-    exception is for a parent in a runtime, and `query` runs in main), so how
-    `query.fetch_many` gives a cursor is ticket 72's choice *(open)*: hand the saved SQL to
-    a top-level `db.fetch_many` run (recommended), let a parent return its child's cursor,
-    or drop `query.fetch_many`. A test steps and closes the cursor it returns.
+  - `fetch_*(name, profile, binds={}, rev=None)` and the db verb's own params, which replaces
+    `run`. It reads the SQL, holds `binds` to the declared bind names exactly
+    (`BIND_MISMATCH`), refuses a profile on another platform (`ENGINE_MISMATCH`), then runs
+    the same verb on db with it as `sql`, so db's screen refuses what is no plain query
+    (`READ_ONLY_SQL`), in a runtime. `fetch_one` and `fetch_all` child-dispatch it and return
+    db's table.
+  - `fetch_many` **hands its cursor off** *(call, ticket 72)*: it resolves the SQL and the
+    binds in main, and the Dispatcher then opens a top-level `db.fetch_many` run with them
+    ("Cursors", hand-off), which the caller steps and closes. A child `db.fetch_many` is
+    `CURSOR_IN_CHILD`. Chosen because the cursor stays one run of db's, as every other cursor
+    is, and no handler ever holds one. Rejected: a parent that returns its child's cursor
+    unopened, which needs a way for a handler to hold a cursor it can't step; and no
+    `query.fetch_many`, which would leave each caller to join `text` and `db.fetch_many`
+    itself, past the bind and platform refusals.
+- **Levels.** From a tenant, personal's queries are read as `personal:NAME`; changing one is
+  `PERSONAL_READ_ONLY`, and running one, by its prefix, through `s.personal`, or by asking for
+  its text from another operation or a plan, is `PERSONAL_NOT_COPIED` (Copy to use), whose hint
+  is how to take a copy.
 
 ### lookups (`toft-lookups`)
 
