@@ -10,12 +10,18 @@ Every value file is a plain file name inside the temp scope, reached through a `
 leads out of the scope included, is VALUE_NOT_IN_TEMP. A file is written to a staged file
 beside it and moved into place, so a reader never sees half of it.
 
+A child call and its caller share a table too large for a value as a Parquet file, in the
+caller's own temp scope and by its name there (`shared_file`): `fetch_all` writes one
+(`write_parquet`), and `dataset.write` reads one.
+
 On Windows a memory-mapped file may not be deletable while a table still uses it: storage
 leaves such a temp scope for the next sweep (see the design, "Temp scopes").
 """
 
 from __future__ import annotations
 
+import itertools
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +33,8 @@ from toft.dispatch.channel import doctor_hint
 
 if TYPE_CHECKING:  # imported when used: main's start-up does not need pyarrow
     import pyarrow as pa
+
+    from toft.dispatch.handler import HandlerContext, Request
 
 SUFFIX = ".arrow"
 _NOT_A_NAME = frozenset("/:\\\x00")  # a path, a drive or a stream, not a name
@@ -79,14 +87,18 @@ def write_value(value: Any, temp: ScopedPath) -> str:
         with value_file(temp, name).open("wb") as sink, pa.ipc.new_file(sink, table.schema) as w:
             w.write_table(table)
     except (OSError, pa.ArrowException) as exc:  # the staged file was dropped
-        raise HandlerError(
-            ErrorCategory.RESOURCE,
-            "VALUE_NOT_WRITTEN",
-            f"the call's value was not written ({type(exc).__name__})",
-            "Make sure the call's temp scope is still there and its drive is not full, then run "
-            "the call again.",
-        ) from None
+        raise _not_written("the call's value was", exc) from None
     return name
+
+
+def _not_written(what: str, exc: BaseException) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "VALUE_NOT_WRITTEN",
+        f"{what} not written ({type(exc).__name__})",
+        "Make sure the call's temp scope is still there and its drive is not full, then run "
+        "the call again.",
+    )
 
 
 def write_value_in(value: Any, temp: ScopedPath) -> str:
@@ -150,6 +162,70 @@ def read_value(temp: ScopedPath, name: str) -> pa.Table:
             "The file was damaged or not written by toft. Run the call again; if it repeats, "
             f"fix the runtime: {doctor_hint(None)}.",
         ) from None
+
+
+def shared_file(context: HandlerContext, request: Request, name: str) -> ScopedPath:
+    """The file `name` that child call `request` shares with its caller: a path inside the temp
+    scope of the run that made the call, and nowhere else. That is the scope the caller made in
+    main (`calls.own_temp`), or in a job the one all its calls share. A path that leaves it is
+    PATH_OUTSIDE_SCOPE, a name no file can have INVALID_NAME, and a caller with no temp scope
+    (or a call nobody made as a child) NO_CALLER_TEMP."""
+    caller, planned = request.parent_run_id, request.planned
+    folder = None
+    if caller is not None and planned is not None and planned.temp is not None:
+        folder = temp_scope(planned.temp, writable=True)
+    elif caller is not None:
+        folder = context.dispatcher.own_temps.get(caller)
+    if folder is None:
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "NO_CALLER_TEMP",
+            f"{request.operation} was given a file, and its caller has no temp scope to share",
+            "A call shares a file with a child it runs inside its own temp scope "
+            "(toft.dispatch.calls.own_temp). This is a toft bug: report it.",
+        )
+    file = folder / name
+    if not file.relative:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_NAME",
+            f"{request.operation} was given no file's name",
+            "Name a file in the caller's temp scope, such as rows.parquet.",
+        )
+    return file
+
+
+def write_parquet(file: ScopedPath, tables: Iterator[pa.Table]) -> int:
+    """Write `tables`, which share one schema, into the new Parquet file `file`, each as a row
+    group; how many rows. One table is held at a time. A file that is there already, or can't be
+    written (a full drive), is VALUE_NOT_WRITTEN; what `tables` itself raises passes as it is.
+    Either way no file is left."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    rows, failed = 0, None
+
+    def given() -> Iterator[pa.Table]:
+        nonlocal failed
+        try:
+            yield from tables
+        except Exception as exc:
+            failed = exc
+            raise
+
+    source = given()
+    first = next(source)
+    try:
+        with file.open("xb") as sink, pq.ParquetWriter(sink, first.schema) as out:
+            for table in itertools.chain((first,), source):
+                if table.num_rows:
+                    out.write_table(table)
+                rows += table.num_rows
+    except (OSError, pa.ArrowException) as exc:
+        if exc is failed:
+            raise
+        raise _not_written(f"{file.name} was", exc) from None
+    return rows
 
 
 def _not_in_temp() -> HandlerError:

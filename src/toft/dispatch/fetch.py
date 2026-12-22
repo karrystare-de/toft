@@ -17,7 +17,9 @@ built from it, each returning a value. No module writes its own cursor.
   `pyarrow.RecordBatchReader`, read as the write asks, never all held at once, at the level
   the plan gave it (`planned_classification`): a source whose rows turn out stricter is
   CLASSIFICATION_NOT_PLANNED, and one with no records writes nothing (NO_RECORDS). The call
-  returns that write's report as `written`.
+  returns that write's report as `written`. A child call may have them kept instead as a
+  Parquet file in its caller's temp scope (`to_parquet`, `toft.dispatch.values.shared_file`),
+  written as they come: every row, or the first `max_rows`.
 
 A source that reads a file from outside toft stages it in `stage_source`, the plan's last
 step: after the source's own `plan()` and fetch_all's write, so a call they refuse copies
@@ -60,10 +62,12 @@ from toft.dispatch.handler import (
     with_child_run,
 )
 from toft.dispatch.shortcuts import Calls, RemoteFile
+from toft.dispatch.values import shared_file, write_parquet
 
 if TYPE_CHECKING:
     import pyarrow as pa
 
+    from toft.core.scoped_paths import ScopedPath
     from toft.dispatch.planner import Planner
 
 log = logging.getLogger("toft.fetch")
@@ -74,6 +78,8 @@ LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's 
 # completes as, and a type `@last` fills; core's, so main without the plugin knows it too
 LAKE_TABLE = "lake_table"
 WRITE_TO = "to"  # fetch_all's param naming the lake table its rows go to
+# and the one, a child call's only, naming the file in its caller's temp scope that they go to
+TO_PARQUET = "to_parquet"
 TRUNCATED = "TRUNCATED"  # fetch_all's warning at max_rows
 
 
@@ -847,11 +853,19 @@ class FetchAll(_Verb):
             ("mode", WriteMode, meta("append", "How `to` is written (merge: by `keys`).")),
             ("keys", tuple[str, ...], meta((), "The key columns of a merge into `to`.")),
             _allow_classification_field(),
+            (TO_PARQUET, str | None, field(default=None, metadata={"internal": True})),
         ]
 
     @classmethod
     def validate_params(cls, params: Any) -> None:
         _at_least_one("max_rows", params.max_rows)
+        if params.to is not None and params.to_parquet is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "the rows go to a lake table (`to`) or to a file (`to_parquet`), not to both",
+                "Pass one of them.",
+            )
         if params.to is None and (params.mode != "append" or params.keys):
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,
@@ -881,10 +895,14 @@ class FetchAll(_Verb):
     def first_rows(self, params: Any) -> int | None:
         if params.to is not None:
             return None
+        if params.to_parquet is not None:
+            return params.max_rows
         return (params.max_rows or self._config().max_rows) + 1
 
     @classmethod
     def limits(cls, params: Any, config: FetchConfig) -> dict[str, Any]:
+        if params.to_parquet is not None:
+            return {"max_rows": params.max_rows, TO_PARQUET: params.to_parquet}
         if params.to is None:
             return {"max_rows": params.max_rows or config.max_rows}
         names = (WRITE_TO, "mode", "keys", "allow_classification")
@@ -897,6 +915,9 @@ class FetchAll(_Verb):
     def read_source(self, request: Request) -> Outcome:
         if request.params.to is not None:
             return self._reading(request, self._write)
+        if request.params.to_parquet is not None:
+            file = shared_file(self.context, request, request.params.to_parquet)
+            return self._reading(request, functools.partial(self._keep, file=file))
         cap = request.params.max_rows or self._config().max_rows
         return self._reading(request, functools.partial(self._all, cap=cap))
 
@@ -977,6 +998,37 @@ class FetchAll(_Verb):
             warnings=(empty, *((problem,) if problem else ()), *self.source_warnings()),
             metrics={"rows": 0},
             classification=level,
+        )
+
+    def _keep(self, params: Any, reader: BatchReader, *, file: ScopedPath) -> Outcome:
+        """The rows into Parquet file `file`, `fetch_size` at a time and never all held at once:
+        every row, or the first `max_rows`. That many is what the caller asked for, so the source
+        is asked for no row after it, and nothing says whether it has one. Records with no
+        columns are NO_RECORDS: no reader takes a file of them."""
+        size, cap = self._config().fetch_size, params.max_rows
+
+        def pieces() -> Iterator[pa.Table]:
+            taken = 0
+            while not reader.done and taken != cap:
+                piece = reader.take(size if cap is None else min(size, cap - taken))
+                if not reader.schema.names:
+                    said = f"{self.source_label(params)} holds no records: there is nothing to keep"
+                    raise HandlerError(
+                        ErrorCategory.INVALID_INPUT,
+                        "NO_RECORDS",
+                        said,
+                        self.no_records_fix(params),
+                    )
+                taken += piece.num_rows
+                yield piece
+
+        rows = write_parquet(file, pieces())
+        problem = reader.close()
+        return Outcome(
+            report=dict(self.source_report()),
+            warnings=(*((problem,) if problem else ()), *self.source_warnings()),
+            metrics={"rows": rows},
+            classification=self.source_classification(params),
         )
 
     def _all(self, params: Params, reader: BatchReader, *, cap: int) -> Outcome:
