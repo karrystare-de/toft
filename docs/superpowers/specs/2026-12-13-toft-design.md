@@ -4491,7 +4491,11 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     outside 1900 to 9999, text over 32,767 characters, more than 1,048,575 rows
     or 16,384 columns: refused, never changed. toft writes the rows into the sheet's part
     itself: openpyxl would round them to 16 digits and keep them in the system's temp folder.
-    A `.xlsm` name is refused.
+    A `.xlsm` name is refused. Excel keeps a time to the millisecond: finer digits are cut,
+    never rounded up (`23:59:59.999999` would be the next day, and on the last day of 9999 no
+    date at all), and an `EXCEL_TIMES_CUT` warning names each column and how many of its
+    values lost digits. Text that only looks like one of Excel's escapes (`_x000D_`) is written
+    as Excel writes it (`_x005F_x000D_`), and the reader reads it back as it was.
   - **A column the format cannot hold** (CSV: a list, a struct, a map, bytes; Parquet: a
     union, a decimal of negative scale; JSON: a run-end-encoded column) is
     `TYPE_NOT_WRITABLE` naming each such column, found by opening a writer on an empty

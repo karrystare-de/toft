@@ -45,7 +45,7 @@ from toft.dispatch.files import (
     staging_file,
     target_name,
 )
-from toft.dispatch.row_files import write_rows
+from toft.dispatch.row_files import row_format
 from toft.dispatch.wire import fields_from_json, fields_to_json
 
 NOW = datetime(2026, 12, 7, 9, 5, 3)
@@ -304,16 +304,16 @@ def _batches(*ids: list[int]):
     return iter([pa.record_batch([i, [f"é{n}" for n in i]], schema=schema) for i in ids])
 
 
-def test_write_rows_writes_batches_as_they_come_as_parquet_or_csv(tmp_path):
+def test_batches_are_written_as_they_come_as_parquet_or_csv(tmp_path):
     import pyarrow.csv as pacsv
     import pyarrow.parquet as pq
 
     with (tmp_path / "a.parquet").open("wb") as sink:
-        assert write_rows("parquet", _batches([1, 2], [3]), sink) == 3
+        assert row_format("parquet", ParquetOptions()).write(_batches([1, 2], [3]), sink) == 3
     assert pq.read_table(tmp_path / "a.parquet").column("id").to_pylist() == [1, 2, 3]
     csv = CsvOptions(delimiter=";", encoding="cp1252")
     with (tmp_path / "a.csv").open("wb") as sink:
-        assert write_rows("csv", _batches([1], [2]), sink, csv=csv) == 2
+        assert row_format("csv", csv).write(_batches([1], [2]), sink) == 2
     text = (tmp_path / "a.csv").read_bytes().decode("cp1252")
     assert text.splitlines() == ['"id";"name"', '1;"é1"', '2;"é2"']
     read = pacsv.read_csv(tmp_path / "a.csv", read_options=pacsv.ReadOptions(encoding="cp1252"),
@@ -323,9 +323,8 @@ def test_write_rows_writes_batches_as_they_come_as_parquet_or_csv(tmp_path):
 
 def test_a_value_the_csv_encoding_lacks_is_encoding_failed_naming_only_the_encoding(tmp_path):
     with (tmp_path / "a.csv").open("wb") as sink:
-        e = refused(
-            lambda: write_rows("csv", _batches([1]), sink, csv=CsvOptions(encoding="ascii"))
-        )
+        ascii_ = row_format("csv", CsvOptions(encoding="ascii"))
+        e = refused(lambda: ascii_.write(_batches([1]), sink))
     assert e.code == "ENCODING_FAILED" and "ascii" in e.message and "é" not in e.message
 
 

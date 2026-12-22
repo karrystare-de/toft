@@ -5,6 +5,8 @@ exactly is refused, never rounded."""
 from __future__ import annotations
 
 import datetime as dt
+import errno
+import io
 import os
 import tempfile
 import zipfile
@@ -91,6 +93,54 @@ def test_text_excel_would_read_as_an_escape_is_escaped(work, s):
     with zipfile.ZipFile(work / "a.xlsx") as z:
         sheet = z.read("xl/worksheets/sheet1.xml").decode()
     assert "_x005F_x000D_" in sheet and "a_x1_" in sheet
+
+
+def test_text_that_looks_like_an_escape_reads_back_as_it_was(work, s):
+    texts = ["_x000D_", "a_x0041_b", "_x005F_x000D_", "_x005F_", "__x0041__", "a_x1_", "a\rb"]
+    ok(write(s, pa.table({"_x000D_": texts})))
+    assert ok(fetch(s, "a.xlsx", scope="work")).value.to_pydict() == {"_x000D_": texts}
+
+
+@pytest.mark.parametrize(
+    ("value", "kept"),
+    [
+        (dt.datetime(9999, 12, 31, 23, 59, 59, 999999), 999_000),
+        (dt.datetime(2026, 12, 31, 23, 59, 59, 999999), 999_000),
+        (dt.datetime(2026, 12, 31, 23, 59, 59, 999500), 999_000),
+        (dt.datetime(2026, 1, 1, 12, 0, 0, 600), 0),
+        (dt.datetime(1900, 2, 28, 23, 59, 59, 999999), 999_000),  # the day before Excel's 29th
+        (dt.datetime(1960, 5, 5, 23, 59, 59, 999999), 999_000),  # before 1970: a count below 0
+        (dt.time(23, 59, 59, 999999), 999_000),
+        (dt.time(0, 0, 0, 999), 0),
+    ],
+)
+def test_a_time_is_cut_to_the_millisecond_excel_keeps(s, work, value, kept):
+    """Never rounded up: 23:59:59.999999 would be the next day, and the last day of 9999 no
+    date of Excel's. The run says which columns lost digits, and in how many values."""
+    whole = value.replace(microsecond=0)
+    res = ok(write(s, pa.table({"id": [1, 2, 3], "at": [value, None, whole]})))
+    back = ok(fetch(s, "a.xlsx", scope="work")).value.column("at").to_pylist()
+    assert back == [value.replace(microsecond=kept), None, whole]
+    (w,) = res.warnings
+    assert w.code == "EXCEL_TIMES_CUT" and "Parquet" in w.hint
+    assert w.message == (
+        "Excel keeps a time to the millisecond, and finer digits were cut in `at` (1 value)"
+    )
+
+
+def test_each_column_that_lost_digits_is_counted(s, work):
+    fine = dt.datetime(2026, 1, 1, 0, 0, 0, 1)
+    table = pa.table({
+        "at": pa.array([fine, fine, None], pa.timestamp("us")),
+        "ns": pa.array([1_000_000, 1_000_001, 999_999], pa.timestamp("ns")),
+        "took": pa.array([-1_500, 1_500, 2_000], pa.duration("us")),
+        "whole": pa.array([1, 2, 3], pa.timestamp("ms")),
+    })  # fmt: skip
+    (w,) = ok(write(s, table)).warnings
+    assert w.message.endswith("cut in `at` (2 values), `ns` (2 values), `took` (2 values)")
+    back = ok(fetch(s, "a.xlsx", scope="work")).value.column("took").to_pylist()
+    assert back == [dt.timedelta(milliseconds=ms) for ms in (-1, 1, 2)]
+    assert not ok(write(s, table.select(["whole"]), "b.xlsx")).warnings
 
 
 @pytest.mark.parametrize(
@@ -188,22 +238,46 @@ def test_days_are_counted_as_openpyxl_counts_them(tmp_path):
 
 
 def test_no_row_is_ever_in_the_systems_temp_folder(s, work, monkeypatch, tmp_path):
-    """openpyxl's own streaming keeps a sheet's rows in a file of the system's temp folder: a
-    write leaves none there, nor makes one."""
-    made: list[str] = []
-    real = tempfile.NamedTemporaryFile
+    """openpyxl's own streaming keeps a sheet's rows in a file of the system's temp folder,
+    outside TOFT_HOME, until the last one came: that folder is empty at every batch."""
+    system = tmp_path / "system"
+    system.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(system))
+    held: list[list[Path]] = []
 
-    def named(*args, **kw):
-        file = real(*args, **kw)
-        made.append(file.name)
-        return file
+    def batches():
+        for _ in range(3):
+            held.append(list(system.iterdir()))
+            yield pa.record_batch({"note": ["hunter2"] * 20_000})
+        held.append(list(system.iterdir()))
 
-    monkeypatch.setattr("openpyxl.worksheet._writer.NamedTemporaryFile", named)
-    table = pa.table({"note": ["hunter2"] * 100 + ["hunter2\x01"]})
-    assert error(write(s, table)).code == "VALUE_NOT_WRITABLE"
-    ok(write(s, table.slice(0, 100)))
-    assert all(not os.path.exists(name) for name in made)
-    assert all("hunter2" not in Path(name).name for name in made)
+    schema = pa.schema({"note": pa.string()})
+    ok(write(s, pa.RecordBatchReader.from_batches(schema, batches())))
+    assert held == [[]] * 4 and list(system.iterdir()) == []
+
+
+def test_a_disk_full_at_the_header_leaves_no_zip_open(monkeypatch):
+    """The workbook's zip is closed as its first row fails, not when it is collected, which
+    would write to a file closed long before."""
+    made: list[zipfile.ZipFile] = []
+
+    class Zip(zipfile.ZipFile):
+        def __init__(self, *args, **kw) -> None:
+            super().__init__(*args, **kw)
+            made.append(self)
+
+    class Full(io.BytesIO):
+        def write(self, data) -> int:
+            if b"xl/worksheets/sheet1.xml" in self.getvalue():
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return super().write(data)
+
+    monkeypatch.setattr(zipfile, "ZipFile", Zip)
+    wide = pa.schema([(os.urandom(40).hex(), pa.int64()) for _ in range(5_000)])
+    with pytest.raises(OSError) as raised:
+        sheet_format(ExcelOptions()).open(Full(), wide)
+    assert raised.value.errno == errno.ENOSPC
+    assert made and [z.fp for z in made] == [None] * len(made)
 
 
 def test_without_openpyxl_the_hint_says_how_to_get_it(s, work):

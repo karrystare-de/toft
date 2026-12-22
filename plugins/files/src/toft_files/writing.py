@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from typing import IO, TYPE_CHECKING, Any
 
+from toft.contracts import Issue
 from toft.core.classification import DEFAULT_LEVEL
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
@@ -32,6 +33,7 @@ from toft.dispatch.files import (
 from toft.dispatch.handler import value_required_error
 from toft.dispatch.row_files import RowFormat, row_format
 from toft_files.params import WriteParams
+from toft_files.reading import Warn
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -83,7 +85,8 @@ class Write(Handler):
         name = _file_name(p, run_id=request.run_id, now=now)
         folder = fill_dir_template(p.to_dir, run_id=request.run_id, now=now)
         check_folder(folder, "to_dir")
-        fmt = _format(p)
+        cut: list[Issue] = []  # what the format could not keep whole
+        fmt = _format(p, cut.append)
         stream = _arrow_stream(self.name, request.value)
         fmt.refuse_columns(stream.schema)
         fmt.refuse_rows(getattr(request.value, "num_rows", 0))  # a table's; a stream can't say
@@ -104,7 +107,7 @@ class Write(Handler):
             rows = _write(fmt, stream, staged)
             path = str(staged.os_path_to_read())
             done = self.context.dispatch("storage.write_file", staged=path, **target).report
-        return Outcome(report=_report(p, done, rows), warnings=temp.left)
+        return Outcome(report=_report(p, done, rows), warnings=(*cut, *temp.left))
 
 
 def _file_name(p: WriteParams, *, run_id: str, now: datetime) -> str:
@@ -130,12 +133,13 @@ def _file_name(p: WriteParams, *, run_id: str, now: datetime) -> str:
     return name
 
 
-def _format(p: WriteParams) -> RowFormat:
-    """The format with the call's options, which refuse their own mistakes."""
+def _format(p: WriteParams, warn: Warn) -> RowFormat:
+    """The format with the call's options, which refuse their own mistakes; `warn` takes what
+    its writer has to say of the rows."""
     options = options_for_writing(p, p.format)
     if p.format == "xlsx":
         writer = importlib.import_module("toft_files.types.excel.writer")
-        return writer.sheet_format(options)
+        return writer.sheet_format(options, warn)
     return row_format(p.format, options)
 
 

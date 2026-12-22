@@ -85,7 +85,10 @@ required; `to_dir`, `if_exists` and `dry_run` are as for every file toft writes.
   `VALUE_NOT_WRITABLE`, naming the column, never the value: NaN in JSON, a control character
   in XML, a number with more digits than Excel keeps, text that is not UTF-8 in any of them.
 - **Excel.** Text stays text: a cell starting with `=`, `+`, `-` or `@` is never a formula.
-  Excel shows times to the millisecond. One sheet, 1,048,575 rows at most (`TOO_MANY_ROWS`).
+  One sheet, 1,048,575 rows at most (`TOO_MANY_ROWS`).
+- **Excel keeps a time to the millisecond.** Finer digits are cut, never rounded up, so the day
+  stays the same. An `EXCEL_TIMES_CUT` warning names the columns and how many values lost
+  digits; Parquet keeps them all.
 - **CSV has no such guard.** Excel runs a CSV's text that starts with `=` as a formula when
   it opens the file. Write rows from people you don't trust as `xlsx`.
 - **XML has no null**: a null and an empty text are both an empty element.
