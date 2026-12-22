@@ -1,9 +1,9 @@
-"""What a lookup may be called and hold. Its name follows the segment rule
+"""What a lookup may be called and hold. Its name follows the row name rule
 (`toft.core.names`), with `personal:` before it for one of personal's, read from a tenant; at
-personal itself the prefix names its own. Its value is JSON, at most 1 MiB of it and nested at
-most `MAX_NESTING` deep, and holds no credential: no key that names a secret or holds one, and
-no text that holds one. Ported from debox dc3289409f21, `debox.registry.lookups` (`encode`,
-`check_name`)."""
+personal itself the prefix names its own. Its value is JSON, at most 1 MiB of it (nested no
+deeper than core's params allow, `toft.core.params.MAX_NESTING`), and holds no credential: no
+key that names a secret or holds one, and no text that holds one. Ported from debox
+dc3289409f21, `debox.registry.lookups` (`encode`, `check_name`)."""
 
 from __future__ import annotations
 
@@ -15,14 +15,12 @@ from typing import Any
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_row_name
+from toft.core.params import nested_too_deep, too_deep
 from toft.core.personal import PREFIX, personal_part
 from toft.core.redact import holds_credential, is_secret_name
+from toft_lookups.params import SetParams
 
 MAX_VALUE_BYTES = 1024 * 1024
-# The most lists and mappings a value nests, one inside another: as many as a call's params
-# may (toft.core.params, once it refuses deeper ones), never fewer, so a lookup keeps any
-# value a call can pass, and refuses a deeper one given as JSON text the same way.
-MAX_NESTING = 100
 LIST = "toft lookups list"
 _SHOWN = 64  # a key or a place a refusal names is cut to this many characters
 _JSON_TYPES = (
@@ -60,8 +58,8 @@ def lookup_name(text: str, *, from_tenant: bool) -> LookupName:
 
 
 def encode(value: Any) -> str:
-    """`value` as the JSON text a lookup keeps. INVALID_VALUE when it is not JSON, nests
-    deeper than `MAX_NESTING` or is over 1 MiB of it; SECRET_IN_SETTINGS when a key or a text
+    """`value` as the JSON text a lookup keeps. INVALID_VALUE when it is not JSON or is over
+    1 MiB of it; SECRET_IN_SETTINGS when a key or a text
     in it holds a credential, or a key names a secret (naming the key, never a value)."""
     walked = _walk(value)
     text = _dumps(value)
@@ -89,21 +87,26 @@ def encode(value: Any) -> str:
 
 def decode(text: str) -> Any:
     """JSON text given for a value (`json_value`) as the value; INVALID_VALUE, never quoting
-    the text, when it is not JSON or nests too deep for Python to read."""
+    the text, when it is not JSON. Core's params check saw only text, so the value read is
+    checked as it checks `data` (`nested_too_deep`): one nested deeper than its limit, or too
+    deep for Python to read, is INVALID_PARAMS in its words."""
 
     def refuse(constant: str) -> Any:
         raise ValueError(constant)  # NaN, Infinity: not JSON, though Python reads them
 
     try:
-        return json.loads(text, parse_constant=refuse)
+        value = json.loads(text, parse_constant=refuse)
     except RecursionError:
-        raise _too_deep() from None
+        raise too_deep(SetParams, "data") from None
     except ValueError:
         raise _invalid(
             "the value is not JSON text",
             'Give JSON, e.g. --json-value \'{"704": "VND"}\' (in Python, pass the value '
             "itself); without --json-value the text is kept as it is.",
         ) from None
+    if nested_too_deep(value):
+        raise too_deep(SetParams, "data")
+    return value
 
 
 @dataclass
@@ -116,10 +119,9 @@ class _Walked:
 
 
 def _walk(value: Any) -> _Walked:
-    """Every key and text in `value`, walked a level at a time (never by recursing, so a
-    value nested past Python's limit is refused too). INVALID_VALUE for what JSON cannot hold,
-    named by its type only, and for a value nested deeper than `MAX_NESTING`. The top and the
-    inside are one walk, so one rule."""
+    """Every key and text in `value`, walked a level at a time, never by recursing.
+    INVALID_VALUE for what JSON cannot hold, named by its type only. The top and the inside
+    are one walk, so one rule."""
     found = _Walked()
     level: list[tuple[Any, str]] = [(value, "")]
     depth = 0
@@ -138,10 +140,7 @@ def _walk(value: Any) -> _Walked:
                 inner += [(v, f"{where}.{k}" if where else k) for k, v in item.items()]
             elif isinstance(item, list | tuple):
                 inner += [(v, f"{where}[{i}]") for i, v in enumerate(item)]
-        if inner:
-            depth += 1
-            if depth > MAX_NESTING:
-                raise _too_deep()
+        depth += 1
         level = inner
     return found
 
@@ -166,14 +165,6 @@ def _a(item: Any) -> str:
     """`a date`, `an int`: what `item` is, by its type's name."""
     kind = type(item).__name__
     return f"{'an' if kind[:1] in 'aeiou' else 'a'} {kind}"
-
-
-def _too_deep() -> HandlerError:
-    return _invalid(
-        f"the value nests lists or mappings deeper than {MAX_NESTING}",
-        f"Nest at most {MAX_NESTING} lists or mappings one inside another; keep data nested "
-        "deeper in a file.",
-    )
 
 
 def _secret(what: str) -> HandlerError:

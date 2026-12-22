@@ -4812,9 +4812,11 @@ values.
   with `ask lookups.get(name)`, which alone makes `lookups` a feature of the job (see
   "Planning a call: features"). History, diff, export and import are not ported *(ticket 73)*.
 - **A value is JSON, at most 1 MiB** *(ticket 73)*. The param is `data` (`value` is
-  dispatch's own keyword). A value JSON cannot hold, or nested more than 100 deep, is
-  `INVALID_VALUE`; a date, a set or bytes as the whole value stops at the params check
-  (`INVALID_PARAMS`), since a params field is never `Any`. A word on the CLI is text (`007`
+  dispatch's own keyword). A value JSON cannot hold is `INVALID_VALUE`. The Dispatcher's
+  check of `data`'s declared type refuses a date, a set or bytes as the whole value, since a
+  params field is never `Any`, and one nested deeper than core's `MAX_NESTING` (100), as
+  `INVALID_PARAMS` with the JSON types or the limit in the hint (settled in review); JSON
+  text given with `--json-value` is refused in the same words once read. A word on the CLI is text (`007`
   stays `007`). Run history keeps a value's size, never the value.
 - **No credential in a lookup** *(ticket 73)*. A key that names or holds a secret, and a text
   that holds a credential (a URL with a login, a connection string, a token), is

@@ -63,10 +63,12 @@ Plugin `toft-lookups` (import `toft_lookups`), module `lookups`.
   name is no file, so Windows' file rules don't apply: `aux.codes` and `x.` are names. An unknown name is `LOOKUP_NOT_FOUND`, with the closest name. Names complete on Tab, and
   a terminal asks for a missing one, listing the known names.
 - **Values.** `set` refuses with `INVALID_VALUE` a value JSON cannot hold (NaN, infinity, a
-  set or a date inside it, a mapping key that is no text), one nested more than 100 lists or
-  mappings deep, and one over 1 MiB (1,048,576 bytes) as JSON, saying its exact size. A date,
-  a set or bytes as the whole value stops at the params check (`INVALID_PARAMS`), as a params
-  field is never `Any`. A credential belongs in the vault, so `SECRET_IN_SETTINGS` refuses a
+  set or a date inside it, a mapping key that is no text) and one over 1 MiB (1,048,576
+  bytes) as JSON, saying its exact size. The params check refuses `data` of no type it
+  declares (a date, a set or bytes as the whole value, since a params field is never `Any`,
+  with the JSON types in the hint) and one nested more than 100 lists or mappings deep, its
+  `MAX_NESTING`, as `INVALID_PARAMS`; JSON text given with `--json-value` is refused in the
+  same words once it is read. A credential belongs in the vault, so `SECRET_IN_SETTINGS` refuses a
   mapping key that names a secret (`password`, `api_key`, at any depth: the refusal names the
   key), a key that holds one, and a text that holds one (`postgresql://user:pw@host/db`, a
   token: the refusal names where it is), never repeating a value. Run history keeps the

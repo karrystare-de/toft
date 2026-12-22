@@ -120,7 +120,9 @@ A value nests at most `MAX_NESTING` (100) lists, tuples, sets, mappings or confi
 inside another. A deeper one, or one that holds itself, is `INVALID_PARAMS` (`` `data`: lists
 or mappings nested deeper than 100``), checked level by level before anything walks the
 value: finding its secrets and what run history keeps recurse, and Python stops at about 1000
-frames. CLI JSON too deep for Python to read is refused with the same words.
+frames. CLI JSON too deep for Python to read is refused with the same words. An operation
+that reads a value out of a param's text (JSON given as text: lookups' `--json-value`) checks
+it with `nested_too_deep` and refuses it with `too_deep(params_cls, field)`, in the same words.
 
 A field's choices are a `Literal` or a `StrEnum` (`Classification`, from
 `toft.core.classification`), optional or not (`Literal["a", "b"] | None`): the CLI lists and

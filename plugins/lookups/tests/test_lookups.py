@@ -13,8 +13,8 @@ import pytest
 import toft_lookups
 from toft.core.errors import ErrorCategory
 from toft.core.names import ROW_NAME_RULE
+from toft.core.params import MAX_NESTING
 from toft.core.tenant import TenantContext, toft_home
-from toft_lookups.values import MAX_NESTING
 
 from .conftest import CURRENCY, ok, put, refused
 
@@ -318,15 +318,18 @@ def nested(levels: int):
     return value
 
 
-def test_a_value_nested_deeper_than_the_limit_is_invalid_value_saying_the_limit(s):
+def test_a_value_nested_deeper_than_core_s_limit_is_refused_in_core_s_words(s):
+    """Core's params check refuses `data` nested deeper than its limit; JSON text given with
+    json_value, which that check sees as text, is refused the same way once it is read."""
     put(s, "deep", nested(MAX_NESTING))  # exactly the limit is kept
     assert value_of(s, "deep") == nested(MAX_NESTING)
-    too_deep = json.dumps(nested(MAX_NESTING + 1))
-    for text in (too_deep, "[" * 100_000 + "]" * 100_000):  # Python could not read that one
-        out = s.dispatch("lookups.set", name="v", data=text, json_value=True)
-        error = refused(out, "INVALID_VALUE").errors[0]
-        assert error.message == f"the value nests lists or mappings deeper than {MAX_NESTING}"
-        assert f"at most {MAX_NESTING}" in error.hint
+    deeper = nested(MAX_NESTING + 1)
+    texts = (json.dumps(deeper), "[" * 100_000 + "]" * 100_000)  # Python can't read the last
+    for params in ({"data": deeper}, *({"data": t, "json_value": True} for t in texts)):
+        error = refused(s.dispatch("lookups.set", name="v", **params), "INVALID_PARAMS")
+        e = error.errors[0]
+        assert e.message == f"SetParams: `data`: lists or mappings nested deeper than {MAX_NESTING}"
+        assert e.hint.startswith(f"Give `data` at most {MAX_NESTING} lists or mappings one inside")
 
 
 def test_a_value_over_1_mib_says_both_sizes_exactly(s):
