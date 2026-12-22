@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from toft.core.dsl import FUNCTIONS, Compiled, ExpressionError, to_sql
+from toft.core.sql import sql_error
 
 ROW = """
 CREATE VIEW t AS SELECT
@@ -195,3 +196,44 @@ def test_what_duckdb_would_run_is_refused_before_it_sees_it(con, expr):
     assert con.execute("SELECT getvariable('a')").fetchall() == [(None,)]
     with pytest.raises(ExpressionError):
         to_sql(expr, COLUMNS)
+
+
+MARKER = "MARK-77f3"  # what a step's literal must never leave in a message
+NUMBER = 990077123
+
+
+def with_a_marker() -> list[str]:
+    """Every case's call, with each argument in turn a literal of the marker's."""
+    found = []
+    for expr, _ in CASES:
+        tree = ast.parse(expr, mode="eval").body
+        if not isinstance(tree, ast.Call):
+            continue
+        # as lpad's length, the number would ask for a text of a gigabyte
+        numbers = () if ast.unparse(tree.func) in ("lpad", "rpad") else (NUMBER,)
+        for place, own in enumerate(tree.args):
+            for marker in (MARKER, f"$.[{MARKER}", f"({MARKER}", f"%{MARKER}", *numbers):
+                tree.args[place] = ast.Constant(marker)
+                found.append(f"{ast.unparse(tree)} == {marker!r}")
+            tree.args[place] = own
+    return found
+
+
+def test_no_literal_is_in_a_message_that_is_kept(con):
+    """Every function refuses some literal somewhere, and a failed step's message is kept in
+    run history: DuckDB's words may be in it, the step's own literal never."""
+    import duckdb
+
+    kept = []
+    for expr in with_a_marker():
+        try:
+            compiled = to_sql(expr, COLUMNS)
+        except ExpressionError:
+            continue
+        try:
+            con.execute(f"SELECT {compiled.sql} FROM t").fetchall()
+        except duckdb.Error as exc:
+            e = sql_error(exc, "")  # as DuckDB says it: nothing is left out by the SQL
+            kept.append(f"{e.message} {e.hint}")
+    assert len(kept) > 50  # it did meet refusals of many kinds
+    assert [m for m in kept if MARKER in m or str(NUMBER) in m] == []

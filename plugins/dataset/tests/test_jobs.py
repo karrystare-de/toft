@@ -216,6 +216,7 @@ def test_fetch_all_to_plans_the_write_as_a_child_with_its_path_and_register(j):
         "allow_classification": None,
         "classification": "internal",
         "level_from": None,
+        "parquet": None,
     }
     assert "dataset" in got.features  # the runtime installs the plugin to run it
     (path,) = [a.call for a in got.answers if a.call.operation == "storage.path"]

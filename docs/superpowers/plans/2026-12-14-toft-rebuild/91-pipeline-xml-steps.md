@@ -30,3 +30,11 @@ functions"
 - [ ] A pipeline whose XML steps read lakes and write lakes runs in main, with no worker.
 - [ ] The plugin's README shows both steps and the path subset, and this ticket's status in
       the plan is updated.
+
+## Comments
+
+- 2026-12-23, from ticket 83's review: the criterion on batches asks for "a pyarrow dataset
+  scanner". One reads ahead and holds the rows it has read until its file is closed, so a step
+  over wide rows holds them all; ticket 83 measured it. Read the step's file as `dataset.write`
+  does (`parquet_rows` in the dataset plugin's `types/delta/tables.py`): a few MiB at a time, each
+  let go before the next. What both plugins need of it goes to core.

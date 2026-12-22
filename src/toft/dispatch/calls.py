@@ -103,15 +103,20 @@ def own_temp(
     """A folder for what an operation stages: files storage moves into place, say. In main it
     is a temp scope made for `purpose` and given back on every path; what kept it is in
     `left`, for the call's warnings. A runtime's call has its temp scope already, which goes
-    with the call."""
+    with the call. A child call finds a file there by its name (`values.shared_file`)."""
     if request.planned is not None and request.planned.temp is not None:
         yield OwnTemp(temp_scope(request.planned.temp, writable=True))
         return
     temp, folder = _new_temp(context, request, purpose)
-    own = OwnTemp(folder)
+    own, shared = OwnTemp(folder), context.dispatcher.own_temps
+    outer = shared.get(request.run_id)  # a call with two shares the one it made last
+    shared[request.run_id] = folder
     try:
         yield own
     finally:
+        del shared[request.run_id]
+        if outer is not None:
+            shared[request.run_id] = outer
         problem = discard_temp(context, temp)
         own.left = () if problem is None else (problem,)
 
