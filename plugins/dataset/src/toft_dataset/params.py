@@ -14,6 +14,20 @@ from toft.core.rules import BOUND_KEYS
 from toft.dispatch.fetch import LAKE_TABLE, WriteMode
 
 _TABLE = "A lake table: alias.table (e.g. sales.orders)"
+# how check and contract take their rules, the same fields in both
+_RULES = {
+    "help": 'The rules, as a JSON list (e.g. \'[{"type": "not_null", "column": "id"}]\'). '
+    "Not with rules_file.",
+    "bound_keys": BOUND_KEYS,  # run history keeps each rule's kind, never its values
+}
+_RULES_SCOPE = {
+    "help": "The scope that holds the rules file (with rules_file).",
+    "complete": "scope",
+}
+_RULES_FILE = {
+    "help": "A TOML file of [[rules]] tables, as a path inside rules_scope "
+    "(e.g. rules/orders.toml). Not with rules."
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -150,6 +164,37 @@ class TablesParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class DoctorParams(Params):
+    lake: str | None = field(
+        default=None,
+        metadata={
+            "help": "Only this lake, by its alias (default: every lake).",
+            "complete": "lake",
+        },
+    )
+    deep: bool = field(
+        default=False,
+        metadata={
+            "help": "Also open each table with deltalake, in a runtime (BAD_TABLE); without "
+            "it the doctor stays in main and starts nothing."
+        },
+    )
+    repair: bool = field(
+        default=False,
+        metadata={
+            "help": "Fix what it lists: remove notes and contracts whose table is gone, and "
+            "artifacts whose trash is gone; rename or archive artifacts an alias change left "
+            "behind. Never a folder, or a live table's contract."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class InspectParams(Params):
+    lake: str = field(metadata={"help": "The lake whose tables to open, by its alias."})
+
+
+@dataclass(frozen=True, kw_only=True)
 class DropParams(Params):
     table: str = field(
         metadata={
@@ -198,27 +243,44 @@ class CheckParams(Params):
             "complete": LAKE_TABLE,
         }
     )
-    rules: tuple[dict[str, Any], ...] | None = field(
-        default=None,
+    rules: tuple[dict[str, Any], ...] | None = field(default=None, metadata=_RULES)
+    rules_scope: str | None = field(default=None, metadata=_RULES_SCOPE)
+    rules_file: str | None = field(default=None, metadata=_RULES_FILE)
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnnotateParams(Params):
+    table: str = field(metadata={"help": f"{_TABLE}.", "positional": True, "complete": LAKE_TABLE})
+    note: str = field(
         metadata={
-            "help": 'The rules, as a JSON list (e.g. \'[{"type": "not_null", "column": "id"}]\'). '
-            "Not with rules_file.",
-            "bound_keys": BOUND_KEYS,  # run history keeps each rule's kind, never its values
+            "help": 'The note, up to 4000 characters, which dataset show says; "" clears it. Run '
+            "history keeps its length only.",
+            "positional": True,
+            "unrecorded": True,
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ContractParams(Params):
+    table: str = field(metadata={"help": f"{_TABLE}.", "positional": True, "complete": LAKE_TABLE})
+    rules: tuple[dict[str, Any], ...] | None = field(default=None, metadata=_RULES)
+    rules_scope: str | None = field(default=None, metadata=_RULES_SCOPE)
+    rules_file: str | None = field(default=None, metadata=_RULES_FILE)
+    clear: bool = field(
+        default=False,
+        metadata={
+            "help": "Remove the table's contract: its writes are checked no more. Not with rules."
         },
     )
-    rules_scope: str | None = field(
-        default=None,
-        metadata={
-            "help": "The scope that holds the rules file (with rules_file).",
-            "complete": "scope",
-        },
-    )
-    rules_file: str | None = field(
-        default=None,
-        metadata={
-            "help": "A TOML file of [[rules]] tables, as a path inside rules_scope "
-            "(e.g. rules/orders.toml). Not with rules."
-        },
+
+
+@dataclass(frozen=True, kw_only=True)
+class ContractRulesParams(Params):
+    table: str = field(metadata={"help": f"{_TABLE}, without a version."})
+    lake_id: str = field(metadata={"help": "Its lake's scope id."})
+    stamp: str | None = field(
+        default=None, metadata={"help": "The contract's stamp, as a write found it."}
     )
 
 

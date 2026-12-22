@@ -28,6 +28,11 @@ CATALOGS = "catalogs"
 FILES = "files"
 TEMP = "temp"
 OWN_AREAS = (CATALOGS, FILES, TEMP)
+# A lake's folder holds its tables, the file storage writes so the folder describes itself,
+# and what file browsers leave in any folder. Storage writes the first; the dataset doctor
+# knows them all, and a plugin may not import storage.
+LAKE_TOML = "lake.toml"
+OS_LITTER = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
 # outside: not under TOFT_HOME; above: holds TOFT_HOME; home: in TOFT_HOME but in no
 # tenant's folder; tenants: the tenants folder itself; tenant: another tenant's folder;

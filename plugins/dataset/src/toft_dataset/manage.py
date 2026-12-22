@@ -7,7 +7,9 @@ restored."""
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from enum import StrEnum
 from typing import Any, NamedTuple
 
@@ -15,7 +17,8 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.fetch import LAKE_TABLE, Ask
-from toft_dataset import refs
+from toft_dataset import locking, refs
+from toft_dataset.catalog import DatasetCatalog, Key, key_of
 from toft_dataset.handlers import DatasetHandler, Locating
 from toft_dataset.params import DropParams, RestoreParams, TablesParams
 
@@ -68,9 +71,13 @@ class Tables(DatasetHandler):
             lakes = [refs.find_lake(lakes, p.lake)]
         artifacts = _active_artifacts(ask)
         rows = []
+        warnings: list[Issue] = []
         for lake in sorted(lakes, key=lambda row: str(row["alias"])):
-            root = ask.path(str(lake["name"]))
-            for name in refs.table_names(root):
+            names, skipped = refs.scan(ask.path(str(lake["name"])))
+            warnings += [
+                _not_listed(f"{lake['name']}/{name}", exc) for name, exc in skipped.items()
+            ]
+            for name in names:
                 ref = refs.TableRef(str(lake["alias"]), name)
                 artifact = artifacts(ref)
                 rows.append(
@@ -82,7 +89,20 @@ class Tables(DatasetHandler):
                         "registered": artifact is not None,
                     }
                 )
-        return Outcome(report={"tables": rows}, metrics={"tables": len(rows)})
+        return Outcome(
+            report={"tables": rows}, warnings=tuple(warnings), metrics={"tables": len(rows)}
+        )
+
+
+def _not_listed(where: str, exc: HandlerError | OSError) -> Issue:
+    """TABLE_SKIPPED: an entry of a lake `tables` can't tell of (a link), by the error's code
+    or type. It is named as its maker typed it, quoted."""
+    why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
+    return Issue(
+        "TABLE_SKIPPED",
+        f"{where!r} is not listed: toft can't read it ({why})",
+        "See what is wrong with: toft dataset doctor",
+    )
 
 
 def _active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:
@@ -99,17 +119,22 @@ def _active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:
     return artifact
 
 
+TRASH_TAG = "trash-"  # with the trash id: what trash_tag gives
+
+
 def trash_tag(trash_id: str) -> str:
     """The tag a dropped table's artifact gets: one word, 32 characters with a trash id,
     within the 50 a tag may have."""
-    return f"trash-{trash_id}"
+    return f"{TRASH_TAG}{trash_id}"
 
 
 class Drop(DatasetHandler):
     """Drop a lake table: move its folder, every version, to the trash and archive its artifact.
 
-    `toft dataset restore TRASH_ID` brings both back, until the trash is emptied
-    (`toft storage gc`). `dry_run=True` shows what would go and changes nothing."""
+    Its note and contract are hidden with it. `toft dataset restore TRASH_ID` brings all of
+    it back, until the trash is emptied (`toft storage gc`). A write to the table goes first:
+    a drop waits a moment for it, then is TABLE_BUSY, naming its run. `dry_run=True` shows
+    what would go and changes nothing."""
 
     name = "dataset.drop"
     params_cls = DropParams
@@ -121,9 +146,18 @@ class Drop(DatasetHandler):
         ref = refs.parse_table(p.table)
         refs.no_version(ref, "a drop takes every version of the table")
         ask = Locating(self.context)
-        found = refs.find_table(ask, ref)
+        found = refs.locate(ask, ref, write=not p.dry_run)
+        refs.require_table(found)
+        # no write is under way and none starts until the note, the contract and the artifact
+        # have followed the folder: a new table of the name has none of them
+        with contextlib.nullcontext() if p.dry_run else locking.changing(found):
+            return self._dropped(p, found, ask)
+
+    def _dropped(self, p: DropParams, found: refs.Located, ask: Ask) -> Outcome:
+        ref = found.ref
+        refs.require_table(found)  # another drop may have taken it since
         artifact = refs.artifact_id(ask, ref)
-        # the folder first: a failed move (a file held open) leaves the artifact as it was
+        # the folder first: a failed move (a file held open) leaves the rest as it was
         trashed = self.context.dispatch(
             "storage.trash", scope=found.scope, path=ref.table, dry_run=p.dry_run
         ).report
@@ -138,8 +172,33 @@ class Drop(DatasetHandler):
             return Outcome(report=report)
         tid = str(trashed["trash_id"])
         report.update(trash_id=tid, restore=f"toft dataset restore {tid}")
-        warnings = self._archive(ref, artifact, tid) if artifact is not None else ()
-        return Outcome(report=report, warnings=warnings, artifacts=_touched(artifact))
+        warnings = self._mark(found, tid)
+        if artifact is not None:
+            warnings += self._archive(ref, artifact, tid)
+        return Outcome(report=report, warnings=warnings, artifacts=refs.touched(artifact))
+
+    def _mark(self, found: refs.Located, tid: str) -> tuple[Issue, ...]:
+        """Hide the table's note and contract with its trash id. The table is in the trash
+        already, which is the drop, so a mark that fails is ENTRY_NOT_MARKED, a warning: the
+        entry stays live (fail-closed), a new table of the name is checked against it, and a
+        restore finds it where it was."""
+        try:
+            catalog = DatasetCatalog.existing(self.context.tenant)
+            if catalog is not None:
+                with catalog:
+                    catalog.mark(key_of(found), tid)
+        except HandlerError as exc:
+            return (
+                Issue(
+                    "ENTRY_NOT_MARKED",
+                    f"{found.ref.name} is in the trash, but its note and contract stayed live "
+                    f"({exc.code}): a new table of the name is checked against them",
+                    f"toft dataset restore {tid} brings the table back to them; to clear them "
+                    "while it is dropped, run toft dataset doctor --repair, which finds the "
+                    "entry this drop left live.",
+                ),
+            )
+        return ()
 
     def _archive(self, ref: refs.TableRef, artifact: str, tid: str) -> tuple[Issue, ...]:
         """Tag the dropped table's artifact with its trash id, so restore finds this one and
@@ -172,8 +231,9 @@ class Drop(DatasetHandler):
 class Restore(DatasetHandler):
     """Put a dropped lake table back from the trash, every version, and its artifact with it.
 
-    The archived lake_table artifact is made active again; a table that has none left is
-    registered anew."""
+    Its note and contract come back too, as they were when it was dropped. The archived
+    lake_table artifact is made active again; a table that has none left is registered
+    anew."""
 
     name = "dataset.restore"
     params_cls = RestoreParams
@@ -185,8 +245,25 @@ class Restore(DatasetHandler):
         ask = Locating(self.context)
         lakes = refs.lakes(ask)
         item = dropped(ask("storage.trash_list")["trash"], p.trash_id)
+        lake = next((row for row in lakes if row["name"] == item["scope"]), None)
+        held: AbstractContextManager[None] = contextlib.nullcontext()
+        if lake is not None:  # else its lake is gone, and storage refuses the restore
+            ref = refs.TableRef(str(lake["alias"]), str(item["path"]))
+            held = locking.changing(refs.locate(ask, ref, write=True))
+        with held:
+            return self._restored(p, ask, item, lakes)
+
+    def _restored(
+        self,
+        p: RestoreParams,
+        ask: refs.Locator,
+        item: Mapping[str, Any],
+        lakes: Sequence[Mapping[str, Any]],
+    ) -> Outcome:
         aliases = {row["name"]: str(row["alias"]) for row in lakes}
         ids = {row["name"]: str(row["id"]) for row in lakes}
+        # its contract first, then the table: a restore cut short leaves no table unchecked
+        hidden = self._unmark(item["trash_id"])
         res = self.context.dispatch(
             "storage.restore",
             check=False,
@@ -195,7 +272,8 @@ class Restore(DatasetHandler):
         )
         if not res.ok:  # its lake is there for a conflict: only a table in a lake clashes
             table = f"{aliases.get(item['scope'], item['scope'])}.{item['path']}"
-            raise _refused(res.errors[0], item["trash_id"], table)
+            refused = _refused(res.errors[0], item["trash_id"], table)
+            raise self._marked_again(refused, hidden, item["trash_id"])
         back = res.report
         ref = refs.TableRef(aliases[back["scope"]], str(back["path"]))
         artifact, how, warnings = self._artifact(ask, ref, ids[back["scope"]], item["trash_id"])
@@ -208,7 +286,31 @@ class Restore(DatasetHandler):
         }
         if "classification_override" in back:
             report["classification_override"] = back["classification_override"]
-        return Outcome(report=report, warnings=warnings, artifacts=_touched(artifact))
+        return Outcome(report=report, warnings=warnings, artifacts=refs.touched(artifact))
+
+    def _unmark(self, tid: str) -> Key | None:
+        """Make the note and contract this drop hid live again: whose they are, or None."""
+        catalog = DatasetCatalog.existing(self.context.tenant)
+        if catalog is None:
+            return None
+        with catalog:
+            return catalog.unmark(tid)
+
+    def _marked_again(self, refused: HandlerError, hidden: Key | None, tid: str) -> HandlerError:
+        """The refusal, once the entry a refused restore made live is hidden again; one that
+        cannot be is named in its hint."""
+        if hidden is None:
+            return refused
+        try:
+            with DatasetCatalog.for_tenant(self.context.tenant) as cat:
+                cat.mark(hidden, tid)
+        except HandlerError as exc:
+            left = (
+                f"{refused.hint or ''} Its note and contract stayed live ({exc.code}): toft "
+                "dataset doctor --repair clears them."
+            ).lstrip()
+            return HandlerError(refused.category, refused.code, refused.message, left)
+        return refused
 
     def _artifact(self, ask: Ask, ref: refs.TableRef, lake_id: str, tid: str) -> ArtifactBack:
         """The restored table's artifact, how it came back, and ARTIFACT_MISSING if that
@@ -270,11 +372,6 @@ def _missing(ref: refs.TableRef, what: str, code: str, fix: str) -> Issue:
         f"{ref.name} is back, but its artifact was not {what} ({code})",
         fix,
     )
-
-
-def _touched(artifact: str | None) -> tuple[str, ...]:
-    """The artifacts a call touched (`@last`): the table's, when it has one."""
-    return () if artifact is None else (artifact,)
 
 
 def dropped(items: Sequence[Mapping[str, Any]], tid: str) -> Mapping[str, Any]:

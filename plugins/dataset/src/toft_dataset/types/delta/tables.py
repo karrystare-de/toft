@@ -8,6 +8,7 @@ form where the write may change it.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
@@ -64,6 +65,18 @@ def _write_form(path: ScopedPath) -> str:
 
 def exists(found: Located) -> bool:
     return (found.path / DELTA_LOG).is_dir()
+
+
+def unopened(path: ScopedPath) -> str | None:
+    """None when deltalake opens the table in `path` (its log read to the newest version);
+    otherwise the type of what it raised, for `dataset.doctor --deep` (BAD_TABLE). Only the
+    type: deltalake's message can hold paths and values."""
+    dl = deltalake()
+    try:
+        dl.DeltaTable(_read_form(path))
+    except Exception as exc:  # a boundary: whatever it raised is the finding, by its type
+        return type(exc).__name__
+    return None
 
 
 def open_table(found: Located) -> Any:
@@ -260,6 +273,15 @@ def fit_for_write(
     return Writable(table.version() + 1, fit)
 
 
+def unchanged(found: Located, seen: Writable) -> bool:
+    """Whether the table is still as `fit_for_write` saw it when it gave `seen` (none, or at
+    the version before the one it would make), so what it said still holds. Only the table's
+    log is read."""
+    if not exists(found):
+        return seen.version == 0
+    return open_table(found).version() + 1 == seen.version
+
+
 def require_append_fits(found: Located, current: pa.Schema, given: pa.Schema) -> None:
     """SCHEMA_MISMATCH when a column of `given` does not `fit` the table's column of that
     name: deltalake would cast it to the table's type, also when that changes its values."""
@@ -334,6 +356,88 @@ def write(
         raise _and_left(failed, left) from None
     written = dl.DeltaTable(_read_form(found.path)) if table is None else table
     return Written(written.version(), pieces.rows, pieces.batches, dict(pieces.fit.truncated))
+
+
+def table_gone(found: Located) -> HandlerError:
+    """TABLE_GONE: the table was there when its write began, and no longer is. Writing on would
+    make a new table in its place, without the dropped one's contract."""
+    name = found.ref.name
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "TABLE_GONE",
+        f"{name} was dropped while this write ran: nothing was written",
+        "Bring it back with toft dataset restore TRASH_ID (toft storage trash-list shows the "
+        f"dropped tables), then write again; or write again to make a new table {name}. If its "
+        "folder was removed by hand, toft dataset doctor --repair clears its old contract "
+        "first.",
+    )
+
+
+@dataclass
+class Staged:
+    """New rows a write reads twice, for its contract and for the table, already cast by the
+    write's `Fit`, so the contract sees the values the table will hold: a Table, or a reader's
+    rows kept in a Parquet file and read back as an Arrow dataset. `truncated` is what the
+    cast cut; the write's own cast then changes nothing."""
+
+    schema: pa.Schema
+    source: Any  # the pa.Table, or the Arrow dataset: what DuckDB registers
+    truncated: dict[str, int] = field(default_factory=dict)
+    _readers: list[Any] = field(default_factory=list)
+
+    def rows(self) -> pa.Table | pa.RecordBatchReader:
+        """The rows again, from the start: for the write, or for a dry run's count."""
+        import pyarrow as pa
+
+        if isinstance(self.source, pa.Table):
+            return self.source
+        reader = self.source.scanner().to_reader()
+        self._readers.append(reader)
+        return reader
+
+    def close(self) -> None:
+        for reader in self._readers:
+            reader.close()
+        self._readers.clear()
+
+
+@contextlib.contextmanager
+def staged(
+    data: pa.Table | pa.RecordBatchReader, scratch: ScopedPath, batch_rows: int, fit: Fit
+) -> Iterator[Staged]:
+    """The new rows cast by `fit`, to be read twice. A reader is read once, here, into a
+    Parquet file in `scratch` (a folder of the call's own, which goes with the call), so its
+    rows need not fit in memory; every reader of that file is closed when the block ends
+    (Windows keeps an open file). A value the cast refuses is refused here, before the
+    contract is checked."""
+    import pyarrow as pa
+    import pyarrow.dataset as pads
+
+    if isinstance(data, pa.Table):
+        rows = pa.Table.from_batches(list(_Pieces(data, batch_rows, fit)), schema=fit.schema)
+        yield Staged(rows.schema, rows, dict(fit.truncated))
+        return
+    path = scratch / f"rows-{new_id()}.parquet"
+    _spool(data, path, batch_rows, fit)
+    kept = pads.dataset(_read_form(path), format="parquet")
+    with contextlib.closing(Staged(kept.schema, kept, dict(fit.truncated))) as found:
+        yield found
+
+
+def _spool(data: pa.RecordBatchReader, path: ScopedPath, batch_rows: int, fit: Fit) -> None:
+    """Every batch of the reader, cast by `fit`, into one Parquet file. A producer that fails
+    is VALUE_STREAM_FAILED (or its own HandlerError), as in a write."""
+    import pyarrow.parquet as pq
+
+    pieces = _Pieces(data, batch_rows, fit)
+    try:
+        with pq.ParquetWriter(_write_form(path), fit.schema) as out:
+            for piece in pieces:
+                out.write_batch(piece)
+    except Exception:
+        if pieces.failed is None:  # not the producer: reported by its type
+            raise
+        raise _stream_failed(pieces.failed) from None
 
 
 def _remove_made(found: Located, made: bool) -> str | None:

@@ -8,6 +8,7 @@ import errno
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -111,6 +112,61 @@ def test_a_lock_on_a_file_removed_meanwhile_is_no_lock(tmp_path, monkeypatch, ma
     locks.unlock(fh)
 
 
+# takes and drops one lock over and over, as short-lived holders do; says each error it met
+TAKER = """
+import sys, time
+from pathlib import Path
+from toft.core import locks
+
+path, end, taken = Path(sys.argv[1]), time.monotonic() + 1.0, 0
+while time.monotonic() < end:
+    try:
+        fh = locks.try_lock(path)
+    except OSError as exc:
+        print(type(exc).__name__)
+        continue
+    if fh is not None:
+        taken += 1
+        locks.drop(fh, path)
+print("taken" if taken else "never taken")
+"""
+
+
+def test_a_lock_its_holder_is_removing_is_taken_or_held_never_an_error(tmp_path):
+    """Three processes take and drop one lock: Windows refuses to open a file another
+    process is removing just then (a PermissionError), which is the lock in use, no fault."""
+    path = str(tmp_path / "a.lock")
+    takers = [
+        subprocess.Popen([sys.executable, "-c", TAKER, path], stdout=subprocess.PIPE, text=True)
+        for _ in range(3)
+    ]
+    try:
+        said = [taker.communicate(timeout=120)[0].split() for taker in takers]
+    finally:
+        for taker in takers:
+            taker.kill()
+            taker.wait()
+    assert said == [["taken"]] * 3
+
+
+@pytest.mark.parametrize("blocked", ["a folder", "a read-only file"])
+def test_a_lock_that_can_never_be_opened_says_so_at_once(tmp_path, blocked):
+    path = tmp_path / "a.lock"
+    if blocked == "a folder":
+        path.mkdir()
+    elif sys.platform != "win32" and os.geteuid() == 0:
+        pytest.skip("root opens a read-only file")
+    else:
+        path.touch()
+        path.chmod(stat.S_IREAD)
+    start = time.monotonic()
+    with pytest.raises(OSError):
+        locks.try_lock(path)
+    assert time.monotonic() - start < locks.DENIED_S / 2
+    if path.is_file():
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)  # for tmp_path's own removal
+
+
 def test_a_lock_file_that_cannot_be_looked_at_is_not_trusted(tmp_path, monkeypatch):
     """Any OSError looking at the lock's path (a permission, its folder removed meanwhile),
     not only FileNotFoundError, means the lock can't be shown to be the file at the path: it
@@ -156,6 +212,31 @@ def test_a_lock_folder_has_one_gate_and_many_uses(tmp_path):
     again = where.take_gate()  # free once let go
     assert again is not None
     locks.unlock(again)
+
+
+def test_a_use_can_be_named_and_the_held_ones_are_listed(tmp_path):
+    where = LockFolder(tmp_path / "temp", "area", "one")
+    assert where.uses() == []
+    mine, gone = where.take_use("mine"), where.take_use("gone")
+    assert mine is not None and gone is not None and mine[1].name == "use-mine.lock"
+    assert where.uses() == ["gone", "mine"] and where.held_uses() == 2
+    locks.unlock(gone[0])  # its process died
+    assert where.uses() == ["mine"] and not gone[1].exists()
+    locks.drop(*mine)
+    with pytest.raises(HandlerError):
+        where.take_use("../up")
+
+
+def test_a_lock_folder_has_locks_of_other_names(tmp_path):
+    where = LockFolder(tmp_path / "temp", "area", "one")
+    first = where.take("write")
+    assert first is not None and (where.path / "write.lock").is_file()
+    assert where.take("write") is None
+    gate, use = where.take_gate(), where.take_use()
+    assert gate is not None and use is not None  # each lock is its own
+    for fh, path in ((first, where.path / "write.lock"), (gate, where.path / locks.GATE), use):
+        locks.drop(fh, path)
+    assert where.remove() is None and not where.path.exists()
 
 
 def test_a_lock_folder_takes_segments_never_paths(tmp_path):

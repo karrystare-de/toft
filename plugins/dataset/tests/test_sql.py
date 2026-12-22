@@ -30,11 +30,19 @@ from toft.dispatch.values import temp_scope
 from toft.testing import folder_link, inline_session, plan_of
 from toft_dataset import handlers
 
-from .conftest import as_json, error, lake_folder, lake_table_artifacts, ok, orders, read, write
+from .conftest import (
+    LINK_KINDS,
+    as_json,
+    error,
+    lake_folder,
+    lake_table_artifacts,
+    ok,
+    orders,
+    read,
+    write,
+)
 
 SENTINEL = "ROW-SENTINEL-7d3f"
-# Windows has junctions as well as symlinks; a planted link of either kind must be caught
-LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
 VERBS = ("dataset.fetch_one", "dataset.fetch_many", "dataset.fetch_all")
 
 
@@ -437,6 +445,14 @@ def test_a_link_in_a_lake_is_skipped_not_every_query_broken(lakes, tmp_path, kin
         assert w.code == "TABLE_SKIPPED" and w.message.startswith("sales.linked "), w
         assert "(PATH_OUTSIDE_SCOPE)" in w.message and str(elsewhere) not in as_json(res)
     assert sorted(ok(sql(lakes, "SELECT 1")).report["versions"]) == ["crm.customer", "sales.orders"]
+
+
+def test_a_link_to_a_table_of_the_lake_is_no_second_table(lakes):
+    folder_link(lake_folder(lakes) / "copy", lake_folder(lakes) / "orders")
+    res = ok(sql(lakes, "SELECT count(*) AS n FROM sales.orders"))
+    (w,) = res.warnings
+    assert w.code == "TABLE_SKIPPED" and w.message.startswith("sales.copy ")
+    assert "(TABLE_IS_LINK)" in w.message and "sales.copy" not in res.report["versions"]
 
 
 def test_a_table_whose_data_file_is_gone_is_skipped(lakes):

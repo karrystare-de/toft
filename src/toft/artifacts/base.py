@@ -13,8 +13,7 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.params import Params
-from toft.core.personal import personal_read_only
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request, tenant_archived
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request, refuse_changes
 
 REPAIR = "toft artifacts doctor --repair"
 WARNINGS = "_warnings"  # a report key the base takes out: the call's warnings
@@ -51,10 +50,8 @@ class ArtifactsHandler(Handler):
         tenant = self.context.tenant
         assert tenant is not None  # artifacts operations need a tenant
         writes = self.changes(request.params)
-        if writes and tenant.read_only:
-            raise personal_read_only(tenant.name, self.name)
-        if writes and tenant.archived:
-            raise tenant_archived(tenant.name, self.name)
+        if writes:
+            refuse_changes(tenant, self.name)
         own = ArtifactCatalog.for_tenant(tenant) if writes else ArtifactCatalog.existing(tenant)
         if own is not None:
             own.open()

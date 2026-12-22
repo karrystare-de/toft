@@ -13,7 +13,7 @@ view is made. The connection is closed on every path.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -21,10 +21,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 from toft.contracts import Issue
 from toft.core import rules as core_rules
 from toft.core.errors import HandlerError, did_you_mean
+from toft.core.ids import new_id
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import ident, sandbox_statements, single_select, sql_error
-from toft_dataset.refs import Located, TableRef, VisibleLake, entry_names, is_table, listed
+from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
+from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed, needs
 from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
@@ -41,6 +43,7 @@ FOR_QUALITY = Needed(
     "feature: toft runtimes install RUNTIME dataset.",
 )
 FOR_SQL = Needed("lake tables cannot be queried with SQL", IN_MAIN_OR_A_RUNTIME)
+FOR_CONTRACT = Needed("a table with a contract cannot be written", IN_MAIN_OR_A_RUNTIME)
 # the table a catalog or binder error names: `Table with name x does not exist`, `Table
 # with name "a.x" does not exist because ...`, `Referenced table "a.x" not found`
 _MISSING_TABLE = re.compile(
@@ -151,22 +154,102 @@ _STATS_ORDER = (
 def check(
     found: Located,
     rules: Sequence[Mapping[str, Any]],
-    targets: Mapping[str, Located],
+    targets: Mapping[str, Located | None],
     *,
     spill: ScopedPath,
     now: datetime,
     sample: int,
+    kept: bool = False,
 ) -> tuple[int, list[core_rules.Verdict]]:
     """The rules over the table (view `data`), each relationship target a view of its own,
     `__to_N` (`targets` maps a rule's `to` to the table): the table's version and a verdict
-    per rule. A `sql` rule sees `data` and the targets' views, no other table of any lake."""
+    per rule. A `sql` rule sees `data` and the targets' views, no other table of any lake.
+    `kept`: the rules are the table's contract."""
     with connected(spill) as con:
         version = _register(con, found, DATA)
-        views: dict[str, str] = {}
-        for n, (to, target) in enumerate(targets.items()):
-            views[to] = f"__to_{n}"
-            _register(con, target, views[to])
+        if kept:
+            return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
+        views = _targets(con, targets)
         return version, core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
+
+
+def _targets(
+    con: Lake, targets: Mapping[str, Located | None], optional: Container[str] = ()
+) -> dict[str, str]:
+    """Each relationship target registered, by the rule's `to`: its view's name, `__to_N` in
+    the order the rules name them. One that is not there has none, and nor has an `optional`
+    one that can't be read: a rule that needs it cannot run."""
+    views: dict[str, str] = {}
+    for n, (to, target) in enumerate(targets.items()):
+        if target is None:
+            continue
+        try:
+            _register(con, target, f"__to_{n}")
+        except HandlerError:
+            if to not in optional:
+                raise
+        else:
+            views[to] = f"__to_{n}"
+    return views
+
+
+def contract(
+    found: Located,
+    new: Any,
+    rules: Sequence[Mapping[str, Any]],
+    targets: Mapping[str, Located | None],
+    *,
+    append: bool,
+    spill: ScopedPath,
+    now: datetime,
+    sample: int,
+) -> tuple[int | None, list[core_rules.Verdict]]:
+    """A table's contract over the table as a write would leave it (view `data`): for an
+    append its rows and the new ones (`new`, an Arrow table or dataset), else the new rows
+    alone. The table's version now (None when there is none yet) and a verdict per rule. In
+    the same sandbox as any other call's: DuckDB reads no file, only Arrow data. The views
+    `data` is made of have names no rule can know: a `sql` rule reads what a check of the
+    contract reads, `data` and the targets."""
+    db = duckdb(FOR_CONTRACT)
+    added, current = f"__new_{new_id()}", f"__current_{new_id()}"
+    with connected(spill) as con:
+        con.register(added, new)
+        rows, version = f"SELECT * FROM {ident(added)}", None
+        if tables.exists(found) and append:
+            version = _register(con, found, current)
+            rows = f"SELECT * FROM {ident(current)} UNION ALL BY NAME {rows}"
+        elif tables.exists(found):  # its rows go: a missing data file is no reason to refuse
+            version = tables.open_table(found).version()
+        try:
+            con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
+        except db.Error as exc:
+            raise sql_error(exc) from None
+        return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
+
+
+def _verdicts(
+    con: Lake,
+    found: Located,
+    rules: Sequence[Mapping[str, Any]],
+    targets: Mapping[str, Located | None],
+    *,
+    now: datetime,
+    sample: int,
+) -> list[core_rules.Verdict]:
+    """The verdicts of `found`'s own contract over view `data`, which a relationship rule that
+    names the table itself reads too. One that cannot run is named by its place, and refuses
+    the call only at level `error` (`rule_cannot_run`)."""
+    needed = {r["to"] for r in rules if "to" in r and r["level"] == core_rules.RuleLevel.ERROR}
+    views = _targets(con, targets, optional=targets.keys() - needed)
+    return core_rules.evaluate(
+        con,
+        DATA,
+        rules,
+        now,
+        sample=sample,
+        views={found.ref.name: DATA, **views},
+        unable=lambda exc: rule_cannot_run(exc, found.ref.name),
+    )
 
 
 def reconcile(
@@ -239,13 +322,15 @@ class Query:
         does not break every query."""
         unreadable = _unreadable()
         made: list[TableRef] = []
-        found = [lake.table(name) for lake in self.lakes for name in entry_names(lake.root)]
+        found: list[Located] = []
+        for lake in self.lakes:
+            names, skipped = scan(lake.root)
+            found += [lake.table(name) for name in names]
+            self.skipped += [_skipped(TableRef(lake.alias, n), e) for n, e in skipped.items()]
         for alias in sorted({f.ref.alias for f in found}):
             con.execute(f"CREATE SCHEMA {ident(alias)}")
         for n, table in enumerate(found):
             try:
-                if not is_table(table.path):
-                    continue  # a file, or a folder that holds no table
                 self.versions[table.ref.name] = _view(con, table, f"__lake_{n}")
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))

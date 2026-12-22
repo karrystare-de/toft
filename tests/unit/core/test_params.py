@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import typing
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -1030,6 +1031,38 @@ def test_sanitize_passes_each_text_it_keeps_through_scrub():
     kept = sanitize(params, scrub=lambda text: text.replace("tok-1111", "<redacted>"))
     assert kept["token"] == "<redacted>"
     assert kept["anything"] == {"note": "uses <redacted>", "n": 3}
+
+
+def test_sanitize_scrubs_the_keys_of_a_mapping_too():
+    """A secret typed where a name goes (a column of a rule) is a text it keeps as well."""
+
+    @dataclass(frozen=True, kw_only=True)
+    class Ruled(Params):
+        rules: tuple[dict[str, Any], ...]
+
+    params = Ruled(rules=({"expect": {"tok-1111": "integer", 3: "id"}},))
+    kept = sanitize(params, scrub=lambda text: text.replace("tok-1111", "<redacted>"))
+    assert kept == {"rules": ({"expect": {"<redacted>": "integer", 3: "id"}},)}
+
+
+def test_sanitize_keeps_a_configs_own_field_names():
+    """A config's field names are toft's, never what the caller typed: a bind that holds one
+    as its value (`host`) hides no option's name. Its values are scrubbed as any text."""
+    params = parse(Connect, {"conn": Conn(host="host.example")})
+    kept = sanitize(params, scrub=lambda text: text.replace("host", "<redacted>"))
+    assert kept["conn"]["host"] == "<redacted>.example"
+    assert set(kept["conn"]) == {f.name for f in dataclasses.fields(Conn)}
+
+
+def test_sanitize_keeps_every_entry_whose_key_is_redacted():
+    params = parse(Pairs, {"anything": {"tok-1": "a", "tok-2": "b", "tok-3": "c", "id": "d"}})
+    kept = sanitize(params, scrub=lambda text: re.sub(r"tok-\d", "<redacted>", text))
+    assert kept["anything"] == {
+        "<redacted>": "a",
+        "<redacted> (2)": "b",
+        "<redacted> (3)": "c",
+        "id": "d",
+    }
 
 
 def test_secret_values_are_the_values_sanitize_drops_at_any_depth():

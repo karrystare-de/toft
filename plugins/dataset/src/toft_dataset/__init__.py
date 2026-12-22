@@ -1,11 +1,12 @@
 """toft-dataset: lake tables. Delta tables in lake scopes, written, read, listed, dropped,
-summarized, checked against quality rules and compared."""
+summarized, checked against quality rules and compared, each with a note and a contract its
+writes keep; and the lakes' doctor."""
 
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft.dispatch.fetch import LAKE_TABLE
-from toft_dataset import handlers, manage, quality
+from toft_dataset import contracts, doctor, handlers, manage, quality
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.facade import DatasetFacade
 
@@ -14,7 +15,13 @@ from toft_dataset.facade import DatasetFacade
 MODULE = ModuleSpec(
     "dataset",
     DatasetConfig,
-    (*handlers.HANDLERS, *manage.HANDLERS, *quality.HANDLERS),
+    (
+        *handlers.HANDLERS,
+        *manage.HANDLERS,
+        *quality.HANDLERS,
+        *contracts.HANDLERS,
+        *doctor.HANDLERS,
+    ),
     artifact_types=(LAKE_TABLE,),
     names={
         # a table field: the active lake_table artifacts, named alias.table (@last too)

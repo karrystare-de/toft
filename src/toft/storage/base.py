@@ -7,9 +7,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from toft.core.personal import personal_read_only
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, Outcome, Request, tenant_archived
+from toft.dispatch import Handler, Outcome, Request, refuse_changes
 from toft.storage import registration, scopes
 from toft.storage.catalog import ScopeRow
 
@@ -39,14 +38,9 @@ class StorageHandler(Handler):
         return scopes.Requester(request.caller, reserved, operations)
 
     def refuse_changes(self, operation: str | None = None) -> None:
-        """PERSONAL_READ_ONLY in personal read from a tenant session, TENANT_ARCHIVED in an
-        archived tenant: for a change the Dispatcher's tier check does not see (an S0
-        operation that writes, `--write` on a read)."""
-        what = operation or self.name
-        if self.tenant.read_only:
-            raise personal_read_only(self.tenant.name, what)
-        if self.tenant.archived:
-            raise tenant_archived(self.tenant.name, what)
+        """Refuse this call, or `operation`, where the Dispatcher refuses any change: for one
+        its tier check does not see (an S0 operation that writes, `--write` on a read)."""
+        refuse_changes(self.tenant, operation or self.name)
 
     def synced(self, report: dict[str, Any], row: ScopeRow, changes: Mapping[str, Any]) -> Outcome:
         """The outcome of a change to scope `row` that committed, its artifact brought in
