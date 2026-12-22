@@ -27,9 +27,7 @@ import pytest
 import toft_db
 from toft.core.tenant import toft_home
 from toft.session import Session
-from toft.testing import add_profile, inline_session
-
-from .conftest import failed, ok
+from toft.testing import add_profile, failed, inline_session, ok
 
 TABLE = "TOFT_IT_ORDERS"
 WRITES = "TOFT_WRITES_A_ROW"  # a function that inserts a row: no query may call it and write

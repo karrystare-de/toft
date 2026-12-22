@@ -50,15 +50,16 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, PlannedOutside, Ticket
-from toft.core.classification import Classification
+from toft.core.classification import Classification, check_classification
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.names import same_name_key
 from toft.core.params import Params, parse
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
-from toft.dispatch import files
-from toft.dispatch.connectors import platform_owners
+from toft.dispatch import downloads, files
+from toft.dispatch.connectors import platform_owner
 from toft.dispatch.executor import no_executor
 from toft.dispatch.fetch import LAKE_WRITE, LakeTarget, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext
@@ -279,6 +280,27 @@ class Planner:
         return self._context.module
 
     @property
+    def config(self) -> ModuleConfig:
+        """The planned module's config, which the job's handlers get too."""
+        return self._context.config
+
+    @property
+    def call_scope(self) -> str:
+        """The name of the call's own temp scope, where its job works and a shortcut keeps
+        the file it downloads (`toft.dispatch.shortcuts`); a stand-in in explain, which
+        makes none."""
+        return downloads.call_scope(self.temp_scope)
+
+    def is_call_scope(self, scope: str | None) -> bool:
+        """Whether `scope` is the call's own temp scope: a file there is one the job itself
+        makes, so main can look at nothing yet, and nothing needs granting."""
+        return scope == self.call_scope
+
+    def has_operation(self, operation: str) -> bool:
+        """Whether an installed module provides `operation`."""
+        return any(o.name == operation for o in self._context.dispatcher.operations())
+
+    @property
     def planned_at(self) -> datetime:
         """The plan's one time: main's local time when planning started, with its UTC
         offset. The ticket carries it."""
@@ -393,8 +415,8 @@ class Planner:
         if known is None:
             resolved = self.ask(RESOLVE_OPERATION, name=name)
             platform = resolved.get("platform")
-            for spec in platform_owners(self._context.dispatcher.modules(), platform, name):
-                self.feature(f"{spec.name}[{platform}]")
+            owner = platform_owner(self._context.dispatcher.modules(), platform, name)
+            self.feature(f"{owner.name}[{platform}]")
             secret = None
             _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
             if self.explain:
@@ -618,6 +640,7 @@ class Planner:
         *,
         classification: Classification,
         sources: Sequence[str] = (),
+        level_from: str | None = None,
     ) -> str:
         """Check `to_name` is a plain name (`files.check_name_template`: the caller's own name
         is refused, never rewritten), `to_dir` a folder a grant can match (`check_folder`),
@@ -632,14 +655,23 @@ class Planner:
         `sources`: the source names of the files, when the plan knows them (`files.target_name`
         names each): two written to one file (`a.csv` and `d/a.csv`; `a.csv` and `A.CSV`
         where names fold case) are INVALID_PARAMS, and under `if_exists="fail"` the ones
-        already there are FILE_EXISTS, listed together, before anything runs."""
+        already there are FILE_EXISTS, listed together, before anything runs.
+
+        `level_from`: what sets the files' level (`profile erp`). With it, a level the scope
+        does not take is CLASSIFICATION_BLOCKED now, its hint naming it, so nothing is read
+        for a file storage would refuse; storage's own gate rules again.
+
+        In a shortcut (`to_scope` is the call's own temp scope) the job keeps its file there
+        (`downloads.Delivery`): the names are checked, nothing is asked or granted."""
         when = {"run_id": self.run_id, "now": self.planned_at}
         to_dir = files.fill_dir_template(params.to_dir, **when)
         if params.to_name is not None:
             files.check_name_template(params.to_name, **when)
         files.check_folder(to_dir, "to_dir")
+        if self.is_call_scope(params.to_scope):
+            return to_dir
         try:
-            self.ask("storage.show", scope=params.to_scope)
+            held = self.ask("storage.show", scope=params.to_scope)
         except HandlerError as exc:
             if exc.code != "SCOPE_NOT_FOUND":
                 raise
@@ -654,6 +686,8 @@ class Planner:
         _refuse_shared_names(names)
         if params.if_exists == "fail":
             self._refuse_existing(params.to_scope, [files.path_in_folder(to_dir, n) for n in names])
+        if level_from is not None:
+            _refuse_level(params, classification, held.get("classification"), level_from)
         if not params.dry_run:  # the planner's own dry run grants nothing either
             self.defer(
                 FOLDER_WRITE,
@@ -693,7 +727,7 @@ class Planner:
         without `to`; NEEDS_DATASET when no installed plugin provides `dataset.write`."""
         if params.to is None:
             return
-        if not any(o.name == LAKE_WRITE for o in self._context.dispatcher.operations()):
+        if not self.has_operation(LAKE_WRITE):
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "NEEDS_DATASET",
@@ -776,6 +810,18 @@ def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:
         f"{operation} runs in a runtime, so `{verb}` can never be granted it",
         f"Use `planner.child({operation!r}, ...)` to let the job run it itself.",
     )
+
+
+def _refuse_level(
+    params: files.DownloadTarget, level: Classification, held: Any, level_from: str
+) -> None:
+    """CLASSIFICATION_BLOCKED for files of `level` in a scope that holds `held`, unless the
+    call allows it; the hint says what set the level."""
+    try:
+        check_classification(level, held, params.allow_classification, scope=params.to_scope)
+    except HandlerError as exc:
+        why = f"The files are {level} because of {level_from}. "
+        raise HandlerError(exc.category, exc.code, exc.message, why + (exc.hint or "")) from None
 
 
 def _refuse_shared_names(names: Sequence[str]) -> None:

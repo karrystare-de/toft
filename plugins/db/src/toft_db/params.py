@@ -6,10 +6,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from toft.core.classification import Classification
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
-from toft.dispatch.files import CsvOptions, FileTarget, ParquetOptions
+from toft.dispatch.downloads import DownloadInto
+from toft.dispatch.files import CsvOptions, ParquetOptions
 from toft_db.platforms import PLATFORMS
 
 PROFILE = {
@@ -101,9 +101,9 @@ class SourceParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class DownloadParams(SourceParams, FileTarget):
+class DownloadParams(SourceParams, DownloadInto):
     """`db.download`'s: the rows of a query, or the DDL of objects, as files in a scope (a
-    query's params with `sql` optional, and a `FileTarget`)."""
+    query's params with `sql` optional, and a `DownloadInto`)."""
 
     sql: str | None = field(  # type: ignore[assignment]  # optional: objects need none
         default=None,
@@ -136,10 +136,6 @@ class DownloadParams(SourceParams, FileTarget):
             "objects {name}, {stem} and {ext}.",
             "ask": True,
         },
-    )
-    allow_classification: Classification | None = field(
-        default=None,
-        metadata={"help": "Let the scope take files up to this level, for this call."},
     )
 
 

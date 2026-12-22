@@ -19,6 +19,7 @@ from toft.core.classification import Classification
 from toft.core.config import Config, field_default
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, HandlerContext
+from toft.dispatch.downloads import kept_file
 from toft.dispatch.fetch import Ask, Asking
 from toft.dispatch.files import validate_outside
 from toft.dispatch.wire import to_json
@@ -95,7 +96,10 @@ class Read(FetchHandler):
         if params.outside is not None:
             validate_outside(params.outside)  # where it is, before what it holds
             fmt = params.source_format()  # before anything is copied
+        elif planner.is_call_scope(params.scope):  # a shortcut's: its download is yet to run
+            fmt = params.source_format()
         else:
+            sources.refuse_level_from(params)
             fmt = sources.in_scope(params, Planning(planner)).format
         sources.options(params, fmt)
         feature = sources.FEATURES.get(fmt)
@@ -114,6 +118,8 @@ class Read(FetchHandler):
         self._found, self._warnings = None, []
         if params.outside is not None:
             found = sources.staged(params, self.request)
+        elif (kept := kept_file(self.request, params.scope, params.name)) is not None:
+            found = sources.downloaded(params, kept)
         else:
             found = sources.in_scope(params, Locating(context))
         self._found, self._options = found, sources.options(params, found.format)
