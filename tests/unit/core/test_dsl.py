@@ -327,12 +327,12 @@ def test_a_scalar_variable_is_a_duckdb_parameter_and_the_sql_holds_no_value():
 
 def test_a_list_variable_is_a_subquery_over_its_parquet_file_whose_path_is_a_parameter():
     got = to_sql("CODE in :ids", COLUMNS, variables={"ids": "list"})
-    assert got.sql == '("CODE" IN (SELECT "v" FROM read_parquet($ids)))'
+    assert got.sql == '("CODE" IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list"))'
     assert (got.scalars, got.lists) == ((), ("ids",))
     got = to_sql("CODE not in :ids or AMT in :ids", COLUMNS, variables={"ids": "list"})
     assert got.sql == (
-        '(("CODE" NOT IN (SELECT "v" FROM read_parquet($ids))) OR '
-        '("AMT" IN (SELECT "v" FROM read_parquet($ids))))'
+        '(("CODE" NOT IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")) OR '
+        '("AMT" IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")))'
     )
     assert got.lists == ("ids",)  # named once
 
@@ -345,7 +345,7 @@ def test_variables_mix_with_literals_and_calls():
     )
     assert got.sql == (
         "((coalesce(\"CODE\", $fallback) IN ($a, 'x')) AND "
-        '(upper("CODE") IN (SELECT "v" FROM read_parquet($ids))))'
+        '(upper("CODE") IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")))'
     )
     assert (got.scalars, got.lists) == (("fallback", "a"), ("ids",))
 
@@ -454,3 +454,71 @@ def test_the_core_readme_documents_every_function():
     documented = set(re.findall(r"`([a-z_0-9]+)\(", section))
     assert sorted(set(FUNCTIONS) - documented) == []
     assert sorted(documented - set(FUNCTIONS)) == []
+
+
+@pytest.mark.parametrize(
+    ("expr", "word"),
+    [
+        ("CODE IN :ids", "in"),
+        ("CODE NOT IN (1, 2)", "not"),
+        ("AMT > 1 AND AMT < 9", "and"),
+        ("AMT > 1 Or AMT < 9", "or"),
+        ("NOT AMT > 1", "not"),
+    ],
+)
+def test_an_upper_case_sql_word_is_named_in_lower_case(expr, word):
+    """The design's own examples wrote `id IN :ids`: Python's words are lower case."""
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(expr, COLUMNS, variables={"ids": "list"})
+    assert exc.value.message == "the expression is not valid: invalid syntax"
+    assert exc.value.hint.startswith(f"Write {word}, not ")
+
+
+def test_is_null_is_named_as_none():
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT IS NULL", COLUMNS)
+    assert exc.value.hint.startswith("Write x == None, not x IS NULL")
+
+
+def test_a_column_called_like_an_sql_word_is_still_a_column():
+    assert to_sql("OR == 'x' and IN != 'y'", ["OR", "IN"]).sql == (
+        "((\"OR\" = 'x') AND (\"IN\" <> 'y'))"
+    )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "varchar\n",  # a newline after the type
+        "decimal(\uff11\uff12,\uff12)",  # fullwidth digits
+        "decimal(\u0661\u0662,2)",  # Arabic-Indic digits
+        "decimal(12,\u20032)",  # an em space
+        "decimal(12,\t2)",
+        "decimal(39,2)",  # DuckDB's widest is 38
+        "decimal(0,0)",
+        "decimal(5,9)",  # more decimals than digits
+    ],
+)
+def test_a_cast_type_is_one_of_the_list_exactly(kind):
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(f"cast(AMT, {kind!r})", COLUMNS)
+    assert exc.value.message.startswith("cast: the type must be")
+
+
+@pytest.mark.parametrize(
+    ("kind", "want"),
+    [("decimal(38,0)", "DECIMAL(38,0)"), ("Decimal(5, 5)", "DECIMAL(5, 5)"), ("DATE", "DATE")],
+)
+def test_a_cast_type_in_any_case_with_one_space_is_written_upper_case(kind, want):
+    assert sql(f"cast(AMT, {kind!r})") == f'CAST("AMT" AS {want})'
+
+
+def test_a_hint_never_repeats_a_literal():
+    """A literal may be what a person keeps secret: the hint names the column, never it."""
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("concat(CODE, 'hunter2') in :code", COLUMNS, variables={"code": "scalar"})
+    assert "hunter2" not in exc.value.message and "hunter2" not in exc.value.hint
+    assert exc.value.hint == "Compare with it instead: x == :code."
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("CODE in :code", COLUMNS, variables={"code": "scalar"})
+    assert exc.value.hint == "Compare with it instead: CODE == :code."

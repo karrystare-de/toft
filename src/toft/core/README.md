@@ -28,7 +28,7 @@ tenant a call runs in:
 | `shell.py` | `word` and `quoted`: a value inside a command a hint shows, quoted so the command pastes into bash, zsh, cmd.exe and PowerShell (`toft runtimes install dev "db[oracle]"`). |
 | `locks.py` | OS file locks that the OS drops when the process dies (msvcrt on Windows, flock on POSIX): `try_lock`, `wait_for`, `unlock`, `drop`. Storage holds each session's lock with them, so a sweep in another process can tell an open session from one that is gone. `LockFolder` is a folder of them a module keeps in the tenant's temp folder, `<area>/<name>/` (the runtimes module's, one per runtime): a gate, `change.lock`, and a `use-<id>.lock` per use; its methods touch the files, so the module never does. |
 | `sql.py` | What every DuckDB caller shares: `single_select` (one SELECT only, `READ_ONLY_SQL` else), `sql_error` (a DuckDB failure as `SQL_ERROR`, naming its type, never its text), and `sandbox_statements`, the SETs that lock a connection in (no file but its spill folder, no extension, no attached database). |
-| `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only) and `to_sql` (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS`; a bad one is `ExpressionError` (`EXPRESSION_INVALID`). See "Expressions". |
+| `dsl.py` | The expression language of a pipeline step and of an `expect` rule (`amount >= 0 and status in ('open', 'paid')`), compiled to DuckDB SQL: `parse` (the syntax only: an `Expression`, with the `variables` it names) and `to_sql` (`Compiled`: the SQL and the variables it binds, by `VariableKind`), columns and variables matched to the caller's, calls to `FUNCTIONS` (a `Function` each: its arguments, its literal one, its SQL); a bad one is `ExpressionError` (`EXPRESSION_INVALID`). See "Expressions". |
 | `rules.py` | Quality rules (`RuleType`, `RuleLevel`): `parse_rules_toml` reads a file of `[[rules]]` tables (a TOML error names the file and the line), `load_rules` validates them (`INVALID_RULES`, naming the rule), `compile_rule` turns one into SQL over a view (a lake table's or a pipeline step's alike), `evaluate` runs them on a DuckDB connection into `Verdict`s, and `json_safe` makes sample rows JSON. It imports no driver. |
 
 ## Errors
@@ -742,8 +742,8 @@ before DuckDB sees it, and the hint names the close column, variable or function
 ```python
 from toft.core.dsl import to_sql
 
-done = to_sql("upper(trim(status)) in ('OPEN', 'PAID') and amount >= 0", ["status", "amount"])
-print(done.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >= 0))
+paid = to_sql("upper(trim(status)) in ('OPEN', 'PAID') and amount >= 0", ["status", "amount"])
+print(paid.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >= 0))
 ```
 
 **What an expression is made of:**
@@ -756,8 +756,11 @@ print(done.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >=
 - a call to one of the functions below, with positional arguments only (`round(amount, 2)`);
 - a comparison, `==`, `!=`, `<`, `<=`, `>` or `>=`, one per pair of operands (`a < b < c` is
   refused). `x == None` is SQL's `x IS NULL`, and `x != None` its `IS NOT NULL`;
-- `in` and `not in` a tuple (`status in ('open', 'paid')`) or a list variable (`id in :ids`);
-- conditions joined by `and`, `or` and `not`, in brackets where needed.
+- `in` and `not in` a tuple or a list of values (`status in ('open', 'paid')`, `id in [1, 2]`)
+  or a list variable (`id in :ids`);
+- conditions joined by `and`, `or` and `not`, in brackets where needed. These words are lower
+  case, as Python's are: `IN`, `AND`, `OR`, `NOT` and `IS NULL` are refused, with the word to
+  write in the hint.
 
 There is no arithmetic (`amount + 1` is refused: `safe_divide` and `power` are calls), no
 attribute or index (`name.upper()`, `name[0]`), no lambda, no subquery and no keyword
@@ -766,10 +769,10 @@ argument. A function's name is written as the list has it: `TRIM(x)` is refused,
 
 | Group | Functions |
 |---|---|
-| Strings | `trim(x)`, `upper(x)`, `lower(x)`, `lpad(x, width, fill)`, `rpad(x, width, fill)`, `replace(x, old, new)`, `regexp_extract(x, pattern)` and `regexp_extract(x, pattern, group)` (a whole number literal), `regexp_replace(x, pattern, new)` (the first match) and `regexp_replace(x, pattern, new, 'g')` (every match; the options are a text literal), `split(x, separator)` (a list), `concat(a, b, ...)`, `length(x)`, `substr(x, start)` and `substr(x, start, count)`, `starts_with(x, prefix)`, `ends_with(x, suffix)`, `contains(x, part)`, `slice(x, start, end)` (from 1, both ends kept; on lists too) |
+| Strings | `trim(x)`, `upper(x)`, `lower(x)`, `lpad(x, width, fill)`, `rpad(x, width, fill)`, `replace(x, old, new)`, `regexp_extract(x, pattern)` and `regexp_extract(x, pattern, group)` (a whole number literal), `regexp_replace(x, pattern, new)` (the first match) and `regexp_replace(x, pattern, new, 'g')` (every match; the options are a text literal), `split(x, separator)` (a list), `concat(a, ...)` (one or more), `length(x)`, `substr(x, start)` and `substr(x, start, count)`, `starts_with(x, prefix)`, `ends_with(x, suffix)`, `contains(x, part)`, `slice(x, start, end)` (from 1, both ends kept; on lists too) |
 | Numbers | `round(x)` and `round(x, digits)`, `floor(x)`, `ceil(x)`, `abs(x)`, `safe_divide(a, b)` (NULL when `b` is 0), `power(x, y)`, `sqrt(x)`, `ln(x)`, `log10(x)`, `exp(x)` |
-| Types and dates | `cast(x, 'decimal(12,2)')` (varchar, integer, bigint, double, boolean, date, timestamp, decimal(p,s)), `parse_date(x, '%Y%m%d')` (a date), `parse_timestamp(x, '%Y-%m-%d %H:%M')`, `strftime(x, '%Y-%m')` (a date as text), `date_trunc('month', x)`, `date_add(x, n, 'day')` (a timestamp), `date_diff('day', start, end)`, `extract('year', x)`. A format is a text literal; a unit is one of `year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, and `extract` also takes `dayofweek` (Sunday is 0), `dayofyear` and `epoch` |
-| Conditions | `case(when, then, ...)` and `case(when, then, ..., otherwise)` (`case(amount > 100, 'big', amount > 0, 'small', 'none')`), `coalesce(a, b, ...)`, `nullif(a, b)`, `between(x, low, high)` (both ends kept), `is_null(x)`, and `in` |
+| Types and dates | `cast(x, 'decimal(12,2)')` (varchar, integer, bigint, double, boolean, date, timestamp or decimal(p,s), in any case, with `p` from 1 to 38 and `s` from 0 to `p`), `parse_date(x, '%Y%m%d')` (a date), `parse_timestamp(x, '%Y-%m-%d %H:%M')`, `strftime(x, '%Y-%m')` (a date as text), `date_trunc('month', x)`, `date_add(x, n, 'day')` (a timestamp), `date_diff('day', start, end)`, `extract('year', x)`. A format is a text literal; a unit is one of `year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`, `second`, and `extract` also takes `dayofweek` (Sunday is 0), `dayofyear` and `epoch` |
+| Conditions | `case(when, then, ...)` and `case(when, then, ..., otherwise)` (`case(amount > 100, 'big', amount > 0, 'small', 'none')`), `coalesce(a, ...)` (one or more), `nullif(a, b)`, `between(x, low, high)` (both ends kept), `is_null(x)`, and `in` |
 | Hashing | `md5(x)`, `sha256(x)` (hex text) |
 | JSON | `json_get(x, '$.a.b')` (the value as text), `to_json(x)`, `parse_json(x)` (text read as JSON) |
 | Lists | `list_contains(l, value)`, `list_distinct(l)` (in no set order), `len(l)` (and `slice`) |
@@ -788,24 +791,27 @@ variable has a kind, given with the expression:
   DuckDB parameter `$since`, bound when the SQL runs.
 - **`list`**, many values in a Parquet file whose one column is `v`, goes only after `in` or
   `not in` (`customer_id in :ids`). It is a subquery over the file, whose path is the
-  parameter `$ids`. A NULL in the list means `not in` is never true, as in SQL.
+  parameter `$ids`; a file without a `v` column is an error when the SQL runs. A NULL in the
+  list means `not in` is never true, as in SQL.
 
 A variable's value is never written into the SQL: `to_sql` is given each variable's kind,
 never its value, and `Compiled` names what to bind (`scalars` and `lists`, each in the order
 the expression first uses it). Two variables whose names differ only in case are refused,
-as DuckDB reads `$a` and `$A` as one parameter. A check's `expect` rule has no variables.
+as DuckDB reads `$a` and `$A` as one parameter. A check's `expect` rule has no variables: one
+that names one is refused when the rules load.
 
 ```python
 from toft.core.dsl import to_sql
 
-done = to_sql(
+recent = to_sql(
     "updated_at > :since and customer_id in :ids",
     ["updated_at", "customer_id"],
     variables={"since": "scalar", "ids": "list"},
 )
-print(done.sql)
-# (("updated_at" > $since) AND ("customer_id" IN (SELECT "v" FROM read_parquet($ids))))
-print(done.scalars, done.lists)  # ('since',) ('ids',)
+print(recent.sql)
+# (("updated_at" > $since) AND ("customer_id" IN
+#   (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")))
+print(recent.scalars, recent.lists)  # ('since',) ('ids',)
 ```
 
 ## Contracts

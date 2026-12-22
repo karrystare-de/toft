@@ -161,7 +161,8 @@ def test_bad_max_age_is_invalid_rules_naming_the_rule():
 
 
 @pytest.mark.parametrize(
-    "expr", ["amount >=", "__import__('os')", "amount in ()", "evil(amount) > 1", "id + 1 > 0"]
+    "expr",
+    ["amount >=", "__import__('os')", "amount in ()", "evil(amount) > 1", "id + 1 > 0", ":since"],
 )
 def test_a_bad_expect_expression_is_expression_invalid_naming_the_rule(expr):
     with pytest.raises(ExpressionError) as exc:
@@ -169,6 +170,13 @@ def test_a_bad_expect_expression_is_expression_invalid_naming_the_rule(expr):
     assert exc.value.code == "EXPRESSION_INVALID"
     assert exc.value.category is ErrorCategory.INVALID_INPUT
     assert exc.value.message.startswith("rule 2 (expect): ") and exc.value.hint
+
+
+def test_an_expect_rule_with_a_variable_is_refused_when_the_rules_load():
+    with pytest.raises(ExpressionError) as exc:
+        load_rules([{"type": "expect", "expr": "amount > :since and code in :ids"}])
+    assert exc.value.message == "rule 1 (expect): a rule has no variables (:since, :ids)"
+    assert "no variables" in exc.value.hint
 
 
 def test_an_unknown_function_names_the_allowed_ones():

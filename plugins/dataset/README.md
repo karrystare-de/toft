@@ -142,12 +142,13 @@ sandbox: no file, no extension, no other table.
 
 An `expect` expression is a condition in toft's expression language, which the core README's
 [Expressions](../../src/toft/core/README.md#expressions) describes whole: comparisons (`==`,
-`!=`, `<`, `<=`, `>`, `>=`, one per pair of operands) and `in` or `not in` a tuple
+`!=`, `<`, `<=`, `>`, `>=`, one per pair of operands) and `in` or `not in` a tuple or a list
 (`country in ('VN', 'US')`), joined by `and`, `or` and `not`; a boolean column or call alone
 works too. An operand is a column, text, a number (`-` only before one), `None` (`x == None`
 is SQL's `IS NULL`) or a call to one of the language's functions, such as `trim`,
 `coalesce`, `cast(x, 'decimal(12,2)')`, `between(x, 0, 100)` or `length`. An `expect` rule
-has no variables, and there is no arithmetic (`id + 1` is refused). A bad expression is
+has no variables (one with `:since` is refused when the rules load), and there is no
+arithmetic (`id + 1` is refused). A bad expression is
 `EXPRESSION_INVALID`, naming the functions or the close column names.
 
 **Verdicts.** A check returns one verdict per rule: `passed`, `violations` and up to

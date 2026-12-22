@@ -139,9 +139,9 @@ def _kinds(*scalars: str, lists: tuple[str, ...] = ()) -> dict[str, str]:
     return {**dict.fromkeys(scalars, "scalar"), **dict.fromkeys(lists, "list")}
 
 
-def _parquet(folder: Path, name: str, values: list[Any]) -> str:
+def _parquet(folder: Path, name: str, values: list[Any], column: str = "v") -> str:
     path = folder / f"{name}.parquet"
-    pq.write_table(pa.table({"v": values}), path)
+    pq.write_table(pa.table({column: values}), path)
     return str(path)
 
 
@@ -154,6 +154,19 @@ def test_a_list_variable_reads_its_parquet_file_whose_path_is_bound(con, lists):
     assert _value(con, compiled, {"ids": other}) is False
     kept_out = to_sql("code not in :ids", COLUMNS, variables=_kinds(lists=("ids",)))
     assert _value(con, kept_out, {"ids": other}) is True
+
+
+@pytest.mark.parametrize("table", ["tv", "tv AS l", "tv AS ids"])
+def test_a_list_file_without_its_column_is_an_error_never_the_table_s_own(con, lists, table):
+    """Unqualified, `v` would name the table's own column when the file has none, and every
+    row would match itself."""
+    import duckdb
+
+    con.execute("CREATE VIEW tv AS SELECT 'a' AS code, 'a' AS v")
+    wrong = _parquet(lists, "wrong", ["zzz"], column="w")
+    compiled = to_sql("code in :ids", ["code", "v"], variables=_kinds(lists=("ids",)))
+    with pytest.raises(duckdb.BinderException):
+        con.execute(f"SELECT {compiled.sql} FROM {table}", {"ids": wrong})
 
 
 def test_a_list_file_outside_the_allowed_folders_is_refused_by_the_sandbox(con, tmp_path):

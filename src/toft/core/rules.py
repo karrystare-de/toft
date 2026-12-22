@@ -332,9 +332,14 @@ def _validate_columns(who: str, rule: Mapping[str, Any]) -> None:
 def _validate_expect(who: str, rule: Mapping[str, Any]) -> None:
     _text(who, rule, "expr")
     try:  # syntax only: column names are matched to the table's when the rule compiles
-        dsl.parse(rule["expr"])
+        variables = dsl.parse(rule["expr"]).variables
     except dsl.ExpressionError as exc:
         raise dsl.ExpressionError(f"{who}: {exc.message}", exc.hint or "") from None
+    if variables:
+        raise dsl.ExpressionError(
+            f"{who}: a rule has no variables ({', '.join(':' + v for v in variables)})",
+            "A rule has no variables: write the value itself, such as amount > 0.",
+        )
 
 
 _VALIDATE_FIELDS = {
@@ -409,7 +414,7 @@ def compile_rule(
     if kind is RuleType.SQL:
         return _rows(re.sub(r"[;\s]+$", "", rule["sql"]))
     if kind is RuleType.EXPECT:
-        # a rule has no variables: the condition binds nothing
+        # a rule has no variables (`_validate_expect`): the condition binds nothing
         test = dsl.to_sql(rule["expr"], list(columns)).sql
         return _rows(f"SELECT * FROM {src} WHERE NOT COALESCE({test}, false)")
     if kind is RuleType.ROW_COUNT:
