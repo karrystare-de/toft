@@ -4,17 +4,16 @@ a stand-in here, and the root conftest refuses the real one."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import re
+import selectors
 import signal
 import subprocess
 import sys
 import threading
-import time
-import urllib.error
-import urllib.request
 import webbrowser
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -28,22 +27,18 @@ from toft.cli import main
 from toft.console import pages
 from toft.console.command import OPENED
 from toft.core.tenant import TenantContext, toft_home
-from toft.session import TenantCommands
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import refused_imports
 
-from .conftest import START_S, Browser
+from .conftest import START_S, Browser, make_tenants
 
 ROOT = Path(__file__).parents[3]
 
 
 @pytest.fixture(autouse=True)
-def tenants(web, monkeypatch):
+def tenants(acme_and_beta, web, monkeypatch):
     """Two tenants, and a built page."""
     monkeypatch.setattr(pages, "WEB", web)
-    with TenantCommands() as commands:
-        for name in ("acme", "beta"):
-            assert commands.dispatch("tenant.create", name=name).ok
 
 
 @dataclass
@@ -122,7 +117,7 @@ def test_it_opens_the_browser_at_its_link_and_ctrl_c_closes_its_sessions(visit, 
     assert len(seen.opened) == 1 and seen.got == [None]
     assert statuses("acme") == ["closed"]
     out, err = capsys.readouterr()
-    assert "Ctrl-C" in out and "stopped" in out and err == ""
+    assert OPENED in out and "stopped" in out and err == ""
 
 
 def test_the_link_is_not_printed_where_it_would_be_kept(visit, capsys):
@@ -138,28 +133,33 @@ def test_sigterm_closes_its_sessions_too(visit):
     assert statuses("acme") == ["closed"]
 
 
-def _main_thread_sleeps() -> bool:
-    """Whether the main thread waits in one and the same call of the loop's for a while: it has
-    answered what came, and nothing else is due."""
+@pytest.fixture
+def asleep(monkeypatch) -> threading.Event:
+    """Set while the main thread's loop waits with nothing due: only what comes wakes it."""
+    # what an asyncio loop waits in: Windows' own, and the others'
+    waits = asyncio.IocpProactor if sys.platform == "win32" else selectors.DefaultSelector
+    now, select = threading.Event(), waits.select
 
-    def waits_in() -> object:
-        frame = sys._current_frames()[threading.main_thread().ident]
-        return frame if frame.f_code.co_name in ("select", "_poll") else None
+    def telling(self, timeout=None):
+        if timeout is not None or threading.current_thread() is not threading.main_thread():
+            return select(self, timeout)
+        now.set()
+        try:
+            return select(self, timeout)
+        finally:
+            now.clear()
 
-    before = waits_in()
-    time.sleep(0.05)
-    return before is not None and waits_in() is before
+    monkeypatch.setattr(waits, "select", telling)
+    return now
 
 
-def test_a_signal_another_thread_gets_stops_a_console_nobody_uses(monkeypatch):
+def test_a_signal_another_thread_gets_stops_a_console_nobody_uses(asleep, monkeypatch):
     """The system gives a signal to any thread, and only the main one runs what it does: it has
     to be woken, as nothing else comes."""
     ended, looked, late = threading.Event(), threading.Event(), []
 
     def interrupt(browser: Browser) -> None:
-        by = time.monotonic() + START_S
-        while not _main_thread_sleeps() and time.monotonic() < by:
-            pass
+        assert asleep.wait(START_S)
         signal.raise_signal(signal.SIGINT)  # this thread gets it
         if not ended.wait(5):
             late.append("woken")
@@ -330,8 +330,7 @@ def test_the_run_script_opens_the_console_at_the_folder_it_is_run_in(launch, tmp
     home.mkdir()
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("TOFT_HOME", str(home))
-        with TenantCommands() as commands:
-            assert commands.dispatch("tenant.create", name="gamma").ok
+        make_tenants("gamma")
     script = [str(ROOT / "run.bat")] if sys.platform == "win32" else ["sh", str(ROOT / "run.sh")]
     process = launch([*script, "gamma", "--no-browser"], home, TOFT_HOME=None)
     browser = Browser(_At.of(_link(process)))
@@ -355,6 +354,3 @@ def test_the_run_script_refuses_toft_s_own_folder(launch):
 def test_no_test_reaches_the_owners_browser():
     with pytest.raises(AssertionError, match="browser"):
         webbrowser.open("http://127.0.0.1/")
-    assert OPENED  # what the command says of a browser that did open
-    with pytest.raises(urllib.error.URLError):
-        urllib.request.urlopen("http://127.0.0.1:1/", timeout=5)

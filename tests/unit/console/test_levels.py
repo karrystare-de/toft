@@ -18,10 +18,10 @@ from toft.cli.main import main
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.session import Session, TenantCommands, current_session
+from toft.session import current_session
 from toft.sessions import catalog as sessions_catalog
 
-from .conftest import PAGES, START_S, Browser, FakeSession, failed, running
+from .conftest import PAGES, START_S, FakeSession, failed
 
 
 def until(true: Callable[[], bool]) -> bool:
@@ -243,23 +243,6 @@ def test_a_console_told_to_stop_before_it_serves_ends_as_it_starts():
 
 
 # -- real sessions --------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def real(tmp_path):
-    """A console over toft's own sessions, in the tenants acme and beta."""
-    with TenantCommands() as commands:
-        for name in ("acme", "beta"):
-            assert commands.dispatch("tenant.create", name=name).ok
-    console = Console(
-        open_session=lambda level: Session(level, opened_by="console"),
-        open_commands=TenantCommands,
-        pages=PAGES,
-    )
-    with running(console):
-        browser = Browser(console)
-        browser.enter()
-        yield browser
 
 
 def test_the_processs_current_session_is_never_used(real):

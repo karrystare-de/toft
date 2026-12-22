@@ -27,6 +27,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Returns
+from toft.session import Session, TenantCommands
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
 
@@ -269,6 +270,42 @@ def start() -> Iterator[Callable[..., Setup]]:
             return Setup(console, browser, opened, commands, stop)
 
         yield make
+
+
+# -- over toft's own sessions ----------------------------------------------------------------------
+
+
+def make_tenants(*names: str) -> None:
+    with TenantCommands() as commands:
+        for name in names:
+            commands.dispatch("tenant.create", name=name).raise_for_error()
+
+
+@contextlib.contextmanager
+def over_own_sessions(**fields: Any) -> Iterator[Browser]:
+    """A browser in a console over toft's own sessions."""
+    console = Console(
+        open_session=lambda level: Session(level, opened_by="console"),
+        open_commands=TenantCommands,
+        pages=PAGES,
+        **fields,
+    )
+    with running(console):
+        browser = Browser(console)
+        browser.enter()
+        yield browser
+
+
+@pytest.fixture
+def acme_and_beta() -> None:
+    make_tenants("acme", "beta")
+
+
+@pytest.fixture
+def real(acme_and_beta: None) -> Iterator[Browser]:
+    """A browser in a console over toft's own sessions, in the tenants acme and beta."""
+    with over_own_sessions() as browser:
+        yield browser
 
 
 @pytest.fixture

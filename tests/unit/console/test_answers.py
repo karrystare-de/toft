@@ -20,13 +20,12 @@ from typing import Any
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
-from toft.console.server import Console
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
 
-from .conftest import PAGES, Browser, running
+from .conftest import make_tenants, over_own_sessions
 
 FILE = Path(__file__).parents[3] / "console" / "tests" / "answers.json"
 ID = re.compile(r"\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b")
@@ -61,19 +60,13 @@ def settled(value: Any) -> Any:
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
+    make_tenants("acme", "old")
     with TenantCommands() as commands:
-        for name in ("acme", "old"):
-            commands.dispatch("tenant.create", name=name).raise_for_error()
         commands.dispatch("tenant.archive", name="old").raise_for_error()
-    console = Console(
-        open_session=lambda level: Session(level, opened_by="console"),
-        open_commands=TenantCommands,
-        pages=PAGES,
-        selected="acme",
-    )
-    with running(console), Session("acme", "prod", opened_by="script") as s:
-        browser = Browser(console)
-        browser.enter()
+    with (
+        over_own_sessions(selected="acme") as browser,
+        Session("acme", "prod", opened_by="script") as s,
+    ):
 
         def get(path: str) -> Any:
             return browser.get(f"/api/{path}").json()

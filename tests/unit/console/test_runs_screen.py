@@ -9,15 +9,14 @@ from pathlib import Path
 import pytest
 
 from toft.console.screens import ROUTES
-from toft.console.server import Console
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
 from toft.runs.catalog import RunCatalog
-from toft.session import Session, TenantCommands
+from toft.session import Session
 
-from .conftest import PAGES, Browser, failed, result, running
+from .conftest import failed, result
 
 ACME = "/api/levels/acme/"
 RUN = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
@@ -150,25 +149,10 @@ def test_a_value_a_browser_cannot_read_exactly_is_text(start):
 
 
 @pytest.fixture
-def acme():
+def acme(acme_and_beta):
     """A session in the tenant acme, as a notebook has one."""
-    with TenantCommands() as commands:
-        assert commands.dispatch("tenant.create", name="acme").ok
     with Session("acme") as s:
         yield s
-
-
-@pytest.fixture
-def real(acme):
-    console = Console(
-        open_session=lambda level: Session(level, opened_by="console"),
-        open_commands=TenantCommands,
-        pages=PAGES,
-    )
-    with running(console):
-        browser = Browser(console)
-        browser.enter()
-        yield browser
 
 
 def run_ids(s: Session) -> list[str]:
@@ -219,8 +203,6 @@ def test_no_answer_holds_a_secret(acme, real):
 
 
 def test_one_level_never_shows_anothers_run(acme, real):
-    with TenantCommands() as commands:
-        assert commands.dispatch("tenant.create", name="beta").ok
     acme.dispatch("artifacts.find", text="acme only").raise_for_error()
     (run_id,) = run_ids(acme)[:1]
     assert real.get(f"{ACME}runs/{run_id}").status == 200
