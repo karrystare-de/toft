@@ -121,7 +121,7 @@ def _file_name(p: WriteParams, *, run_id: str, now: datetime) -> str:
             "`to_name` names a workbook with macros (.xlsm), and toft writes none",
             f"Name it {path.stem}.xlsx, with format='xlsx'.",
         )
-    refuse_other_format(p.to_name, p.format, writes=get_args(FileFormat))
+    refuse_other_format(p.to_name, p.format, writes=get_args(FileFormat), cli=False)
     return name
 
 

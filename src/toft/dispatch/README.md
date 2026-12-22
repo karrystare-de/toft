@@ -962,9 +962,11 @@ folder (`sub/a.csv`: `INVALID_PARAMS`, put it in `to_dir`) or that Windows would
 change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a hint.
 An operation that takes a `format` calls `refuse_other_format(to_name, format, writes=...)` too:
 a name whose ending is another format's (`orders.csv` for Parquet) is `INVALID_PARAMS`, and the
-hint gives the right name and, when it is one of `writes`, the format to pass. `files.write` and
-`db.download` do; db calls it as its params parse, since a plan reads the profile's secret
-before the operation's `plan()` runs.
+hint gives the right name and, when it is one of `writes`, the format to pass. `others` names
+formats only that operation has, which no file reader knows (db's `sql`); `cli=False` leaves the
+flag out of the hint of an operation that runs from Python alone. Call `own_name` first, which
+refuses a name no file can have. `files.write` and `db.download` do both; db as its params parse,
+since a plan reads the profile's secret before the operation's `plan()` runs.
 
 **Planning.** A file plugin's `plan()` uses the planner's file helpers:
 

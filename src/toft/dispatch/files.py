@@ -930,28 +930,36 @@ def own_name(to_name: str, *, run_id: str, now: datetime, example: str) -> str:
 
 
 def refuse_other_format(
-    to_name: str, fmt: str, *, writes: Sequence[str], others: Sequence[str] = ()
+    to_name: str,
+    fmt: str,
+    *,
+    writes: Sequence[str],
+    others: Sequence[str] = (),
+    cli: bool = True,
 ) -> None:
     """INVALID_PARAMS for a caller's `to_name` whose ending is another format's than `fmt`, the
     one the file is written in: what opens the file goes by its name. An ending no format has
     (`.dat`, `.csv.gz`), or none, is the caller's own. `writes`: the formats the caller may ask
     for, so the hint offers one only where it would be taken; `others`: the formats of the
-    operation's own that `format_of` does not know (db.download's `sql`).
+    operation's own that `format_of` does not know (db.download's `sql`); `cli`: whether the
+    command line runs it too, so the hint names the flag.
 
-    It takes the name as typed, so the hint keeps a daily call's `{date}`: no field a file with
-    no source name has ends a name in a format's ending."""
+    Call it once `own_name` took the name: the hint's name is built on it. It takes the name as
+    typed, so the hint keeps a daily call's `{date}`: no field a file with no source name has
+    ends a name in a format's ending."""
     path = PurePosixPath(to_name)
     ending = path.suffix.lower().removeprefix(".")
     said = ending if ending in others else format_of(to_name)
     if said is None or said == fmt:
         return
-    right = path.stem if format_of(path.stem) == fmt else f"{path.stem}.{fmt}"
-    raise _invalid(
-        f"`to_name` names a {said} file, and format is {fmt}",
-        f"Name it {right}, or pass format={said!r} (--format {said})."
-        if said in writes
-        else f"Name it {right}: the formats to write here are {' or '.join(writes)}.",
-    )
+    ends_right = PurePosixPath(path.stem).suffix.lower() == f".{fmt}"  # `a.csv.parquet`, as csv
+    right = path.stem if ends_right else f"{path.stem}.{fmt}"
+    if said in writes:
+        flag = f" (--format {said})" if cli else ""
+        hint = f"Name it {right}, or pass format={said!r}{flag}."
+    else:
+        hint = f"Name it {right}: the formats to write here are {' or '.join(writes)}."
+    raise _invalid(f"`to_name` names a {said} file, and format is {fmt}", hint)
 
 
 def _plain_name(name: str, example: str = "{stem}_{date}{ext}") -> str:

@@ -14,12 +14,11 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
 from typing import IO, TYPE_CHECKING
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
-from toft.dispatch.files import CsvOptions, ParquetOptions, fill_name_template
+from toft.dispatch.files import CsvOptions, ParquetOptions
 from toft.dispatch.row_files import row_format
 from toft_db.params import ROW_FORMATS, DownloadParams
 from toft_db.platforms import Platform
@@ -40,10 +39,10 @@ class PlannedFile:
     source_name: str
 
 
-def validate(p: DownloadParams, *, run_id: str, now: datetime) -> None:
+def validate(p: DownloadParams) -> None:
     """INVALID_PARAMS for a download that names no source or two, a format its source can't
     have, rows with no `to_name` (a terminal asks for it), one `to_name` for several objects,
-    or options that don't apply."""
+    or options that don't apply. The name of a file of rows was judged as `p` parsed."""
     if (p.sql is None) == (not p.objects):
         raise _invalid(
             "a download needs one source: `sql` (its rows) or `objects` (their DDL)",
@@ -61,7 +60,7 @@ def validate(p: DownloadParams, *, run_id: str, now: datetime) -> None:
             "Pass format='sql' for DDL, or sql='SELECT ...' to write rows.",
         )
     if p.sql is not None:
-        _refuse_unnamed_rows(p, run_id=run_id, now=now)
+        _refuse_unnamed_rows(p)
     for obj in p.objects:
         split_name(obj)  # OBJECT_NAME_INVALID now, before a runtime starts
     if len(p.objects) > 1 and p.to_name is not None and not _per_object(p.to_name):
@@ -123,14 +122,13 @@ def write_rows(
         raise HandlerError(exc.category, exc.code, exc.message, hint) from None
 
 
-def _refuse_unnamed_rows(p: DownloadParams, *, run_id: str, now: datetime) -> None:
+def _refuse_unnamed_rows(p: DownloadParams) -> None:
     if p.to_name is None:
         raise _invalid(
             "the rows of a query have no file name of their own: `to_name` is needed",
             "Name the file: --to-name orders_{date}.parquet (to_name='orders_{date}.parquet'); "
             "in a terminal, toft db download asks for it.",
         )
-    fill_name_template(p.to_name, source_name=None, run_id=run_id, now=now)  # no {name}
 
 
 def _refuse_unnamable(p: DownloadParams) -> None:

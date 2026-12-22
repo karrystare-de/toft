@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 
+from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.downloads import DownloadInto
-from toft.dispatch.files import CsvOptions, ParquetOptions, refuse_other_format
+from toft.dispatch.files import CsvOptions, ParquetOptions, own_name, refuse_other_format
 from toft_db.platforms import PLATFORMS
 
 PROFILE = {
@@ -144,8 +146,12 @@ class DownloadParams(SourceParams, DownloadInto):
 
     def __post_init__(self) -> None:
         # refused as the params parse: a plan has read the profile's secret before its hook runs
-        if self.sql is not None and self.to_name is not None and self.format in ROW_FORMATS:
-            refuse_other_format(self.to_name, self.format, writes=ROW_FORMATS, others=("sql",))
+        if self.sql is None or self.to_name is None or self.format not in ROW_FORMATS:
+            return
+        # the plan fills the name with its own run id and time; any of each finds its faults
+        example = f"orders_{{date}}.{self.format}"
+        own_name(self.to_name, run_id=new_id(), now=datetime.now(), example=example)
+        refuse_other_format(self.to_name, self.format, writes=ROW_FORMATS, others=("sql",))
 
 
 @dataclass(frozen=True, kw_only=True)

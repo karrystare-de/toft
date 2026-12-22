@@ -9,6 +9,7 @@ import codecs
 import decimal
 import hashlib
 import inspect
+import re
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -216,6 +217,11 @@ def test_a_name_whose_extension_says_another_format_is_refused(s, work):
     assert e.code == "INVALID_PARAMS" and "orders.csv" in e.hint
     e = error(write(s, ORDERS, to_name="orders_{date}.CSV"))  # the hint keeps the field
     assert e.code == "INVALID_PARAMS" and "orders_{date}.parquet" in e.hint
+    assert "--format" not in e.hint  # Python only: there is no flag to type
+    e = error(write(s, ORDERS, to_name="a.xlsm.csv", format="xlsx"))
+    right = re.match(r"Name it (\S+), or", e.hint)[1]  # never a name that is refused
+    assert right == "a.xlsm.xlsx" and ok(write(s, ORDERS, to_name=right, format="xlsx"))
+    (work / right).unlink()
     e = error(write(s, ORDERS, to_name="orders.xlsm", format="xlsx"))
     assert e.code == "INVALID_PARAMS" and "macros" in e.message and "orders.xlsx" in e.hint
     ok(write(s, ORDERS, to_name="orders.ndjson", format="jsonl"))  # JSON Lines' other name

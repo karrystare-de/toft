@@ -140,6 +140,22 @@ def test_a_name_in_another_format_is_invalid_params_and_says_each_way_out(to_nam
     assert fmt in e.message and e.hint.startswith(hint)
 
 
+@pytest.mark.parametrize(
+    ("to_name", "fmt", "right"),
+    [
+        ("a.csv.parquet", "csv", "a.csv"),  # its ending is there already
+        ("a.xlsm.csv", "xlsx", "a.xlsm.xlsx"),  # a workbook with macros is read, never written
+        ("a.ndjson.csv", "jsonl", "a.ndjson.jsonl"),
+        (".csv.parquet", "csv", ".csv.csv"),  # `.csv` alone is a name with no ending
+    ],
+)
+def test_the_name_it_gives_ends_in_the_format(to_name, fmt, right):
+    writes = ("parquet", "csv", "jsonl", "xlsx")
+    e = refused(lambda: refuse_other_format(to_name, fmt, writes=writes, cli=False))
+    said = to_name.rpartition(".")[2]
+    assert e.hint == f"Name it {right}, or pass format={said!r}."  # and no flag without a CLI
+
+
 def test_an_option_block_for_another_format_is_invalid_params():
     FileSource(scope="s", name="a.csv", csv={"delimiter": ";"}).check()
     FileSource(scope="s", name="a.xlsx", excel=ExcelOptions(sheet="Q1")).check()
