@@ -733,16 +733,10 @@ class Rows(FetchHandler):
         return None if self._source is None else self._source.level
 
     def refuse_write(self, params: RowsParams, write: Mapping[str, Any]) -> None:
-        """`to=`'s write, from what is known before a row is read (in a job the plan refused it
-        already): the rows' level first (CLASSIFICATION_BLOCKED, or LAKE_NOT_FOUND), then a
-        contract that can't be read or names a table that is gone."""
+        """`to=`'s write from the lake list alone, the rows' level known before a row is read
+        (in a job the plan refused it already): CLASSIFICATION_BLOCKED, or LAKE_NOT_FOUND."""
         target = WriteParams(**write)
-        ref = _target(target)
-        ask = Locating(self.context)
-        lake = refs.lake_of(ask, ref)
-        _allowed_level(target, lake)
-        if self.request.planned is None:  # in a job the write's own plan read the contract
-            contract_of(ask, ref, lake.id)
+        _allowed_level(target, refs.lake_of(Locating(self.context), _target(target)))
 
     @classmethod
     def planned_classification(cls, params: RowsParams, ask: Ask) -> Classification:
