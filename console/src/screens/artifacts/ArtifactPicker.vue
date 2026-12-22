@@ -39,7 +39,7 @@ const { failure } = usePoll({
   got: (answer) => { found.value = answer },
   every: () => null,
   key: () => asked.value,
-  own: true,
+  own: 'failure',
 })
 const picks = computed(() => found.value.all.map((one) => ({ ...one, key: one.id })))
 const open = ref(true)

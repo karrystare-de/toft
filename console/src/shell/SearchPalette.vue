@@ -2,12 +2,14 @@
 // Ctrl+K: any artifact by part of its name, any operation, any screen, from the keyboard alone.
 // In Global it says how many match in each level, never which.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel } from '../api'
+import { countMatches, useAcross } from '../across'
+import { type Failure, failureOf, get, inLevel, once } from '../api'
 import ErrorBox from '../components/ErrorBox.vue'
 import KeyButton from '../components/KeyButton.vue'
 import KeyHint from '../components/KeyHint.vue'
 import MarkedText from '../components/MarkedText.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
+import WarningList from '../components/WarningList.vue'
 import { useKey, useOwnKeys } from '../keys'
 import { labelOf, pageIn, start, withQuery } from '../levels'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
@@ -50,7 +52,7 @@ const wanted = computed(() => (props.level === null || onlyOperations(typed.valu
 const saved = shallowRef<Saved>({ views: [], pins: [], recent: [] })
 const operations = shallowRef<Operation[]>([])
 const listed = ref(props.level === null) // in Global there is nothing to ask for
-const { failure: notListed } = usePoll({
+const { failure: notListed, warnings: listWarnings } = usePoll({
   ask: (signal) => props.level === null ? Promise.resolve(null) : Promise.all([
     get<Saved>(inLevel(props.level, 'views'), {}, signal), askOperations(props.level, signal),
   ]),
@@ -59,7 +61,7 @@ const { failure: notListed } = usePoll({
     listed.value = true
   },
   every: () => null,
-  own: true,
+  own: 'all',
 })
 
 // what is typed is asked for after a pause; an answer to an earlier text is dropped (usePoll)
@@ -72,7 +74,7 @@ watch(wanted, (text) => {
 })
 onBeforeUnmount(() => clearTimeout(pause))
 const found = shallowRef<{ of: string; hits: Hits['artifacts']; failure?: Failure }>({ of: '', hits: [] })
-usePoll({
+const { warnings: foundWarnings } = usePoll({
   ask: async (signal) => {
     const of = asked.value
     if (!of) return { of, hits: [] }
@@ -86,39 +88,21 @@ usePoll({
   got: (answer) => { found.value = answer },
   every: () => null,
   key: () => asked.value,
-  own: true,
+  own: 'all',
 })
 /** Whether what is shown of the artifacts is of an earlier text. */
 const old = computed(() => !!wanted.value && found.value.of !== wanted.value)
 /** Whether something is still to come. Nothing is marked by itself before all is there: what
  * comes first in the list is what Enter opens, and an artifact may come above what is shown. */
 const waiting = computed(() => old.value || !(listed.value || notListed.value))
+const warnings = computed(() => once([...listWarnings.value, ...foundWarnings.value]))
 const failure = computed(() => (old.value ? null : found.value.failure) ?? notListed.value)
 
 // Global: how many match in each level
-const counts = ref<Record<string, string>>({})
-let counting: AbortController | undefined
-let pauseCount: number | undefined
-watch([looked, () => props.level], ([text, level]) => {
-  clearTimeout(pauseCount)
-  counting?.abort()
-  counts.value = {}
-  if (level === null && text && !onlyOperations(typed.value)) pauseCount = window.setTimeout(() => count(text), 3 * PAUSE)
-})
-onBeforeUnmount(() => {
-  clearTimeout(pauseCount)
-  counting?.abort()
-})
-function count(text: string): void {
-  const mine = (counting = new AbortController())
-  for (const { name } of start.value?.levels ?? []) {
-    void get<{ artifacts: number; more: boolean }>(inLevel(name, 'search', 'matches'), { text, part: true, level: ownLevel(name) }, mine.signal)
-      .then(({ artifacts, more }) => { counts.value[name] = `${artifacts}${more ? ' or more' : ''} match${artifacts === 1 ? '' : 'es'}` })
-      .catch((error: unknown) => { if (!mine.signal.aborted) counts.value[name] = failureOf(error).message })
-  }
-}
-/** A level counts its own only: personal's are counted once. */
-const ownLevel = (name: string) => (name === 'personal' ? 'personal' : 'tenant')
+const counts = useAcross(
+  (level, signal) => countMatches(level, looked.value, signal),
+  () => (props.level === null && looked.value && !onlyOperations(typed.value) ? looked.value : null), 3 * PAUSE,
+)
 
 const plain = (text: string): Piece[] => [{ text, hit: false }]
 const artifactPick = (group: string, one: { id: string; name: string; type: string }): Pick => ({
@@ -260,6 +244,7 @@ const said = computed(() => {
         </div>
         <p v-if="!group.picks.length" class="palette-none">Looking…</p>
       </div>
+      <WarningList :warnings="warnings" />
       <ErrorBox v-if="failure" :issue="failure" />
       <p v-else-if="!picks.length && !looked" class="palette-none">
         Nothing is pinned here, and no artifact was opened yet. Type part of a name, or

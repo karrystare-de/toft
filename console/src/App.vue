@@ -7,6 +7,7 @@ import TypedCommand from './components/TypedCommand.vue'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
+import LeftOut from './shell/LeftOut.vue'
 import NotAnswered from './shell/NotAnswered.vue'
 import PageKeys from './shell/PageKeys.vue'
 import SearchPalette from './shell/SearchPalette.vue'
@@ -94,6 +95,7 @@ async function openPicked(address: string, where: 'here' | 'tab' | 'beside'): Pr
     <div class="panes">
     <main id="main" ref="main" tabindex="-1">
       <NotAnswered />
+      <LeftOut />
       <template v-if="start">
         <!-- made anew for each tab, level and page, so nothing of one stays for another -->
         <PageKeys v-if="known" :here="() => !inSide()"><RouterView :key="`${current?.id} ${route.path}`" /></PageKeys>

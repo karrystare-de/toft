@@ -3,6 +3,7 @@
 import { hide, notice, undoNow } from '../notices'
 import { visible } from '../text'
 import KeyButton from './KeyButton.vue'
+import WarningList from './WarningList.vue'
 </script>
 
 <template>
@@ -11,6 +12,7 @@ import KeyButton from './KeyButton.vue'
       <span class="notice-said">
         {{ visible(notice.text) }}
         <span v-if="notice.hint" class="notice-hint">{{ visible(notice.hint) }}</span>
+        <WarningList :warnings="notice.warnings ?? []" />
       </span>
       <KeyButton v-if="notice.undo" keys="Alt+Z" look="link" @press="undoNow">Undo</KeyButton>
       <KeyButton keys="Alt+H" look="link" @press="hide">Hide</KeyButton>

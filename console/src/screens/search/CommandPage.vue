@@ -26,7 +26,7 @@ const { failure } = usePoll<Form>({
     values.value = { ...emptyValues(answer.fields), ...values.value }
   },
   every: () => null,
-  own: true,
+  own: 'failure',
 })
 useTitle(() => props.operation)
 
@@ -162,7 +162,7 @@ const { failure: lost } = usePoll<Started | null>({
   },
   every: (): number | null => (running.value ? 700 : null),
   key: () => call.value,
-  own: true,
+  own: 'all',
 })
 const TIERS: Record<string, string> = { S0: 'only reads', S1: 'changes something', S2: 'may lose something' }
 </script>

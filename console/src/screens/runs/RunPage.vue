@@ -86,7 +86,6 @@ async function cancel(): Promise<void> {
       >
         <span>Its worker is told to stop, then ended, and the run is recorded as cancelled. What it wrote before stays.</span>
       </ConfirmBox>
-      <WarningList :warnings="run.warnings ?? []" />
       <div class="cards">
         <section class="card" aria-label="Summary">
           <h2>Summary</h2>

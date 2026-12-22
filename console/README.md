@@ -28,14 +28,15 @@ CI builds the page again and fails when it is not what is committed.
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
-| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`). |
+| `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
+| `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/filters.ts` | `useFilters`: a list screen's filters, kept in the address, and typed text that waits for a pause. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first; one with other sorts asks again for all it shows (`screens/artifacts/ArtifactsPage.vue`). |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
-| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. |
+| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers. |
 
@@ -153,7 +154,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   body. Bind it with `v-model`: Vue writes a bound `:value` into the page's HTML too. It is never
   given to `useKept`, an address or a `GET`, and is dropped once the call has started.
 - **Nothing to show is an `EmptyState`** that says what to do next. An error is an `ErrorBox`, with
-  its hint; that of a poll, and an error of the page itself, the shell shows.
+  its hint; that of a poll, and an error of the page itself, the shell shows. So it does the
+  **warnings** of an answer: a level that can't be read leaves its rows out, and the list would
+  look complete. Only a dialog, which covers them, shows its own (`own: 'all'`).
 - **A change that can't be undone is asked about first** (`ConfirmBox`: Esc keeps, Enter does). One
   that can is not: its notice has Undo (`changed('…', undo)`).
 - **Nothing is fetched from another site**: no CDN, font or image. A new package needs a reason, an

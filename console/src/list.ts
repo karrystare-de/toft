@@ -9,7 +9,6 @@ export interface Page<Row> {
   rows: Row[]
   /** Whether there are older ones after these. */
   more: boolean
-  warnings?: Issue[]
 }
 interface List<Row, Question> {
   /** What the list is to show (its filters). When this is another, the list starts anew. */
@@ -25,7 +24,6 @@ interface Shown<Row, Question> {
   of: Question
   rows: Row[]
   more: boolean
-  warnings: Issue[]
 }
 
 /** The list of a page, for as long as the page is open, and when the reader comes back to it.
@@ -54,7 +52,6 @@ export function useList<Row, Question>({ question, ask, id, every }: List<Row, Q
         of,
         rows: had ? merged(had.rows, page, id) : page.rows,
         more: longer ? had.more : page.more,
-        warnings: page.warnings ?? [],
       }
     },
     every: () => every(rows.value),
@@ -90,7 +87,6 @@ export function useList<Row, Question>({ question, ask, id, every }: List<Row, Q
   return {
     rows,
     more: computed(() => !!shown.value?.more),
-    warnings: computed(() => shown.value?.warnings ?? []),
     failure,
     loading: computed(() => !answering(question())), // nothing has come yet for the question
     loadOlder,

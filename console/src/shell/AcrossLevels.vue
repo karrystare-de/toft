@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // A screen in Global: each level with a count, and the way to it. Never a name of what it holds.
-import { onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { failureOf } from '../api'
+import { useAcross } from '../across'
 import { labelOf, start } from '../levels'
 import { visible } from '../text'
 
@@ -13,21 +12,7 @@ const props = defineProps<{
   asked?: string
   to: (level: string) => string
 }>()
-const said = ref<Record<string, string>>({})
-let leaving = new AbortController()
-onBeforeUnmount(() => leaving.abort())
-
-// all at once, so that a busy level holds up no other; it opens no session of a level
-watch(() => props.asked, () => {
-  leaving.abort()
-  const mine = (leaving = new AbortController())
-  said.value = {}
-  for (const { name } of start.value?.levels ?? []) {
-    void props.count(name, mine.signal)
-      .then((text) => { if (!mine.signal.aborted) said.value[name] = text })
-      .catch((error: unknown) => { if (!mine.signal.aborted) said.value[name] = failureOf(error).message })
-  }
-}, { immediate: true })
+const said = useAcross((level, signal) => props.count(level, signal), () => props.asked ?? '')
 </script>
 
 <template>

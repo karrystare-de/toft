@@ -33,7 +33,7 @@ const { failure, now } = usePoll<ArtifactPage>({
   ask: (signal) => get(inLevel(props.level, 'artifacts', props.id), {}, signal),
   got: (answer) => { page.value = answer },
   every: () => 10_000,
-  own: true,
+  own: 'failure',
 })
 const gone = computed(() => (failure.value?.code === 'ARTIFACT_NOT_FOUND' ? failure.value : null))
 const artifact = computed(() => (gone.value ? null : page.value?.artifact))

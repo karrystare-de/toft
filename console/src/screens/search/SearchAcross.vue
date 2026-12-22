@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Search in Global: how many artifacts match in each level, never which.
 import { computed, useTemplateRef } from 'vue'
-import { get, inLevel } from '../../api'
+import { countMatches } from '../../across'
 import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
@@ -14,14 +14,8 @@ const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 const looked = computed(() => filters.value.text.trim())
-async function count(level: string, signal: AbortSignal): Promise<string> {
-  if (!looked.value) return 'Search there'
-  const own = level === 'personal' ? {} : { level: 'tenant' }
-  const { artifacts, more } = await get<{ artifacts: number; more: boolean }>(
-    inLevel(level, 'search', 'matches'), { text: looked.value, part: true, ...own }, signal,
-  )
-  return `${artifacts}${more ? ' or more' : ''} match${artifacts === 1 ? '' : 'es'}`
-}
+const count = async (level: string, signal: AbortSignal) =>
+  looked.value ? countMatches(level, looked.value, signal) : 'Search there'
 const to = (level: string) => withQuery(pageIn(level, 'search'), looked.value ? { text: looked.value } : {})
 </script>
 

@@ -30,7 +30,9 @@ export function useChanges(level: () => string, then: () => Promise<unknown>) {
     const there = level() // where it was made, wherever the reader is by the time of an undo
     let run: string | null | undefined
     const done = await attempt(async () => {
-      run = (await post<Changed>(inLevel(there, ...path), body)).undo
+      const answer = await post<Changed>(inLevel(there, ...path), body)
+      run = answer.undo
+      return answer
     })
     if (done && run) {
       const id = run
