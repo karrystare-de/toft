@@ -27,6 +27,7 @@ from .conftest import (
     contract,
     contract_rules,
     dataset_catalog,
+    drop,
     error,
     history,
     lake_folder,
@@ -328,11 +329,6 @@ def test_a_damaged_contract_is_shown_as_one_and_annotate_leaves_it(t, damaged):
 
 
 # -- drop and restore ----------------------------------------------------------------------
-
-
-def drop(s, table: str = "sales.orders") -> str:
-    """Drop the table: its trash id."""
-    return str(ok(s.dispatch("dataset.drop", table=table)).report["trash_id"])
 
 
 def test_drop_hides_and_restore_brings_back_the_note_and_contract(t):

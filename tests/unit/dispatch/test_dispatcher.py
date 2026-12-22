@@ -23,6 +23,7 @@ from toft.dispatch import (
     Request,
     Tenant,
     cancelled_run,
+    refuse_changes,
 )
 
 SEEN: list[Request] = []
@@ -855,6 +856,18 @@ def test_an_archived_tenant_refuses_s1_and_s2_and_still_runs_s0(tenant, store):
     live = Dispatcher(tenant, {}, NullRunStore())
     live.register(ModuleSpec("w", ModuleConfig, (Write, Drop, Look)))
     assert live.dispatch("w.write").ok and live.dispatch("w.drop").ok
+
+
+def test_a_change_an_s0_call_makes_is_refused_where_any_other_is(tenant):
+    """`refuse_changes`: what a doctor's --repair calls, which its S0 tier lets through."""
+    refuse_changes(tenant, "fake.doctor --repair")
+    for change, code in (
+        ({"archived": True}, "TENANT_ARCHIVED"),
+        ({"read_only": True}, "PERSONAL_READ_ONLY"),
+    ):
+        with pytest.raises(HandlerError) as e:
+            refuse_changes(replace(tenant, **change), "fake.doctor --repair")
+        assert e.value.code == code and "fake.doctor --repair" in e.value.message
 
 
 def test_a_child_that_would_change_an_archived_tenant_is_refused_too(tenant):

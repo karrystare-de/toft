@@ -18,13 +18,12 @@ from toft.core.personal import (
     PREFIX,
     from_tenant,
     personal_catalog,
-    personal_read_only,
     refuse_change,
 )
 from toft.core.search import INDEX_STALE, check_limit, fts_query
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, Outcome, Request, tenant_archived
+from toft.dispatch import Handler, Outcome, Request, refuse_changes
 from toft_lookups.catalog import REPAIR, UPGRADE, LookupCatalog, LookupRow
 from toft_lookups.params import (
     CopyParams,
@@ -363,7 +362,7 @@ class Doctor(LookupHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: DoctorParams = request.params
         if p.repair:
-            refuse_repair(self.tenant, self.name)
+            refuse_changes(self.tenant, self.name)
         own = LookupCatalog.existing(self.tenant)
         findings = [*self.index_findings(own), *self.personal_findings()]
         report: dict[str, Any] = {"found": len(findings), "findings": [vars(f) for f in findings]}
@@ -417,15 +416,6 @@ class Finding:
 
     def issue(self) -> Issue:
         return Issue(self.code, self.what, self.fix)
-
-
-def refuse_repair(tenant: TenantContext, operation: str) -> None:
-    """Refuse `--repair` where the Dispatcher refuses any change: on personal read from a
-    tenant (PERSONAL_READ_ONLY) and in an archived tenant (TENANT_ARCHIVED)."""
-    if tenant.read_only:
-        raise personal_read_only(tenant.name, operation)
-    if tenant.archived:
-        raise tenant_archived(tenant.name, operation)
 
 
 def repaired(own: LookupCatalog | None, f: Finding) -> tuple[Finding, HandlerError | None]:

@@ -20,10 +20,10 @@ from toft.dispatch.dispatcher import (
     RunStore,
     cancelled_run,
     failed_result,
+    refuse_changes,
     refuse_unless_caller,
     refuse_unless_session,
     refuse_unless_sessions_module,
-    tenant_archived,
 )
 from toft.dispatch.doctor import DOCTOR, DoctorNote, is_doctor, notes_of
 from toft.dispatch.executor import Executor, RuntimeCall, cursor_not_found
@@ -135,11 +135,11 @@ __all__ = [
     "planned_name",
     "planned_path",
     "platform_owners",
+    "refuse_changes",
     "refuse_unless_caller",
     "refuse_unless_session",
     "refuse_unless_sessions_module",
     "safe_name",
-    "tenant_archived",
     "ticket_params",
     "value_required_error",
 ]

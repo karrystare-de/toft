@@ -136,6 +136,11 @@ def contract(s: Session, table: str = "sales.orders", **params: Any) -> Any:
     return s.dispatch("dataset.contract", table=table, **params)
 
 
+def drop(s: Session, table: str = "sales.orders") -> str:
+    """Drop the table: its trash id."""
+    return str(ok(s.dispatch("dataset.drop", table=table)).report["trash_id"])
+
+
 def contract_rules(s: Session, table: str = "sales.orders") -> list[dict[str, Any]]:
     """The rules of the table's contract, as show says them."""
     return list(shown(s, table)["contract"]["rules"])

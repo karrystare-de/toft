@@ -1,12 +1,12 @@
 """The lakes' health: `dataset.doctor`, in main, and `dataset.inspect_tables`, which opens a
 lake's tables in a runtime when the doctor is asked to (`deep=True`) (light: no driver).
 
-The doctor makes every check that needs no driver in main, so `toft doctor`, which runs it
+The doctor makes every test that needs no driver in main, so `toft doctor`, which runs it
 with no params, stays offline and starts nothing:
 - a lake's folder: an entry that is no Delta table, a link among them (STRAY_ENTRY), a Delta
   table whose name is no table name (BAD_TABLE_NAME), a lake whose folder is missing
   (LAKE_FOLDER_MISSING) or can't be read, whole or in part (LAKE_UNREADABLE); until either is
-  put right, nothing of that lake is repaired. `lake.toml` (storage's, which checks it), what
+  put right, nothing of that lake is repaired. `lake.toml` (storage's, which tests it), what
   file browsers leave, and a table's write lock are known. Folders are never repaired.
 - the dataset catalog: a note or contract whose table is gone (CONTRACT_ORPHAN), a dropped
   table's whose trash item is gone (ENTRY_TRASH_GONE), a contract whose relationship rule
@@ -37,9 +37,8 @@ from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.paths import LAKE_TOML, OS_LITTER
-from toft.core.personal import personal_read_only
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch import DoctorNote, Handler, Outcome, Request, tenant_archived
+from toft.dispatch import DoctorNote, Handler, Outcome, Request, refuse_changes
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 from toft_dataset import locking, manage, refs
 from toft_dataset.catalog import DatasetCatalog, Key, Stored, contract_unreadable
@@ -200,7 +199,7 @@ class _Finding:
 
 
 class Doctor(DatasetHandler):
-    """Check the lakes: their folders, notes and contracts, and lake_table artifacts.
+    """Test the lakes: their folders, notes and contracts, and lake_table artifacts.
 
     It finds what in a lake's folder is not a table, notes and contracts whose table is gone,
     and lake_table artifacts a drop or an alias change left behind. It runs in main and opens
@@ -221,12 +220,12 @@ class Doctor(DatasetHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: DoctorParams = request.params
         if p.repair:
-            self._refuse_repair()
+            refuse_changes(self.context.tenant, f"{self.name} --repair")
         ask = Locating(self.context)
         rows = refs.lakes(ask)
         named = None if p.lake is None else str(refs.find_lake(rows, p.lake)["id"])
         lakes = [_lake(ask, row) for row in sorted(rows, key=lambda row: str(row["alias"]))]
-        checked = [lake for lake in lakes if named in (None, lake.lake_id)]
+        tested = [lake for lake in lakes if named in (None, lake.lake_id)]
         tables: dict[str, int] = {}
         found: list[_Finding] = []
         for lake in lakes:  # every lake's folder: a finding of two lakes waits for both
@@ -234,7 +233,7 @@ class Doctor(DatasetHandler):
             found += in_folder
         opened: dict[str, int] = {}
         if p.deep:
-            opened, deep = self._inspect([lake for lake in checked if tables[lake.lake_id]])
+            opened, deep = self._inspect([lake for lake in tested if tables[lake.lake_id]])
             found += deep
         trash = _Trash(ask("storage.trash_list")["trash"])
         found += self._catalog(_Read(rows, lakes), lakes, trash)
@@ -242,25 +241,17 @@ class Doctor(DatasetHandler):
         held = _held(lakes, found, trash)
         found = [_blocked(f, held) for f in found]
         found = [f for f in found if named is None or f.lakes is None or named in f.lakes]
-        return self._outcome(p, checked, tables, opened, found)
-
-    def _refuse_repair(self) -> None:
-        """An S0 call that would change: refused where the Dispatcher refuses any change."""
-        tenant = self.context.tenant
-        if tenant.read_only:
-            raise personal_read_only(tenant.name, f"{self.name} --repair")
-        if tenant.archived:
-            raise tenant_archived(tenant.name, f"{self.name} --repair")
+        return self._outcome(p, tested, tables, opened, found)
 
     def _outcome(
         self,
         p: DoctorParams,
-        checked: Sequence[_Lake],
+        tested: Sequence[_Lake],
         tables: Mapping[str, int],
         opened: Mapping[str, int],
         found: Sequence[_Finding],
     ) -> Outcome:
-        """The report: each lake checked, what the repair did; the findings as warnings
+        """The report: each lake tested, what the repair did; the findings as warnings
         (after a repair, those it did not fix)."""
         rows = [
             {
@@ -270,7 +261,7 @@ class Doctor(DatasetHandler):
                 "opened": opened.get(lake.lake_id, 0),
                 "issues": sum(1 for f in found if f.lakes is not None and lake.lake_id in f.lakes),
             }
-            for lake in checked
+            for lake in tested
         ]
         total = sum(row["tables"] for row in rows)
         not_opened = total - sum(row["opened"] for row in rows)
@@ -846,7 +837,7 @@ def _bad_table(alias: str, scope: str, name: str, failed: str) -> Issue:
 def _not_opened(count: int) -> DoctorNote:
     return {
         "code": "TABLES_NOT_OPENED",
-        "message": f"{count} table{'s' * (count != 1)} not opened: this run checked folders, "
+        "message": f"{count} table{'s' * (count != 1)} not opened: this run tested folders, "
         "notes, contracts and artifacts only",
         "hint": f"{DEEP} opens each with deltalake, in a runtime.",
     }
@@ -867,7 +858,7 @@ def _skipped(lakes: Sequence[_Lake], error: Issue) -> Issue:
     return Issue(
         "INSPECT_SKIPPED",
         f"the tables of lake(s) {shown} were not opened ({error.code})",
-        f"{hint} The other checks ran; once it is fixed, run: {DEEP}",
+        f"{hint} The rest was tested; once it is fixed, run: {DEEP}",
     )
 
 
@@ -887,7 +878,7 @@ def _inspect_failed(alias: str, scope: str, why: str, hint: str | None = None) -
 def _cut(status: str, limit: int) -> Issue:
     return Issue(
         "DOCTOR_LIST_CUT",
-        f"only the {limit} newest {status} lake_table artifacts were checked",
+        f"only the {limit} newest {status} lake_table artifacts were tested",
         "Older ones were not. Archive or remove the ones you no longer need (toft artifacts "
         f"find --type {LAKE_TABLE} --status {status}), then run the doctor again.",
     )

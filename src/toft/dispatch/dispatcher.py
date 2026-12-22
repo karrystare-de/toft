@@ -1409,6 +1409,16 @@ def tenant_archived(name: str, operation: str) -> HandlerError:
     )
 
 
+def refuse_changes(tenant: Tenant, operation: str) -> None:
+    """Refuse a change the Dispatcher's tier check does not see (an S0 operation that writes
+    when asked, a doctor's `--repair`) where it refuses any other: PERSONAL_READ_ONLY in
+    personal read from a tenant session, TENANT_ARCHIVED in an archived tenant."""
+    if tenant.read_only:
+        raise personal_read_only(tenant.name, operation)
+    if tenant.archived:
+        raise tenant_archived(tenant.name, operation)
+
+
 def _child_only(cls: type[Handler]) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,

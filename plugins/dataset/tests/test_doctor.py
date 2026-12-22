@@ -35,6 +35,7 @@ from .conftest import (
     contract,
     contract_rules,
     dataset_catalog,
+    drop,
     error,
     history,
     lake_folder,
@@ -73,10 +74,6 @@ def stored() -> list[tuple[str, str, str | None]]:
 
 def note_of(s: Any, table: str = "sales.orders") -> str | None:
     return shown(s, table)["note"]
-
-
-def drop(s: Any, table: str = "sales.orders") -> str:
-    return str(ok(s.dispatch("dataset.drop", table=table)).report["trash_id"])
 
 
 def empty_trash(s: Any) -> None:
@@ -975,7 +972,7 @@ def test_doctor_list_cut_warns(s, monkeypatch):
     monkeypatch.setattr(manage, "FIND_LIMIT", 2)
     (w,) = doctor(s).warnings
     assert w.code == "DOCTOR_LIST_CUT"
-    assert w.message == "only the 2 newest active lake_table artifacts were checked"
+    assert w.message == "only the 2 newest active lake_table artifacts were tested"
     assert "toft artifacts find --type lake_table" in w.hint
     fixed = doctor(s, repair=True)  # the part it read is fine: nothing live changes
     assert [w.code for w in fixed.warnings] == ["DOCTOR_LIST_CUT"]
