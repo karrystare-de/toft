@@ -254,10 +254,14 @@ toft runs cancel RUN_ID        # stop a running job, from any session or a termi
 ```
 
 A job whose main is gone is finished by the next session of its own tenant and environment
-that opens or makes a call (`runtimes.collect`), so its writes are recorded as its own: it reads the result the worker kept in the job's temp scope once, by
-ticket id, holds it against the grant record and applies its effects through the normal
-gates; two sessions finishing the same job apply them once. Until then the job's temp scope
-stays (every sweep skips it), and its session does not expire.
+that opens or makes a call (`runtimes.collect`), so its writes are recorded as its own: it
+takes over the job's temp scope with the files staged there, reads the result the worker kept
+in it, by ticket id, holds it against the grant record and applies its effects through the
+normal gates; two sessions finishing the same job apply them once. Until its end is taken the
+job's temp scope stays (every sweep skips it), and its session does not expire. The end comes
+last, so a session that dies on the way leaves the job to the next one, and what each effect
+gave is kept in the `job_effects` table until then: none is applied twice. `tries` counts the
+sessions that began since one last got further (the runtimes README says what 5 of them do).
 
 The trade-off: a crash of main no longer stops its jobs. Stop one with `toft runs cancel`.
 A cursor is not a job: it closes with its kernel.
@@ -269,7 +273,9 @@ The jobs table is written only through hidden, child-only steps of other modules
 |---|---|---|
 | `sessions.job_started` | runtimes | Writes a job's grant record as it starts. |
 | `sessions.job_ended` | runtimes | Takes a running job's end, once: `done`, `cancelled` or `lost`. |
-| `sessions.jobs_to_collect` | runtimes | The running jobs whose worker and main are both gone. |
+| `sessions.jobs_to_collect` | runtimes, storage | The running jobs whose worker and main are both gone: the ones a session finishes, and whose temp scopes it may take over. |
+| `sessions.job_finishing` | runtimes | A session begins to finish a job: one more try, and what the sessions before it applied. From here the job can't be cancelled. |
+| `sessions.job_effect_applied` | runtimes | Keeps what one effect of the job gave. |
 | `sessions.job_temps` | storage | The temp scopes of the running jobs, which every sweep keeps. |
 | `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |
 | `sessions.cancel_job` | runs | Takes the job's end (`cancelled`), writes its `stop` file, waits 5 s, then ends its worker and what it started. `NOT_A_RUNNING_JOB` for a run that is none. |
@@ -321,7 +327,7 @@ They are not runs (`recorded = False`): run history shows the calls, not their b
 |---|---|---|
 | `sessions.list` | S0 | Each open session: token, notebook, tenant, environment, when it opened, its last call, expiry, `expired`, `current` and `jobs` (each running job's run, operation and whether its worker runs: `running`, `gone` or `unknown`), the newest first; then each finished session that still holds a running job. |
 | `sessions.finish` | S0 | Finishes an open session whose process is gone (`toft sessions finish TOKEN`): its record, temp scopes and runs. |
-| `sessions.doctor` | S0 | Finishes every expired session whose process is gone and lists each (`--dry-run` only lists), and notes each running job no open session holds (`JOB_UNHELD`). `toft doctor` runs it. |
+| `sessions.doctor` | S0 | Finishes every expired session whose process is gone and lists each (`--dry-run` only lists), and notes each running job no open session holds (`JOB_UNHELD`) and each that ended and no session has finished (`JOB_NOT_FINISHED`). `toft doctor` runs it. |
 | `sessions.open` | S0, hidden | Records the session, or brings its environment up to date. |
 | `sessions.touch` | S0, hidden | Records a call: the last call and the new expiry. |
 | `sessions.close` | S0, hidden | Marks the session closed. |
@@ -355,6 +361,7 @@ tenant with no sessions yet leaves its `catalogs/` folder as it was.
 | `NOT_A_RUNNING_JOB` | `toft runs cancel` of a run that is no running job (it ended, or is a cursor). A conflict: the run is there, in another state. | `toft runs show RUN_ID`; the running jobs: `toft sessions list`. |
 | `JOB_NOT_FOUND` | A job's end was taken for a ticket no grant record names (its catalog was lost). A toft bug. | Report it; the jobs recorded now: `toft sessions list`. |
 | `JOB_UNHELD` (doctor's note) | A running job whose session a CLI command finished: no open session holds it. | Nothing: the next session finishes it once it ends. Stop it: `toft runs cancel RUN_ID`. |
+| `JOB_NOT_FINISHED` (doctor's note) | A job that ended after its kernel was gone, and that no session has finished: what it made is not in place yet. | Nothing: the next session of its environment finishes it, or an open one is doing so. If it stays, `toft storage doctor` names the lock file in the way. |
 | `FACADE_NAME_CLASH` | A module's command group is named like toft's own (`use`, `current`, `personal`, ...). | Rename the operations. |
 
 ## Tests

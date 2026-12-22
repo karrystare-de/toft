@@ -8,11 +8,15 @@ once, and the last one releases the lock and removes its file.
 
 Finishing a gone session claims its lock (`claim`): taken at once or not at all, and held
 by the finishing Dispatcher until it lets go (`unclaim`), so nobody else finishes, or
-resumes, that session meanwhile."""
+resumes, that session meanwhile. A step on what a gone session left (`while_gone`: a sweep's
+discard, a job's temp scope taken over) holds its lock the same way, for that step."""
 
 from __future__ import annotations
 
+import os
+import stat
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -21,7 +25,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import drop, try_lock, wait_for
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
-from toft.storage.temp_folders import SCOPES, SESSIONS, check_session
+from toft.storage.temp_folders import LEFTOVERS_LOCK, SCOPES, SESSION, SESSIONS, check_session
 
 LOCK_WAIT = 2.0  # seconds `hold` retries a lock a sweep is testing or a session releasing
 
@@ -131,6 +135,44 @@ def release(path: Path) -> None:
     drop(held.handle, path)
 
 
+def while_gone(tenant: TenantContext, owner: str | None, work: Callable[[], object]) -> bool:
+    """Run `work` holding the lock of session `owner` when nobody holds it, as it is gone;
+    False, and nothing run, when it is open in this process or another. No session can hold
+    the lock of an `owner` that is no session's id: nobody comes back for it."""
+    if owner is None or not SESSION.fullmatch(owner):
+        work()
+        return True
+    return while_free(tenant, lock_path(tenant, owner), work)
+
+
+def while_free(tenant: TenantContext, path: Path, work: Callable[[], object]) -> bool:
+    """Run `work` holding the lock on `path` in `temp/`, then let go of it and remove its
+    file; False, and nothing run, when this process or another holds it."""
+    if held_here(path):
+        return False
+    handle = take_free(tenant, path)
+    if handle is None:  # another process has it
+        return False
+    try:
+        work()
+    finally:
+        drop(handle, path)
+    return True
+
+
+def session_live(tenant: TenantContext, session: str) -> HandlerError:
+    """SESSION_LIVE: somebody holds the lock of `session`, so it is open, or being finished."""
+    where = "this process" if held_here(lock_path(tenant, session)) else "another process"
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "SESSION_LIVE",
+        f"session {session} is held in {where}: it is open there, or being finished",
+        "Only a session whose process is gone can be finished: close it where it runs "
+        "(s.close()), or restart that kernel first. toft sessions list shows the open "
+        "sessions.",
+    )
+
+
 def held_here(path: Path) -> bool:
     """Whether this process holds the lock at `path`: a session of its own that is open."""
     with _guard:
@@ -151,8 +193,9 @@ def _take(tenant: TenantContext, path: Path, session: str) -> IO[bytes]:
 
 
 def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
-    """The lock on `path` in `temp/sessions/`, or None when someone holds it. Release it with
-    `toft.core.locks.drop`."""
+    """The lock on `path` in `temp/` (a session's, or `temp/leftovers.lock`), or None when
+    someone holds it. Release it with `toft.core.locks.drop`. TEMP_LOCK_FAILED, naming the
+    file, when it can't be opened: a full disk, a folder in its place, a read-only file."""
     try:
         temp_folders.made(tenant, SESSIONS)
         # the temp scopes' folder too, as the session starts: a call's temp scope made and
@@ -162,10 +205,39 @@ def take_free(tenant: TenantContext, path: Path) -> IO[bytes] | None:
             temp_folders.made(tenant, SCOPES)
         return try_lock(path)
     except OSError as exc:
-        raise HandlerError(
-            ErrorCategory.RESOURCE,
-            "TEMP_LOCK_FAILED",
-            f"the session's lock could not be opened ({type(exc).__name__})",
-            f"Check free disk space and the permissions of {tenant.temp}, then run the "
-            "command again.",
-        ) from None
+        raise lock_failed(tenant, path, type(exc).__name__) from None
+
+
+def lock_failed(tenant: TenantContext, path: Path, why: str) -> HandlerError:
+    """TEMP_LOCK_FAILED: the lock at `path` can't be opened, for `why` (never the system's
+    own words)."""
+    name = f"temp/{path.relative_to(tenant.temp).as_posix()}"
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "TEMP_LOCK_FAILED",
+        f"the lock {name} could not be opened ({why})",
+        f"Remove {name} if it is a folder or a read-only file: toft makes it again. Else "
+        f"check free disk space and the permissions of {tenant.temp}. Then try again.",
+    )
+
+
+def unusable(tenant: TenantContext) -> list[tuple[Path, HandlerError]]:
+    """The lock files of `temp/` that no session can use, each with its TEMP_LOCK_FAILED: a
+    folder (or anything else that is no file) in one's place, or a file toft may not write."""
+    try:
+        folder = temp_folders.folder(tenant, SESSIONS)
+    except HandlerError:  # it leads elsewhere, which `storage.doctor` says of the folder
+        folder = None
+    names = [] if folder is None else sorted(os.listdir(folder.os_path_to_read()))
+    paths = [tenant.temp / SESSIONS / name for name in names if name.endswith(".lock")]
+    found = []
+    for path in (tenant.temp / LEFTOVERS_LOCK, *paths):
+        writable = os.access(path, os.W_OK)
+        try:  # after: one that is still there now was no lock its session just removed
+            is_file = stat.S_ISREG(os.stat(path).st_mode)
+        except OSError:
+            continue
+        if not (is_file and writable):
+            why = "it is read-only" if is_file else "it is no file"
+            found.append((path, lock_failed(tenant, path, why)))
+    return found

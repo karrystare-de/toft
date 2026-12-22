@@ -2,7 +2,9 @@
 thrown away by storage's hidden, child-only operations (the design, "Temp scopes").
 
 Each temp scope belongs to the module it was made for and the session that made it, which
-holds its session lock (`temp_locks`) until storage shuts down with it. A row is written
+holds its session lock (`temp_locks`) until storage shuts down with it. One thing changes
+its session: a job outlives the kernel that started it, and the session that finishes it once
+both are gone takes its temp scope over (`take_over`), to move what it staged. A row is written
 before its folder and deleted after it, so a crash leaves a row for the sweep
 (`temp_sweep`), never a folder nobody knows about. Everything is deleted through scoped paths
 (`tree`). A folder the OS will not delete yet (a file still open on Windows) keeps its row,
@@ -12,6 +14,7 @@ marked `discard_failed` with the problem (`temp_problems`), for the next sweep;
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +22,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
-from toft.storage import temp_folders, tree
+from toft.storage import temp_folders, temp_locks, tree
 from toft.storage.catalog import ScopeRow, StorageCatalog, TempRow, now
 from toft.storage.scopes import temp_managed, tree_size, validate_text
 from toft.storage.temp_folders import NAME, SCOPES, checked, folder_of
@@ -39,8 +42,8 @@ def not_this_session(message: str) -> HandlerError:
     )
 
 
-def check_use(row: TempRow, caller: str | None, session: str) -> None:
-    """Refuse temp scope `row` to anyone but the module it was made for, in its session."""
+def refuse_other_module(row: TempRow, caller: str | None) -> None:
+    """SCOPE_OWNED for any module but the one temp scope `row` was made for."""
     if row.made_for != caller:
         raise HandlerError(
             ErrorCategory.PERMISSION,
@@ -49,6 +52,11 @@ def check_use(row: TempRow, caller: str | None, session: str) -> None:
             "Only the module a temp scope was made for uses or discards it; the session's "
             "sweep removes the rest.",
         )
+
+
+def check_use(row: TempRow, caller: str | None, session: str) -> None:
+    """Refuse temp scope `row` to anyone but the module it was made for, in its session."""
+    refuse_other_module(row, caller)
     if row.session_id != session:
         raise not_this_session(f"temp scope {row.name} belongs to another session")
 
@@ -115,6 +123,21 @@ def discard(
         return problem
     cat.removed(row.name)
     return None
+
+
+def take_over(cat: StorageCatalog, tenant: TenantContext, row: TempRow, session: str) -> bool:
+    """Make temp scope `row` the scope of `session`, whose lock the caller holds; False when
+    it is gone. The session it belongs to must be gone (SESSION_LIVE, and nothing changed):
+    its lock is held as the row changes hands, so a sweep never discards it meanwhile, and of
+    two sessions at once the second finds it the first one's."""
+    now_owned: TempRow | None = row
+    while now_owned is not None and now_owned.session_id != session:
+        owner = now_owned.session_id
+        hand = functools.partial(cat.hand_temp, row.name, owner, session)
+        if not temp_locks.while_gone(tenant, owner, hand):
+            raise temp_locks.session_live(tenant, str(owner))
+        now_owned = cat.temp(row.name)  # this session's now, or who had it meanwhile
+    return now_owned is not None
 
 
 def show(tenant: TenantContext, scope: ScopeRow, row: TempRow, size: bool) -> dict[str, Any]:

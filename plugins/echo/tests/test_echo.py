@@ -37,6 +37,7 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
         "echo.say",
         "echo.secret",
         "echo.sneak",
+        "echo.stage",
         "echo.stdin",
         "echo.token",
         "echo.wait",
@@ -50,6 +51,17 @@ def test_echo_registers_and_every_operation_runs_in_a_runtime():
     text, shout = describe(handlers["echo.say"].params_cls)
     assert (text.name, text.type, text.required, text.positional) == ("text", str, True, True)
     assert (shout.name, shout.type, shout.required) == ("shout", bool, False)
+
+
+def test_echo_stage_moves_a_file_or_a_folder_of_files_into_a_scope():
+    with inline_session(modules=(toft_echo.MODULE,)) as s:
+        s.dispatch("storage.create", scope="raw", classification="internal").raise_for_error()
+        one = s.dispatch("echo.stage", to_scope="raw", to_name="a.txt", text="A")
+        assert one.status is Status.SUCCESS, one.errors
+        assert [f["to_name"] for f in one.report["files"]] == ["a.txt"]
+        two = s.dispatch("echo.stage", to_scope="raw", to_name="b.txt", text="B", folder=True)
+        assert two.status is Status.SUCCESS, two.errors
+        assert two.report["effects"][0]["written"] == ["b.txt", "second.txt"]
 
 
 def test_echo_say_says_the_text_back_inline():

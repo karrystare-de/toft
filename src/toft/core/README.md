@@ -604,7 +604,9 @@ makes or removes a file any other way.
   with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
   beside the file, then moved into place in one rename. `open("w")` replaces what is there;
   `open("x")` writes only where nothing is (`FileExistsError`), also when a file came while
-  this one was written. `replace_from(staged)` and `create_from(staged)` move a staged file or
+  this one was written. `open("rb", shared=True)` lets others move or remove the file while
+  it is read, on Windows too, as POSIX does (a job's log, in a temp scope that goes when its
+  call ends). `replace_from(staged)` and `create_from(staged)` move a staged file or
   folder in the same two ways; for many files, `HeldFolders().of(path)` holds each folder
   from one file to the next (`.move_in(source, path.name, new=True)`, `.create(path.name)`),
   which finds its real place once. `open("a")` or
