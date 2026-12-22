@@ -322,8 +322,8 @@ def verdict_counts(verdicts: Sequence[core_rules.Verdict]) -> dict[str, int]:
 def rule_places(
     verdicts: Sequence[core_rules.Verdict], picked: Sequence[core_rules.Verdict]
 ) -> str:
-    """`picked` of a contract's `verdicts` (the first few), as a message names them: by place
-    and kind, with a count (`rule 2 (unique): 3 violations`). A contract is stored, and a
+    """`picked` of a call's `verdicts` (the first few), as a message names them: by place and
+    kind, with a count (`rule 2 (unique): 3 violations`). Run history keeps messages, and a
     rule's name, bound or list may hold a value, so none is repeated."""
     places = {id(v): n for n, v in enumerate(verdicts, 1)}
     shown = [f"rule {places[id(v)]} ({v.type}): {_count(v)}" for v in picked[:_SHOWN]]
@@ -336,12 +336,6 @@ def _count(verdict: core_rules.Verdict) -> str:
     if verdict.detail is not None:
         return verdict.detail.partition(",")[0]
     return f"{verdict.violations} violation{'s' * (verdict.violations != 1)}"
-
-
-def rule_labels(verdicts: Sequence[core_rules.Verdict]) -> str:
-    """The rules' labels and violation counts (the first few): never a value from a row."""
-    shown = [f"{v.rule} ({v.detail or f'{v.violations} violations'})" for v in verdicts[:_SHOWN]]
-    return _few(shown, len(verdicts))
 
 
 def _few(shown: Sequence[str], count: int) -> str:

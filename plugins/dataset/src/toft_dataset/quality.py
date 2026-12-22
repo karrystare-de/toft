@@ -39,7 +39,6 @@ from toft_dataset.rulesets import (
     failed_rules,
     given_rules,
     relationship_targets,
-    rule_labels,
     rule_places,
     rules_forms,
     rules_in_file,
@@ -137,7 +136,7 @@ class Check(DatasetHandler):
             kept=kept,
         )
         level = strictest(found.level, *tested.levels)
-        return _outcome(found.ref.name, version, verdicts, level, kept=kept)
+        return _outcome(found.ref.name, version, verdicts, level)
 
 
 class Reconcile(DatasetHandler):
@@ -282,25 +281,21 @@ def _outcome(
     version: int,
     verdicts: Sequence[core_rules.Verdict],
     level: Classification,
-    *,
-    kept: bool,
 ) -> Outcome:
     """The verdicts as an outcome: FAILED (returned, so the report stays) when an error-level
-    rule failed, a warning for each failed warn-level rule. A message names a rule the caller
-    gave by its label, and one of a contract (`kept`) by its place and kind."""
+    rule failed, a warning for each failed warn-level rule. A message names a rule by its
+    place and kind (`rule_places`)."""
     errors, warned = failed_rules(verdicts), warned_rules(verdicts)
-
-    def named(picked: Sequence[core_rules.Verdict]) -> str:
-        return rule_places(verdicts, picked) if kept else rule_labels(picked)
-
     return Outcome(
         status=Status.FAILED if errors else Status.SUCCESS,
         report={"table": table, "version": version, "verdicts": [v.to_dict() for v in verdicts]},
         warnings=tuple(
-            _warning(named([v]), try_rules(table) if v.detail == UNABLE else _SAMPLES)
+            _warning(
+                rule_places(verdicts, [v]), try_rules(table) if v.detail == UNABLE else _SAMPLES
+            )
             for v in warned
         ),
-        errors=(_failure(len(errors), named(errors)),) if errors else (),
+        errors=(_failure(len(errors), rule_places(verdicts, errors)),) if errors else (),
         metrics=verdict_counts(verdicts),
         classification=level,
     )

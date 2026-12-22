@@ -212,7 +212,7 @@ arithmetic (`id + 1` is refused). A bad expression is
 `DatasetConfig.sample_rows` (20; 0 to 1000) violating rows in `sample`. Samples are JSON-safe:
 decimals are text, dates and times ISO text, bytes hex. A failed error-level rule fails the
 call with `RULE_FAILED` (exit 1), but the report keeps every verdict; the message names the
-rules and their counts only, never a value. A failed warn-level rule is a `RULE_WARNING`, and
+rules by place and kind (`rule 2 (unique): 3 violations`), never by a name or a value. A failed warn-level rule is a `RULE_WARNING`, and
 the call succeeds. The result is as strict as the strictest of the table's lake and its
 relationship targets' lakes.
 

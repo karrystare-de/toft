@@ -4047,8 +4047,10 @@ The expression language and the rule engine in `toft.core`.
   `__to_N`, and close it on every path.
 - **A failed check is returned, not raised.** An error-level rule that fails gives
   `Outcome(status=FAILED, report, errors=(RULE_FAILED,))`: the Dispatcher drops the report of a
-  raised error, and the verdicts are the point. `RULE_FAILED` (`CONFLICT`) names the rules'
-  labels and violation counts (never a value); the sample rows are in `report["verdicts"]`. A
+  raised error, and the verdicts are the point. `RULE_FAILED` (`CONFLICT`) names the rules
+  by place and kind, with violation counts, as `CONTRACT_FAILED` does *(ticket 34's review)*:
+  a rule's name may hold a value, so no message repeats it and run history keeps `<1 value>`
+  for it, as for its bounds. Names and sample rows are in `report["verdicts"]`. A
   failed `warn`-level rule is a `RULE_WARNING` and the call succeeds. The CLI prints a failed
   call's report (stdout) beside its errors (stderr) and exits 1; `s.dataset.check(...)` raises
   `OperationError` whose `.result.report["verdicts"]` holds them.

@@ -117,11 +117,11 @@ def test_every_invalid_rules_has_hint(rules):
     assert exc.value.hint
 
 
-def test_refusal_names_the_rule_by_number_and_name():
+def test_a_refusal_names_the_rule_by_its_place_and_type_not_by_its_name():
     rules = [{"type": "not_null", "column": "id"}, {"type": "range", "column": "a", "name": "pos"}]
     with pytest.raises(HandlerError) as exc:
         load_rules(rules)
-    assert "rule 2" in exc.value.message and "pos" in exc.value.message
+    assert "rule 2 (range)" in exc.value.message and "pos" not in exc.value.message
 
 
 def test_unknown_rule_type_suggests_close_name():
@@ -185,7 +185,7 @@ def test_an_expect_rule_with_a_variable_is_refused_when_the_rules_load():
 def test_an_unknown_function_names_the_allowed_ones():
     with pytest.raises(ExpressionError) as exc:
         load_rules([{"type": "expect", "expr": "evil(amount) > 1", "name": "positive"}])
-    assert "rule 1 (expect, positive)" in exc.value.message
+    assert "rule 1 (expect): " in exc.value.message
     assert "trim" in exc.value.hint and "coalesce" in exc.value.hint
 
 
@@ -507,17 +507,17 @@ def test_sql_rule_refused_when_not_one_select():
         with pytest.raises(HandlerError) as exc:
             _run([{"type": "sql", "sql": "SELECT 1"}], FakeConnection(types=types))
         assert exc.value.code == "INVALID_RULES" and exc.value.hint
-        assert exc.value.message.startswith("1:sql: ")
+        assert exc.value.message.startswith("rule 1 (sql): ")
 
 
-def test_binder_exception_becomes_invalid_rules_with_the_label():
+def test_binder_exception_becomes_invalid_rules_with_the_rule_s_place():
     err = BinderException('Binder Error: Referenced column "amout" not found in FROM clause!\nmore')
     con = FakeConnection(fail=("count(*) FROM (", err))
     with pytest.raises(HandlerError) as exc:
         _run([{"type": "not_null", "column": "amout", "name": "has-amount"}], con)
     assert exc.value.code == "INVALID_RULES"
     assert exc.value.message == (
-        'has-amount: Binder Error: Referenced column "amout" not found in FROM clause!'
+        'rule 1 (not_null): Binder Error: Referenced column "amout" not found in FROM clause!'
     )
     assert "amount" in exc.value.hint  # close names from DESCRIBE
 
@@ -526,7 +526,7 @@ def test_long_binder_message_is_cut():
     con = FakeConnection(fail=("count(*) FROM (", BinderException("x" * 1000)))
     with pytest.raises(HandlerError) as exc:
         _run([{"type": "sql", "sql": "SELECT 1"}], con)
-    assert len(exc.value.message) <= len("1:sql: ") + 300 and exc.value.hint
+    assert len(exc.value.message) <= len("rule 1 (sql): ") + 300 and exc.value.hint
 
 
 def test_permission_exception_is_the_sandbox_refusal():
@@ -545,7 +545,7 @@ def test_other_driver_error_keeps_no_row_value():
         _run([{"type": "not_null", "column": "id"}], con)
     assert exc.value.code == "SQL_ERROR"
     assert SENTINEL not in exc.value.message + (exc.value.hint or "")
-    assert exc.value.message.startswith("1:not_null: ")
+    assert exc.value.message.startswith("rule 1 (not_null): ")
 
 
 def test_describe_failure_is_a_safe_error():
@@ -555,21 +555,23 @@ def test_describe_failure_is_a_safe_error():
     assert SENTINEL not in exc.value.message
 
 
-def test_expression_error_from_compile_is_labelled():
+def test_expression_error_from_compile_names_the_rule_s_place():
     with pytest.raises(HandlerError) as exc:
         _run([{"type": "expect", "expr": "nope > 1"}])
-    assert exc.value.code == "EXPRESSION_INVALID" and exc.value.message.startswith("1:expect: ")
+    assert exc.value.code == "EXPRESSION_INVALID" and exc.value.message.startswith(
+        "rule 1 (expect): "
+    )
     assert exc.value.hint
 
 
-def test_sql_rule_parse_error_is_invalid_rules_with_label_and_rule_hint():
+def test_sql_rule_parse_error_is_invalid_rules_with_its_place_and_rule_hint():
     class _Parsing(FakeConnection):
         def extract_statements(self, sql):
             raise ParserException("Parser Error: syntax error at or near FORM")
 
     with pytest.raises(HandlerError) as exc:
         _run([{"type": "sql", "sql": "SELECT * FORM data", "name": "bad"}], _Parsing())
-    assert exc.value.code == "INVALID_RULES" and exc.value.message.startswith("bad: ")
+    assert exc.value.code == "INVALID_RULES" and exc.value.message.startswith("rule 1 (sql): ")
     assert "`data`" in exc.value.hint
 
 
@@ -588,7 +590,7 @@ def test_a_rule_that_cannot_run_is_named_by_its_place_with_none_of_its_words():
     refused = FakeConnection(fail=("SELECT 1", PermissionException("read_csv /etc/x")))
     with pytest.raises(RuleNotRun) as exc:
         _run(rules, refused)
-    assert exc.value.safe and exc.value.message == f"{SENTINEL}: {exc.value.safe}"
+    assert exc.value.safe and exc.value.message == f"rule 2 (sql): {exc.value.safe}"
     copy = pickle.loads(pickle.dumps(exc.value))
     assert (copy.code, copy.message) == (exc.value.code, exc.value.message)
 

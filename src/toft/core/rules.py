@@ -41,9 +41,10 @@ from toft.core.sql import (
 INVALID_RULES = "INVALID_RULES"
 MESSAGE_CHARS = 300
 DATA = "data"  # the view a `sql` rule reads
-# what a rule holds of the data (values, bounds, an expression, SQL): a params field of
-# rules keeps how many in run history, never the values (`bound_keys`)
-BOUND_KEYS = ("values", "min", "max", "expr", "sql")
+# what a rule holds of the data (values, bounds, an expression, SQL), and its name, which may:
+# a params field of rules keeps how many in run history, never the values (`bound_keys`), and
+# no message repeats the name (`_who`)
+BOUND_KEYS = ("name", "values", "min", "max", "expr", "sql")
 
 
 class RuleType(StrEnum):
@@ -479,14 +480,14 @@ def label(place: int, rule: Mapping[str, Any]) -> str:
 
 
 class RuleNotRun(HandlerError):
-    """A rule `evaluate` could not run. The message starts with the rule's label, and may
-    repeat the rule in the database's words. A caller that must keep nothing of the rule's own
-    (a stored contract's; a name, a bound or its SQL may hold a value) names it by its `place`
+    """A rule `evaluate` could not run. The message names it (`_who`), and may repeat its SQL
+    or expression in the database's words. A caller that must keep nothing of the rule's own (a
+    stored contract's: a bound or its SQL may hold a value) names it by its `place`
     (from 1) and its type, and says `safe`, "" when all there is to say repeats the rule, and
     `safe_hint`."""
 
     def __init__(self, exc: HandlerError, place: int, rule: Mapping[str, Any]) -> None:
-        super().__init__(exc.category, exc.code, f"{label(place, rule)}: {exc.message}", exc.hint)
+        super().__init__(exc.category, exc.code, f"{_who(place, rule)}: {exc.message}", exc.hint)
         self.place, self.rule = place, rule
         self.safe = "" if exc.code in (INVALID_RULES, dsl.EXPRESSION_INVALID) else exc.message
         self.safe_hint = (exc.hint or "").removesuffix(SEE_MESSAGE).rstrip()
@@ -678,8 +679,9 @@ def _text_error_hint(line: str, kind: str, columns: Mapping[str, str]) -> str:
 
 
 def _who(n: int, rule: Mapping[str, Any]) -> str:
-    name = rule.get("name")
-    return f"rule {n} ({rule['type']}{f', {name}' if isinstance(name, str) and name else ''})"
+    """A rule as a message names it: by its place (from 1) and type. Its name is what the user
+    typed, and messages are kept in run history."""
+    return f"rule {n} ({rule['type']})"
 
 
 def _invalid(message: str, hint: str) -> HandlerError:
