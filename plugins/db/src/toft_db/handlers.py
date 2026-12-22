@@ -371,7 +371,7 @@ class Download(Handler):
     def plan(cls, params: DownloadParams, planner: Planner) -> None:
         dry_run = params.dry_run or planner.call_dry_run
         platform, checked = planned_profile(params, planner, dry_run=dry_run)
-        downloads.validate(params, run_id=planner.run_id, now=planner.planned_at)
+        downloads.validate(params)
         if params.sql is not None:
             screen_sql(params.sql, platform.name)
         validate_binds(params.binds, sql=params.sql, platform=platform.name)
