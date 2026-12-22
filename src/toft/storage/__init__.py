@@ -14,6 +14,7 @@ from toft.storage import (
     reading,
     updating,
     writing,
+    writing_many,
 )
 from toft.storage.catalog import ARTIFACT_TYPES
 from toft.storage.configs import StorageConfig
@@ -21,6 +22,7 @@ from toft.storage.configs import StorageConfig
 HANDLERS = (
     handlers.HANDLERS
     + writing.HANDLERS
+    + writing_many.HANDLERS
     + reading.HANDLERS
     + copying.HANDLERS
     + projects.HANDLERS

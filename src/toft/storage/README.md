@@ -158,6 +158,38 @@ The tests come in this order, so a dry run says what the write would:
 gate and folder rules, and reports whether it `created` the folder; a folder another program
 holds (Windows) is `RESOURCE_BUSY` for both, with nothing made.
 
+### Many files in one call
+
+`storage.write_files` moves many staged files into a scope in one call, for a module that
+unpacks or gathers many at once (`files.unpack`). It is hidden: the CLI and the facades leave
+it out.
+
+```python
+context.dispatch(
+    "storage.write_files",
+    scope="work/q3",
+    dir="in/2026",
+    names=["a.csv", "d/b.csv"],  # each file's path under `dir`
+    staged=str(folder_in_my_temp_scope),  # holds each file at its name
+    classification="internal",
+)
+```
+
+It takes `write_file`'s tests in the same order, each for every file before the next, so a
+call that is refused has written nothing: every name (`INVALID_NAME`, saying which by its
+place), the gate, the level, every target (`FILE_EXISTS`, whose hint offers `--if-exists` or
+an empty folder, as each file keeps its own path; `NOT_A_FOLDER`), two names for one file or
+a file another name needs as a folder (`INVALID_PARAMS`), and every staged file
+(`NOT_STAGED`, `FILE_NOT_FOUND`; one a skip leaves alone is not needed). Then it moves them
+one by one. A failure once one is written makes the call **partial**: what was written stays,
+listed in `written`, and the hint says how to trash it or carry on with `--if-exists skip`.
+A failure before that fails the call, and a full disk is `DISK_FULL`.
+
+The report has `written` and `skipped` (paths in the scope), `written_count`,
+`skipped_count` and `bytes`; run history keeps the counts and `bytes`, and `names` as how many
+there were. `dry_run=True` needs no staged files and adds `actions`, what each file's write
+would do. Moving 2,000 files takes about 10 seconds on Windows, testing them under one.
+
 ## Copying in
 
 `copy-in` brings a file or folder in, from outside toft or from another scope:

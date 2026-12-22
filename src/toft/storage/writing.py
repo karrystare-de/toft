@@ -300,10 +300,13 @@ def too_long(exc: OSError, relative: str) -> HandlerError | None:
     )
 
 
-def written(path: ScopedPath, write: Callable[[ScopedPath], None]) -> None:
-    """Run `write(path)` once the folders above `path` are made; on failure they go again,
+def written(
+    path: ScopedPath, write: Callable[[ScopedPath], None], *, folders_made: bool = False
+) -> None:
+    """Run `write(path)` once the folders above `path` are made (not looked for again with
+    `folders_made`: an earlier file of the same call went there); on failure they go again,
     and a path too long is PATH_TOO_LONG, a file another program holds RESOURCE_BUSY."""
-    made = make_folders_for(path)
+    made = [] if folders_made else make_folders_for(path)
     try:
         write(path)
     except BaseException as exc:
@@ -375,6 +378,25 @@ def staged_error(message: str) -> HandlerError:
     )
 
 
+def in_temp(
+    cat: StorageCatalog | None, tenant: TenantContext, staged: object, session: str, what: str
+) -> ScopedPath:
+    """`staged`, an OS path, as a path inside a temp scope of `session`, judged on its real
+    path (links followed, `..` and short names resolved); NOT_STAGED for any other, which is
+    not `what` (`a file`, `a folder`)."""
+    if not isinstance(staged, str) or not staged:
+        raise staged_error("`staged` is not a path")
+    root = os.path.realpath(tenant.temp / SCOPES)
+    real = os.path.realpath(staged)
+    inside = os.path.normcase(real).startswith(os.path.normcase(root.rstrip(os.sep)) + os.sep)
+    parts = Path(os.path.relpath(real, root)).parts if inside else ()
+    row = cat.temp(parts[0]) if cat is not None and parts else None
+    if row is None or row.session_id != session:
+        raise staged_error(f"`staged` is not {what} inside a temp scope of this session")
+    path, _ = temp.scoped(tenant, row, "/".join(parts[1:]), writable=True)
+    return path
+
+
 def is_regular_file(path: Path) -> bool:
     """Whether `path` is a regular file as itself: never a link, a junction or a folder."""
     try:
@@ -383,6 +405,11 @@ def is_regular_file(path: Path) -> bool:
         if exc.errno in (errno.ENOENT, errno.ENOTDIR):
             return False
         raise
+    return regular_file(found)
+
+
+def regular_file(found: os.stat_result) -> bool:
+    """Whether what `lstat` found is a regular file: no link, junction or folder."""
     return stat.S_ISREG(found.st_mode) and not getattr(found, "st_reparse_tag", 0)
 
 
@@ -392,26 +419,36 @@ def staged_file(
     """`staged`, an OS path, as a regular file inside a temp scope of `session`, judged on
     its real path (links followed, `..` and short names resolved): NOT_STAGED for any other
     path, FILE_NOT_FOUND when it is missing. The path given back reads it and moves it."""
-    if not isinstance(staged, str) or not staged:
-        raise staged_error("`staged` is not a path")
-    root = os.path.realpath(tenant.temp / SCOPES)
-    real = os.path.realpath(staged)
-    inside = os.path.normcase(real).startswith(os.path.normcase(root.rstrip(os.sep)) + os.sep)
-    parts = Path(os.path.relpath(real, root)).parts if inside else ()
-    row = cat.temp(parts[0]) if cat is not None and len(parts) >= 2 else None
-    if row is None or row.session_id != session:
-        raise staged_error("`staged` is not a file inside a temp scope of this session")
-    path, _ = temp.scoped(tenant, row, "/".join(parts[1:]), writable=True)
+    path = in_temp(cat, tenant, staged, session, "a file")
+    if not path.relative:
+        raise staged_error("`staged` is a temp scope's own folder, not a file in it")
     if not is_regular_file(path.os_path_itself()):
-        if path.exists() and not path.is_file():
-            raise staged_error("`staged` is not a regular file (a folder, or a link)")
-        raise HandlerError(
-            ErrorCategory.NOT_FOUND,
-            "FILE_NOT_FOUND",
-            "the staged file does not exist",
-            "Stage the file in the call's temp scope before writing it.",
-        )
+        raise not_regular(path)
     return path
+
+
+def staged_folder(
+    cat: StorageCatalog | None, tenant: TenantContext, staged: object, session: str
+) -> ScopedPath:
+    """`staged`, an OS path, as a folder in a temp scope of `session` (the temp scope's own
+    folder too), judged as `staged_file` judges a file: NOT_STAGED for anything else."""
+    path = in_temp(cat, tenant, staged, session, "a folder")
+    if not path.is_dir():
+        raise staged_error("`staged` is not a folder")
+    return path
+
+
+def not_regular(path: ScopedPath) -> HandlerError:
+    """Why `path`, a staged file that is no regular one, is refused: NOT_STAGED for a folder
+    or a link, FILE_NOT_FOUND when it is missing."""
+    if path.exists() and not path.is_file():
+        return staged_error("`staged` is not a regular file (a folder, or a link)")
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "FILE_NOT_FOUND",
+        "the staged file does not exist",
+        "Stage the file in the call's temp scope before writing it.",
+    )
 
 
 # -- the operations ------------------------------------------------------------------------

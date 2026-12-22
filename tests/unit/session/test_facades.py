@@ -11,11 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 import toft
 from toft import modules
-from toft.api import Item, OperationError, Rows
+from toft.api import Item, OperationError, Previewed, Rows
 from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
@@ -32,6 +33,8 @@ from toft.dispatch import (
 from toft.session import Session
 
 from .conftest import MANAGING, PROBE
+
+MOVED = "storage.write_parquet moved: use files.write (s.files.write(table, ...))"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -311,6 +314,21 @@ class Give(Handler):
         return Outcome(value=[request.params.name])
 
 
+class Look(Handler):
+    """Look at what is kept: a report, and with rows to show a preview of them."""
+
+    name = "shelf.look"
+    module = "shelf"
+    params_cls = KeepParams
+    safety_tier = "S0"
+    returns = Returns.PREVIEW
+
+    def on_handle(self, request: Request) -> Outcome:
+        name = request.params.name
+        table = None if name == "blob" else pa.table({"code": ["007", "<b>"], "n": [1, 2]})
+        return Outcome(report={"name": name, "level": "internal"}, value=table)
+
+
 WRAPPED: list[Any] = []
 
 
@@ -328,7 +346,7 @@ class Shelf:
         return self._generic.give(name=name)
 
 
-SHELF = ModuleSpec("shelf", ModuleConfig, (Keep, Give), facade=Shelf)
+SHELF = ModuleSpec("shelf", ModuleConfig, (Keep, Give, Look), facade=Shelf)
 
 
 @pytest.fixture
@@ -365,3 +383,38 @@ def test_an_operation_that_returns_a_value_gives_it_or_its_report_when_it_has_no
     report = s.shelf.give(name="report")
     assert isinstance(report, Item) and report.name == "report"
     assert inspect.signature(s.shelf.give).return_annotation == "pyarrow.Table"
+
+
+def test_a_report_with_a_preview_shows_both(home, shelf):
+    """An operation that gives a preview (`Returns.PREVIEW`): the report, then the preview;
+    the item is the report's, and `to_arrow()` the preview."""
+    with toft.init() as s:
+        got = s.shelf.look(name="a")
+        assert isinstance(got, Previewed) and isinstance(got, Item)
+        assert got.name == "a" and dict(got) == {"name": "a", "level": "internal"}
+        assert got.to_arrow().column("n").to_pylist() == [1, 2]
+        assert got.to_arrow() is got.result.value
+        report, preview = repr(got).split("\n\n", 1)
+        assert "level: internal" in report and "007" not in report
+        assert [line.split() for line in preview.splitlines()] == [
+            ["code", "n"], ["007", "1"], ["<b>", "2"],
+        ]  # fmt: skip
+        html = got._repr_html_()
+        assert html.index("level") < html.index("007") and html.count("<table>") == 2
+        assert "&lt;b&gt;" in html and "<b>" not in html
+        assert inspect.signature(s.shelf.look).return_annotation is Previewed
+
+        blob = s.shelf.look(name="blob")  # nothing to show: the report alone
+        assert blob.to_arrow() is None and "\n\n" not in repr(blob)
+        assert blob._repr_html_().count("<table>") == 1
+
+
+def test_a_method_that_moved_says_where(home):
+    """storage.write_parquet was debox's: files.write took its place."""
+    with toft.init() as s:
+        with pytest.raises(AttributeError) as raised:
+            s.storage.write_parquet  # noqa: B018
+        assert str(raised.value) == MOVED
+        assert "write_parquet" not in dir(s.storage)
+        with pytest.raises(AttributeError, match="write_file"):
+            s.storage.write_fil  # noqa: B018 (any other name still gets the close one)

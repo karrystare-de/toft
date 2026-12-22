@@ -183,7 +183,8 @@ its name, module, safety tier, one-line help (the docstring's first line), `para
 `needs_tenant`, `hidden`, `child_only`, `runs_in`, `dry_run` (whether its params take
 one), and `returns`: a `Returns`, what the call gives beside its report (`REPORT`, the
 default; a fetch's `VALUE`, its Arrow table; `fetch_many`'s `CURSOR`, an open cursor whose
-first batch is the value). The CLI's help, shell completion and the facades' signatures read it, and leave out
+first batch is the value; `PREVIEW`, a table to show after the report, such as `files.show`'s
+first rows, or no value when there is nothing to show). The CLI's help, shell completion and the facades' signatures read it, and leave out
 the hidden and child-only operations.
 
 `Dispatcher.register(spec)` refuses a spec that breaks a rule, registers nothing of it, and

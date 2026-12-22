@@ -1173,52 +1173,44 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
 
 ### `storage.write_files`
 
-Many staged files in one call (Task 24b fix round 1: `files.unpack` made two `write_file`
-child runs per member, 4,002 for 2,000 members). Hidden: modules call it, the CLI and the
-facades leave it out.
+Many staged files in one call: a `write_file` child per member would make `files.unpack` two
+runs per member, 4,002 for 2,000 members. Hidden: modules call it, the CLI and the facades
+leave it out.
 - Params: `scope`, `names` (each file's path under `dir`), `dir=""`, `staged` (internal: a
   folder in the caller's temp scope holding each file at its name, needed unless
   `dry_run`), `if_exists`, `allow_classification`, `classification` (internal) and
   `dry_run`.
-- **Every target is checked before the first write**, with `write_file`'s own code: the
-  names (`INVALID_NAME`, `write_file`'s `check_names`), the gate (an owned scope
-  `SCOPE_OWNED`, a lake `LAKE_READ_ONLY`, a link out of the scope `PATH_OUTSIDE_SCOPE`), the
-  level (`CLASSIFICATION_BLOCKED`), `write_action` (`FILE_EXISTS`,
-  `NOT_A_FOLDER`, a skip). Each file keeps its own path, so `FILE_EXISTS` offers no free
-  names (final fix round): its hint names `if_exists` ('overwrite' or 'skip') and writing
-  into an empty folder, or, for a folder in a file's place (which no `if_exists` passes),
-  moving the folder or writing into an empty one. Two names for one file (`x/../a.csv`, or `A.CSV` where case does
-  not matter, by the gate's real name) and a name that is a file and a folder of another are
-  `INVALID_PARAMS`. Then each staged file to write must be inside `staged` (`NOT_STAGED`;
-  `staged` itself must be a folder of a temp scope of the session) and exist
-  (`FILE_NOT_FOUND`). A refusal names the file's path in the scope; nothing is written.
-  The gate and the level judge a file by its folder (the scope holding it, its owner, a
-  link on the way, another tenant), so they run once per folder: once per file took 4 ms on
-  Windows, 8 s for 2,000 files. A file takes the whole gate where its own name could change
-  the answer: when the name is a scope's (a lake or a nested scope, whether its folder is
-  there or was deleted by hand; the scope names are read once per call), when the file is
-  itself a link, or when its last name is not a plain one (`..`, a drive). So a call refuses
-  exactly what `write_file` would for each name (fix round 2; a test compares the two).
-  Shortcut (fix round 3, in `_Places`' docstring): the scope set and the per-folder
-  results are taken once per call, so a scope created, deleted, re-levelled or made a lake
-  during a long call is not seen. Upgrade if another writer can change scopes during a
-  call: a cheap fingerprint of the scopes taken with them and compared just before the
-  moves, re-gating every file if it changed.
-- **Then each file is moved into place** by `write_atomic` with `write_file`'s staged mover
-  (the hash left out: the report has none). A failure once a file is written is `PARTIAL`:
-  the error keeps its code and category (a plain `OSError` is `WRITE_FAILED`), its message
-  adds "N files before it were written", and its hint starts "Trash them with toft storage
-  trash SCOPE PATH (each path in `written`), or keep them and run the call again with
-  --if-exists skip". Nothing is deleted (A8). A failure before any write is the error as it
-  is; a path too long is `PATH_TOO_LONG`, as for `write_file`.
-- `dry_run=True` runs every check (and the staged files', when `staged` is given) and writes
+- **Every target is tested before the first write**, with `write_file`'s own code and in its
+  order, each step for every file before the next *(ticket 36)*: the names (`INVALID_NAME`,
+  naming the file by its place among the names), the gate (`SCOPE_OWNED`, `LAKE_READ_ONLY`,
+  `RUNTIME_MANAGED`, `TEMP_MANAGED`; a name or a link that leaves the folder
+  `PATH_OUTSIDE_SCOPE`), the level (`CLASSIFICATION_BLOCKED`) and `write_action`
+  (`FILE_EXISTS`, `NOT_A_FOLDER`, a skip). No scope lies inside another, so the scope's gate
+  and level are asked once. Each file keeps its own path, so `FILE_EXISTS` offers no free
+  names: its hint names `if_exists` and writing into an empty folder, or, for a folder in a
+  file's place (which no `if_exists` passes), moving the folder. Two names for one file (in
+  another case where case does not matter, an accent written two ways, or through a link that
+  stays in the scope) and a name that is a file and a folder of another are `INVALID_PARAMS`.
+  Then each staged file to write must be a regular file inside `staged` (`NOT_STAGED`;
+  `staged` itself a folder in a temp scope of the session) and exist (`FILE_NOT_FOUND`). A
+  refusal names the file's path in the scope; nothing is written.
+- A folder's real place is found once for all its files: finding it is what takes the time on
+  Windows. Testing 10,000 targets takes 1.2 s there and moving them a minute; asked for each
+  file on its own, the test of files that are there took 41 s.
+- **Then each file is moved into place**, each through its `ScopedPath` (the folder held while
+  the file moves), without a hash: the report has none. A failure once a file is written is
+  `PARTIAL`: the error keeps its code and category (a full disk `DISK_FULL`, another `OSError`
+  `WRITE_FAILED`, naming its type only), its message adds "N files before it were written",
+  and its hint starts "Trash them with toft storage trash SCOPE PATH (each path in
+  `written`), or keep them and run the call again with --if-exists skip". Nothing is deleted
+  (A8). A failure before any write is the error as it is.
+- `dry_run=True` runs every test (and the staged files', when `staged` is given) and writes
   nothing; `actions` maps each path to `would_write`, `would_overwrite` or `would_skip`.
-- Report: `scope`, `written` and `skipped` (paths in the scope as given, `dir/name`, so a
-  caller finds its own; a dry run's would-be),
+- Report: `scope`, `written` and `skipped` (paths in the scope; a dry run's would-be),
   `written_count`, `skipped_count`, `bytes` (written; none in a dry run),
-  `classification_override` (the laxest target's: every file has the one level), `dry_run`.
-  Run history keeps the counts, `bytes` and `dry_run`; the params row keeps `names` as
-  `"<N not recorded>"` (the `unrecorded` metadata), never the names.
+  `classification_override`, `dry_run`. Run history keeps the counts, `bytes` and `dry_run`;
+  the params row keeps `names` as `"<N not recorded>"` (the `unrecorded` metadata), never the
+  names.
 
 ### Temp scopes *(owner)*
 

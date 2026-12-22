@@ -117,6 +117,10 @@ columns and `(no rows)`. Column names are escaped as values are, so none can rea
 terminal as a control sequence. With `--json` the rows are added as `value`; `--json` prints
 strict JSON, a number JSON cannot hold (NaN, infinity) as `null`.
 
+An operation with a preview (`toft files show`) prints its report, an empty line, then the
+preview's rows as such a table; `--json` adds them as `value`. A command debox had and toft
+moved says where it went: `toft storage write-parquet` points at `files.write`.
+
 `fetch-many` (or `fetch_many`) opens a cursor, which can't outlive one command. In a terminal
 it prints the first batch and asks `more? [y/N]` before each next one, until the rows run out
 or you answer anything but `y` (end of input is no; Ctrl-C there ends the command, exit 130,
