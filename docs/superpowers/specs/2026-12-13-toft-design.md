@@ -4761,8 +4761,17 @@ did about a scope or a lake inside a folder is gone.
     its content; a broken archive names the error's type only.
 - **`files.pack`.** `PackParams(FileTarget)` adds `scope`, `dir` and `names` (positional:
   `toft files pack raw in a.csv 2026 --to-scope work`; `dir` `.` is the scope's top
-  folder) and `allow_classification`. Tab offers scopes, and neither `dir` nor `names`: what
-  lists a scope's files (`storage.search`) gives each one's whole path, and no folder.
+  folder) and `allow_classification`. Tab completes `dir` as a scope path and every word of
+  `names` (a list positional takes all the words after it) as an entry of `dir`
+  (`complete="dir_entry"`: a folder without its `/`, never a path into it, never a name
+  already typed). A `scope_path` field beside a typed `dir` completes under it, as each
+  such name is a path under `dir`; so does a `file`.
+  - *(Ticket 36:)* storage's hidden `storage.entries(scope, dir, typed)` (S0) lists them: what
+    is right in one folder and starts with the word typed so far, 200 at most, a folder
+    ending in `/`. So Tab reads one folder, however large the scope; only a `file` is looked
+    for in the folders below it too (`deep`). `NameSource` passes the word (`typed`), and
+    `dir` when one is typed (`maybe`). The PATH of storage's `path`, `write_file`, `mkdir`,
+    `trash` and `copy_in` completes the same way.
   - `names` are entries of `dir`: a name holding `/` or `\`, `.`, `..`, an empty one or
     none is `INVALID_PARAMS`. A pattern takes the files and folders it matches, leaving out
     dotfiles and `*.part` (a name given whole is taken whatever it is); a folder is packed

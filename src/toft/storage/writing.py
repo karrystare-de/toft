@@ -484,7 +484,11 @@ def not_regular(path: ScopedPath) -> HandlerError:
 class WriteFileParams(Params):
     scope: str = field(metadata=SCOPE_FIELD)
     path: str = field(
-        metadata={"help": "Where in the scope, e.g. raw/2026/a.csv.", "positional": True}
+        metadata={
+            "help": "Where in the scope, e.g. raw/2026/a.csv.",
+            "positional": True,
+            "complete": "scope_path",
+        }
     )
     if_exists: IfExists = field(default="fail", metadata=IF_EXISTS_FIELD)
     allow_classification: Classification | None = field(
@@ -522,7 +526,11 @@ class WriteFileParams(Params):
 class MkdirParams(Params):
     scope: str = field(metadata=SCOPE_FIELD)
     path: str = field(
-        metadata={"help": "The folder in the scope, e.g. raw/2026.", "positional": True}
+        metadata={
+            "help": "The folder in the scope, e.g. raw/2026.",
+            "positional": True,
+            "complete": "scope_path",
+        }
     )
 
 

@@ -298,6 +298,11 @@ a file link only when it stays in its scope (`skipped_links` counts the rest). I
 `.git`, `.venv`, `node_modules` and `__pycache__`. A search of every scope leaves out
 runtimes and the store; naming one searches it. A temp scope is `TEMP_MANAGED`.
 
+`storage.entries` is hidden: the shell's Tab asks it for the paths in one folder of a scope
+that start with what is typed, 200 at most (`truncated` says when there are more). A folder's
+path ends in `/`. A link that leaves the scope is left out, and so is a dotted name until its
+dot is typed.
+
 ## Module scopes
 
 A module that keeps files of its own (`ModuleSpec(owns_scope=True)`) gets a scope named

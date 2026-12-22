@@ -47,12 +47,14 @@ class OneFileParams(Params):
     no file outside toft and no options, which `SourceParams` has."""
 
     scope: str = field(metadata=SCOPE)
-    dir: str = field(default="", metadata={"help": "The folder inside the scope."})
+    dir: str = field(
+        default="", metadata={"help": "The folder inside the scope.", "complete": "scope_path"}
+    )
     name: str = field(
         metadata={
             "help": "The file name, or DIR/NAME.",
             "positional": True,
-            "complete": "file",  # the scope's files, by their paths in it
+            "complete": "file",  # the scope's files, by their paths in it (or in `dir`)
         }
     )
 
@@ -108,6 +110,7 @@ class PackParams(FileTarget):
             "help": "The folder inside the scope that holds them; it comes before the names, "
             "and . is the scope's top folder (toft files pack raw . a.csv).",
             "positional": True,
+            "complete": "scope_path",
         },
     )
     names: tuple[str, ...] = field(
@@ -115,6 +118,7 @@ class PackParams(FileTarget):
             "help": "Files, folders (packed with everything in them) or patterns (*.csv) in "
             "the folder.",
             "positional": True,
+            "complete": "dir_entry",
         }
     )
     to_name: str | None = field(

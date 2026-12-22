@@ -628,13 +628,15 @@ class FileSource(Params):
             "complete": "scope",
         },
     )
-    dir: str = field(default="", metadata={"help": "The folder inside the scope."})
+    dir: str = field(
+        default="", metadata={"help": "The folder inside the scope.", "complete": "scope_path"}
+    )
     name: str | None = field(
         default=None,
         metadata={
             "help": "The file name, a pattern (orders_*.csv), or DIR/NAME.",
             "positional": True,
-            "complete": "file",  # the scope's files, by their paths in it
+            "complete": "file",  # the scope's files, by their paths in it (or in `dir`)
         },
     )
     outside: OutsidePath | None = field(

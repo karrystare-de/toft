@@ -226,8 +226,12 @@ where it is filled. A module lists the names of a type with `ModuleSpec.names`
 that operation in a session that records no run and nothing of itself, and opens one only
 when a name list needs a tenant. A name list that cannot run (no tenant yet, say) offers no
 names. A file in a scope completes by its path in the scope typed before it
-(`toft files fetch-all landing 2026/<Tab>` offers `2026/12/orders.csv`, from
-`storage.search`). A value with no names, such as an outside path (`--outside`, copy-in's
+(`toft files fetch-all landing 2026/<Tab>` offers `2026/12/orders.csv`), or in the `--dir`
+typed before it. A folder, or a path to write, completes a folder at a time
+(`toft files pack landing 2026/<Tab>` offers `2026/12/`): bash and zsh put a space after the
+only candidate, so delete it to go on into the folder. Both come from `storage.entries`, 200
+at most: type more of the name to see the others. A dotted name is offered once its dot is
+typed. A value with no names, such as an outside path (`--outside`, copy-in's
 SOURCE), gets the shell's own path completion: bash's `-o default`, zsh's `_files` and
 PowerShell's own. Completion never prints a traceback: a bug is one line on stderr, `toft _complete:
 RuntimeError at complete.py:212`, which the scripts drop, and exit 1. Its lines end in `\n`

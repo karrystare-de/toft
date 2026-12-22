@@ -106,7 +106,7 @@ toft files pack landing . 2026 --to-scope work --to-name y{date}.zip --dry-run
 
 The scope, one folder in it (`.` is its top), then what to take from that folder: files,
 folders with everything in them, or patterns (which leave out dotfiles and `*.part`). It
-makes zips only.
+makes zips only. Tab completes the folder, then the names in it.
 
 - A link, a junction, a pipe or a device is left out, and `LINK_SKIPPED` names it; so is a
   file swapped for another while pack runs. Files with other names (hard links, as in a
