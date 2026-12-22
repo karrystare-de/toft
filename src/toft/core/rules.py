@@ -14,6 +14,8 @@ call it, so a rule gives the same SQL and the same verdict in both.
 from __future__ import annotations
 
 import difflib
+import json
+import math
 import re
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -265,6 +267,11 @@ def _validate_range(who: str, rule: Mapping[str, Any]) -> None:
             raise _invalid(
                 f"{who}: {bound} must be a number or text",
                 "Use a number, or an ISO date such as '2024-01-31'.",
+            )
+        if isinstance(rule.get(bound), float) and not math.isfinite(rule[bound]):
+            raise _invalid(  # NaN compares false with every row; an infinite bound tests none
+                f"{who}: {bound} is not a finite number",
+                f"Give {bound} a finite number, or leave it out for no bound on that side.",
             )
 
 
@@ -576,10 +583,14 @@ def _column_problems(expect: Any, columns: Mapping[str, str]) -> list[dict[str, 
 
 def json_safe(value: Any) -> Any:
     """`value` with what JSON cannot hold made text: Decimal, UUID and timedelta (an
-    INTERVAL) as `str()` text, dates and times as ISO text, bytes as hex; lists and tuples
-    become lists, and a mapping's keys become text, converted inside as well."""
+    INTERVAL) as `str()` text, dates and times as ISO text, bytes as hex, a float that is no
+    finite number as JSON's own words for it (`NaN`, `Infinity`, `-Infinity`), which strict
+    JSON leaves out; lists and tuples become lists, and a mapping's keys become text,
+    converted inside as well."""
     if isinstance(value, Decimal | UUID | timedelta):
         return str(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return json.dumps(value)  # NaN, Infinity or -Infinity
     if isinstance(value, date | time):  # datetime is a date
         return value.isoformat()
     if isinstance(value, bytes | bytearray | memoryview):

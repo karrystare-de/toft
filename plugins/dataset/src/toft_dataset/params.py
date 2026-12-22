@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
 from toft.core.classification import Classification
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch.fetch import LAKE_TABLE, WriteMode
 
@@ -217,3 +219,14 @@ class ReconcileParams(Params):
             "non-negative number)."
         },
     )
+
+    def __post_init__(self) -> None:
+        # refused as the params parse: in main, and in a job's plan before any ticket is made
+        if not math.isfinite(self.float_tolerance) or self.float_tolerance < 0:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "ReconcileParams: `float_tolerance` must be a finite number, not negative",
+                "Use a small non-negative number, e.g. 1e-9 (the default), or 0 for an exact "
+                "match.",
+            )

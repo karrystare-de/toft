@@ -136,7 +136,14 @@ def test_a_job_summarizes_and_compares_tables_in_its_runtime(j):
 
 
 @pytest.mark.parametrize(
-    "refused", [{"float_tolerance": -1.0}, {"keys": []}, {"group_by": ["note"]}]
+    "refused",
+    [
+        {"float_tolerance": -1.0},
+        {"float_tolerance": float("nan")},
+        {"float_tolerance": float("inf")},
+        {"keys": []},
+        {"group_by": ["note"]},
+    ],
 )
 def test_reconcile_s_bad_params_are_refused_while_planning(j, refused):
     params = {"left": "sales.people", "right": "sales.people", "keys": ["id"], **refused}
@@ -144,3 +151,18 @@ def test_reconcile_s_bad_params_are_refused_while_planning(j, refused):
         plan_of(j, "auditor.audit", run="dataset.reconcile", params=params)
     assert e.value.code == "INVALID_PARAMS"
     assert error(audit(j, "dataset.reconcile", **params)).code == "INVALID_PARAMS"
+
+
+def test_a_sample_holding_nan_or_infinity_comes_back_from_the_job_as_text(j):
+    """The report crosses the wire twice (the check's runtime result, then the job's): strict
+    JSON, which has no NaN."""
+    rows = pa.table({"x": [float("nan"), float("inf"), float("-inf"), 1.0]})
+    ok(write(j, "sales.odd", rows))
+    rules = [{"type": "sql", "sql": "SELECT * FROM data WHERE x != 1.0"}]
+    res = audit(j, "dataset.check", table="sales.odd", rules=rules)
+    assert error(res).code == "RULE_FAILED"
+    assert sorted(r["x"] for r in res.report["verdicts"][0]["sample"]) == [
+        "-Infinity",
+        "Infinity",
+        "NaN",
+    ]

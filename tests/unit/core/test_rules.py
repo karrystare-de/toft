@@ -314,6 +314,14 @@ def test_json_safe_converts_decimal_dates_bytes():
     json.dumps(got)
 
 
+def test_json_safe_writes_a_float_json_cannot_hold_as_text():
+    """Strict JSON (the wire's) has no NaN or Infinity: a sample row holding one would lose
+    the whole report on its way back from a runtime."""
+    got = json_safe({"x": [float("nan"), float("inf"), float("-inf"), 1.5, -0.0]})
+    assert got == {"x": ["NaN", "Infinity", "-Infinity", 1.5, -0.0]}
+    json.dumps(got, allow_nan=False)
+
+
 # -- evaluate on a fake connection --------------------------------------------------------
 
 
@@ -634,3 +642,16 @@ def test_a_refusal_quotes_no_value_it_was_given(rule):
         load_rules([rule])
     assert exc.value.code == "INVALID_RULES"
     assert SENTINEL not in exc.value.message and SENTINEL not in (exc.value.hint or "")
+
+
+@pytest.mark.parametrize("bound", ["min", "max"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_a_range_bound_that_is_no_finite_number_is_refused_naming_the_rule(bound, value):
+    """Every row compares false with NaN and true against an infinite bound's other side: such
+    a bound tests nothing, so it is refused when the rules load."""
+    rules = [{"type": "not_null", "column": "a"}, {"type": "range", "column": "a", bound: value}]
+    with pytest.raises(HandlerError) as exc:
+        load_rules(rules)
+    assert exc.value.code == "INVALID_RULES"
+    assert exc.value.message.startswith("rule 2 (range): ") and bound in exc.value.message
+    assert "nan" not in exc.value.message.lower() and "inf" not in exc.value.message.lower()

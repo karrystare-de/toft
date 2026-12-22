@@ -12,9 +12,10 @@ import pytest
 
 import toft_dataset
 from toft.contracts import Status
+from toft.core.errors import HandlerError
 from toft.testing import inline_session
-from toft_dataset import quality
 from toft_dataset.configs import DatasetConfig
+from toft_dataset.params import ReconcileParams
 
 from .conftest import error, ok, orders, write
 
@@ -206,19 +207,14 @@ def test_same_table_two_versions(s):
 
 
 @pytest.mark.parametrize("bad", [float("inf"), float("nan"), -1.0, float("-inf")])
-def test_tolerance_inf_nan_negative_refused_before_a_table_is_read(s, bad, monkeypatch):
-    """In main there is no plan phase: the refusal comes before a table is found or read
-    (`test_jobs_quality.py` shows a job's is refused while planning)."""
-    two(s, orders(), orders())
-
-    def reached(*args, **kwargs):
-        raise AssertionError("the call read a table")
-
-    monkeypatch.setattr(quality.refs, "find_table", reached)
-    monkeypatch.setattr(quality, "duckdb_engine", reached)
-    e = error(reconcile(s, float_tolerance=bad))
-    assert e.code == "INVALID_PARAMS" and "1e-9" in e.hint
+def test_tolerance_inf_nan_negative_refused_when_the_params_parse(s, bad):
+    """Before any table is looked for: the tables named here do not exist."""
+    e = error(reconcile(s, left="sales.nope", right="sales.nada", float_tolerance=bad))
+    assert e.code == "INVALID_PARAMS" and "float_tolerance" in e.message and "1e-9" in e.hint
     assert str(bad) not in e.message  # numbers it was given are not repeated
+    with pytest.raises(HandlerError) as refused:
+        ReconcileParams(left="sales.a", right="sales.b", keys=("id",), float_tolerance=bad)
+    assert refused.value.code == "INVALID_PARAMS"
 
 
 def test_offset_timestamp_equals_utc(s):

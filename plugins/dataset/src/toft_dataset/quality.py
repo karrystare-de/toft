@@ -17,7 +17,6 @@ sample rows) survive in the report; so is a reconcile that finds differences.
 from __future__ import annotations
 
 import difflib
-import math
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -443,14 +442,6 @@ def _refuse_bad_params(params: ReconcileParams) -> None:
             "INVALID_PARAMS",
             f"{given} needs {missing} too: group sums are compared per group",
             f"Add {missing}, or leave out {given}.",
-        )
-    tolerance = params.float_tolerance
-    if not math.isfinite(tolerance) or tolerance < 0:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            "float_tolerance must be a finite number that is not negative",
-            "Use a small non-negative number, e.g. 1e-9 (the default), or 0 for an exact match.",
         )
 
 
