@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import contextlib
 import json
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import openpyxl
 import pyarrow as pa
 import pyarrow.parquet as pq
+from openpyxl.utils.datetime import CALENDAR_MAC_1904
 
 import toft_files
 from toft.contracts import Issue, Status
@@ -111,3 +114,29 @@ def cannot_open(monkeypatch: Any, name: str, winerror: int | None) -> None:
         return real_os_open(path, *args, **kw)
 
     monkeypatch.setattr(os, "open", os_open)
+
+
+def book(s, name, rows, *, title="Data", epoch_1904=False, extra=None) -> Path:
+    """A workbook at `name` in `raw`, its first sheet `title` holding `rows`."""
+    wb = openpyxl.Workbook()
+    if epoch_1904:
+        wb.epoch = CALENDAR_MAC_1904
+    ws = wb.active
+    ws.title = title
+    for row in rows:
+        ws.append(row)
+    if extra:
+        extra(wb, ws)
+    path = folder(s).joinpath(*name.split("/"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path
+
+
+def rewrite(path: Path, member: str, change) -> None:
+    """The workbook at `path` with one of its XML parts changed, as a tool might write it."""
+    with zipfile.ZipFile(path) as z:
+        parts = [(info, z.read(info)) for info in z.infolist()]
+    with zipfile.ZipFile(path, "w") as z:
+        for info, data in parts:
+            z.writestr(info, change(data.decode()).encode() if info.filename == member else data)

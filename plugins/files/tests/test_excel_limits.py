@@ -15,8 +15,7 @@ from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 from toft.core.errors import ErrorCategory
 from toft_files.configs import FilesConfig
 
-from .files_helpers import capped, error, fetch, never_shown, ok
-from .test_excel import book, rewrite
+from .files_helpers import book, capped, error, fetch, never_shown, ok, rewrite
 
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 SHARED = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"

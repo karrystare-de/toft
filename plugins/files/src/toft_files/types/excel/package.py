@@ -22,9 +22,10 @@ A row's width is the reader's to check, as it streams the sheet (EXCEL_ROW_TOO_W
 
 from __future__ import annotations
 
+import posixpath
 import struct
 from collections.abc import Callable, Sequence
-from typing import IO
+from typing import IO, Any
 from zipfile import ZipInfo
 
 from toft.core.errors import ErrorCategory, HandlerError
@@ -45,6 +46,19 @@ CONTENT_TYPES = "[Content_Types].xml"
 MAX_CONTENT_TYPES = 16 * 2**20
 SHARED_STRINGS = "xl/sharedStrings.xml"  # where Excel keeps them
 SHARED_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
+WORKBOOK_TYPES = tuple(  # in the order openpyxl looks for them
+    f"application/vnd.{kind}.main+xml"
+    for kind in (
+        "ms-excel.template.macroEnabled",
+        "openxmlformats-officedocument.spreadsheetml.template",
+        "ms-excel.sheet.macroEnabled",
+        "openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+)
+WORKBOOK = "xl/workbook.xml"  # openpyxl's, when only a Default gives the workbook's type
+MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+RELS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+REL_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 UNSAFE_HINT = (
     "The workbook expands far more than a spreadsheet does. Open and save it again in Excel, "
     "or export the sheet as CSV."
@@ -143,6 +157,45 @@ def _shared_strings(read: Callable[[str], bytes], sizes: dict[str, int]) -> set[
             ):
                 names.add((element.get("PartName") or "").removeprefix("/"))
     return names
+
+
+def sheet_parts(read: Callable[[str], bytes]) -> dict[str, str]:
+    """Each sheet's title, casefolded, and the name of its part, found as openpyxl finds
+    them (the workbook by its content type, a sheet by the workbook's relationships), so the
+    reader's own pass reads the part openpyxl reads. Nothing for a package openpyxl refuses;
+    zipfile and XML errors pass through, for the reader to name."""
+    from defusedxml.ElementTree import fromstring
+
+    workbook = _workbook_part(fromstring(read(CONTENT_TYPES)))
+    if workbook is None:
+        return {}
+    folder, name = posixpath.split(workbook)
+    targets: dict[str | None, str] = {}
+    for rel in fromstring(read(posixpath.join(folder, "_rels", f"{name}.rels"))).iter(
+        RELS + "Relationship"
+    ):
+        target = rel.get("Target") or ""
+        if rel.get("TargetMode") != "External":
+            joined = posixpath.normpath(posixpath.join(folder, target))
+            targets[rel.get("Id")] = target[1:] if target.startswith("/") else joined
+    return {
+        (sheet.get("name") or "").casefold(): targets[sheet.get(REL_ID)]
+        for sheet in fromstring(read(workbook)).iter(MAIN + "sheet")
+        if sheet.get(REL_ID) in targets
+    }
+
+
+def _workbook_part(types: Any) -> str | None:
+    """The workbook's part, from `[Content_Types].xml` (`types`): the first part of the
+    first workbook type it overrides, else Excel's when a Default gives a workbook type."""
+    declared = [(e.tag.rsplit("}", 1)[-1], e.get("ContentType"), e) for e in types.iter()]
+    for kind in WORKBOOK_TYPES:
+        for tag, content_type, element in declared:
+            if tag == "Override" and content_type == kind:
+                return (element.get("PartName") or "").removeprefix("/")
+    if any(tag == "Default" and t in WORKBOOK_TYPES for tag, t, _ in declared):
+        return WORKBOOK
+    return None
 
 
 def _too_large(what: str, field: str, limit: int) -> HandlerError:

@@ -62,13 +62,14 @@ from toft_files.types.excel import package
 from toft_files.types.excel.cells import (
     MISFIT,
     NS,
+    Held,
     Merges,
     column_type,
     convert,
     letters,
     row_number,
+    scan_row,
     text,
-    uncached,
 )
 
 if TYPE_CHECKING:
@@ -286,6 +287,7 @@ class _Sheet:
         self._rows: Generator[tuple[Any, ...]] = (row for row in ())  # openpyxl's, in blocks
         self.bad_dates: list[str] = []  # cells holding a date serial out of range
         self._taken = 0  # the rows taken from openpyxl, the header's first
+        self._parts: dict[str, str] = {}  # each sheet's part, by its title casefolded
 
     @property
     def where(self) -> str:
@@ -307,6 +309,7 @@ class _Sheet:
                 package.refuse_too_many(raw, self.item.label)
                 with zipfile.ZipFile(raw) as z:
                     package.refuse_unsafe(z.infolist(), z.read, self.item.label, self.limits)
+                    self._parts = package.sheet_parts(z.read)
             except _failures() as exc:
                 raise self._failure(exc) from None
             raw.seek(0)
@@ -337,19 +340,19 @@ class _Sheet:
             )
         sheet = self._pick(self._book.worksheets)
         self.title = sheet.title
-        unsaved, merged = self._scan(sheet._worksheet_path)
+        part = self._parts.get(sheet.title.casefold())
+        if part is None:  # openpyxl found the sheet another way: the package is damaged
+            raise self._failure(KeyError(sheet.title))
+        held = Held()
+        unsaved, merged = self._scan(part, held)
         self.merges = Merges(merged, self.first_col, self.last_col, self.header_row, self.last_row)
         sheet.reset_dimensions()  # a sheet's stated size can be wrong; read every cell it has
-        self._stream = sheet.iter_rows(
-            min_row=self.header_row,
-            max_row=self.last_row,
-            min_col=self.first_col,
-            max_col=self.last_col,
-            values_only=True,
-        )
-        self._rows = self._blocks()
+        self._take(sheet, self.header_row, self.header_row, self.last_col)
         self._header()
         width = len(self.names)
+        last = self.first_col + width - 1
+        self.ignored, self.first_ignored = held.right_of(last, self.last_col)
+        self._take(sheet, self.header_row + 1, self.last_row, last)
         bad = [(r, c) for r, c in unsaved if self.first_col <= c < self.first_col + width]
         if bad:
             cells = ", ".join(f"{letters(c)}{r}" for r, c in bad[:3])
@@ -361,6 +364,20 @@ class _Sheet:
                 "Open and save the file in Excel or LibreOffice so its values are calculated, "
                 "then read it again.",
             )
+
+    def _take(self, sheet: Any, first: int, last: int | None, last_col: int | None) -> None:
+        """Read rows `first` to `last` of `sheet` from now on, up to column `last_col`."""
+        self._rows.close()
+        if self._stream is not None:
+            self._stream.close()
+        self._stream = sheet.iter_rows(
+            min_row=first,
+            max_row=last,
+            min_col=self.first_col,
+            max_col=last_col,
+            values_only=True,
+        )
+        self._rows = self._blocks()
 
     def _pick(self, sheets: Sequence[Any]) -> Any:
         """The sheet `sheet` names: by name (any case, as Excel compares them) or position."""
@@ -386,11 +403,12 @@ class _Sheet:
             message, hint = f"{self.item.label} has no worksheet", "Read a workbook with data."
         raise HandlerError(ErrorCategory.INVALID_INPUT, "SHEET_NOT_FOUND", message, hint)
 
-    def _scan(self, member: str) -> tuple[list[tuple[int, int]], list[str]]:
+    def _scan(self, member: str, held: Held) -> tuple[list[tuple[int, int]], list[str]]:
         """The formula cells in the rows read that have no saved value, as (row, column), and
-        the merged areas: a read-only sheet gives neither. One pass over the sheet's XML,
-        through defusedxml, forgetting each row once it is read. A row of more cells than
-        Excel has columns is EXCEL_ROW_TOO_WIDE as its cells start, before it is held."""
+        the merged areas: a read-only sheet gives neither; and the data rows' cells holding a
+        value, into `held`. One pass over the sheet's XML, through defusedxml, forgetting
+        each row once it is read. A row of more cells than Excel has columns is
+        EXCEL_ROW_TOO_WIDE as its cells start, before it is held."""
         from defusedxml.ElementTree import iterparse
 
         unsaved: list[tuple[int, int]] = []
@@ -412,7 +430,9 @@ class _Sheet:
                             data = el
                     elif el.tag == NS + "row":
                         if self._read(number):
-                            unsaved.extend((number, c) for c in uncached(el))
+                            data_row = number > self.header_row + self.options.skip_rows
+                            found = scan_row(el, number, held if data_row else None)
+                            unsaved.extend((number, c) for c in found)
                         if data is not None:
                             data.clear()
                     elif el.tag == NS + "mergeCell":
@@ -465,13 +485,20 @@ class _Sheet:
             values = self.merges.fill(number, list(raw))
             if number - self.header_row <= self.options.skip_rows:
                 continue
-            beyond = [i for i in range(width, len(values)) if values[i] is not None]
-            if beyond:
-                self.ignored += len(beyond)
-                self.first_ignored = self.first_ignored or (number, self.first_col + beyond[0])
+            if len(values) > width:  # a merged area's cells, filled past the header's
+                self._merged_right(number, values[width:])
             row = values[:width] + [None] * (width - len(values))
             if any(v is not None for v in row):
                 yield number, row
+
+    def _merged_right(self, number: int, right: list[Any]) -> None:
+        """Count the cells of row `number` right of the header (`right`) a merged area filled:
+        the sheet's own were counted as it was scanned."""
+        filled = [i for i, v in enumerate(right) if v is not None]
+        if filled:
+            self.ignored += len(filled)
+            spot = (number, self.first_col + len(self.names) + filled[0])
+            self.first_ignored = min(self.first_ignored or spot, spot)
 
     def _blocks(self) -> Generator[tuple[Any, ...]]:
         """openpyxl's rows, taken BLOCK at a time under one catch of its warnings. A row

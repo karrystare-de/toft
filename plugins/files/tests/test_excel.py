@@ -9,48 +9,20 @@ import warnings
 import zipfile
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from pathlib import Path
 
 import openpyxl
 import pyarrow as pa
 import pytest
-from openpyxl.utils.datetime import CALENDAR_MAC_1904
 
 from toft.core.errors import ErrorCategory
 from toft_files.types.excel import reader as excel_reader
 
-from .files_helpers import error, explain, fetch, folder, never_shown, ok, put
+from .files_helpers import book, error, explain, fetch, never_shown, ok, put, rewrite
 
 LOL = (
     '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "hunter2">'
     '<!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">]>'
 )
-
-
-def book(s, name, rows, *, title="Data", epoch_1904=False, extra=None) -> Path:
-    """A workbook at `name` in `raw`, its first sheet `title` holding `rows`."""
-    wb = openpyxl.Workbook()
-    if epoch_1904:
-        wb.epoch = CALENDAR_MAC_1904
-    ws = wb.active
-    ws.title = title
-    for row in rows:
-        ws.append(row)
-    if extra:
-        extra(wb, ws)
-    path = folder(s).joinpath(*name.split("/"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(path)
-    return path
-
-
-def rewrite(path: Path, member: str, change) -> None:
-    """The workbook at `path` with one of its XML parts changed, as a tool might write it."""
-    with zipfile.ZipFile(path) as z:
-        parts = [(info, z.read(info)) for info in z.infolist()]
-    with zipfile.ZipFile(path, "w") as z:
-        for info, data in parts:
-            z.writestr(info, change(data.decode()).encode() if info.filename == member else data)
 
 
 # -- the old reader's tests ---------------------------------------------------------------
@@ -385,3 +357,63 @@ def test_junk_in_the_styles_is_unreadable(s):
     e = error(res)
     assert e.code == "EXCEL_UNREADABLE" and "st.xlsx" in e.message and "(TypeError)" in e.message
     never_shown(s, res, "hunter2")
+
+
+def test_cells_far_right_are_counted_from_the_sheet_and_openpyxl_reads_the_header_s(s, monkeypatch):
+    """A cell at XFD made openpyxl give every row 16,384 cells (20,000 rows took 13 s):
+    openpyxl is now asked for the header's columns only, and the cells right of them are
+    counted from the reader's own pass over the sheet, below the rows skipped."""
+    rows = [["id", "name"], [0, "s"]] + [[i, "x", *[None] * 16_381, "z"] for i in range(1, 4)]
+    book(s, "far.xlsx", rows)
+    asked: list[int | None] = []
+    load = openpyxl.load_workbook
+
+    def spied(*args, **kwargs):
+        wb = load(*args, **kwargs)
+        for ws in wb.worksheets:
+
+            def iter_rows(*a, _real=ws.iter_rows, **k):
+                asked.append(k.get("max_col"))
+                return _real(*a, **k)
+
+            ws.iter_rows = iter_rows
+        return wb
+
+    monkeypatch.setattr(openpyxl, "load_workbook", spied)
+    res = ok(fetch(s, "far.xlsx", excel={"skip_rows": 2}))
+    assert res.value.column("id").to_pylist() == [2, 3]
+    (left,) = res.warnings
+    assert left.code == "EXCEL_CELLS_IGNORED" and "2 cells" in left.message
+    assert "row 4, column XFD" in left.message
+    assert asked[-1] == 2  # the data rows: the header's two columns
+
+
+def test_a_merged_area_right_of_the_header_is_counted_with_the_sheet_s_cells(s):
+    def merge(wb, ws):
+        ws["C3"] = "far"
+        ws.merge_cells("B2:D2")
+
+    book(s, "m.xlsx", [["id", "name"], [1, "a"], [2, "b"]], extra=merge)
+    res = ok(fetch(s, "m.xlsx"))
+    ignored = [w for w in res.warnings if w.code == "EXCEL_CELLS_IGNORED"]
+    assert len(ignored) == 1 and "3 cells" in ignored[0].message
+    assert "row 2, column C" in ignored[0].message
+
+
+def test_a_sheet_s_part_is_found_by_the_workbook_s_relationships(s):
+    """The reader's own pass reads the part openpyxl reads, found as openpyxl finds it, not
+    by Excel's usual name: here its formula with no saved value is found."""
+
+    def formula(wb, ws):
+        ws["B2"] = "=1+1"
+
+    path = book(s, "renamed.xlsx", [["id", "two"], [1]], extra=formula)
+    with zipfile.ZipFile(path) as z:
+        parts = [(i.filename, z.read(i)) for i in z.infolist()]
+    old, new = "xl/worksheets/sheet1.xml", "xl/worksheets/data/first.xml"
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in parts:
+            if name in ("xl/_rels/workbook.xml.rels", "[Content_Types].xml"):
+                data = data.replace(old.encode()[3:], new.encode()[3:])
+            z.writestr(new if name == old else name, data)
+    assert error(fetch(s, "renamed.xlsx")).code == "FORMULA_NOT_CACHED"

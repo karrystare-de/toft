@@ -72,17 +72,57 @@ class Merges:
         return values
 
 
-def uncached(row: Any) -> Iterator[int]:
-    """The columns of the formula cells in `row` (an XML element) with no saved value. A text
-    formula's saved value may be empty (`t="str"`, `<v></v>`): that is a value, ""."""
+class Held:
+    """The cells holding a value in the data rows, counted by column, with the first row
+    each column holds one in. Those right of the header are the cells the reader leaves out
+    (EXCEL_CELLS_IGNORED): counted here, from the sheet's XML, openpyxl is asked for the
+    header's columns only, so a cell at XFD does not make every row 16,384 cells long."""
+
+    def __init__(self) -> None:
+        self._columns: dict[int, list[int]] = {}  # column: [cells, first row]
+
+    def add(self, number: int, column: int) -> None:
+        if (found := self._columns.get(column)) is None:
+            self._columns[column] = [1, number]
+        else:
+            found[0] += 1
+
+    def right_of(self, column: int, last: int | None) -> tuple[int, tuple[int, int] | None]:
+        """How many cells right of `column` (up to `last`) hold a value, and the first of them,
+        as (row, column)."""
+        right = [
+            (cells, (row, c))
+            for c, (cells, row) in self._columns.items()
+            if column < c and (last is None or c <= last)
+        ]
+        if not right:
+            return 0, None
+        return sum(cells for cells, _ in right), min(first for _, first in right)
+
+
+def scan_row(row: Any, number: int, held: Held | None) -> Iterator[int]:
+    """The columns of the formula cells in `row` (an XML element, row `number`) with no saved
+    value; each cell holding a value, as openpyxl reads one, is added to `held` (for a data
+    row). A text formula's saved value may be empty (`t="str"`, `<v></v>`): that is a
+    value, ""."""
     column = 0
     for cell in row.findall(NS + "c"):
         column = column_of(cell.get("r"), column + 1)
-        if cell.find(NS + "f") is None:
-            continue
         saved = cell.find(NS + "v")
-        if saved is None or (not (saved.text or "").strip() and cell.get("t") != "str"):
+        if cell.find(NS + "f") is not None and (
+            saved is None or (not (saved.text or "").strip() and cell.get("t") != "str")
+        ):
             yield column
+        if held is not None and _holds(cell, saved):
+            held.add(number, column)
+
+
+def _holds(cell: Any, saved: Any) -> bool:
+    """Whether openpyxl reads a value from `cell` (`saved`, its `<v>`): inline text, or a
+    `<v>` that is not empty."""
+    if cell.get("t") == "inlineStr":
+        return cell.find(NS + "is") is not None
+    return saved is not None and bool(saved.text)
 
 
 def row_number(text: str | None, default: int) -> int:
