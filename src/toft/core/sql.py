@@ -231,7 +231,7 @@ def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> Handle
 
 def sandboxed[C: Opened](
     connect: Callable[[], C],
-    temp: Path,
+    temp: Path | None,
     allowed: Sequence[Path] = (),
     files: Sequence[Path] = (),
 ) -> C:
@@ -249,25 +249,27 @@ def sandboxed[C: Opened](
 
 
 def sandbox_statements(
-    allowed: Sequence[Path], temp: Path, files: Sequence[Path] = ()
+    allowed: Sequence[Path], temp: Path | None, files: Sequence[Path] = ()
 ) -> list[str]:
     """The SETs that lock a new DuckDB connection in: UTC timestamps, no extension installed
     or loaded on its own, spill files, secrets and `~` under `temp` (never the user's own
     folders), the files in the folders `allowed` and `files` themselves, and no other file,
-    extension or database. Run them in
-    order, before anything else. Turning external access off locks only the folders and
-    itself; the last SET, `lock_configuration`, makes DuckDB refuse to change any setting
-    after it, so a later statement cannot undo these."""
+    extension or database. With no `temp` it spills nowhere, so a query that needs more memory
+    than its limit fails. Run them in order, before anything else. Turning external access off
+    locks only the folders and itself; the last SET, `lock_configuration`, makes DuckDB refuse
+    to change any setting after it, so a later statement cannot undo these."""
     folders = ", ".join(_quoted(p) for p in allowed)
+    own = None if temp is None else temp / SPILL_FOLDER
+    spill, secrets = ("''", "''") if own is None else (_quoted(own), _quoted(own / "secrets"))
     return [
         "SET TimeZone = 'UTC'",  # else timestamps come back in the machine's local time
         "SET autoinstall_known_extensions = false",
         "SET autoload_known_extensions = false",
-        f"SET temp_directory = {_quoted(temp / SPILL_FOLDER)}",  # else <cwd>/.tmp, allowed too
+        f"SET temp_directory = {spill}",  # else <cwd>/.tmp, allowed too
         # else the user's own folders, which a query could read in a setting: DuckDB keeps
         # secrets in ~/.duckdb/stored_secrets and reads `~` in a path as the user's home
-        f"SET secret_directory = {_quoted(temp / SPILL_FOLDER / 'secrets')}",
-        f"SET home_directory = {_quoted(temp / SPILL_FOLDER)}",
+        f"SET secret_directory = {secrets}",
+        f"SET home_directory = {spill}",
         f"SET allowed_directories = [{folders}]",
         f"SET allowed_paths = [{', '.join(_quoted(p) for p in files)}]",
         "SET enable_external_access = false",

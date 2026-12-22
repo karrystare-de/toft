@@ -548,6 +548,15 @@ def test_no_allowed_folder_and_no_file_are_empty_lists(tmp_path):
     assert "SET allowed_directories = []" in got and "SET allowed_paths = []" in got
 
 
+def test_no_temp_folder_is_no_spill_file_and_no_home():
+    """What a DuckDB that may write no file is given: with none of these set, it would spill
+    beside the user's work and read their own folders."""
+    got = sandbox_statements([], None)
+    for setting in ("temp_directory", "secret_directory", "home_directory"):
+        assert f"SET {setting} = ''" in got
+    assert got[-2:] == sandbox_statements([], Path("/t"))[-2:]  # and locked in as ever
+
+
 def test_ident_and_literal_quote_a_name_and_text_doubling_their_quote():
     """The one quoting of each: dsl, the rule engine and dataset's DuckDB all use them."""
     assert ident('my "col"') == '"my ""col"""'
