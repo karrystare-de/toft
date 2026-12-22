@@ -6,9 +6,9 @@ status: accepted
 
 Main is the owner's data workspace, and reading and saving lake tables is what happens there
 most. So the dataset plugin runs in two places. In main, it reads lake tables into Arrow,
-writes Arrow back to them, runs one sandboxed SELECT over them (`fetch_*(sql=...)`) and
-checks a written table's contract, and does nothing else that opens a Delta table or runs
-DuckDB. In a runtime, it is a step in a job, such as an Oracle read whose rows a dataset
+writes Arrow back to them, runs one sandboxed SELECT over them (`fetch_*(sql=...)`),
+checks a written table's contract, and opens a table's Delta log to say what it holds
+(`show`, `history`), and does nothing else that opens a Delta table or runs DuckDB. In a runtime, it is a step in a job, such as an Oracle read whose rows a dataset
 write puts into a lake. Linking a source to a lake always needs a runtime.
 
 This means deltalake (about 160 MB) and duckdb are installed in main, against the earlier rule

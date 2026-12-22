@@ -149,7 +149,7 @@ def test_a_rules_file_over_1_mib_is_refused(t, rules_scope):
 
 def test_a_missing_rules_file_is_unreadable_with_a_close_name(t, rules_scope):
     e = error(check(t, rules_scope=rules_scope, rules_file="nope.toml"))
-    assert (e.code, e.category) == ("RULES_UNREADABLE", ErrorCategory.NOT_FOUND)
+    assert (e.code, e.category) == ("RULES_UNREADABLE", ErrorCategory.INVALID_INPUT)
     assert "nope.toml" in e.message
     assert_no_host_path(e.message, e.hint)
     put_rules(t, rules_scope, "people.toml")
@@ -158,7 +158,7 @@ def test_a_missing_rules_file_is_unreadable_with_a_close_name(t, rules_scope):
     assert_no_host_path(close.message, close.hint)
     put_rules(t, rules_scope, "sub/inner.toml")
     folder = error(check(t, rules_scope=rules_scope, rules_file="sub"))  # a folder: no file
-    assert folder.code == "RULES_UNREADABLE"
+    assert (folder.code, folder.category) == ("RULES_UNREADABLE", ErrorCategory.INVALID_INPUT)
 
 
 @pytest.mark.parametrize("path", ["", " ", ".", "./"])

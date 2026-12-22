@@ -55,7 +55,8 @@ def rules_in_file(
 
 def _rules_text(path: ScopedPath, shown: str) -> str:
     """The file's text: RULES_TOO_LARGE past 1 MiB (refused by its size before it is read, and
-    the read is capped in case the file grows), RULES_UNREADABLE for what cannot be read."""
+    the read is capped in case the file grows), RULES_UNREADABLE for what cannot be read:
+    the caller named a file that is no rules file, whatever the reason."""
     try:
         if not path.is_file():
             raise FileNotFoundError(shown)
@@ -73,10 +74,9 @@ def _rules_text(path: ScopedPath, shown: str) -> str:
             f"the rules file {shown} is not UTF-8 text",
             "Save the file as UTF-8 text (TOML files are).",
         ) from None
-    except OSError as exc:
-        missing = isinstance(exc, FileNotFoundError)
+    except OSError:
         raise HandlerError(
-            ErrorCategory.NOT_FOUND if missing else ErrorCategory.EXTERNAL,
+            ErrorCategory.INVALID_INPUT,
             "RULES_UNREADABLE",
             f"the rules file {shown} cannot be read",
             _near_files(path)
