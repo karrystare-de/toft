@@ -239,7 +239,8 @@ field that names a secret (`is_secret_name`: `password`, `PGPASSWORD`, `DB_PASSW
 `apikey`, `access_key`, `private_key`, `sig`, `auth`, `authorization`, `credential(s)`, in any
 case). Keys such as `token_url` and `keyspace` are kept. A nested config is kept as a mapping
 of its fields. `sanitize(params, scrub=...)` also passes each text it keeps, a mapping's keys
-too, through `scrub`.
+too, through `scrub`; a config's field names are toft's own, so they stay as they are. Keys
+the scrub makes the same are numbered (`<redacted>`, `<redacted> (2)`): no entry is lost.
 
 ```python
 params = parse(FetchParams, {"table": "orders", "password": "pw"})

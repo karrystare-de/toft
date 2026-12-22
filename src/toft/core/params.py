@@ -10,6 +10,7 @@ import math
 import re
 import types
 import typing
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -581,18 +582,24 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
     """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
     to `hidden`), else with each value under a secret's name hidden the same way, and each
     text kept, a mapping's keys too, through `scrub`. A config is walked as a mapping of its
-    fields."""
+    fields, whose names are toft's own: they are kept as they are."""
     if isinstance(value, OutsidePath):  # as the caller gave it, the user's name left out
         value = home_hidden(value.given)
+    walked: Any
     if isinstance(value, Config):
-        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
-    if isinstance(value, Mapping):
-        walked: Any = {
-            scrub(k) if isinstance(k, str) else k: _walk(
-                v, hide or (isinstance(k, str) and is_secret_name(k)), hidden, scrub
-            )
-            for k, v in value.items()
+        walked = {
+            f.name: _walk(getattr(value, f.name), hide or is_secret_name(f.name), hidden, scrub)
+            for f in dataclasses.fields(value)
         }
+    elif isinstance(value, Mapping):
+        walked = {}
+        met: Counter[Any] = Counter()  # two keys the scrub makes one are still two entries
+        for k, v in value.items():
+            secret = isinstance(k, str) and is_secret_name(k)
+            key = scrub(k) if isinstance(k, str) else k
+            met[key] += 1
+            name = key if met[key] == 1 else f"{key} ({met[key]})"
+            walked[name] = _walk(v, hide or secret, hidden, scrub)
     elif isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable
         walked = tuple(_walk(v, hide, hidden, scrub) for v in value)
     elif isinstance(value, list | set | frozenset):
