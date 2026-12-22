@@ -25,6 +25,11 @@ class ReadParams(Params):
     rev: int | None = None
     operation: str = "query.text"
 
+    @property
+    def asked(self) -> dict[str, object]:
+        which = {"a": 1, "b": 1} if self.operation == "query.diff" else {"rev": self.rev}
+        return {"name": self.name, **which}
+
 
 class Read(Handler):
     """Read a saved query's text in a job."""
@@ -38,13 +43,13 @@ class Read(Handler):
 
     @classmethod
     def plan(cls, params: ReadParams, planner: Planner) -> None:
-        planner.ask(params.operation, name=params.name, rev=params.rev)
+        planner.ask(params.operation, **params.asked)
         for step in cls.after_plan:
             step()
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params
-        got = self.context.dispatch(p.operation, name=p.name, rev=p.rev)
+        got = self.context.dispatch(p.operation, **p.asked)
         return Outcome(report={"sql": got.report["sql"], "rev": got.report["rev"]})
 
 
@@ -80,7 +85,7 @@ def test_a_plan_that_asks_for_no_query_there_is_fails_before_any_job(s):
     refused(s.dispatch("reader.read", name="orders", rev=7), "QUERY_NOT_FOUND")
 
 
-@pytest.mark.parametrize("operation", ["query.text", "query.show"])
+@pytest.mark.parametrize("operation", ["query.text", "query.show", "query.diff"])
 def test_a_tenant_s_plan_never_asks_for_one_of_personal_s_queries(s, operation):
     """Copy to use: refused while planning, whichever operation gives the SQL."""
     with inline_session("personal", modules=MODULES) as personal:

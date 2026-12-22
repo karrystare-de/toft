@@ -222,7 +222,9 @@ def test_a_module_reads_its_own_scope_of_personal_from_a_tenant(home):
         "scope": "personal:notes",
     }
     assert s.notes.file(scope="notes")["text"] == "a note of acme"
-    refused(s.dispatch("notes.file", scope="personal:notes", write=True), "PERSONAL_READ_ONLY")
+    write = s.dispatch("notes.file", scope="personal:notes", write=True)
+    refused(write, "PERSONAL_READ_ONLY")
+    assert "storage.path --write" in write.errors[0].message  # at once, before any write
     assert everything(home / "tenants" / "personal") == before
 
 

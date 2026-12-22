@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from toft.artifacts.catalog import ArtifactCatalog
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
@@ -67,6 +68,23 @@ def s():
 def personal(s):
     with inline_session("personal", modules=(BOX,)) as session:
         yield session
+
+
+def test_personal_s_catalog_from_an_older_toft_is_said_and_no_name_is_missing(
+    s, personal, monkeypatch
+):
+    """Its names can't be read: a name looked for there is not "not found"."""
+    do(personal, "register", "orders")
+    do(s, "register", "mine")
+    newer = (*ArtifactCatalog.MIGRATIONS, "CREATE TABLE later (id TEXT) STRICT")
+    monkeypatch.setattr(ArtifactCatalog, "MIGRATIONS", newer)
+    do(s, "describe", "mine", "brought up to date by a write")
+    for act in ("found", "active"):
+        res = s.dispatch("box.do", act=act, name="personal:orders")
+        assert "toft --tenant personal" in (failed(res, "CATALOG_OUTDATED").hint or "")
+    res = ok(s.dispatch("box.do", act="personal"))
+    assert (res.report["names"], [w.code for w in res.warnings]) == ([], ["CATALOG_OUTDATED"])
+    assert do(s, "found", "mine")["name"] == "mine"
 
 
 def do(s, act: str, name: str = "", text: str | None = None) -> dict[str, Any]:

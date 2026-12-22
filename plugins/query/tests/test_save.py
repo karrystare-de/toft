@@ -16,6 +16,7 @@ from toft.testing import fill_disk, inline_session
 from toft_db.platforms import PLATFORMS
 from toft_query.configs import QueriesConfig
 from toft_query.params import Engine
+from toft_query.saving import Saving
 
 from .conftest import MODULES, ORDERS, files, folder, names, ok, refused, save
 
@@ -185,6 +186,26 @@ def test_a_text_with_a_credential_in_it_is_refused_and_never_repeated(s):
     e = refused(res, "SECRET_IN_TEXT")
     assert MARKER not in e.message + (e.hint or "")
     assert files() == {} and names(s.dispatch("query.list")) == []
+
+
+def test_a_failed_first_save_takes_back_no_artifact_another_save_completed(s, monkeypatch):
+    """The write lock is let go between the failure and the undoing: another process's save of
+    the name finds the artifact there, and gives it its first revision."""
+    undo, others = Saving._take_back, []
+
+    with monkeypatch.context() as disk:
+        fill_disk(disk, ends=".sql")
+
+        def later(self, exc):
+            disk.undo()  # there is room again
+            with inline_session(modules=MODULES) as other:
+                others.append(save(other, sql="SELECT 'theirs'"))
+            undo(self, exc)
+
+        monkeypatch.setattr(Saving, "_take_back", later)
+        refused(s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite"), "DISK_FULL")
+    kept = ok(s.dispatch("query.show", name="orders"))
+    assert (kept["id"], kept["sql"]) == (others[0]["id"], "SELECT 'theirs'")
 
 
 @pytest.mark.parametrize(

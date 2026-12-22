@@ -253,3 +253,11 @@ def test_personal_is_looked_at_from_a_tenant_without_a_write(s, personal):
     (w,) = s.personal.dispatch("query.doctor").warnings
     assert w.code == STALE and w.hint == "toft --tenant personal query doctor --repair"
     assert found(s.dispatch("query.doctor")) == []  # a tenant's doctor looks at its own
+
+
+def test_a_number_is_never_given_again_when_its_latest_revision_was_lost(s, two):
+    """Revision 2 was told to people and is in the runs: another text is revision 3."""
+    damage("DELETE FROM revisions WHERE rev = 2")
+    (lost,) = folder().glob("*/2.sql")
+    lost.unlink()
+    assert save(s, "orders", "SELECT 'another'")["rev"] == 3
