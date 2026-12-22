@@ -449,7 +449,7 @@ the tenant's `TOFT_HOME/tenants/<tenant>/catalogs/notes.sqlite`.
   its `with` block) before deleting or moving its file: Windows refuses to delete an open file.
 - **Tests skip fsync.** The root `conftest.py` sets `toft.core.catalog.SYNCHRONOUS` to `OFF`
   for the test process; toft itself and every process it starts keep `FULL`, which survives
-  a power cut.
+  a power cut. A catalog applies the setting before its first write, the switch to WAL mode.
 
 | Code | Category | When | Hint |
 |---|---|---|---|
