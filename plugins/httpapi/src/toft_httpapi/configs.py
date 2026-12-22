@@ -9,7 +9,7 @@ is its secret. No knob turns TLS verification off.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from enum import StrEnum
 
 from toft.core.config import Config, ConnectorConfig, at_least
 from toft.core.errors import ErrorCategory, HandlerError
@@ -20,7 +20,37 @@ MIB = 1024 * 1024
 MAX_TIMEOUT_S = 3600
 MAX_RETRIES = 10
 
-Style = Literal["link_header", "cursor", "offset", "page"]
+
+class Style(StrEnum):
+    """How an API gives its next page (`Paginate`)."""
+
+    LINK_HEADER = "link_header"
+    CURSOR = "cursor"
+    OFFSET = "offset"
+    PAGE = "page"
+
+
+@dataclass(frozen=True)
+class _Style:
+    """What a style needs of `Paginate`, what means nothing with it, an example of it, and
+    what its `param` counts from (None: it counts nothing)."""
+
+    needs: tuple[str, ...]
+    unused: tuple[str, ...]
+    example: str
+    first: int | None = None
+
+
+STYLES = {
+    Style.LINK_HEADER: _Style((), ("path", "param", "start", "total"), "'style': 'link_header'"),
+    Style.CURSOR: _Style(
+        ("path", "param"),
+        ("start", "total"),
+        "'style': 'cursor', 'path': 'meta.next_cursor', 'param': 'cursor'",
+    ),
+    Style.OFFSET: _Style(("param",), ("path",), "'style': 'offset', 'param': 'offset'", first=0),
+    Style.PAGE: _Style(("param",), ("path",), "'style': 'page', 'param': 'page'", first=1),
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -92,9 +122,10 @@ class Paginate(Config):
 
     `link_header`: the address in the answer's `Link` header with rel="next". `cursor`: the
     value at `path` in the answer (`meta.next_cursor`), sent as `param`. `offset`: `param`
-    counts the records read so far. `page`: `param` counts the pages. Any style may send
-    `limit_param`, how many records a page holds (`limit`); `start` is the first offset (0) or
-    page (1)."""
+    counts the records read so far. `page`: `param` counts the pages. These two end at a page of
+    no records, or once as many are read as the answer says there are at `total`
+    (`meta.total`); `start` is the first offset (0) or page (1). Any style may send
+    `limit_param`, how many records a page holds (`limit`)."""
 
     style: Style
     path: str | None = None
@@ -102,28 +133,27 @@ class Paginate(Config):
     limit_param: str | None = None
     limit: int | None = None
     start: int | None = None
+    total: str | None = None
+
+    @property
+    def first(self) -> int | None:
+        """What `param` counts from; None for a style that counts nothing."""
+        return STYLES[self.style].first if self.start is None else self.start
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.style == "cursor" and not (self.path and self.path.strip(".") and self.param):
+        style = STYLES[self.style]
+        if any(not (getattr(self, name) or "").strip(".") for name in style.needs):
             raise _bad_config(
-                "Paginate: style cursor needs `path` and `param`",
-                "Give the place of the next cursor in the answer and the parameter it is sent "
-                "as: {'style': 'cursor', 'path': 'meta.next_cursor', 'param': 'cursor'}.",
+                f"Paginate: style {self.style} needs {' and '.join(f'`{n}`' for n in style.needs)}",
+                "`param` is the parameter it is sent as"
+                + (
+                    ", and `path` the place of the next cursor in the answer"
+                    * ("path" in style.needs)
+                )
+                + f": {{{style.example}}}.",
             )
-        if self.style in ("offset", "page") and not self.param:
-            raise _bad_config(
-                f"Paginate: style {self.style} needs `param`",
-                f"Name the parameter it is sent as: {{'style': '{self.style}', 'param': "
-                f"'{self.style}'}}.",
-            )
-        unused = {
-            "link_header": ("path", "param", "start"),
-            "cursor": ("start",),
-            "offset": ("path",),
-            "page": ("path",),
-        }[self.style]
-        for name in unused:
+        for name in style.unused:
             if getattr(self, name) is not None:
                 raise _bad_config(
                     f"Paginate.{name} means nothing with style {self.style}",

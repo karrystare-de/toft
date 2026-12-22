@@ -133,15 +133,37 @@ def test_fetch_one_asks_for_one_page_even_when_it_is_empty(s, server, crm):
 def test_fetch_many_asks_for_a_page_when_the_cursor_needs_it(s, server, crm):
     paged(server, 5, 5, 5, 5)
     cur = s.httpapi.fetch_many(profile=crm, size=3, **CURSOR)
-    assert cur.to_arrow().column("id").to_pylist() == [0, 1, 2] and len(server.sent) <= 2
-    asked = [len(server.sent)]
-    got = 3
-    while got < 15:
-        got += cur.fetch_many().num_rows
-        asked.append(len(server.sent))
-    assert asked[-1] <= 4 and asked[0] < asked[-1]  # the pages came as the rows were read
-    cur.close()
-    assert len(server.sent) <= 4
+    asked = [(cur.to_arrow().num_rows, len(server.sent))]
+    while not cur.done:
+        asked.append((cur.fetch_many().num_rows, len(server.sent)))
+    assert asked == [(3, 1), (3, 2), (3, 2), (3, 3), (3, 3), (3, 4), (2, 4)]
+
+
+@pytest.mark.parametrize(
+    ("size", "asked"),
+    [
+        (5, [(5, 1), (5, 2), (5, 3), (0, 4)]),  # an empty page ends them: the last batch
+        (10, [(10, 2), (5, 4)]),
+        (4, [(4, 1), (4, 2), (4, 3), (3, 4)]),
+    ],
+)
+def test_a_page_the_api_may_have_is_asked_for_with_the_batch_that_needs_it(
+    s, server, crm, size, asked
+):
+    pages = [answer([{"id": 5 * page + i} for i in range(5)]) for page in range(3)]
+    server.on("/base/o", *pages, answer([]))
+    style = {"style": "page", "param": "p"}
+    cur = s.httpapi.fetch_many(profile=crm, path="o", size=size, paginate=style)
+    got = [(cur.to_arrow().num_rows, len(server.sent))]
+    while not cur.done:
+        got.append((cur.fetch_many().num_rows, len(server.sent)))
+    assert got == asked and cur.fetch_many().column_names == ["id"]
+
+
+def test_a_cursor_over_one_answer_is_done_with_its_last_rows(s, server, crm):
+    server.on("/base/o", answer([{"id": i} for i in range(4)]))
+    cur = s.httpapi.fetch_many(profile=crm, path="o", size=2)
+    assert not cur.done and cur.fetch_many().num_rows == 2 and cur.done
 
 
 def test_a_cursor_closed_early_asks_for_no_more_pages(s, server, crm):

@@ -86,7 +86,8 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   Run history keeps the parameters' names and no value of theirs, of a bind or of the body. It
   keeps `path` as it is typed, so what must not be kept there goes in a bind.
 - **Pages.** Without `paginate` there is one page. A page is asked for when its rows are needed:
-  `fetch-one` asks for the first only, and a cursor for the next as you read on.
+  `fetch-one` asks for the first only, and a cursor for the next as you read on. So a cursor's
+  last batch may hold no rows: the page that ends the answer is asked for only then.
 
   | `paginate` | The next page |
   |---|---|
@@ -96,10 +97,14 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   | `{"style": "page", "param": "page"}` | `page` counts 1, 2, 3...; `"start": 0` begins at 0 |
 
   `limit_param` asks for that many records a page: `limit`, else the profile's `page_size`
-  (`--connector page_size=200`), else 100 for `offset`. `offset` and `page` end at an empty page,
-  at one with fewer records than the first, or at a 404 (which warns `LAST_PAGE_ASSUMED`). An
-  API that ignores the parameter gives its first page every time, and nothing in the answers
-  says so: check the first rows of a new call before you trust its count.
+  (`--connector page_size=200`), else 100 for `offset`. `offset` and `page` end at a page of no
+  records, so they ask for one page more than there are; `"total": "meta.total"` names the
+  answer's own count of its records, and spares that. A short page is not the end: an API may
+  leave out records the login may not see (then prefer `page`: with `offset` the next page can
+  repeat some, and warns `PAGES_UNEVEN`). A 404 past page 1 is the end too, and warns
+  `LAST_PAGE_ASSUMED` unless a short page came before it. Fewer records than the API's own
+  `total` warn `FEWER_THAN_TOTAL`. An API that ignores the parameter gives the same page again,
+  which is `PAGE_LOOP`.
 - **An answer that is a file.** `--format csv` (or `xlsx`, `parquet`, `xml`, `json`, `jsonl`)
   says the answer is a file: it is downloaded into the call's own temp scope, read by the files
   plugin with its options (`--csv '{"delimiter": ";"}'`), and discarded. An answer that is one

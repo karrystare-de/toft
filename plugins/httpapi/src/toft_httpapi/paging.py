@@ -3,13 +3,14 @@
 `Pages` gives each page's records as they are asked for, so a caller that stops reading stops
 the requests. What the server says of its next page is untrusted: a link is followed on the
 profile's own host only (`HttpClient.same_site`), an address or a cursor seen before is
-PAGE_LOOP, and more than `max_pages` pages is TOO_MANY_PAGES, never a short table.
+PAGE_LOOP, as are the same records twice in a row for `offset` and `page` (an API that takes no
+notice of the parameter), and more than `max_pages` pages is TOO_MANY_PAGES, never a short
+table.
 
 The end: no `rel="next"` link; no cursor (null, "" or false); for `offset` and `page`, a page
-of no records, or of fewer than the first had. The first page's own count is the measure, not
-the limit asked for: an API may give fewer than it is asked for, and stopping there would lose
-the rest. Some APIs answer a page past the last with a 404: that ends the pages too, with a
-warning.
+of no records, or as many records read as the answer says there are (`Paginate.total`). A page
+shorter than the others is not the end: an API may leave out of a page the records a login may
+not see. Some APIs answer a page past the last with a 404: that ends the pages too.
 
 Ported from debox dc3289409f21 (`modules/api/handlers.py`).
 """
@@ -25,17 +26,22 @@ from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.errors import HandlerError
+from toft.core.errors import HandlerError, add_hint
 from toft.dispatch.jsonrows import JsonRows, Record, too_deep
 from toft_httpapi import errors
 from toft_httpapi.client import Body, Call, HttpClient
-from toft_httpapi.configs import HttpApiConfig, HttpConfig, Paginate
+from toft_httpapi.configs import HttpApiConfig, HttpConfig, Paginate, Style
 from toft_httpapi.templates import Filled
 from toft_httpapi.transport import Answer
 
 DEFAULT_LIMIT = 100  # records a page for `offset` with a limit_param and no limit anywhere
 MAX_CURSOR = 8_000  # characters: longer than any address a server takes
+MAX_TOTAL_DIGITS = 18  # of an API's own count of its records
 _NEXT = re.compile(r"<([^<>]{0,16384})>([^<>]{0,1024})")
+_NAME_THE_TOTAL = (
+    "Some APIs answer so past their last page: name the answer's own count of records as "
+    "paginate's `total` (e.g. meta.total), and no page past it is asked for."
+)
 _ABSENT = object()  # what `_at` gives for a place the answer does not have
 _REL = re.compile(r';\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,"]+))', re.IGNORECASE)
 
@@ -53,6 +59,16 @@ class Page:
             Record(0, f"page {self.number}, record {n}", value)
             for n, value in enumerate(self.values[start:stop], start + 1)
         ]
+
+
+@dataclass(frozen=True)
+class _Next:
+    """What a page says of the ones after it: a link's target, a cursor, or how many records
+    there are in all."""
+
+    link: str | None = None
+    cursor: str | None = None
+    total: int | None = None
 
 
 def page_query(filled: Filled, paging: Paginate | None, config: HttpConfig) -> Filled:
@@ -75,13 +91,12 @@ def _own_params(paging: Paginate, config: HttpConfig) -> list[tuple[str, str]]:
     own = []
     if paging.limit_param is not None:
         limit = paging.limit or config.page_size
-        if limit is None and paging.style == "offset":
+        if limit is None and paging.style is Style.OFFSET:
             limit = DEFAULT_LIMIT
         if limit is not None:
             own.append((paging.limit_param, str(limit)))
-    if paging.style in ("offset", "page"):
-        first = 0 if paging.style == "offset" else 1
-        own.append((str(paging.param), str(first if paging.start is None else paging.start)))
+    if paging.first is not None:
+        own.append((str(paging.param), str(paging.first)))
     return own
 
 
@@ -101,13 +116,16 @@ class Pages:
         self._paging, self._rows, self._config = paging, rows, config
         self.read = 0  # pages read
         self.bytes = 0
+        self.more = False  # whether the last page given leads to another
         self.warnings: list[Issue] = []
 
     def __iter__(self) -> Iterator[Page]:
         call: Call | None = self._call
         seen: set[bytes] = set()  # the addresses asked for, as digests: a page loop
-        offset = self._start()
-        first_count = 0
+        counted = (
+            _Counted(self._paging) if self._paging and self._paging.first is not None else None
+        )
+        values: list[Any] = []
         while call is not None:
             number = self.read + 1
             if number > self._config.max_pages:
@@ -123,31 +141,42 @@ class Pages:
                 raise self._loop(number)
             seen.add(digest)
             try:
-                page, link, cursor = self._ask(call, number)
+                page, following = self._ask(call, number)
             except HandlerError as exc:
-                if self._past_the_end(exc, number):
+                if counted is None or number == 1:
+                    raise
+                if exc.code == "HTTP_NOT_FOUND":
+                    self.more = False
+                    self._ended(counted, number)
                     return
+                if exc.code == "HTTP_ERROR" and self._paging and self._paging.total is None:
+                    add_hint(exc, _NAME_THE_TOTAL)
                 raise
+            # an API that leads on itself (a link, a cursor) may have two pages alike
+            if counted is not None and page.values and page.values == values:
+                raise self._same_page(number)
+            values = page.values
             self.read = number
-            count = len(page.values)
+            call = self._after(call, page, following, counted)
+            self.more = call is not None
             yield page
-            first_count = first_count or count
-            style = None if self._paging is None else self._paging.style
-            if style == "link_header":
-                call = None if link is None else dataclasses.replace(call, target=link)
-            elif style == "cursor":
-                call = None if cursor is None else self._with(call, cursor)
-            elif style is None or count == 0 or count < first_count:
-                call = None
-            else:
-                offset += count if style == "offset" else 1
-                call = self._with(call, str(offset))
 
-    def _start(self) -> int:
-        if self._paging is None or self._paging.style not in ("offset", "page"):
-            return 0
-        first = 0 if self._paging.style == "offset" else 1
-        return first if self._paging.start is None else self._paging.start
+    def _after(
+        self, call: Call, page: Page, following: _Next, counted: _Counted | None
+    ) -> Call | None:
+        """The call for the page after `page`; None at the end."""
+        if following.link is not None:
+            return dataclasses.replace(call, target=following.link)
+        if following.cursor is not None:
+            return self._with(call, following.cursor)
+        if counted is None:
+            return None
+        if counted.add(len(page.values), following.total):
+            self._warn_uneven(page.number)
+        if not page.values:
+            self._fewer(counted)
+            return None
+        return None if counted.whole else self._with(call, str(counted.at))
 
     def _with(self, call: Call, value: str) -> Call:
         """`call` with the page's parameter set to `value`."""
@@ -157,8 +186,7 @@ class Pages:
         target = self._client.target(self._filled.path, (*query, (name, value)))
         return dataclasses.replace(call, target=target)
 
-    def _ask(self, call: Call, number: int) -> tuple[Page, str | None, str | None]:
-        """The page, and what leads to the next: a link's target, or a cursor."""
+    def _ask(self, call: Call, number: int) -> tuple[Page, _Next]:
         place = f"page {number}"
 
         def read(answer: Answer, body: Body) -> tuple[bytes, str | None, int]:
@@ -172,16 +200,26 @@ class Pages:
             limit_name="max_page_bytes",
         )
         self.bytes += len(data)
-        document = [] if status == 204 else self._document(data, place)
-        cursor = self._cursor(document, number)
+        if status == 204:
+            return Page(number, []), _Next()
+        document = self._document(data, place)
+        following = self._following(document, links, call, number)
         # with no `records` a cursor's answer is an object, whose list `records` must name
-        values = document if status == 204 else self._rows.records(document, self._label(place))
-        link = None
-        if self._paging is not None and self._paging.style == "link_header":
+        return Page(number, self._rows.records(document, self._label(place))), following
+
+    def _following(self, document: Any, links: str | None, call: Call, number: int) -> _Next:
+        paging = self._paging
+        if paging is None:
+            return _Next()
+        if paging.style is Style.LINK_HEADER:
             found = _next_link(links)
-            if found is not None:
-                link = self._client.same_site(found, call.target, place, "a next page")
-        return Page(number, values), link, cursor
+            if found is None:
+                return _Next()
+            place = f"page {number}"
+            return _Next(self._client.same_site(found, call.target, place, "a next page"))
+        if paging.style is Style.CURSOR:
+            return _Next(cursor=self._cursor(document, str(paging.path), number))
+        return _Next(total=self._total(document, paging.total, number))
 
     def _document(self, data: bytes, place: str) -> Any:
         """A page's JSON."""
@@ -208,20 +246,16 @@ class Pages:
     def _label(self, place: str) -> str:
         return f"profile {self._client.profile!r}: {place}"
 
-    def _cursor(self, document: Any, number: int) -> str | None:
+    def _cursor(self, document: Any, path: str, number: int) -> str | None:
         """The next page's cursor in this one, None at the end."""
-        if self._paging is None or self._paging.style != "cursor":
-            return None
-        value = _at(document, str(self._paging.path))
+        value = _at(document, path)
         if value is _ABSENT and number == 1:
-            self.warnings.append(
-                Issue(
-                    "LAST_PAGE_ASSUMED",
-                    f"{self._label('page 1')} has nothing at paginate's `path`, so it is taken "
-                    "for the only page",
-                    "If the API has more records, correct `path`: the place of the next cursor "
-                    "in the answer, e.g. meta.next_cursor.",
-                )
+            self._warn(
+                "LAST_PAGE_ASSUMED",
+                f"{self._label('page 1')} has nothing at paginate's `path`, so it is taken for "
+                "the only page",
+                "If the API has more records, correct `path`: the place of the next cursor in "
+                "the answer, e.g. meta.next_cursor.",
             )
         if value is _ABSENT or value is None or value is False or value == "":
             return None
@@ -238,21 +272,73 @@ class Pages:
             )
         return text
 
-    def _past_the_end(self, exc: HandlerError, number: int) -> bool:
-        """Whether a 404 ends the pages: the API's answer to an offset or a page past the
-        last one. Said in a warning, for it can also be an API that failed."""
-        counted = self._paging is not None and self._paging.style in ("offset", "page")
-        if exc.code != "HTTP_NOT_FOUND" or not counted or number == 1:
-            return False
-        self.warnings.append(
-            Issue(
+    def _total(self, document: Any, path: str | None, number: int) -> int | None:
+        """The API's own count of its records, where `paginate` names one."""
+        if path is None:
+            return None
+        value = _at(document, path)
+        if isinstance(value, int) and not isinstance(value, bool):
+            text = str(value) if 0 <= value < 10**MAX_TOTAL_DIGITS else ""
+        else:
+            text = value if isinstance(value, str) and len(value) <= MAX_TOTAL_DIGITS else ""
+        if not (text.isascii() and text.isdigit()):
+            raise errors.outside(
+                "TOTAL_INVALID",
+                f"{self._label(f'page {number}')} has at paginate's `total` no count of records",
+                "Name the place of the count itself (a whole number), e.g. meta.total, or leave "
+                "`total` out: the pages then end at one of no records.",
+            )
+        return int(text)
+
+    def _ended(self, counted: _Counted, number: int) -> None:
+        """A 404 past the first page ends the pages: it is some APIs' answer to an offset or a
+        page past the last one. Said in a warning where nothing else speaks for the end (the
+        page before was no shorter), for it can also be an API that failed."""
+        if counted.total is not None:
+            self._fewer(counted)
+        elif not counted.shorter:
+            self._warn(
                 "LAST_PAGE_ASSUMED",
                 f"{self._label(f'page {number}')} was not found, which is taken for the end",
                 "Some APIs answer so past their last page. If records are missing, ask for them "
-                "in larger pages (paginate's limit).",
+                "in larger pages (paginate's limit), or name the answer's own count of records "
+                "as paginate's `total`: fewer is then said.",
             )
+
+    def _fewer(self, counted: _Counted) -> None:
+        if counted.total is not None and counted.short_of_total:
+            self._warn(
+                "FEWER_THAN_TOTAL",
+                f"profile {self._client.profile!r}: the API says it has {counted.total:_} "
+                f"records, and its pages ended after {counted.given:_}",
+                "The login may not see every record the API counts. If it should, check "
+                "`paginate` (its `param`, and `start`: 0 or 1) against the API's documentation.",
+            )
+
+    def _warn_uneven(self, number: int) -> None:
+        self._warn(
+            "PAGES_UNEVEN",
+            f"{self._label(f'page {number}')} follows one shorter than the others, so records "
+            "may be in two pages",
+            "`offset` counts the records given: if the API counts those it left out too, the "
+            "next page starts too early. Use style 'page' or 'cursor' if the API has one, or "
+            "take each record once by its key.",
         )
-        return True
+
+    def _warn(self, code: str, message: str, hint: str) -> None:
+        """Warn of `code` once, however many pages it is true of."""
+        if all(told.code != code for told in self.warnings):
+            self.warnings.append(Issue(code, message, hint))
+
+    def _same_page(self, number: int) -> HandlerError:
+        return errors.outside(
+            "PAGE_LOOP",
+            f"{self._label(f'page {number}')} holds the very records of the page before it",
+            "The API takes no notice of paginate's `param`, or gives its last page again past "
+            "the end. Check the name of `param`; leave `paginate` out if one answer holds every "
+            "record; or name the answer's own count of records as `total`, so no page past the "
+            "last is asked for.",
+        )
 
     def _loop(self, number: int) -> HandlerError:
         return errors.outside(
@@ -262,6 +348,42 @@ class Pages:
             "Its next page leads back to one already read, so the answer never ends: check "
             "`paginate` against the API's documentation.",
         )
+
+
+class _Counted:
+    """How far `offset` or `page` has come: where the next page starts, and how what was given
+    compares with what the API says it has."""
+
+    def __init__(self, paging: Paginate) -> None:
+        assert paging.first is not None
+        self._by_record = paging.style is Style.OFFSET
+        self.at = paging.first  # what `param` counts to
+        self.total: int | None = None
+        # records before the first page asked for: a later `offset` skips as many as it says,
+        # and nothing tells how many a later `page` does
+        self.given = paging.first if self._by_record else 0
+        self._all_asked_for = self._by_record or paging.first <= 1
+        self._largest = 0
+        self.shorter = False  # whether the last page had fewer records than one before it
+
+    def add(self, count: int, total: int | None) -> bool:
+        """Count a page of `count` records. True when it has some though the page before it
+        was a short one: the API may then count records that `offset` can't."""
+        uneven = self._by_record and self.shorter and count > 0
+        self.at += count if self._by_record else 1
+        self.given += count
+        self.total = total if total is not None else self.total
+        self.shorter = count < self._largest
+        self._largest = max(self._largest, count)
+        return uneven
+
+    @property
+    def whole(self) -> bool:
+        return self.total is not None and self.given >= self.total
+
+    @property
+    def short_of_total(self) -> bool:
+        return self._all_asked_for and not self.whole
 
 
 def _at(document: Any, path: str) -> Any:

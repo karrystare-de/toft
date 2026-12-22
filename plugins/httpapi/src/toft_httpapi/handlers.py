@@ -182,6 +182,9 @@ class HttpFetch(FetchHandler):
             "bytes": self._pages.bytes,
         }
 
+    def may_have_more(self) -> bool:
+        return self._pages is not None and self._pages.more
+
     def source_warnings(self) -> tuple[Issue, ...]:
         more = () if self._pages is None else tuple(self._pages.warnings)
         clear = () if self._client is None else self._client.warnings

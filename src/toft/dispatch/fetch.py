@@ -283,6 +283,7 @@ class SourceCursor:
         self.idle_s = idle_s
         self._handler = handler
         self._reader = reader
+        self._look_ahead()  # a cursor whose first batch holds every row is done at once
 
     def __repr__(self) -> str:
         return f"SourceCursor({self._handler.name}, rows={self.rows}, done={self.done})"
@@ -295,10 +296,14 @@ class SourceCursor:
         """The next batch: up to `size` rows (default: the cursor's own size). The batch in
         which the source runs out is the last one: `done` is set with it."""
         table = self._reader.take(size or self.size)
-        self._reader.look_ahead()
+        self._look_ahead()
         self.rows += table.num_rows
         self.batches += int(table.num_rows > 0)
         return table
+
+    def _look_ahead(self) -> None:
+        if not self._handler.may_have_more():
+            self._reader.look_ahead()
 
     def empty(self) -> pa.Table:
         """No rows, with the source's columns."""
@@ -478,6 +483,13 @@ class FetchHandler(Handler):
         its first batch, fetch_all max_rows and one more (which says the source has more).
         None: every row (fetch_all(to=)). Set by each verb; fetch_many reads on past it."""
         return None
+
+    def may_have_more(self) -> bool:
+        """Optional: True while the source may have rows after those it gave and can say so
+        without reading on (an API's answer that names its next page). A cursor then reads on
+        only for the batch that needs it, and its last batch may hold no rows. False, the
+        default: a cursor reads one batch ahead, so the batch the source runs out in says so."""
+        return False
 
     def source_warnings(self) -> Sequence[Issue]:
         """Optional: problems the source met without stopping (a part it could not read and
@@ -798,7 +810,6 @@ class FetchMany(_Verb):
 
     def _cursor(self, params: Params, reader: BatchReader, *, size: int) -> Outcome:
         first = reader.take(size)
-        reader.look_ahead()  # a cursor whose first batch holds every row is done at once
         # the cursor's run keeps the level: main reads it from the call when it closes
         level = self.source_classification(params)
         idle_s = self._config().cursor_idle_s

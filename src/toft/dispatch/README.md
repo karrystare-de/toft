@@ -796,7 +796,9 @@ next batch:
 
 The cursor's id is its run's id. **A cursor is one run**, `running` while it is open and
 finished when it closes: by `close_cursor`, by the batch in which its source runs out (the
-cursor reads one batch ahead, so that batch says `done`), when it is dropped, or when its
+cursor reads one batch ahead, so that batch says `done`; a source that knows it may have more,
+`FetchHandler.may_have_more`, is not read ahead, and its last batch may hold no rows), when it
+is dropped, or when its
 session ends or changes environment (`close()` closes every open cursor first). The
 finished run has `rows` and `batches` in its metrics. Next-batch requests are no runs. The
 cursor's effects (deferred writes) are applied when it closes, as children of its run. A

@@ -1998,7 +1998,10 @@ for a source that runs in main (see "A cursor main holds" below):
   open.
 - **Batches.** Each batch comes back as an Arrow IPC file in the temp scope, with a short batch
   message (rows, done). The batch in which the source runs out is the last one: it says
-  `done`, and the cursor closes with it. After that, like a DB-API cursor, fetches return an
+  `done`, and the cursor closes with it. To say so the cursor reads one batch ahead, unless the
+  source knows that it may have more (`may_have_more`, an API whose answer names its next page
+  *(ticket 74)*): it is then read on only when the next batch is asked for, and the last batch
+  may hold no rows. After that, like a DB-API cursor, fetches return an
   empty table with the columns; after `close()` they raise `CURSOR_CLOSED`. The final
   envelope, with the effects and the child runs, comes when the cursor closes, and main
   applies it then.
@@ -5012,7 +5015,9 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
 - **TLS is always verified** *(ticket 74)*. The old `verify_tls` is not ported: a company's own
   authority is added to the computer's trusted certificates, or named in `SSL_CERT_FILE`.
 - **A server's answer is untrusted** *(ticket 74)*. Its size, as sent and unpacked, its pages,
-  its nesting and its columns are capped; a page asked for twice is `PAGE_LOOP`; an answer that
+  its nesting and its columns are capped; a page asked for twice is `PAGE_LOOP`, as are the
+  same records twice in a row for `offset` and `page`; `offset` and `page` end at a page of no records or at the API's own
+  `total`, never at a page that is only short; an answer that
   stops short is `RESPONSE_INCOMPLETE`, never a short table. An error names the status and the
   page, never the server's words. An answer that is no JSON, or nests too deep, has codes of its
   own (`ANSWER_NOT_JSON`, `ANSWER_TOO_DEEP`, external): `NOT_JSON` and `JSON_TOO_DEEP` are what a

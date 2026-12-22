@@ -44,16 +44,17 @@ def test_link_header_follows_rel_next(s, server, crm):
 
 
 def test_offset_counts_the_records_read(s, server, crm):
-    server.on("/base/o", answer(rows(0, 3)), answer(rows(3, 3)), answer(rows(6, 1)))
+    server.on("/base/o", answer(rows(0, 3)), answer(rows(3, 3)), answer(rows(6, 1)), answer([]))
     style = {"style": "offset", "param": "skip", "limit_param": "take", "limit": 3}
     assert ids(fetch(s, crm, style)) == list(range(7))
     assert server.targets == [
         "/base/o?take=3&skip=0", "/base/o?take=3&skip=3", "/base/o?take=3&skip=6",
+        "/base/o?take=3&skip=7",
     ]  # fmt: skip
 
 
 def test_an_api_that_gives_fewer_than_asked_for_loses_no_record(s, server, crm):
-    """Asked for 100, this API gives 2 a page: the first page's own count is the measure."""
+    """Asked for 100, this API gives 2 a page."""
     server.on("/base/o", answer(rows(0, 2)), answer(rows(2, 2)), answer(rows(4, 2)), answer([]))
     style = {"style": "offset", "param": "skip", "limit_param": "take"}
     assert ids(fetch(s, crm, style)) == list(range(6))
@@ -66,12 +67,91 @@ def test_page_counts_the_pages(s, server, crm):
     assert server.targets == ["/base/o?p=0", "/base/o?p=1", "/base/o?p=2"]
 
 
+PAGE = {"style": "page", "param": "p"}
+OFFSET = {"style": "offset", "param": "skip"}
+
+
+@pytest.mark.parametrize("style", [PAGE, OFFSET])
+def test_a_short_page_is_not_the_end(s, server, crm, style):
+    """An API that leaves a record out of a page (one that may not be seen) has more pages."""
+    sizes, first, pages = [10, 9, 10, 3, 0], 0, []
+    for size in sizes:
+        pages.append(answer(rows(first, size)))
+        first += size
+    server.on("/base/o", *pages)
+    res = ok(fetch(s, crm, style))
+    assert ids(res) == list(range(32)) and res.report["pages"] == 5
+    # `offset` counts what was given, so what was left out moves the next page back
+    assert [w.code for w in res.warnings] == (["PAGES_UNEVEN"] if style is OFFSET else [])
+
+
+@pytest.mark.parametrize("total", [32, "32"])
+def test_the_api_s_own_total_is_the_end_when_paginate_names_it(s, server, crm, total):
+    def paged(*sizes):
+        first, pages = 0, []
+        for size in sizes:
+            pages.append(answer({"d": rows(first, size), "meta": {"total": total}}))
+            first += size
+        return pages
+
+    named = {"total": "meta.total"}
+    more = {"json": {"records": "d"}}
+    for style in (PAGE, OFFSET):
+        server.on("/base/o", *paged(10, 10, 10, 2), answer(b"", 400))
+        res = ok(fetch(s, crm, {**style, **named}, **more))
+        assert res.report["pages"] == 4 and res.warnings == ()
+        server.on("/base/o", *paged(10, 10, 0))  # it says it has more than it gives
+        res = ok(fetch(s, crm, {**style, **named}, **more))
+        (warning,) = res.warnings
+        assert warning.code == "FEWER_THAN_TOTAL"
+        assert "32" in warning.message and "20" in warning.message
+
+
+@pytest.mark.parametrize("total", [None, "many", True, -1, 2.5, [], "9" * 40])
+def test_a_total_that_is_no_count_is_refused(s, server, crm, total):
+    server.on("/base/o", answer({"d": rows(0, 2), "total": total}))
+    error = failed(
+        fetch(s, crm, {**PAGE, "total": "total"}, json={"records": "d"}), "TOTAL_INVALID"
+    )
+    assert "page 1" in error.message and "many" not in error.message
+    failed(fetch(s, crm, {**PAGE, "total": "nowhere"}, json={"records": "d"}), "TOTAL_INVALID")
+
+
 def test_a_404_past_the_first_page_is_the_end_and_says_so(s, server, crm):
     server.on("/base/o", answer(rows(0, 2)), answer({"detail": "Invalid page."}, 404))
-    res = ok(fetch(s, crm, {"style": "page", "param": "p"}))
+    res = ok(fetch(s, crm, PAGE))
     assert ids(res) == [0, 1] and [w.code for w in res.warnings] == ["LAST_PAGE_ASSUMED"]
     server.on("/base/o", answer({"detail": "Invalid page."}, 404))
-    failed(fetch(s, crm, {"style": "page", "param": "p"}), "HTTP_NOT_FOUND")
+    failed(fetch(s, crm, PAGE), "HTTP_NOT_FOUND")
+    # after a page shorter than the others it is what an end looks like
+    server.on("/base/o", answer(rows(0, 2)), answer(rows(2, 1)), answer(b"", 404))
+    assert ok(fetch(s, crm, PAGE)).warnings == ()
+
+
+def test_another_refusal_past_the_first_page_says_how_to_name_the_end(s, server, crm):
+    server.on("/base/o", answer(rows(0, 2)), answer(b"", 400))
+    assert "`total`" in failed(fetch(s, crm, PAGE), "HTTP_ERROR").hint
+    server.on("/base/o", answer(b"", 400))
+    assert "`total`" not in failed(fetch(s, crm, PAGE), "HTTP_ERROR").hint
+
+
+@pytest.mark.parametrize("style", [PAGE, OFFSET])
+def test_an_api_that_ignores_its_page_is_a_loop(s, server, crm, style):
+    """It gives its first page again and again: copies, until a limit stops them."""
+    server.on("/base/o", answer(rows(0, 3)))
+    error = failed(fetch(s, crm, style), "PAGE_LOOP")
+    assert "page 2" in error.message and len(server.sent) == 2
+    assert "`param`" in error.hint and "`total`" in error.hint
+    # pages alike in all but one record are pages
+    server.on("/base/o", answer(rows(0, 3)), answer(rows(1, 3)), answer(rows(0, 3)), answer([]))
+    assert ids(fetch(s, crm, style)) == [0, 1, 2, 1, 2, 3, 0, 1, 2]
+
+
+def test_a_link_may_lead_to_a_page_like_the_one_before_it(s, server, crm):
+    """The API leads on itself, so records of few keys may well be the same twice."""
+    alike = [{"country": "VN"}]
+    server.on("/base/o", answer(alike, link='</base/o?p=2>; rel="next"'), answer(alike))
+    assert ok(fetch(s, crm, {"style": "link_header"})).value.num_rows == 2
 
 
 @pytest.mark.parametrize("last", [None, "", False])
@@ -100,6 +180,7 @@ def test_the_profile_s_page_size_is_asked_for(s, server):
         ({"style": "page", "param": "p", "limit_param": "n", "limit": 9}, "/base/o?n=9&p=1"),
         ({"style": "link_header", "limit_param": "n"}, "/base/o?n=25"),
         ({"style": "link_header"}, "/base/o"),
+        ({"style": "page", "param": "p"}, "/base/o?p=1"),
     ):
         fetch(s, "sized", style)
         assert server.targets[-1] == target
