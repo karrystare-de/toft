@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import functools
+import importlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -11,7 +16,8 @@ import subprocess
 import sys
 import time
 import traceback
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -19,9 +25,11 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import pytest
 
 from toft.core import catalog as catalog_module
+from toft.core import locks
 from toft.core.catalog import Catalog, read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ReadOnlyPath
+from toft.testing import held_open, on_each_move
 
 MARKER = "s3cr3t-marker-7f9c"
 
@@ -57,6 +65,10 @@ def tables(path: Path) -> set[str]:
         return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     finally:
         con.close()
+
+
+def names(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir())
 
 
 def assert_chained_to_nothing(error: BaseException) -> None:
@@ -112,7 +124,19 @@ def test_a_catalog_opens_with_wal_a_busy_timeout_and_foreign_keys_on(path):
     assert "SQLITE_CONSTRAINT_FOREIGNKEY" in caught.value.message
 
 
-def test_a_file_system_without_wal_is_refused(path, monkeypatch):
+# What a refused open finds: nothing, or a file an older toft made and then was killed. It may
+# leave neither a new catalog nor, as Windows shows by refusing to delete it, an open handle.
+THERE = pytest.mark.parametrize("there", [False, True], ids=["a new catalog", "an empty file"])
+
+
+def left_nothing(path: Path, there: bool) -> bool:
+    if there:
+        path.unlink()
+    return names(path.parent) == []
+
+
+@THERE
+def test_a_file_system_without_wal_is_refused(path, monkeypatch, there):
     class NoWal(sqlite3.Connection):
         """A connection on a file system without shared memory: SQLite keeps the old mode."""
 
@@ -123,6 +147,9 @@ def test_a_file_system_without_wal_is_refused(path, monkeypatch):
 
     connect = sqlite3.connect
     monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: connect(*a, factory=NoWal, **k))
+    path.parent.mkdir(parents=True)
+    if there:
+        path.touch()
 
     with pytest.raises(HandlerError) as caught:
         Probe(path).open()
@@ -130,9 +157,9 @@ def test_a_file_system_without_wal_is_refused(path, monkeypatch):
     error = caught.value
     assert error.code == "CATALOG_WAL_UNAVAILABLE"
     assert error.category is ErrorCategory.UNSUPPORTED
-    assert "probe.sqlite" in error.message and "delete" in error.message
+    assert "probe.sqlite" in error.message and "WAL mode" in error.message
     assert "local disk" in error.hint
-    path.unlink()  # the refused open left no handle behind
+    assert left_nothing(path, there)
 
 
 def test_each_migration_is_recorded_in_user_version_and_runs_once(path):
@@ -181,19 +208,82 @@ def test_a_new_file_another_connection_holds_is_busy_and_gets_nothing(path, quic
     assert user_version(path) == 0 and tables(path) == set()
 
 
+# A process that waits for the others, then opens the catalog `path` with the steps it is given.
+# Its disk takes `flush` seconds to flush a file: before a commit returns, so while it holds the
+# write lock (unless its connection flushes nothing), and in os.fsync. It prints the version it
+# finds and how often it waited for the disk.
 OPENER = """
-import json, sys, time
+import functools, json, os, sqlite3, sys, time
 from pathlib import Path
 from toft.core.catalog import Catalog
 
 path, folder, migrations = Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3])
+flush, waited = float(sys.argv[5]), []
+
+
+def wait_for_the_disk():
+    waited.append(flush)
+    time.sleep(flush)
+
+
+class SlowDisk(sqlite3.Connection):
+    def execute(self, sql, *args):
+        if sql == "COMMIT" and super().execute("PRAGMA synchronous").fetchone()[0]:
+            wait_for_the_disk()
+        return super().execute(sql, *args)
+
+
+def fsync(fd, _real=os.fsync):
+    wait_for_the_disk()
+    _real(fd)
+
+
+sqlite3.connect = functools.partial(sqlite3.connect, factory=SlowDisk)
+os.fsync = fsync
 Logged = type("Logged", (Catalog,), {"MIGRATIONS": tuple(migrations)})
 (folder / f"ready-{sys.argv[4]}").touch()
 while not (folder / "go").exists():
     time.sleep(0.001)
 with Logged(path) as cat:
-    print(cat.one("PRAGMA user_version")["user_version"])
+    print(cat.one("PRAGMA user_version")["user_version"], len(waited))
 """
+
+
+def open_at_once(
+    path: Path, folder: Path, steps: Sequence[str], count: int, flush: float = 0.0
+) -> list[tuple[int, str, str]]:
+    """What `count` processes that open the catalog at `path` at the same moment end with:
+    each one's exit code, output and errors. `folder` is where they wait for each other."""
+    openers = [
+        subprocess.Popen(
+            [
+                *(sys.executable, "-c", OPENER, str(path), str(folder)),
+                *(json.dumps(steps), str(n), str(flush)),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for n in range(count)
+    ]
+    try:
+        deadline = time.monotonic() + 60
+        while len(list(folder.glob("ready-*"))) < count and time.monotonic() < deadline:
+            time.sleep(0.01)
+        (folder / "go").touch()  # every opener is waiting for it: they start at once
+        outputs = [opener.communicate(timeout=120) for opener in openers]
+    finally:
+        for opener in openers:
+            opener.kill()
+    return [(o.returncode, out, err) for o, (out, err) in zip(openers, outputs, strict=True)]
+
+
+def steps_applied(path: Path, steps: Sequence[str]) -> list[int]:
+    """The steps the catalog at `path` logged, in the order they ran."""
+    with with_migrations(*steps)(path) as cat:
+        return [r["step"] for r in cat.query("SELECT step FROM applied ORDER BY rowid")]
+
+
 # Each migration logs its step. The second one is slow (a 50,000-row insert), so the openers'
 # migrations overlap and any that ran without the write lock would show twice, or fail.
 LOGGED = (
@@ -206,28 +296,560 @@ LOGGED = (
 
 
 def test_processes_opening_a_new_catalog_at_once_apply_each_migration_exactly_once(path, tmp_path):
-    count = 6
-    openers = [
-        subprocess.Popen(
-            [sys.executable, "-c", OPENER, str(path), str(tmp_path), json.dumps(LOGGED), str(n)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        for n in range(count)
-    ]
-    deadline = time.monotonic() + 60
-    while len(list(tmp_path.glob("ready-*"))) < count and time.monotonic() < deadline:
-        time.sleep(0.01)
-    (tmp_path / "go").touch()  # every opener is waiting for it: they start at once
+    for code, out, err in open_at_once(path, tmp_path, LOGGED, 6):
+        assert code == 0, err
+        assert out.split()[0] == "3"
+    assert steps_applied(path, LOGGED) == [1, 2, 3]
 
-    for opener in openers:
-        out, err = opener.communicate(timeout=60)
-        assert opener.returncode == 0, err
-        assert out.strip() == "3"
+
+def test_processes_bringing_an_older_catalog_up_to_date_at_once_apply_each_step_once(
+    path, tmp_path
+):
+    """One an older toft made holds what was saved in it, so it is migrated where it is, under
+    the lock."""
+    with with_migrations(*LOGGED[:1])(path) as cat:
+        cat.execute("CREATE TABLE kept AS SELECT 'mine' AS v")
+
+    for code, out, err in open_at_once(path, tmp_path, LOGGED, 6):
+        assert code == 0, err
+        assert out.split()[0] == "3"
+    assert steps_applied(path, LOGGED) == [1, 2, 3]
     with with_migrations(*LOGGED)(path) as cat:
-        steps = cat.query("SELECT step FROM applied ORDER BY rowid")
-    assert steps == [{"step": 1}, {"step": 2}, {"step": 3}]
+        assert cat.query("SELECT v FROM kept") == [{"v": "mine"}]
+
+
+def test_a_new_catalog_on_a_slow_disk_keeps_no_process_waiting_for_another(path, tmp_path):
+    """Each of three processes opens a new catalog at the same moment, on a disk that takes a
+    second to flush. Migrated in place, one flush a step, it was locked for longer than
+    the others wait (CATALOG_BUSY). Now each makes it whole beside its place, with one flush,
+    and the first one moved in is the catalog."""
+    steps = (LOGGED[0], *(f"INSERT INTO applied VALUES ({n})" for n in range(2, 9)))
+    flush = 1.0
+    assert len(steps) * flush * 1000 > catalog_module.BUSY_TIMEOUT_MS
+
+    done = open_at_once(path, tmp_path, steps, 3, flush)
+
+    assert [err.splitlines()[-1] for code, _, err in done if code] == []
+    assert [out.split()[0] for _, out, _ in done] == [str(len(steps))] * 3
+    assert max(int(out.split()[1]) for _, out, _ in done) == 1  # how often one waited for it
+    assert steps_applied(path, steps) == list(range(1, 9))
+    assert names(path.parent) == ["probe.sqlite"]
+
+
+# A process that dies just before step number `last` of opening the catalog `path`. What changes
+# a file is a step: an SQL statement (but a PRAGMA that only sets or reads), and a file or folder
+# opened, made, moved or deleted, as the interpreter's audit events tell. With `last` 0 it lives,
+# and prints what was on disk before each step: each file's name, but for the id in it, and a sum
+# of its bytes.
+DYING = """
+import functools, json, os, re, sqlite3, sys, zlib
+from pathlib import Path
+from toft.core.catalog import Catalog
+
+CHANGES = {"open", "sqlite3.connect"} | {
+    f"os.{call}" for call in ("mkdir", "chmod", "rename", "link", "remove", "rmdir")
+}
+path, migrations, last = Path(sys.argv[1]), json.loads(sys.argv[2]), int(sys.argv[3])
+steps, seen, looking = 0, [], False
+
+
+def step():
+    global steps, looking
+    if looking:
+        return
+    steps += 1
+    if steps == last:
+        os._exit(9)
+    if not last:
+        looking = True
+        there = sorted(path.parent.iterdir()) if path.parent.is_dir() else None
+        seen.append(there and [
+            (re.sub("new-[0-9a-f]+", "new", file.name), file.suffix != ".lock" and
+             zlib.crc32(file.read_bytes()))  # a lock's file is empty, and Windows locks its bytes
+            for file in there
+        ])
+        looking = False
+
+
+class Stepped(sqlite3.Connection):
+    def execute(self, sql, *args):
+        if not sql.startswith("PRAGMA") or "wal" in sql.lower():
+            step()
+        return super().execute(sql, *args)
+
+    def executescript(self, script):
+        step()
+        return super().executescript(script)
+
+
+sqlite3.connect = functools.partial(sqlite3.connect, factory=Stepped)
+Logged = type("Logged", (Catalog,), {"MIGRATIONS": tuple(migrations)})
+sys.addaudithook(lambda event, args: step() if event in CHANGES else None)
+Logged(path).open()
+print(json.dumps(seen))
+"""
+SHORT = (LOGGED[0], "INSERT INTO applied VALUES (2)")
+
+
+def dies_at(path: Path, last: int) -> subprocess.CompletedProcess[str]:
+    """A process opening a catalog of the SHORT steps, that dies at its step `last` (0: it
+    lives, and prints what was on disk before each)."""
+    return subprocess.run(
+        [sys.executable, "-c", DYING, str(path), json.dumps(SHORT), str(last)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def test_a_process_killed_at_any_step_of_making_a_catalog_leaves_nothing_half_made(tmp_path):
+    """A kill leaves what is on disk at that moment and nothing else, so of the steps that find
+    the same there, one says it for all."""
+    lived = dies_at(tmp_path / "0" / "probe.sqlite", 0)
+    assert lived.returncode == 0, lived.stderr
+    seen = json.loads(lived.stdout)
+    steps = [n for n, there in enumerate(seen, 1) if there not in seen[: n - 1]]
+    assert len(steps) >= 8  # no folder, an empty one, a lock, a file, each change to it, moved
+    paths = [tmp_path / str(n) / "probe.sqlite" for n in steps]
+    with ThreadPoolExecutor(4) as pool:
+        killed = list(pool.map(dies_at, paths, steps))
+
+    assert {k.returncode for k in killed} == {9}
+    left = {p: names(p.parent) if p.parent.is_dir() else [] for p in paths}
+    assert any(p.exists() for p in paths) and any(not p.exists() and left[p] for p in paths)
+    for path in paths:
+        if path.exists():
+            assert (user_version(path), tables(path)) == (2, {"applied"})
+        assert steps_applied(path, SHORT) == [1, 2]  # the next one to open it goes on
+        assert names(path.parent) == ["probe.sqlite"], left[path]
+
+
+def test_what_a_killed_process_left_goes_when_a_catalog_beside_it_opens(path):
+    with Probe(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('kept')")
+    other = path.with_name("other.sqlite")
+    assert dies_at(other, 8).returncode == 9
+    assert not other.exists() and len(names(path.parent)) > 1  # half of it is there
+
+    with Probe(path) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "kept"}]
+
+    assert names(path.parent) == ["probe.sqlite"]
+
+
+def test_a_catalog_that_came_first_is_kept_with_what_it_holds(path, monkeypatch):
+    came: list[str] = []
+
+    def another_comes_first(source: str, target: str) -> None:
+        if not came:
+            came.append(target)
+            # it looks for what dead processes left, too, and lets this live one's be
+            with Probe(path) as other:
+                other.execute("INSERT INTO a (v) VALUES ('theirs')")
+
+    on_each_move(monkeypatch, another_comes_first)
+    with Probe(path) as cat:
+        assert cat.query("SELECT v FROM a") == [{"v": "theirs"}]
+
+    assert came == ["probe.sqlite"]
+    assert names(path.parent) == ["probe.sqlite"]
+
+
+def test_a_catalog_another_thread_made_just_now_is_opened_by_sqlite_alone(path, monkeypatch):
+    """POSIX drops every lock a process has on a file when it closes any handle to it: with
+    its locks gone, another process folds in and deletes the -wal file this one writes to."""
+    opened: list[str] = []
+    system_open = os.open
+
+    def watched(file, *args, **kwargs):
+        fd = system_open(file, *args, **kwargs)
+        opened.append(Path(file).name)
+        return fd
+
+    theirs = Probe(path)
+
+    class MadeMeanwhile(type(path)):
+        def exists(self, **kwargs):
+            assert not super().exists(**kwargs)  # the look was a moment too early
+            theirs.execute("INSERT INTO a (v) VALUES ('one')")
+            opened.clear()
+            return False
+
+    monkeypatch.setattr(os, "open", watched)
+    with contextlib.closing(theirs):  # it opens only once the other has looked
+        with Probe(MadeMeanwhile(path)) as ours:
+            assert ours.query("SELECT v FROM a") == [{"v": "one"}]
+        assert opened == []
+
+        read = (
+            "import sqlite3, sys; sqlite3.connect(sys.argv[1]).execute('SELECT * FROM a').close()"
+        )
+        subprocess.run([sys.executable, "-c", read, str(path)], check=True, timeout=60)
+        assert path.with_name("probe.sqlite-wal").exists()  # it saw that this process has it
+        theirs.execute("INSERT INTO a (v) VALUES ('two')")
+        con = sqlite3.connect(path)
+        assert con.execute("SELECT v FROM a").fetchall() == [("one",), ("two",)]
+        con.close()
+
+
+@pytest.mark.parametrize(("setting", "order"), [("FULL", ["flushed", "moved"]), ("OFF", ["moved"])])
+def test_a_new_catalog_is_flushed_whole_before_it_is_moved_into_place(
+    path, monkeypatch, setting, order
+):
+    """After a power cut the name must never lead to a file the disk does not have whole."""
+    happened: list[str] = []
+    fsync = os.fsync
+
+    def flush(fd: int) -> None:
+        happened.append("flushed")
+        sizes.append(os.fstat(fd).st_size)
+        assert not list(path.parent.glob("*-wal"))  # which would hold a part of it
+        fsync(fd)
+
+    sizes: list[int] = []
+    monkeypatch.setattr(catalog_module, "SYNCHRONOUS", setting)
+    monkeypatch.setattr(os, "fsync", flush)
+    on_each_move(monkeypatch, lambda source, target: happened.append("moved"))
+    with Probe(path):
+        pass
+
+    assert happened == order
+    assert sizes == [path.stat().st_size] * (len(order) - 1)
+    assert tables(path) == {"a", "b"}
+
+
+def test_a_new_catalog_is_one_file_at_every_step_until_it_is_moved(path, monkeypatch):
+    """The move takes one file. SQLite says nothing when it can't fold a -wal file in as it
+    closes (a full disk), and what that file still held would be missing from the catalog.
+    A -journal file would only cost time: nobody goes on with what a maker leaves."""
+    beside: list[list[str]] = []
+
+    class Watched(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "COMMIT":  # what the migration wrote is in the file, or in one beside it
+                beside.append([n for n in names(path.parent) if not n.endswith(".lock")])
+            return super().execute(sql, *args)
+
+    monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=Watched))
+    with Probe(path) as cat:
+        assert cat.one("PRAGMA journal_mode") == {"journal_mode": "wal"}
+
+    assert len(beside) == len(Probe.MIGRATIONS) + 1  # and the look under the lock that ends it
+    assert all(len(made) == 1 and made[0].startswith(".new-") for made in beside)
+
+
+def test_a_file_that_cannot_be_deleted_now_goes_when_a_catalog_beside_it_opens(path, monkeypatch):
+    """A scanner may hold a file the maker is done with (another process's came first). Its
+    lock's file has to stay with it: by that one, and nothing else, a leftover is found."""
+    system_unlink = os.unlink
+
+    def scanned(file, **kwargs):
+        name = Path(file).name
+        if name.startswith(".new-") and not name.endswith(".lock"):
+            raise held_open()
+        system_unlink(file, **kwargs)
+
+    def another_comes_first(source: str, target: str) -> None:
+        shutil.copy(path.parent / source, path)
+
+    with monkeypatch.context() as held:
+        held.setattr(os, "unlink", scanned)
+        on_each_move(held, another_comes_first)
+        with Probe(path) as cat:
+            assert cat.query("SELECT * FROM a") == []
+        (made, lock, _) = names(path.parent)
+        assert lock == f"{made}.lock" and made.startswith(".new-")
+
+    with Probe(path.with_name("other.sqlite")):
+        pass
+    assert names(path.parent) == ["other.sqlite", "probe.sqlite"]
+
+
+def test_a_new_catalog_that_cannot_be_flushed_is_unavailable_and_leaves_nothing(path, monkeypatch):
+    def full(fd: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(catalog_module, "SYNCHRONOUS", "FULL")
+    monkeypatch.setattr(os, "fsync", full)
+
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert "No space left" in caught.value.message
+    assert_chained_to_nothing(caught.value)
+    assert names(path.parent) == []
+
+
+def test_a_new_catalog_whose_migration_fails_is_not_made(path):
+    broken = with_migrations("CREATE TABLE a (id INTEGER)", "CREATE TABLE b (id INTEGER); NOT SQL")
+
+    with pytest.raises(HandlerError) as caught:
+        broken(path).open()
+
+    assert caught.value.code == "CATALOG_MIGRATION_FAILED"
+    assert "migration 2" in caught.value.message
+    assert_chained_to_nothing(caught.value)
+    assert names(path.parent) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX modes")
+def test_a_new_catalog_is_private_before_it_is_moved_into_place(path, monkeypatch):
+    modes: dict[str, int] = {}
+
+    def look(source: str, target: str) -> None:
+        modes[source] = stat.S_IMODE((path.parent / source).stat().st_mode)
+
+    before = os.umask(0)  # every bit a mode asks for is given
+    try:
+        on_each_move(monkeypatch, look)
+        with Probe(path):
+            pass
+    finally:
+        os.umask(before)
+
+    assert list(modes.values()) == [0o600] and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
+def linked(path: Path, folder: Path) -> Path:
+    """Make `path` a link to a file in `folder` that is not made yet, and return that file."""
+    kept = folder / "elsewhere" / "kept.sqlite"
+    kept.parent.mkdir()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.symlink_to(kept)
+    except OSError:
+        pytest.skip("this Windows user may not make a link")
+    return kept
+
+
+def test_a_catalog_that_is_a_link_to_a_file_not_made_yet_is_made_where_it_leads(path, tmp_path):
+    kept = linked(path, tmp_path)
+    for _ in range(2):
+        with Probe(path) as cat:
+            cat.execute("INSERT INTO a (v) VALUES ('x')")
+
+    assert path.is_symlink() and tables(kept) == {"a", "b"}
+    assert names(kept.parent) == ["kept.sqlite"] and names(path.parent) == ["probe.sqlite"]
+
+    if sys.platform != "win32":
+        assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+
+    kept.unlink()  # made in its place, so a killed process leaves a part for the next to go on
+    assert dies_at(path, 5).returncode == 9
+    assert kept.exists() and user_version(kept) < len(SHORT)
+    assert steps_applied(path, SHORT) == [1, 2]
+    assert names(kept.parent) == ["kept.sqlite"] and names(path.parent) == ["probe.sqlite"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows moves a file without a hard link")
+@pytest.mark.parametrize("comes_first", [False, True], ids=["alone", "another comes first"])
+def test_a_new_catalog_on_a_volume_without_hard_links_is_made_in_its_place(
+    path, monkeypatch, comes_first
+):
+    """There, a move could replace a catalog another process made a moment before, and what
+    it wrote into it: so it is made in place, where SQLite's own lock keeps it whole."""
+
+    def no_links(*args: object, **kwargs: object) -> None:
+        if comes_first and not path.exists():
+            con = sqlite3.connect(path, autocommit=True)
+            for step, migration in enumerate(Probe.MIGRATIONS, 1):
+                con.executescript(f"{migration}; PRAGMA user_version = {step};")
+            con.execute("INSERT INTO a (v) VALUES ('theirs')")
+            con.close()
+        raise OSError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_links)
+    with Probe(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('ours')")
+        rows = [r["v"] for r in cat.query("SELECT v FROM a")]
+
+    assert rows == (["theirs", "ours"] if comes_first else ["ours"])
+    assert tables(path) == {"a", "b"}
+    assert names(path.parent) == ["probe.sqlite"]
+    assert comes_first or stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="POSIX moves a file that is open")
+def test_a_new_catalog_a_scanner_reads_for_a_moment_is_moved_once_it_is_let_go(path, monkeypatch):
+    refused: list[str] = []
+
+    def scanned(source: str, target: str) -> None:
+        if len(refused) < 3:
+            refused.append(target)
+            raise held_open()
+
+    on_each_move(monkeypatch, scanned)
+    with Probe(path) as cat:
+        assert cat.query("SELECT * FROM a") == []
+
+    assert refused == ["probe.sqlite"] * 3
+    assert names(path.parent) == ["probe.sqlite"]
+
+
+def test_a_new_catalog_whose_move_is_refused_is_unavailable_at_once(path, monkeypatch):
+    """Only a file someone holds open is worth a second try: access denied stays so."""
+    refused: list[str] = []
+
+    def denied(source: str, target: str) -> None:
+        refused.append(target)
+        exc = PermissionError(errno.EACCES, "Permission denied")
+        exc.winerror = 5
+        raise exc
+
+    on_each_move(monkeypatch, denied)
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert refused == ["probe.sqlite"] and names(path.parent) == []
+
+
+@contextmanager
+def no_new_files(folder: Path) -> Iterator[None]:
+    """`folder` as one this user may read and not write in."""
+    if sys.platform == "win32":
+        everyone, add_file = "*S-1-1-0", "(WD)"
+        subprocess.run(
+            ["icacls", str(folder), "/deny", f"{everyone}:{add_file}"],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        folder.chmod(0o500)
+    try:
+        yield
+    finally:
+        if sys.platform == "win32":
+            subprocess.run(
+                ["icacls", str(folder), "/remove:d", everyone], check=True, capture_output=True
+            )
+        else:
+            folder.chmod(0o700)
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" and os.geteuid() == 0, reason="root may write in every folder"
+)
+def test_a_folder_that_cannot_be_written_is_unavailable_at_once(path):
+    path.parent.mkdir(parents=True)
+    with no_new_files(path.parent):
+        start = time.monotonic()
+        with pytest.raises(HandlerError) as caught:
+            Probe(path).open()
+        took = time.monotonic() - start
+
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert str(path.parent) in caught.value.hint and names(path.parent) == []
+    assert took < locks.DENIED_S / 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="POSIX opens a file that is held open")
+def test_a_leftover_that_cannot_be_looked_at_keeps_no_open_waiting(path):
+    """A virus scanner may hold what a dead process left, with no sharing. Each such file
+    was waited for, at every open of a catalog in the folder."""
+    import _winapi
+
+    path.parent.mkdir(parents=True)
+    left = [path.with_name(f".new-0000000{n}.lock") for n in range(3)]
+    share_nothing, alone = 0, []
+    for file in left:
+        file.touch()
+        alone.append(
+            _winapi.CreateFile(
+                str(file), _winapi.GENERIC_READ, share_nothing, 0, _winapi.OPEN_EXISTING, 0, 0
+            )
+        )
+    try:
+        start = time.monotonic()
+        with Probe(path):
+            pass
+        took = time.monotonic() - start
+    finally:
+        for handle in alone:
+            _winapi.CloseHandle(handle)
+
+    assert took < locks.DENIED_S / 2
+    with Probe(path):  # let go: they are removed now
+        pass
+    assert names(path.parent) == ["probe.sqlite"]
+
+
+@pytest.mark.parametrize("times", [1, None], ids=["once", "always"])
+def test_a_new_catalog_needs_a_folder_whose_files_can_be_locked(path, monkeypatch, times):
+    """Another process that looks for leftovers may hold a new file's lock for a moment. A
+    share or a mounted folder may take no locks at all, and more disk space is no help."""
+    module, call = ("msvcrt", "locking") if sys.platform == "win32" else ("fcntl", "flock")
+    system = importlib.import_module(module)
+    real, refused = getattr(system, call), []
+
+    def lock(*args):
+        if times is None or len(refused) < times:
+            refused.append(args)
+            raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+        return real(*args)
+
+    monkeypatch.setattr(system, call, lock)
+    if times is not None:
+        with Probe(path) as cat:
+            assert cat.query("SELECT * FROM a") == []
+        assert names(path.parent) == ["probe.sqlite"]
+        return
+    with pytest.raises(HandlerError) as caught:
+        Probe(path).open()
+
+    assert caught.value.code == "CATALOG_UNAVAILABLE"
+    assert "local disk" in caught.value.hint and "TOFT_HOME" in caught.value.hint
+    assert "space" not in caught.value.hint
+    assert names(path.parent) == []
+
+
+@pytest.mark.parametrize("link", [False, True], ids=["a file", "a link"])
+@pytest.mark.parametrize("left", ["-wal", "-journal"])
+def test_a_new_catalog_takes_nothing_from_what_an_old_one_left_beside_it(
+    path, tmp_path, link, left
+):
+    """A catalog moved aside alone can leave its -wal file (or its -journal file, when an older
+    toft was killed making it). SQLite would write the old one's pages from it into a whole
+    file put in its place."""
+    with Probe(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES (?)", ("old" * 5000,))
+    con = sqlite3.connect(path, autocommit=True)
+    con.execute(f"PRAGMA journal_mode = {'WAL' if left == '-wal' else 'DELETE'}")
+    con.execute("PRAGMA cache_size = 1")  # so it writes before the transaction ends
+    con.execute("BEGIN")
+    con.execute("UPDATE a SET v = replace(v, 'old', 'new')")
+    if left == "-wal":
+        con.execute("COMMIT")
+    shutil.copy(f"{path}{left}", tmp_path / "left")  # as a process killed now leaves it
+    con.close()
+    path.unlink()
+    kept = linked(path, tmp_path) if link else path
+    for at in {path, kept}:  # Windows looks for a link's beside it, Linux beside what it leads to
+        shutil.copy(tmp_path / "left", f"{at}{left}")
+
+    other = with_migrations("CREATE TABLE z (v TEXT); INSERT INTO z VALUES ('new')")
+    with other(path) as cat:
+        assert cat.query("SELECT v FROM z") == [{"v": "new"}]
+        assert cat.one("PRAGMA integrity_check") == {"integrity_check": "ok"}
+    assert tables(path) == {"z"} and (link or names(path.parent) == ["probe.sqlite"])
+
+
+@pytest.mark.parametrize("made", [0, 1], ids=["an empty file", "one of its migrations"])
+def test_a_catalog_an_older_toft_was_killed_making_is_completed_in_its_place(path, made):
+    """It made the file first and then switched it to WAL and migrated it, step by step."""
+    path.parent.mkdir(parents=True)
+    con = sqlite3.connect(path, autocommit=True)
+    for step in range(made):
+        con.executescript(f"{Probe.MIGRATIONS[step]}; PRAGMA user_version = {step + 1};")
+    con.close()
+    path.touch()
+
+    with Probe(path) as cat:
+        assert cat.one("PRAGMA journal_mode") == {"journal_mode": "wal"}
+        assert cat.one("PRAGMA user_version") == {"user_version": 2}
+    assert tables(path) == {"a", "b"}
 
 
 def test_open_is_lazy_and_idempotent_and_a_closed_catalog_reopens(path):
@@ -366,6 +988,8 @@ def test_a_file_migrated_by_a_newer_toft_is_refused(path):
 
 def test_a_failed_migration_rolls_back_and_leaves_the_file_at_its_earlier_version(path):
     broken = with_migrations("CREATE TABLE a (id INTEGER)", "CREATE TABLE b (id INTEGER); NOT SQL")
+    with with_migrations(*broken.MIGRATIONS[:1])(path):
+        pass
 
     with pytest.raises(HandlerError) as caught:
         broken(path).open()
@@ -456,8 +1080,53 @@ def test_a_damaged_page_found_by_a_query_is_catalog_corrupt(path):
     path.unlink()
 
 
-def test_a_resource_error_while_opening_is_catalog_unavailable(path):
+# A process that changes every row of the catalog `path` in place, and is killed before it closes.
+CHANGES_THEN_DIES = """
+import os, sqlite3, sys
+
+con = sqlite3.connect(sys.argv[1], autocommit=True)
+con.execute("UPDATE a SET v = replace(v, 'kept', 'lost')")
+os._exit(9)
+"""
+
+
+def test_a_backup_put_back_as_the_corrupt_hint_says_is_whole_after_a_kill(path, tmp_path):
+    """A killed process leaves the catalog's -wal file, and one that only reads (a tenant
+    session, personal's catalogs) can't fold it in. SQLite reads it into whatever file has the
+    catalog's name next, a backup put there too, so the hint has to name it."""
+    with Probe(path) as cat, cat.transaction():
+        for n in range(400):
+            cat.execute("INSERT INTO a (v) VALUES (?)", (f"kept {n} " + "x" * 200,))
+    backup = shutil.copy(path, tmp_path / "backup")
+    with Probe(path) as cat, cat.transaction():
+        cat.execute("DELETE FROM a WHERE id % 2 = 0")
+        cat.execute("INSERT INTO b (a_id) SELECT id FROM a")
+    killed = subprocess.run([sys.executable, "-c", CHANGES_THEN_DIES, str(path)], timeout=60)
+    assert killed.returncode == 9
+    damage_first_table(path)  # its root page, which no change in place writes to the -wal
+
+    with Probe(path, read_only=True) as cat, pytest.raises(HandlerError) as caught:
+        cat.query("SELECT v FROM a")
+    assert caught.value.code == "CATALOG_CORRUPT"
+    aside = tmp_path / "aside"
+    aside.mkdir()
+    for name in re.findall(r"probe\.sqlite[-\w]*", caught.value.hint):
+        if path.with_name(name).exists():
+            shutil.move(path.with_name(name), aside)
+    shutil.copy(backup, path)
+
+    with Probe(path) as cat:
+        assert cat.query("PRAGMA integrity_check") == [{"integrity_check": "ok"}]
+        kept = "SELECT count(*) AS n FROM a WHERE v LIKE 'kept %'"
+        assert cat.one(kept) == {"n": 400} and cat.query("SELECT * FROM b") == []
+
+
+@THERE
+def test_a_resource_error_while_opening_is_catalog_unavailable(path, there):
     read_only = with_migrations("PRAGMA query_only = 1; CREATE TABLE a (id INTEGER)")
+    path.parent.mkdir(parents=True)
+    if there:
+        path.touch()
 
     with pytest.raises(HandlerError) as caught:
         read_only(path).open()
@@ -466,7 +1135,7 @@ def test_a_resource_error_while_opening_is_catalog_unavailable(path):
     assert error.code == "CATALOG_UNAVAILABLE"
     assert error.category is ErrorCategory.RESOURCE
     assert "probe.sqlite" in error.message and "SQLITE_READONLY" in error.message and error.hint
-    path.unlink()
+    assert left_nothing(path, there)
 
 
 @pytest.mark.parametrize("blocker", ["a file where its folder goes", "a folder where it goes"])
