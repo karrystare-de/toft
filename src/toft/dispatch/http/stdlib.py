@@ -1,4 +1,4 @@
-"""The `http` engine: one exchange over Python's own `http.client`, through urllib's opener.
+"""The real transport: one exchange over Python's own `http.client`, through urllib's opener.
 
 The opener is made of three handlers and no more: this computer's proxy settings
 (HTTP_PROXY, HTTPS_PROXY, NO_PROXY; Windows' and macOS' own), http, and https with Python's
@@ -6,10 +6,10 @@ default TLS context, which verifies the certificate and the host's name. An addr
 computer is asked without the first: a proxy would only carry the secret off it. So no redirect is
 followed here, no other kind of address (`file:`, `ftp:`) can be opened, no cookie is kept and
 no login in the user's `.netrc` or a password manager is read. What is allowed, tried again and
-read is `toft_httpapi.client`'s to say.
+read is `client`'s to say.
 
 An error is told by its type alone: Python's own messages can hold the address, and an address
-can hold a bind's value.
+can hold a value of the call's.
 """
 
 from __future__ import annotations
@@ -21,11 +21,11 @@ import urllib.error
 import urllib.request
 from typing import Self
 
-from toft_httpapi.transport import Failure, Sent, TransportFailed
+from toft.dispatch.http.transport import Failure, Sent, TransportFailed
 
 
 class HttpTransport:
-    """The real transport (`toft_httpapi.transport.Transport`)."""
+    """A `Transport` over the network."""
 
     def __init__(self) -> None:
         tls = ssl.create_default_context()

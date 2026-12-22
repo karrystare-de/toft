@@ -12,27 +12,18 @@ Ported from debox dc3289409f21 (`modules/transfer/types/http.py`).
 from __future__ import annotations
 
 import base64
-import dataclasses
-import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, ClassVar, Self
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
+from toft.dispatch.http import Access, Key, NoToken, Site, TokenAccess, parse_site
 from toft.dispatch.profiles import settings_invalid, text_setting
-from toft_httpapi import errors
-from toft_httpapi.bodies import Body
-from toft_httpapi.connection import Again, Connection
-from toft_httpapi.sites import Site, parse_site
-from toft_httpapi.templates import encoded_query
-from toft_httpapi.transport import USER_AGENT, Answer, Sent
 
-TOKEN_BYTES = 1024 * 1024
-TOKEN_SECONDS = 900
 HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}")
 # what a profile's own header may not be: a login, and what the connection itself writes
 NOT_HEADERS = frozenset(
@@ -55,7 +46,6 @@ NOT_HEADERS = frozenset(
         "upgrade",
     }
 )
-_ONE_LINE = re.compile(r"[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?")
 
 
 class LoginKind(StrEnum):
@@ -66,47 +56,6 @@ class LoginKind(StrEnum):
     BASIC = "basic"
     API_KEY_HEADER = "api_key_header"
     OAUTH_CLIENT = "oauth_client"
-
-
-@dataclass(frozen=True, kw_only=True)
-class Key:
-    """A profile's secret in a job, and what a login needs to use it."""
-
-    profile: str
-    secret: str = field(repr=False)
-    connection: Connection
-    mark_secret: Callable[[str], None]  # keeps what is made of the secret out of every output
-
-    def in_a_header(self) -> str:
-        """The secret as a header carries it: one line of plain characters."""
-        if not _ONE_LINE.fullmatch(self.secret):
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "SECRET_INVALID",
-                f"the secret of profile {self.profile!r} holds a line break, a space at an end or "
-                "a character no header can carry",
-                "Copy it again without the line's end: toft vault edit "
-                f"{word(self.profile)} --secret -",
-            )
-        return self.secret
-
-
-class Access:
-    """A login at work in one job."""
-
-    def __init__(self, name: str = "", value: str = "") -> None:
-        self._header = (name, value) if name else None
-
-    def header(self) -> tuple[str, str] | None:
-        """The header each request carries; None for none."""
-        return self._header
-
-    def worked(self) -> None:
-        """An answer came with the header."""
-
-    def renewed(self) -> bool:
-        """Whether a 401 only says that what the header held ran out: the next has it anew."""
-        return False
 
 
 class Login(ABC):
@@ -215,7 +164,13 @@ class OAuthClient(Login):
         return self.login_url
 
     def access(self, key: Key) -> Access:
-        return _Token(self, key)
+        form = [
+            ("grant_type", "client_credentials"),
+            ("client_id", self.client_id),
+            ("client_secret", key.secret),
+            *([("scope", self.scope)] if self.scope else []),
+        ]
+        return TokenAccess(self.login_url, form, key, _token_refused(key.profile))
 
 
 LOGINS: dict[LoginKind, type[Login]] = {
@@ -223,78 +178,15 @@ LOGINS: dict[LoginKind, type[Login]] = {
 }
 
 
-class _Token(Access):
-    """A token for the profile's client, asked for with the first request, and once more when
-    one that worked is refused."""
-
-    PLACE = "its token request"
-
-    def __init__(self, login: OAuthClient, key: Key) -> None:
-        super().__init__()
-        self._login, self._key = login, key
-        self._connection = dataclasses.replace(key.connection, setting="login_url")
-        self._works = False  # an answer came with it: a later 401 means it ran out
-
-    def header(self) -> tuple[str, str] | None:
-        if self._header is None:
-            self._header = ("Authorization", f"Bearer {self._new()}")
-        return self._header
-
-    def worked(self) -> None:
-        self._works = True
-
-    def renewed(self) -> bool:
-        if not self._works:
-            return False
-        self._header, self._works = None, False
-        return True
-
-    def _new(self) -> str:
-        form = [
-            ("grant_type", "client_credentials"),
-            ("client_id", self._login.client_id),
-            ("client_secret", self._key.secret),
-            *([("scope", self._login.scope)] if self._login.scope else []),
-        ]
-        sent = Sent(
-            method="POST",
-            site=self._login.login_url,
-            target=self._login.login_url.path or "/",
-            headers=(
-                ("Accept", "application/json"),
-                ("User-Agent", USER_AGENT),
-                ("Accept-Encoding", "gzip"),
-                ("Content-Type", "application/x-www-form-urlencoded"),
-            ),
-            body=encoded_query(form).encode("ascii"),
-        )
-        with self._connection.send(sent, self.PLACE) as answer:
-            token = self._read(answer)
-        self._key.mark_secret(token)
-        return token
-
-    def _read(self, answer: Answer) -> str:
-        if not 200 <= answer.status < 300:
-            refused = self._connection.refused(answer, self.PLACE, login=True)
-            if isinstance(refused, Again):
-                raise refused
-            raise self._none(f"was answered with {errors.status_text(answer.status)}")
-        body = Body(self._connection, answer, self.PLACE, TOKEN_BYTES, seconds=TOKEN_SECONDS)
-        try:
-            document = json.loads(body.read())
-        except (ValueError, RecursionError):
-            document = None
-        token = document.get("access_token") if isinstance(document, dict) else None
-        if not isinstance(token, str) or not _ONE_LINE.fullmatch(token):
-            raise self._none("was answered without a token")
-        return token
-
-    def _none(self, why: str) -> HandlerError:
-        name = word(self._key.profile)
+def _token_refused(profile: str) -> Callable[[NoToken], HandlerError]:
+    def refused(answer: NoToken) -> HandlerError:
+        name = word(profile)
         return HandlerError(
             ErrorCategory.PERMISSION,
             "TOKEN_REFUSED",
-            f"profile {self._key.profile!r}: {self.PLACE} {why}",
+            f"profile {profile!r}: {TokenAccess.PLACE} {answer.why}",
             f"Check its login_url, client_id and scope (toft vault show {name}), then give its "
             f"client secret again: toft vault edit {name} --secret -",
         )
+
+    return refused

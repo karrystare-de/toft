@@ -278,8 +278,9 @@ class Download(Handler):
 `Downloading` holds the call to its limits and brings one file after another: what it can refuse
 before the first byte it does (two files written to one name, the ones already in the scope),
 and one that fails does not stop the others unless its code is in `last`. The report's `files`
-rows are main's to add. A call that brings one file whose name the source gives only as it
-answers (a web server) uses `Delivery` itself: see
+rows are main's to add. Where two files of the source may have one name, `take(..., label=...)`
+says what each is part of (`plugins/mail/`). A call that brings one file whose name the source
+gives only as it answers (a web server) uses `Delivery` itself: see
 [the dispatch README](../src/toft/dispatch/README.md), "Files: sources and targets", and
 `plugins/httpapi/src/toft_httpapi/handlers.py`; `plugins/transfer/` is the example of many.
 
@@ -324,6 +325,60 @@ says so with `may_have_more()`, and its cursor asks for a page only when a batch
 
 `toft.testing.RemoteBox` is all of this in 100 lines, with its files in memory.
 
+## HTTP
+
+A plugin that speaks HTTP uses `toft.dispatch.http` and writes no client of its own. It sends a
+profile's requests to the profile's own host only, tries again what may be tried again, reads
+each answer to a limit, and says what went wrong in the plugin's words: subclass `HttpErrors`.
+A job makes one with `job_client`:
+
+```python
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch.http import Access, Call, HttpErrors, job_client, parse_site, status_text
+
+
+class BoxErrors(HttpErrors):
+    module, server, setting = "box", "the box", "box_url"
+    less = "Ask for fewer files (--name 'a*')"
+
+    def status_refused(self, place, status, *, login):
+        said = f"profile {self.profile!r}: the box answered {place} with {status_text(status)}"
+        return HandlerError(ErrorCategory.EXTERNAL, "BOX_FAILED", said, "Run it again later.")
+
+
+def list_files(profile, secret, context, transport):
+    """The names of the files in the box of `profile` (`toft.dispatch.profiles.job_profile`)."""
+    site = parse_site(profile.name, profile.settings, "box_url", "--settings box_url=https://HOST")
+    client = job_client(
+        profile,
+        secret,
+        context,
+        site=site,
+        errors=BoxErrors(profile.name),
+        transport=transport,
+        access=lambda key: Access("Authorization", f"Bearer {key.in_a_header()}"),
+    )
+    call = Call(method="GET", target=client.target("/files", (("sort", "name"),)))
+    page = client.exchange(
+        call,
+        lambda answer, body: body.read(),
+        place="the list of files",
+        limit=1_000_000,
+        raised_by="max_page_bytes",
+    )
+    return page.decode().split()
+```
+
+- `transport` is `toft.dispatch.http.stdlib.HttpTransport()`, imported in the job when it
+  connects; a test gives `toft.testing.FakeServer()` instead, which has no network.
+- `profile.config` is a connector config with `timeout_s` and `retries`.
+- `access` says how the profile logs in: `Access` for a header made of its secret, `TokenAccess`
+  for a token that is asked for first, at the profile's `login_url`.
+- `parse_site` takes `http://` as well as `https://`. Plain http to this computer
+  (`Site.loopback`) crosses no network. To any other host it sends the secret where anyone on the
+  way can read it (`Site.in_the_clear`): refuse that, as mail does, or, for a server that has no
+  https, warn of it with each call, as httpapi does (`SECRET_NOT_ENCRYPTED`).
+
 ## Tests
 
 - Unit tests live in `plugins/<name>/tests/` and use fake drivers: no network, no database.
@@ -351,7 +406,8 @@ says so with `may_have_more()`, and its cursor asks for a page only when a batch
 - `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with
   no keyring), `plan_of` (a call's plan), `ok` and `failed` (a result), `tenant_cli` (the plugin's
   commands on a tenant, as a person types them), `answer_prompts`, `refused_imports` (a missing
-  driver) and `RemoteBox` (a plugin with files to download).
+  driver), `RemoteBox` (a plugin with files to download) and `FakeServer` (what a plugin's HTTP
+  requests reach, with no network).
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with
   `uv sync --all-packages --all-extras`, which installs every plugin.
 - Cover the failure paths, and make sure no secret appears in output, errors or stored runs.

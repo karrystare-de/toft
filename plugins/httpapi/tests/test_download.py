@@ -11,10 +11,11 @@ from pathlib import Path
 import pytest
 
 from toft.core.tenant import toft_home
-from toft.testing import failed, fill_disk, ok, plan_of
+from toft.testing import FakeAnswer, failed, fill_disk, ok, plan_of
+from toft.testing import http_answer as answer
+from toft.testing import http_broken as broken
 
 from .conftest import SECRET, add_http
-from .fakes import FakeAnswer, answer, broken
 
 DATA = bytes(range(256)) * 40
 
