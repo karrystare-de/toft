@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from toft.contracts import Issue
-from toft.core.classification import Classification, check_classification
+from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import word
@@ -37,7 +37,8 @@ from toft.dispatch import (
     Returns,
     connector_schema_handler,
 )
-from toft.dispatch.files import planned_dir, planned_name, planned_path, staging_file
+from toft.dispatch.downloads import Delivery
+from toft.dispatch.files import planned_dir, planned_name
 from toft_db import downloads, reports
 from toft_db import settings as profile_settings
 from toft_db.configs import SQLITE
@@ -57,7 +58,6 @@ from toft_db.queries import screen_sql, validate_binds
 if TYPE_CHECKING:
     import pyarrow as pa
 
-    from toft.core.scoped_paths import ScopedPath
     from toft.dispatch import Planner
     from toft.dispatch.fetch import Ask
 
@@ -65,7 +65,6 @@ MODULE_NAME = "db"
 FILE_OPERATION = "db.sqlite"
 RESOLVE = "vault.resolve"
 SECRET = "vault.secret"
-WRITE_FILE = "storage.write_file"
 
 
 def planned_profile(
@@ -324,7 +323,7 @@ class DbFetch(FetchHandler):
 
     @classmethod
     def classification_origin(cls, params: Any, ask: Ask) -> str | None:
-        return f"profile {params.profile}, where they are read from"
+        return _level_from(params)
 
     def source_label(self, params: Any) -> str:
         return f"the query on profile {params.profile!r}"
@@ -383,8 +382,9 @@ class Download(Handler):
         validate_binds(params.binds, sql=params.sql, platform=platform.name)
         level = level_of(planner.ask(RESOLVE, name=params.profile))
         sources = [f.source_name for f in downloads.planned_files(params)]
-        planner.download_targets(params, classification=level, sources=sources)
-        _refuse_level(params, planner, level)
+        planner.download_targets(
+            params, classification=level, sources=sources, level_from=_level_from(params)
+        )
         if platform.server or dry_run:
             return
         if params.sql is not None:
@@ -414,14 +414,15 @@ class Download(Handler):
         p: DownloadParams = request.params
         level = profile.level
         warnings: list[Issue] = []
-        staged = _staging(request, 0, planned)
+        delivery = Delivery(self.context, request, classification=level)
+        staged = delivery.staging()
         rows = query_rows(self.context, p, profile, warnings)
         try:
             with staged.open("wb") as sink:
                 count = downloads.write_rows(p, rows, sink)
         finally:
             rows.close()
-        self._write(request, staged, planned, level)
+        delivery.put(staged, planned.source_name, source=planned.source)
         report = {"profile": p.profile, "format": p.format, "rows": count, "dry_run": False}
         return Outcome(report=report, warnings=tuple(warnings), metrics={"rows": count},
                        classification=level)  # fmt: skip
@@ -432,41 +433,15 @@ class Download(Handler):
         p: DownloadParams = request.params
         level = profile.level
         texts = _ddl_texts(self.context, p, profile)
-        for index, (planned, text) in enumerate(zip(files, texts, strict=True)):
-            staged = _staging(request, index, planned)
+        delivery = Delivery(self.context, request, classification=level)
+        for planned, text in zip(files, texts, strict=True):
+            staged = delivery.staging()
             with staged.open("w", encoding="utf-8") as sink:
                 sink.write(text)
-            self._write(request, staged, planned, level)
+            delivery.put(staged, planned.source_name, source=planned.source)
         report = {"profile": p.profile, "format": p.format, "objects": len(files),
                   "dry_run": False}  # fmt: skip
         return Outcome(report=report, metrics={"objects": len(files)}, classification=level)
-
-    def _write(
-        self,
-        request: Request,
-        staged: ScopedPath,
-        planned: downloads.PlannedFile,
-        level: Classification,
-    ) -> None:
-        """Ask main to move `staged` into place: the deferred write the plan granted, with
-        its exact if_exists and levels; only the path, the staged file and its source vary."""
-        p: DownloadParams = request.params
-        self.context.dispatch(
-            WRITE_FILE,
-            scope=p.to_scope,
-            path=planned_path(p, request, planned.source_name),
-            staged=str(staged.os_path_to_read()),
-            if_exists=p.if_exists,
-            classification=level,
-            allow_classification=p.allow_classification,
-            source_name=planned.source,
-        )
-
-
-def _staging(request: Request, index: int, planned: downloads.PlannedFile) -> ScopedPath:
-    """Where a download stages its file `index`: its name in the call's temp scope."""
-    name = planned_name(request.params, request, planned.source_name)
-    return staging_file(request, f"download-{index}-{name}")
 
 
 def _ddl_texts(context: HandlerContext, p: DownloadParams, profile: JobProfile) -> list[str]:
@@ -485,16 +460,9 @@ def _show_call(profile: str, path: str, obj: str) -> dict[str, Any]:
     return {"profile": profile, "database": path, "verb": "show", "object": obj}
 
 
-def _refuse_level(params: DownloadParams, planner: Planner, level: Classification) -> None:
-    """CLASSIFICATION_BLOCKED while planning, from the profile's level and the scope's, so
-    nothing is read for a file storage would refuse; storage's own gate rules again as it
-    moves each file into place."""
-    held = planner.ask("storage.show", scope=params.to_scope).get("classification")
-    try:
-        check_classification(level, held, params.allow_classification, scope=params.to_scope)
-    except HandlerError as exc:
-        why = f"The rows are {level} because of profile {params.profile!r}, where they are read. "
-        raise HandlerError(exc.category, exc.code, exc.message, why + (exc.hint or "")) from None
+def _level_from(params: Any) -> str:
+    """What sets the level of a call's rows and files, for a refusal's hint."""
+    return f"profile {params.profile}, where they are read from"
 
 
 def _connector(resolved: Mapping[str, Any]) -> Mapping[str, Any]:

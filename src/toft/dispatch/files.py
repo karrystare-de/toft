@@ -26,6 +26,7 @@ writes record batches into one as Parquet or CSV.
 from __future__ import annotations
 
 import codecs
+import dataclasses
 import itertools
 import re
 import sys
@@ -487,10 +488,77 @@ def _block_field(what: str, example: str) -> Any:
 
 
 @dataclass(frozen=True, kw_only=True)
-class FileSource(Params):
-    """Where a file is read from and how it is parsed: a scope, a folder in it and a name (or
-    a pattern such as `orders_*.csv`), or a path outside toft. `check()` refuses a source
-    that names no file, names two, or carries options for another format."""
+class ReadOptions(Params):
+    """How a file is parsed: its format, the columns to read and each format's option block.
+    `FileSource` adds where the file is; a module whose fetch verbs read a file it downloads
+    first (a shortcut, `toft.dispatch.shortcuts`) mixes these into its own source params."""
+
+    format: FileFormat | None = field(
+        default=None,
+        metadata={
+            "help": "The format (default: from the extension).",
+            "ask_after": ("FORMAT_REQUIRED",),  # a file whose name says no format
+        },
+    )
+    columns: tuple[str, ...] | None = field(
+        default=None, metadata={"help": "The columns to read (default: all)."}
+    )
+    csv: CsvOptions | dict[str, Any] = _block_field("CSV", '{"delimiter": ";"}')
+    excel: ExcelOptions | dict[str, Any] = _block_field("Excel", '{"sheet": "Q1"}')
+    # --json-opts on the CLI, where --json is the global flag
+    json: JsonOptions | dict[str, Any] = _block_field("JSON", '{"records": "data.items"}')
+    xml: XmlOptions | dict[str, Any] = _block_field("XML", '{"records": "orders/order"}')
+
+    def read_options(self) -> dict[str, Any]:
+        """The read options alone, as given: what a shortcut passes on to `files.fetch_*`."""
+        return {f.name: getattr(self, f.name) for f in dataclasses.fields(ReadOptions)}
+
+    def check_options(self, found: FileFormat | None) -> None:
+        """INVALID_PARAMS for an option block that format `found` does not take (None: the
+        format is unknown). A block's own mistakes are its own refusals (INVALID_CONFIG)."""
+        given = [b for b in _BLOCK_CLASSES if self._block_given(b)]
+        for block in given:
+            self._block(block)  # reports unknown keys and bad values
+        if not given:
+            return
+        if found is None:
+            raise _invalid(
+                f"`{given[0]}` options are given, and the file's format is unknown",
+                "Pass format= so the options can be matched to it.",
+            )
+        for block in given:
+            if found not in _BLOCK_FORMATS[block]:
+                own = _options_of(found)
+                raise _invalid(
+                    f"`{block}` options do not apply to a {found} file",
+                    f"Remove `{block}`"
+                    + (f", or pass {own}." if own else f": {found} has no options."),
+                )
+        if found == "jsonl" and getattr(self._block("json"), "records", None) is not None:
+            raise _invalid(
+                "`records` names a list inside one JSON document, and JSON Lines has none",
+                "JSON Lines has one record a line: drop records (or pass format='json' for one "
+                "document).",
+            )
+
+    def _block_given(self, block: str) -> bool:
+        """Whether `block` asks for anything: a block of defaults asks for nothing (a ticket
+        carries a default block as its fields)."""
+        value = getattr(self, block)
+        if isinstance(value, Mapping) and not value:
+            return False
+        return not _is_default(self._block(block))
+
+    def _block(self, block: str) -> Config:
+        value = getattr(self, block)
+        cls = _BLOCK_CLASSES[block]
+        return value if isinstance(value, cls) else cls.from_dict(value)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FilePlace(Params):
+    """Where `FileSource`'s file is: apart from its class, so that these fields come before
+    the read options."""
 
     scope: str | None = field(
         default=None,
@@ -516,21 +584,14 @@ class FileSource(Params):
             "the call's temp scope first."
         },
     )
-    format: FileFormat | None = field(
-        default=None,
-        metadata={
-            "help": "The format (default: from the extension).",
-            "ask_after": ("FORMAT_REQUIRED",),  # a file whose name says no format
-        },
-    )
-    columns: tuple[str, ...] | None = field(
-        default=None, metadata={"help": "The columns to read (default: all)."}
-    )
-    csv: CsvOptions | dict[str, Any] = _block_field("CSV", '{"delimiter": ";"}')
-    excel: ExcelOptions | dict[str, Any] = _block_field("Excel", '{"sheet": "Q1"}')
-    # --json-opts on the CLI, where --json is the global flag
-    json: JsonOptions | dict[str, Any] = _block_field("JSON", '{"records": "data.items"}')
-    xml: XmlOptions | dict[str, Any] = _block_field("XML", '{"records": "orders/order"}')
+
+
+@dataclass(frozen=True, kw_only=True)
+class FileSource(ReadOptions, _FilePlace):
+    """Where a file is read from and how it is parsed: a scope, a folder in it and a name (or
+    a pattern such as `orders_*.csv`), or a path outside toft. `check()` refuses a source
+    that names no file, names two, or carries options for another format."""
+
     add_file_column: str | None = field(
         default=None, metadata={"help": "A column that records the file each row came from."}
     )
@@ -585,34 +646,7 @@ class FileSource(Params):
                 "Put the folder in dir= and keep name= a file name or a pattern (on the CLI, "
                 "one DIR/NAME argument is split for you).",
             )
-        self._check_blocks()
-
-    def _check_blocks(self) -> None:
-        given = [b for b in _BLOCK_CLASSES if self._block_given(b)]
-        for block in given:
-            self._block(block)  # reports unknown keys and bad values
-        if not given:
-            return
-        found = self._format()
-        if found is None:
-            raise _invalid(
-                f"`{given[0]}` options are given, and the file's format is unknown",
-                "Pass format= so the options can be matched to it.",
-            )
-        for block in given:
-            if found not in _BLOCK_FORMATS[block]:
-                own = _options_of(found)
-                raise _invalid(
-                    f"`{block}` options do not apply to a {found} file",
-                    f"Remove `{block}`"
-                    + (f", or pass {own}." if own else f": {found} has no options."),
-                )
-        if found == "jsonl" and getattr(self._block("json"), "records", None) is not None:
-            raise _invalid(
-                "`records` names a list inside one JSON document, and JSON Lines has none",
-                "JSON Lines has one record a line: drop records (or pass format='json' for one "
-                "document).",
-            )
+        self.check_options(self._format())
 
     def _format(self) -> FileFormat | None:
         if self.format is not None:
@@ -620,19 +654,6 @@ class FileSource(Params):
         named = self.name if self.name is not None else self.outside
         text = named.given if isinstance(named, OutsidePath) else named
         return format_of(text) if text else None
-
-    def _block_given(self, block: str) -> bool:
-        """Whether `block` asks for anything: a block of defaults asks for nothing (a ticket
-        carries a default block as its fields)."""
-        value = getattr(self, block)
-        if isinstance(value, Mapping) and not value:
-            return False
-        return not _is_default(self._block(block))
-
-    def _block(self, block: str) -> Config:
-        value = getattr(self, block)
-        cls = _BLOCK_CLASSES[block]
-        return value if isinstance(value, cls) else cls.from_dict(value)
 
 
 def _is_default(value: Config) -> bool:

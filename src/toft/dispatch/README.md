@@ -14,6 +14,8 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
+| `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), and `kept_file`, how a reader finds the file a shortcut kept. |
+| `shortcuts.py` | A fetch that reads one remote file: `RemoteFile`, what a module gives to name its download, and the two child calls made of it. See "Shortcuts: a fetch that downloads its file". |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
 | `connectors.py` | `platform_owners`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which tests a platform's connector values for the vault; and the register checks that such a module lists it (`CONNECTOR_SCHEMA_MISSING`) and that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
@@ -376,11 +378,13 @@ hook may use:
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
-| `planner.download_targets(params, classification=...)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. |
+| `planner.download_targets(params, classification=..., sources=(), level_from=None)` | Grants one `storage.write_file` per file under a `FileTarget`'s folder. |
 | `planner.fetch_targets(params, classification=None, level_from=None)` | Plans `fetch_all(to=)`'s `dataset.write` child, with the rows' planned level and what set it. |
 
 Those verbs are all a hook can do. It can read `planner.module` (the module it plans as),
-`planner.dry_run`, `planner.explain`, `planner.run_id` and `planner.planned_at`, but the
+`planner.config` (its config), `planner.dry_run`, `planner.explain`, `planner.run_id`,
+`planner.planned_at` and `planner.call_scope` (the name of the call's own temp scope, which
+`planner.is_call_scope(scope)` compares), and ask `planner.has_operation(name)`, but the
 planner keeps the context it asks with private: a hook that could dispatch past the verbs
 could fetch a secret in explain.
 
@@ -576,6 +580,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `TENANT_ARCHIVED` | In an archived tenant, a planned child or deferred write is not S0. |
 | `STAGE_WITHOUT_TEMP` | `stage` was called on a call that has no temp scope (an explain plan, or a planner made without one). |
 | `NO_EXECUTOR` | `stage` was called and no module provides an executor, so there is no temp scope to stage into. |
+| `NEEDS_FILES` | A shortcut was planned and no installed plugin provides `files.fetch_*`. The hint says how to add it, and that the download still works. |
 | `NEEDS_DATASET` | `fetch_targets` was given `to=` and no installed plugin provides `dataset.write`: call `fetch_all` without `to` to get the rows back. |
 
 ## Inside a runtime: grants, stand-ins and effects
@@ -798,8 +803,11 @@ process died with a cursor open leaves the run `running`; finishing that session
 `interrupted` (`runs.session_finished`).
 
 Only a top-level call opens a cursor: a child's `fetch_many` is `CURSOR_IN_CHILD`, because
-nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there). Where the cursor lives is the executor's business
-(`Executor.next_batch`, `Executor.close_cursor`): the inline executor keeps its `TicketRun`
+nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there). The one
+exception is a runtime call that is a `fetch_many` itself and gives its child's cursor as its
+own: a shortcut, below. Main steps and closes that one as it does any other.
+
+Where the cursor lives is the executor's business (`Executor.next_batch`, `Executor.close_cursor`): the inline executor keeps its `TicketRun`
 in this process, and a runtime's worker keeps it there. Inside the runtime each step runs in
 the call's own frame (`Dispatcher.serving_cursor`), so what the source calls in a later
 batch is still that call's child, under the ticket's grants.
@@ -818,6 +826,49 @@ cursors open at once each keep their source's state (`source_report`).
 behind your own lock. In Python, `fetch_many` returns a `toft.api.Cursor`
 (`src/toft/api/README.md`); on the command line, `fetch-many` pages through it
 (`src/toft/cli/README.md`).
+
+### Shortcuts: a fetch that downloads its file
+
+`transfer.fetch_all(profile="sftp1", name="orders.csv")` is two flows in one call: a child
+`transfer.download` into the call's own temp scope, then a child `files.fetch_all` of the
+file there. A module gets it by naming its download, and reads nothing itself:
+
+```python
+@dataclass(frozen=True, kw_only=True)
+class RemoteParams(SourceParams, ReadOptions):  # format, columns, csv={...}, excel={...}, ...
+    ...
+
+
+class Remote(FetchHandler):
+    module = "transfer"
+    source_cls = RemoteParams
+
+    @classmethod
+    def remote_file(cls, params):  # None: this call's rows come from `batches`
+        return RemoteFile(
+            download="transfer.download",  # writes through `downloads.Delivery`
+            source={"profile": params.profile, "name": params.name},  # its own params
+            name=params.name,  # what the file is called: made safe here
+            options=params,
+        )
+```
+
+- **Both children are planned in main**, so nothing is downloaded for a call main can refuse:
+  whatever the download's own `plan()` refuses, a format nothing says (`FORMAT_REQUIRED`:
+  neither `format` nor the name's extension), options of another format, `to=`'s write, and
+  no files plugin (`NEEDS_FILES`).
+- **Each child is a run** under the fetch's own. The report and the metrics are both
+  children's, the read's winning. The file goes with the call's temp scope: when the fetch
+  is done, or when its cursor closes.
+- **The limits are the calling module's**: its config's `max_rows` and `fetch_size`, never
+  files'. `TRUNCATED` names the operation that was called.
+- **The rows' level is the source's** (`planned_classification`), and a refused `to=` names
+  what set it (`classification_origin`), not a temp scope.
+- **One file.** The download calls `delivery.refuse_many(names)` before it reads a byte:
+  `MULTIPLE_FILES` lists up to 20 of the files and says to `download` them, then read them
+  together with a name pattern.
+- A remote name is no template and no pattern: `{`, `}`, `[` and `]` in it become `_` where
+  the file is kept.
 
 ## Files: sources and targets
 
@@ -840,7 +891,8 @@ no handler builds a path from a param.
 
 `check()` refuses, with `INVALID_PARAMS`, a source that names no file (`scope` and `name`, or
 `outside`), names two, or has a folder in `name` (it belongs in `dir`), and an option block
-another format takes (an `excel` block for a CSV). `source_format()` is `format` or the
+another format takes (an `excel` block for a CSV). `format`, `columns` and the option blocks
+are `ReadOptions`, which a shortcut's params mix in without the place. `source_format()` is `format` or the
 extension (`FORMAT_REQUIRED` when neither says), and `options()` the format's block, its
 defaults when none was given.
 
@@ -916,11 +968,15 @@ change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a h
   storage's (`check_folder`, by `relative_parts`: `/` or `\` between names, each name
   composed): one that leaves a scope (`..`, a drive, a leading `/`) is `INVALID_PARAMS`, one
   with a name Windows would refuse or change `INVALID_NAME`. A dry run grants nothing. It
-  returns the folder.
+  returns the folder. Given `level_from` (`profile erp`), a level the scope does not take is
+  `CLASSIFICATION_BLOCKED` now, before anything is read, and the hint names it. In a shortcut
+  (`to_scope` is `planner.call_scope`) nothing is asked or granted: the file stays where it is.
 - `planner.fetch_targets(params)` turns `fetch_all`'s `to=` into a `dataset.write` child
   with `mode`, `keys`, `allow_classification` and the rows' level.
 
-In the runtime, each file is staged in the temp scope and written with
+In the runtime a download makes one `Delivery(context, request, classification=level)`:
+`delivery.staging()` is where the next file is written, in the temp scope, and
+`delivery.put(staged, source_name)` moves it into place with
 `storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
 classification=..., allow_classification=..., source_name=<the remote name>)`: only `path`,
 `staged` and `source_name` may differ from the grant, so no write can leave the folder or

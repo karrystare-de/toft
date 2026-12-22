@@ -241,17 +241,23 @@ def relative(params: SourceParams) -> str:
 
 def level(params: SourceParams, ask: Ask) -> Classification:
     """The level of the rows: the file's place, or `internal` for a file from outside
-    toft; never laxer than the level the calling operation passed (`classification`)."""
+    toft; never laxer than the level the calling operation passed (`classification`). A
+    shortcut's file has its caller's level alone (`level_from` says what set it): the call's
+    own temp scope, where it is, has none to ask for."""
     if params.outside is not None:
         return strictest(Classification.INTERNAL, params.classification)
+    if params.level_from is not None:
+        return strictest(params.classification)
     answer = ask("storage.path", scope=params.scope, relative=_where(params))
     return strictest(answer["level"], params.classification)
 
 
 def origin(params: SourceParams, ask: Ask) -> str:
-    """What set the level: `scope:<the scope>`, or `outside`."""
+    """What set the level: `scope:<the scope>`, `outside`, or a shortcut's caller's words."""
     if params.outside is not None:
         return "outside"
+    if params.level_from is not None:
+        return params.level_from
     return f"scope:{ask('storage.path', scope=params.scope, relative=_where(params))['scope']}"
 
 
@@ -410,6 +416,22 @@ def staged(params: SourceParams, request: Request) -> Found:
     )
     item = Input.of(path, name, outside=True)
     return Found((item,), params.source_format(), level_, (copied,))
+
+
+def downloaded(params: SourceParams, path: ScopedPath) -> Found:
+    """The file a shortcut's download kept in the call's own temp scope (`path`,
+    `toft.dispatch.downloads.kept_file`), at the level the calling operation passed. Nothing
+    was asked of storage: main planned the read before the file was there."""
+    label = str(params.name)
+    if not path.is_file():
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "DOWNLOADED_FILE_MISSING",
+            f"the download kept no file {label} in the call's temp scope",
+            "The calling plugin's download must keep the file it fetched "
+            "(toft.dispatch.downloads.Delivery); report it with the run id.",
+        )
+    return Found((Input.of(path, label),), params.source_format(), strictest(params.classification))
 
 
 def _missing(params: SourceParams, path: ScopedPath, label: str) -> HandlerError:

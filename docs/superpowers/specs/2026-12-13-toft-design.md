@@ -2041,7 +2041,9 @@ for a source that runs in main (see "A cursor main holds" below):
   `CURSOR_IN_CHILD` (PERMISSION): nothing lets a handler step a cursor (`next_batch` and
   `close_cursor` are the session's, through the Dispatcher), so one a handler opened would
   stay open until its session ends. A handler reads every row with `fetch_all`, or the first
-  with `fetch_one`.
+  with `fetch_one`. One exception *(ticket 74)*: a runtime call that is a `fetch_many` itself
+  may give its own child's cursor as its own, which is how a shortcut's `fetch_many` reads the
+  file it downloaded. Main steps and closes that cursor as the call's, so nothing stays open.
 - **One thread per cursor.** A `Cursor` takes no lock. Two threads using one cursor race: a
   `close()` in one can run while the other's batch is being read, and the cursor's
   `to_arrow()`, rows and batches can mix steps from both. Use each cursor from one thread, or
@@ -3137,7 +3139,13 @@ also be called on its own.
   `httpapi` (an endpoint that returns a file, with `format="csv"`, `"xlsx"`, ...).
 - **One file per remote shortcut *(call)*.** If the selection matches more than one file, the
   call fails with `MULTIPLE_FILES`, listing them. The hint says to `download` them, then read
-  them together with `files.fetch_*` and a name pattern.
+  them together with `files.fetch_*` and a name pattern. The download refuses before it reads
+  a byte.
+- **Built once in dispatch *(ticket 74)*:** `toft.dispatch.shortcuts` plans and runs both
+  children, and `toft.dispatch.downloads.Delivery` is how a `download` writes, into a scope or
+  for a shortcut. A module names its download (`FetchHandler.remote_file`). The limits
+  (`max_rows`, `fetch_size`) are the calling module's, never files', and without the files
+  plugin the call is `NEEDS_FILES`.
 - **A shortcut takes the read options** of `FileSource` (`format`, `columns`, `csv`, `excel`,
   ...) and passes them to `files.fetch_*`.
 - **The format is known at plan time *(call)*:** from `format=`, or else from the file name's
@@ -3159,7 +3167,8 @@ also be called on its own.
   classification=<the rows' level>)`. In the runtime `fetch_all` dispatches that child with
   the source as a `pyarrow.RecordBatchReader` and returns the write's report, never the rows
   it was told to write (see "Settled when it was built (Task 18b)").
-- **`planner.download_targets(params, classification=..., sources=())`:** checks that the
+- **`planner.download_targets(params, classification=..., sources=(), level_from=None)`:**
+  checks that the
   scope exists (`ask storage.show`) and that the filled `to_dir` is a folder a grant can match, then
   `defer("storage.write_file", scope=to_scope, path=to_dir, path_under=to_dir,
   if_exists=if_exists, classification=<the source's level>,
@@ -3168,7 +3177,9 @@ also be called on its own.
   the job will name it (`files.target_name`): two of one name (`a.csv` and `d/a.csv`, or
   `a.csv` and `A.CSV` where file names fold case, `files.NAMES_FOLD_CASE`) are
   `INVALID_PARAMS`, and under `if_exists="fail"` every one already there is `FILE_EXISTS`,
-  listed together, before any runtime starts *(ticket 71's review)*. `{date}` and `{time}` take the
+  listed together, before any runtime starts *(ticket 71's review)*. With `level_from` (what
+  set the level), a level the scope does not take is `CLASSIFICATION_BLOCKED` in the plan too
+  *(ticket 74)*. `{date}` and `{time}` take the
   plan's time (`planner.planned_at`; a test patches `planner._local_now`). In the
   runtime, `planned_dir(params, request)` fills `to_dir` with the plan's run id and time
   (`request.planned`, from the ticket), so the handler writes under the granted folder,
@@ -4287,7 +4298,8 @@ Excel and XML came with Task 23b (below).
   rate its rows by the one it means. A file's rows take that level, an outside file's are
   `internal`, and a level the caller passes (`classification`) is kept when stricter, so a
   shortcut reading its own download in its temp scope keeps its source's level. The origin
-  passed to a `to=` write is `scope:<scope>` or `outside`. A lake's files are refused
+  passed to a `to=` write is `scope:<scope>`, `outside`, or a shortcut's own words
+  (`profile erp`). A lake's files are refused
   in the plan (`LAKE_FILES_REFUSED`), and a missing file is `FILE_NOT_FOUND` with up to three
   close names and the `toft storage search` that lists the folder.
 - **Patterns.** `name` with `*`, `?` or `[` is one folder's regular files, matched with
@@ -4911,7 +4923,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`.
     checks the declared bind names against `binds` exactly, then runs the same verb on db
     with it as `sql`, so db's screen refuses what is no plain query (`READ_ONLY_SQL`), in a
     runtime. `fetch_one` and `fetch_all` child-dispatch it and return db's table. A child
-    `db.fetch_many` is `CURSOR_IN_CHILD` ("Only a top-level call opens one"), so how
+    `db.fetch_many` is `CURSOR_IN_CHILD` ("Only a top-level call opens one"; ticket 74's
+    exception is for a parent in a runtime, and `query` runs in main), so how
     `query.fetch_many` gives a cursor is ticket 72's choice *(open)*: hand the saved SQL to
     a top-level `db.fetch_many` run (recommended), let a parent return its child's cursor,
     or drop `query.fetch_many`. A test steps and closes the cursor it returns.

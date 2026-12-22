@@ -293,7 +293,7 @@ def test_a_download_into_a_scope_below_the_profiles_level_is_classification_bloc
     params = {"profile": "hr", "sql": ORDERS, "to_scope": "open", "to_name": "o.parquet"}
     for more in ({}, {"dry_run": True}):  # refused while planning: nothing read or staged
         e = failed(download(s, **params, **more), "CLASSIFICATION_BLOCKED")
-        assert "--allow-classification" in e.hint and "profile 'hr'" in e.hint
+        assert "--allow-classification" in e.hint and "profile hr" in e.hint
         assert not oracle.connections and not list(toft_home().rglob("download-*"))
     assert not (toft_home() / "tenants" / "t" / "files" / "open" / "o.parquet").exists()
     res = ok(download(s, **params, allow_classification="confidential"))
