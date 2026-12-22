@@ -21,7 +21,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.dispatch.files import CsvOptions, ParquetOptions, fill_name_template
 from toft.dispatch.row_files import row_format
-from toft_db.params import DownloadParams
+from toft_db.params import ROW_FORMATS, DownloadParams
 from toft_db.platforms import Platform
 from toft_db.reports import split_name
 
@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 QUERY_SOURCE = "query"  # what a file of rows came from, in the call's `files` rows
-_ROW_FORMATS = ("parquet", "csv")
 
 
 @dataclass(frozen=True)
@@ -51,7 +50,7 @@ def validate(p: DownloadParams, *, run_id: str, now: datetime) -> None:
             "Pass sql='SELECT ...' with format parquet or csv, or objects=('SALES.ORDERS',) "
             "with format sql.",
         )
-    if p.sql is not None and p.format not in _ROW_FORMATS:
+    if p.sql is not None and p.format not in ROW_FORMATS:
         raise _invalid(
             "the rows of `sql` are written as parquet or csv, not sql",
             "Pass format='parquet' or format='csv'; format='sql' writes the DDL of `objects`.",

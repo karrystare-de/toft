@@ -33,7 +33,7 @@ import re
 import string
 import sys
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -929,6 +929,31 @@ def own_name(to_name: str, *, run_id: str, now: datetime, example: str) -> str:
     return _plain_name(filled, example)
 
 
+def refuse_other_format(
+    to_name: str, fmt: str, *, writes: Sequence[str], others: Sequence[str] = ()
+) -> None:
+    """INVALID_PARAMS for a caller's `to_name` whose ending is another format's than `fmt`, the
+    one the file is written in: what opens the file goes by its name. An ending no format has
+    (`.dat`, `.csv.gz`), or none, is the caller's own. `writes`: the formats the caller may ask
+    for, so the hint offers one only where it would be taken; `others`: the formats of the
+    operation's own that `format_of` does not know (db.download's `sql`).
+
+    It takes the name as typed, so the hint keeps a daily call's `{date}`: no field a file with
+    no source name has ends a name in a format's ending."""
+    path = PurePosixPath(to_name)
+    ending = path.suffix.lower().removeprefix(".")
+    said = ending if ending in others else format_of(to_name)
+    if said is None or said == fmt:
+        return
+    right = path.stem if format_of(path.stem) == fmt else f"{path.stem}.{fmt}"
+    raise _invalid(
+        f"`to_name` names a {said} file, and format is {fmt}",
+        f"Name it {right}, or pass format={said!r} (--format {said})."
+        if said in writes
+        else f"Name it {right}: the formats to write here are {' or '.join(writes)}.",
+    )
+
+
 def _plain_name(name: str, example: str = "{stem}_{date}{ext}") -> str:
     """`name` when it is a plain file name storage takes as it is; else the refusal
     `check_name_template` describes. Neither error repeats the name."""
@@ -1201,6 +1226,7 @@ __all__ = [
     "planned_dir",
     "planned_name",
     "planned_path",
+    "refuse_other_format",
     "safe_name",
     "split_dir_name",
     "staged_file",

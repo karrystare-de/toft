@@ -12,7 +12,7 @@ import importlib
 from collections.abc import Iterator, Mapping
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 from toft.contracts import Issue
 from toft.core.classification import DEFAULT_LEVEL
@@ -21,13 +21,14 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.calls import own_temp
 from toft.dispatch.files import (
+    FileFormat,
     check_folder,
     fill_dir_template,
-    format_of,
     onto_disk,
     options_for_writing,
     own_name,
     path_in_folder,
+    refuse_other_format,
 )
 from toft.dispatch.handler import value_required_error
 from toft.dispatch.row_files import RowFormat, row_format
@@ -112,8 +113,7 @@ class Write(Handler):
 def _file_name(p: WriteParams, *, run_id: str, now: datetime) -> str:
     """`to_name`, filled in, whose extension, when it names a format, names `format`'s."""
     name = own_name(p.to_name, run_id=run_id, now=now, example=f"orders_{{date}}.{p.format}")
-    path = PurePosixPath(name)
-    right = f"{path.stem}.{p.format}"
+    path = PurePosixPath(p.to_name)
     if path.suffix.lower() == ".xlsm":
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -121,14 +121,7 @@ def _file_name(p: WriteParams, *, run_id: str, now: datetime) -> str:
             "`to_name` names a workbook with macros (.xlsm), and toft writes none",
             f"Name it {path.stem}.xlsx, with format='xlsx'.",
         )
-    said = format_of(name)
-    if said is not None and said != p.format:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            f"`to_name` names a {said} file, and format is {p.format}",
-            f"Name it {right}, or pass format={said!r}.",
-        )
+    refuse_other_format(p.to_name, p.format, writes=get_args(FileFormat))
     return name
 
 

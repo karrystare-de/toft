@@ -114,6 +114,72 @@ def test_a_rows_to_name_cannot_name_a_source_it_does_not_have(s, erp, oracle, ou
     assert not res.ok and "{stem}" in res.errors[0].message + res.errors[0].hint
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    ("to_name", "given", "said", "ways"),
+    [
+        ("orders.csv", {}, "csv", ("orders.parquet", "--format csv", "format='csv'")),
+        ("orders.csv", {"format": "parquet"}, "csv", ("orders.parquet", "--format csv")),
+        ("ORDERS.CSV", {}, "csv", ("ORDERS.parquet", "--format csv")),
+        ("a.csv.parquet", {"format": "csv"}, "parquet", ("Name it a.csv,", "--format parquet")),
+        # the name in the hint keeps its fields, for a call made every day
+        ("orders_{date}.csv", {}, "csv", ("orders_{date}.parquet", "--format csv")),
+        # formats a query's rows are not written as: only the name can give way
+        ("orders.json", {}, "json", ("orders.parquet", "parquet or csv")),
+        ("orders.xlsm", {"format": "csv"}, "xlsx", ("orders.csv", "parquet or csv")),
+        ("orders.sql", {}, "sql", ("orders.parquet", "parquet or csv")),
+    ],
+)  # fmt: skip
+def test_a_to_name_whose_ending_is_another_formats_is_invalid_params(
+    s, erp, oracle, out, to_name, given, said, ways, dry_run
+):
+    e = failed(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name=to_name,
+                        dry_run=dry_run, **given), "INVALID_PARAMS")  # fmt: skip
+    assert "`to_name`" in e.message and said in e.message
+    assert given.get("format", "parquet") in e.message
+    assert all(way in e.hint for way in ways), e.hint
+    assert ("--format" in e.hint) == (said in ("parquet", "csv"))  # never a way that is refused
+    assert not oracle.connections and list(exports().rglob("*")) == []
+
+
+def test_a_name_of_another_format_is_refused_before_the_password_is_read(postgres):
+    class Watched(MemorySecrets):
+        reads = 0
+
+        def get(self, service: str, key: str) -> str | None:
+            self.reads += 1
+            return super().get(service, key)
+
+    store = Watched()
+    postgres.queries["SELECT 1"] = Result([PgColumn("a", 23)], [(1,)])
+    vault = VaultConfig(secret_store=store)
+    with inline_session("t", modules=(toft_db.MODULE,), vault=vault) as s:
+        add_profile(s, "shop", "postgres", secret=SECRET,
+                    settings={"host": "db2", "database": "shop", "user": "app"})  # fmt: skip
+        ok(s.dispatch("storage.create", scope="exports"))
+        params = {"profile": "shop", "sql": "SELECT 1", "to_scope": "exports", "to_name": "a.csv"}
+        before = store.reads
+        failed(download(s, **params), "INVALID_PARAMS")
+        assert store.reads == before and not postgres.connections
+        ok(download(s, **params, format="csv"))
+        assert store.reads > before  # what the test watches is what a download reads
+
+
+@pytest.mark.parametrize("to_name", ["orders.dat", "orders", "orders.csv.gz", "orders.2026"])
+def test_an_ending_no_format_has_is_kept(s, erp, oracle, out, to_name):
+    oracle.queries[ORDERS] = ora_orders(1)
+    (row,) = ok(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name=to_name)).report["files"]
+    assert row["to_name"] == to_name and (exports() / to_name).read_bytes()[:4] == b"PAR1"
+
+
+@pytest.mark.parametrize("to_name", ["orders.csv.", "orders.csv "])
+def test_a_name_ending_in_a_dot_or_a_space_is_refused_as_no_file_s_name(
+    s, erp, oracle, out, to_name
+):
+    failed(download(s, profile=erp, sql=ORDERS, to_scope=out, to_name=to_name), "INVALID_NAME")
+    assert not oracle.connections
+
+
 @pytest.mark.parametrize(
     ("params", "word"),
     [

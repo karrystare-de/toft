@@ -9,7 +9,7 @@ from typing import Any, Literal
 from toft.core.params import Params
 from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.downloads import DownloadInto
-from toft.dispatch.files import CsvOptions, ParquetOptions
+from toft.dispatch.files import CsvOptions, ParquetOptions, refuse_other_format
 from toft_db.platforms import PLATFORMS
 
 PROFILE = {
@@ -24,6 +24,7 @@ _CALL_HELP = (
 
 Verb = Literal["probe", "list", "show", "fetch"]
 DownloadFormat = Literal["parquet", "csv", "sql"]
+ROW_FORMATS = ("parquet", "csv")  # a query's rows; `sql` is the DDL of objects
 SQL_HELP = (
     "The query: one SELECT (or WITH ... SELECT); its values go in binds, as :name (Oracle, "
     "SQLite) or %(name)s (PostgreSQL)."
@@ -118,7 +119,10 @@ class DownloadParams(SourceParams, DownloadInto):
     )
     format: DownloadFormat = field(
         default="parquet",
-        metadata={"help": "parquet or csv for the rows of sql; sql for the DDL of objects."},
+        metadata={
+            "help": "parquet or csv for the rows of sql (to_name's ending must agree); sql for "
+            "the DDL of objects."
+        },
     )
     csv: CsvOptions | dict[str, Any] = field(
         default_factory=dict,
@@ -137,6 +141,11 @@ class DownloadParams(SourceParams, DownloadInto):
             "ask": True,
         },
     )
+
+    def __post_init__(self) -> None:
+        # refused as the params parse: a plan has read the profile's secret before its hook runs
+        if self.sql is not None and self.to_name is not None and self.format in ROW_FORMATS:
+            refuse_other_format(self.to_name, self.format, writes=ROW_FORMATS, others=("sql",))
 
 
 @dataclass(frozen=True, kw_only=True)

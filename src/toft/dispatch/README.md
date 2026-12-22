@@ -960,6 +960,11 @@ the source's name, and fills `to_name`'s `{name}`, `{stem}` and `{ext}` from the
 `check_name_template` (run by `download_targets` while planning) refuses one that holds a
 folder (`sub/a.csv`: `INVALID_PARAMS`, put it in `to_dir`) or that Windows would refuse or
 change (`a:b.csv`, `CON.csv`, `a.csv.`, an empty name: `INVALID_NAME`), with a hint.
+An operation that takes a `format` calls `refuse_other_format(to_name, format, writes=...)` too:
+a name whose ending is another format's (`orders.csv` for Parquet) is `INVALID_PARAMS`, and the
+hint gives the right name and, when it is one of `writes`, the format to pass. `files.write` and
+`db.download` do; db calls it as its params parse, since a plan reads the profile's secret
+before the operation's `plan()` runs.
 
 **Planning.** A file plugin's `plan()` uses the planner's file helpers:
 
