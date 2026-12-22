@@ -1,0 +1,53 @@
+"""What the document and its validation share: how one is refused, which names a refusal may
+repeat, and the walk over what a value holds."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Mapping
+from typing import Any
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.redact import holds_credential
+from toft_pipeline.ops import NAME
+
+WHERE = "pipeline document"
+MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
+_SAID_CHARS = 2000  # the most a message or a hint says: run history keeps both
+
+
+def refused(what: str, hint: str, who: str = "") -> HandlerError:
+    """INVALID_PIPELINE. `who` names the step that is wrong, in the message and the hint."""
+    if who:
+        what, hint = f"{who}: {what}", f"In {who}: {hint}"
+    said, fix = (t if len(t) <= _SAID_CHARS else t[: _SAID_CHARS - 1] + "…" for t in (what, hint))
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PIPELINE", said, fix)
+
+
+def too_big() -> HandlerError:
+    return refused(
+        f"the {WHERE} is over {MAX_DOCUMENT_BYTES // 1024**2} MiB as JSON",
+        "Keep data in a lake table or a file, and name that in a step.",
+    )
+
+
+def is_name(text: str) -> bool:
+    """Whether `text` may be said in a message: a name by the rule, and no token's shape."""
+    return NAME.fullmatch(text) is not None and not holds_credential(text)
+
+
+def entries(value: Any) -> Iterable[tuple[str | None, Any]]:
+    """A mapping's keys with their items, or a list's items, each with None."""
+    return value.items() if isinstance(value, Mapping) else ((None, item) for item in value)
+
+
+def inside(value: Any) -> Iterator[tuple[str | None, Any]]:
+    """Everything `value` holds at any depth, in the order written, as `entries` gives it."""
+    levels = [iter(entries(value))]
+    while levels:
+        for key, item in levels[-1]:
+            yield key, item
+            if isinstance(item, Mapping | list | tuple):
+                levels.append(iter(entries(item)))
+                break
+        else:
+            levels.pop()
