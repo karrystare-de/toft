@@ -11,6 +11,10 @@ Windows kept open, harms nothing, and the next to take the lock removes it."""
 
 from __future__ import annotations
 
+import contextlib
+import os
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import IO, NamedTuple
 
@@ -19,6 +23,9 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft_dataset.refs import Located
 
 WRITE_LOCK = "_toft_write.lock"
+# Windows refuses to open a file another process is removing just now (a PermissionError), as
+# a lock's holder does when it is done: tried again for this long before it is an error
+DENIED_S = 2.0
 
 
 class Held(NamedTuple):
@@ -36,17 +43,45 @@ class Held(NamedTuple):
         locks.unlock(self.handle)
 
 
+@contextlib.contextmanager
+def moving(found: Located, *, wait_s: float, busy: str) -> Iterator[None]:
+    """Hold off the writes that take the table's lock while the block moves its folder away.
+    POSIX holds the lock until the folder has moved (its file goes along). Windows moves no
+    folder with an open file in it, so there it is released first, and the same rule does its
+    work: while a write holds the lock, the move fails."""
+    held = take(found, wait_s=wait_s, busy=busy)
+    if os.name == "nt":
+        held.drop()
+        yield
+        return
+    try:
+        yield
+    except BaseException:  # nothing moved: the lock's file is still there to remove
+        held.drop()
+        raise
+    held.unlock()
+
+
 def take(found: Located, *, wait_s: float, busy: str) -> Held:
     """The table's write lock (`found.path` a path to write), waiting up to `wait_s` seconds
     for another call's: TABLE_BUSY after that, `busy` its hint. A folder that is gone is a
     FileNotFoundError, for the caller to say what that means; any other system error is
     TABLE_LOCK_FAILED."""
     name = found.ref.name
+    denied: float | None = None  # since when the file could not be opened
 
     def attempt() -> Held | None:
-        path = (found.path / WRITE_LOCK).os_path_to_write()  # a link planted there is refused
-        handle = locks.try_lock(path)
-        return None if handle is None else Held(handle, path)
+        nonlocal denied
+        try:
+            path = _placed(found)
+            handle = None if path is None else locks.try_lock(path)
+        except PermissionError:
+            denied = denied or time.monotonic()
+            if os.name != "nt" or time.monotonic() - denied >= DENIED_S:
+                raise
+            return None
+        denied = None
+        return None if handle is None or path is None else Held(handle, path)
 
     try:
         held = locks.wait_for(attempt, wait_s=wait_s)
@@ -68,3 +103,17 @@ def take(found: Located, *, wait_s: float, busy: str) -> Held:
             busy,
         )
     return held
+
+
+def _placed(found: Located) -> Path | None:
+    """Where the lock's file goes, checked now: PATH_OUTSIDE_SCOPE for a link planted at its
+    name, or a table folder that leads out of the lake. None, to try again, while another call
+    is removing the file: Windows then gives it a real path outside the lake, and it is no
+    link."""
+    lock = found.path / WRITE_LOCK
+    try:
+        return lock.os_path_to_write()
+    except HandlerError as exc:
+        if exc.code != "PATH_OUTSIDE_SCOPE" or lock.is_link():
+            raise
+        return None

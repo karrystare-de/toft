@@ -110,6 +110,20 @@ class DatasetCatalog(Catalog):
             note = None if row is None else row["note"]
             return self._put(key, row, note, None if rules is None else json.dumps(rules), now)
 
+    def mark(self, key: Key, trash_id: str) -> None:
+        """Hide the dropped table's entry, tied to its trash item."""
+        self.execute(f"UPDATE entries SET trash_id = ? {_LIVE}", (trash_id, *key))
+
+    def unmark(self, trash_id: str) -> Key | None:
+        """Make the entry the drop with this trash id hid live again: whose it is, or None
+        when that drop hid none (or a new table's took its place)."""
+        with self.transaction():
+            row = self.one("SELECT lake_id, folder FROM entries WHERE trash_id = ?", (trash_id,))
+            if row is None:
+                return None
+            self.execute("UPDATE entries SET trash_id = NULL WHERE trash_id = ?", (trash_id,))
+        return Key(row["lake_id"], row["folder"])
+
     def _put(
         self, key: Key, was: Row | None, note: str | None, rules_json: str | None, now: str
     ) -> Change:

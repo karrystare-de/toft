@@ -15,7 +15,8 @@ import pytest
 
 from toft.contracts import Status
 from toft.core import locks
-from toft.core.errors import ErrorCategory
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, toft_home
 from toft_dataset import handlers
 from toft_dataset.types.delta import tables as delta_tables
@@ -482,6 +483,23 @@ def test_a_second_write_waits_for_the_first_then_is_table_busy(t, monkeypatch):
     finally:
         first.join()
     assert waited.is_set() and res.report["version"] == 1 and not lock_file(t).exists()
+
+
+def test_a_lock_file_another_write_is_removing_is_waited_for(t, monkeypatch):
+    """Windows gives a file that is being removed a real path outside the lake, so its
+    ScopedPath is refused as one that leads out. It is no link: the next try finds it gone."""
+    ok(contract(t, rules=UNIQUE))
+    refused = [True]
+    real = ScopedPath.os_path_to_write
+
+    def once(self):
+        if self.name == LOCK and refused:
+            refused.pop()
+            raise HandlerError(ErrorCategory.PERMISSION, "PATH_OUTSIDE_SCOPE", "led out", "")
+        return real(self)
+
+    monkeypatch.setattr(ScopedPath, "os_path_to_write", once)
+    assert ok(write(t, "sales.orders", with_ids(5))).report["version"] == 1 and not refused
 
 
 def after_staging(monkeypatch: Any, change: Any) -> None:

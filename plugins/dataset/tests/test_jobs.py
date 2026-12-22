@@ -32,14 +32,20 @@ from toft_dataset import handlers
 from toft_dataset.configs import DatasetConfig
 
 from .conftest import (
+    LOCK,
+    UNIQUE,
     as_json,
+    contract,
+    dataset_catalog,
     error,
+    history,
     lake_folder,
     lake_table_artifacts,
     ok,
     orders,
     own,
     read,
+    shown,
     write,
 )
 
@@ -397,6 +403,87 @@ def test_a_dry_run_call_whose_child_would_write_is_refused(j):
         plan(j, "feeder.feed", table="sales.fed", dry_run=True)
     assert e.value.code == "DRY_RUN_CHILD_WRITES" and "dry_run=True" in e.value.hint
     assert plan(j, "feeder.feed", table="sales.fed", dry_run=True, probe=True).deferred == ()
+
+
+# -- a contract, in a job ------------------------------------------------------------------
+
+
+@pytest.fixture
+def kept(j):
+    """`j` with sales.orders (ids 0 and 1), whose contract says no id comes twice."""
+    ok(write(j, "sales.orders", orders()))
+    ok(contract(j, rules=UNIQUE))
+    return j
+
+
+def test_a_job_s_write_keeps_the_table_s_contract(kept, in_runtime):
+    answers = plan(kept, "feeder.fetch_all", to="sales.orders").answers
+    asked = [a.call.operation for a in answers]
+    assert asked.count("dataset.contract_rules") == 1  # the ticket has it: a job opens no catalog
+    res = kept.dispatch("feeder.fetch_all", to="sales.orders")  # ids 0 to 5, over 0 and 1
+    e = error(res)
+    assert (e.code, e.category) == ("CONTRACT_FAILED", ErrorCategory.CONFLICT)
+    assert e.message == "1 contract rule failed on sales.orders: rule 1 (unique): 2 violations"
+    assert res.report["written"]["verdicts"][0]["violations"] == 2
+    assert (res.metrics["rows"], res.metrics["failed"]) == (6, 1)
+    assert shown(kept)["version"] == 0 and not (lake_folder(kept) / "orders" / LOCK).exists()
+    res = ok(kept.dispatch("feeder.fetch_all", to="sales.orders", mode="overwrite"))
+    assert res.report["written"]["verdicts"][0]["passed"] is True
+    assert (res.metrics["rows"], res.metrics["rules"], res.metrics["failed"]) == (6, 1, 0)
+    assert in_runtime == [True, True] and shown(kept)["rows"] == 6
+
+
+def test_every_kind_of_rule_keeps_a_table_in_main_and_in_a_job(j):
+    ok(write(j, "sales.people", orders(9)))
+    ok(write(j, "sales.orders", orders()))
+    rules = [
+        {"type": "not_null", "column": "id"},
+        {"type": "unique", "columns": ["id"]},
+        {"type": "accepted_values", "column": "note", "values": ["x", "y"]},
+        {"type": "range", "column": "id", "min": 0, "max": 9},
+        {"type": "relationship", "column": "id", "to": "sales.people", "to_column": "id"},
+        {"type": "sql", "sql": "SELECT * FROM data WHERE id < 0"},
+        {"type": "row_count", "min": 1, "max": 9},
+        {"type": "columns", "expect": ["id", "amt", "ts", "note"]},
+        {"type": "columns", "expect": {"id": "integer"}},
+        {"type": "expect", "expr": "id >= 0"},
+    ]
+    ok(contract(j, rules=rules))
+    here = ok(write(j, "sales.orders", orders(), mode="overwrite"))
+    job = ok(j.dispatch("feeder.fetch_all", to="sales.orders", mode="overwrite"))
+    for report in (here.report, job.report["written"]):
+        assert [v["type"] for v in report["verdicts"]] == [r["type"] for r in rules]
+        assert all(v["passed"] for v in report["verdicts"])
+
+
+def test_a_checked_source_that_fails_midway_fails_with_its_own_error(kept):
+    for fail, code in (("error", "SOURCE_BROKE"), ("bug", "VALUE_STREAM_FAILED")):
+        res = kept.dispatch("feeder.fetch_all", to="sales.orders", mode="overwrite", fail=fail)
+        assert error(res).code == code and SENTINEL not in as_json(res)
+    assert shown(kept)["version"] == 0
+
+
+def test_a_job_whose_contract_cannot_be_read_never_starts(kept, in_runtime):
+    with dataset_catalog() as cat:
+        cat.execute("UPDATE entries SET rules_json = ?", (SENTINEL,))
+    res = kept.dispatch("feeder.fetch_all", to="sales.orders")
+    assert error(res).code == "CONTRACT_UNREADABLE" and SENTINEL not in as_json(res)
+    # the rows' level is refused first, whatever the contract is
+    secret = {"planned": "confidential", "level": "confidential"}
+    e = error(kept.dispatch("feeder.fetch_all", to="sales.orders", **secret))
+    assert e.code == "CLASSIFICATION_BLOCKED"
+    assert in_runtime == [] and SENTINEL not in history(kept)
+
+
+def test_a_table_dropped_after_the_plan_is_table_gone_in_the_job(kept, monkeypatch):
+    """The plan found the table, so the job makes no new one in its place."""
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "BEFORE_WRITE",
+        [lambda: ok(kept.dispatch("dataset.drop", table="sales.orders"))],
+    )
+    assert error(kept.dispatch("feeder.feed", table="sales.orders")).code == "TABLE_GONE"
+    assert not (lake_folder(kept) / "orders").exists()
 
 
 def test_dataset_fetch_all_to_copies_a_table_in_main_in_many_batches():

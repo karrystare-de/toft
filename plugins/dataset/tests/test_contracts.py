@@ -9,13 +9,16 @@ from typing import Any
 
 import pytest
 
+from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext
+from toft.dispatch import HandlerContext
 from toft.session import operations
-from toft_dataset import contracts
+from toft_dataset import contracts, locking, manage
 from toft_dataset.catalog import DatasetCatalog
 
 from .conftest import (
+    LOCK,
     NOT_NULL,
     UNIQUE,
     annotate,
@@ -30,6 +33,7 @@ from .conftest import (
     ok,
     orders,
     shown,
+    with_ids,
     write,
 )
 
@@ -282,3 +286,137 @@ def test_a_damaged_contract_is_shown_as_one_and_annotate_leaves_it(t, damaged):
     assert SENTINEL not in as_json(res) + history(t)
     ok(contract(t, clear=True))  # put right
     assert shown(t)["contract"] == {"count": 0, "rules": []} and shown(t)["note"] == "after"
+
+
+# -- drop and restore ----------------------------------------------------------------------
+
+
+def drop(s, table: str = "sales.orders") -> str:
+    """Drop the table: its trash id."""
+    return str(ok(s.dispatch("dataset.drop", table=table)).report["trash_id"])
+
+
+def test_drop_hides_and_restore_brings_back_the_note_and_contract(t):
+    ok(annotate(t, note="The web shop's orders."))
+    ok(contract(t, rules=UNIQUE))
+    ok(t.dispatch("dataset.drop", table="sales.orders", dry_run=True))
+    assert len(contract_rules(t)) == 1  # a dry run hides nothing
+    tid = drop(t)
+    ok(write(t, "sales.orders", with_ids(1, 1)))  # a new table of the name gets none of it
+    assert (shown(t)["note"], shown(t)["contract"]["count"]) == (None, 0)
+    refused = error(t.dispatch("dataset.restore", trash_id=tid))
+    assert refused.code == "RESTORE_CONFLICT"
+    assert contract_rules(t) == []  # a refused restore brings back nothing
+    drop(t)  # the new one, out of the way
+    ok(t.dispatch("dataset.restore", trash_id=tid))
+    back = shown(t)
+    assert (back["note"], back["rows"]) == ("The web shop's orders.", 2)
+    assert error(write(t, "sales.orders", with_ids(1))).code == "CONTRACT_FAILED"
+
+
+def test_a_restored_table_is_never_there_without_its_contract(t, monkeypatch):
+    """The contract is live before storage puts the folder back, so no write of another
+    process finds the table unchecked."""
+    ok(contract(t, rules=UNIQUE))
+    tid = drop(t)
+    seen: list[int] = []
+    real = HandlerContext.dispatch
+
+    def dispatch(self, operation, /, *args, **params):
+        if operation == "storage.restore":
+            with dataset_catalog() as cat:
+                seen.extend(1 for row in cat.entries() if row.trash_id is None)
+        return real(self, operation, *args, **params)
+
+    monkeypatch.setattr(HandlerContext, "dispatch", dispatch)
+    ok(t.dispatch("dataset.restore", trash_id=tid))
+    assert seen == [1]
+
+
+def test_a_drop_whose_entry_cannot_be_marked_warns_and_keeps_its_report(t, monkeypatch):
+    """The table is in the trash, which is the drop: a mark that fails is a warning, and the
+    entry stays live (fail-closed: a new table of the name is checked against it)."""
+    ok(annotate(t))
+    ok(contract(t, rules=UNIQUE))
+
+    def broken(self, key, trash_id):
+        raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "in use", "Retry.")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(DatasetCatalog, "mark", broken)
+        res = ok(t.dispatch("dataset.drop", table="sales.orders"))
+    tid = res.report["trash_id"]
+    assert res.report["restore"] == f"toft dataset restore {tid}"
+    (w,) = res.warnings
+    assert w.code == "ENTRY_NOT_MARKED" and "(CATALOG_BUSY)" in w.message
+    assert "sales.orders is in the trash, but its note and contract stayed live" in w.message
+    assert f"toft dataset restore {tid}" in w.hint and "toft dataset doctor --repair" in w.hint
+    active = ok(t.dispatch("artifacts.find", name="sales.orders")).report["artifacts"]
+    assert active == []  # the artifact was archived all the same
+    assert error(write(t, "sales.orders", with_ids(1, 1))).code == "CONTRACT_FAILED"
+    ok(t.dispatch("dataset.restore", trash_id=tid))
+    assert len(contract_rules(t)) == 1
+
+
+def test_a_new_table_of_a_dropped_one_s_name_warns_when_it_replaces_its_entry(t):
+    ok(contract(t, rules=UNIQUE))
+    tid = drop(t)
+    ok(write(t, "sales.orders", with_ids(1)))
+    assert ok(annotate(t, note="")).warnings == ()  # clearing replaces nothing
+    (w,) = ok(annotate(t, note="the new one")).warnings
+    assert w.code == "DROPPED_ENTRY_REPLACED" and tid in w.message
+    assert f"toft dataset restore {tid}" in w.hint  # its trash item is there
+    assert ok(contract(t, rules=[NOT_NULL])).warnings == ()  # now its own entry
+    assert [r["type"] for r in contract_rules(t)] == ["not_null"]
+
+
+def test_a_replaced_dropped_entry_whose_trash_item_is_gone_names_no_restore(t):
+    """Once the trash is emptied the dropped table can't come back, so the warning names no
+    restore that would fail."""
+    ok(contract(t, rules=UNIQUE))
+    tid = drop(t)
+    ok(t.dispatch("storage.gc", older_than="0m"))
+    ok(write(t, "sales.orders", with_ids(1)))
+    (w,) = ok(contract(t, rules=[NOT_NULL])).warnings
+    assert w.code == "DROPPED_ENTRY_REPLACED"
+    assert w.message == (
+        f"a dropped table named sales.orders (trash id {tid}) had a note or contract, which "
+        "this one replaced; its trash item is gone, so that table cannot come back"
+    )
+    assert "toft dataset restore" not in w.hint and w.hint
+
+
+def test_drop_waits_for_a_write_and_then_is_table_busy(t, monkeypatch):
+    """A drop moves no table a checked write is about to commit to. A dry run asks for no
+    lock."""
+    monkeypatch.setattr(manage, "DROP_LOCK_WAIT_S", 0.2)
+    lock = lake_folder(t) / "orders" / LOCK
+    held = locks.try_lock(lock)
+    try:
+        e = error(t.dispatch("dataset.drop", table="sales.orders"))
+        assert (e.code, e.category) == ("TABLE_BUSY", ErrorCategory.CONFLICT)
+        assert "sales.orders" in e.message and "drop the table again" in e.hint
+        ok(t.dispatch("dataset.drop", table="sales.orders", dry_run=True))
+    finally:
+        locks.drop(held, lock)
+    assert shown(t)["version"] == 0
+    drop(t)
+
+
+def test_a_lock_that_cannot_be_taken_is_table_lock_failed(t, monkeypatch):
+    ok(contract(t, rules=UNIQUE))
+
+    def refused(path):
+        raise PermissionError(f"{path} is not yours")
+
+    monkeypatch.setattr(locks, "try_lock", refused)
+    monkeypatch.setattr(locking, "DENIED_S", 0.1)
+    for res in (
+        write(t, "sales.orders", with_ids(5)),
+        t.dispatch("dataset.drop", table="sales.orders"),
+    ):
+        e = error(res)
+        assert (e.code, e.category) == ("TABLE_LOCK_FAILED", ErrorCategory.RESOURCE)
+        assert e.message == "the write lock of sales.orders could not be taken (PermissionError)"
+        assert "toft storage show work/sales" in e.hint  # the lake's own scope
+    assert shown(t)["version"] == 0

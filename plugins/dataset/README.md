@@ -14,7 +14,10 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `dataset.annotate` | main | S1 | Keep a note with a lake table, which dataset show says; an empty note clears it. |
 | `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
+| `dataset.contract` | main | S1 | Set a lake table's contract: quality rules every write to the table must keep. |
+| `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
@@ -23,7 +26,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
 | `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.restore` | main | S1 | Put a dropped lake table back from the trash, every version, and its artifact with it. |
-| `dataset.show` | main | S0 | Show a lake table: its version, rows, files, bytes, columns, level and artifact. |
+| `dataset.show` | main | S0 | Show a lake table: version, rows, files, columns, level, artifact, note and contract. |
 | `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append them, or overwrite the table; the first write makes it. |
