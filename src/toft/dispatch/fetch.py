@@ -21,7 +21,9 @@ built from it, each returning a value. No module writes its own cursor.
 
 A source that reads a file from outside toft stages it in `stage_source`, the plan's last
 step: after the source's own `plan()` and fetch_all's write, so a call they refuse copies
-nothing.
+nothing. A source that reads one remote file names its download instead (`remote_file`): the
+call is then a shortcut, a child download into its temp scope and a child `files.fetch_*`
+(`toft.dispatch.shortcuts`), and `batches` is never asked.
 
 Closing the generator `batches` returned is how a verb cancels the source, so `batches` must
 release what it opened in a `finally`. pyarrow is imported where it is used: main's CLI
@@ -47,7 +49,9 @@ from toft.core.classification import LEVELS, Classification, strictest
 from toft.core.config import ModuleConfig, at_least
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.dispatch.downloads import call_scope
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
+from toft.dispatch.shortcuts import Calls, RemoteFile
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -62,6 +66,7 @@ LAKE_WRITE = "dataset.write"  # what fetch_all(to=) plans: the dataset plugin's 
 # completes as, and a type `@last` fills; core's, so main without the plugin knows it too
 LAKE_TABLE = "lake_table"
 WRITE_TO = "to"  # fetch_all's param naming the lake table its rows go to
+TRUNCATED = "TRUNCATED"  # fetch_all's warning at max_rows
 
 
 class Ask(Protocol):
@@ -278,6 +283,7 @@ class SourceCursor:
         self.idle_s = idle_s
         self._handler = handler
         self._reader = reader
+        self._look_ahead()  # a cursor whose first batch holds every row is done at once
 
     def __repr__(self) -> str:
         return f"SourceCursor({self._handler.name}, rows={self.rows}, done={self.done})"
@@ -290,10 +296,14 @@ class SourceCursor:
         """The next batch: up to `size` rows (default: the cursor's own size). The batch in
         which the source runs out is the last one: `done` is set with it."""
         table = self._reader.take(size or self.size)
-        self._reader.look_ahead()
+        self._look_ahead()
         self.rows += table.num_rows
         self.batches += int(table.num_rows > 0)
         return table
+
+    def _look_ahead(self) -> None:
+        if not self._handler.may_have_more():
+            self._reader.look_ahead()
 
     def empty(self) -> pa.Table:
         """No rows, with the source's columns."""
@@ -474,6 +484,13 @@ class FetchHandler(Handler):
         None: every row (fetch_all(to=)). Set by each verb; fetch_many reads on past it."""
         return None
 
+    def may_have_more(self) -> bool:
+        """Optional: True while the source may have rows after those it gave and can say so
+        without reading on (an API's answer that names its next page). A cursor then reads on
+        only for the batch that needs it, and its last batch may hold no rows. False, the
+        default: a cursor reads one batch ahead, so the batch the source runs out in says so."""
+        return False
+
     def source_warnings(self) -> Sequence[Issue]:
         """Optional: problems the source met without stopping (a part it could not read and
         skipped), asked once it is closed, as `source_report`; the call's warnings. Name
@@ -521,6 +538,14 @@ class FetchHandler(Handler):
         )
 
     @classmethod
+    def remote_file(cls, params: Params) -> RemoteFile | None:
+        """Optional: the remote file this call downloads, then reads with `files.fetch_*`
+        (a shortcut). Its rows' level is `planned_classification`, set by
+        `classification_origin`; both children are planned, so this source's own `plan()`
+        and `batches` are never asked. None: `batches` reads the rows."""
+        return None
+
+    @classmethod
     def stage_source(cls, params: Params, planner: Planner) -> None:
         """Optional: copy what the source reads from outside toft into the call's temp scope
         (`planner.stage(params.outside)`). The verbs plan it last, after the source's own
@@ -553,6 +578,10 @@ class _Verb(FetchHandler):
     @classmethod
     def plan(cls, params: Any, planner: Planner) -> None:
         cls.validate_params(params)
+        file = cls.remote_file(params)
+        if file is not None:
+            cls._calls(file, params, planner.config, planner.call_scope, planner.ask).plan(planner)
+            return
         super().plan(params, planner)  # the source's own plan
         cls._plan_write(params, planner)
         cls.stage_source(params, planner)
@@ -561,16 +590,57 @@ class _Verb(FetchHandler):
     def _plan_write(cls, params: Any, planner: Planner) -> None:
         """What the verb writes: fetch_all's `to=`."""
 
+    @classmethod
+    def limits(cls, params: Any, config: FetchConfig) -> dict[str, Any]:
+        """The verb's own params with `config`'s defaults filled in: what a shortcut's
+        `files.fetch_*` of the same verb takes, so its module's config sets no limit."""
+        return {}
+
+    @classmethod
+    def _calls(
+        cls, file: RemoteFile, params: Any, config: ModuleConfig, scope: str, ask: Ask
+    ) -> Calls:
+        """A shortcut's two child calls, made the same in the plan and in the job."""
+        return Calls(
+            file=file,
+            scope=scope,
+            verb=cls.op,
+            limits=cls.limits(params, _fetch_config(config, cls.module)),
+            classification=cls.planned_classification(params, ask),
+            level_from=cls.classification_origin(params, ask),
+        )
+
+    def on_handle(self, request: Request) -> Outcome:
+        file = self.remote_file(request.params)
+        if file is None:
+            return self.read_source(request)
+        self.validate_params(request.params)
+        temp = None if request.planned is None else request.planned.temp
+        calls = self._calls(
+            file, request.params, self.context.config, call_scope(temp), Asking(self.context)
+        )
+        got, read = calls.run(self.context)
+        report = {k: v for k, v in got.report.items() if k != "dry_run"}
+        return Outcome(
+            read.status,
+            {**report, **read.report},
+            (*got.warnings, *(self._own(w, calls.limits) for w in read.warnings)),
+            metrics={**got.metrics, **read.metrics},
+            value=read.value,
+            classification=calls.classification,
+        )
+
+    @classmethod
+    def _own(cls, warning: Issue, limits: Mapping[str, Any]) -> Issue:
+        """A shortcut's read's warning, in the words of the call that was made."""
+        return warning
+
+    @abstractmethod
+    def read_source(self, request: Request) -> Outcome:
+        """Run the verb over the source's own `batches`."""
+
     def _config(self) -> FetchConfig:
-        config = self.context.config
-        if not isinstance(config, FetchConfig):
-            raise HandlerError(
-                ErrorCategory.INTERNAL,
-                "NOT_A_FETCH_CONFIG",
-                f"module {self.module!r} has a {type(config).__name__}, not a FetchConfig",
-                f"Make the config class of `{self.module}` extend toft.dispatch.FetchConfig.",
-            )
-        return config
+        return _fetch_config(self.context.config, self.module)
 
     def _open(self, params: Params) -> BatchReader:
         self._config()  # every verb refuses a module without a FetchConfig, alike
@@ -652,6 +722,17 @@ class _Sent:
             raise
 
 
+def _fetch_config(config: ModuleConfig, module: str) -> FetchConfig:
+    if not isinstance(config, FetchConfig):
+        raise HandlerError(
+            ErrorCategory.INTERNAL,
+            "NOT_A_FETCH_CONFIG",
+            f"module {module!r} has a {type(config).__name__}, not a FetchConfig",
+            f"Make the config class of `{module}` extend toft.dispatch.FetchConfig.",
+        )
+    return config
+
+
 def _allow_classification_field() -> tuple[str, Any, Any]:
     text = (
         "Let the target `to=` writes take data up to this level, for this call. Not without `to`."
@@ -688,7 +769,7 @@ class FetchOne(_Verb):
     def first_rows(self, params: Params) -> int | None:
         return 1
 
-    def on_handle(self, request: Request) -> Outcome:
+    def read_source(self, request: Request) -> Outcome:
         return self._reading(request, self._first)
 
     def _first(self, params: Params, reader: BatchReader) -> Outcome:
@@ -719,13 +800,16 @@ class FetchMany(_Verb):
     def first_rows(self, params: Any) -> int | None:
         return params.size or self._config().fetch_size
 
-    def on_handle(self, request: Request) -> Outcome:
+    @classmethod
+    def limits(cls, params: Any, config: FetchConfig) -> dict[str, Any]:
+        return {"size": params.size or config.fetch_size}
+
+    def read_source(self, request: Request) -> Outcome:
         size = request.params.size or self._config().fetch_size
         return self._reading(request, functools.partial(self._cursor, size=size))
 
     def _cursor(self, params: Params, reader: BatchReader, *, size: int) -> Outcome:
         first = reader.take(size)
-        reader.look_ahead()  # a cursor whose first batch holds every row is done at once
         # the cursor's run keeps the level: main reads it from the call when it closes
         level = self.source_classification(params)
         idle_s = self._config().cursor_idle_s
@@ -791,7 +875,18 @@ class FetchAll(_Verb):
             return None
         return (params.max_rows or self._config().max_rows) + 1
 
-    def on_handle(self, request: Request) -> Outcome:
+    @classmethod
+    def limits(cls, params: Any, config: FetchConfig) -> dict[str, Any]:
+        if params.to is None:
+            return {"max_rows": params.max_rows or config.max_rows}
+        names = (WRITE_TO, "mode", "keys", "allow_classification")
+        return {name: getattr(params, name) for name in names}
+
+    @classmethod
+    def _own(cls, warning: Issue, limits: Mapping[str, Any]) -> Issue:
+        return cls._truncated(limits["max_rows"]) if warning.code == TRUNCATED else warning
+
+    def read_source(self, request: Request) -> Outcome:
         if request.params.to is not None:
             return self._reading(request, self._write)
         cap = request.params.max_rows or self._config().max_rows
@@ -873,13 +968,16 @@ class FetchAll(_Verb):
         warnings = [problem] if problem else []
         if not more:
             return self._outcome(params, table, warnings)
-        truncated = Issue(
-            "TRUNCATED",
-            f"{self.name} stopped at max_rows={cap:_}: the source has more rows",
-            f"Read it in batches with {self.module}.fetch_many, write every row to a lake "
+        return self._outcome(params, table, [self._truncated(cap), *warnings], Status.PARTIAL)
+
+    @classmethod
+    def _truncated(cls, cap: int) -> Issue:
+        return Issue(
+            TRUNCATED,
+            f"{cls.name} stopped at max_rows={cap:_}: the source has more rows",
+            f"Read it in batches with {cls.module}.fetch_many, write every row to a lake "
             "table with to=<alias.table>, or pass a larger max_rows.",
         )
-        return self._outcome(params, table, [truncated, *warnings], Status.PARTIAL)
 
 
 def _not_planned(

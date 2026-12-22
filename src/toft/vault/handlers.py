@@ -28,7 +28,7 @@ from toft.core.errors import ErrorCategory, HandlerError, add_hint
 from toft.core.ids import new_id
 from toft.core.params import Params
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, HandlerContext, Outcome, Request, platform_owners
+from toft.dispatch import Handler, HandlerContext, Outcome, Request, platform_owner
 from toft.vault import profiles
 from toft.vault.catalog import Profile, ProfileRow, VaultCatalog
 from toft.vault.configs import VaultConfig
@@ -208,13 +208,13 @@ class VaultHandler(Handler):
         return replace(profile, environment=environment, settings=settings)
 
     def check_connector(self, name: str, platform: str, values: Mapping[str, Any]) -> None:
-        """Connector values, tested by each module that owns `platform` (its
+        """Connector values, tested by the module that owns `platform` (its
         `connector_schema`, which `Dispatcher.register` makes sure it has; child dispatch):
         its INVALID_CONFIG names a close field. An unowned platform is
         PROFILE_PLATFORM_UNOWNED."""
-        for spec in platform_owners(self.context.dispatcher.modules(), platform, name):
-            op = f"{spec.name}.connector_schema"
-            self.context.dispatch(op, platform=platform, values=dict(values))
+        owner = platform_owner(self.context.dispatcher.modules(), platform, name)
+        op = f"{owner.name}.connector_schema"
+        self.context.dispatch(op, platform=platform, values=dict(values))
 
     def secret_of(self, row: ProfileRow) -> str | None:
         """The profile's secret: None when it never had one; SECRET_UNAVAILABLE when its
@@ -620,29 +620,18 @@ class Test(ProfileHandler):
         return Outcome(report={**report, **{k: v for k, v in got.items() if k not in report}})
 
     def probe_of(self, row: ProfileRow) -> str:
-        """`<module>.probe` of the first module that owns the profile's platform and has one;
-        PROBE_MISSING when none has."""
-        owners = platform_owners(self.context.dispatcher.modules(), row.platform, row.name)
-        probes = [
-            f"{spec.name}.probe"
-            for spec in owners
-            if f"{spec.name}.probe" in {h.name for h in spec.handlers}
-        ]
-        if probes:
-            return probes[0]
-        names = [spec.name for spec in owners]
-        use = f"try profile {row.name} in a call instead."
-        if len(names) == 1:
-            why = f"comes from {names[0]}, which has no probe operation"
-            hint = f"The {names[0]} plugin does not support `vault test` yet: {use}"
-        else:
-            listed = ", ".join(names[:-1]) + f" and {names[-1]}"
-            why = f"comes from {listed}, none of which has a probe operation"
-            hint = (
-                f"None of the plugins that provide it ({listed}) supports `vault test` yet: {use}"
-            )
+        """`<module>.probe` of the module that owns the profile's platform; PROBE_MISSING when
+        it has none."""
+        owner = platform_owner(self.context.dispatcher.modules(), row.platform, row.name)
+        probe = f"{owner.name}.probe"
+        if probe in {h.name for h in owner.handlers}:
+            return probe
         raise HandlerError(
-            ErrorCategory.UNSUPPORTED, "PROBE_MISSING", f"platform {row.platform!r} {why}", hint
+            ErrorCategory.UNSUPPORTED,
+            "PROBE_MISSING",
+            f"platform {row.platform!r} comes from {owner.name}, which has no probe operation",
+            f"The {owner.name} plugin does not support `vault test` yet: try profile {row.name} "
+            "in a call instead.",
         )
 
 

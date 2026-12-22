@@ -21,10 +21,10 @@ from toft.contracts import Status
 from toft.core.tenant import toft_home
 from toft.dispatch import files
 from toft.session import TenantCommands
-from toft.testing import MemorySecrets, add_profile, inline_session, plan_of
+from toft.testing import MemorySecrets, add_profile, failed, inline_session, ok, plan_of
 from toft.vault.configs import VaultConfig
 
-from .conftest import SECRET, failed, ok
+from .conftest import SECRET
 from .fakes import ORACLE_TYPES, PgColumn, Result
 
 NUMBER, VARCHAR = ORACLE_TYPES["DB_TYPE_NUMBER"], ORACLE_TYPES["DB_TYPE_VARCHAR"]
@@ -341,7 +341,7 @@ def test_a_download_into_a_scope_below_the_profiles_level_is_classification_bloc
     params = {"profile": "hr", "sql": ORDERS, "to_scope": "open", "to_name": "o.parquet"}
     for more in ({}, {"dry_run": True}):  # refused while planning: nothing read or staged
         e = failed(download(s, **params, **more), "CLASSIFICATION_BLOCKED")
-        assert "--allow-classification" in e.hint and "profile 'hr'" in e.hint
+        assert "--allow-classification" in e.hint and "profile hr" in e.hint
         assert not oracle.connections and not list(toft_home().rglob("download-*"))
     assert not (toft_home() / "tenants" / "t" / "files" / "open" / "o.parquet").exists()
     res = ok(download(s, **params, allow_classification="confidential"))

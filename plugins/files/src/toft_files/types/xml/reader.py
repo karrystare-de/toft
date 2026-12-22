@@ -43,16 +43,15 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import XmlOptions
 from toft.dispatch.files import arrow_type
+from toft.dispatch.readers import MAX_DEPTH, near_name
 from toft_files.configs import FilesConfig
 from toft_files.reading import (
-    MAX_DEPTH,
     CastFailed,
     Tagged,
     Warn,
     cast_failed,
     cast_text,
     chunks,
-    near_name,
     no_typed_column,
     opened,
     same_columns,

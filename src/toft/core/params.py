@@ -309,7 +309,12 @@ def _holds_several(annotation: Any) -> bool:
 
 def list_type(annotation: Any) -> Any | None:
     """The list or tuple type a field takes several values as (`tuple[int, ...]`), or None.
-    The CLI takes such a field as a repeated flag, or as several positional words."""
+    The CLI takes such a field as a repeated flag, or as several positional words. None too for
+    one that takes a mapping as well, and no text (a request's JSON body): its words are
+    KEY=VALUE (`pairs_type`), or one JSON value, and a word that is neither is a mistake, not
+    a list's one text."""
+    if pairs_type(annotation) is not None and str not in union_members(annotation):
+        return None
     for a in union_members(annotation):
         if _is_container(a, Sequence):
             return a
@@ -375,8 +380,8 @@ def _pairs(words: Sequence[str]) -> dict[str, Any] | None:
 
 
 def _mapping(words: Sequence[str], annotation: Any) -> Any:
-    """CLI words as a mapping: one JSON object (or `none`), else KEY=VALUE words; anything
-    else as it is, for the type check to refuse."""
+    """CLI words as a mapping: one JSON object (a list where the field takes one, or `none`),
+    else KEY=VALUE words; anything else as it is, for the type check to refuse."""
     if len(words) == 1 and matches_type(one := _coerce(words[0], annotation), annotation):
         return one
     pairs = _pairs(words)

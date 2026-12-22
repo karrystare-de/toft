@@ -35,7 +35,8 @@
   `close_cursors` or `close()`, never inside the garbage collector. Each safe point also
   lets the executor give back what released values and batches held (`Executor.drain`).
   `close()` closes the cursors still open before anything else, their effects applied.
-  Only a top-level call opens one (CURSOR_IN_CHILD).
+  Only a top-level call opens one (CURSOR_IN_CHILD), or, in a runtime, the child whose
+  cursor that call gives as its own (`_hands_on`).
 - Worker mode (`grants=`, inside a runtime, for one ticket): the Dispatcher asks the
   ticket's `Grants` where it would ask main's rules (`toft.dispatch.grants`, one object for
   both). Runtime operations run right here, and a child call runs only as the ticket allows;
@@ -98,6 +99,7 @@ from toft.dispatch.channel import doctor_hint
 from toft.dispatch.connectors import (
     refuse_connector_without_default,
     refuse_connector_without_schema,
+    refuse_owned_platform,
 )
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
@@ -379,6 +381,7 @@ class Dispatcher:
             refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
             refuse_connector_without_schema(spec)
             refuse_connector_without_default(spec)
+            refuse_owned_platform(spec, self._specs.values())
             self._specs[spec.name] = spec
             self._ops.update({h.name: h for h in spec.handlers})
 
@@ -585,7 +588,7 @@ class Dispatcher:
                 rules.allow(cls, caller, operation, None)  # by name: a clearer refusal
             if cls.child_only and caller is None:
                 raise _child_only(cls)
-            if cls.returns is Returns.CURSOR and caller is not None:
+            if cls.returns is Returns.CURSOR and caller is not None and not self._hands_on(runs):
                 raise _cursor_in_child(cls)
             params = parse(cls.params_cls, raw, from_cli=from_cli, caller=caller)
             params = self.bound(params, rules.outside)
@@ -643,6 +646,16 @@ class Dispatcher:
             self._cancelled(run_id, frame, exc)
             raise
         return _noted(result, note)
+
+    def _hands_on(self, runs: tuple[str, ...]) -> bool:
+        """Whether the call in progress may open a child's cursor, to hand it on as its own:
+        a ticket's own call that opens one itself (a shortcut's fetch_many, whose rows are
+        its child `files.fetch_many`'s). Main steps and closes that call's cursor, so the
+        child's too. `runs`: the runs in progress, outermost first."""
+        own = self._rules.ticket_call
+        if own is None or runs != (own.run_id,):
+            return False
+        return self._ops[own.operation].returns is Returns.CURSOR
 
     def _finished(
         self, result: ExecutionResult, keys: Sequence[str], frame: _Frame

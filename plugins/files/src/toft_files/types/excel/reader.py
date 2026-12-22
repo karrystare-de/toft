@@ -42,6 +42,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import ExcelOptions
 from toft.dispatch.files import MAX_COLUMN, arrow_type
+from toft.dispatch.readers import near_name
 from toft_files.configs import FilesConfig
 from toft_files.reading import (
     CastFailed,
@@ -51,7 +52,6 @@ from toft_files.reading import (
     cast_text,
     chunks,
     column_names,
-    near_name,
     no_typed_column,
     opened,
     same_columns,

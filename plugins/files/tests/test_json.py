@@ -33,6 +33,12 @@ def test_money_and_ids_never_pass_through_float(s):
     assert widened.code == "JSON_TYPE_WIDENED" and "`id`" in widened.message
 
 
+def test_a_number_no_type_holds_is_read_as_text(s):
+    put(s, "big.json", f'[{{"n": {"9" * 5000}, "e": 1e99999999999999999999, "ok": 1}}]')
+    (row,) = ok(fetch(s, "big.json")).value.to_pylist()
+    assert row == {"n": "9" * 5000, "e": "1e99999999999999999999", "ok": 1}
+
+
 def test_flatten_modes(s):
     put(s, "a.json", '[{"k": 1, "n": {"x": "a"}, "tags": ["p", "q"]}]')
     table = ok(fetch(s, "a.json")).value
@@ -99,6 +105,15 @@ def test_a_document_that_is_no_list_of_records_says_where_the_lists_are(s):
     assert error(fetch(s, "scalars.jsonl")).code == "NOT_RECORDS"
 
 
+def test_half_a_character_is_read_with_a_warning_naming_the_line(s):
+    put(s, "cut.jsonl", '{"a": "ok"}\n{"a": "hunter2 \\ud83d"}\n')
+    res = ok(fetch(s, "cut.jsonl"))
+    assert res.value.column("a").to_pylist() == ["ok", "hunter2 \ufffd"]
+    (told,) = res.warnings
+    assert told.code == "JSON_BROKEN_TEXT" and "cut.jsonl, line 2" in told.message
+    assert "hunter2" not in f"{told.message} {told.hint}"
+
+
 def test_unreadable_json_names_the_line_never_the_content(s):
     put(s, "broken.json", '[{"a": 1},\n {"a": hunter2}]')
     res = fetch(s, "broken.json")
@@ -162,6 +177,25 @@ def test_text_in_a_numeric_column_is_found_in_a_mixed_batch():
         put(s, "t.jsonl", '{"id": 1}\n{"id": "000555444"}\n')
         e = error(fetch(s, "t.jsonl", json={"sample_rows": 1}, verb="fetch_many", size=1))
         assert e.code == "SCHEMA_DRIFT" and "line 2" in e.message
+
+
+def test_a_later_value_is_never_changed_to_fit_the_sample_s_type(s):
+    """pyarrow alone reads 10.75 into a column of whole numbers as 10, and leaves a struct's
+    new key out."""
+    put(s, "p.jsonl", '{"id": 1, "price": 10}\n{"id": 2, "price": 10.75}\n')
+    res = fetch(s, "p.jsonl", json={"sample_rows": 1})
+    e = error(res)
+    assert e.code == "SCHEMA_DRIFT" and "p.jsonl, line 2: `price`" in e.message
+    assert "json={'types': {'price': 'decimal128(38, 2)'}}" in e.hint
+    never_shown(s, res, "10.75")
+    typed = {"sample_rows": 1, "types": {"price": "decimal128(38, 2)"}}
+    res = ok(fetch(s, "p.jsonl", json=typed))
+    assert res.value.column("price").to_pylist() == [Decimal("10.00"), Decimal("10.75")]
+    put(s, "n.jsonl", '{"a": {"b": 1}}\n{"a": {"b": 2, "late": "hunter3"}}\n')
+    res = fetch(s, "n.jsonl", json={"sample_rows": 1, "flatten": "struct"})
+    e = error(res)
+    assert e.code == "SCHEMA_DRIFT" and "line 2: `a.late` is not" in e.message
+    never_shown(s, res, "hunter3")
 
 
 def test_decimals_of_29_to_38_digits_read_exactly(s):
