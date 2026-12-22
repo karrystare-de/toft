@@ -40,6 +40,7 @@ from toft.dispatch.files import (
     planned_dir,
     planned_name,
     planned_path,
+    refuse_other_format,
     safe_name,
     split_dir_name,
     staging_file,
@@ -103,6 +104,56 @@ def test_format_of_reads_the_extension_in_any_case():
     assert format_of("orders_*.CSV") == "csv" and format_of("a.parquet") == "parquet"
     assert format_of("a.xml") == "xml" and format_of("a.json") == "json"
     assert format_of("orders_*") is None and format_of("a.txt") is None
+
+
+@pytest.mark.parametrize(
+    ("to_name", "fmt"),
+    [
+        ("a.csv", "csv"),
+        ("A.CSV", "csv"),
+        ("a.ndjson", "jsonl"),  # JSON Lines' other name
+        ("a_{date}.parquet", "parquet"),
+        ("a.csv.gz", "parquet"),  # an ending no format has
+        ("a", "parquet"),
+        ("{date}", "parquet"),
+        ("a.sql", "parquet"),  # no format's, unless the operation says it is one of its own
+    ],
+)
+def test_a_name_in_its_format_or_in_none_is_not_refused(to_name, fmt):
+    refuse_other_format(to_name, fmt, writes=("parquet", "csv", "jsonl"))
+
+
+@pytest.mark.parametrize(
+    ("to_name", "fmt", "hint"),
+    [
+        ("a.csv", "parquet", "Name it a.parquet, or pass format='csv' (--format csv)."),
+        ("{date}.b.CSV", "parquet", "Name it {date}.b.parquet, or pass format='csv'"),
+        ("a.xml", "csv", "Name it a.csv: the formats to write here are parquet or csv."),
+        ("a.sql", "csv", "Name it a.csv: the formats to write here are parquet or csv."),
+    ],
+)
+def test_a_name_in_another_format_is_invalid_params_and_says_each_way_out(to_name, fmt, hint):
+    e = refused(
+        lambda: refuse_other_format(to_name, fmt, writes=("parquet", "csv"), others=("sql",))
+    )
+    assert (e.code, e.category) == ("INVALID_PARAMS", ErrorCategory.INVALID_INPUT)
+    assert fmt in e.message and e.hint.startswith(hint)
+
+
+@pytest.mark.parametrize(
+    ("to_name", "fmt", "right"),
+    [
+        ("a.csv.parquet", "csv", "a.csv"),  # its ending is there already
+        ("a.xlsm.csv", "xlsx", "a.xlsm.xlsx"),  # a workbook with macros is read, never written
+        ("a.ndjson.csv", "jsonl", "a.ndjson.jsonl"),
+        (".csv.parquet", "csv", ".csv.csv"),  # `.csv` alone is a name with no ending
+    ],
+)
+def test_the_name_it_gives_ends_in_the_format(to_name, fmt, right):
+    writes = ("parquet", "csv", "jsonl", "xlsx")
+    e = refused(lambda: refuse_other_format(to_name, fmt, writes=writes, cli=False))
+    said = to_name.rpartition(".")[2]
+    assert e.hint == f"Name it {right}, or pass format={said!r}."  # and no flag without a CLI
 
 
 def test_an_option_block_for_another_format_is_invalid_params():
