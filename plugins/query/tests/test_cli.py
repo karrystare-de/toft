@@ -93,6 +93,12 @@ def test_names_complete_with_last_and_personal_s_after_the_tenant_s(cli, orders)
     ]
 
 
+def test_sql_that_starts_with_a_comment_is_no_option(cli):
+    sql = "-- Orders of a region\nSELECT 1"
+    assert cli("query", "save", "orders", sql, "--engine", "sqlite")[0] == 0
+    assert report(cli, "query", "show", "orders")["sql"] == sql
+
+
 def test_last_is_the_query_saved_or_renamed_last(cli, orders, local):
     cli("query", "save", "customers", "SELECT 1", "--engine", "sqlite")
     assert report(cli, "query", "show", "@last")["name"] == "customers"
