@@ -252,7 +252,8 @@ def test_two_columns_of_one_name_are_refused(fmt):
 
 
 @pytest.mark.parametrize(
-    "name", ["Order ID", "1st", "a:b", "", "a<b", "a/b", "@id", "\u0132", "a\x00", "-a"]
+    "name",
+    ["Order ID", "1st", "a:b", "", "a<b", "a/b", "@id", "\u0132", "m\u00b2", "a\x00", "-a"],
 )
 def test_a_column_xml_has_no_element_name_for_is_refused(name):
     schema = pa.schema([("id", pa.int64()), (name, pa.string())])

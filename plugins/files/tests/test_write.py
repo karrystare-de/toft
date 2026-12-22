@@ -399,7 +399,7 @@ def test_a_failed_move_into_place_leaves_no_temp_scope(s, work, monkeypatch):
     real = os.replace
 
     def replace(a, b, *args, **kw):
-        if Path(b) == work / "a.parquet":
+        if Path(a).name == Path(b).name == "a.parquet":  # not the staged file's own making
             exc = PermissionError(13, "The process cannot access the file")
             exc.winerror = 32
             raise exc

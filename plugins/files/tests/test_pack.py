@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch.files import NAMES_FOLD_CASE
 from toft_files import archives
 from toft_files.archives import PACK_HINT
 from toft_files.configs import FilesConfig
@@ -354,6 +355,29 @@ def test_pack_refuses_a_case_pair(s, work, monkeypatch):
     never_read(monkeypatch)
     e = refused(s, pack(s, "in", "A.csv", "a.csv"), "ARCHIVE_UNSAFE_MEMBER", work)
     assert "'A.csv' and 'a.csv'" in e.message and e.hint == PACK_HINT
+
+
+@pytest.mark.skipif(NAMES_FOLD_CASE, reason="a.csv and A.csv are one file here")
+def test_a_name_is_the_file_of_that_case(s, work):
+    put(s, "in/A.csv", b"id\n1\n")
+    put(s, "in/a.csv", b"id\n2\n")
+    for name, content in (("A.csv", b"id\n1\n"), ("a.csv", b"id\n2\n")):
+        ok(pack(s, "in", name, if_exists="overwrite"))
+        with zipfile.ZipFile(work / "in.zip") as z:
+            assert z.namelist() == [name] and z.read(name) == content
+
+
+@pytest.mark.parametrize("folds", [True, False])
+def test_a_name_in_another_case_is_that_file_only_where_case_does_not_matter(
+    s, work, monkeypatch, folds
+):
+    monkeypatch.setattr("toft_files.packing.NAMES_FOLD_CASE", folds, raising=False)
+    put(s, "in/Orders.csv", SECRET)
+    res = pack(s, "in", "orders.csv")
+    if folds:
+        assert ok(res).report["members"] == ["Orders.csv"]  # by the name it has
+    else:
+        assert "`Orders.csv`" in refused(s, res, "FILE_NOT_FOUND", work).hint
 
 
 def test_pack_holds_its_members_to_unpack_s_listing():

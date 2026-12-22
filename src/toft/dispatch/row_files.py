@@ -21,6 +21,7 @@ import io
 import itertools
 import json
 import re
+import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any, Literal, Protocol
@@ -544,9 +545,15 @@ def _refuse_unnameable(names: Sequence[str]) -> None:
 
 
 def _element_name(name: str) -> bool:
+    """Whether an element can have this name. Parsers differ: a newer one takes letters an
+    older one refuses (XML's fifth edition), so a file written on one system might not be
+    read on another. A letter that is a form of others (`\u0132` for IJ, `\ufb01` for fi,
+    `\u00b2`), which only the newer take, is refused on every system."""
     from xml.parsers import expat
 
     if not _ELEMENT_NAME.fullmatch(name):  # so nothing in it is markup
+        return False
+    if any(unicodedata.decomposition(c).startswith("<") for c in name):
         return False
     try:
         expat.ParserCreate().Parse(f"<{name}/>".encode(), True)

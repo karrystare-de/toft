@@ -17,6 +17,7 @@ import fnmatch
 import os
 import stat
 import time
+import unicodedata
 import zipfile
 import zlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -34,7 +35,13 @@ from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.calls import own_temp
-from toft.dispatch.files import check_folder, fill_dir_template, own_name, path_in_folder
+from toft.dispatch.files import (
+    NAMES_FOLD_CASE,
+    check_folder,
+    fill_dir_template,
+    own_name,
+    path_in_folder,
+)
 from toft_files import archives
 from toft_files.archives import RATIO
 from toft_files.handlers import Locating
@@ -262,9 +269,9 @@ def gather(
     walk = _Walk(folder, archive)
     top = root.os_path_to_read()
     entries = list(root.iterdir())  # by name, every one
-    by_name = {same_name_key(e.name): e for e in entries}
+    by_name = _Names(entries)
     for name in names:
-        one = by_name.get(same_name_key(name))
+        one = by_name.get(name)
         if one is not None:
             matched = [one]
         elif patterned(name):
@@ -276,6 +283,21 @@ def gather(
         for entry in matched:
             walk.add(entry, top)
     return walk.gathered
+
+
+class _Names:
+    """A folder's entries by name, however its accents are written; and by name in any case
+    too, where the system's file names ignore it, once no entry has the very name given."""
+
+    def __init__(self, entries: Sequence[ScopedPath]) -> None:
+        # one toft can't serve first, so it never hides one it can of the same name
+        entries = sorted(entries, key=lambda e: e.note is None)
+        self._exact = {unicodedata.normalize("NFC", e.name): e for e in entries}
+        self._folded = {same_name_key(e.name): e for e in entries} if NAMES_FOLD_CASE else {}
+
+    def get(self, name: str) -> ScopedPath | None:
+        exact = self._exact.get(unicodedata.normalize("NFC", name))
+        return exact if exact is not None else self._folded.get(same_name_key(name))
 
 
 def _taken(name: str) -> bool:
@@ -478,7 +500,7 @@ def _open(item: Packed, label: str) -> IO[bytes] | None:
     """The file open to read, through its scoped path; None when a link is on its way now, or
     a pipe is in its place (opened without waiting for its writer)."""
     try:
-        if item.path.os_path_itself() != item.real or item.path.is_link():
+        if item.path.os_path_to_read() != item.real:  # a link leads somewhere else
             return None
         return item.path.open("rb")
     except HandlerError as exc:
