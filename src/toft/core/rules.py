@@ -17,7 +17,7 @@ import json
 import math
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -462,7 +462,8 @@ class Verdict:
     passed: bool
     violations: int
     sample: list[dict[str, Any]]
-    detail: str | None = None  # numbers only, for a rule a violation count cannot describe
+    # for a rule a violation count cannot describe: numbers, or that it could not run
+    detail: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -477,6 +478,23 @@ def label(place: int, rule: Mapping[str, Any]) -> str:
     return rule.get("name") or f"{place}:{rule['type']}"
 
 
+class RuleNotRun(HandlerError):
+    """A rule `evaluate` could not run. The message starts with the rule's label, and may
+    repeat the rule in the database's words. A caller that must keep nothing of the rule's own
+    (a stored contract's; a name, a bound or its SQL may hold a value) names it by its `place`
+    (from 1) and its type, and says `safe`, "" when all there is to say repeats the rule, and
+    `safe_hint`."""
+
+    def __init__(self, exc: HandlerError, place: int, rule: Mapping[str, Any]) -> None:
+        super().__init__(exc.category, exc.code, f"{label(place, rule)}: {exc.message}", exc.hint)
+        self.place, self.rule = place, rule
+        self.safe = "" if exc.code in (INVALID_RULES, dsl.EXPRESSION_INVALID) else exc.message
+        self.safe_hint = (exc.hint or "").removesuffix(SEE_MESSAGE).rstrip()
+
+    def __reduce__(self) -> tuple[type[HandlerError], tuple[ErrorCategory, str, str, str | None]]:
+        return (HandlerError, (self.category, self.code, self.message, self.hint))
+
+
 def evaluate(
     con: Connection,
     view: str,
@@ -485,35 +503,51 @@ def evaluate(
     *,
     sample: int,
     views: Mapping[str, str] = {},
+    unable: Callable[[RuleNotRun], Verdict] | None = None,
 ) -> list[Verdict]:
     """Run `rules` over `view` on `con`; one verdict per rule. Up to `sample` violating
-    rows come back per rule (0: none, but the count is still made). A `sql` rule leaves a temp
-    view `data` on `con` (when `view` is not `data`), so give each call its own connection."""
+    rows come back per rule (0: none, but the count is still made). A rule that can't run is a
+    RuleNotRun, or what `unable` makes of it. A `sql` rule leaves a temp view `data` on `con`
+    (when `view` is not `data`), so give each call its own connection."""
     columns = _describe(con, view)
     verdicts = []
     for n, rule in enumerate(rules, 1):
-        named = label(n, rule)
         try:
             failed, count, rows, detail = _run(con, view, rule, now, sample, columns, views)
         except HandlerError as exc:
-            raise _labelled(exc, named) from None
+            not_run = RuleNotRun(exc, n, rule)
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            raise _driver_error(exc, named, rule["type"], columns) from None
-        verdicts.append(
-            Verdict(
-                rule=named,
-                type=str(rule["type"]),
-                name=rule.get("name"),
-                level=RuleLevel(rule.get("level", RuleLevel.ERROR)),
-                passed=not failed,
-                violations=count,
-                sample=rows,
-                detail=detail,
-            )
-        )
+            not_run = RuleNotRun(_driver_error(exc, rule["type"], columns), n, rule)
+        else:
+            verdicts.append(verdict(n, rule, not failed, count, rows, detail))
+            continue
+        if unable is None:
+            raise not_run
+        verdicts.append(unable(not_run))
     return verdicts
+
+
+def verdict(
+    place: int,
+    rule: Mapping[str, Any],
+    passed: bool,
+    violations: int = 0,
+    sample: Sequence[dict[str, Any]] = (),
+    detail: str | None = None,
+) -> Verdict:
+    """The verdict of the rule at `place` (from 1), with the rule's own label and level."""
+    return Verdict(
+        rule=label(place, rule),
+        type=str(rule["type"]),
+        name=rule.get("name"),
+        level=RuleLevel(rule.get("level", RuleLevel.ERROR)),
+        passed=passed,
+        violations=violations,
+        sample=list(sample),
+        detail=detail,
+    )
 
 
 def _describe(con: Connection, view: str) -> dict[str, str]:
@@ -617,29 +651,20 @@ def _key(key: Any) -> str:
 # -- errors -------------------------------------------------------------------------------
 
 
-def _labelled(exc: HandlerError, label: str) -> HandlerError:
-    """`exc` with the rule's label in front of its message (an ExpressionError stays one)."""
-    if isinstance(exc, dsl.ExpressionError):
-        return dsl.ExpressionError(f"{label}: {exc.message}", exc.hint or "")
-    return HandlerError(exc.category, exc.code, f"{label}: {exc.message}", exc.hint)
-
-
-def _driver_error(
-    exc: BaseException, label: str, kind: str, columns: Mapping[str, str]
-) -> HandlerError:
+def _driver_error(exc: BaseException, kind: str, columns: Mapping[str, str]) -> HandlerError:
     """A driver error as a HandlerError safe to keep. Errors about the SQL text or the schema
     keep the driver's first line (INVALID_RULES); the sandbox's refusal and any other
     error go through `sql_error`, which keeps no row values."""
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:
         line = (str(exc).strip().splitlines() or [name])[0][:MESSAGE_CHARS]
-        return _invalid(f"{label}: {line}", _text_error_hint(line, kind, columns))
+        return _invalid(line, _text_error_hint(line, kind, columns))
     safe = sql_error(exc)
     hint = safe.hint
     if name == SANDBOX_ERROR:
         hint = "A rule reads only the table it checks (as `data` in a sql rule): no files, "
         hint += "extensions or other databases."
-    return HandlerError(safe.category, safe.code, f"{label}: {safe.message}", hint)
+    return HandlerError(safe.category, safe.code, safe.message, hint)
 
 
 def _text_error_hint(line: str, kind: str, columns: Mapping[str, str]) -> str:

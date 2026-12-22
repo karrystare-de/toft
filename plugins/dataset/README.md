@@ -262,7 +262,8 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   there already, an overwrite's alone. Every rule reads that whole table, so a write to a
   large table with a contract costs a scan. A failed `error` rule refuses the write
   (`CONTRACT_FAILED`), and nothing is committed; a failed `warn` rule is a
-  `CONTRACT_WARNING`. A dry run checks too. A table with no contract is written as before:
+  `CONTRACT_WARNING`. So is a `warn` rule that cannot run (an overwrite dropped its column);
+  an `error` rule that cannot run refuses the write. A dry run checks too. A table with no contract is written as before:
   no scan, no DuckDB, no wait for another write.
 - **Every write is checked**, wherever it runs (main or a job): `write`, and any module's
   `fetch-all --to`. The rows' level is refused first (`CLASSIFICATION_BLOCKED`), then their

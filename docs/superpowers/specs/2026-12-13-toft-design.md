@@ -3628,7 +3628,9 @@ copied. Each rule gives one `Verdict`.
   (`ask dataset.contract_rules`).
 - **Verdicts.** A rule at level `error` refuses the write with `CONTRACT_FAILED` and the
   findings, and nothing is committed. A rule at level `warn` lets the write through with a
-  `CONTRACT_WARNING`. A failed contract is returned, not raised, so the report keeps the
+  `CONTRACT_WARNING`, also when it cannot run at all (an overwrite drops its column): its
+  verdict is a failed one that says so, and an `error` rule that cannot run refuses
+  *(ticket 34's review)*. A failed contract is returned, not raised, so the report keeps the
   verdicts (as a failed `check` does).
 - **How a write is checked.** It evaluates the contract on the table as it would be after the
   write:
@@ -4012,10 +4014,13 @@ The expression language and the rule engine in `toft.core`.
 - **`compile_rule(rule, now, *, view, columns, views)`** returns a `Query(sql, binds, kind)` for
   all ten types: `rows` (the SQL selects violating rows), `count` (`row_count`) or `schema`
   (`columns`: no SQL). `view` is a view name, quoted by the compiler.
-- **`evaluate(con, view, rules, now, *, sample, views)`** returns `Verdict`s (`rule`, `type`,
+- **`evaluate(con, view, rules, now, *, sample, views, unable=None)`** returns `Verdict`s (`rule`, `type`,
   `name`, `level`, `passed`, `violations`, `sample`; `to_dict()`), and an optional `detail`
-  (numbers only, left out of `to_dict()` when empty): a failed `row_count` counts as 1
+  (left out of `to_dict()` when empty): a failed `row_count` counts as 1
   violation with `detail` such as `3 rows, min 5`. `sample=0` still counts.
+  A rule that cannot run is a `RuleNotRun`: the error, with the rule's `place` and what may
+  be said of it without repeating the rule (`safe`, `safe_hint`); `unable` makes a verdict of
+  it instead *(ticket 34's review)*.
   An error about the SQL text or schema is `INVALID_RULES` naming the rule; a sandbox refusal is
   `SQL_SANDBOX_REFUSED`; any other driver error names its type only. Samples pass through
   `json_safe` (Decimal as text, dates as ISO text, bytes as hex).
@@ -4139,7 +4144,9 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   (`SCHEMA_MISMATCH` comes before the contract), the contract, then the write. Every handle (the DuckDB connection, each Parquet reader) is closed and the
   staged file removed before the call's temp folder goes.
 - **The view by mode.** Append: the current version's Arrow dataset `UNION ALL BY NAME` the
-  new rows; overwrite, or a new table: the new rows. Relationship targets are views `__to_N`
+  new rows; overwrite, or a new table: the new rows. The two views it is made of have a name
+  no rule can know (an id in it), so a `sql` rule reads what a check of the contract gives it:
+  `data` and the targets *(ticket 34's review)*. Relationship targets are views `__to_N`
   at their current version and are planned (`TABLE_NOT_FOUND` before a runtime starts).
 - **The locks** are a `toft.core.locks.LockFolder` in the lake, `toft.locks/<table>/`: the
   change lock `change.lock`, a `use-<runs>.lock` for each write under way (named by the run
@@ -4183,8 +4190,9 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
     rule (the column is gone, a type does not fit) says it is the table's contract's:
     `rule 1 (not_null) of <table>'s contract cannot run on the table`, without the engine's
     words when they repeat the rule, and the hint says how to set the contract
-    again and how to try rules with `check --rules`. A `check` with rules given keeps the
-    engine's message.
+    again and how to try rules with `check --rules`. A `warn` rule that cannot run is a
+    `CONTRACT_WARNING` (in a check of the contract, a `RULE_WARNING`) that names it the same
+    way. A `check` with rules given keeps the engine's message, and refuses at either level.
   - *A table that goes during its write.* A drop waits for the write (`TABLE_BUSY`), so only
     one that ends before the write holds the table comes in between: the write looks whether
     the table is there before and after it takes its lock, and one that went is `TABLE_GONE`.

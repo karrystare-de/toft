@@ -4,6 +4,7 @@ runs on a fake connection that records the SQL and returns canned rows."""
 from __future__ import annotations
 
 import json
+import pickle
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
@@ -18,6 +19,7 @@ from toft.core.rules import (
     RULES,
     Family,
     Query,
+    RuleNotRun,
     Verdict,
     compile_rule,
     evaluate,
@@ -25,6 +27,7 @@ from toft.core.rules import (
     json_safe,
     load_rules,
     parse_rules_toml,
+    verdict,
 )
 
 from .conftest import (
@@ -568,6 +571,36 @@ def test_sql_rule_parse_error_is_invalid_rules_with_label_and_rule_hint():
         _run([{"type": "sql", "sql": "SELECT * FORM data", "name": "bad"}], _Parsing())
     assert exc.value.code == "INVALID_RULES" and exc.value.message.startswith("bad: ")
     assert "`data`" in exc.value.hint
+
+
+def test_a_rule_that_cannot_run_is_named_by_its_place_with_none_of_its_words():
+    """For a caller that must repeat nothing of the rule: the message may hold its SQL."""
+    rules = [
+        {"type": "not_null", "column": "id"},
+        {"type": "sql", "sql": "SELECT 1", "name": SENTINEL},
+    ]
+    words = BinderException(f'Binder Error: Referenced column "{SENTINEL}" not found')
+    con = FakeConnection(fail=("SELECT 1", words))
+    with pytest.raises(RuleNotRun) as exc:
+        _run(rules, con)
+    assert (exc.value.place, exc.value.rule["type"], exc.value.safe) == (2, "sql", "")
+    assert SENTINEL in exc.value.message and SENTINEL not in exc.value.safe_hint
+    refused = FakeConnection(fail=("SELECT 1", PermissionException("read_csv /etc/x")))
+    with pytest.raises(RuleNotRun) as exc:
+        _run(rules, refused)
+    assert exc.value.safe and exc.value.message == f"{SENTINEL}: {exc.value.safe}"
+    copy = pickle.loads(pickle.dumps(exc.value))
+    assert (copy.code, copy.message) == (exc.value.code, exc.value.message)
+
+
+def test_unable_says_what_a_rule_that_cannot_run_is_and_the_others_still_run():
+    rules = [{"type": "sql", "sql": "SELECT 1", "level": "warn"}, {"type": "row_count", "max": 9}]
+    con = FakeConnection(fail=("SELECT 1", BinderException("nope")))
+    verdicts, _ = _run(
+        rules, con, unable=lambda e: verdict(e.place, e.rule, False, detail="cannot")
+    )
+    assert [(v.type, v.passed, v.detail) for v in verdicts][0] == ("sql", False, "cannot")
+    assert len(verdicts) == 2 and verdicts[0].to_dict()["level"] == "warn"
 
 
 def test_json_safe_uuid_interval_and_map_keys():

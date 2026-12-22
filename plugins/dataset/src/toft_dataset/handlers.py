@@ -34,10 +34,12 @@ from toft_dataset.params import (
     table_or_sql,
 )
 from toft_dataset.rulesets import (
+    UNABLE,
     Kept,
     contract_of,
     failed_rules,
     rule_places,
+    try_rules,
     verdict_counts,
     warned_rules,
 )
@@ -412,8 +414,10 @@ def _contract_warnings(
         Issue(
             "CONTRACT_WARNING",
             f"a warn-level rule of {ref.name}'s contract failed: {rule_places(verdicts, [v])}",
-            "A warn-level rule does not stop a write; the report's `verdicts` hold its sample "
-            "rows.",
+            f"It was not tested, and stopped no write. {try_rules(ref.name)}"
+            if v.detail == UNABLE
+            else "A warn-level rule does not stop a write; the report's `verdicts` hold its "
+            "sample rows.",
         )
         for v in warned_rules(verdicts)
     )

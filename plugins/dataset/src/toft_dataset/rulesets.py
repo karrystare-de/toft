@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-from toft.core import dsl
 from toft.core import rules as core_rules
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.scoped_paths import ScopedPath
@@ -18,6 +17,7 @@ from toft_dataset import refs
 from toft_dataset.params import CheckParams, ContractParams
 
 MAX_RULES_BYTES = 1024 * 1024  # a rules file is a list of [[rules]] tables: 1 MiB is plenty
+UNABLE = "it cannot run on the table"  # the `detail` of a warn-level rule that could not run
 _SHOWN = 5  # the failed rules a message names; the report's verdicts hold them all
 
 
@@ -200,27 +200,29 @@ def _stale_target(exc: HandlerError, table: str, place: int, to: str) -> Handler
     )
 
 
-def rule_cannot_run(
-    exc: HandlerError, table: str, place: int, rule: Mapping[str, Any]
-) -> HandlerError:
+def rule_cannot_run(exc: core_rules.RuleNotRun, table: str) -> core_rules.Verdict:
     """A rule of `table`'s contract that cannot run on it (a column the table does not have,
-    SQL the engine or its sandbox refuses), from `rules.evaluate`'s error for that rule alone:
-    the contract is what to fix. The engine's words can repeat the rule, which may hold a
-    value, so they are left out: a check with the same rules says them. Any other error (the
-    table's own) is returned as it is."""
-    kind = rule["type"]
-    said = exc.message.removeprefix(f"1:{kind}: ")
-    if said == exc.message:
-        return exc
-    repeats = exc.code in (core_rules.INVALID_RULES, dsl.EXPRESSION_INVALID)
-    hint = (exc.hint or "").removesuffix(core_rules.SEE_MESSAGE).rstrip()
-    return HandlerError(
+    SQL the engine or its sandbox refuses). An error-level one refuses the call: the contract
+    is what to fix. A warn-level one never stops a write, so it is a failed verdict, which
+    says so (`UNABLE`). What the engine says of it can repeat the rule, which may hold a value,
+    so that is left out: a check with the same rules says it."""
+    kind = exc.rule["type"]
+    if exc.rule.get("level") == core_rules.RuleLevel.WARN:
+        return core_rules.verdict(exc.place, exc.rule, passed=False, detail=UNABLE)
+    raise HandlerError(
         exc.category,
         exc.code,
-        f"rule {place} ({kind}) of {table}'s contract cannot run on the table"
-        + ("" if repeats else f": {said}"),
-        f"{hint} Try the rules to see why: toft dataset check {table} --rules-scope SCOPE "
-        f"--rules-file FILE. {_set_contract(table)}.".lstrip(),
+        f"rule {exc.place} ({kind}) of {table}'s contract cannot run on the table"
+        + (f": {exc.safe}" if exc.safe else ""),
+        f"{exc.safe_hint} {try_rules(table)}".lstrip(),
+    ) from None
+
+
+def try_rules(table: str) -> str:
+    """How to see why a contract's rule cannot run, and to put it right."""
+    return (
+        f"Try the rules to see why: toft dataset check {table} --rules-scope SCOPE "
+        f"--rules-file FILE. {_set_contract(table)}."
     )
 
 
@@ -260,8 +262,8 @@ def rule_places(
 
 
 def _count(verdict: core_rules.Verdict) -> str:
-    """How far off a verdict is, in counts: a row_count rule's `detail` is `<n> rows, <its
-    bound>`, and the bound is the rule's."""
+    """How far off a verdict is, in counts, or that the rule cannot run: a row_count rule's
+    `detail` is `<n> rows, <its bound>`, and the bound is the rule's."""
     if verdict.detail is not None:
         return verdict.detail.partition(",")[0]
     return f"{verdict.violations} violation{'s' * (verdict.violations != 1)}"

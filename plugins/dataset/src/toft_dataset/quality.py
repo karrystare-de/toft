@@ -33,6 +33,7 @@ from toft_dataset import refs
 from toft_dataset.handlers import DatasetHandler, Locating, Planning
 from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
 from toft_dataset.rulesets import (
+    UNABLE,
     contract_of,
     failed_rules,
     given_rules,
@@ -41,6 +42,7 @@ from toft_dataset.rulesets import (
     rule_places,
     rules_forms,
     rules_in_file,
+    try_rules,
     verdict_counts,
     warned_rules,
 )
@@ -295,7 +297,10 @@ def _outcome(
     return Outcome(
         status=Status.FAILED if errors else Status.SUCCESS,
         report={"table": table, "version": version, "verdicts": [v.to_dict() for v in verdicts]},
-        warnings=tuple(_warning(named([v])) for v in warned),
+        warnings=tuple(
+            _warning(named([v]), try_rules(table) if v.detail == UNABLE else _SAMPLES)
+            for v in warned
+        ),
         errors=(_failure(len(errors), named(errors)),) if errors else (),
         metrics=verdict_counts(verdicts),
         classification=level,
@@ -312,12 +317,11 @@ def _failure(count: int, rules: str) -> Issue:
     )
 
 
-def _warning(rule: str) -> Issue:
-    return Issue(
-        "RULE_WARNING",
-        f"warn rule failed: {rule}",
-        "A warn-level rule does not fail the call; the report's `verdicts` hold its sample rows.",
-    )
+_SAMPLES = "A warn-level rule does not fail the call; the report's `verdicts` hold its sample rows."
+
+
+def _warning(rule: str, hint: str) -> Issue:
+    return Issue("RULE_WARNING", f"warn rule failed: {rule}", hint)
 
 
 # -- reconcile -----------------------------------------------------------------------------

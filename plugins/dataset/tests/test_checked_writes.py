@@ -361,6 +361,59 @@ def test_a_contract_rule_that_cannot_run_says_which_and_repeats_none_of_it(t, ru
     assert ok(write(t, "sales.orders", orders(2))).report["version"] == 1  # the lock is free
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"type": "not_null", "column": "note"},
+        {"type": "expect", "expr": "note != 'x'"},
+        {"type": "sql", "sql": "SELECT * FROM data WHERE note = '4711'"},
+    ],
+)
+def test_a_warn_rule_that_cannot_run_lets_the_write_through_with_a_warning(t, rule):
+    """An overwrite that drops the rule's column: the rule is the contract's to fix, and a
+    warn-level one never stops a write."""
+    ok(contract(t, rules=[*UNIQUE, {**rule, "level": "warn", "name": "NAME-4711"}]))
+    ids_only = pa.table({"id": pa.array([1, 2], pa.int64())})
+    for dry_run in (True, False):
+        res = ok(write(t, "sales.orders", ids_only, mode="overwrite", dry_run=dry_run))
+        (w,) = res.warnings
+        assert w.code == "CONTRACT_WARNING"
+        kind = rule["type"]
+        assert w.message.endswith(f"failed: rule 2 ({kind}): it cannot run on the table")
+        assert "toft dataset check sales.orders" in w.hint and "4711" not in w.message + w.hint
+        assert res.metrics["rules"] == 2 and res.metrics["warned"] == 1
+        passed, unable = res.report["verdicts"]
+        assert passed["passed"] and not unable["passed"]
+        assert (unable["violations"], unable["sample"]) == (0, [])
+        assert unable["detail"] == "it cannot run on the table"
+    assert shown(t)["version"] == 1
+    checked = ok(t.dispatch("dataset.check", table="sales.orders"))  # as a write would say it
+    (w,) = checked.warnings
+    assert "rule 2" in w.message and "toft dataset check sales.orders" in w.hint
+    ok(contract(t, rules=[{**rule, "level": "error"}]))  # the same rule, as an error
+    e = error(write(t, "sales.orders", ids_only))
+    assert "rule 1" in e.message and "cannot run on the table" in e.message
+
+
+@pytest.mark.parametrize("name", ["__new", "__current", "__NEW"])
+def test_a_sql_rule_reads_data_and_the_targets_only(t, name):
+    """A rule that names one of a write's own views would pass on writes and be refused by a
+    check: both refuse it, and a check with the rule says why."""
+    rule = {"type": "sql", "sql": f"SELECT id FROM {name} WHERE id < 0"}
+    ok(contract(t, rules=[rule]))
+    for refused in (
+        write(t, "sales.orders", with_ids(5)),
+        write(t, "sales.orders", with_ids(5), mode="overwrite"),
+        t.dispatch("dataset.check", table="sales.orders"),
+    ):
+        assert error(refused).code == "INVALID_RULES"
+    assert shown(t)["version"] == 0
+    assert (
+        f"with name {name}"
+        in error(t.dispatch("dataset.check", table="sales.orders", rules=[rule])).message
+    )
+
+
 # -- relationships -------------------------------------------------------------------------
 
 
