@@ -2826,12 +2826,12 @@ to select which package to install")*.
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | none | none | save, show, list, search, diff, rename, text, fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
-| transfer | `transfer` (none), `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
+| transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
-| pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
+| pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | none | none | documents, templates, versions, search, library, context, doctor | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
@@ -4976,8 +4976,13 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
 
 ### transfer (`toft-transfer`)
 
-Ported from `git show dc3289409f21:src/debox/modules/transfer/` (http, sftp).
-- **Features.** `transfer` covers the `http` platform. `transfer[sftp]` adds paramiko.
+Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
+- **SFTP only** *(owner, 2026-12-22)*. A file over HTTP is `httpapi.download`, or
+  `httpapi.fetch_*` with `format=`: a web server has no standard way to list its files, so
+  `transfer` could add nothing there, and one platform has one owner, whose settings and
+  `probe` its profiles use. An `http` profile given to `transfer` is refused, with
+  `toft httpapi download` in the hint.
+- **Feature.** `transfer[sftp]` (paramiko) covers the `sftp` platform.
 - **The `local` platform is gone *(call)*.** Outside files have one route, `storage.copy_in`,
   which reads local folders and network shares and already checks the path.
 - **Connector configs** as on main (`SftpConfig`, ...).
@@ -5441,13 +5446,33 @@ recorded run.
   - **Ops.** Each step kind adds itself to `OPS` (`toft_pipeline.ops.register`) with its
     name, kind, inputs and args, a `Params` class; an op may also say its output's columns.
 - **The catalog.** Revisions are rows in `PipelineCatalog`, written once and never
-  changed, where the revision is the sha256 of the canonical JSON. A pipeline has a catalog
+  changed: each is the canonical JSON and its sha256, which tells one document from another,
+  numbered 1, 2, 3 within its pipeline *(ticket 82)*. A pipeline has a catalog
   entry and no folder *(owner; changes the earlier design, which kept revision files in a
   `pipeline` scope)*. `PipelineCatalog` indexes documents, revisions and the run index.
   Renaming, archiving and superseding a pipeline go through the artifacts catalog, as for
   every other kind.
-- **Source queries.** A `source` step with inline SQL stores the SQL text and its sha256, plus
-  the vault profile name, never credentials.
+- **Settled when it was built *(ticket 82)*.**
+  - **The latest revision is the one saved last.** Saving a document the pipeline has kept
+    before stores nothing and makes that revision the latest again.
+  - **One `UPDATE` touches a revision:** saving a document whose sha256 is recorded puts back
+    what was changed by hand in that row, so its text is the one that sha256 is of.
+  - **A number is never used twice.** The next is one more than the highest of the latest,
+    the revisions and the run index, so a recorded run never comes to mean another document.
+  - **A pipeline is kept under its artifact's id,** and its name is only the artifact's, so a
+    rename changes one catalog. A document is given back under the pipeline's name now.
+  - **The artifact first, then the revision,** under the pipeline catalog's write lock. A
+    first save that fails takes its artifact back. One whose process dies between them leaves
+    an artifact with no revision: listed as such, and completed by the next save of that name.
+  - **The stored text is hashed before it is read.** Another text is `PIPELINE_CORRUPT`. The
+    hash does not cover the row's other columns, nor a text and a sha256 changed to match.
+  - **A listing reads no document:** the schema version, the ops and the start of the
+    description are columns too, so it says which pipelines this toft can't run.
+  - **Saving is strict.** A field no document has is refused in a document given to be saved,
+    and ignored, with a warning, in a stored one.
+- **Source queries.** A `source` step with inline SQL stores the SQL text and the vault
+  profile's name, never credentials, and no other key. `show` gives the SQL's sha256, which
+  is computed: the document does not hold it.
 - **Saved queries are pinned *(owner)*.** When a pipeline is saved, each saved query it names
   is pinned to its current revision: `pipeline.save` reads the revision with a child call to
   `query.show(name)` and stores the name and the revision in the step (`saved_query`, `rev`).
@@ -5645,6 +5670,8 @@ can, otherwise in their own runtime.
   - `save`, which validates the document and its DSL expressions (plain Python) and pins the
     saved queries it names (see "The pipeline document");
   - `load`, `list`, `show` (the step graph as text) and `diff`;
+  - `rename(name, to)` (S1), in the artifacts catalog: revisions and runs stay as they are
+    *(ticket 82)*;
   - `prepare(name, rev=None, dry_run=False)` (S1): builds or updates the pipeline's own
     runtime for that revision, through `runtimes` (and so through storage), so the first run
     doesn't wait for an install. `dry_run` lists what it would install;

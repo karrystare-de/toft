@@ -71,3 +71,7 @@ Pipelines screen
 - 2026-12-22, from ticket 81's review: say which way `rename` maps, `{old: new}` or
   `{new: old}`, in its docstring, the README and a test. The design doesn't, and either
   reads as right.
+- 2026-12-22, from ticket 82's review: an option block's own keys are not validated when a
+  pipeline is saved. An arg typed `CsvOptions | dict` takes `csv: {"delimeter": ";"}` without
+  a word, and the misspelt key shows only when it runs, or never. This ticket's ops validate
+  the block when the pipeline is saved, naming the close key; a test saves one.
