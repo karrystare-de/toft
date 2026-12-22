@@ -49,7 +49,9 @@ toft --help                    # every command group and its operations
 - **A file** (an operation that takes `FileSource`) is one `DIR/NAME` word, split at its
   last `/` when `--dir` is not given: `toft files fetch-all landing 2026/12/orders.csv` reads
   `orders.csv` in the folder `2026/12` of the scope `landing`. A bare name is in the scope's
-  own folder; a part left empty (`2026/`, `/orders.csv`) is `INVALID_ARGS`. A format's
+  own folder; a part left empty (`2026/`, `/orders.csv`) is `INVALID_ARGS`. A file on a
+  profile's server is split the same way (`toft transfer download bank out/a.csv`), and
+  there `/a.csv` is a file in the server's top folder. A format's
   options are one JSON object (`--csv '{"delimiter": ";"}'`), and the `json` block is
   `--json-opts`, since `--json` is the global flag (`src/toft/dispatch/README.md`, "Files:
   sources and targets").

@@ -1,0 +1,34 @@
+[project]
+name = "toft-transfer"
+version = "0.1.0"
+description = "Files on SFTP servers: a profile's server, probed, its folders listed, and its files downloaded or read as rows through toft."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = [
+    "pyarrow>=17,<27",  # the rows of a file a fetch reads (main's own bounds)
+]
+sftp = [
+    "paramiko>=5,<6",  # SSH and SFTP in Python: no ssh program is run
+]
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Transfer"
+summary = "Files on SFTP servers: test a server's profile, list a folder, download the files a name or pattern matches into a scope, and read one as rows."
+module = "transfer"
+tags = ["sftp", "ssh", "files", "download"]
+
+[tool.toft.features]
+run = "installs pyarrow: the rows of a file a fetch reads"
+sftp = "installs paramiko: profiles on the sftp platform"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_transfer"]

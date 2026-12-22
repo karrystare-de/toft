@@ -1,0 +1,165 @@
+"""What a call finds and reads on a server it is logged in to (light: no driver). Nothing the
+server says is trusted: how many names a folder has, what each is, how large a file is and how
+much of it comes each have a limit or are compared, and a link is never followed."""
+
+from __future__ import annotations
+
+import errno
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from typing import IO
+
+from toft.core.errors import HandlerError
+from toft.dispatch.files import is_pattern
+from toft_transfer import errors
+from toft_transfer.configs import TransferConfig
+from toft_transfer.paths import file_path, folder_path
+from toft_transfer.server import Entry, Kind, ServerFailed, Sftp, Trouble
+
+_WHAT = {Kind.FOLDER: "a folder", Kind.LINK: "a link", Kind.OTHER: "a device or a pipe"}
+_FILES = (Kind.FILE, Kind.UNKNOWN)  # one the server says nothing of is settled when opened
+NEAR_NAMES, NEAR_S = 10_000, 10  # what a hint's close names are worth looking through
+Told = Callable[[ServerFailed, str], Exception]
+
+
+@dataclass(frozen=True)
+class Found:
+    """What a folder holds under a name or a pattern, by name. `others`: the links, devices
+    and pipes, which are never read."""
+
+    files: tuple[Entry, ...] = ()
+    folders: tuple[Entry, ...] = ()
+    others: tuple[Entry, ...] = ()
+
+
+class Remote:
+    """The files of profile `profile`'s server. `told` turns a failed step into the error the
+    call ends with."""
+
+    def __init__(
+        self, profile: str, base_dir: str, sftp: Sftp, limits: TransferConfig, told: Told
+    ) -> None:
+        self.profile, self._base_dir = profile, base_dir
+        self._sftp, self._limits, self._told = sftp, limits, told
+
+    def home(self) -> str:
+        """The folder `dir` starts from, as the server names it; it is opened too, so one
+        that is gone or closed to this login is refused."""
+        path = folder_path(self._base_dir, "")
+        with self._step("the folder it starts in (base_dir)"):
+            try:
+                self._sftp.folder(path, 1, self._limits.max_list_s)
+            except ServerFailed as exc:
+                if exc.trouble is not Trouble.TOO_MANY:  # that it has names is all we ask
+                    raise
+            return self._sftp.real_path(path)
+
+    def listing(self, folder: str, name: str | None) -> tuple[Found, list[Entry]]:
+        """The folder's names, or those `name` is or matches; and all it holds."""
+        entries = self._names(folder)
+        return _sorted(entries if name is None else _matching(entries, name)), entries
+
+    def files(self, folder: str, name: str) -> Found:
+        """The files `name` is or matches: at least one, or the call is refused. A name with
+        no wildcard is looked up by itself, so its folder need not be listed."""
+        if is_pattern(name):
+            entries = self._names(folder)
+            found = _sorted(_matching(entries, name))
+            if not found.files:
+                only = found.folders + found.others
+                if len(only) == 1:
+                    raise self._not_a_file(folder, only[0])
+                raise self._nothing(folder, name, entries)
+            return found
+        path = file_path(folder_path(self._base_dir, folder), name)
+        try:
+            entry = self._sftp.look(path)
+        except ServerFailed as exc:
+            if exc.trouble is Trouble.MISSING:
+                raise self._nothing(folder, name, self._near(folder)) from None
+            raise self._told(exc, file_path(folder or ".", name)) from None
+        if entry.kind not in _FILES:
+            raise self._not_a_file(folder, Entry(name, entry.kind))
+        return Found(files=(Entry(name, entry.kind, entry.size, entry.modified),))
+
+    def read(self, folder: str, name: str, sink: IO[bytes], room: int) -> int:
+        """Read the file into `sink` and return its size, which is what the server says of
+        the open file and what came; `room` is how much may."""
+        said = errors.shown(name)
+        path = file_path(folder_path(self._base_dir, folder), name)
+        with self._step(said), self._sftp.open(path) as file:
+            if file.kind not in _FILES:
+                raise self._not_a_file(folder, Entry(name, file.kind))
+            size = file.size
+            if size is None:
+                raise errors.size_unknown(self.profile, said)
+            if size > room:
+                most = self._limits.max_download_bytes
+                raise errors.too_much_data(self.profile, most - room + size, most)
+            came = 0
+            for piece in file.chunks():
+                came += len(piece)
+                if came > size:  # it grows: it is still being written, or never ends
+                    raise errors.size_mismatch(self.profile, said, size, None)
+                try:
+                    sink.write(piece)
+                except OSError as exc:
+                    if exc.errno != errno.ENOSPC:
+                        raise
+                    raise errors.disk_full(self.profile, said) from None
+            if came != size:
+                raise errors.size_mismatch(self.profile, said, size, came)
+            return size
+
+    def _names(self, folder: str) -> list[Entry]:
+        limits, path = self._limits, folder_path(self._base_dir, folder)
+        try:
+            return self._sftp.folder(path, limits.max_names, limits.max_list_s)
+        except ServerFailed as exc:
+            if exc.trouble is Trouble.TOO_MANY:
+                raise errors.too_many_names(self.profile, folder, limits.max_names) from None
+            if exc.trouble is Trouble.TOO_LONG:
+                raise errors.list_too_long(self.profile, folder, limits.max_list_s) from None
+            raise self._told(exc, errors.place(folder)) from None
+
+    def _near(self, folder: str) -> list[Entry] | None:
+        """The folder's names for a hint; None for one that can't be listed, or not soon."""
+        path = folder_path(self._base_dir, folder)
+        try:
+            return self._sftp.folder(path, NEAR_NAMES, NEAR_S)
+        except ServerFailed:
+            return None
+
+    def _nothing(self, folder: str, name: str, entries: Sequence[Entry] | None) -> HandlerError:
+        names = None
+        if entries is not None:
+            names = [errors.shown(e.name) for e in entries if e.kind in _FILES]
+        return errors.nothing_matches(self.profile, folder, name, names)
+
+    def _not_a_file(self, folder: str, entry: Entry) -> HandlerError:
+        path = file_path(folder or ".", errors.shown(entry.name))
+        return errors.not_a_file(self.profile, path, _WHAT[entry.kind])
+
+    @contextmanager
+    def _step(self, place: str) -> Iterator[None]:
+        try:
+            yield
+        except ServerFailed as exc:
+            raise self._told(exc, place) from None
+
+
+def _matching(entries: Sequence[Entry], name: str) -> list[Entry]:
+    """The one that is `name`, else those it matches as a pattern, in its own case."""
+    exact = [e for e in entries if e.name == name]
+    return exact[:1] or [e for e in entries if fnmatchcase(e.name, name)]
+
+
+def _sorted(entries: Sequence[Entry]) -> Found:
+    ordered = sorted(entries, key=lambda e: e.name)
+    return Found(
+        files=tuple(e for e in ordered if e.kind in _FILES),
+        folders=tuple(e for e in ordered if e.kind is Kind.FOLDER),
+        others=tuple(e for e in ordered if e.kind in (Kind.LINK, Kind.OTHER)),
+    )

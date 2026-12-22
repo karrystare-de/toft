@@ -668,6 +668,11 @@ class ReadOptions(Params):
         return _as_block(getattr(self, block), _BLOCK_CLASSES[block])
 
 
+def is_pattern(name: str) -> bool:
+    """Whether a file's name, in a scope or on a server, is a pattern: it has `*`, `?` or `[`."""
+    return not _WILDCARDS.isdisjoint(name)
+
+
 @dataclass(frozen=True, kw_only=True)
 class _FilePlace(Params):
     """Where `FileSource`'s file is: apart from its class, so that these fields come before
@@ -713,7 +718,7 @@ class FileSource(ReadOptions, _FilePlace):
 
     def is_pattern(self) -> bool:
         """Whether `name` is a pattern (`*`, `?` or `[`): a folder's files whose names match."""
-        return self.name is not None and not _WILDCARDS.isdisjoint(self.name)
+        return self.name is not None and is_pattern(self.name)
 
     def source_format(self) -> FileFormat:
         """The format: `format`, or else the file name's extension (FORMAT_REQUIRED without
@@ -1147,6 +1152,7 @@ __all__ = [
     "fill_dir_template",
     "fill_name_template",
     "format_of",
+    "is_pattern",
     "options_for_writing",
     "own_name",
     "path_in_folder",

@@ -60,11 +60,33 @@ class Given(FetchHandler):
 FILES = ModuleSpec("files", FetchConfig, Given.verbs())
 
 
+@dataclass(frozen=True, kw_only=True)
+class OnServer(Params):
+    profile: str = field(metadata={"positional": True})
+    name: str = field(metadata={"positional": True})
+    dir: str = ""
+
+
+class Named(Handler):
+    """The file on a server the call named."""
+
+    name = "remote.named"
+    module = "remote"
+    params_cls = OnServer
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"dir": request.params.dir, "name": request.params.name})
+
+
+REMOTE = ModuleSpec("remote", ModuleConfig, (Named,))
+
+
 @pytest.fixture(autouse=True)
 def files(demo, monkeypatch, acme, run) -> None:
     """toft's modules (artifacts too: a scope is one), the files source and an inline
     runtime, and a scope `landing`."""
-    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, INLINE_RUNTIMES))
+    monkeypatch.setattr(modules, "MODULES", (*OTHERS, ARTIFACTS, FILES, REMOTE, INLINE_RUNTIMES))
     assert run("storage", "create", "landing")[0] == 0
 
 
@@ -105,6 +127,27 @@ def test_a_dir_name_with_no_folder_or_no_name_is_invalid_args(run, bad):
     error = json.loads(out)["errors"][0]
     assert code != 0 and error["code"] == "INVALID_ARGS"
     assert "2026/12/orders.csv" in error["hint"] and bad not in error["message"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "folder", "name"),
+    [
+        ("out/daily/a_*.csv", "out/daily", "a_*.csv"),
+        ("/srv/out/a.csv", "/srv/out", "a.csv"),
+        ("/a.csv", "/", "a.csv"),  # a server has a top folder, which a scope does not name
+        ("a.csv", "", "a.csv"),
+    ],
+)
+def test_a_file_on_a_profile_s_server_is_split_the_same_way(run, typed, folder, name):
+    code, out, err = run("remote", "named", "bank", typed, "--json")
+    assert code == 0, out + err
+    assert json.loads(out)["report"] == {"dir": folder, "name": name}
+
+
+def test_a_folder_alone_is_no_file_on_a_server_either(run):
+    code, out, _ = run("remote", "named", "bank", "out/", "--json")
+    error = json.loads(out)["errors"][0]
+    assert code != 0 and error["code"] == "INVALID_ARGS" and "file name" in error["message"]
 
 
 def test_the_json_block_is_json_opts_and_json_stays_the_global_flag(run):

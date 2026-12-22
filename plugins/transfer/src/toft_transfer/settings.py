@@ -1,0 +1,85 @@
+"""A profile's settings as an SFTP connection needs them (light: no driver).
+
+They are read while a call is planned, in main, so a profile that can't connect fails before a
+runtime is chosen or built. A refusal names the setting, never its value.
+
+- `host`, `port` (22) and `user`;
+- `fingerprint`: the server's key, `SHA256:...` as `ssh-keygen -lf` writes it. It is no secret.
+  Only the probe connects without one, to show what the server presents;
+- `base_dir`: the folder `dir` starts from (default: the login's own).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from toft.dispatch.profiles import known_settings, port_setting, settings_invalid, text_setting
+from toft_transfer.configs import SFTP
+from toft_transfer.paths import DRIVE
+
+PORT = 22
+KEYS = ("host", "port", "user", "fingerprint", "base_dir")
+_HOST = re.compile(r"[^\s/@]+")
+_FINGERPRINT = re.compile(r"(SHA256:[A-Za-z0-9+/]{43})=?")
+
+
+@dataclass(frozen=True, kw_only=True)
+class SftpSettings:
+    host: str
+    port: int
+    user: str
+    fingerprint: str | None
+    base_dir: str
+
+    @property
+    def address(self) -> str:
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{host}:{self.port}"
+
+
+def sftp_settings(profile: str, settings: Mapping[str, Any]) -> SftpSettings:
+    known_settings(profile, settings, SFTP, KEYS)
+    host = text_setting(profile, settings, "host", "--settings host=HOST")
+    if not _HOST.fullmatch(host) or "://" in host:
+        raise settings_invalid(
+            profile,
+            "its `host` holds more than a host's name or address (a scheme, a user or a path)",
+            "--settings host=HOST (and user=USER, port=N, base_dir=/FOLDER)",
+        )
+    return SftpSettings(
+        host=host.removeprefix("[").removesuffix("]"),
+        port=port_setting(profile, settings, PORT),
+        user=text_setting(profile, settings, "user", "--settings user=USER"),
+        fingerprint=_fingerprint(profile, settings),
+        base_dir=_base_dir(profile, settings),
+    )
+
+
+def _fingerprint(profile: str, settings: Mapping[str, Any]) -> str | None:
+    if settings.get("fingerprint") is None:
+        return None
+    fix = "--settings fingerprint=SHA256:... (toft vault test shows the server's)"
+    found = _FINGERPRINT.fullmatch(text_setting(profile, settings, "fingerprint", fix))
+    if found is None:
+        raise settings_invalid(
+            profile, "its `fingerprint` is not SHA256: and 43 characters, as ssh-keygen -lf", fix
+        )
+    return found[1]
+
+
+def _base_dir(profile: str, settings: Mapping[str, Any]) -> str:
+    if settings.get("base_dir") is None:
+        return ""
+    fix = "--settings base_dir=/FOLDER"
+    folder = text_setting(profile, settings, "base_dir", fix)
+    if DRIVE.match(folder):
+        raise settings_invalid(
+            profile,
+            "its `base_dir` begins with a drive, and a server's folder begins with / (Git Bash "
+            "rewrites a leading /)",
+            f"{fix} (in Git Bash, //FOLDER)",
+        )
+    return folder
