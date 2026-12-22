@@ -1,6 +1,7 @@
-"""The operations that read: `get`, `find`, `recent`, `related`, and the lists the shell
-completes from (`names`, `types`). A read opens the level's catalog only if it exists, so it
-makes nothing, and touches no artifact (`@last` never moves on a read)."""
+"""The operations that read: `get`, `find`, `recent`, `related`, the lists the shell completes
+from (`names`, `types`), and what a run's artifacts are called (`named`). A read opens the
+level's catalog only if it exists, so it makes nothing, and touches no artifact (`@last` never
+moves on a read)."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from toft.core.search import check_limit
 from toft.dispatch import Request
 
 RECENT_RUNS = 500  # `recent` reads this many of the latest runs
+NAMED_MAX = 1000  # `named` takes at most this many ids
 DEPTH_MAX = 5  # `related` and `graph` follow links at most this many steps
 TYPE: dict[str, Any] = {"complete": "artifact_type"}
 
@@ -103,6 +105,11 @@ class RelatedParams(Params):
     depth: int = field(
         default=1, metadata={"help": f"Follow links this many steps (1-{DEPTH_MAX})."}
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class NamedParams(Params):
+    ids: list[str] = field(metadata={"help": "Artifact ids, as a run lists them."})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -380,6 +387,36 @@ class Names(Read):
         return {"artifacts": [{"name": f.name, "type": f.row.type} for f in found]}
 
 
+class Named(Read):
+    """What each artifact of a run is called, by its id as run history keeps it: a screen
+    shows names, and history has the ids only. One that is gone keeps its id alone; from a
+    tenant, personal's is `read_only`."""
+
+    name = "artifacts.named"
+    params_cls = NamedParams
+    hidden = True
+    recorded = False
+
+    def run(self, levels: Levels, p: NamedParams, r: Request) -> Report:
+        if len(p.ids) > NAMED_MAX:
+            raise fields.invalid(
+                f"`ids` holds {len(p.ids):,} ids", f"Pass at most {NAMED_MAX:,} at once."
+            )
+        return {"artifacts": [self.named(levels, aid) for aid in p.ids]}
+
+    @staticmethod
+    def named(levels: Levels, artifact_id: str) -> Report:
+        found = levels.touched(artifact_id)
+        if found is None:
+            return {"id": artifact_id, "type": None, "name": None, "read_only": None}
+        return {
+            "id": found.ref,
+            "type": found.row.type,
+            "name": found.name,
+            "read_only": found.personal,
+        }
+
+
 class Types(Read):
     """List the artifact types each module registers."""
 
@@ -397,4 +434,4 @@ class Types(Read):
         }
 
 
-HANDLERS = (Get, Find, Recent, Related, Names, Types)
+HANDLERS = (Get, Find, Recent, Related, Names, Named, Types)

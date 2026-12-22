@@ -69,7 +69,7 @@ and says where it starts and ends in bytes, how long the log is now (`size`) and
 still runs (`live`):
 
 ```python
-part = s.runs.log(run_id=job, limit=65536)          # its end
+part = s.runs.log(run_id=job, limit=65536)  # its end
 older = s.runs.log(run_id=job, before=part["start"], limit=65536)
 newer = s.runs.log(run_id=job, after=part["end"], limit=65536)  # what was written since
 ```
