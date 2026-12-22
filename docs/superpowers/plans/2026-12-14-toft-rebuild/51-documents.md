@@ -10,7 +10,7 @@ for all of this are ticket 111; this ticket builds every operation they need.
 
 **Blocked by:** 13 Artifacts, 46 The console, with Runs and jobs
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Knowledge base", "Documents", "Artifacts (module `artifacts`)", "The plugins at a
 glance", "What runs where", "Personal, tenant and global", "Doctor"
