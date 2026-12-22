@@ -86,6 +86,19 @@ def test_the_innermost_mark_holds():
     assert done == ["the inner one's record"]
 
 
+def test_a_press_waits_for_the_outermost_that_finishes():
+    done = []
+
+    @finishes
+    def call() -> None:
+        finishes(press)()
+        done.append("recorded")
+
+    with pytest.raises(KeyboardInterrupt):
+        call()
+    assert done == ["recorded"]
+
+
 def test_an_error_stays_what_it_was_and_a_press_with_it_is_not_lost():
     @finishes
     def fails(presses: int) -> None:

@@ -102,8 +102,9 @@ def _pressed(signum: int, frame: FrameType | None) -> None:
 
 
 def _raise_what_waits() -> None:
+    """Raise it here, as if it was pressed now: it waits on where this is in a `_finishing`."""
     for signum in _what_waits()[:1]:
-        _answers[signum](signum, sys._getframe())
+        _pressed(signum, sys._getframe())
 
 
 def _what_waits() -> list[int]:

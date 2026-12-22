@@ -576,7 +576,7 @@ toft code a module or plugin may import.
       "SQL"). It opens files in the folders `allowed`, and the files `files` themselves.
     - `Stoppable(con)` *(ticket 83's review)*: the same connection, whose queries stop within a
       second of Ctrl-C. DuckDB's client looks for it only between two of its tasks, which for a
-      long sort is minutes.
+      long sort is minutes. Once `close()` returns, its thread has ended too.
 
     `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all of them.
   - **`toft.core.dsl`** (plan Task 20): the expression language, from the old
@@ -1489,8 +1489,13 @@ after it.
   operations. `runs.list --where KEY=VALUE` filters on a key run
   history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
   SQLite would otherwise read as 1 or 0.
-- A call stopped with Ctrl-C is recorded as `cancelled`. A pipeline's dry run is labelled
-  `dry_run` and never counted as a real run (see "Execution").
+- A call stopped with Ctrl-C is recorded as `cancelled`, however often it is pressed. Ctrl-C
+  stops a handler's work at once and waits for the run's record: its start, its end, and what
+  the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
+  no run that started is left `running` by it. The record waits for a locked history for a
+  bounded time, so Ctrl-C does too. A call whose work was done when it was pressed is recorded
+  as it ended, and KeyboardInterrupt is raised then.
+- A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
 ## Runtimes
 
