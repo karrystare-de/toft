@@ -33,6 +33,7 @@ export default ts.config(
         { element: 'button', message: 'Use KeyButton: every button has a key and shows it.' },
       ],
       'vue/multi-word-component-names': 'off',
+      'vue/require-default-prop': 'off', // its type says that it may be left out
       // layout is left to the writer
       'vue/max-attributes-per-line': 'off',
       'vue/singleline-html-element-content-newline': 'off',

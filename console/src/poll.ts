@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, shallowReactive, shallowRef, watch } from 'vue'
-import { type Failure, failureOf } from './api'
+import { type Failure, failureOf, type Issue, warningsOf } from './api'
 
 const AFTER_FAILURE = 5000 // ms, at least
 const REST = 10 // a question that takes a second is asked every ten: at most a tenth of the time
@@ -13,16 +13,23 @@ interface Poll<T> {
   /** What the question depends on: it is asked again at once when this changes, and what was
    * asked before is dropped. */
   key?: () => unknown
+  /** What the component shows itself, where the reader is: its failure, or its warnings too (a
+   * dialog covers the page). The shell shows the rest. */
+  own?: 'failure' | 'all'
 }
 
 /** Every poll on the page that got no answer the last time, by itself. The shell shows them all,
  * once (`shell/NotAnswered.vue`): a component needn't, and none fails unseen. */
 export const failing = shallowReactive(new Map<object, { failure: Failure; now: () => Promise<void> }>())
 
+/** What the answers on the page said besides, by poll: shown the same way (`shell/LeftOut.vue`). */
+export const warned = shallowReactive(new Map<object, Issue[]>())
+
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */
-export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
+export function usePoll<T>({ ask, got, every, key, own }: Poll<T>) {
   const failure = shallowRef<Failure | null>(null)
+  const warnings = shallowRef<Issue[]>([])
   let timer: number | undefined
   let asked: AbortController | undefined
   let due = false // it was time while the page was hidden
@@ -40,12 +47,15 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
       if (mine.signal.aborted) return
       got(answer)
       if (mine.signal.aborted) return // it asked something else at once
+      warnings.value = warningsOf(mine.signal)
+      if (warnings.value.length && own !== 'all') warned.set(me, warnings.value)
+      else warned.delete(me)
     } catch (thrown) {
       if (mine.signal.aborted) return
       error = failureOf(thrown)
     }
     failure.value = error
-    if (error) failing.set(me, { failure: error, now })
+    if (error && !own) failing.set(me, { failure: error, now })
     else failing.delete(me)
     const wait = every()
     if (wait === null) return
@@ -74,6 +84,7 @@ export function usePoll<T>({ ask, got, every, key }: Poll<T>) {
     clearTimeout(timer)
     asked?.abort()
     failing.delete(me)
+    warned.delete(me)
   })
-  return { failure, now }
+  return { failure, warnings, now }
 }

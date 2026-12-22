@@ -3,7 +3,8 @@ function that makes dispatches in the level's session, and nothing else.
 
 A GET route's function gets an `Asked`, which can only read, with recording off, so browsing is
 no run: the operations whose handler says it changes nothing (`Handler.reads_only`). A POST
-route's gets an `Action`, whose `do` makes a recorded run."""
+route's gets an `Action`, whose `do` makes a recorded run, and whose `start` starts one that the
+request does not wait for."""
 
 from __future__ import annotations
 
@@ -11,10 +12,24 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from toft.console.levels import LevelSession
+from toft import modules
+from toft.cli.complete import LazyRunner, NameFinder
+from toft.console.levels import LevelSession, OpenSession
+from toft.console.starts import Started, Starts
 from toft.contracts import ExecutionResult, Issue
+from toft.core.params import FieldInfo
+from toft.dispatch import OperationInfo
 
 type Report = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Place:
+    """The level a request asks, and what the console has for it beside its session."""
+
+    level: str
+    open_reader: OpenSession
+    starts: Starts
 
 
 @dataclass
@@ -25,12 +40,31 @@ class Asked:
     _session: LevelSession
     path: Mapping[str, str]
     given: Mapping[str, Any]
+    _place: Place
     warnings: list[Issue] = field(default_factory=list)
 
     def read(self, operation: str, /, **params: Any) -> Report:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
         page to show. Text is read as the CLI reads it."""
         return self._report(self._session.read(operation, from_cli=True, **params))
+
+    def operations(self) -> list[OperationInfo]:
+        """Every operation a call here may name, as its module declares it."""
+        return self._session.operations()
+
+    def names(self, f: FieldInfo, given: Mapping[str, object], typed: str) -> list[str]:
+        """The names a field takes, as the shell completes them; none when they can't be listed.
+        They are listed as a Tab press lists them, by a session that records nothing."""
+        reader = LazyRunner(lambda: self._place.open_reader(self._place.level))
+        finder = NameFinder(modules.MODULES, self.operations(), in_tenant=reader, tenantless=reader)
+        try:
+            return finder.names(f.complete, given, typed)
+        finally:
+            finder.close()
+
+    def started(self, started_id: str) -> Started:
+        """A call a page of this level started (`Action.start`)."""
+        return self._place.starts.of(self._place.level, started_id)
 
     def _report(self, result: ExecutionResult) -> Report:
         self.warnings += result.raise_for_error().warnings
@@ -44,6 +78,11 @@ class Action(Asked):
     def do(self, operation: str, /, **params: Any) -> Report:
         """The report of a change, a recorded run of the level."""
         return self._report(self._session.dispatch(operation, from_cli=True, **params))
+
+    def start(self, operation: str, params: Mapping[str, Any], once: str) -> Started:
+        """Start a recorded run and wait for nothing: `started` says how it went. The same
+        `once` again starts nothing more."""
+        return self._place.starts.start(self._place.level, operation, params, once)
 
 
 @dataclass(frozen=True)

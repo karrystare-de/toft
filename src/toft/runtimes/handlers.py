@@ -656,6 +656,7 @@ class Reset(RuntimeChange):
     Everything else in it is deleted and made again."""
 
     name = "runtimes.reset"
+    asks_first = "Everything in the runtime but its runtime.toml is deleted; then it is made again."
     params_cls = ResetParams
     history_keys = ("name", "status", "fetched", "dry_run")
 

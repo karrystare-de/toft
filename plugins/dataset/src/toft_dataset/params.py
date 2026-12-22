@@ -192,7 +192,11 @@ class DoctorParams(Params):
         metadata={
             "help": "Fix what it lists: remove notes and contracts whose table is gone, and "
             "artifacts whose trash is gone; rename or archive artifacts an alias change left "
-            "behind. Never a folder, or a live table's contract."
+            "behind. Never a folder, or a live table's contract.",
+            "asks_first": {
+                True: "A note or a contract whose table is gone is deleted, and toft keeps no "
+                "copy of it."
+            },
         },
     )
 

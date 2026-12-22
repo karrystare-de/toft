@@ -32,4 +32,10 @@ export const firstLevel = ({ levels, selected }: Start): string | null =>
 export const pageIn = (level: string | null, ...path: string[]): string =>
   [level === null ? '/global' : `/l/${encodeURIComponent(level)}`, ...path.map(encodeURIComponent)].join('/')
 
+/** An address with a query, as `RouterLink` and the router take it. */
+export function withQuery(address: string, query: Record<string, unknown>): string {
+  const given = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)])).toString()
+  return given ? `${address}?${given}` : address
+}
+
 export const labelOf = (level: string): string => (level === 'personal' ? 'Personal' : level)

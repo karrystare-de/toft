@@ -275,6 +275,10 @@ class Handler(ABC):
     # after its params parse, before any planning and with no run; a child call is never
     # refused (fetch_all(to=) plans its write before a row exists)
     value_required: ClassVar[str | None] = None
+    # what a call deletes, stops or replaces that no other call simply puts back, in a
+    # sentence: the console asks with it before it runs one. Each S2 operation says it; a
+    # field whose one value does so says it for that value (`Params`: asks_first)
+    asks_first: ClassVar[str | None] = None
 
     def __init__(self) -> None:
         self.state = HandlerState.CREATED
@@ -356,6 +360,7 @@ class OperationInfo:
     tables: Mapping[str, Mapping[str, type]] = field(default_factory=dict, hash=False)
     returns: Returns = Returns.REPORT
     value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
+    asks_first: str | None = None  # `Handler.asks_first`: a screen asks before it runs it
 
 
 # operations of debox that toft has under another name, for whoever types the old one

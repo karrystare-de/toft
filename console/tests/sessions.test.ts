@@ -57,6 +57,7 @@ describe('the open sessions', () => {
     })
     await page.click(page.all('tbody tr')[1]?.querySelector('button') as HTMLElement)
     expect(page.the('[role=alertdialog]', '').textContent).toContain('gone.ipynb')
+    await later(500) // the question takes no key before
     await page.press('Enter')
     expect(page.of('/01BBB/finish', 'POST')).toHaveLength(1)
     expect(page.all('tbody tr')).toHaveLength(1)
@@ -68,6 +69,7 @@ describe('the open sessions', () => {
       [`POST ${SESSIONS}/01AAA/finish`]: refused(409, 'SESSION_LIVE', 'it is open in a live process', 'Close it where it runs.'),
     })
     await page.click(page.button('Finish now'))
+    await later(500) // the question takes no key before
     await page.press('Enter')
     expect(page.the('[role=alert]', '').textContent).toContain('Close it where it runs.')
     expect(page.all('tbody tr')).toHaveLength(1)

@@ -13,6 +13,7 @@ import typing
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -85,9 +86,12 @@ class Params:
     it every word after `--`, options too) and was (a flag the field replaced, or that people
     expect, and what to type now: `{"--overwrite": "--if-exists overwrite"}`, which the CLI
     names when it is given) and ask_after (the codes of the refusals the field answers when it
-    is left out: a terminal shows the refusal, then asks for the field once). ask_unless names
-    the fields that stand in for an `ask` field: it is not asked when one of them is given (a
-    lake table, when an SQL query is).
+    is left out: a terminal shows the refusal, then asks for the field once) and mends (the codes
+    of other refusals that a value of this field puts right: a form shows them on it). ask_unless
+    names the fields that stand in for an `ask` field: it is not asked when one of them is given
+    (a lake table, when an SQL query is). asks_first names the field's values that lose
+    something, each with what is lost, in a sentence (`{"overwrite": "The file ..."}`): the
+    console asks before it runs a call that gives one (`Handler.asks_first`).
 
     A params object's repr is what run history keeps of it (`sanitize`): a secret is never
     shown, in a log, a traceback or a notebook."""
@@ -130,6 +134,11 @@ class FieldInfo:
     # the codes of refusals the field answers when it is left out: a terminal shows the
     # refusal, then asks for it once (files' `format`, for FORMAT_REQUIRED)
     ask_after: tuple[str, ...] = ()
+    # the codes of other refusals a value of the field puts right: a form shows them on it (a
+    # secret typed in a profile's settings goes to its `secret`)
+    mends: tuple[str, ...] = ()
+    # the values that lose something, each with what: a form asks before it runs one
+    asks_first: tuple[tuple[Any, str], ...] = ()
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -159,6 +168,8 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 rest=bool(f.metadata.get("rest")),
                 was=tuple(f.metadata.get("was", {}).items()),
                 ask_after=tuple(f.metadata.get("ask_after", ())),
+                mends=tuple(f.metadata.get("mends", ())),
+                asks_first=tuple(f.metadata.get("asks_first", {}).items()),
             )
         )
     return out
@@ -391,7 +402,7 @@ def _mapping(words: Sequence[str], annotation: Any) -> Any:
     return words[0] if len(words) == 1 else list(words)
 
 
-def _item_type(many: Any) -> Any | None:
+def item_type(many: Any) -> Any | None:
     """What each value of list type `many` is (`tuple[int, ...]` -> int); None: anything."""
     origin, args = typing.get_origin(many) or many, typing.get_args(many)
     if not args or (origin is tuple and not (len(args) == 2 and args[1] is Ellipsis)):
@@ -414,7 +425,7 @@ def cli_value(value: str | Sequence[str], annotation: Any) -> Any:
         one = as_declared(_coerce(words[0], annotation), annotation)  # a JSON list for a tuple
         if matches_type(one, annotation):
             return one
-    item = _item_type(many)
+    item = item_type(many)
     return as_declared([w if item is None else _coerce(w, item) for w in words], annotation)
 
 
@@ -433,7 +444,7 @@ def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
     way or an example helps (a whole number: the field's default, when it is one); ""
     otherwise."""
     if (many := list_type(annotation)) is not None:
-        item = _item_type(many)
+        item = item_type(many)
         each = f" (each {type_text(item)})" if item is not None else ""
         return f"Give `{key}` once per value{each}: repeat the flag, or list the words."
     if pairs_type(annotation) is not None:
@@ -455,6 +466,27 @@ def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
     return ""
 
 
+class Wrong(StrEnum):
+    """What can be wrong with a parameter of raw input."""
+
+    MISSING = "missing"
+    TYPE = "type"  # not a value of its type, or none of its choices
+    TOO_DEEP = "too_deep"
+    UNKNOWN = "unknown"
+    INTERNAL = "internal"  # only a child call gives it
+
+
+@dataclass(frozen=True)
+class Problem:
+    """What is wrong with one parameter of raw input, and how to fix it on the command line or in
+    code; never its value. `kind` is for whoever says it another way: a form of the console."""
+
+    field: str
+    kind: Wrong
+    message: str
+    fix: str
+
+
 def parse[P: Params](
     cls: type[P],
     raw: Mapping[str, Any],
@@ -466,52 +498,84 @@ def parse[P: Params](
     becomes an int, float or bool only `from_cli`, and words a list or a mapping
     (`cli_value`); a list is taken for a tuple field from any caller. An `internal` field is
     taken only from a child call (`caller` is set)."""
+    values, problems = _read(cls, raw, from_cli=from_cli, caller=caller)
+    if problems:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"{cls.__name__}: " + "; ".join(p.message for p in problems),
+            hint=" ".join(p.fix for p in problems)
+            + f" Valid parameters: {', '.join(_settable(cls, caller))}.",
+        )
+    return cls(**values)
+
+
+def problems_in(
+    cls: type[Params], raw: Mapping[str, Any], *, from_cli: bool = False
+) -> list[Problem]:
+    """What `parse` would refuse `raw` for, each problem by its parameter: a form shows it
+    there, before anything runs."""
+    return _read(cls, raw, from_cli=from_cli, caller=None)[1]
+
+
+def _settable(cls: type[Params], caller: str | None) -> list[str]:
+    """The parameters a call may give: a child call's (`caller`), the internal ones too."""
+    return [
+        f.name
+        for f in dataclasses.fields(cls)
+        if caller is not None or not f.metadata.get("internal")
+    ]
+
+
+def _read(
+    cls: type[Params], raw: Mapping[str, Any], *, from_cli: bool, caller: str | None
+) -> tuple[dict[str, Any], list[Problem]]:
+    """`raw`'s values as `cls` declares them, and every problem with it."""
     hints = _types(cls)
     fields = {f.name: f for f in dataclasses.fields(cls)}
-    allowed = [n for n, f in fields.items() if caller is not None or not f.metadata.get("internal")]
-    problems: list[str] = []
-    fixes: list[str] = []
+    allowed = _settable(cls, caller)
+    problems: list[Problem] = []
     values: dict[str, Any] = {}
+
+    def refuse(key: str, kind: Wrong, message: str, fix: str) -> None:
+        problems.append(Problem(key, kind, message, fix))
 
     for key, value in raw.items():
         if key not in fields:
-            problems.append(f"unknown parameter `{key}`")
-            fixes.append(did_you_mean(str(key), allowed) or f"Remove `{key}`.")
+            fix = did_you_mean(str(key), allowed) or f"Remove `{key}`."
+            refuse(str(key), Wrong.UNKNOWN, f"unknown parameter `{key}`", fix)
         elif key not in allowed:
-            problems.append(f"`{key}` is internal and cannot be set directly")
-            fixes.append(f"Remove `{key}`.")
+            what = f"`{key}` is internal and cannot be set directly"
+            refuse(key, Wrong.INTERNAL, what, f"Remove `{key}`.")
         else:
             words = isinstance(value, str | list) and not fields[key].metadata.get("rest")
             try:  # a `rest` field's words stay as given
                 value = _taken(value, hints[key], from_cli=from_cli and words)
             except _TooDeep:
-                problems.append(f"`{key}`: {_TOO_DEEP}")
-                fixes.append(_too_deep_fix(key))
+                refuse(key, Wrong.TOO_DEEP, f"`{key}`: {_TOO_DEEP}", _too_deep_fix(key))
                 continue
             value = as_declared(value, hints[key])
             if matches_type(value, hints[key]):
                 values[key] = value
             else:
-                problems.append(f"`{key}`: {mismatch(value, hints[key])}")
                 cli = _cli_hint(key, hints[key], fields[key].default) if from_cli else ""
-                fixes.append(cli or fix_hint(value, hints[key], key))
+                refuse(
+                    key,
+                    Wrong.TYPE,
+                    f"`{key}`: {mismatch(value, hints[key])}",
+                    cli or fix_hint(value, hints[key], key),
+                )
     for name, f in fields.items():
         if name in raw or not required(f):
             continue
         if name in allowed:
-            problems.append(f"missing required parameter `{name}`")
-            fixes.append(f"Pass `{name}` ({type_text(hints[name])}).")
+            fix = f"Pass `{name}` ({type_text(hints[name])})."
+            refuse(name, Wrong.MISSING, f"missing required parameter `{name}`", fix)
         else:  # internal and required: the operation is only ever a child call
-            problems.append(f"missing `{name}`, which only a child call can pass")
-            fixes.append(f"Run this operation through the one that passes `{name}`.")
-    if problems:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "INVALID_PARAMS",
-            f"{cls.__name__}: " + "; ".join(problems),
-            hint=" ".join(fixes) + f" Valid parameters: {', '.join(allowed)}.",
-        )
-    return cls(**values)
+            fix = f"Run this operation through the one that passes `{name}`."
+            what = f"missing `{name}`, which only a child call can pass"
+            refuse(name, Wrong.INTERNAL, what, fix)
+    return values, problems
 
 
 def sanitize(params: Params, scrub: Callable[[str], str] | None = None) -> dict[str, Any]:
