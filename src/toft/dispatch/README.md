@@ -154,8 +154,8 @@ field names it. `toft doctor` runs every one and prints each finding with its fi
   of `DoctorNote` (`{"code", "message", "hint"}`): a tool that is missing but optional, say;
 - only reads unless a param asks it to fix: `toft doctor` never passes one. A doctor that can
   fix what it finds takes a param for it with a default (`artifacts.doctor --repair`, with
-  `dry_run`), refuses it itself where it may not write (an archived tenant:
-  `tenant_archived`), and says the fix command in each finding's hint. One doctor writes
+  `dry_run`), refuses it itself where it may not write (an archived tenant, or
+  personal from a tenant: `refuse_changes`), and says the fix command in each finding's hint. One doctor writes
   without being asked: `sessions.doctor` finishes each expired session whose process is
   gone, as the design asks (`--dry-run` only lists them); what it finished is a note, and
   one it could not finish is a finding;

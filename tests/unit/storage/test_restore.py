@@ -482,5 +482,22 @@ def test_trash_list_lists_every_item_and_marks_the_dropped_lake_tables(d, work):
         (table, "erp", "orders", "folder", True),
     ]
     assert {"bytes", "size", "deleted_at", "age"} <= set(listed[0])
+    ids = {s["name"]: s["id"] for s in ok(d.dispatch("storage.list"))["scopes"]}
+    assert [i["scope_id"] for i in listed] == [ids["work/q3"], ids["erp"]]
     result = d.dispatch("storage.trash_list")
     assert (result.metrics["items"], result.classification) == (2, None)
+
+
+def test_trash_list_tells_two_scopes_of_one_name_apart_by_id(d):
+    """A scope trashed, and another made and trashed since under its name: a module that kept
+    the first one's id finds which item holds it."""
+    ids = []
+    for _ in range(2):
+        ok(d.dispatch("storage.create", scope="work/again"))
+        ids.append(ok(d.dispatch("storage.show", scope="work/again"))["id"])
+        ok(d.dispatch("storage.trash", scope="work/again"))
+    listed = ok(d.dispatch("storage.trash_list"))["trash"]
+    assert [(i["kind"], i["scope"], i["scope_id"]) for i in listed] == [
+        ("scope", "work/again", ids[0]),
+        ("scope", "work/again", ids[1]),
+    ]

@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -15,12 +16,14 @@ import pytest
 
 import toft_dataset
 from toft.contracts import Issue, Status
+from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import MemorySecrets, inline_session
+from toft.testing import MemorySecrets, inline_session, ok
 from toft.vault.configs import VaultConfig
+from toft_dataset.catalog import DatasetCatalog
 
 
 @pytest.fixture
@@ -28,6 +31,13 @@ def s() -> Iterator[Session]:
     with inline_session(modules=(toft_dataset.MODULE,)) as session:
         ok(session.dispatch("storage.create", scope="work/sales", kind="lake"))
         yield session
+
+
+@pytest.fixture
+def t(s: Session) -> Session:
+    """`s` with sales.orders written: ids 0 and 1."""
+    ok(write(s, "sales.orders", orders(2)))
+    return s
 
 
 @pytest.fixture
@@ -63,9 +73,9 @@ def orders(n: int = 2, note: str = "x") -> pa.Table:
     )
 
 
-def ok(res: Any) -> Any:
-    assert res.status is Status.SUCCESS, res.errors
-    return res
+def with_ids(*ids: int, note: str = "x") -> pa.Table:
+    """Orders with these ids, the other columns as `orders` makes them."""
+    return orders(len(ids), note=note).set_column(0, "id", pa.array(ids, pa.int64()))
 
 
 def error(res: Any) -> Issue:
@@ -97,6 +107,11 @@ def lake_folder(s: Session, scope: str = "work/sales") -> Path:
     return Path(s.dispatch("storage.path", scope=scope).raise_for_error().report["path"])
 
 
+def table_locks(s: Session, table: str = "orders") -> Path:
+    """The folder of the table's locks, beside it in the lake."""
+    return lake_folder(s) / "toft.locks" / table
+
+
 def tables(s: Session, **params: Any) -> list[dict[str, Any]]:
     return [dict(row) for row in ok(s.dispatch("dataset.tables", **params)).report["tables"]]
 
@@ -104,6 +119,47 @@ def tables(s: Session, **params: Any) -> list[dict[str, Any]]:
 def artifact_ids(s: Session, status: str = "active") -> dict[str, str]:
     found = s.dispatch("artifacts.find", type="lake_table", status=status).raise_for_error()
     return {a["name"]: a["id"] for a in found.report["artifacts"]}
+
+
+# Windows has junctions as well as symlinks; a planted link of either kind must be caught
+LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
+UNIQUE = [{"type": "unique", "columns": ["id"]}]
+NOT_NULL = {"type": "not_null", "column": "id"}
+
+
+def annotate(s: Session, table: str = "sales.orders", note: str = "The web shop's orders.") -> Any:
+    return s.dispatch("dataset.annotate", table=table, note=note)
+
+
+def contract(s: Session, table: str = "sales.orders", **params: Any) -> Any:
+    return s.dispatch("dataset.contract", table=table, **params)
+
+
+def drop(s: Session, table: str = "sales.orders") -> str:
+    """Drop the table: its trash id."""
+    return str(ok(s.dispatch("dataset.drop", table=table)).report["trash_id"])
+
+
+def contract_rules(s: Session, table: str = "sales.orders") -> list[dict[str, Any]]:
+    """The rules of the table's contract, as show says them."""
+    return list(shown(s, table)["contract"]["rules"])
+
+
+def dataset_catalog() -> DatasetCatalog:
+    """Tenant t's dataset catalog, open, for what no operation does: damaging a row."""
+    return DatasetCatalog.for_tenant(TenantContext.at(toft_home(), "t"))
+
+
+def shown(s: Session, table: str = "sales.orders") -> dict[str, Any]:
+    return dict(ok(s.dispatch("dataset.show", table=table)).report)
+
+
+def history(s: Session) -> str:
+    """Every run the tenant keeps, whole, as JSON text: what no value may be in."""
+    found = ok(s.dispatch("runs.recent", limit=1000)).report["runs"]
+    return json.dumps(
+        [dict(ok(s.dispatch("runs.show", run_id=r["run_id"])).report) for r in found], default=str
+    )
 
 
 def as_json(res: Any) -> str:

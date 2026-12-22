@@ -17,7 +17,7 @@ import json
 import math
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -39,11 +39,24 @@ from toft.core.sql import (
 )
 
 INVALID_RULES = "INVALID_RULES"
+# DuckDB's errors (by class name) that a rule brings on itself: its SQL, what the sandbox
+# refuses, a value its casts or bounds don't fit. Any other (an interrupt, no memory left, a
+# file that can't be read) says nothing of the rule
+_RULE_ERRORS = SQL_TEXT_ERRORS | {
+    SANDBOX_ERROR,
+    "ConversionException",
+    "InvalidInputException",
+    "InvalidTypeException",
+    "NotImplementedException",
+    "OutOfRangeException",
+    "TypeMismatchException",
+}
 MESSAGE_CHARS = 300
 DATA = "data"  # the view a `sql` rule reads
-# what a rule holds of the data (values, bounds, an expression, SQL): a params field of
-# rules keeps how many in run history, never the values (`bound_keys`)
-BOUND_KEYS = ("values", "min", "max", "expr", "sql")
+# what a rule holds of the data (values, bounds, an expression, SQL), and its name, which may:
+# a params field of rules keeps how many in run history, never the values (`bound_keys`), and
+# no message repeats the name (`_who`)
+BOUND_KEYS = ("name", "values", "min", "max", "expr", "sql")
 
 
 class RuleType(StrEnum):
@@ -134,6 +147,8 @@ _RULE_HINTS = {
     RuleType.EXPECT: "An expect rule is a condition each row must meet, such as amount >= 0.",
 }
 _NOT_FOUND = re.compile(r'column "([^"]+)"', re.IGNORECASE)
+# ends the hint of an error that keeps the database's words
+SEE_MESSAGE = "The message says what the database could not read."
 _UNIT_HINT = "Ages look like 7d, 12h, 30m or 90s (at most 5 digits: write 604800s as 7d)."
 
 
@@ -460,7 +475,8 @@ class Verdict:
     passed: bool
     violations: int
     sample: list[dict[str, Any]]
-    detail: str | None = None  # numbers only, for a rule a violation count cannot describe
+    # for a rule a violation count cannot describe: numbers, or that it could not run
+    detail: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -468,6 +484,30 @@ class Verdict:
         if data["detail"] is None:  # the shape of every other verdict stays as it was
             del data["detail"]
         return data
+
+
+def label(place: int, rule: Mapping[str, Any]) -> str:
+    """A verdict's `rule`: the rule's name, else its place (from 1) and type, `2:unique`."""
+    return rule.get("name") or f"{place}:{rule['type']}"
+
+
+class RuleNotRun(HandlerError):
+    """A rule `evaluate` could not run. The message names it (`_who`), and may repeat its SQL
+    or expression in the database's words. A caller that must keep nothing of the rule's own (a
+    stored contract's: a bound or its SQL may hold a value) names it by its `place`
+    (from 1) and its type, and says `safe`, "" when all there is to say repeats the rule, and
+    `safe_hint`. `rule_is_wrong`: False when its query was cut short, by no fault of the rule."""
+
+    def __init__(
+        self, exc: HandlerError, place: int, rule: Mapping[str, Any], *, rule_is_wrong: bool = True
+    ) -> None:
+        super().__init__(exc.category, exc.code, f"{_who(place, rule)}: {exc.message}", exc.hint)
+        self.place, self.rule, self.rule_is_wrong = place, rule, rule_is_wrong
+        self.safe = "" if exc.code in (INVALID_RULES, dsl.EXPRESSION_INVALID) else exc.message
+        self.safe_hint = (exc.hint or "").removesuffix(SEE_MESSAGE).rstrip()
+
+    def __reduce__(self) -> tuple[type[HandlerError], tuple[ErrorCategory, str, str, str | None]]:
+        return (HandlerError, (self.category, self.code, self.message, self.hint))
 
 
 def evaluate(
@@ -478,35 +518,52 @@ def evaluate(
     *,
     sample: int,
     views: Mapping[str, str] = {},
+    unable: Callable[[RuleNotRun], Verdict] | None = None,
 ) -> list[Verdict]:
     """Run `rules` over `view` on `con`; one verdict per rule. Up to `sample` violating
-    rows come back per rule (0: none, but the count is still made). A `sql` rule leaves a temp
-    view `data` on `con` (when `view` is not `data`), so give each call its own connection."""
+    rows come back per rule (0: none, but the count is still made). A rule that can't run is a
+    RuleNotRun, or what `unable` makes of it. A `sql` rule leaves a temp view `data` on `con`
+    (when `view` is not `data`), so give each call its own connection."""
     columns = _describe(con, view)
     verdicts = []
     for n, rule in enumerate(rules, 1):
-        label = rule.get("name") or f"{n}:{rule['type']}"
         try:
             failed, count, rows, detail = _run(con, view, rule, now, sample, columns, views)
         except HandlerError as exc:
-            raise _labelled(exc, label) from None
+            not_run = RuleNotRun(exc, n, rule)
         except (AttributeError, TypeError):  # the caller's bug, not the rule's: let it show
             raise
         except Exception as exc:  # the driver's boundary: core cannot name its classes
-            raise _driver_error(exc, label, rule["type"], columns) from None
-        verdicts.append(
-            Verdict(
-                rule=label,
-                type=str(rule["type"]),
-                name=rule.get("name"),
-                level=RuleLevel(rule.get("level", RuleLevel.ERROR)),
-                passed=not failed,
-                violations=count,
-                sample=rows,
-                detail=detail,
-            )
-        )
+            safe = _driver_error(exc, rule["type"], columns)
+            not_run = RuleNotRun(safe, n, rule, rule_is_wrong=type(exc).__name__ in _RULE_ERRORS)
+        else:
+            verdicts.append(verdict(n, rule, not failed, count, rows, detail))
+            continue
+        if unable is None:
+            raise not_run
+        verdicts.append(unable(not_run))
     return verdicts
+
+
+def verdict(
+    place: int,
+    rule: Mapping[str, Any],
+    passed: bool,
+    violations: int = 0,
+    sample: Sequence[dict[str, Any]] = (),
+    detail: str | None = None,
+) -> Verdict:
+    """The verdict of the rule at `place` (from 1), with the rule's own label and level."""
+    return Verdict(
+        rule=label(place, rule),
+        type=str(rule["type"]),
+        name=rule.get("name"),
+        level=RuleLevel(rule.get("level", RuleLevel.ERROR)),
+        passed=passed,
+        violations=violations,
+        sample=list(sample),
+        detail=detail,
+    )
 
 
 def _describe(con: Connection, view: str) -> dict[str, str]:
@@ -610,29 +667,20 @@ def _key(key: Any) -> str:
 # -- errors -------------------------------------------------------------------------------
 
 
-def _labelled(exc: HandlerError, label: str) -> HandlerError:
-    """`exc` with the rule's label in front of its message (an ExpressionError stays one)."""
-    if isinstance(exc, dsl.ExpressionError):
-        return dsl.ExpressionError(f"{label}: {exc.message}", exc.hint or "")
-    return HandlerError(exc.category, exc.code, f"{label}: {exc.message}", exc.hint)
-
-
-def _driver_error(
-    exc: BaseException, label: str, kind: str, columns: Mapping[str, str]
-) -> HandlerError:
+def _driver_error(exc: BaseException, kind: str, columns: Mapping[str, str]) -> HandlerError:
     """A driver error as a HandlerError safe to keep. Errors about the SQL text or the schema
     keep the driver's first line (INVALID_RULES); the sandbox's refusal and any other
     error go through `sql_error`, which keeps no row values."""
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:
         line = (str(exc).strip().splitlines() or [name])[0][:MESSAGE_CHARS]
-        return _invalid(f"{label}: {line}", _text_error_hint(line, kind, columns))
+        return _invalid(line, _text_error_hint(line, kind, columns))
     safe = sql_error(exc)
     hint = safe.hint
     if name == SANDBOX_ERROR:
         hint = "A rule reads only the table it checks (as `data` in a sql rule): no files, "
         hint += "extensions or other databases."
-    return HandlerError(safe.category, safe.code, f"{label}: {safe.message}", hint)
+    return HandlerError(safe.category, safe.code, safe.message, hint)
 
 
 def _text_error_hint(line: str, kind: str, columns: Mapping[str, str]) -> str:
@@ -642,12 +690,13 @@ def _text_error_hint(line: str, kind: str, columns: Mapping[str, str]) -> str:
             f"The table's columns are {', '.join(columns)}."
         )
     base = _RULE_HINTS.get(kind, f"Compare the {kind} rule's fields with the table's columns.")
-    return f"{base} The message says what the database could not read."
+    return f"{base} {SEE_MESSAGE}"
 
 
 def _who(n: int, rule: Mapping[str, Any]) -> str:
-    name = rule.get("name")
-    return f"rule {n} ({rule['type']}{f', {name}' if isinstance(name, str) and name else ''})"
+    """A rule as a message names it: by its place (from 1) and type. Its name is what the user
+    typed, and messages are kept in run history."""
+    return f"rule {n} ({rule['type']})"
 
 
 def _invalid(message: str, hint: str) -> HandlerError:

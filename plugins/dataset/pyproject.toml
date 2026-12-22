@@ -17,7 +17,7 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Dataset"
-summary = "Lake tables: write, read, query, list, show, drop and restore Delta tables in lake scopes."
+summary = "Lake tables: write, read, query, list, show, drop and restore Delta tables in lake scopes, with notes, contracts and a doctor."
 module = "dataset"
 tags = ["lake", "delta", "tables"]
 

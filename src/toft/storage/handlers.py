@@ -438,7 +438,7 @@ class TrashList(StorageHandler):
     tables = {
         "trash": {
             "trash_id": str, "scope": str, "path": str, "kind": str, "bytes": int,
-            "size": str, "deleted_at": str, "age": str, "lake_table": bool,
+            "size": str, "deleted_at": str, "age": str, "lake_table": bool, "scope_id": str,
         }
     }  # fmt: skip
 

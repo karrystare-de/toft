@@ -6,7 +6,6 @@ module), as in toft's own CLI tests, so no runtime is built."""
 
 from __future__ import annotations
 
-import builtins
 import json
 from collections.abc import Callable, Iterator
 from decimal import Decimal
@@ -22,9 +21,9 @@ from toft.dispatch import Dispatcher, HandlerContext, ModuleSpec, NullRunStore
 from toft.dispatch._inline import InlineExecutor
 from toft.session import Session
 from toft.tenants import MODULE as TENANTS
-from toft.testing import EXECUTOR_MODULE, run_cli, without_runtimes
+from toft.testing import EXECUTOR_MODULE, answer_prompts, run_cli, without_runtimes
 
-from .conftest import ok, orders, write
+from .conftest import lake_folder, ok, orders, write
 
 Run = Callable[..., tuple[int, str, str]]
 
@@ -152,9 +151,7 @@ def test_a_terminal_asks_for_the_table_when_no_query_is_given(tenant, capsys, mo
     """`table` is optional now that `sql` can stand in for it: a terminal still asks for the
     table when neither is given, and asks nothing when the query is."""
     ok(write(tenant, "sales.orders", orders(3)))
-    asked: list[str] = []
-    typed = iter(["sales.orders"])
-    monkeypatch.setattr(builtins, "input", lambda prompt="": asked.append(prompt) or next(typed))
+    asked = answer_prompts(monkeypatch, "sales.orders")
     code, out, _ = run_cli(["--tenant", "t", "dataset", "fetch-all"], capsys, monkeypatch, tty=True)
     assert code == 0, out
     assert [p.split(" ")[0] for p in asked] == ["table"]
@@ -194,7 +191,7 @@ def test_a_failed_check_prints_its_verdicts_and_exits_1(tenant, run):
     rules = '[{"type": "not_null", "column": "amt"}, {"type": "row_count", "min": 1}]'
     code, out, err = run("dataset", "check", "sales.orders", "--rules", rules)
     assert code == 1 and "RULE_FAILED" in err and "hint:" in err
-    assert "1:not_null (2 violations)" in err and "row_count" not in err
+    assert "rule 1 (not_null): 2 violations" in err and "row_count" not in err
     assert "verdicts" in out and "not_null" in out  # the verdicts, on stdout
     code, out, _ = run("--json", "dataset", "check", "sales.orders", "--rules", rules)
     data = json.loads(out)
@@ -258,3 +255,70 @@ def test_stats_check_and_reconcile_complete_tables_and_scopes(tenant, capsys):
     ]
     scopes = offered(capsys, "dataset", "check", "sales.orders", "--rules-scope", "work/r")
     assert scopes == ["work/rules"]
+
+
+# -- notes, contracts and the doctor ---------------------------------------------------------
+
+
+def test_a_note_and_a_contract_from_the_cli(tenant, run):
+    ok(write(tenant, "sales.orders", orders(2)))
+    code, out, err = run("dataset", "annotate", "sales.orders", "The web shop's orders.")
+    assert code == 0, err
+    rules = '[{"type": "unique", "columns": ["id"]}]'
+    code, out, err = run("dataset", "contract", "sales.orders", "--rules", rules)
+    assert code == 0, err
+    code, out, _ = run("dataset", "show", "sales.orders")
+    lines = out.splitlines()
+    assert code == 0 and "note: The web shop's orders." in lines
+    assert [x.split() for x in lines[lines.index("contract:") + 1 :]] == [
+        ["count:", "1"],
+        ["rules:"],
+        ["type", "columns", "level"],
+        ["unique", '["id"]', "error"],
+    ]
+    code, out, _ = run("--json", "dataset", "fetch-all", "sales.orders", "--to", "sales.orders")
+    doc = json.loads(out)  # its own rows again: every id twice
+    assert code == 1 and [e["code"] for e in doc["errors"]] == ["CONTRACT_FAILED"]
+    assert "rule 1 (unique): 2 violations" in doc["errors"][0]["message"]
+    code, out, _ = run("--json", "dataset", "check", "sales.orders")  # no rules: its contract
+    assert code == 0 and len(json.loads(out)["report"]["verdicts"]) == 1
+    code, out, err = run("dataset", "contract", "sales.orders", "--clear")
+    assert code == 0, err
+    code, _, err = run("dataset", "contract", "sales.orders")  # nothing to do
+    assert code == 2 and "--clear" in err
+
+
+def test_a_contract_from_a_rules_file_and_what_completes(tenant, run, capsys):
+    ok(write(tenant, "sales.orders", orders(2)))
+    ok(tenant.dispatch("storage.create", scope="work/rules"))
+    text = '[[rules]]\ntype = "not_null"\ncolumn = "id"\n'
+    params = {"scope": "work/rules", "path": "orders.toml"}
+    ok(tenant.dispatch("storage.write_file", text.encode("utf-8"), **params))
+    argv = ("--rules-scope", "work/rules", "--rules-file", "orders.toml")
+    code, _, err = run("dataset", "contract", "sales.orders", *argv)
+    assert code == 0, err
+    assert offered(capsys, "dataset", "annotate", "sales.o") == ["sales.orders"]
+    assert offered(capsys, "dataset", "contract", "sales.o") == ["sales.orders"]
+    assert offered(capsys, "dataset", "contract", "x", "--rules-scope", "w") == [
+        "work/rules",
+        "work/sales",
+    ]
+    assert offered(capsys, "dataset", "doctor", "--lake", "s") == ["sales"]
+
+
+def test_the_doctor_from_the_cli(tenant, run):
+    ok(write(tenant, "sales.orders", orders(2)))
+    code, out, err = run("dataset", "doctor")
+    assert code == 0 and "sales" in out and err == ""
+    lake = lake_folder(tenant)
+    (lake / "notes.txt").write_text("x", encoding="utf-8")
+    code, out, err = run("dataset", "doctor", "--lake", "sales")
+    assert code == 0 and "STRAY_ENTRY" in err  # a warning: the call itself succeeded
+    code, out, _ = run("--json", "dataset", "doctor", "--lake", "sales", "--deep")
+    doc = json.loads(out)
+    assert code == 0 and [w["code"] for w in doc["warnings"]] == ["STRAY_ENTRY"]
+    assert doc["report"]["lakes"] == [
+        {"lake": "sales", "scope": "work/sales", "tables": 1, "opened": 1, "issues": 1}
+    ]
+    code, _, err = run("dataset", "doctor", "--lake", "nope")
+    assert code == 3 and "LAKE_NOT_FOUND" in err
