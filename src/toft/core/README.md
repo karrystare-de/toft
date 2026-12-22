@@ -731,8 +731,8 @@ path` or `outside path`, with the line and the fix. It finds:
   `os.path.join`, `tempfile`), and a ScopedPath or OutsidePath made outside storage;
 - a file call given anything but a form of a scoped path: `open`, `builtins.open`,
   `io.FileIO`, `gzip`/`bz2`/`lzma`/`tarfile`/`zipfile`, `os.listdir`, `os.remove`,
-  `os.rename`, `os.utime`, `os.chmod`, `shutil.*` (archives too), `sqlite3.connect`, by
-  position or by keyword. Where the call may write (a write mode, a mode that isn't a
+  `os.rename`, `os.utime`, `os.chmod`, `shutil.*` (archives too), `sqlite3.connect`, the
+  core's `move_new_file`, by position or by keyword. Where the call may write (a write mode, a mode that isn't a
   constant, a removal, a copy's target), only the write form; elsewhere either form.
   `sqlite3.connect` may write, so it takes the write form, or the read form through
   `read_only_uri(form)` with `uri=True` (`READ_ONLY_URIS`); without `uri=True` the URI is
