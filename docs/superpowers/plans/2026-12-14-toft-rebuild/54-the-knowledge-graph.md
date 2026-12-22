@@ -7,7 +7,8 @@ Inside a tenant, personal's artifacts appear too, read-only. Every artifact page
 small local graph of its neighbours. The data comes from `artifacts.graph`, drawn with
 Cytoscape.js.
 
-**Blocked by:** 14 Artifact search and the graph operation, 51 Documents
+**Blocked by:** 14 Artifact search and the graph operation, 51 Documents, 111 The Knowledge home
+and the document page
 
 **Status:** ready-for-agent
 

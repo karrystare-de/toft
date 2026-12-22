@@ -6,7 +6,7 @@ the most recent earlier log. The owner can step to the previous and next day. A 
 a document of kind daily log, so it has versions, search and links like any other. The
 console gets the Daily log screen (screen 11).
 
-**Blocked by:** 51 Documents
+**Blocked by:** 51 Documents, 111 The Knowledge home and the document page
 
 **Status:** ready-for-agent
 

@@ -5,17 +5,15 @@ document starts as a note, or as any other kind from that kind's template, and i
 lives in the `docs` catalog, one row per version, readable with any SQLite tool (ADR 0003).
 While the owner types, a draft is autosaved; a version is kept when they pause or close the
 document, or when they name one, and any two versions can be compared. Deleting moves a
-document to a trash it can be restored from for 30 days, and archiving hides it. The console
-gets the Knowledge home (screen 9) and the Document page and editor (screen 10), with a
-CodeMirror 6 editor.
+document to a trash it can be restored from for 30 days, and archiving hides it. The screens
+for all of this are ticket 111; this ticket builds every operation they need.
 
 **Blocked by:** 13 Artifacts, 46 The console, with Runs and jobs
 
 **Status:** ready-for-agent
 
-**Design:** "Knowledge base", "Documents", "The editor", "Artifacts (module `artifacts`)",
-"The plugins at a glance", "What runs where", "Personal, tenant and global", "Screens",
-"Doctor"
+**Design:** "Knowledge base", "Documents", "Artifacts (module `artifacts`)", "The plugins at a
+glance", "What runs where", "Personal, tenant and global", "Doctor"
 
 **Port from:** Nothing: new in toft. The plugin's shape follows debox `plugins/README.md` and
 `plugins/files/` at 1291f13.
@@ -35,12 +33,14 @@ CodeMirror 6 editor.
       status, an idea's stage). An unknown kind is refused with a hint that lists the kinds and
       names the closest one.
 - [ ] `docs.draft` updates the document's one draft row in place and adds no run to run
-      history. The console autosaves through it every few seconds.
-- [ ] A version is cut when the owner pauses for the idle time a `DocsConfig` field sets, when
-      they close the document, and when they save a named version. Each cut is a recorded run,
-      and the stored Markdown is exactly what was typed.
-- [ ] Any two versions of a document can be diffed from the CLI (`--json` too) and in the
-      console's diff viewer, showing only the lines that changed.
+      history. It is made for a caller that sends one every few seconds, and a draft that comes
+      late never replaces a newer one.
+- [ ] A version is cut from the draft on request, with a name or without one (the console asks
+      when the owner pauses for the idle time a `DocsConfig` field sets, and when they close the
+      document). Each cut is a recorded run, a draft that changes nothing cuts none, and the
+      stored Markdown is exactly what was typed.
+- [ ] Any two versions of a document can be diffed (`--json` too), showing only the lines that
+      changed.
 - [ ] Deleting moves a document to the trash; restoring it within 30 days brings back its text
       and versions, and a restore after 30 days is refused with a hint. Archiving hides a
       document from lists without deleting it, and it can be undone.
@@ -54,9 +54,8 @@ CodeMirror 6 editor.
       expected error has a hint, and `@last` names the last document. `toft doctor` runs
       `docs.doctor` with no params, in main and offline, and it finds nothing on a healthy
       level.
-- [ ] Screens 9 and 10 work only through dispatches; loading them and autosaving record no
-      run, and the knowledge base is not offered at the global level. Matches the approved
-      mockups (the existing mockups for screens 9 and 10).
+- [ ] Reading operations and `docs.draft` record no run, and the knowledge base is not offered
+      at the global level.
 - [ ] The plugin's README (generated part and notes), the help text and this ticket's status
       are updated (`Status: done`, criteria ticked).
 
@@ -69,3 +68,5 @@ CodeMirror 6 editor.
   Outside(...)})` (`toft.core.scoped_paths.Outside`: a file to read by default; `folder=True`
   for a folder and what is inside it; `write=True` only if the operation writes or removes it).
   The copy reads it, so it stays `Outside()`.
+- 2026-12-23: split. Screens 9 and 10 and the editor are ticket 111, so that the plugin and the
+  screens can be built side by side.
