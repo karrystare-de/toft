@@ -1,6 +1,7 @@
 """The personal level: its name, how a call from a tenant names one of its things
-(`personal:NAME`, `PREFIX`), and the rule a session keeps for it: a tenant session reads
-personal, read-only, and never changes it (`personal_read_only`, `refuse_change`).
+(`personal:NAME`, `PREFIX`, `level_name`), and the rule a session keeps for it: a tenant
+session reads personal, read-only, and never changes it (`personal_read_only`,
+`refuse_change`). `read_levels` gives a list its catalogs: the call's own, then personal's.
 
 A tenant reads personal's catalog read-only, so it never brings an older one up to date:
 `personal_catalog` then says so (CATALOG_OUTDATED, with the command that does), and a read
@@ -9,12 +10,16 @@ things stops with it."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import validate_row_name
 
 if TYPE_CHECKING:
     from toft.core.catalog import Catalog
+    from toft.core.tenant import TenantContext
 
 PERSONAL = "personal"  # the owner's own level, kept like a tenant under this reserved name
 PREFIX = f"{PERSONAL}:"  # before a name or an id: one of personal's, read from a tenant
@@ -51,6 +56,30 @@ def personal_part(ref: str) -> str | None:
     return ref[len(PREFIX) :] if ref.startswith(PREFIX) else None
 
 
+@dataclass(frozen=True)
+class LevelName:
+    """The name of a module's thing (a lookup, a pipeline) as a call gives it: its name in its
+    level's catalog, and whether it is one of personal's, read from a tenant (`personal`)."""
+
+    name: str
+    personal: bool = False
+
+    @property
+    def shown(self) -> str:
+        """The name as the call's level names it: `personal:` before one of personal's."""
+        return PREFIX + self.name if self.personal else self.name
+
+
+def level_name(text: str, what: str, *, from_tenant: bool) -> LevelName:
+    """What `text` names; INVALID_NAME, naming `what` ("the lookup's name") and with the row
+    name rule in the hint, when the name (what follows `personal:`) breaks it. `from_tenant`:
+    the call runs in a tenant, from which the prefix reaches personal."""
+    part = personal_part(text)
+    name = text if part is None else part
+    validate_row_name(name, what)
+    return LevelName(name, personal=part is not None and from_tenant)
+
+
 def refuse_change(personal: bool, operation: str) -> None:
     """PERSONAL_READ_ONLY when `operation` would change one of personal's things, read from a
     tenant (`personal`)."""
@@ -81,3 +110,43 @@ def personal_catalog[C: Catalog](cls: type[C], upgrade: str) -> C | None:
             f"Bring it up to date: {upgrade} (a personal session opens it to write).",
         ) from None
     return catalog
+
+
+def level_catalog[C: Catalog](
+    cls: type[C], tenant: TenantContext, upgrade: str, *, personal: bool
+) -> C | None:
+    """The call's own `cls` catalog, or personal's when `personal` (`personal_catalog`); None
+    when that level has none yet. The caller closes it."""
+    return personal_catalog(cls, upgrade) if personal else cls.existing(tenant)
+
+
+@dataclass(frozen=True)
+class LevelRead[C: Catalog]:
+    """A level a list or a search reads: whether it is personal's, read from a tenant, and its
+    catalog, open (None when the level has none yet, or is left out: `left_out` says why)."""
+
+    personal: bool
+    catalog: C | None = None
+    left_out: HandlerError | None = None
+
+
+def read_levels[C: Catalog](
+    cls: type[C], tenant: TenantContext, upgrade: str
+) -> Iterator[LevelRead[C]]:
+    """Each level a list or a search from `tenant` reads: its own, then, from a tenant,
+    personal's. An outdated personal is left out (`left_out`, CATALOG_OUTDATED with the
+    command that brings it in), for the caller to say as a warning. Each catalog is open for
+    its turn only."""
+    for personal in (False, True) if from_tenant(tenant) else (False,):
+        catalog, left_out = None, None
+        try:
+            catalog = level_catalog(cls, tenant, upgrade, personal=personal)
+        except HandlerError as exc:
+            if not personal or exc.code != OUTDATED:
+                raise
+            left_out = exc
+        if catalog is None:
+            yield LevelRead(personal, None, left_out)
+            continue
+        with catalog:
+            yield LevelRead(personal, catalog)
