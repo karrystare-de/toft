@@ -5464,21 +5464,45 @@ netpath, pdftools, regextest, splitfile, xmltable).
 
 #### Settled when it was built (ticket 78)
 
-- **How an operation is made.** When the plugin loads, it reads each kit's `pyproject.toml` and
-  makes one handler class for it. The class's params are late (`toft.dispatch.LateParams`): the
+- **How an operation is made.** When the plugin loads, it reads the index of the kits and
+  makes one handler class for each. The class's params are late (`toft.dispatch.LateParams`): the
   kit's script is loaded when the operation is described, planned or run, and never before. A
   generic `toolkit.run` with an alias for each kit was the other way: it would have given all
   kits one tier, one place to run and one name in run history. The numbers are in PR 76.
 - **One bad kit breaks only itself.** A `[tool.kit]` that can't be read leaves its kit out, with
   a warning `toolkit.list` and `toft doctor` show. A script that can't be loaded is
   `KIT_BROKEN` when its operation is described or run, naming the exception's type and the line.
+- **One index, `toolkit/kits.json`**, holds what toft needs of each kit's `pyproject.toml`,
+  and what each plugin's extras are. `scripts/gen_kit_extras.py` writes it, and its `--check` in
+  CI refuses an old one. Every toft command starts from this one file: reading the kits'
+  183 files took about 80 ms of processor time a command, and the index takes 14. The index has each file's hash, and
+  toft compares it when it uses the kit, so an edited kit never runs by the old index
+  (`KIT_INDEX_STALE`, when its packages or its interface changed); `toolkit.list` and
+  `toft doctor` read the kits themselves, and name each that changed.
 - **What a kit says is shown, and not kept.** Its result, warnings and error message may hold
   data, so they are in the report alone. An error keeps its code, with the meaning and the hint
   that the kit's `ERRORS` table gives it. A param that holds data is marked `unrecorded`
   (regextest's lines).
+- **What a kit prints is the run's log**, in main as in a job: scrubbed of the profile's secret,
+  on stderr, never on stdout where `--json`'s document goes.
+- **An input is looked at again after the run.** toft can't keep a script from writing to a
+  file it may read, so one whose size, time or (up to 1 MiB) content changed fails the call
+  (`KIT_CHANGED_INPUT`), and nothing the kit wrote is moved.
 - **An output is refused before it is moved** (`KIT_OUTPUT_REFUSED`) when its name is one
-  storage would not take (`../x`, `CON`), when two are one file on Windows, or when it is a link
-  or lies outside the call's temp scope. Then none is moved.
+  storage would not take (`../x`, `CON`, `a:b`, one not in composed form) or holds the profile's
+  secret, when two are one file on Windows, or when it is a link, a hard link too, or lies
+  outside the call's temp scope. Then none is moved. The error says which by its place, since
+  history keeps it; the report's `file` has the name.
+- **A `.env` setting's range is the setting's alone.** Through toft, as on the kit's own
+  command line, it does not bind the argument the setting is the default of.
+- **A kit's platform names its settings**, so `vault.add`, `edit` and `import` refuse a setting
+  the kit has not (`SETTINGS_INVALID`). A connector's config says which settings its profiles
+  take with `ConnectorConfig.profile_settings()`; None leaves it to the plugin that uses one.
+- **A job's files are written one by one.** A job defers a `storage.write_file` for each. One
+  deferred `storage.write_files` can't take their place: only the kit knows its files' names,
+  and a grant for a folder allows `storage.write_file` alone, matched file by file. A file takes
+  main about 0.13 s, two thirds of it the record of its own run. In main a kit's files are one
+  call: 100 files take 1.4 s there, and 14.6 s as a job.
 - **Three kits need only `tzdata`** (cronexplain, epoch, tzconvert). Main has it on Windows
   alone, so they run in a runtime everywhere.
 - **Progress lines are not passed on yet**: a call's report comes when it ends.

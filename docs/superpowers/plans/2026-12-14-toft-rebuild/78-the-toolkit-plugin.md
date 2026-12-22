@@ -60,6 +60,18 @@ kit", "The toolkit plugin (`toft-toolkit`)", "The plugin catalog", "Catalogs"
     params such as `layout_scope`, `layout_dir` and `layout_name`.
   - In main there is no ticket to defer to, so a kit's files are moved by one
     `storage.write_files`. A job defers a `storage.write_file` for each.
+  - A job can't defer one `storage.write_files` instead. Only the kit knows its files' names, so
+    the plan can't grant them one by one, and a grant for a folder (`path_under`) allows
+    `storage.write_file` alone and is matched file by file. To allow more is to change what a
+    job may ask main to do, which is worth a ticket of its own. Measured: 100 files take 1.4 s in
+    main and 14.6 s as a job, 0.13 s a file (up to 0.4 s on a busy machine), two thirds of it
+    recording each write as a run.
+  - toft starts from one index, `toolkit/kits.json`, not from 183 `pyproject.toml` files. The
+    kits' part of a command's start fell from about 80 ms of processor time to 14. A kit
+    edited since is caught when it is used (its file's hash), by `toolkit.list` and by
+    `toft doctor`.
+  - An input the kit changed is found out after the run, not prevented: on neither system can
+    toft give a script it imports a file that it may read and not write.
   - `TOFT_KIT_CACHE` moves the cache of the `kit` command alone. Through toft it is always
     `toolkit:cache`.
   - No two kits clash today, so `[tool.uv] conflicts` is empty. The generator fills it.

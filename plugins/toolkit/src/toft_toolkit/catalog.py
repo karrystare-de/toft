@@ -118,8 +118,7 @@ class ShowParams(Params):
 
 
 class ShowKit(CatalogHandler):
-    """Show one kit: its files, its packages, the keys of its .env, what a vault profile gives
-    it and how it runs."""
+    """Show one kit: its files, packages and .env keys, what a profile gives it, how it runs."""
 
     name = "toolkit.show"
     params_cls = ShowParams

@@ -19,7 +19,7 @@ Plugin `toft-toolkit` (import `toft_toolkit`), module `toolkit`.
 | `toolkit.connector_schema` | main | S0 | List a platform's connector fields and settings; test the ones given (vault.add, vault.edit). |
 | `toolkit.doctor` | main | S0 | Look over the kits, each problem with its fix. It changes nothing. |
 | `toolkit.list` | main | S0 | List the kits: what each does, where it runs, and whether toft can run it yet. |
-| `toolkit.show` | main | S0 | Show one kit: its files, its packages, the keys of its .env, what a vault profile gives |
+| `toolkit.show` | main | S0 | Show one kit: its files, packages and .env keys, what a profile gives it, how it runs. |
 | `toolkit.verify` | main | S0 | Look over a bundle: its checksum, its .env and whether the kit has changed since. |
 | `toolkit.<kit>` | main or runtime | S0 or S1 | One for each kit, e.g. `toolkit.csvdoctor`; `toft toolkit list` lists them, with where each runs and whether toft can run it yet. |
 
@@ -80,7 +80,8 @@ packages can't be installed together get a runtime each, and the call says so.
 - **Output.** `--to-scope`, `--to-dir`, `--to-name` and `--if-exists`, as `toft files write`
   has them. `--to-name` names the kit's main file; its others (a log, a rejects file) keep
   the names the kit gives them. The kit writes in a temp scope, and its files are moved when
-  it is done, so a call that fails leaves none of them.
+  it is done, so a call that fails leaves none of them. toft moves a job's files one by one,
+  0.1 to 0.4 s each: 500 parts of a file take one to three minutes.
 - **Levels.** The files get the highest level among the inputs and the profile. A scope below
   it is refused, unless `--allow-classification` says otherwise.
 - `KIT_OUTPUT_REFUSED`: the kit made a file whose name storage doesn't take (`CON`, `a:b`, an
