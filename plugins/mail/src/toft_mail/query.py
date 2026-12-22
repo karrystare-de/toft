@@ -150,6 +150,15 @@ def validate_attachment(pattern: str | None) -> None:
         )
 
 
+def name_to_ask(name: str) -> str:
+    """An `attachment` that `name` is or matches, as it can be typed; empty for a name of
+    nothing."""
+    if name.strip() and name.isprintable() and len(name) <= MAX_PATTERN:
+        return name
+    typed = "".join(c.replace("[", "[[]") if c.isprintable() else "?" for c in name[:50])
+    return typed + "*" * (len(name) > 50) if name.strip() else ""
+
+
 def name_matches(name: str, pattern: str) -> bool:
     """Whether an attachment's `name` is or matches `pattern`, in any case: people type names,
     and Outlook shows `Report.PDF` as it came."""

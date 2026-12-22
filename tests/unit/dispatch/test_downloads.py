@@ -79,6 +79,7 @@ class GetAllParams(DownloadInto):
     of: tuple[str, ...] = field(default=(), metadata={"help": "What each is part of."})
     lost: tuple[str, ...] = field(default=(), metadata={"help": "Codes of what can't be listed."})
     fails: Mapping[str, str] = field(default_factory=dict, metadata={"help": "A name, a code."})
+    own_call: str | None = field(default=None, metadata={"help": "How one is asked for alone."})
 
     def each(self) -> list[tuple[str, str]]:
         return list(zip(self.calls_them, self.of or ("",) * len(self.calls_them), strict=True))
@@ -129,7 +130,8 @@ class GetAll(Handler):
 
         there = [There(n, None if n == "odd" else 10, of) for n, of in p.each()]
         lost = [HandlerError(ErrorCategory.EXTERNAL, c, "can't be listed", "-") for c in p.lost]
-        done.take(there, read, label=_of, told=_told, lost=lost)
+        alone = p.own_call and (lambda file: str(p.own_call).format(file.name))
+        done.take(there, read, label=_of, told=_told, own_call=alone or None, lost=lost)
         return done.outcome({"profile": "crm"}, LEVEL)
 
 
@@ -345,8 +347,13 @@ def test_a_thousand_kept_files_are_shown_and_the_rest_counted(s, monkeypatch):
 def test_a_name_that_can_be_no_file_s_says_which_and_the_others_come(s):
     res = get_all(s, "a", "CON", "\x1b[2Jnul.csv")
     assert codes(res) == ["INVALID_NAME"] and GetAll.got == ["a", "\x1b[2Jnul.csv"]
-    assert "`CON`" in res.errors[0].message and "to_name=" in res.errors[0].hint
+    assert "`CON`" in res.errors[0].message
     assert [f["source"] for f in res.report["files"]] == ["a", "?[2Jnul.csv"]
+    # `to_name` in the same call would be every file's
+    assert "call of its own" in res.errors[0].hint and "to_name='" in res.errors[0].hint
+    assert written(get_all(s, "CON", to_name="orders.csv")) == [("orders.csv", "CON")]
+    res = get_all(s, "a.csv", "CON", own_call="ask for {} alone", to_dir="b")
+    assert [e.hint for e in res.errors] == ["ask for CON alone"]
 
 
 def test_a_source_s_name_is_shown_with_nothing_that_moves_a_cursor():

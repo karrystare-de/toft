@@ -4,11 +4,16 @@ kind), and nothing is marked read (criterion 7)."""
 
 from __future__ import annotations
 
+import re
+from dataclasses import fields
+from datetime import UTC, datetime
+
 import pytest
 
 from toft.testing import failed, http_answer, inline_session, ok
 from toft_mail import MODULE
 from toft_mail.configs import MailConfig
+from toft_mail.params import DownloadParams, MessageParams
 
 from .conftest import add_owa
 from .graph_server import GRAPH
@@ -352,3 +357,60 @@ def test_a_call_looks_at_so_many_messages_for_so_long_and_no_more(server):
         server.on(slow, http_answer({"id": "A" * 3000}))
         error = failed(s.dispatch("mail.list", profile="ann"), "RESPONSE_TOO_LARGE")
         assert "max_page_bytes" in error.hint and "--since" in error.hint
+
+
+@pytest.mark.parametrize(
+    ("operation", "params", "says"),
+    [
+        ("mail.list", {}, "--since 7d"),
+        ("mail.list", {"since": "2026-12-01"}, "a later --since"),
+        ("mail.download", {"to_scope": "raw"}, "--messages"),
+        ("mail.download", {"to_scope": "raw", "messages": ("20261204-3fa9c1d2",)},
+         "fewer messages in one call (--messages)"),
+        ("mail.probe", {}, "Run it again"),
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    "code",
+    ["TOO_MANY_MESSAGES", "LIST_TOO_LONG", "RATE_LIMITED", "PAGE_LOOP", "RESPONSE_TOO_LARGE"],
+)
+def test_a_hint_names_only_options_the_operation_has(server, operation, params, says, code):
+    config = MailConfig(max_messages=3, max_list_s=30, max_page_bytes=5_000)
+    with inline_session(modules=(MODULE,), mail=config) as s:
+        ok(s.dispatch("storage.create", scope="raw", classification="internal"))
+        add_owa(s, "ann", connector={"retries": 1})
+        server.world.add(*(Mail(f"{n}") for n in range(4)))
+        at = server.path("mailFolders", "inbox")
+        page = {"id": "A", "displayName": "Inbox"}
+        match code:
+            case "LIST_TOO_LONG":
+                server.on(at, http_answer(b"", 503, retry_after="40"), http_answer(page))
+            case "RATE_LIMITED":
+                server.on(at, http_answer(b"", 429))
+            case "RESPONSE_TOO_LARGE":
+                server.on(at, http_answer({"id": "A" * 6000}))
+            case "PAGE_LOOP":
+                link = f"{GRAPH}{_messages(server)}?$skiptoken=1"
+                server.on(_messages(server), http_answer({"value": [], "@odata.nextLink": link}))
+        if operation == "mail.probe":
+            if code in ("TOO_MANY_MESSAGES", "PAGE_LOOP"):
+                return  # it asks for no messages
+            operation, params = "vault.test", {"name": "ann"}
+        else:
+            params = {"profile": "ann", **params}
+        hint = failed(s.dispatch(operation, **params), code).hint
+    taken = DownloadParams if operation == "mail.download" else MessageParams
+    options = {field.name for field in fields(taken)} if operation != "vault.test" else set()
+    assert set(re.findall(r"--([a-z_]+)", hint)) <= options
+    assert says in hint or (code == "RATE_LIMITED" and says == "Run it again")
+
+
+def test_a_mailbox_too_large_is_read_the_way_the_hint_says(server):
+    with inline_session(modules=(MODULE,), mail=MailConfig(max_messages=3)) as s:
+        add_owa(s, "ann")
+        server.world.add(*(Mail(f"{n}") for n in range(4)))
+        now = datetime.now(UTC).isoformat()
+        server.world.add(Mail("new", received=now))
+        hint = failed(s.dispatch("mail.list", profile="ann"), "TOO_MANY_MESSAGES").hint
+        (since,) = re.findall(r"--since (\w+)", hint)
+        assert subjects(s, since=since) == ["new"]

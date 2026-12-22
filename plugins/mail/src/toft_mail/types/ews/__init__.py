@@ -44,6 +44,7 @@ from toft_mail.types.ews import guarded
 if TYPE_CHECKING:
     from toft_mail.configs import MailConfig
     from toft_mail.engines import EwsProfile
+    from toft_mail.errors import EwsErrors
 
 MESSAGES_A_PAGE = 100  # as many as exchangelib asks for by their ids at once
 FOLDERS_A_PAGE = 500
@@ -66,14 +67,19 @@ class EwsMailbox:
     """`toft_mail.mailbox.Mailbox` over exchangelib, its times measured by `clock`."""
 
     def __init__(
-        self, profile: EwsProfile, password: str, config: MailConfig, clock: Clock
+        self,
+        profile: EwsProfile,
+        password: str,
+        *,
+        own: EwsErrors,
+        config: MailConfig,
+        clock: Clock,
     ) -> None:
         settings = profile.settings
-        self._profile, self._config, self._clock = profile.name, config, clock
-        self._tick = pace(clock, config.max_list_s, errors.list_too_long(profile.name, config))
-        self._watch = guarded.Watch(
-            settings.site, errors.EwsErrors(profile.name), profile.config.timeout_s
-        )
+        self._profile, self._own = profile.name, own
+        self._config, self._clock = config, clock
+        self._tick = pace(clock, config.max_list_s, own.list_too_long(config))
+        self._watch = guarded.Watch(settings.site, own, profile.config.timeout_s)
         try:
             self._account = guarded.connected(
                 self._watch, settings.mailbox, settings.user, password
@@ -266,13 +272,13 @@ class EwsMailbox:
         """The error for what exchangelib raised, by its type: its words are the server's."""
         from exchangelib import errors as theirs
 
-        own, name, status = self._watch.errors, type(exc).__name__, self._watch.status
+        own, name, status = self._own, type(exc).__name__, self._watch.status
         ours = isinstance(exc, (guarded.Unfamiliar, ImportError))
         if ours or (not self._watch.sent and isinstance(exc, (AttributeError, TypeError))):
             return self._unfamiliar(exc)  # it was called as another version of it is
         match exc:
             case guarded.NoLastPage():
-                return errors.no_last_page(self._profile, place)
+                return own.no_last_page(place)
             case _ if 300 <= status < 400:
                 return own.redirected(place, status, "POST")
             case _ if status not in (0, 200, 401, 500):  # a fault of Exchange's comes with 500

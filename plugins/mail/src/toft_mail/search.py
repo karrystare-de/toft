@@ -47,6 +47,7 @@ class Wanted:
     since: datetime | None
     query: Query | None
     days: tuple[Day, ...]  # the messages named one by one
+    by_name: bool  # whether the operation takes messages so
 
     @classmethod
     def of(cls, params: MessageParams) -> Wanted:
@@ -60,7 +61,20 @@ class Wanted:
             )
         validate_attachment(getattr(params, "attachment", None))
         since, query = parse_since(params.since), parse_query(params.query)
-        return cls(params.folder, since, query, named_days(messages))
+        by_name = hasattr(params, "messages")
+        return cls(params.folder, since, query, named_days(messages), by_name)
+
+    @property
+    def fewer(self) -> str:
+        """How the call may ask for fewer messages, in options it has: a hint's sentence, with no
+        full stop."""
+        if self.days:
+            return "Name fewer messages in one call (--messages)"
+        new = "Look at new messages only (--since 7d)"
+        if self.since is not None:
+            new = "Look at newer messages only (a later --since)"
+        names = ", or name them (--messages, as toft mail list shows them)"
+        return new + (names if self.by_name else "")
 
 
 @dataclass(frozen=True)
@@ -145,7 +159,9 @@ class Search:
         for message in self._box.messages(folder, since=since, until=until):
             self.looked += 1
             if self.looked > (most := self._config.max_messages):
-                raise errors.too_many_messages(self._profile, self._wanted.folder, most)
+                raise errors.too_many_messages(
+                    self._profile, self._wanted.folder, most, self._wanted.fewer
+                )
             if message.key not in seen:
                 seen.add(message.key)
                 yield message

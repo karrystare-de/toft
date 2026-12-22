@@ -58,7 +58,8 @@ def test_every_verb_reads_it_with_one_download(s, server, verb):
 
 def test_more_than_one_match_is_refused_with_all_of_them(s, server):
     error = failed(fetch(s, attachment="*.csv"), "MULTIPLE_FILES")
-    assert "2 files: orders.csv (Orders June), orders.csv (Orders May)" in error.message
+    assert "2 files: orders.csv (Orders June, 2026" in error.message
+    assert "orders.csv (Orders May, 2026" in error.message and "--messages" in error.hint
     assert "mail.download" in error.hint and "files.fetch_all" in error.hint
     assert not [a for a in server.asked if a.endswith("$value")], "none was read"
 

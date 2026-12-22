@@ -9,6 +9,7 @@ reaches. All of them only read: nothing in the mailbox is marked read, moved, an
 from __future__ import annotations
 
 import difflib
+import re
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from itertools import islice
@@ -41,8 +42,8 @@ from toft_mail.params import (
     ProbeParams,
     SourceParams,
 )
-from toft_mail.query import label_of
-from toft_mail.search import Gathered, Search, Wanted
+from toft_mail.query import label_of, name_to_ask
+from toft_mail.search import Found, Gathered, Search, Wanted
 from toft_mail.settings import OwaSettings
 
 if TYPE_CHECKING:
@@ -129,7 +130,7 @@ class List(Handler):
         p: MessageParams = request.params
         profile = job_profile(p.profile, self.context, read_profile)
         wanted = Wanted.of(p)
-        with opened(profile, self.context) as box:
+        with opened(profile, self.context, wanted.fewer) as box:
             search = Search(box, profile.name, wanted, _config(self))
             found = list(islice(search.messages(), SHOWN_MESSAGES + 1))
             unknown: list[HandlerError] = []
@@ -227,17 +228,19 @@ class Download(Handler):
             max_bytes=config.max_download_bytes,
             last=LAST,
         )
-        with opened(profile, self.context) as box:
+        with opened(profile, self.context, wanted.fewer) as box:
             search = Search(box, profile.name, wanted, config)
             got = search.gather(p.attachment)
             if not got.files and not got.lost:
                 raise _no_attachment(p, wanted, got, search)
-            delivery.refuse_many([f.told for f in got.files])
+            one = _named_alone(got.files[0]) if got.files else ""
+            delivery.refuse_many([_told_apart(f) for f in got.files], one)
             done.take(
                 got.files,
                 lambda f, sink, room: box.read(f.message, f.attachment, sink, room),
                 label=lambda f: f.label,
                 told=lambda f: f.told,
+                own_call=lambda f: _own_call(p, f),
                 lost=got.lost,
             )
         report = {"profile": p.profile, "folder": p.folder, "messages": got.messages}
@@ -302,7 +305,40 @@ def _as_typed(params: MessageParams) -> Iterator[str]:
     yield word(params.profile)
     for name in ("folder", "since", "query"):
         if (value := getattr(params, name)) is not None:
-            yield f"--{name} {word(value)}"
+            yield _option(name, value)
+
+
+def _option(name: str, value: str) -> str:
+    """`--query invoice`; `--query=-x` for a value that would be taken for an option."""
+    return f"--{name}{'=' if value.startswith('-') else ' '}{word(value)}"
+
+
+def _told_apart(found: Found) -> str:
+    """An attachment as a call can name it: its name, and its message's subject and label."""
+    subject = cut(found.message.subject) or "no subject"
+    return f"{cut(found.name)} ({subject}, {label_of(found.message)})"
+
+
+def _named_alone(found: Found) -> str:
+    """The options that mean this attachment and no other, empty for one with no name."""
+    asked = name_to_ask(found.name)
+    return asked and f"--messages {label_of(found.message)} {_option('attachment', asked)}"
+
+
+def _own_call(params: DownloadParams, found: Found) -> str:
+    """The hint for an attachment whose name no file can have, among others."""
+    options = _named_alone(found)
+    if not options:
+        return "It has no name to ask for it by: save it from the message itself, in Outlook."
+    ending = re.search(r"\.[A-Za-z0-9]{1,10}$", found.name)
+    into = _option("to-scope", params.to_scope)
+    if params.to_dir:
+        into += f" {_option('to-dir', params.to_dir)}"
+    return (
+        "Bring it in a call of its own, under another name: toft mail download "
+        f"{word(params.profile)} {_option('folder', params.folder)} {options} {into} --to-name "
+        f"attachment{ending[0] if ending else ''}"
+    )
 
 
 def _asked(params: MessageParams, wanted: Wanted) -> str:

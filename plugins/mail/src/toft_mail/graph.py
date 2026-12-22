@@ -30,6 +30,7 @@ from toft.core.errors import HandlerError
 from toft.dispatch.http import Answer, Body, Call, HttpClient
 from toft_mail import errors
 from toft_mail.configs import MailConfig
+from toft_mail.errors import MailErrors
 from toft_mail.mailbox import (
     Attachment,
     Clock,
@@ -74,11 +75,13 @@ class GraphMailbox:
         address: str,
         *,
         server: str,
+        own: MailErrors,
         config: MailConfig,
         clock: Clock,
     ) -> None:
-        self._client, self._server, self._config, self._clock = client, server, config, clock
-        self._tick = pace(clock, config.max_list_s, errors.list_too_long(client.profile, config))
+        self._client, self._server, self._own = client, server, own
+        self._config, self._clock = config, clock
+        self._tick = pace(clock, config.max_list_s, own.list_too_long(config))
         self._user = f"/users/{quote(address, safe='')}"
         self._along = True  # whether a list of messages brings their attachments
 
@@ -198,7 +201,7 @@ class GraphMailbox:
                 raise errors.unreadable(self._profile, place, "has a next page that is no address")
             target = self._client.same_site(link, target, place, "a next page")
             if target in seen or len(seen) >= MAX_PAGES:
-                raise errors.no_last_page(self._profile, place)
+                raise self._own.no_last_page(place)
 
     def _get(self, target: str, place: str) -> Mapping[str, Any]:
         def whole(answer: Answer, body: Body) -> bytes:

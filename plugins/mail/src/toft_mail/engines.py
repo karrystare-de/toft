@@ -43,24 +43,29 @@ def clock() -> float:
     return time.monotonic()
 
 
-def open_ews(profile: EwsProfile, password: str, config: MailConfig) -> Mailbox:
+def open_ews(profile: EwsProfile, password: str, config: MailConfig, fewer: str | None) -> Mailbox:
     """An `ews` job's mailbox."""
     from toft_mail.types.ews import EwsMailbox
 
-    return EwsMailbox(profile, password, config, clock)
+    return EwsMailbox(
+        profile, password, own=errors.EwsErrors(profile.name, fewer), config=config, clock=clock
+    )
 
 
 @contextmanager
-def opened(profile: MailProfile, context: HandlerContext) -> Iterator[Mailbox]:
+def opened(
+    profile: MailProfile, context: HandlerContext, fewer: str | None = None
+) -> Iterator[Mailbox]:
     """The mailbox of a job's profile. The secret is read here (answered from the ticket); the
-    sign-in goes out with the first request. It is closed however the block ends."""
+    sign-in goes out with the first request. It is closed however the block ends. `fewer` is how
+    the call may ask for fewer messages (`errors.MailErrors`)."""
     config = context.config
     assert isinstance(config, MailConfig)
     secret = profiles.job_secret(profile.name, context) or ""
     if isinstance(profile.settings, OwaSettings):
-        box: Mailbox = _graph(profile, profile.settings, secret, context, config)
+        box: Mailbox = _graph(profile, profile.settings, secret, context, config, fewer)
     else:
-        box = open_ews(profile, secret, config)
+        box = open_ews(profile, secret, config, fewer)
     try:
         yield box
     finally:
@@ -73,8 +78,9 @@ def _graph(
     secret: str,
     context: HandlerContext,
     config: MailConfig,
+    fewer: str | None,
 ) -> GraphMailbox:
-    transport = open_transport()
+    transport, own = open_transport(), errors.GraphErrors(profile.name, settings, fewer)
 
     def refused(answer: NoToken) -> HandlerError:
         return errors.token_refused(profile.name, settings.login, answer)
@@ -87,7 +93,7 @@ def _graph(
         secret,
         context,
         site=settings.graph,
-        errors=errors.GraphErrors(profile.name, settings),
+        errors=own,
         transport=transport,
         access=access,
         headers=(IMMUTABLE_IDS,),
@@ -96,6 +102,7 @@ def _graph(
         client,
         settings.mailbox,
         server=settings.server,
+        own=own,
         config=config,
         clock=transport.clock,
     )

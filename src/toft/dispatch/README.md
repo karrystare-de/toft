@@ -889,7 +889,8 @@ class Remote(FetchHandler):
   what set it (`classification_origin`), not a temp scope.
 - **One file.** The download calls `delivery.refuse_many(names)` before it reads a byte:
   `MULTIPLE_FILES` lists up to 20 of the files and says to `download` them, then read them
-  together with a name pattern.
+  together with a name pattern. Where a name alone may mean two files, `refuse_many(names, one)`
+  also gives the options that mean one.
 - A remote name is no template and no pattern: `{`, `}`, `[` and `]` in it become `_` where
   the file is kept.
 
@@ -1048,7 +1049,9 @@ gives `take` a `label`, what each file is part of. It goes into the file's name 
 extension (`invoice_LABEL.pdf`), in every call and not only in one that matches both: `skip` knows
 a file by its name. `told` is then what a person reads as its source (the message's subject and the
 file's name), and `lost` the errors of what the source could not list, which fail the call as a
-file's do.
+file's do. A `to_name` is every file's of a call, so one whose name no file can have (`CON.pdf`)
+needs a call of its own among others: `own_call(file)` is the hint that gives it, in the
+operation's options.
 
 A dry run's report has `would_write`, one row a file with the same `source`, `to_scope`,
 `to_dir` and `to_name` (`downloads.would_write(request, sources)`). A server may name its file

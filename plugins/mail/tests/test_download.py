@@ -252,7 +252,7 @@ def test_a_name_no_file_can_have_fails_alone(s, server, ann, raw):
     server.world.add(Mail("m", [*(File(n) for n in bad), File("ok.csv")]))
     res = download(s)
     assert res.status is Status.PARTIAL and codes(res) == ["INVALID_NAME"] * len(bad)
-    assert "to_name=" in res.errors[0].hint and "CON (m)" in res.errors[2].message
+    assert "CON (m)" in res.errors[2].message and "to_name=" not in res.errors[2].hint
     assert len(names(res)) == 1
     alone = download(s, attachment="CON", to_name="c.txt", to_dir="b")
     assert names(ok(alone)) == ["c.txt"], "the call names it itself"

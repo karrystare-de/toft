@@ -101,10 +101,36 @@ def _access_denied(profile: str, settings: OwaSettings, said: str) -> HandlerErr
 
 
 class MailErrors(HttpErrors):
-    """What goes wrong between a job and a mail server of either kind."""
+    """What goes wrong between a job and a mail server of either kind. `fewer` is how the call
+    may ask for fewer messages, in options it has (`search.Wanted.fewer`); None for one that asks
+    for none, a probe."""
 
     module = "mail"
-    less = "Ask for fewer messages (--since 7d)"
+
+    def __init__(self, profile: str, fewer: str | None = None) -> None:
+        super().__init__(profile)
+        self.fewer, self.less = fewer, fewer or "Run it again"
+
+    def _again(self, said: str) -> str:
+        """`said`, a sentence, and how to ask for fewer messages."""
+        return said if self.fewer is None else f"{said} {self.fewer}."
+
+    def list_too_long(self, config: MailConfig) -> HandlerError:
+        return outside(
+            "LIST_TOO_LONG",
+            f"profile {self.profile!r}: finding the messages took longer than {config.max_list_s} "
+            "seconds",
+            f"{self.less}, or raise the mail config's `max_list_s`.",
+        )
+
+    def no_last_page(self, place: str) -> HandlerError:
+        """PAGE_LOOP: a page the server had given before, or more than any mailbox has."""
+        return outside(
+            "PAGE_LOOP",
+            f"profile {self.profile!r}: the server gives page after page of {place}, and never "
+            "the last",
+            self._again("Run it again; it may be over by then."),
+        )
 
     def too_large(self, place: str, limit: int, raised_by: str | None) -> HandlerError:
         if raised_by == "max_download_bytes":  # `limit` is what the call had left
@@ -118,8 +144,8 @@ class GraphErrors(MailErrors):
     server = "Microsoft Graph"
     setting = "graph_url"
 
-    def __init__(self, profile: str, settings: OwaSettings) -> None:
-        super().__init__(profile)
+    def __init__(self, profile: str, settings: OwaSettings, fewer: str | None = None) -> None:
+        super().__init__(profile, fewer)
         self._settings = settings
 
     def status_refused(self, place: str, status: int, *, login: bool) -> HandlerError:
@@ -139,8 +165,7 @@ class GraphErrors(MailErrors):
             return outside(
                 "RATE_LIMITED",
                 said,
-                "It takes no more requests for now: run it again in a few minutes, for fewer "
-                "messages (--since 7d).",
+                self._again("It takes no more requests for now: run it again in a few minutes."),
             )
         if status >= 500:
             return outside(
@@ -178,7 +203,7 @@ class EwsErrors(MailErrors):
                 "RATE_LIMITED",
                 f"profile {self.profile!r}: {self.server} takes no more requests of its user "
                 "for now",
-                "Run it again in a few minutes, for fewer messages (--since 7d).",
+                self._again("Run it again in a few minutes."),
             )
         if status >= 500:
             return outside(
@@ -284,30 +309,11 @@ def messages_not_found(profile: str, folder: str, labels: Sequence[str]) -> Hand
     )
 
 
-def too_many_messages(profile: str, folder: str, most: int) -> HandlerError:
+def too_many_messages(profile: str, folder: str, most: int, fewer: str) -> HandlerError:
     return outside(
         "TOO_MANY_MESSAGES",
         f"profile {profile!r}: `{folder}` holds more than {most:_} messages to look through",
-        "Look at the new ones only (--since 30d), or name the messages (--messages, as toft mail "
-        "list shows them); or raise the mail config's `max_messages`.",
-    )
-
-
-def list_too_long(profile: str, config: MailConfig) -> HandlerError:
-    return outside(
-        "LIST_TOO_LONG",
-        f"profile {profile!r}: finding the messages took longer than {config.max_list_s} seconds",
-        "Look at the new ones only (--since 7d), or name the messages (--messages); or raise the "
-        "mail config's `max_list_s`.",
-    )
-
-
-def no_last_page(profile: str, place: str) -> HandlerError:
-    """PAGE_LOOP: a page the server had given before, or more than any mailbox has."""
-    return outside(
-        "PAGE_LOOP",
-        f"profile {profile!r}: the server gives page after page of {place}, and never the last",
-        "Run it again; if it goes on, look at the new messages only (--since 7d).",
+        f"{fewer}, or raise the mail config's `max_messages`.",
     )
 
 

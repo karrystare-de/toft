@@ -279,12 +279,13 @@ class Delivery:
         files.planned_name(self.request.params, self.request, name)
         return name
 
-    def refuse_many(self, names: Sequence[str]) -> None:
+    def refuse_many(self, names: Sequence[str], one: str = "") -> None:
         """MULTIPLE_FILES, listing them, when the call would download more than one file
         (`names`: the source's names of all of them) for a shortcut, which reads one table.
-        A plain download takes any number. Call it before the first byte is read."""
+        `one` is what names the first alone, in the operation's own options. A plain download
+        takes any number. Call it before the first byte is read."""
         if self._shortcut and len(names) > 1:
-            raise self._many(names)
+            raise self._many(names, one)
 
     def already_there(
         self, names: Sequence[str], sources: Sequence[str] | None = None
@@ -355,16 +356,16 @@ class Delivery:
             source_name=source_name if source is None else source,
         )
 
-    def _many(self, names: Sequence[str]) -> HandlerError:
+    def _many(self, names: Sequence[str], one: str = "") -> HandlerError:
         operation = self.request.operation
         many = f"{len(names)} files: {listed(names)}" if names else "more"
         return HandlerError(
             ErrorCategory.INVALID_INPUT,
             "MULTIPLE_FILES",
             f"a fetch reads one file, and this one matches {many}",
-            f"Name one of them; or download them all into a scope ({operation} with "
-            "to_scope=SCOPE), then read them together: files.fetch_all with that scope and a "
-            "name pattern (name='orders_*.csv').",
+            f"Name one of them{one and f' ({one})'}; or download them all into a scope "
+            f"({operation} with to_scope=SCOPE), then read them together: files.fetch_all with "
+            "that scope and a name pattern (name='orders_*.csv').",
         )
 
 
@@ -377,6 +378,9 @@ class SourceFile(Protocol):
 
     @property
     def size(self) -> int | None: ...
+
+
+_OWN_CALL = "Bring it in a call of its own, which gives it another name: to_name='orders.csv'."
 
 
 def _name(file: SourceFile) -> str:
@@ -413,13 +417,16 @@ class Downloading:
         *,
         label: Callable[[F], str] | None = None,
         told: Callable[[F], str] | None = None,
+        own_call: Callable[[F], str] | None = None,
         lost: Sequence[HandlerError] = (),
     ) -> None:
         """Download `sources`: `read(file, sink, room)` writes one into `sink`, `room` bytes at
         most, and gives its size. What can be known of them all is refused before the first
         byte: two of one name, the ones already in the scope, and too many or too much of the
         rest. `label` says what a file is part of, where names alone don't tell files apart
-        (`Delivery.named`), and `told` how a person knows it (default: its name). `lost` is why
+        (`Delivery.named`), and `told` how a person knows it (default: its name). `own_call` is
+        the hint for one whose name no file can have, and which the call's others keep from a
+        `to_name` of its own: the call that brings it alone, under another name. `lost` is why
         the source could not say what else there is: each fails the call as a file does."""
         self._matched, self._one_only = len(sources), len(sources) + len(lost) == 1
         said = told or _name
@@ -430,6 +437,8 @@ class Downloading:
             try:
                 named.append((file, self._name(file, said(file), label(file) if label else "")))
             except HandlerError as exc:
+                if not self._one_only:
+                    exc.hint = own_call(file) if own_call else _OWN_CALL
                 self._keep(exc)
         there = self._delivery.already_there([n for _, n in named], [said(f) for f, _ in named])
         self._kept = len(there)
