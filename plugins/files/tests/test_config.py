@@ -14,7 +14,7 @@ RUNTIME_ONLY = {"openpyxl", "defusedxml"}  # what files' extras install for the 
 
 
 def test_files_is_a_first_party_plugin_with_its_config():
-    assert modules.FIRST_PARTY == ("dataset", "files")
+    assert "files" in modules.FIRST_PARTY  # test_first_party checks the whole list
     assert MODULE.name == "files" and MODULE.config_cls is FilesConfig
     assert sorted(h.name for h in MODULE.handlers) == [
         "files.fetch_all",

@@ -356,3 +356,11 @@ def _scrubber(secrets: frozenset[str]) -> Scrubber:
 def redact(text: str, secrets: Iterable[str] = ()) -> str:
     """`text` with `secrets`, and whatever looks like a secret, replaced (see the module)."""
     return _scrubber(frozenset(secrets)).scrub(text)
+
+
+def holds_credential(text: str) -> bool:
+    """Whether `text` holds what `redact` hides from any output: a URL with a login, an Oracle
+    user/password@host, a connection string, `password=...`, a bearer token, or a token known
+    by its shape (GitHub's, Slack's, an AWS key id, a JWT, `sk-...`; ticket 38's rule). What
+    keeps text it was given (a profile's settings, a lookup) refuses such text instead."""
+    return redact(text) != text

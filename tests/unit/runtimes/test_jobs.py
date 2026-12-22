@@ -102,7 +102,11 @@ def test_a_job_writes_its_grant_record_as_it_starts_and_its_end_once(make_d, d, 
         # a lock file, and SQLite's shared-memory index (no rows; Windows locks it while
         # another connection is open), hold nothing written
         if path.is_file() and path.suffix != ".lock" and not path.name.endswith("-shm"):
-            assert b'"plugin_versions"' not in path.read_bytes(), path
+            try:
+                held = path.read_bytes()
+            except FileNotFoundError:  # gone since it was listed (a checkpointed -wal)
+                continue
+            assert b'"plugin_versions"' not in held, path
     # its session lists it, running; another session sees it too
     listed = ok(make_d().dispatch("sessions.list"))["sessions"]
     (mine,) = [s for s in listed if s["token"] == d.session_id]

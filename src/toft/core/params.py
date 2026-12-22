@@ -239,12 +239,12 @@ def _taken(value: Any, annotation: Any, *, from_cli: bool) -> Any:
     when it nests deeper than `MAX_NESTING`, before anything walks it."""
     if from_cli:
         value = cli_value(value, annotation)
-    if _nested_too_deep(value):
+    if nested_too_deep(value):
         raise _TooDeep
     return value
 
 
-def _nested_too_deep(value: Any) -> bool:
+def nested_too_deep(value: Any) -> bool:
     """Whether `value` nests more than `MAX_NESTING` lists, tuples, sets, mappings or configs,
     one inside another. Found a level at a time, never by recursing, so a value that holds
     itself is too deep too."""
@@ -255,6 +255,25 @@ def _nested_too_deep(value: Any) -> bool:
             return False
         level = [item for v in level for item in _held(v)]
     return True
+
+
+def too_deep(cls: type[Params], key: str) -> HandlerError:
+    """INVALID_PARAMS for `key` of `cls` nested deeper than `MAX_NESTING`, in `parse`'s
+    words: for a value an operation reads from a param's text (JSON it was given as text),
+    which `parse` checked as text. Check it with `nested_too_deep`."""
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_PARAMS",
+        f"{cls.__name__}: `{key}`: {_TOO_DEEP}",
+        hint=_too_deep_fix(key),
+    )
+
+
+def _too_deep_fix(key: str) -> str:
+    return (
+        f"Give `{key}` at most {MAX_NESTING} lists or mappings one inside another; keep data "
+        "nested deeper in a file."
+    )
 
 
 def _held(value: Any) -> Iterable[Any]:
@@ -453,10 +472,7 @@ def parse[P: Params](
                 value = _taken(value, hints[key], from_cli=from_cli and words)
             except _TooDeep:
                 problems.append(f"`{key}`: {_TOO_DEEP}")
-                fixes.append(
-                    f"Give `{key}` at most {MAX_NESTING} lists or mappings one inside another; "
-                    "keep data nested deeper in a file."
-                )
+                fixes.append(_too_deep_fix(key))
                 continue
             value = as_declared(value, hints[key])
             if matches_type(value, hints[key]):
@@ -511,7 +527,8 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
     for f in dataclasses.fields(params):
         value = getattr(params, f.name)
         if f.metadata.get("unrecorded") and value is not None:
-            kept[f.name] = f"<{len(value)} not recorded>"
+            count = len(value) if hasattr(value, "__len__") else 1  # a number is one
+            kept[f.name] = f"<{count} not recorded>"
         elif f.metadata.get("names_only") and isinstance(value, Mapping):
             kept[f.name] = sorted(_name_only(k) for k in value)
         else:

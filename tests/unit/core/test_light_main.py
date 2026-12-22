@@ -107,7 +107,7 @@ def no_drivers() -> Iterator[None]:
             modules.MODULES = built
 
 
-def test_plugins_import_without_drivers(no_drivers, capsys, monkeypatch):
+def test_plugins_import_without_drivers(no_drivers, capsys):
     packages = _plugin_packages(ROOT)
     assert "toft_echo" in [p.name for p in packages]  # internal plugins count too
     specs = []
@@ -127,7 +127,9 @@ def test_plugins_import_without_drivers(no_drivers, capsys, monkeypatch):
     # registers its first-party plugins): their groups, and each one's operations
     from toft import modules
 
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, *specs), raising=False)
+    # set here, never with monkeypatch: the root conftest's monkeypatch is undone after
+    # no_drivers, and would put back the MODULES built from the fresh plugins
+    modules.MODULES = (*modules.MANAGING, *specs)
     capsys.readouterr()
     assert main(["_complete", ""]) == 0
     offered = capsys.readouterr().out.split()

@@ -6,7 +6,6 @@ The text is the owner's: run history keeps its length only, and no refusal repea
 
 from __future__ import annotations
 
-import unicodedata
 from dataclasses import dataclass, field
 
 from toft.artifacts import fields
@@ -16,10 +15,11 @@ from toft.artifacts.filters import FilterParams, Narrow, known_types
 from toft.artifacts.levels import Found, Levels, Where
 from toft.artifacts.reads import Read
 from toft.contracts import Issue
+from toft.core import search
 from toft.core.errors import HandlerError
+from toft.core.search import HIGHLIGHT
 from toft.dispatch import Request
 
-HIGHLIGHT = "**"  # around each matched word of a snippet: **revenue**
 EXAMPLE = 'toft artifacts search "q3 revenue"'
 
 
@@ -37,34 +37,21 @@ class SearchParams(FilterParams):
 
 
 def fts_query(text: str) -> str:
-    """`text` as an FTS5 query that holds no syntax: each word a quoted phrase with its `"`
-    doubled, so `NEAR`, `-x`, `a*`, `name:x` and a lone `"` are plain words, and FTS5 needs
-    every word to match. A character that shows nothing (a control character) separates
-    words, as the tokenizer would; the text is read in NFC, as artifacts keep theirs.
-    INVALID_PARAMS when no word is left.
+    """`text` as an FTS5 query that holds no syntax (`toft.core.search.fts_query`), the text
+    read in NFC, as artifacts keep theirs.
 
     A word that casefolds to other letters than its lower case (`Straße` to `strasse`) may
     also match casefolded in the names' `name_key`, so a name matches both ways, as `find`
     compares names; the index folds case letter by letter, so `STRASSE` finds `Straße`'s
-    key already.
-
-    Ported from debox dc3289409f21, `debox.state.sqlite.fts_query`."""
-    shown = "".join(c if c.isprintable() else " " for c in unicodedata.normalize("NFC", text))
-    words = shown.split()
-    if not words:
-        raise fields.invalid("there is no text to search for", f"Pass the words: {EXAMPLE}")
-    return " AND ".join(_word(word) for word in words)
+    key already."""
+    return search.fts_query(text, EXAMPLE, term=_word)
 
 
 def _word(word: str) -> str:
-    typed, key = _phrase(word), fields.name_key(word)
+    typed, key = search.phrase(word), fields.name_key(word)
     if key == word.lower():
         return typed
-    return f"({typed} OR name_key : {_phrase(key)})"
-
-
-def _phrase(word: str) -> str:
-    return '"' + word.replace('"', '""') + '"'
+    return f"({typed} OR name_key : {search.phrase(key)})"
 
 
 def snippet(hit: SearchHit) -> str:
@@ -87,7 +74,7 @@ class Search(Read):
 
     def run(self, levels: Levels, p: SearchParams, r: Request) -> Report:
         query = fts_query(p.text)
-        fields.check_limit(p.limit)
+        search.check_limit(p.limit)
         narrow = Narrow.of(p, known_types(self.context.dispatcher), levels.from_tenant)
         found: list[tuple[SearchHit, Found]] = []
         for at in levels.readable(narrow.level):

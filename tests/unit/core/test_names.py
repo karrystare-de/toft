@@ -1,5 +1,6 @@
 """toft.core.names: the rule a scope segment (and so a runtime's name) follows, the tenant
-name rule, and Windows' rule for a file or folder name. Storage, the runtimes module, tenants
+name rule, the rule a catalog row's name follows, and Windows' rule for a file or folder
+name. Storage, the runtimes module, tenants
 and the planner validate names with them, so there is one rule of each."""
 
 from __future__ import annotations
@@ -196,3 +197,20 @@ def test_the_windows_name_rule_states_the_whole_rule():
     rule = names.WINDOWS_NAME_RULE
     assert names.RESERVED_TEXT in rule and "255 bytes" in rule
     assert "dot or space at the end" in rule and '\\ < > : " | ? *' in rule
+
+
+@pytest.mark.parametrize("name", ["currency", "aux.codes", "x.", "con", "nul.txt", "a" * 100])
+def test_a_row_name_follows_the_pattern_alone_since_it_is_no_file(name):
+    assert names.validate_row_name(name, "the lookup's name") == name
+
+
+@pytest.mark.parametrize("name", ["", "Bad", "a b", "-x", ".x", "a/b", "a" * 101, 7])
+def test_a_row_name_that_breaks_the_pattern_is_refused_with_it_in_the_hint(name):
+    with pytest.raises(HandlerError) as raised:
+        names.validate_row_name(name, "the lookup's name")
+    e = raised.value
+    assert (e.code, e.category) == ("INVALID_NAME", ErrorCategory.INVALID_INPUT)
+    assert e.message.startswith("the lookup's name ")
+    assert names.ROW_NAME_RULE in e.hint and "Windows" not in e.hint
+    if isinstance(name, str) and name:
+        assert name not in e.message  # what was typed may be anything

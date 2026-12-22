@@ -8,6 +8,7 @@ members = [
     "toft-dataset",
     "toft-echo",
     "toft-files",
+    "toft-lookups",
 ]
 
 [[package]]
@@ -1462,6 +1463,7 @@ main = [
     { name = "keyring" },
     { name = "toft-dataset" },
     { name = "toft-files" },
+    { name = "toft-lookups" },
 ]
 notebook = [
     { name = "ipykernel" },
@@ -1488,6 +1490,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=17,<27" },
     { name = "toft-dataset", marker = "extra == 'main'", editable = "plugins/dataset" },
     { name = "toft-files", marker = "extra == 'main'", editable = "plugins/files" },
+    { name = "toft-lookups", marker = "extra == 'main'", editable = "plugins/lookups" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
 ]
 provides-extras = ["main", "notebook"]
@@ -1563,6 +1566,18 @@ requires-dist = [
     { name = "toft", editable = "." },
 ]
 provides-extras = ["run", "excel", "xml"]
+
+[[package]]
+name = "toft-lookups"
+version = "0.1.0"
+source = { editable = "plugins/lookups" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "tornado"
