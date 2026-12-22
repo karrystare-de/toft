@@ -5038,7 +5038,10 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     36). Each engine gives its columns first, as a batch of no rows, so bytes in a CSV are
     `TYPE_NOT_WRITABLE` before a row is fetched (SQLite types a column by reading it), and the
     hint is the platform's own cast (`RAWTOHEX(x)`, `encode(x, 'hex')`, `hex(x)`). A query has no name of its own, so `to_name` is
-    required (`orders_{date}.parquet`).
+    required (`orders_{date}.parquet`). An ending that names another format is `INVALID_PARAMS`
+    as the params parse, before the secret is read, with the right name and, for the other row
+    format, the `format` to pass: `files.write`'s rule, one piece for both
+    (`dispatch.files.refuse_other_format`) *(ticket 105)*.
   - `sql` for the DDL of `objects`: one file per object, as the old `ddl` wrote, named
     `{object}.sql` unless `to_name` says otherwise.
 - **Tiers.** The fetches are S0: they read. Their children carry their own tiers, so an
