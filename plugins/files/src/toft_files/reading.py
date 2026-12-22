@@ -12,14 +12,20 @@ with a HandlerError whose message names the file, the column and the row, never 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
-from typing import IO, TYPE_CHECKING, Protocol
+from typing import IO, TYPE_CHECKING
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import held_open
 from toft.dispatch.files import TYPE_NAMES
+
+# what every reader takes from here; JSON over HTTP (httpapi) uses them too
+from toft.dispatch.jsonrows import INT64 as INT64
+from toft.dispatch.jsonrows import MAX_DEPTH as MAX_DEPTH
+from toft.dispatch.jsonrows import chunks as chunks
+from toft.dispatch.jsonrows import near_name
 from toft_files.sources import Input
 
 if TYPE_CHECKING:
@@ -27,8 +33,6 @@ if TYPE_CHECKING:
 
 Warn = Callable[[Issue], None]
 Tagged = Generator[tuple[int, "pa.RecordBatch"], None, None]
-INT64 = (-(2**63), 2**63 - 1)  # the whole numbers int64 holds
-MAX_DEPTH = 256  # no data nests deeper; a file that does would cost time and stack per level
 # what `unreadable` says to do: about a file held open, one the user may not read, or else
 HELD_OPEN_HINT = (
     "Close the program that has it open (Excel holds a file it shows), then read it again."
@@ -38,25 +42,6 @@ FORMAT_HINT = (
     "Check that the file is complete and in the format its name says; pass format= if the "
     "extension is wrong."
 )
-
-
-class FromInput(Protocol):
-    """A record or a row a reader made, and the input it came from."""
-
-    @property
-    def index(self) -> int: ...
-
-
-def chunks[Item: FromInput](items: Iterable[Item], size: int) -> Iterator[list[Item]]:
-    """`items` in lists of `size` at most, each from one input: a batch names one file."""
-    chunk: list[Item] = []
-    for item in items:
-        if chunk and (len(chunk) >= size or item.index != chunk[0].index):
-            yield chunk
-            chunk = []
-        chunk.append(item)
-    if chunk:
-        yield chunk
 
 
 def rows(
@@ -124,15 +109,6 @@ def column_names(header: Sequence[str | None] | None, count: int) -> tuple[list[
         if header is not None and name != given:
             renamed.append(name)
     return names, renamed
-
-
-def near_name(name: str, names: Iterable[str]) -> str:
-    """The hint's "Did you mean `amount`? " (`did_you_mean`, with the space before the hint's
-    next sentence), else "". Only a close name is ever given: a file with no header row read
-    with one takes its first row for the column names, so they could be values (card
-    numbers)."""
-    near = did_you_mean(name, names)
-    return f"{near} " if near else ""
 
 
 def _columns(count: int) -> str:

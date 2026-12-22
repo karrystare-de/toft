@@ -33,6 +33,12 @@ def test_money_and_ids_never_pass_through_float(s):
     assert widened.code == "JSON_TYPE_WIDENED" and "`id`" in widened.message
 
 
+def test_a_number_no_type_holds_is_read_as_text(s):
+    put(s, "big.json", f'[{{"n": {"9" * 5000}, "e": 1e99999999999999999999, "ok": 1}}]')
+    (row,) = ok(fetch(s, "big.json")).value.to_pylist()
+    assert row == {"n": "9" * 5000, "e": "1e99999999999999999999", "ok": 1}
+
+
 def test_flatten_modes(s):
     put(s, "a.json", '[{"k": 1, "n": {"x": "a"}, "tags": ["p", "q"]}]')
     table = ok(fetch(s, "a.json")).value
