@@ -39,6 +39,7 @@ from toft.dispatch import (
 )
 from toft.dispatch.downloads import Delivery
 from toft.dispatch.files import planned_dir, planned_name
+from toft.dispatch.profiles import level_from, level_of
 from toft_db import downloads, reports
 from toft_db import settings as profile_settings
 from toft_db.configs import SQLITE
@@ -125,11 +126,6 @@ def server_login(context: HandlerContext, p: Any, profile: JobProfile) -> Login:
         secret=secret,
         config=layered(profile.platform.name, _connector(profile.resolved), call_values(p)),
     )
-
-
-def level_of(resolved: Mapping[str, Any]) -> Classification:
-    """The profile's classification: the level of everything read through it."""
-    return Classification(resolved["classification"])
 
 
 class DbHandler(Handler):
@@ -323,7 +319,7 @@ class DbFetch(FetchHandler):
 
     @classmethod
     def classification_origin(cls, params: Any, ask: Ask) -> str | None:
-        return _level_from(params)
+        return level_from(params.profile)
 
     def source_label(self, params: Any) -> str:
         return f"the query on profile {params.profile!r}"
@@ -383,7 +379,7 @@ class Download(Handler):
         level = level_of(planner.ask(RESOLVE, name=params.profile))
         sources = [f.source_name for f in downloads.planned_files(params)]
         planner.download_targets(
-            params, classification=level, sources=sources, level_from=_level_from(params)
+            params, classification=level, sources=sources, level_from=level_from(params.profile)
         )
         if platform.server or dry_run:
             return
@@ -458,11 +454,6 @@ def _ddl_texts(context: HandlerContext, p: DownloadParams, profile: JobProfile) 
 def _show_call(profile: str, path: str, obj: str) -> dict[str, Any]:
     """`db.sqlite`'s show of one object of a download, as planned and as run."""
     return {"profile": profile, "database": path, "verb": "show", "object": obj}
-
-
-def _level_from(params: Any) -> str:
-    """What sets the level of a call's rows and files, for a refusal's hint."""
-    return f"profile {params.profile}, where they are read from"
 
 
 def _connector(resolved: Mapping[str, Any]) -> Mapping[str, Any]:
