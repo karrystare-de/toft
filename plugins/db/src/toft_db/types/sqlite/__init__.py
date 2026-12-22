@@ -8,8 +8,13 @@ file or change a setting. SQLite then makes no -wal or -shm
 file and takes no lock, at a cost: it reads the file alone, so writes another program still
 holds in a -wal or -journal file beside it are not read (DB_WRITES_NOT_READ says so), and a
 file that changes during the read is refused (DB_CHANGED), as its pages could mix old and
-new. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object. Ported from
-debox (dc3289409f21, src/debox/modules/database/types/sqlite/: adapter.py, catalog.py).
+new. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object.
+
+A query's rows (`SqliteRows`) are typed by what the rows hold, as SQLite keeps any value in
+any column: the query is read once first for each column's storage classes, so it runs
+twice. Integers are int64, integers and reals float64, text text, blobs bytes; a column of
+mixed classes is read as text (SQLITE_MIXED_TYPES). Ported from debox (dc3289409f21,
+src/debox/modules/database/types/sqlite/: adapter.py, catalog.py, extract.py).
 """
 
 from __future__ import annotations
@@ -18,16 +23,21 @@ import contextlib
 import os
 import sqlite3
 import stat
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue
 from toft.core.catalog import read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath
 from toft.core.shell import word
-from toft_db.engines import Access, Column, DbObject
+from toft_db import rows as arrow
+from toft_db.engines import Access, DbObject, TableColumn, fetch_size
 from toft_db.errors import Refusal, refused
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 SCHEMA = "main"
 _LISTED = ("table", "view", "trigger")
@@ -57,31 +67,189 @@ _READ_SETTINGS = frozenset(
 )
 
 
+FETCH_ROWS = 10_000  # rows read at a time: SQLite has no arraysize to set
+
+
 @contextlib.contextmanager
 def opened(database: OutsidePath, profile: str) -> Iterator[SqliteDatabase]:
     """Open profile `profile`'s database file read-only and immutable; it closes however the
     block ends. A file changed by the time the block is done is DB_CHANGED, whatever the
     block made of it: a page read mid-write can look damaged, or hide an object."""
-    path = database.os_path_to_read()
-    before = _stamp(path)
+    watch = _Watch(database, profile)
+    conn = _connect(database, profile)
     try:
-        conn = sqlite3.connect(read_only_uri(path, immutable=True), uri=True)
+        yield SqliteDatabase(conn)
+    except (sqlite3.Error, HandlerError) as exc:
+        raise watch.failed(exc) from None
+    finally:
+        conn.close()
+    watch.check()
+
+
+class _Watch:
+    """Profile `profile`'s database file, stamped (`_stamp`) when a read of it starts: a
+    failure or the read's end that finds it changed is DB_CHANGED, as what was read may mix
+    old and new pages. `opened` and `SqliteRows` share it."""
+
+    def __init__(self, database: OutsidePath, profile: str) -> None:
+        self.path = database.os_path_to_read()
+        self.profile = profile
+        self._before = _stamp(self.path)
+
+    def check(self) -> None:
+        """DB_CHANGED when the file changed since the read started."""
+        if _stamp(self.path) != self._before:
+            raise _changed(self.profile)
+
+    def failed(self, exc: sqlite3.Error | HandlerError) -> HandlerError:
+        """What a read's failure is: DB_CHANGED when the file changed, else the error
+        itself, or SQLite's turned into the call's (`_refused`)."""
+        if _stamp(self.path) != self._before:
+            return _changed(self.profile)
+        return exc if isinstance(exc, HandlerError) else _refused(self.profile, exc)
+
+
+def _connect(
+    database: OutsidePath, profile: str, *, any_thread: bool = False
+) -> sqlite3.Connection:
+    """The file, open read-only and immutable, with the authorizer that refuses changes.
+    `any_thread`: the connection may be used from another thread than this one (one at a
+    time), as a lake write reads a fetch's rows on a thread of its own."""
+    try:
+        conn = sqlite3.connect(
+            read_only_uri(database.os_path_to_read(), immutable=True),
+            uri=True,
+            check_same_thread=not any_thread,
+        )
     except sqlite3.Error as exc:
         raise _refused(profile, exc) from None
     try:
         conn.execute("PRAGMA query_only = ON")
         conn.set_authorizer(_refuse_changes)  # a plain PRAGMA turns query_only off
-        yield SqliteDatabase(conn)
-    except (sqlite3.Error, HandlerError) as exc:
-        if _stamp(path) != before:
-            raise _changed(profile) from None
-        if isinstance(exc, HandlerError):
-            raise
-        raise _refused(profile, exc) from None
-    finally:
+    except sqlite3.Error as exc:
         conn.close()
-    if _stamp(path) != before:
-        raise _changed(profile)
+        raise _refused(profile, exc) from None
+    return conn
+
+
+class SqliteRows:
+    """The rows of a caller's query on profile `profile`'s file, open until `close()`, which
+    whoever holds it must call (it is a context manager): `db.sqlite`'s value for `fetch`,
+    which its caller owns. Making it opens the file and reads the query's column names (a
+    file that is no database, or SQL that does not parse, fails then); `batches()` types
+    the columns and reads the rows. A read to its end that finds the file changed is
+    DB_CHANGED. Closing it early interrupts the query; closing twice does nothing."""
+
+    def __init__(
+        self, database: OutsidePath, profile: str, sql: str, binds: Mapping[str, Any]
+    ) -> None:
+        self._watch = _Watch(database, profile)
+        self._binds = dict(binds)
+        self._sql = sql.rstrip().rstrip(";")
+        self._conn: sqlite3.Connection | None = _connect(database, profile, any_thread=True)
+        try:
+            self._names = self._named()
+        except sqlite3.Error as exc:
+            self.close()
+            raise self._watch.failed(exc) from None
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self) -> SqliteRows:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def batches(self, warnings: list[Issue], first: int | None = None) -> Iterator[pa.RecordBatch]:
+        """The rows, FETCH_ROWS at a time (no more than `first`); one empty batch with the
+        columns for none. Each column's type comes from the storage classes of the rows the
+        call reads first (`first`; every row when None), read before the rows are; a column
+        of mixed classes is text (SQLITE_MIXED_TYPES, added to `warnings`)."""
+        assert self._conn is not None, "batches() after close()"
+        done = False
+        try:
+            select, columns = self._typed(first, warnings)
+            cur = self._conn.execute(select, self._binds)
+            sent, size = False, fetch_size(FETCH_ROWS, first)
+            while fetched := cur.fetchmany(size):
+                yield arrow.batch_of(fetched, columns)
+                sent = True
+            if not sent:
+                yield arrow.empty_batch(columns)
+            done = True
+        except sqlite3.Error as exc:
+            raise self._watch.failed(exc) from None
+        finally:
+            if not done and self._conn is not None:
+                self._conn.interrupt()  # an early close: stop the query where it is
+        self._watch.check()
+
+    def close(self) -> None:
+        if self._conn is not None:
+            conn, self._conn = self._conn, None
+            conn.close()
+
+    def _named(self) -> list[str]:
+        """The query's column names as it gives them: read from a subquery, SQLite renames
+        a second `id` to `id:1`, so a duplicate would pass unseen (DUPLICATE_COLUMNS)."""
+        import pyarrow as pa
+
+        assert self._conn is not None
+        described = self._conn.execute(self._sql, self._binds)
+        names = [d[0] for d in described.description or ()]
+        described.close()
+        arrow.schema_of([arrow.ResultColumn(n, pa.null()) for n in names])
+        return names
+
+    def _typed(
+        self, first: int | None, warnings: list[Issue]
+    ) -> tuple[str, list[arrow.ResultColumn]]:
+        """The SELECT that reads the query's rows, and its columns, typed from the storage
+        classes of its first `first` rows (every row when None)."""
+        import pyarrow as pa
+
+        assert self._conn is not None
+        source = f"(\n{self._sql}\n)"  # a line of its own: a comment on its last line ends there
+        scanned = source if first is None else f"(SELECT * FROM {source} LIMIT {int(first)})"
+        names = self._names
+        probe = ", ".join(f"group_concat(DISTINCT typeof({_quoted(n)}))" for n in names)
+        seen = self._conn.execute(f"SELECT {probe} FROM {scanned}", self._binds).fetchone()
+        select, columns = [], []
+        for name, classes in zip(names, seen or [None] * len(names), strict=True):
+            kinds = set((classes or "").split(",")) - {"", "null"}
+            kind, as_text = _kind(pa, kinds)
+            if kind is None:
+                kind, as_text = pa.large_string(), True
+                warnings.append(_mixed(name, kinds))
+            q = _quoted(name)
+            select.append(f"CAST({q} AS TEXT) AS {q}" if as_text else q)
+            columns.append(arrow.ResultColumn(name, kind, float if kind == pa.float64() else None))
+        return f"SELECT {', '.join(select)} FROM {source}", columns
+
+
+def _kind(pa: Any, kinds: set[str]) -> tuple[Any, bool]:
+    """(Arrow type, read as text) for a column's storage classes; (None, True) for a mix."""
+    if not kinds:
+        return pa.large_string(), True
+    if kinds == {"integer"}:
+        return pa.int64(), False
+    if kinds <= {"integer", "real"}:
+        return pa.float64(), False
+    if kinds == {"text"}:
+        return pa.large_string(), False
+    if kinds == {"blob"}:
+        return pa.large_binary(), False
+    return None, True
+
+
+def _mixed(name: str, kinds: set[str]) -> Issue:
+    return Issue(
+        "SQLITE_MIXED_TYPES",
+        f"{name}: holds {', '.join(sorted(kinds))} values, so it is read as text",
+        f"Cast it in the query to the type you want, e.g. CAST({name} AS REAL).",
+    )
 
 
 def writes_not_read(database: OutsidePath, profile: str) -> Issue | None:
@@ -177,12 +345,12 @@ class SqliteDatabase:
         ).fetchall()
         return [DbObject(SCHEMA, name, kind) for name, kind in rows]
 
-    def columns(self, obj: DbObject) -> list[Column]:
+    def columns(self, obj: DbObject) -> list[TableColumn]:
         if obj.type not in _WITH_COLUMNS:
             return []
         rows = self._conn.execute(f"PRAGMA main.table_xinfo({_quoted(obj.name)})").fetchall()
         return [
-            Column(cid + 1, name, declared or "", not notnull and not pk, default)
+            TableColumn(cid + 1, name, declared or "", not notnull and not pk, default)
             for cid, name, declared, notnull, default, pk, hidden in rows
             if hidden != 1  # a virtual table's hidden column
         ]
@@ -211,6 +379,10 @@ def _quoted(name: str) -> str:
 def _refused(profile: str, exc: sqlite3.Error) -> HandlerError:
     # only sqlite3's words are read, to tell the failure; its message goes no further
     text = str(exc).lower()
+    if "not authorized" in text:  # the authorizer refused it
+        return refused(Refusal.READ_ONLY, profile, None, "it asked for more than a read")
+    if "one statement at a time" in text:
+        return refused(Refusal.READ_ONLY, profile, None, "it holds more than one statement")
     if "not a database" in text or "malformed" in text:
         return HandlerError(
             ErrorCategory.INVALID_INPUT,

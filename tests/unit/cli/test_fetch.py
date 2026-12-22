@@ -18,7 +18,7 @@ from toft import modules
 from toft.cli.main import main
 from toft.core.params import Params
 from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec
-from toft.testing import INLINE_RUNTIMES, without_runtimes
+from toft.testing import INLINE_RUNTIMES, answer_prompts, row_ids, without_runtimes
 
 from .conftest import MANAGING
 
@@ -53,31 +53,11 @@ def echo(demo, monkeypatch, acme) -> None:
     monkeypatch.setattr(modules, "MODULES", (*OTHERS, toft_echo.MODULE, PROBE, INLINE_RUNTIMES))
 
 
-def answers(monkeypatch, *typed: str) -> list[str]:
-    """Answer each `input` prompt from `typed`, then end of input; what was asked."""
-    asked: list[str] = []
-    left = list(typed)
-
-    def answer(prompt: str = "") -> str:
-        asked.append(prompt)
-        if not left:
-            raise EOFError
-        return left.pop(0)
-
-    monkeypatch.setattr(builtins, "input", answer)
-    return asked
-
-
 def no_prompt(monkeypatch) -> None:
     def refuse(prompt: str = "") -> str:
         pytest.fail(f"asked {prompt!r}")
 
     monkeypatch.setattr(builtins, "input", refuse)
-
-
-def row_ids(out: str) -> list[int]:
-    """The ids of the rows a plain table printed (its first column)."""
-    return [int(line.split()[0]) for line in out.splitlines() if line.split()[:1] != ["id"]]
 
 
 Run = Callable[..., tuple[int, str, str]]
@@ -110,7 +90,7 @@ def test_fetch_json_adds_the_rows_as_value(run: Run):
 
 
 def test_fetch_many_in_a_terminal_shows_a_batch_and_asks_for_more(run: Run, tty, monkeypatch):
-    asked = answers(monkeypatch, "y", "n")
+    asked = answer_prompts(monkeypatch, "y", "n")
     code, out, err = run("echo", "fetch-many", "--size", "1000", "--n", "2500", "--batch", "500")
     assert code == 0, err
     assert row_ids(out) == list(range(2000))  # two batches of 1,000: then no more
@@ -118,14 +98,14 @@ def test_fetch_many_in_a_terminal_shows_a_batch_and_asks_for_more(run: Run, tty,
 
 
 def test_fetch_many_in_a_terminal_stops_asking_once_the_rows_run_out(run: Run, tty, monkeypatch):
-    asked = answers(monkeypatch, "y", "yes", "y")
+    asked = answer_prompts(monkeypatch, "y", "yes", "y")
     code, out, _ = run("echo", "fetch_many", "--size", "10", "--n", "25")
     assert code == 0 and row_ids(out) == list(range(25))
     assert len(asked) == 2  # after the first and second batch: the third ran out
 
 
 def test_fetch_many_takes_end_of_input_as_no(run: Run, tty, monkeypatch):
-    answers(monkeypatch)
+    answer_prompts(monkeypatch)
     code, out, _ = run("echo", "fetch-many", "--size", "10", "--n", "25")
     assert code == 0 and row_ids(out) == list(range(10))
 
@@ -151,7 +131,7 @@ def test_fetch_many_with_json_returns_the_first_batch_and_closes_the_cursor(
 
 
 def test_a_failed_batch_prints_its_error_and_exits_with_its_code(run: Run, tty, monkeypatch):
-    answers(monkeypatch, "y")
+    answer_prompts(monkeypatch, "y")
     code, out, err = run(
         "echo", "fetch-many", "--size", "3", "--n", "25", "--fault", "fail", "--fault-at", "1"
     )
@@ -191,7 +171,7 @@ def test_json_carries_a_number_json_cannot_hold_as_null(run: Run, number, shown)
 
 
 def test_the_batch_the_rows_run_out_in_is_the_last_page(run: Run, tty, monkeypatch):
-    asked = answers(monkeypatch, "y", "y")
+    asked = answer_prompts(monkeypatch, "y", "y")
     code, out, _ = run("echo", "fetch-many", "--n", "8", "--size", "4", "--batch", "4")
     assert code == 0 and row_ids(out) == list(range(8))
     assert len(asked) == 1 and "(no rows)" not in out

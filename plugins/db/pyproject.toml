@@ -1,7 +1,7 @@
 [project]
 name = "toft-db"
 version = "0.1.0"
-description = "Databases: Oracle, PostgreSQL and SQLite profiles, probed, listed and shown through toft."
+description = "Databases: Oracle, PostgreSQL and SQLite profiles, probed, listed, shown, queried and downloaded through toft."
 requires-python = ">=3.12,<3.13"
 dependencies = ["toft"]
 
@@ -22,7 +22,7 @@ toft = { workspace = true }
 
 [tool.toft]
 title = "Db"
-summary = "Databases: test an Oracle, PostgreSQL or SQLite profile, list what it holds and show one object's columns and DDL."
+summary = "Databases: test an Oracle, PostgreSQL or SQLite profile, list what it holds, show one object's columns and DDL, fetch a query's rows and download them as files."
 module = "db"
 tags = ["database", "oracle", "postgres", "sqlite"]
 

@@ -31,21 +31,30 @@ from toft_db.configs import (
 class Platform:
     """One platform: its name, its connector config, the check of a profile's settings
     (SETTINGS_INVALID while planning; it gives what it checked), whether it is a server, and
-    for a server a call value that acts on every call of list and show, for the help."""
+    for a server the call values the help gives as examples: one that acts on every call of
+    list and show, and one that acts on a query's cursor (a fetch, a download)."""
 
     name: str
     config: type[ConnectorConfig]
     check: Callable[[str, Mapping[str, Any]], Any]
     server: bool
     example: str | None = None
+    query_example: str | None = None
 
 
 PLATFORMS: Mapping[str, Platform] = {
     p.name: p
     for p in (
-        Platform(ORACLE, OracleConfig, settings.oracle, True, "arraysize=500"),
+        Platform(ORACLE, OracleConfig, settings.oracle, True, "arraysize=500", "arraysize=50000"),
         # list and show open no server-side cursor, so itersize would do nothing there
-        Platform(POSTGRES, PostgresConfig, settings.postgres, True, "statement_timeout_ms=30000"),
+        Platform(
+            POSTGRES,
+            PostgresConfig,
+            settings.postgres,
+            True,
+            "statement_timeout_ms=30000",
+            "itersize=50000",
+        ),  # fmt: skip
         Platform(SQLITE, SqliteConfig, settings.sqlite_path, False),
     )
 }

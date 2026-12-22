@@ -49,11 +49,17 @@ def test_the_module_owns_the_three_platforms_and_runs_each_query_in_a_runtime():
         "sqlite": SqliteConfig,
     }
     names = {h.name: h for h in spec.handlers}
-    assert set(names) == {"db.probe", "db.list", "db.show", "db.sqlite", "db.connector_schema"}
+    fetches = {"db.fetch_one", "db.fetch_many", "db.fetch_all"}
+    assert set(names) == {
+        "db.probe", "db.list", "db.show", "db.sqlite", "db.connector_schema", "db.download",
+        *fetches,
+    }  # fmt: skip
     assert {n for n, h in names.items() if h.runs_in == "runtime"} == set(names) - {
         "db.connector_schema"
     }
-    assert names["db.connector_schema"].hidden and {h.safety_tier for h in spec.handlers} == {"S0"}
+    assert names["db.connector_schema"].hidden
+    assert {n for n, h in names.items() if h.safety_tier != "S0"} == {"db.download"}
+    assert names["db.download"].safety_tier == "S1"  # it writes files, through storage
     assert names["db.sqlite"].hidden and names["db.sqlite"].child_only
 
 

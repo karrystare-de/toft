@@ -6,8 +6,12 @@ from __future__ import annotations
 
 import builtins
 import json
+import sqlite3
 
 import pytest
+
+from toft.core.tenant import toft_home
+from toft.testing import answer_prompts, row_ids
 
 from .conftest import SECRET
 
@@ -32,7 +36,12 @@ def complete(cli, *words: str) -> list[str]:
 def test_profile_names_complete_with_last(cli, profiles):
     for op in ("probe", "list", "show"):
         assert complete(cli, "db", op, "") == ["erp", "local", "@last"], op
-    assert complete(cli, "db", "") == ["list", "probe", "show"]  # sqlite, connector_schema: hidden
+    for op in ("fetch-one", "fetch-many", "fetch-all", "download"):
+        assert complete(cli, "db", op, "") == ["erp", "local", "@last"], op
+    # sqlite and connector_schema are hidden
+    assert complete(cli, "db", "") == [
+        "download", "fetch_all", "fetch_many", "fetch_one", "list", "probe", "show"
+    ]  # fmt: skip
 
 
 def test_last_is_the_profile_added_or_changed_last(cli, profiles):
@@ -95,3 +104,78 @@ def test_the_help_gives_connector_values_that_act_there(cli, capsys, op):
     flat = " ".join(capsys.readouterr().out.split())
     assert "e.g. statement_timeout_ms=30000" in flat and "itersize" not in flat
     assert "e.g. arraysize=500" in flat  # an oracle cursor's: it reads the catalog rows
+
+
+# -- fetch and download ----------------------------------------------------------------------
+
+BY_ID = "SELECT id FROM orders ORDER BY id"
+
+
+@pytest.fixture
+def many(app_db) -> None:
+    """2,500 orders in the SQLite file."""
+    with sqlite3.connect(app_db) as conn:
+        conn.executemany("INSERT INTO orders (id, note) VALUES (?, ?)",
+                         [(i, f"note {i}") for i in range(2500)])  # fmt: skip
+    conn.close()
+
+
+def test_fetch_many_in_a_terminal_shows_1000_rows_and_asks_for_more(
+    cli, profiles, many, monkeypatch
+):
+    asked = answer_prompts(monkeypatch, "y", "n")
+    code, out, err = cli("db", "fetch-many", "local", BY_ID, "--size", "1000", tty=True)
+    assert code == 0, out + err
+    assert row_ids(out) == list(range(2000))  # two batches of 1,000, then no
+    assert asked == ["more? [y/N] ", "more? [y/N] "]
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_fetch_many_with_json_or_off_a_terminal_returns_the_first_batch(
+    cli, profiles, many, monkeypatch, json_out
+):
+    monkeypatch.setattr(builtins, "input", lambda p="": pytest.fail(f"asked: {p}"))
+    argv = ("db", "fetch-many", "local", BY_ID, "--size", "1000")
+    code, out, err = cli(*(("--json", *argv) if json_out else argv))
+    assert code == 0, out + err
+    ids = [r["id"] for r in json.loads(out)["value"]] if json_out else row_ids(out)
+    assert ids == list(range(1000))
+
+
+def test_a_fetch_takes_its_binds_as_flags(cli, profiles, many):
+    sql = "SELECT id FROM orders WHERE note = :note OR id < :below ORDER BY id"
+    code, out, err = cli("--json", "db", "fetch-all", "local", sql, "--binds", "note=note 7",
+                         "--binds", "below=2")  # fmt: skip
+    assert code == 0, out + err
+    assert [r["id"] for r in json.loads(out)["value"]] == [0, 1, 7]
+
+
+def test_a_download_of_rows_asks_for_its_file_name_in_a_terminal(cli, profiles, many, monkeypatch):
+    assert cli("storage", "create", "exports")[0] == 0
+    asked = answer_prompts(monkeypatch, "orders.csv")
+    options = '{"delimiter": ";"}'
+    code, out, err = cli("db", "download", "local", "--sql", BY_ID, "--format", "csv",
+                         "--csv", options, "--to-scope", "exports", tty=True)  # fmt: skip
+    assert code == 0, out + err
+    assert [p.split(" ")[0] for p in asked] == ["to_name"]
+    assert "orders.csv" in out
+    written = toft_home() / "tenants" / "acme" / "files" / "exports" / "orders.csv"
+    assert written.read_text(encoding="utf-8").splitlines()[:2] == ['"id"', "0"]
+
+
+def test_off_a_terminal_a_download_of_rows_names_the_to_name_flag(cli, profiles, monkeypatch):
+    assert cli("storage", "create", "exports")[0] == 0
+    monkeypatch.setattr(builtins, "input", lambda p="": pytest.fail(f"asked: {p}"))
+    code, out, err = cli("--json", "db", "download", "local", "--sql", BY_ID, "--to-scope",
+                         "exports")  # fmt: skip
+    (error,) = json.loads(out)["errors"]
+    assert code == 2 and error["code"] == "INVALID_PARAMS" and "--to-name" in error["hint"]
+
+
+@pytest.mark.parametrize("op", ["fetch-one", "fetch-many", "fetch-all", "download"])
+def test_the_help_of_a_query_names_its_binds_and_a_cursor_value(cli, capsys, op):
+    with pytest.raises(SystemExit) as done:
+        cli("db", op, "--help")
+    assert done.value.code == 0
+    flat = " ".join(capsys.readouterr().out.split())
+    assert "--binds" in flat and "e.g. itersize=50000" in flat and "e.g. arraysize=50000" in flat

@@ -54,7 +54,8 @@ def oracle(monkeypatch) -> OracleServer:
 def postgres(monkeypatch) -> PgServer:
     """A fake PostgreSQL server behind a fake `psycopg`; its login is app with SECRET."""
     server = PgServer(password=SECRET)
-    monkeypatch.setitem(sys.modules, "psycopg", server.module())
+    for name, module in server.modules().items():
+        monkeypatch.setitem(sys.modules, name, module)
     return server
 
 

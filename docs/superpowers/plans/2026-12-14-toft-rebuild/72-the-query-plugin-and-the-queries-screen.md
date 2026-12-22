@@ -46,3 +46,18 @@ screen (screen 21) is the library, an editor with revisions and diffs, and a res
       and closes the cursor when the owner leaves.
 - [ ] Matches the approved mockup (ticket 67).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+- 2026-12-22, from ticket 71's review: `query.fetch_many` can't child-dispatch
+  `db.fetch_many` as the criterion above says: a child `fetch_many` is `CURSOR_IN_CHILD`
+  (design, "Only a top-level call opens one"), so a handler never holds a cursor it can't
+  step. Pick one, and write the choice and why in the design's "query (`toft-query`)":
+  - hand off: `query.fetch_many` resolves the saved SQL and its binds in main, and the
+    session opens a top-level `db.fetch_many` run with them (the run the caller steps and
+    closes); recommended, as the cursor stays one run of db's, as every other cursor is;
+  - a pass-through child cursor: the Dispatcher lets a parent return its child's cursor
+    unopened by the parent, so the caller steps the child's run (a core change, with its
+    own tests that no handler can step it);
+  - drop `query.fetch_many`: `query.fetch_one` and `fetch_all` only, and the results grid
+    pages with `db.fetch_many` over `query.text`'s SQL.
+  Whichever it is, the saved SQL still goes through db's screen (`READ_ONLY_SQL`: it runs
+  as `db.fetch_*`'s `sql`, never around it), and a test calls `next_batch` and `close` on
+  the cursor `query.fetch_many` returns.

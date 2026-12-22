@@ -13,7 +13,8 @@ operation keeps to its ticket when it asks through its own context.
 Its vault keeps secrets in a `MemorySecrets`, never the OS keyring; `add_profile` adds a
 profile through `vault.add`, as a person would. `folder_link` and `remove_folder_link` make
 and remove a link to a folder, as a test of a planted link needs, on every system. `run_cli`
-runs the CLI in the test's process, as a terminal or not. `refused_imports` makes packages
+runs the CLI in the test's process, as a terminal or not; `answer_prompts` types a terminal's
+answers, and `row_ids` reads a printed table's ids. `refused_imports` makes packages
 missing for a block, as a runtime without a plugin's driver has them.
 """
 
@@ -154,6 +155,30 @@ def run_cli(
     code = main(list(argv))
     out, err = capsys.readouterr()
     return code, out, err
+
+
+def answer_prompts(monkeypatch: Any, *typed: str) -> list[str]:
+    """Answer each `input` prompt from `typed`, then end of input (as Ctrl-D would); the
+    list of what was asked, filled as the prompts come."""
+    import builtins
+
+    asked: list[str] = []
+    left = list(typed)
+
+    def answer(prompt: str = "") -> str:
+        asked.append(prompt)
+        if not left:
+            raise EOFError
+        return left.pop(0)
+
+    monkeypatch.setattr(builtins, "input", answer)
+    return asked
+
+
+def row_ids(out: str) -> list[int]:
+    """The ids of the rows a plain table printed, read from its first column (the `id`
+    header line left out)."""
+    return [int(line.split()[0]) for line in out.splitlines() if line.split()[:1] != ["id"]]
 
 
 class InlineExplain(Explain):

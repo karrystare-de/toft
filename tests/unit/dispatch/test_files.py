@@ -39,6 +39,9 @@ from toft.dispatch.files import (
     planned_path,
     safe_name,
     split_dir_name,
+    staging_file,
+    target_name,
+    write_rows,
 )
 from toft.dispatch.wire import fields_from_json, fields_to_json
 
@@ -184,6 +187,56 @@ def test_the_option_blocks_have_the_designs_defaults():
     assert ParquetOptions().compression == "zstd"
     e = refused(lambda: XmlOptions.from_dict({}))  # records is required
     assert e.code == "INVALID_CONFIG" and "records" in e.message
+
+
+def test_a_parquet_compression_parquet_does_not_know_is_invalid_config():
+    e = refused(lambda: ParquetOptions(compression="lzma"))
+    assert e.code == "INVALID_CONFIG" and "compression" in e.message and "zstd" in e.hint
+    assert ParquetOptions(compression="none").compression == "none"
+
+
+@pytest.mark.parametrize(
+    ("options", "word"),
+    [({"skip_rows": 2}, "skip_rows"), ({"null_values": ["NA"]}, "null_values"),
+     ({"quote": "'"}, "quote"), ({"types": {"id": "int64"}}, "types")],
+)  # fmt: skip
+def test_csv_options_that_say_how_a_file_is_read_are_refused_for_writing(options, word):
+    options = CsvOptions.from_dict(options)
+    e = refused(options.validate_for_writing)
+    assert e.code == "INVALID_CONFIG" and word in e.message + e.hint
+    CsvOptions(delimiter=";", encoding="cp1252", header=False).validate_for_writing()
+
+
+def _batches(*ids: list[int]):
+    import pyarrow as pa
+
+    schema = pa.schema([("id", pa.int64()), ("name", pa.large_string())])
+    return iter([pa.record_batch([i, [f"é{n}" for n in i]], schema=schema) for i in ids])
+
+
+def test_write_rows_writes_batches_as_they_come_as_parquet_or_csv(tmp_path):
+    import pyarrow.csv as pacsv
+    import pyarrow.parquet as pq
+
+    with (tmp_path / "a.parquet").open("wb") as sink:
+        assert write_rows("parquet", _batches([1, 2], [3]), sink) == 3
+    assert pq.read_table(tmp_path / "a.parquet").column("id").to_pylist() == [1, 2, 3]
+    csv = CsvOptions(delimiter=";", encoding="cp1252")
+    with (tmp_path / "a.csv").open("wb") as sink:
+        assert write_rows("csv", _batches([1], [2]), sink, csv=csv) == 2
+    text = (tmp_path / "a.csv").read_bytes().decode("cp1252")
+    assert text.splitlines() == ['"id";"name"', '1;"é1"', '2;"é2"']
+    read = pacsv.read_csv(tmp_path / "a.csv", read_options=pacsv.ReadOptions(encoding="cp1252"),
+                          parse_options=pacsv.ParseOptions(delimiter=";"))  # fmt: skip
+    assert read.num_rows == 2
+
+
+def test_a_value_the_csv_encoding_lacks_is_encoding_failed_naming_only_the_encoding(tmp_path):
+    with (tmp_path / "a.csv").open("wb") as sink:
+        e = refused(
+            lambda: write_rows("csv", _batches([1]), sink, csv=CsvOptions(encoding="ascii"))
+        )
+    assert e.code == "ENCODING_FAILED" and "ascii" in e.message and "é" not in e.message
 
 
 @pytest.mark.parametrize(
@@ -593,6 +646,29 @@ def test_planned_path_joins_the_folder_and_the_name_with_one_slash():
     assert path("in/{date}") == "in/2020-01-01/a.csv"
     assert path("in", "../../x.csv") == "in/x.csv"  # a source's name: its last segment
     assert path("", to_name="{stem}_{run_id}{ext}") == "a_R0.csv"
+
+
+def test_target_name_is_the_name_a_planned_call_gives_the_file():
+    """What a plan compares (two files of one name, one there already) is what the job
+    writes: one rule, filled with the plan's run id and time."""
+    named = FileTarget(to_scope="pub", to_dir="x", to_name="{run_id}_{stem}{ext}")
+    request = planned_request(named)
+    at = datetime(2020, 1, 1, 9, 5, 3, tzinfo=UTC)
+    for source in ("a.csv", "in/a:b.csv"):
+        assert target_name(named, source, run_id="R0", now=at) == planned_name(
+            named, request, source
+        )
+    assert target_name(FileTarget(to_scope="pub"), "d/a:b.csv", run_id="R0", now=at) == "a_b.csv"
+
+
+def test_a_staging_file_is_a_writable_name_in_the_calls_temp_scope(tmp_path):
+    planned = Planned("R0", NOW, str(tmp_path))
+    request = Request("R1", "dl.get", FileTarget(to_scope="pub"), planned=planned)
+    staged = staging_file(request, "out-0-a:b.csv")
+    assert staged.writable and staged.relative == "out-0-a_b.csv"  # a name made safe
+    unplanned = Request("R1", "dl.get", FileTarget(to_scope="pub"))
+    e = refused(lambda: staging_file(unplanned, "x.csv"))
+    assert (e.code, e.category) == ("NOT_PLANNED", ErrorCategory.INTERNAL)
 
 
 def test_filling_a_name_outside_a_planned_call_is_not_planned():

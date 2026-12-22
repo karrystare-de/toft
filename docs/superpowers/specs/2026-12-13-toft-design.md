@@ -3159,18 +3159,29 @@ also be called on its own.
   classification=<the rows' level>)`. In the runtime `fetch_all` dispatches that child with
   the source as a `pyarrow.RecordBatchReader` and returns the write's report, never the rows
   it was told to write (see "Settled when it was built (Task 18b)").
-- **`planner.download_targets(params, classification=...)`:** checks that the scope
-  exists (`ask storage.show`) and that the filled `to_dir` is a folder a grant can match, then
+- **`planner.download_targets(params, classification=..., sources=())`:** checks that the
+  scope exists (`ask storage.show`) and that the filled `to_dir` is a folder a grant can match, then
   `defer("storage.write_file", scope=to_scope, path=to_dir, path_under=to_dir,
   if_exists=if_exists, classification=<the source's level>,
-  allow_classification=...)`. It returns the filled `to_dir`. `{date}` and `{time}` take the
+  allow_classification=...)`. It returns the filled `to_dir`. With `sources`, the source
+  names of the files when the plan knows them (`db.download`'s objects), each is named as
+  the job will name it (`files.target_name`): two of one name (`a.csv` and `d/a.csv`, or
+  `a.csv` and `A.CSV` where file names fold case, `files.NAMES_FOLD_CASE`) are
+  `INVALID_PARAMS`, and under `if_exists="fail"` every one already there is `FILE_EXISTS`,
+  listed together, before any runtime starts *(ticket 71's review)*. `{date}` and `{time}` take the
   plan's time (`planner.planned_at`; a test patches `planner._local_now`). In the
   runtime, `planned_dir(params, request)` fills `to_dir` with the plan's run id and time
   (`request.planned`, from the ticket), so the handler writes under the granted folder,
   never one filled with the runtime's clock; `planned_name(params, request, source_name)`
   fills `to_name` the same way, and `planned_path(params, request, source_name)` joins them
-  into the `storage.write_file` path (just the name when `to_dir` is empty). All raise
-  `NOT_PLANNED` outside a planned call. The run-time `storage.write_file` repeats `if_exists`,
+  into the `storage.write_file` path (just the name when `to_dir` is empty).
+  `staging_file(request, name)` is where the call stages a file before that write: a
+  writable path in its temp scope, `name` made safe. All raise `NOT_PLANNED` outside a
+  planned call. `files.write_rows(fmt, batches, sink, csv=, parquet=)` writes record
+  batches to a staged file as Parquet or CSV as they come; `CsvOptions.validate_for_writing`
+  refuses the read-only CSV options (`skip_rows`, `null_values`, `types`, a quote other
+  than `"`) and `ParquetOptions` a codec Parquet lacks, both `INVALID_CONFIG`
+  *(ticket 71's review)*. The run-time `storage.write_file` repeats `if_exists`,
   `classification` and `allow_classification` exactly; only `path` and `staged` (or
   `from_file`) differ, per file.
 - **`planner.stage(path)`:** copy an outside file into the call's temp scope before the call.
@@ -4788,7 +4799,7 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | `db.probe(profile)` | runtime | S0 | profile | `connection_test`, `permissions` |
 | `db.list(profile, schema=None, pattern=None)` | runtime | S0 | profile | `catalog` |
 | `db.show(profile, object)` | runtime | S0 | profile | `catalog` for one object, and `ddl` as text |
-| `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None)`: hidden, child-only | runtime | S0 | none | |
+| `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None, sql=None, binds={})`: hidden, child-only | runtime | S0 | none | |
 | `db.fetch_*(profile, sql, binds={}, oracle={}, postgres={})` | runtime | S0 | profile; `fetch_targets` | `extract` |
 | `db.download(profile, sql=None, objects=(), format="parquet", csv={}, parquet={}, +FileTarget)` | runtime | S1 | profile; `download_targets` | `extract` to a file, and `ddl` |
 
@@ -4833,10 +4844,53 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
     bare). It refuses every other action, an unknown one included.
   - PostgreSQL: the login's `default_transaction_read_only=on` guards db's own catalog
     queries only. Any statement can turn it off (`SET default_transaction_read_only = off`,
-    `BEGIN READ WRITE`), so a call that runs the caller's SQL (`db.fetch_*`, ticket 71)
-    needs a real guard: a login whose role may only read, or the session's settings
-    refused (a `SET` or `RESET` of it, `BEGIN READ WRITE`, `SET TRANSACTION READ WRITE`),
-    decided there.
+    `BEGIN READ WRITE`), so a call that runs the caller's SQL (`db.fetch_*`, `db.download`)
+    has a guard of its own, the next point.
+- **The caller's SQL can't write, short of the login** *(ticket 71, and its review)*. Three
+  guards, then the login:
+  - **Main screens the text** while planning (`toft_db.queries.screen_sql`), and the
+    runtime again. It splits the SQL as the platform's parser does: comments (`--`, `/* */`,
+    nested on PostgreSQL), quoted names, strings, Oracle's `q'[...]'`, PostgreSQL's `E'...'`
+    and `$tag$...$tag$`. It refuses, as `READ_ONLY_SQL` (one code, category and hint
+    wherever it is raised, core's `toft.core.sql.READ_ONLY_SQL`): a first word other than
+    SELECT or WITH (and VALUES, PostgreSQL's TABLE), so SET, RESET, BEGIN and every DML or
+    DDL statement stop there; on Oracle, `WITH FUNCTION` or `WITH PROCEDURE` at any depth
+    and the `WITH_PLSQL` hint, in the SQL or in a comment (inline PL/SQL may declare
+    `PRAGMA AUTONOMOUS_TRANSACTION` and commit a write of its own, which no read-only
+    transaction stops); `NEXTVAL` outside strings and comments, which advances a sequence;
+    and a quote or a comment that never ends, which would hide what follows.
+  - **The session refuses writes.** PostgreSQL runs the SQL only as the query of a
+    server-side cursor, `DECLARE <name> CURSOR FOR <sql>`, inside `BEGIN READ ONLY`, which
+    psycopg sends by the extended protocol: DECLARE takes one SELECT or VALUES (no data-
+    modifying WITH: 0A000), the protocol runs one statement (42601), the transaction refuses
+    a write a function makes (25006), and its mode can't change once it ran a query (25001).
+    It ends in ROLLBACK, never COMMIT, so a `pg_notify()` the query sent is never delivered.
+    Oracle runs it in `SET TRANSACTION READ ONLY`, which refuses DML and `SELECT ... FOR
+    UPDATE` (ORA-01456), ends in a rollback, and refuses any change a function makes from
+    inside a query (ORA-14551, ORA-14552); a cursor runs one statement. A read-only
+    transaction can't read a table created or altered in the last seconds (ORA-01466): that
+    is `TABLE_JUST_CHANGED`, whose hint says to run it again. SQLite: the authorizer above,
+    and sqlite3 runs one statement at a time.
+  - **No superuser.** A PostgreSQL superuser may write past a read-only transaction
+    (`lo_export()` writes a server file, `pg_terminate_backend()` ends other sessions,
+    `dblink` connects anew), so a fetch or a download
+    refuses a login whose `rolsuper` is set (`SUPERUSER_LOGIN`, PERMISSION, hinting the
+    read-only login recipe), and `db.probe` warns of it.
+  - **What none of these stops**, and only a login that may only read does:
+    - a stored function or procedure the login may EXECUTE that writes in a transaction of
+      its own (Oracle's `PRAGMA AUTONOMOUS_TRANSACTION`), through another connection
+      (PostgreSQL's `dblink`, `postgres_fdw`), or outside the database (server programs and
+      files: Oracle's `UTL_FILE`, `DBMS_SCHEDULER`; PostgreSQL's `pg_read_file` kin for its
+      roles that hold them);
+    - PostgreSQL's advisory locks (`pg_advisory_lock`), which a query may take and which are
+      held for the cursor's life (its connection closes when the call ends);
+    - sequences a function advances, and anything else a function the login may call does.
+    The README's "A login that may only read" gives the grants: PostgreSQL's
+    `pg_read_all_data` or SELECT grants, Oracle's `CREATE SESSION` and `READ` grants, and no
+    superuser, DBA or RESOURCE login.
+  - Rejected: relying on the text screen alone (a parser to keep in step with each dialect;
+    the servers refuse most writes already), and refusing every function call (a query
+    calls functions all the time: `upper`, `coalesce`, `to_char`).
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 
@@ -4854,9 +4908,13 @@ Ported from `git show dc3289409f21:src/debox/queries/`.
   - `text(name, rev=None)`: hidden, child-only, for the pipeline planner. An unknown name or
     revision gives `QUERY_NOT_FOUND` (the old query module's code);
   - `fetch_*(name, profile, binds={}, rev=None)`, which replaces `run`. It reads the SQL,
-    checks the declared bind names against `binds` exactly, then child-dispatches the same
-    verb on db (`db.fetch_many` for `fetch_many`), which goes to a runtime. It returns db's
-    result: the table, or the cursor.
+    checks the declared bind names against `binds` exactly, then runs the same verb on db
+    with it as `sql`, so db's screen refuses what is no plain query (`READ_ONLY_SQL`), in a
+    runtime. `fetch_one` and `fetch_all` child-dispatch it and return db's table. A child
+    `db.fetch_many` is `CURSOR_IN_CHILD` ("Only a top-level call opens one"), so how
+    `query.fetch_many` gives a cursor is ticket 72's choice *(open)*: hand the saved SQL to
+    a top-level `db.fetch_many` run (recommended), let a parent return its child's cursor,
+    or drop `query.fetch_many`. A test steps and closes the cursor it returns.
 
 ### lookups (`toft-lookups`)
 

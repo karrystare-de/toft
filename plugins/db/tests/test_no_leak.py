@@ -109,3 +109,65 @@ def _everything(s, oracle, postgres) -> tuple[dict[str, ExecutionResult], str]:
 def test_a_login_never_shows_its_secret():
     login = Login(profile="erp", settings={}, secret=SECRET, config=OracleConfig())
     assert SECRET not in repr(login) and SECRET not in str(login)
+
+
+def test_no_fetch_or_download_writes_a_bound_value_or_a_password_anywhere(
+    oracle, postgres, app_db, caplog, capfd
+):
+    """A marker bind and a marker password, through every fetch verb and a download on each
+    platform, succeeding and refused by the driver with both in its message: neither is in a
+    result, a run, a log, fd 1 or 2, or any file under TOFT_HOME (the temp scopes too)."""
+    from .fakes import ORACLE_TYPES, PgColumn, Result
+
+    caplog.set_level(logging.DEBUG)
+    number = ORACLE_TYPES["DB_TYPE_NUMBER"]
+    ora_sql, pg_sql = "SELECT id FROM t WHERE k = :k", "SELECT id FROM t WHERE k = %(k)s"
+    oracle.queries[ora_sql] = Result([("ID", number, 3, None, 3, 0, False)], [(1,), (2,)])
+    postgres.queries[pg_sql] = Result([PgColumn("id", 23)], [(1,), (2,)])
+    sqlite_sql = "SELECT id FROM orders WHERE note = :k OR :k IS NOT NULL"
+    binds = {"k": BOUND}
+    said = f"connect {DSN} failed with :k = {BOUND}"
+    with inline_session(modules=(toft_db.MODULE,)) as s:
+        add_profile(s, "erp", "oracle", secret=SECRET,
+                    settings={"dsn": "db1:1521/ORCL", "user": "scott"})  # fmt: skip
+        add_profile(s, "shop", "postgres", secret=SECRET,
+                    settings={"host": "db2", "database": "shop", "user": "app"})  # fmt: skip
+        add_profile(s, "local", "sqlite", settings={"path": str(app_db)})
+        s.dispatch("storage.create", scope="exports").raise_for_error()
+        results: dict[str, ExecutionResult] = {}
+        for profile, sql in (("erp", ora_sql), ("shop", pg_sql), ("local", sqlite_sql)):
+            for verb in ("fetch_one", "fetch_all"):
+                results[f"{verb}-{profile}"] = s.dispatch(
+                    f"db.{verb}", profile=profile, sql=sql, binds=binds
+                )
+            cur = s.dispatch("db.fetch_many", profile=profile, sql=sql, binds=binds, size=1)
+            results[f"fetch_many-{profile}"] = cur
+            results[f"next-{profile}"] = s.next_batch(cur.run_id, 1)
+            results[f"close-{profile}"] = s.close_cursor(cur.run_id)
+            results[f"download-{profile}"] = s.dispatch(
+                "db.download", profile=profile, sql=sql, binds=binds, format="csv",
+                to_scope="exports", to_name=f"{profile}.csv",
+            )  # fmt: skip
+        oracle.fail[ora_sql] = OracleDatabaseError(f"ORA-01722: {said}")
+        results["refused-erp"] = s.dispatch("db.fetch_all", profile="erp", sql=ora_sql,
+                                            binds=binds)  # fmt: skip
+        postgres.fail[pg_sql] = PgError(said, sqlstate="22P02")
+        results["refused-shop"] = s.dispatch("db.download", profile="shop", sql=pg_sql,
+                                             binds=binds, to_scope="exports",
+                                             to_name="refused.parquet")  # fmt: skip
+        results["bad-bind"] = s.dispatch("db.fetch_all", profile="erp", sql=ora_sql,
+                                         binds={"k": [BOUND]})  # fmt: skip
+        rows = run_rows(s)
+    # a cursor whose rows ran out closed itself: its next step finds no cursor
+    refused = {w for w, r in results.items() if not r.ok and r.errors[0].code != "CURSOR_NOT_FOUND"}
+    assert refused == {"refused-erp", "refused-shop", "bad-bind"}, refused
+    assert results["refused-erp"].errors[0].code == "DB_FAILED"
+    assert "ORA-01722" in results["refused-erp"].errors[0].message
+    assert oracle.ran[0].binds == binds and postgres.ran[0].binds == binds  # the driver got it
+    for what, res in results.items():
+        assert not [m for m in MARKERS if m in text_of(res)], what
+    assert not [m for m in MARKERS if m in rows]
+    assert not [m for m in MARKERS if m in caplog.text]
+    out, err = capfd.readouterr()
+    assert not [m for m in MARKERS if m in out + err]
+    assert not [m for m in MARKERS if m.encode() in every_byte()]

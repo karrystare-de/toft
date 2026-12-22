@@ -5,6 +5,7 @@ own."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -36,6 +37,7 @@ from toft.dispatch import (
     Planner,
     Request,
 )
+from toft.dispatch import files as files_module
 from toft.dispatch import planner as planner_module
 from toft.dispatch.files import (
     FileSource,
@@ -79,6 +81,9 @@ class GetParams(FileTarget):
     twist: dict[str, Any] = field(
         default_factory=dict, metadata={"help": "What each write changes, to widen its grant."}
     )
+    known: bool = field(
+        default=False, metadata={"help": "Name the files to the plan (its `sources`)."}
+    )
 
 
 class Get(Handler):
@@ -92,7 +97,10 @@ class Get(Handler):
 
     @classmethod
     def plan(cls, params: GetParams, planner: Planner) -> None:
-        FOLDERS.append(planner.download_targets(params, classification=params.level))
+        sources = params.names if params.known else ()
+        FOLDERS.append(
+            planner.download_targets(params, classification=params.level, sources=sources)
+        )
         PLANS.append(planner.finish())
 
     def on_handle(self, request: Request) -> Outcome:
@@ -243,6 +251,48 @@ def test_download_targets_grants_one_write_per_file_under_the_filled_folder(d):
     assert expected.items() <= grant.call.params.items()
     assert grant.call.params["allow_classification"] is None
     assert [a.call.operation for a in plan.answers] == ["storage.show", "storage.path"]
+
+
+def _write_there(d: Dispatcher, path: str) -> None:
+    file = toft_home() / "tenants" / "acme" / "files" / "pub" / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("there", encoding="utf-8")
+
+
+def test_files_named_to_the_plan_that_are_there_are_file_exists_listing_each(d):
+    _write_there(d, "in/a.csv")
+    _write_there(d, "in/c.csv")
+    params = GetParams(to_scope="pub", to_dir="in", names=("a.csv", "b.csv", "c.csv"), known=True)
+    e = refused(lambda: planner(d).plan(Get, params))
+    assert (e.code, e.category) == ("FILE_EXISTS", ErrorCategory.CONFLICT)
+    assert "2 file(s)" in e.message and "in/a.csv, in/c.csv" in e.message
+    assert "--if-exists overwrite" in e.hint
+    for if_exists in ("overwrite", "skip"):  # each says what to do with them
+        planner(d).plan(Get, dataclasses.replace(params, if_exists=if_exists))
+    planner(d).plan(Get, dataclasses.replace(params, known=False))  # storage checks each
+
+
+@pytest.mark.parametrize(
+    ("names", "to_name", "folds"),
+    [
+        (("a.csv", "d/a.csv"), None, False),  # one name once made safe: its last segment
+        (("a.csv", "b.csv"), "{run_id}.csv", False),  # a to_name with no source in it
+        (("a.csv", "A.CSV"), None, True),  # one file where names fold case
+    ],
+)
+def test_files_named_to_the_plan_that_share_a_name_are_invalid_params(
+    d, monkeypatch, names, to_name, folds
+):
+    monkeypatch.setattr(files_module, "NAMES_FOLD_CASE", folds)
+    params = GetParams(to_scope="pub", names=names, to_name=to_name, known=True)
+    e = refused(lambda: planner(d).plan(Get, params))
+    assert e.code == "INVALID_PARAMS" and "files 1 and 2" in e.message
+    assert "to_name" in e.hint
+
+
+def test_files_that_differ_in_case_are_two_where_names_keep_case(d, monkeypatch):
+    monkeypatch.setattr(files_module, "NAMES_FOLD_CASE", False)
+    planner(d).plan(Get, GetParams(to_scope="pub", names=("a.csv", "A.csv"), known=True))
 
 
 def test_the_grant_carries_the_sources_level_and_the_calls_allowance(d):

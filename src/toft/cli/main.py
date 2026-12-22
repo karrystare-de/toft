@@ -224,7 +224,7 @@ def _field_help(f: FieldInfo) -> str:
         text += " (several: " + ("one word each)" if f.positional else "repeat the flag)")
     elif _takes_pairs(f):
         text += " (KEY=VALUE, repeat the flag; or one JSON object)"
-    return text.strip()
+    return text.strip().replace("%", "%%")  # argparse fills %(...)s in help: keep a % as typed
 
 
 def _takes_pairs(f: FieldInfo) -> bool:
@@ -301,7 +301,9 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
         opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
         for name, info in sorted(members.items()):
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
-            op = opsub.add_parser(name, aliases=dashed, help=info.help, description=info.help)
+            # argparse fills %(...)s in a listed help, not in a description without %(prog)
+            listed = info.help.replace("%", "%%")
+            op = opsub.add_parser(name, aliases=dashed, help=listed, description=info.help)
             _fill(op, info)
     for command in TOP_COMMANDS:
         command.add_arguments(sub.add_parser(command.name, help=command.help,

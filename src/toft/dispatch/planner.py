@@ -2,8 +2,9 @@
 
 A job gets everything it needs at the start and can never ask for more, so main plans the
 call first. `Planner.plan(handler, params)` adds the plugin's base feature, plans every
-`complete="profile"` param with `profile`, then runs the handler's `plan(params, planner)`
-hook, which may name:
+`complete="profile"` param with `profile` (resolved only in the call's own dry run, which
+reads nothing through it: no secret, no engine feature), then runs the handler's
+`plan(params, planner)` hook, which may name:
 
 - `feature(name)`: a feature the runtime must install (`db[oracle]`);
 - `profile(name)`: a profile's settings and secret, answered now, and its engine feature;
@@ -40,6 +41,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import os
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -328,11 +330,19 @@ class Planner:
             for f in dataclasses.fields(params):
                 value = getattr(params, f.name)
                 if f.metadata.get("complete") == PROFILE and value is not None:
-                    self.profile(value)
+                    self._plan_profile(value)
                 self._place_outside(value)
             self._run_hook(handler, params)
         finally:
             chain.pop()
+
+    def _plan_profile(self, name: str) -> None:
+        """A profile param: `profile`, or in the call's own dry run, which reads nothing
+        through it, the profile resolved only (no secret fetched, no engine feature)."""
+        if self.call_dry_run:
+            self.ask(RESOLVE_OPERATION, name=name)
+        else:
+            self.profile(name)
 
     def _place_outside(self, value: Any) -> None:
         """Keep what main found binding each outside path of a params field (alone or in a
@@ -602,7 +612,11 @@ class Planner:
         return str(done.report["path"])
 
     def download_targets(
-        self, params: files.DownloadTarget, *, classification: Classification
+        self,
+        params: files.DownloadTarget,
+        *,
+        classification: Classification,
+        sources: Sequence[str] = (),
     ) -> str:
         """Check `to_name` is a plain name (`files.check_name_template`: the caller's own name
         is refused, never rewritten), `to_dir` a folder a grant can match (`check_folder`),
@@ -612,7 +626,12 @@ class Planner:
         anywhere under `to_dir`, filled with the plan's run id and time: a folder grant with
         the source's `classification` and the call's `allow_classification`, so storage's own
         gate rules on the level in main. Returns the filled folder (`files.planned_dir` gives
-        the job the same). A dry run (`params.dry_run`, or the planner's) grants nothing."""
+        the job the same). A dry run (`params.dry_run`, or the planner's) grants nothing.
+
+        `sources`: the source names of the files, when the plan knows them (`files.target_name`
+        names each): two written to one file (`a.csv` and `d/a.csv`; `a.csv` and `A.CSV`
+        where names fold case) are INVALID_PARAMS, and under `if_exists="fail"` the ones
+        already there are FILE_EXISTS, listed together, before anything runs."""
         when = {"run_id": self.run_id, "now": self.planned_at}
         to_dir = files.fill_dir_template(params.to_dir, **when)
         if params.to_name is not None:
@@ -630,6 +649,10 @@ class Planner:
         # where the folder is now: one already linked out of the scope (into another
         # tenant's) is storage's PATH_OUTSIDE_SCOPE before anything is granted
         self.ask("storage.path", scope=params.to_scope, relative=to_dir)
+        names = [files.target_name(params, source, **when) for source in sources]
+        _refuse_shared_names(names)
+        if params.if_exists == "fail":
+            self._refuse_existing(params.to_scope, [files.path_in_folder(to_dir, n) for n in names])
         if not params.dry_run:  # the planner's own dry run grants nothing either
             self.defer(
                 FOLDER_WRITE,
@@ -641,6 +664,19 @@ class Planner:
                 allow_classification=params.allow_classification,
             )
         return to_dir
+
+    def _refuse_existing(self, scope: str, paths: Sequence[str]) -> None:
+        """FILE_EXISTS listing each of `paths` already in `scope`, read now (`self.path`)."""
+        there = [path for path in paths if self.path(scope, path).lexists()]
+        if there:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "FILE_EXISTS",
+                f"{len(there)} file(s) of this call already exist in scope {scope!r}: "
+                f"{', '.join(there)}",
+                "Pass --if-exists overwrite (if_exists='overwrite') to replace them, --if-exists "
+                "skip to keep them, or give to_dir or to_name another name.",
+            )
 
     def fetch_targets(
         self,
@@ -739,3 +775,21 @@ def _runs_elsewhere(verb: _Verb, operation: str) -> HandlerError:
         f"{operation} runs in a runtime, so `{verb}` can never be granted it",
         f"Use `planner.child({operation!r}, ...)` to let the job run it itself.",
     )
+
+
+def _refuse_shared_names(names: Sequence[str]) -> None:
+    """INVALID_PARAMS for two of a call's files written to one name (`files.NAMES_FOLD_CASE`:
+    in any case, where the file system folds it), named by their places."""
+    seen: dict[str, int] = {}
+    for place, name in enumerate(names, start=1):
+        key = unicodedata.normalize("NFC", name)  # storage composes every name
+        key = key.casefold() if files.NAMES_FOLD_CASE else key
+        if key in seen:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                f"files {seen[key]} and {place} of this call would both be written as {name}",
+                "Give each its own name: a to_name with the source's {name} or {stem} in it, "
+                "or a call for each.",
+            )
+        seen[key] = place
