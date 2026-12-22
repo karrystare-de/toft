@@ -177,7 +177,7 @@ def test_a_kit_loses_nothing_unless_its_tier_and_if_exists_say_so():
             assert ("if_exists" in takes) == (handler.safety_tier == "S1"), handler.name
 
 
-@pytest.mark.parametrize("handler", filter(opens, HANDLERS), ids=lambda h: h.name)
+@pytest.mark.parametrize("handler", [h for h in HANDLERS if opens(h)], ids=lambda h: h.name)
 def test_it_is_a_sentence_and_a_fields_is_said_of_a_value_it_takes(handler):
     fields = describe(handler.params_cls)
     said = {f.name: dict(f.asks_first) for f in fields if f.asks_first}
