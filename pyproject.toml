@@ -22,6 +22,7 @@ main = [
     "toft-db>=0.1",
     "toft-files>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-lookups>=0.1",
+    "toft-pipeline>=0.1",
 ]
 # JupyterLab for the main notebooks (`toft notebook start`), with ipykernel for VS Code.
 notebook = [
@@ -34,6 +35,7 @@ toft-dataset = { workspace = true }
 toft-db = { workspace = true }
 toft-files = { workspace = true }
 toft-lookups = { workspace = true }
+toft-pipeline = { workspace = true }
 
 [tool.uv.workspace]
 members = ["plugins/*"]

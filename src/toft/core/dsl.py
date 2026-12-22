@@ -1,49 +1,39 @@
-"""The expression language: a few whitelisted calls over named columns.
+"""The expression language: conditions and calls over named columns and variables.
 
-An expression is parsed with ``ast`` (``mode="eval"``) and only these nodes are accepted:
-a call to one of ``FUNCTIONS`` (positional arguments only), a name (a column), and a
-literal (string, number, ``None``, or a negative number). Nothing is evaluated: there is no
-``eval``, no attribute access, no subscripts and no operators. A valid expression compiles
-to DuckDB SQL (``to_sql``). ``predicate_to_sql`` adds comparisons, ``and``, ``or`` and
-``not`` on top, for rules that select rows. ``parse`` reads the syntax only; the column
-names are matched to the columns the caller has when the expression compiles.
+An expression is read in three steps, each with one job: names that Unicode normalization
+would change are refused (Python reads ``ｔｒｉｍ`` as ``trim``), each variable's ``:`` is
+noted and dropped (``:since`` reads as the name ``since`` at a place noted as a variable's),
+and the tree ``ast`` makes of it (``mode="eval"``) is checked node by node. Only these nodes
+are accepted: a literal (text, a number, ``None``, or a negative number), a name (a column),
+a variable, a call to one of ``FUNCTIONS`` (positional arguments only), a comparison
+(``== != < <= > >=``, one per pair of operands, and ``in`` / ``not in`` a tuple, a list or a
+list variable), and ``and``, ``or`` and ``not``. Nothing is evaluated: there is no ``eval``,
+no attribute access, no subscripts and no arithmetic. A valid expression compiles to DuckDB
+SQL (``to_sql``); every call in it is written from its ``FUNCTIONS`` entry, never from the
+text a person wrote. A variable's value is never in the SQL: a scalar is the DuckDB parameter
+``$name``, and a list is a subquery over its Parquet file, whose path is ``$name``. ``parse``
+reads the syntax only; column and variable names are matched to the caller's when the
+expression compiles.
 """
 
 from __future__ import annotations
 
 import ast
 import difflib
+import functools
+import io
 import math
 import re
-from collections.abc import Collection
+import tokenize
+import unicodedata
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import ident, literal
 
-# name -> (min args, max args); None means any number (at least min)
-FUNCTIONS: dict[str, tuple[int, int | None]] = {
-    "trim": (1, 1),
-    "upper": (1, 1),
-    "lower": (1, 1),
-    "substr": (2, 3),
-    "concat": (1, None),
-    "coalesce": (1, None),
-    "cast": (2, 2),
-    "parse_date": (2, 2),
-    "nullif": (2, 2),
-    "round": (1, 2),
-}
-CAST_TYPE = re.compile(
-    r"^(varchar|integer|bigint|double|boolean|date|timestamp|decimal\((\d{1,2}),\s*(\d{1,2})\))$"
-)
 EXPRESSION_INVALID = "EXPRESSION_INVALID"
-_OPS = {
-    ast.Eq: "=", ast.NotEq: "<>", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=",
-}  # fmt: skip
-_SHAPE_HINT = (
-    "An expression is a column name, a literal, or a call such as trim(name); the calls "
-    f"are {', '.join(FUNCTIONS)}."
-)
 
 
 class ExpressionError(HandlerError):
@@ -56,111 +46,487 @@ class ExpressionError(HandlerError):
         return (type(self), (self.message, self.hint))
 
 
-def parse(expr: str) -> ast.expr:
-    """The tree of `expr`, refused unless its syntax is the language's. Column names are
-    matched later (`to_sql`)."""
-    return _accept_tree(_tree(expr))
+# -- the functions ----------------------------------------------------------------------------
+
+# the units date_trunc, date_diff and date_add take, and the parts extract takes too
+UNITS = ("year", "quarter", "month", "week", "day", "hour", "minute", "second")
+PARTS = (*UNITS, "dayofweek", "dayofyear", "epoch")
+# ASCII digits and spaces only: `\d` and `\s` would take ١٢ and an em space
+CAST_TYPE = re.compile(
+    r"varchar|integer|bigint|double|boolean|date|timestamp"
+    r"|decimal\((?P<width>[0-9]{1,2}), ?(?P<scale>[0-9]{1,2})\)"
+)
+_WIDEST_DECIMAL = 38  # DuckDB's
 
 
-def to_sql(expr: str, columns: Collection[str]) -> str:
-    """`expr` as DuckDB SQL over `columns`."""
-    return _sql(parse(expr), frozenset(columns))
+def _text(node: ast.expr) -> str | None:
+    """The text of a string literal, else None."""
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def parse_predicate(expr: str) -> ast.expr:
-    """The tree of a boolean `expr`, refused unless it is comparisons joined by `and`, `or`
-    and `not`, over operands that `parse` accepts. Column names are matched later."""
-    return _accept_predicate(_tree(expr))
+@dataclass(frozen=True)
+class _Unit:
+    """A unit, as text: one of `choices`, written from the list in lower case."""
 
+    choices: tuple[str, ...]
 
-def predicate_to_sql(expr: str, columns: Collection[str]) -> str:
-    """A boolean `expr` as SQL: comparisons (`== != < <= > >=`) joined by `and`, `or` and
-    `not` over `to_sql` operands. A bare operand is a boolean column or call."""
-    names = tuple(columns)
-
-    def operand(node: ast.AST) -> str:  # the one place a predicate calls to_sql
-        return to_sql(ast.unparse(node), names)
-
-    def walk(node: ast.AST) -> str:
-        if isinstance(node, ast.BoolOp):
-            glue = " AND " if isinstance(node.op, ast.And) else " OR "
-            return "(" + glue.join(walk(v) for v in node.values) + ")"
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-            return f"(NOT {walk(node.operand)})"
-        if isinstance(node, ast.Compare):
-            op, other = node.ops[0], node.comparators[0]
-            if isinstance(op, ast.Eq | ast.NotEq) and (_is_none(node.left) or _is_none(other)):
-                # `= NULL` is never true in SQL: `x != None` would flag every row
-                value = node.left if _is_none(other) else other
-                test = "IS NULL" if isinstance(op, ast.Eq) else "IS NOT NULL"
-                return f"({operand(value)} {test})"
-            left, right = operand(node.left), operand(other)
-            return f"({left} {_OPS[type(op)]} {right})"
-        return operand(node)
-
-    return walk(parse_predicate(expr))
-
-
-def _accept_predicate(node: ast.expr) -> ast.expr:
-    if isinstance(node, ast.BoolOp):
-        for value in node.values:
-            _accept_predicate(value)
-    elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        _accept_predicate(node.operand)
-    elif isinstance(node, ast.Compare):
-        if len(node.ops) != 1 or type(node.ops[0]) not in _OPS:
+    def word(self, function: str, node: ast.expr) -> str:
+        text = (_text(node) or "").lower()
+        if text not in self.choices:
             raise ExpressionError(
-                "only one comparison at a time is allowed in the expression",
-                "Compare with == != < <= > >=, and join comparisons with and, or, not.",
+                f"{function}: the unit must be a text literal it knows",
+                f"Units: {', '.join(self.choices)}.",
             )
-        _accept(node.left)
-        _accept(node.comparators[0])
-    else:
-        _accept(node)
-    return node
+        return text
+
+    def sql(self, word: str) -> str:
+        return literal(word)
 
 
-def _tree(expr: object) -> ast.expr:
+@dataclass(frozen=True)
+class _Text:
+    """Any text literal, such as a format."""
+
+    what: str
+    example: str
+
+    def word(self, function: str, node: ast.expr) -> str:
+        text = _text(node)
+        if text is None:
+            raise ExpressionError(
+                f"{function}: the {self.what} must be a text literal", f"Write {self.example}."
+            )
+        return text
+
+    def sql(self, word: str) -> str:
+        return literal(word)
+
+
+@dataclass(frozen=True)
+class _Group:
+    """A regular expression's group: a whole number literal, 0 or more."""
+
+    def word(self, function: str, node: ast.expr) -> str:
+        if not (isinstance(node, ast.Constant) and type(node.value) is int):
+            raise ExpressionError(
+                f"{function}: the group must be a whole number literal, 0 or more",
+                "Write regexp_extract(code, '([A-Z]+)-', 1).",
+            )
+        return str(node.value)
+
+    def sql(self, word: str) -> str:
+        return word
+
+
+@dataclass(frozen=True)
+class _CastType:
+    """A type from `CAST_TYPE`, in any case, written in upper case."""
+
+    def word(self, function: str, node: ast.expr) -> str:
+        text = _text(node) or ""
+        found = CAST_TYPE.fullmatch(text.lower())
+        if found is None or not _decimal_fits(found):
+            raise ExpressionError(
+                f"{function}: the type must be a literal such as 'decimal(12,2)'",
+                "Types: varchar, integer, bigint, double, boolean, date, timestamp, "
+                f"decimal(p,s) with p from 1 to {_WIDEST_DECIMAL} and s from 0 to p.",
+            )
+        return text.upper()
+
+    def sql(self, word: str) -> str:
+        return literal(word)
+
+
+def _decimal_fits(found: re.Match[str]) -> bool:
+    if found["width"] is None:
+        return True  # not a decimal
+    width, scale = int(found["width"]), int(found["scale"])
+    return 1 <= width <= _WIDEST_DECIMAL and scale <= width
+
+
+_Literal = _Unit | _Text | _Group | _CastType
+# a call's SQL from its arguments' SQL and its literal argument's word ("" when not given)
+Writer = Callable[[list[str], str], str]
+
+
+@dataclass(frozen=True)
+class Function:
+    """One function of the language: how many arguments it takes (`most` None: any number),
+    the argument that must be a literal (its index and kind), and its SQL: the DuckDB name it
+    is renamed to, a `Writer`, or None for its own name."""
+
+    least: int
+    most: int | None
+    sql: str | Writer | None = None
+    literal: tuple[int, _Literal] | None = None
+
+
+def _case(args: list[str], _: str) -> str:
+    whens = " ".join(f"WHEN {c} THEN {v}" for c, v in zip(args[::2], args[1::2], strict=False))
+    otherwise = f" ELSE {args[-1]}" if len(args) % 2 else ""
+    return f"(CASE {whens}{otherwise} END)"
+
+
+_FORMAT = "format"
+# By group, as the core README's "Expressions" lists them.
+FUNCTIONS: dict[str, Function] = {
+    # strings
+    "trim": Function(1, 1),
+    "upper": Function(1, 1),
+    "lower": Function(1, 1),
+    "lpad": Function(3, 3),
+    "rpad": Function(3, 3),
+    "replace": Function(3, 3),
+    "regexp_extract": Function(2, 3, literal=(2, _Group())),
+    "regexp_replace": Function(
+        3, 4, literal=(3, _Text("options", "regexp_replace(col, 'a', 'b', 'g')"))
+    ),
+    "split": Function(2, 2, "string_split"),
+    "concat": Function(1, None),
+    "length": Function(1, 1),
+    "substr": Function(2, 3),
+    "starts_with": Function(2, 2),
+    "ends_with": Function(2, 2),
+    "contains": Function(2, 2),
+    "slice": Function(3, 3, "array_slice"),
+    # numbers
+    "round": Function(1, 2),
+    "floor": Function(1, 1),
+    "ceil": Function(1, 1),
+    "abs": Function(1, 1),
+    "safe_divide": Function(
+        2, 2, lambda a, _: f"(CASE WHEN {a[1]} = 0 THEN NULL ELSE {a[0]} / {a[1]} END)"
+    ),
+    "power": Function(2, 2),
+    "sqrt": Function(1, 1),
+    "ln": Function(1, 1),
+    "log10": Function(1, 1),
+    "exp": Function(1, 1),
+    # types and dates
+    "cast": Function(2, 2, lambda a, kind: f"CAST({a[0]} AS {kind})", (1, _CastType())),
+    "parse_date": Function(
+        2,
+        2,
+        lambda a, _: f"CAST(strptime({a[0]}, {a[1]}) AS DATE)",
+        (1, _Text(_FORMAT, "parse_date(col, '%Y%m%d')")),
+    ),
+    "parse_timestamp": Function(
+        2, 2, "strptime", (1, _Text(_FORMAT, "parse_timestamp(col, '%Y%m%d')"))
+    ),
+    "strftime": Function(2, 2, literal=(1, _Text(_FORMAT, "strftime(col, '%Y-%m')"))),
+    "date_trunc": Function(2, 2, literal=(0, _Unit(UNITS))),
+    "date_add": Function(
+        3,
+        3,
+        lambda a, unit: f"date_add({a[0]}, INTERVAL ({a[1]}) {unit.upper()})",
+        (2, _Unit(UNITS)),
+    ),
+    "date_diff": Function(3, 3, literal=(0, _Unit(UNITS))),
+    "extract": Function(2, 2, "date_part", (0, _Unit(PARTS))),
+    # conditions (with `in` and `not in`)
+    "case": Function(2, None, _case),
+    "coalesce": Function(1, None),
+    "nullif": Function(2, 2),
+    "between": Function(3, 3, lambda a, _: f"({a[0]} BETWEEN {a[1]} AND {a[2]})"),
+    "is_null": Function(1, 1, lambda a, _: f"({a[0]} IS NULL)"),
+    # hashing
+    "md5": Function(1, 1),
+    "sha256": Function(1, 1),
+    # JSON
+    "json_get": Function(2, 2, "json_extract_string"),
+    "to_json": Function(1, 1),
+    "parse_json": Function(1, 1, "json"),
+    # lists (and `slice`)
+    "list_contains": Function(2, 2),
+    "list_distinct": Function(1, 1),
+    "len": Function(1, 1),
+}
+
+
+# -- variables --------------------------------------------------------------------------------
+
+LIST_COLUMN = "v"  # the one column of a list variable's Parquet file
+# the file's name in its subquery, so `v` is the file's column or an error, never the table's;
+# no toft name starts with `_`, so no table around it takes this one
+_LIST_ALIAS = "_list"
+VARIABLE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+# where an operand starts, so that a `:` there is a variable's, not Python's own
+_OPERAND_AFTER = frozenset(
+    {"(", "[", ",", "==", "!=", "<", "<=", ">", ">=", "in", "not", "and", "or"}
+)
+
+
+class VariableKind(StrEnum):
+    """What a variable holds: one value (bound as a parameter), or a list of values in a
+    Parquet file (read as a subquery)."""
+
+    SCALAR = "scalar"
+    LIST = "list"
+
+
+@dataclass(frozen=True)
+class Compiled:
+    """An expression as DuckDB SQL. `sql` holds no variable's value, only parameters: bind
+    each name in `scalars` (the scalar variables it uses, in the order it first uses them,
+    each once) to its value as `$name`, and each name in `lists` (the same, for list
+    variables) to its Parquet file's path as `$name`, whose one column is `v`. A list is read
+    as `(SELECT "_list"."v" FROM read_parquet($name) AS "_list")`: the SQL around it names no
+    table `_list`."""
+
+    sql: str
+    scalars: tuple[str, ...] = ()
+    lists: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Expression:
+    """An expression whose syntax is the language's (`parse`). Its names are not matched to
+    columns or variables yet: `to_sql` does that."""
+
+    tree: ast.expr
+    # where each variable's name starts, as `ast` counts (line, UTF-8 column) -> the name
+    marks: Mapping[tuple[int, int], str]
+
+    @property
+    def variables(self) -> tuple[str, ...]:
+        """The variables it names, each once, in the order they are written."""
+        return tuple(dict.fromkeys(self.marks[at] for at in sorted(self.marks)))
+
+    def variable(self, node: ast.AST) -> str | None:
+        """The variable `node` is, else None."""
+        if isinstance(node, ast.Name):
+            return self.marks.get((node.lineno, node.col_offset))
+        return None
+
+
+# -- reading ----------------------------------------------------------------------------------
+
+_OPS = {
+    ast.Eq: "=", ast.NotEq: "<>", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=",
+}  # fmt: skip
+_SHAPE_HINT = (
+    "An expression is a column name, a literal, a :variable, a call such as trim(name), or "
+    "a comparison joined by and, or, not; the calls are " + ", ".join(FUNCTIONS) + "."
+)
+_VARIABLE_HINT = "A variable is : and a name of a-z, 0-9 and _ that starts with a letter: :since."
+# SQL's words a person may write in upper case: the language's, like Python's, are lower case
+_SQL_WORDS = frozenset({"in", "not", "and", "or", "is"})
+
+
+def _not_too_deep[**P, R](read: Callable[P, R]) -> Callable[P, R]:
+    """`read`, with an expression nested past Python's recursion limit refused as one too
+    deep to read, never a RecursionError."""
+
+    @functools.wraps(read)
+    def guarded(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return read(*args, **kwargs)
+        except RecursionError:
+            raise ExpressionError(
+                "the expression is nested too deeply to read",
+                "Write it with fewer nested calls, brackets and nots.",
+            ) from None
+
+    return guarded
+
+
+@_not_too_deep
+def parse(expr: str) -> Expression:
+    """`expr` read, refused unless its syntax is the language's. Column and variable names
+    are matched later (`to_sql`)."""
+    expression = _read(expr)
+    _Reader(expression).accept(expression.tree)
+    return expression
+
+
+@_not_too_deep
+def to_sql(
+    expr: str,
+    columns: Collection[str],
+    *,
+    variables: Mapping[str, VariableKind] = {},
+) -> Compiled:
+    """`expr` as DuckDB SQL over `columns`, with `variables` (name -> kind; its text,
+    `scalar` or `list`, is taken too) as parameters. Their values are never given here: they
+    are bound when the SQL runs (`Compiled`)."""
+    kinds = _kinds(variables)
+    return _Compiler(parse(expr), frozenset(columns), kinds).compiled()
+
+
+def _read(expr: object) -> Expression:
     if not isinstance(expr, str) or not expr.strip():
         raise ExpressionError("the expression must be non-empty text", _SHAPE_HINT)
+    # Python reads \r\n and \r as \n in source; the marks count lines as it does
+    text = expr.strip().replace("\r\n", "\n").replace("\r", "\n")
+    tokens = _tokens(text)
+    source, marks = _mark_variables(text, tokens)
+    _refuse_look_alikes(tokens)
     try:
-        return ast.parse(expr.strip(), mode="eval").body
+        tree = ast.parse(source, mode="eval").body
     except SyntaxError as exc:
-        raise ExpressionError(
-            f"the expression is not valid: {exc.msg}",
-            "Close every bracket and quote. " + _SHAPE_HINT,
-        ) from exc
+        raise _not_valid(exc.msg, tokens) from None
+    return Expression(tree, marks)
 
 
-def _accept_tree(node: ast.expr) -> ast.expr:
-    _accept(node)
-    return node
+def _tokens(text: str) -> list[tokenize.TokenInfo]:
+    try:
+        return list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except tokenize.TokenError as exc:
+        raise _not_valid(str(exc.args[0]), []) from None
+    except SyntaxError as exc:
+        raise _not_valid(exc.msg, []) from None
 
 
-def _accept(node: ast.AST) -> None:
-    if isinstance(node, ast.Constant):
-        if not isinstance(node.value, str | int | float | type(None)) or isinstance(
-            node.value, bool
-        ):
-            kind = type(node.value).__name__  # never the value: it may be what a person hides
-            raise ExpressionError(f"a {kind} literal is not allowed in the expression", _SHAPE_HINT)
-        _finite(node.value)
-        return
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-        if isinstance(node.operand, ast.Constant) and type(node.operand.value) in (int, float):
-            _finite(node.operand.value)
-            return
-        raise ExpressionError("'-' is only allowed before a number", _SHAPE_HINT)
-    if isinstance(node, ast.Name):
-        if node.id.startswith("__") and node.id.endswith("__"):
+def _not_valid(why: str, tokens: list[tokenize.TokenInfo]) -> ExpressionError:
+    hint = _sql_word_hint(tokens) or "Close every bracket and quote. " + _SHAPE_HINT
+    return ExpressionError(f"the expression is not valid: {why}", hint)
+
+
+def _sql_word_hint(tokens: list[tokenize.TokenInfo]) -> str | None:
+    """How to write the first SQL word written in another case than the language's."""
+    for tok in tokens:
+        word = tok.string.lower()
+        if tok.type != tokenize.NAME or word not in _SQL_WORDS or tok.string == word:
+            continue
+        if word == "is":
+            return "Write x == None, not x IS NULL, and x != None, not x IS NOT NULL."
+        return f"Write {word}, not {tok.string}: the language's words are lower case."
+    return None
+
+
+def _refuse_look_alikes(tokens: list[tokenize.TokenInfo]) -> None:
+    """Refuse each name Unicode normalization would change: Python reads `ｔｒｉｍ` as `trim`,
+    so a look-alike could name another column or call."""
+    for tok in tokens:
+        if tok.type == tokenize.NAME and unicodedata.normalize("NFKC", tok.string) != tok.string:
             raise ExpressionError(
-                f"the name {node.id!r} is not allowed", "Use a column name: " + _SHAPE_HINT
+                f"the name {tok.string!r} is not allowed",
+                "Write names in plain letters: Python reads a look-alike letter as another one "
+                "(a fullwidth ｔｒｉｍ is trim), so it could name another column or call.",
             )
-        return
-    if isinstance(node, ast.Call):
-        _accept_call(node)
-        return
-    raise ExpressionError(f"{type(node).__name__} is not allowed in the expression", _SHAPE_HINT)
+
+
+def _mark_variables(
+    text: str, tokens: list[tokenize.TokenInfo]
+) -> tuple[str, dict[tuple[int, int], str]]:
+    """`text` with each variable (`:name` where an operand starts) the plain name and a
+    space, and where each variable's name then starts, as `ast` counts: its line and its
+    UTF-8 column. Each takes as many characters as before, so later columns hold."""
+    lines = io.StringIO(text).readlines()  # the lines tokenize read: split at \n only
+    marks: dict[tuple[int, int], str] = {}
+    before: tokenize.TokenInfo | None = None
+    for tok, after in zip(tokens, tokens[1:], strict=False):
+        if _starts_variable(tok, before, after):
+            if not VARIABLE_NAME.fullmatch(after.string):
+                raise ExpressionError(f"':{after.string}' is not a variable name", _VARIABLE_HINT)
+            row, col = tok.start
+            line, name = lines[row - 1], after.string
+            if before is not None and before.type == tokenize.NAME and before.end == tok.start:
+                written, at = " " + name, col + 1  # `in:ids`: kept apart from the word before
+            else:
+                written, at = name + " ", col  # `:ids` first would be an indent as ` ids`
+            lines[row - 1] = line[:col] + written + line[after.end[1] :]
+            marks[(row, len(line[:at].encode("utf-8")))] = name
+        if tok.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT):
+            before = tok
+    return "".join(lines), marks
+
+
+def _starts_variable(
+    tok: tokenize.TokenInfo, before: tokenize.TokenInfo | None, after: tokenize.TokenInfo
+) -> bool:
+    return (
+        tok.type == tokenize.OP
+        and tok.string == ":"
+        and after.type == tokenize.NAME
+        and after.start == tok.end  # `:name`, nothing between
+        and (before is None or before.string in _OPERAND_AFTER)
+    )
+
+
+class _Reader:
+    """Checks a tree node by node: the language's nodes only."""
+
+    def __init__(self, expression: Expression) -> None:
+        self.expression = expression
+
+    def accept(self, node: ast.AST) -> None:
+        if isinstance(node, ast.Constant):
+            _accept_constant(node)
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            if not (
+                isinstance(node.operand, ast.Constant) and type(node.operand.value) in (int, float)
+            ):
+                raise ExpressionError("'-' is only allowed before a number", _SHAPE_HINT)
+            _finite(node.operand.value)
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            self.accept(node.operand)
+        elif isinstance(node, ast.BoolOp):
+            for value in node.values:
+                self.accept(value)
+        elif isinstance(node, ast.Compare):
+            self.compare(node)
+        elif isinstance(node, ast.Name):
+            _plain_name(node.id)
+        elif isinstance(node, ast.Call):
+            self.call(node)
+        elif isinstance(node, ast.Tuple | ast.List):
+            raise ExpressionError(
+                f"a {type(node).__name__.lower()} is only allowed after in",
+                "Write x in (1, 2) or x in :ids. " + _SHAPE_HINT,
+            )
+        else:
+            raise ExpressionError(
+                f"{type(node).__name__} is not allowed in the expression", _SHAPE_HINT
+            )
+
+    def compare(self, node: ast.Compare) -> None:
+        if len(node.ops) != 1 or type(node.ops[0]) not in (*_OPS, ast.In, ast.NotIn):
+            raise ExpressionError(
+                "only one comparison at a time is allowed in the expression",
+                "Compare with == != < <= > >= or in, and join comparisons with and, or, not.",
+            )
+        self.accept(node.left)
+        right = node.comparators[0]
+        if not isinstance(node.ops[0], ast.In | ast.NotIn):
+            self.accept(right)
+        elif isinstance(right, ast.Tuple | ast.List):
+            if not right.elts:
+                raise ExpressionError("in () has nothing to match", "Write x in (1, 2).")
+            for value in right.elts:
+                self.accept(value)
+        elif self.expression.variable(right) is None:
+            raise _in_takes()
+
+    def call(self, node: ast.Call) -> None:
+        name = _called(node)
+        if node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+            raise ExpressionError(
+                f"{name}: positional arguments only", f"Write {name}(a, b), not {name}(x=a)."
+            )
+        function = FUNCTIONS[name]
+        least, most = function.least, function.most
+        if len(node.args) < least or (most is not None and len(node.args) > most):
+            count = (
+                f"{least}"
+                if least == most
+                else f"{least} to {most}"
+                if most
+                else f"at least {least}"
+            )
+            raise ExpressionError(f"{name}: wrong number of arguments", f"{name} takes {count}.")
+        if function.literal is not None and function.literal[0] < len(node.args):
+            index, kind = function.literal
+            kind.word(name, node.args[index])
+        for arg in node.args:
+            self.accept(arg)
+
+
+def _accept_constant(node: ast.Constant) -> None:
+    if not isinstance(node.value, str | int | float | type(None)) or isinstance(node.value, bool):
+        kind = type(node.value).__name__  # never the value: it may be what a person hides
+        raise ExpressionError(f"a {kind} literal is not allowed in the expression", _SHAPE_HINT)
+    _finite(node.value)
 
 
 def _finite(value: object) -> None:
@@ -172,66 +538,171 @@ def _finite(value: object) -> None:
         )
 
 
-def _accept_call(node: ast.Call) -> None:
-    if not isinstance(node.func, ast.Name) or node.func.id not in FUNCTIONS:
-        name = node.func.id if isinstance(node.func, ast.Name) else "this call"
-        close = difflib.get_close_matches(name, FUNCTIONS, n=3)
+def _plain_name(name: str) -> None:
+    # a variable's name starts with a letter, so a dunder is always a column's or a call's
+    if name.startswith("__") and name.endswith("__"):
+        raise ExpressionError(
+            f"the name {name!r} is not allowed", "Use a column name: " + _SHAPE_HINT
+        )
+
+
+def _in_takes() -> ExpressionError:
+    return ExpressionError(
+        "in takes a tuple, a list or a list variable", "Write x in (1, 2) or x in :ids."
+    )
+
+
+def _called(node: ast.Call) -> str:
+    """The name of the function `node` calls, refused unless it is one of `FUNCTIONS`."""
+    if not isinstance(node.func, ast.Name):
+        raise ExpressionError(
+            "this call is not allowed in the expression",
+            f"Call a function by its name. The functions are {', '.join(FUNCTIONS)}.",
+        )
+    name = node.func.id
+    if name not in FUNCTIONS:
+        close = difflib.get_close_matches(name.lower(), FUNCTIONS, n=3)
         hint = f"Did you mean {', '.join(close)}? " if close else ""
         raise ExpressionError(
             f"{name!r} is not allowed in the expression",
             f"{hint}The functions are {', '.join(FUNCTIONS)}.",
         )
-    name = node.func.id
-    if node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
+    return name
+
+
+# -- writing ----------------------------------------------------------------------------------
+
+
+def _kinds(variables: Mapping[str, VariableKind]) -> dict[str, VariableKind]:
+    kinds: dict[str, VariableKind] = {}
+    for name, kind in variables.items():
+        try:
+            kinds[name] = VariableKind(kind)
+        except (ValueError, TypeError):
+            raise ExpressionError(
+                f"the variable {name!r} is neither a scalar nor a list",
+                "Give each variable the kind scalar (one value) or list (a Parquet file).",
+            ) from None
+    seen: dict[str, str] = {}
+    for name in kinds:
+        other = seen.setdefault(name.lower(), name)
+        if other != name:
+            raise ExpressionError(
+                f"the variables {other!r} and {name!r} differ only in case",
+                "Rename one: DuckDB reads $a and $A as one parameter.",
+            )
+    return kinds
+
+
+class _Compiler:
+    """Writes one accepted expression as SQL, noting each variable it uses."""
+
+    def __init__(
+        self, expression: Expression, columns: frozenset[str], kinds: Mapping[str, VariableKind]
+    ) -> None:
+        self.expression, self.columns, self.kinds = expression, columns, kinds
+        self.used: dict[str, None] = {}  # in the order first used: dicts keep it
+
+    def compiled(self) -> Compiled:
+        text = self.sql(self.expression.tree)
+        scalars = tuple(n for n in self.used if self.kinds[n] is VariableKind.SCALAR)
+        lists = tuple(n for n in self.used if self.kinds[n] is VariableKind.LIST)
+        return Compiled(text, scalars, lists)
+
+    def sql(self, node: ast.expr) -> str:
+        if isinstance(node, ast.Constant):
+            if node.value is None:
+                return "NULL"
+            if isinstance(node.value, str):
+                return literal(node.value)
+            return repr(node.value)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return "-" + self.sql(node.operand)  # a number: the reader took nothing else
+        if isinstance(node, ast.UnaryOp):  # not
+            return f"(NOT {self.sql(node.operand)})"
+        if isinstance(node, ast.BoolOp):
+            glue = " AND " if isinstance(node.op, ast.And) else " OR "
+            return "(" + glue.join(self.sql(v) for v in node.values) + ")"
+        if isinstance(node, ast.Compare):
+            return self.compare(node)
+        if isinstance(node, ast.Name):
+            return self.name(node)
+        if isinstance(node, ast.Call):
+            return self.call(node)
         raise ExpressionError(
-            f"{name}: positional arguments only", f"Write {name}(a, b), not {name}(x=a)."
+            f"{type(node).__name__} is not allowed in the expression", _SHAPE_HINT
         )
-    low, high = FUNCTIONS[name]
-    if len(node.args) < low or (high is not None and len(node.args) > high):
-        count = f"{low}" if low == high else f"{low} to {high}" if high else f"at least {low}"
-        raise ExpressionError(f"{name}: wrong number of arguments", f"{name} takes {count}.")
-    if name == "cast" and not (
-        _is_str(node.args[1]) and CAST_TYPE.match(node.args[1].value.lower())
-    ):
-        raise ExpressionError(
-            "cast: the type must be a literal such as 'decimal(12,2)'",
-            "Types: varchar, integer, bigint, double, boolean, date, timestamp, decimal(p,s).",
-        )
-    if name == "parse_date" and not _is_str(node.args[1]):
-        raise ExpressionError(
-            "parse_date: the format must be a string literal", "Write parse_date(col, '%Y%m%d')."
-        )
-    for arg in node.args:
-        _accept(arg)
+
+    def name(self, node: ast.Name) -> str:
+        variable = self.expression.variable(node)
+        if variable is None:
+            if node.id not in self.columns:
+                raise _unknown_column(node.id, self.columns)
+            return ident(node.id)
+        if self.kind(variable) is VariableKind.LIST:
+            raise ExpressionError(
+                f"':{variable}' is a list of values, not one value",
+                f"Match against it with in: x in :{variable}.",
+            )
+        self.used.setdefault(variable)
+        return f"${variable}"
+
+    def kind(self, variable: str) -> VariableKind:
+        if variable not in self.kinds:
+            raise _unknown_variable(variable, self.kinds)
+        return self.kinds[variable]
+
+    def compare(self, node: ast.Compare) -> str:
+        op, other = node.ops[0], node.comparators[0]
+        if isinstance(op, ast.In | ast.NotIn):
+            word = "IN" if isinstance(op, ast.In) else "NOT IN"
+            return f"({self.sql(node.left)} {word} {self.members(node.left, other)})"
+        if isinstance(op, ast.Eq | ast.NotEq) and (_is_none(node.left) or _is_none(other)):
+            # `= NULL` is never true in SQL: `x != None` would flag every row
+            value = node.left if _is_none(other) else other
+            test = "IS NULL" if isinstance(op, ast.Eq) else "IS NOT NULL"
+            return f"({self.sql(value)} {test})"
+        return f"({self.sql(node.left)} {_OPS[type(op)]} {self.sql(other)})"
+
+    def members(self, left: ast.expr, right: ast.expr) -> str:
+        """What `in` matches against: a tuple's or a list's values, or a list variable's
+        Parquet file."""
+        if isinstance(right, ast.Tuple | ast.List):
+            return "(" + ", ".join(self.sql(v) for v in right.elts) + ")"
+        variable = self.expression.variable(right)
+        if variable is None:
+            raise _in_takes()
+        if self.kind(variable) is VariableKind.SCALAR:
+            # the column by its name, anything else as x: a literal in it may be a secret
+            shown = (
+                left.id
+                if isinstance(left, ast.Name) and self.expression.variable(left) is None
+                else "x"
+            )
+            raise ExpressionError(
+                f"':{variable}' is one value, not a list",
+                f"Compare with it instead: {shown} == :{variable}.",
+            )
+        self.used.setdefault(variable)
+        alias = ident(_LIST_ALIAS)
+        return f"(SELECT {alias}.{ident(LIST_COLUMN)} FROM read_parquet(${variable}) AS {alias})"
+
+    def call(self, node: ast.Call) -> str:
+        name = _called(node)
+        function = FUNCTIONS[name]
+        args = [self.sql(a) for a in node.args]
+        word = ""
+        if function.literal is not None and function.literal[0] < len(node.args):
+            index, kind = function.literal
+            word = kind.word(name, node.args[index])
+            args[index] = kind.sql(word)  # from its canonical word, never as written
+        if callable(function.sql):
+            return function.sql(args, word)
+        return f"{function.sql or name}({', '.join(args)})"
 
 
 def _is_none(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and node.value is None
-
-
-def _is_str(node: ast.AST) -> bool:
-    return isinstance(node, ast.Constant) and isinstance(node.value, str)
-
-
-def _sql(node: ast.AST, columns: frozenset[str]) -> str:
-    if isinstance(node, ast.Constant):
-        if node.value is None:
-            return "NULL"
-        if isinstance(node.value, str):
-            return literal(node.value)
-        return repr(node.value)
-    if isinstance(node, ast.UnaryOp):
-        return "-" + repr(node.operand.value)
-    if isinstance(node, ast.Name):
-        if node.id not in columns:
-            raise _unknown_column(node.id, columns)
-        return ident(node.id)
-    name, args = node.func.id, node.args
-    if name == "cast":
-        return f"CAST({_sql(args[0], columns)} AS {args[1].value.upper()})"
-    if name == "parse_date":
-        return f"CAST(strptime({_sql(args[0], columns)}, {_sql(args[1], columns)}) AS DATE)"
-    return f"{name}(" + ", ".join(_sql(a, columns) for a in args) + ")"
 
 
 def _unknown_column(name: str, columns: Collection[str]) -> ExpressionError:
@@ -243,3 +714,14 @@ def _unknown_column(name: str, columns: Collection[str]) -> ExpressionError:
     else:
         hint = "There are no columns to name here."
     return ExpressionError(f"{name!r} is not a column here", hint)
+
+
+def _unknown_variable(name: str, kinds: Mapping[str, VariableKind]) -> ExpressionError:
+    close = difflib.get_close_matches(name, kinds, n=3)
+    if close:
+        hint = f"Did you mean {', '.join(':' + c for c in close)}?"
+    elif kinds:
+        hint = f"The variables are {', '.join(':' + k for k in sorted(kinds))}."
+    else:
+        hint = "There are no variables here: write the value itself."
+    return ExpressionError(f"':{name}' is not a variable here", hint)

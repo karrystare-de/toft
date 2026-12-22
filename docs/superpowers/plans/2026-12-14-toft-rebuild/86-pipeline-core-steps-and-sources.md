@@ -63,3 +63,8 @@ Pipelines screen
 - 2026-12-22, from ticket 28's review: `CHECK_FAILED` is this ticket's alone, for a data
   check. The runtimes doctor used the same code for a runtime whose doctor run did not pass;
   it is now `RUNTIME_DOCTOR_FAILED`, so this ticket can take `CHECK_FAILED` as written.
+- 2026-12-22, from ticket 80's review: the expression language has no arithmetic. The
+  design lists no operators, so `+ - * /` are refused (`id + 1` is EXPRESSION_INVALID), and
+  `map`/`add` can't compute `price * qty`; `safe_divide` only makes sense beside a plain `/`.
+  The owner must decide before this ticket is built: add `+ - * /` (and `%`?) to
+  `toft.core.dsl`, or keep `map`/`add` to the functions.

@@ -1,15 +1,23 @@
-"""The expression language in core: rejections, SQL text and predicates. No driver."""
+"""The expression language in core: what it refuses, the SQL it writes, and its variables.
+No driver: plugins/pipeline/tests/test_expressions.py runs every function in DuckDB."""
 
 from __future__ import annotations
 
 import pickle
+import re
+from pathlib import Path
 
 import pytest
 
-from toft.core.dsl import ExpressionError, parse, parse_predicate, predicate_to_sql, to_sql
+from toft.core.dsl import FUNCTIONS, Compiled, ExpressionError, VariableKind, parse, to_sql
 from toft.core.errors import ErrorCategory, HandlerError
 
 COLUMNS = ("CLIENT_NM", "DOB", "AMT", "CODE")
+README = Path(__file__).parents[3] / "src" / "toft" / "core" / "README.md"
+
+
+def sql(expr: str, **variables: str) -> str:
+    return to_sql(expr, COLUMNS, variables=variables).sql
 
 
 @pytest.mark.parametrize(
@@ -18,12 +26,14 @@ COLUMNS = ("CLIENT_NM", "DOB", "AMT", "CODE")
         "__import__('os')",
         "__class__",
         "CLIENT_NM.__class__",
+        "CLIENT_NM.upper()",
         "CLIENT_NM[0]",
         "eval('1')",
         "trim(CLIENT_NM, chars=' ')",
         "trim(*CLIENT_NM)",
         "CLIENT_NM + 'x'",
         "(lambda: 1)()",
+        "lambda: AMT",
         "[c for c in CLIENT_NM]",
         "cast(AMT, 'text; DROP TABLE t')",
         "cast(AMT, CODE)",
@@ -32,9 +42,14 @@ COLUMNS = ("CLIENT_NM", "DOB", "AMT", "CODE")
         "True",
         "-CLIENT_NM",
         "[CLIENT_NM]",
+        "(CLIENT_NM, AMT)",
+        "AMT in ()",
+        "AMT in CODE",
+        "AMT in (1, (2, 3))",
         "",
         "   ",
         "trim(",
+        "'unclosed",
     ],
 )
 def test_rejected_with_hint(expr):
@@ -43,6 +58,44 @@ def test_rejected_with_hint(expr):
     assert exc.value.code == "EXPRESSION_INVALID"
     assert exc.value.category is ErrorCategory.INVALID_INPUT
     assert exc.value.hint
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "read_csv('x')",
+        "read_parquet('x')",
+        "getvariable('a')",
+        "CODE.upper",
+        "lambda x: x",
+        "(select 1)",
+        "(SELECT * FROM t)",
+        "__import__('os')",
+        "query('SELECT 1')",
+        "list_transform(CODE, x -> x)",
+        # look-alikes of a function outside the list, and of one inside it
+        "READ_CSV('x')",
+        "Read_Csv('x')",
+        "'read_csv'('x')",
+        "\"read_csv\"('x')",
+        "ｒｅａｄ_csv('x')",  # fullwidth letters: Python reads them as read_csv
+        "TRIM(CODE)",
+        "ｔｒｉｍ(CODE)",  # fullwidth: Python would read it as trim
+        "trіm(CODE)",  # a Cyrillic i
+        "ＣＯＤＥ == 'x'",  # a fullwidth column name: Python would read it as CODE
+    ],
+)
+def test_anything_outside_the_allow_list_is_refused_before_any_sql(expr):
+    """The allow-list is a security boundary: these never reach DuckDB."""
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(expr, COLUMNS)
+    assert exc.value.code == "EXPRESSION_INVALID" and exc.value.hint
+
+
+def test_a_function_in_another_case_is_named_in_its_own():
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("TRIM(CODE)", COLUMNS)
+    assert "Did you mean trim" in exc.value.hint
 
 
 def test_unknown_column_is_refused_when_it_compiles():
@@ -80,7 +133,7 @@ def test_expression_error_is_a_handler_error_and_pickles():
 
 
 @pytest.mark.parametrize(
-    ("expr", "sql"),
+    ("expr", "want"),
     [
         ("trim(CLIENT_NM)", 'trim("CLIENT_NM")'),
         ("upper(trim(CLIENT_NM))", 'upper(trim("CLIENT_NM"))'),
@@ -100,20 +153,81 @@ def test_expression_error_is_a_handler_error_and_pickles():
         ('upper("it\'s")', "upper('it''s')"),
     ],
 )
-def test_to_sql(expr, sql):
-    assert to_sql(expr, COLUMNS) == sql
+def test_to_sql(expr, want):
+    assert sql(expr) == want
 
 
 @pytest.mark.parametrize(
-    ("op", "sql"),
+    ("expr", "want"),
+    [
+        ("split(CODE, '-')", "string_split(\"CODE\", '-')"),
+        ("slice(CODE, 1, 3)", 'array_slice("CODE", 1, 3)'),
+        ("safe_divide(AMT, 4)", '(CASE WHEN 4 = 0 THEN NULL ELSE "AMT" / 4 END)'),
+        ("parse_timestamp(DOB, '%Y%m%d')", "strptime(\"DOB\", '%Y%m%d')"),
+        ("strftime(DOB, '%Y')", "strftime(\"DOB\", '%Y')"),
+        ("date_trunc('Month', DOB)", "date_trunc('month', \"DOB\")"),
+        ("date_add(DOB, AMT, 'day')", 'date_add("DOB", INTERVAL ("AMT") DAY)'),
+        ("date_diff('day', DOB, DOB)", 'date_diff(\'day\', "DOB", "DOB")'),
+        ("extract('year', DOB)", "date_part('year', \"DOB\")"),
+        ("case(AMT > 0, 'up', 'down')", "(CASE WHEN (\"AMT\" > 0) THEN 'up' ELSE 'down' END)"),
+        ("case(AMT > 0, 'up')", "(CASE WHEN (\"AMT\" > 0) THEN 'up' END)"),
+        (
+            "case(AMT > 9, 'big', AMT > 0, 'small', 'none')",
+            "(CASE WHEN (\"AMT\" > 9) THEN 'big' WHEN (\"AMT\" > 0) THEN 'small' ELSE 'none' END)",
+        ),
+        ("between(AMT, 1, 9)", '("AMT" BETWEEN 1 AND 9)'),
+        ("is_null(CODE)", '("CODE" IS NULL)'),
+        ("json_get(CODE, '$.a')", "json_extract_string(\"CODE\", '$.a')"),
+        ("parse_json(CODE)", 'json("CODE")'),
+        ("to_json(CODE)", 'to_json("CODE")'),
+        ("list_contains(split(CODE, '-'), 'a')", "list_contains(string_split(\"CODE\", '-'), 'a')"),
+    ],
+)
+def test_functions_that_are_written_otherwise_in_sql(expr, want):
+    assert sql(expr) == want
+
+
+def test_every_other_function_keeps_its_name_in_sql():
+    """No call's SQL is the text a person wrote: each is written from the list."""
+    assert sql("contains(CODE, 'x')") == "contains(\"CODE\", 'x')"
+    for name in ("len", "md5", "sha256", "list_distinct", "length", "abs", "ln", "exp"):
+        assert sql(f"{name}(CODE)") == f'{name}("CODE")'
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "date_trunc(CODE, DOB)",
+        "date_trunc('fortnight', DOB)",
+        "date_add(DOB, 1, 'fortnight')",
+        "date_add(DOB, 1, CODE)",
+        "date_diff('eon', DOB, DOB)",
+        "extract('dow; DROP TABLE t', DOB)",
+        "strftime(DOB, CODE)",
+        "parse_timestamp(DOB, CODE)",
+        "regexp_extract(CODE, 'a(b)', AMT)",
+        "regexp_extract(CODE, 'a(b)', -1)",
+        "regexp_replace(CODE, 'a', 'b', CODE)",
+        "case(AMT > 0)",
+        "between(AMT, 1)",
+    ],
+)
+def test_arguments_that_must_be_literals_or_counted_are_refused_otherwise(expr):
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(expr, COLUMNS)
+    assert exc.value.hint
+
+
+@pytest.mark.parametrize(
+    ("op", "want"),
     [("==", "="), ("!=", "<>"), ("<", "<"), ("<=", "<="), (">", ">"), (">=", ">=")],
 )
-def test_predicate_operators(op, sql):
-    assert predicate_to_sql(f"AMT {op} 0", COLUMNS) == f'("AMT" {sql} 0)'
+def test_comparison_operators(op, want):
+    assert sql(f"AMT {op} 0") == f'("AMT" {want} 0)'
 
 
 @pytest.mark.parametrize(
-    ("expr", "sql"),
+    ("expr", "want"),
     [
         ("CODE == None", '("CODE" IS NULL)'),
         ("CODE != None", '("CODE" IS NOT NULL)'),
@@ -122,35 +236,46 @@ def test_predicate_operators(op, sql):
         ("not CODE == None", '(NOT ("CODE" IS NULL))'),
     ],
 )
-def test_predicate_compares_with_none_as_is_null(expr, sql):
+def test_comparing_with_none_is_is_null(expr, want):
     # `= NULL` is never true, so `!= None` would otherwise flag every row
-    assert predicate_to_sql(expr, COLUMNS) == sql
+    assert sql(expr) == want
 
 
-def test_predicate_nesting():
-    got = predicate_to_sql("AMT > 0 and (CODE == 'X' or not CODE == 'Y')", COLUMNS)
+def test_conditions_nest():
+    got = sql("AMT > 0 and (CODE == 'X' or not CODE == 'Y')")
     assert got == '(("AMT" > 0) AND (("CODE" = \'X\') OR (NOT ("CODE" = \'Y\'))))'
 
 
-def test_predicate_operands_are_dsl_calls():
-    assert predicate_to_sql("upper(CODE) == 'X'", COLUMNS) == "(upper(\"CODE\") = 'X')"
-    assert predicate_to_sql("CODE", COLUMNS) == '"CODE"'
+def test_a_bare_column_or_call_is_an_expression_too():
+    assert sql("upper(CODE) == 'X'") == "(upper(\"CODE\") = 'X')"
+    assert sql("CODE") == '"CODE"'
 
 
 @pytest.mark.parametrize(
-    "expr", ["AMT < 1 < 2", "AMT in (1, 2)", "AMT is None", "AMT +", "NOPE > 1"]
+    ("expr", "want"),
+    [
+        ("AMT in (1, 2)", '("AMT" IN (1, 2))'),
+        ("AMT in [1, 2]", '("AMT" IN (1, 2))'),
+        ("AMT in (1,)", '("AMT" IN (1))'),
+        ("CODE not in ('a', upper(CLIENT_NM))", '("CODE" NOT IN (\'a\', upper("CLIENT_NM")))'),
+    ],
 )
-def test_predicate_refusals_have_hints(expr):
+def test_in_a_tuple(expr, want):
+    assert sql(expr) == want
+
+
+@pytest.mark.parametrize("expr", ["AMT < 1 < 2", "AMT is None", "AMT +", "NOPE > 1"])
+def test_refusals_of_conditions_have_hints(expr):
     with pytest.raises(ExpressionError) as exc:
-        predicate_to_sql(expr, COLUMNS)
+        to_sql(expr, COLUMNS)
     assert exc.value.hint
 
 
-def test_parse_predicate_checks_syntax_only():
-    parse_predicate("NOPE > 1 and not upper(CODE) == 'X'")  # names are checked when compiled
+def test_parse_reads_the_syntax_only():
+    parse("NOPE > 1 and not upper(CODE) == 'X' and AMT > :since")  # names: when compiled
     for bad in ("AMT < 1 < 2", "evil(AMT) > 1", "AMT >"):
         with pytest.raises(ExpressionError):
-            parse_predicate(bad)
+            parse(bad)
 
 
 @pytest.mark.parametrize("expr", ["round(1e999)", "round(-1e999)", "coalesce(CODE, 1e999)"])
@@ -173,6 +298,227 @@ def test_a_literal_the_language_has_not_is_named_by_its_kind_never_quoted(expr, 
     """The message reaches run history and results: it names the literal's kind, not its
     value (`b'hunter2'` would be quoted back)."""
     with pytest.raises(ExpressionError) as e:
-        predicate_to_sql(expr, ["note"])
+        to_sql(expr, ["note"])
     assert e.value.message == f"a {kind} literal is not allowed in the expression"
     assert "hunter2" not in e.value.message + (e.value.hint or "")
+
+
+# -- variables ------------------------------------------------------------------------------
+
+
+def test_to_sql_gives_the_sql_and_the_scalar_parameters_in_the_order_it_uses_them():
+    got = to_sql(
+        "AMT > :since and CODE == :code and AMT < :since",
+        COLUMNS,
+        variables={"code": "scalar", "since": VariableKind.SCALAR, "unused": "scalar"},
+    )
+    assert got == Compiled(
+        sql='(("AMT" > $since) AND ("CODE" = $code) AND ("AMT" < $since))',
+        scalars=("since", "code"),  # each once, in the order the expression first uses it
+        lists=(),
+    )
+
+
+def test_a_scalar_variable_is_a_duckdb_parameter_and_the_sql_holds_no_value():
+    got = to_sql("DOB >= :since", COLUMNS, variables={"since": "scalar"})
+    assert got.sql == '("DOB" >= $since)'  # to_sql is given kinds, never values
+    assert (got.scalars, got.lists) == (("since",), ())
+
+
+def test_a_list_variable_is_a_subquery_over_its_parquet_file_whose_path_is_a_parameter():
+    got = to_sql("CODE in :ids", COLUMNS, variables={"ids": "list"})
+    assert got.sql == '("CODE" IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list"))'
+    assert (got.scalars, got.lists) == ((), ("ids",))
+    got = to_sql("CODE not in :ids or AMT in :ids", COLUMNS, variables={"ids": "list"})
+    assert got.sql == (
+        '(("CODE" NOT IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")) OR '
+        '("AMT" IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")))'
+    )
+    assert got.lists == ("ids",)  # named once
+
+
+def test_variables_mix_with_literals_and_calls():
+    got = to_sql(
+        "coalesce(CODE, :fallback) in (:a, 'x') and upper(CODE) in :ids",
+        COLUMNS,
+        variables={"fallback": "scalar", "a": "scalar", "ids": "list"},
+    )
+    assert got.sql == (
+        "((coalesce(\"CODE\", $fallback) IN ($a, 'x')) AND "
+        '(upper("CODE") IN (SELECT "_list"."v" FROM read_parquet($ids) AS "_list")))'
+    )
+    assert (got.scalars, got.lists) == (("fallback", "a"), ("ids",))
+
+
+def test_an_expression_without_variables_binds_nothing():
+    assert to_sql("AMT > 1", COLUMNS) == Compiled('("AMT" > 1)', (), ())
+
+
+@pytest.mark.parametrize(
+    "expr", ["concat(CODE, ':x')", "strftime(DOB, '%H:%M')", "CODE == ' :since'"]
+)
+def test_a_colon_inside_text_is_text(expr):
+    got = to_sql(expr, COLUMNS, variables={"x": "scalar", "since": "scalar", "M": "scalar"})
+    assert (got.scalars, got.lists) == ((), ())
+    assert "$" not in got.sql
+
+
+@pytest.mark.parametrize(
+    ("expr", "want"),
+    [
+        ("concat(CODE, '\u2028', :x)", "concat(\"CODE\", '\u2028', $x)"),  # a line separator
+        ("concat(CODE, '\x0c'\n, :x)", "concat(\"CODE\", '\x0c', $x)"),  # a form feed
+        ("concat(CODE,\r :x,\r\n :x)", 'concat("CODE", $x, $x)'),  # old Mac and Windows lines
+    ],
+)
+def test_a_variable_is_found_whatever_breaks_the_lines(expr, want):
+    """Python breaks lines at \\n and \\r only: a variable after other breaks stays one."""
+    assert sql(expr, x="scalar") == want
+
+
+@pytest.mark.parametrize("expr", ["not " * 3000 + "AMT", "(" * 300 + "AMT" + ")" * 300])
+def test_an_expression_nested_too_deeply_is_refused(expr):
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(expr, COLUMNS)
+    assert exc.value.hint
+
+
+def test_an_unknown_variable_is_refused_with_the_close_names():
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT > :sinse", COLUMNS, variables={"since": "scalar", "ids": "list"})
+    assert exc.value.message == "':sinse' is not a variable here"
+    assert ":since" in exc.value.hint
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT > :zzz", COLUMNS, variables={"since": "scalar"})
+    assert ":since" in exc.value.hint  # nothing is close: every variable there is
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT > :since", COLUMNS)
+    assert "no variables" in exc.value.hint
+
+
+@pytest.mark.parametrize("expr", ["CODE == :ids", "upper(:ids)", ":ids in (1, 2)", ":ids"])
+def test_a_list_variable_is_used_only_after_in(expr):
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(expr, COLUMNS, variables={"ids": "list"})
+    assert "in :ids" in exc.value.hint
+
+
+def test_a_scalar_variable_after_in_is_refused_with_the_comparison_to_write():
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("CODE in :code", COLUMNS, variables={"code": "scalar"})
+    assert "== :code" in exc.value.hint
+
+
+def test_a_variable_must_be_scalar_or_list():
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT > :since", COLUMNS, variables={"since": "table"})
+    assert "since" in exc.value.message and "scalar" in exc.value.hint
+
+
+def test_variables_that_differ_only_in_case_are_refused():
+    """DuckDB reads $a and $A as one parameter: one would take the other's value."""
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT > :a", COLUMNS, variables={"a": "scalar", "A": "scalar"})
+    assert "differ only in case" in exc.value.message
+
+
+@pytest.mark.parametrize("expr", ["AMT > :_x", "AMT > :ｘ", "AMT > :é"])
+def test_a_variable_name_starts_with_a_letter_from_a_to_z(expr):
+    with pytest.raises(ExpressionError) as exc:
+        parse(expr)
+    assert ":since" in exc.value.hint
+
+
+def test_a_variable_cannot_be_written_as_the_name_it_is_read_as():
+    """`:ids` is read as a name no column can have; writing that name is refused."""
+    with pytest.raises(ExpressionError):
+        to_sql("CODE in __var_ids__", COLUMNS, variables={"ids": "list"})
+
+
+@pytest.mark.parametrize(
+    "expr", ["{CODE: 1}", "CODE[1:AMT]", "lambda x: x", "CODE : AMT", "AMT > : since"]
+)
+def test_a_colon_anywhere_else_is_python_s_own_and_refused(expr):
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(expr, COLUMNS, variables={"AMT": "scalar", "x": "scalar", "since": "scalar"})
+    assert exc.value.hint
+
+
+# -- the docs -------------------------------------------------------------------------------
+
+
+def test_the_core_readme_documents_every_function():
+    """The person writing expressions reads them in the core README, "Expressions"."""
+    text = README.read_text(encoding="utf-8")
+    section = text.split("\n## Expressions\n", 1)[1].split("\n## ", 1)[0]
+    documented = set(re.findall(r"`([a-z_0-9]+)\(", section))
+    assert sorted(set(FUNCTIONS) - documented) == []
+    assert sorted(documented - set(FUNCTIONS)) == []
+
+
+@pytest.mark.parametrize(
+    ("expr", "word"),
+    [
+        ("CODE IN :ids", "in"),
+        ("CODE NOT IN (1, 2)", "not"),
+        ("AMT > 1 AND AMT < 9", "and"),
+        ("AMT > 1 Or AMT < 9", "or"),
+        ("NOT AMT > 1", "not"),
+    ],
+)
+def test_an_upper_case_sql_word_is_named_in_lower_case(expr, word):
+    """The design's own examples wrote `id IN :ids`: Python's words are lower case."""
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(expr, COLUMNS, variables={"ids": "list"})
+    assert exc.value.message == "the expression is not valid: invalid syntax"
+    assert exc.value.hint.startswith(f"Write {word}, not ")
+
+
+def test_is_null_is_named_as_none():
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("AMT IS NULL", COLUMNS)
+    assert exc.value.hint.startswith("Write x == None, not x IS NULL")
+
+
+def test_a_column_called_like_an_sql_word_is_still_a_column():
+    assert to_sql("OR == 'x' and IN != 'y'", ["OR", "IN"]).sql == (
+        "((\"OR\" = 'x') AND (\"IN\" <> 'y'))"
+    )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "varchar\n",  # a newline after the type
+        "decimal(\uff11\uff12,\uff12)",  # fullwidth digits
+        "decimal(\u0661\u0662,2)",  # Arabic-Indic digits
+        "decimal(12,\u20032)",  # an em space
+        "decimal(12,\t2)",
+        "decimal(39,2)",  # DuckDB's widest is 38
+        "decimal(0,0)",
+        "decimal(5,9)",  # more decimals than digits
+    ],
+)
+def test_a_cast_type_is_one_of_the_list_exactly(kind):
+    with pytest.raises(ExpressionError) as exc:
+        to_sql(f"cast(AMT, {kind!r})", COLUMNS)
+    assert exc.value.message.startswith("cast: the type must be")
+
+
+@pytest.mark.parametrize(
+    ("kind", "want"),
+    [("decimal(38,0)", "DECIMAL(38,0)"), ("Decimal(5, 5)", "DECIMAL(5, 5)"), ("DATE", "DATE")],
+)
+def test_a_cast_type_in_any_case_with_one_space_is_written_upper_case(kind, want):
+    assert sql(f"cast(AMT, {kind!r})") == f'CAST("AMT" AS {want})'
+
+
+def test_a_hint_never_repeats_a_literal():
+    """A literal may be what a person keeps secret: the hint names the column, never it."""
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("concat(CODE, 'hunter2') in :code", COLUMNS, variables={"code": "scalar"})
+    assert "hunter2" not in exc.value.message and "hunter2" not in exc.value.hint
+    assert exc.value.hint == "Compare with it instead: x == :code."
+    with pytest.raises(ExpressionError) as exc:
+        to_sql("CODE in :code", COLUMNS, variables={"code": "scalar"})
+    assert exc.value.hint == "Compare with it instead: CODE == :code."

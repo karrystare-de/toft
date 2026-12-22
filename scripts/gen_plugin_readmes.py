@@ -140,7 +140,11 @@ def render(folder: Path, notes: str) -> str:
             "does not list it; tests register it.",
         ]
     out += ["", "## Operations", ""]
-    out += ["| Operation | Runs in | Tier | Help |", "|---|---|---|---|", *operation_rows(name), ""]
+    rows = operation_rows(name)
+    if rows:
+        out += ["| Operation | Runs in | Tier | Help |", "|---|---|---|---|", *rows, ""]
+    else:  # a plugin whose tickets have not built its operations yet
+        out += ["None yet.", ""]
     if info.features:
         out += ["## Features", "", "| Feature | What it adds |", "|---|---|"]
         out += [f"| `{feature(name, k)}` | {_cell(v)} |" for k, v in info.features.items()]

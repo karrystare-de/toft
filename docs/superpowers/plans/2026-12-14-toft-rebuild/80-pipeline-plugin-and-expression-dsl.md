@@ -8,7 +8,7 @@ SQL.
 
 **Blocked by:** 33 Rules, stats, check and reconcile
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Design:** "Expressions", "`toft.core`", "Config, operations and artifacts", "Rules every
 plugin follows", "Approaches considered (what a saved pipeline is)"
@@ -18,22 +18,22 @@ plugin follows", "Approaches considered (what a saved pipeline is)"
 
 ## Acceptance criteria
 
-- [ ] The `toft-pipeline` plugin exists: its `run` extra holds pyarrow, duckdb and
+- [x] The `toft-pipeline` plugin exists: its `run` extra holds pyarrow, duckdb and
       defusedxml, its `MODULE` has `PipelineConfig(dry_run_rows=1000)` and no operations, its
       light part imports with only `toft` installed, its README is generated, and it is in the
       `main` extra and `FIRST_PARTY`.
-- [ ] `toft.core.dsl.to_sql(expr, columns, *, variables={})` returns the SQL and, in order, the
+- [x] `toft.core.dsl.to_sql(expr, columns, *, variables={})` returns the SQL and, in order, the
       names of the scalar parameters it uses; each variable's kind is `scalar` or `list`.
-- [ ] A scalar variable (`:since`) compiles to a DuckDB parameter (`$since`), and the SQL holds
+- [x] A scalar variable (`:since`) compiles to a DuckDB parameter (`$since`), and the SQL holds
       no value.
-- [ ] A list variable (`:ids`) compiles to a subquery over its Parquet file, whose path is
+- [x] A list variable (`:ids`) compiles to a subquery over its Parquet file, whose path is
       bound as a parameter; `x in :ids` and `x in (1, 2)` both compile.
-- [ ] The allow-list covers every group in "Expressions" (strings, numbers, dates, conditions,
+- [x] The allow-list covers every group in "Expressions" (strings, numbers, dates, conditions,
       hashing, JSON, lists), and a parametrized test runs each allowed function in DuckDB on a
       one-row view.
-- [ ] Anything else raises `ExpressionError`: `read_csv('x')`, `getvariable('a')`, attribute
+- [x] Anything else raises `ExpressionError`: `read_csv('x')`, `getvariable('a')`, attribute
       access, a lambda, a subquery, `__import__`, and an unknown variable.
-- [ ] The `expect` rule uses the new return value, and every rule test, dataset's included,
+- [x] The `expect` rule uses the new return value, and every rule test, dataset's included,
       still passes; this is a core change, so every unit and plugin test runs.
-- [ ] The DSL's functions and variables are documented for the person writing expressions,
+- [x] The DSL's functions and variables are documented for the person writing expressions,
       and this ticket's status is updated (`Status: done`, criteria ticked).
