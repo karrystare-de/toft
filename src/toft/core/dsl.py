@@ -140,7 +140,8 @@ def _check(node: ast.AST) -> None:
         if not isinstance(node.value, str | int | float | type(None)) or isinstance(
             node.value, bool
         ):
-            raise ExpressionError(f"the literal {node.value!r} is not allowed", _SHAPE_HINT)
+            kind = type(node.value).__name__  # never the value: it may be what a person hides
+            raise ExpressionError(f"a {kind} literal is not allowed in the expression", _SHAPE_HINT)
         _finite(node.value)
         return
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):

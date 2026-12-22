@@ -158,3 +158,21 @@ def test_non_finite_literals_are_refused(expr):
     with pytest.raises(ExpressionError) as exc:
         parse(expr)
     assert exc.value.code == "EXPRESSION_INVALID" and exc.value.hint
+
+
+@pytest.mark.parametrize(
+    ("expr", "kind"),
+    [
+        ("note == b'hunter2'", "bytes"),
+        ("note == True", "bool"),
+        ("note == 2j", "complex"),
+        ("note == ...", "ellipsis"),
+    ],
+)
+def test_a_literal_the_language_has_not_is_named_by_its_kind_never_quoted(expr, kind):
+    """The message reaches run history and results: it names the literal's kind, not its
+    value (`b'hunter2'` would be quoted back)."""
+    with pytest.raises(ExpressionError) as e:
+        predicate_to_sql(expr, ["note"])
+    assert e.value.message == f"a {kind} literal is not allowed in the expression"
+    assert "hunter2" not in e.value.message + (e.value.hint or "")
