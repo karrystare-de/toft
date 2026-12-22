@@ -280,6 +280,17 @@ def test_the_files_level_is_held_to_the_scope_s_then(s):
     assert files() == {} and left_in_temp() == NOTHING
 
 
+def test_a_scope_whose_folder_was_deleted_meanwhile_is_refused_as_a_live_call_is(s):
+    run_id = left(s)
+    shutil.rmtree(tenant().root / FILES / "raw")
+    finish_left_jobs(s)
+    run = shown(s, run_id)
+    assert (run["status"], codes(run)) == ("partial", ["SCOPE_FOLDER_MISSING"])
+    live = s.dispatch("echo.stage", to_scope="raw", to_name="b.txt", text="b")
+    assert [e.code for e in live.errors] == ["SCOPE_FOLDER_MISSING"]
+    assert left_in_temp() == NOTHING and jobs() == []
+
+
 def test_a_write_the_plan_never_granted_is_still_refused(s):
     """What the worker keeps is held against the grant record: a result changed to write
     under another name than the plan's is NOT_GRANTED, though the file is staged."""

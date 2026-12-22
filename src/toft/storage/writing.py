@@ -146,13 +146,24 @@ def target_in(
     tenant: TenantContext, row: ScopeRow, relative: str, who: Requester, action: str
 ) -> Target:
     """Who may write into scope `row` (`refuse_writing`), and a `ScopedPath` to write
-    `relative` there, which refuses a path that leaves the scope (PATH_OUTSIDE_SCOPE)."""
+    `relative` there, which refuses a path that leaves the scope (PATH_OUTSIDE_SCOPE). A scope
+    whose folder is gone is SCOPE_FOLDER_MISSING: making it again would hide where it went."""
     refuse_writing(row, who, action)
     try:
         path = scoped(tenant, row, relative, writable=True)
     except OSError as exc:
         raise too_long(exc, relative) or exc from exc
-    return Target(row, path, named_folder(tenant.files_root, row.name))
+    folder = named_folder(tenant.files_root, row.name)
+    if not folder.is_dir():
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "SCOPE_FOLDER_MISSING",
+            f"the folder of scope {row.name!r} is missing",
+            f"Put it back where it was (toft storage show {row.name} says where), or make an "
+            f"empty one there; if the scope is gone for good, trash it: toft storage trash "
+            f"{row.name}",
+        )
+    return Target(row, path, folder)
 
 
 def refuse_scope_folder(where: Target, example: str) -> None:
