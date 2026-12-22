@@ -11,7 +11,7 @@ from toft.core.errors import HandlerError
 from toft_toolkit.kits import kits_of
 from toft_toolkit.params import Shape, shape_of
 
-from .toolkit_helpers import error, make_kit, ok, put
+from .toolkit_helpers import error, folder, make_kit, ok, put, tree
 
 MANY = """
 @dataclass(frozen=True, kw_only=True)
@@ -53,7 +53,7 @@ def test_a_kits_fields_are_toft_fields(kits):
     assert "file" not in found and "out" not in found and "force" not in found
     assert found["kit_name"].default == "n"  # `name` is the file's
     assert found["to_scope"].default is dataclasses.MISSING is found["to_name"].default
-    assert found["width"].metadata["help"] == "How wide (1 to 9)."
+    assert found["width"].metadata["help"] == "How wide."  # its range is a .env file's
     # the kit's own flags are said as toft spells them
     assert found["key"].metadata["help"] == "The key; see --to-scope SCOPE --to-name NAME."
     assert found["kit_name"].metadata["help"] == "A name, as --if-exists overwrite replaces it."
@@ -72,10 +72,7 @@ def test_a_field_named_as_one_of_tofts_is_given_to_the_kit_by_its_own_name(kits,
 @pytest.mark.parametrize(
     ("given", "said"),
     [
-        ({"width": 10}, "`width` must be 1 to 9"),
         ({"width": "ten"}, "`width`"),
-        ({"wait": 0.0}, "`wait` is a number of seconds, above 0"),
-        ({"wait": float("nan")}, "`wait` must be a finite number"),
         ({"wide": 3}, "`wide`"),
         ({"key": None}, "`key`"),
         ({"to_scope": None}, "`to_scope`"),
@@ -87,6 +84,52 @@ def test_what_a_kit_does_not_take_is_invalid_params(kits, start, given, said):
     put(s, "a.txt", "a")
     asked = {"scope": "raw", "name": "a.txt", "to_scope": "work", "to_name": "o", "key": "k"}
     assert said in error(s.dispatch("toolkit.many", **{**asked, **given}), "INVALID_PARAMS").message
+
+
+def test_a_range_is_a_env_files_and_does_not_bind_an_argument(kits, start):
+    """As on the kit's own command line: `process` says what it can't do."""
+    make_kit(kits, "many", MANY, interface="writes = true")
+    s = start()
+    put(s, "a.txt", "a")
+    asked = {"scope": "raw", "name": "a.txt", "to_scope": "work", "to_name": "o", "key": "k"}
+    res = ok(s.dispatch("toolkit.many", width=6000, wait=0.0, **asked))
+    assert res.report["guess"] == 12000
+
+
+BOTH = """
+@dataclass(frozen=True, kw_only=True)
+class Params:
+    action: str = field(metadata={"positional": True})
+    output: Path | None = field(
+        default=None, metadata={"file": "output", "flags": ("-o", "--output"), "help": "a file"})
+    folder: Path | None = field(default=None, metadata={"file": "output_dir"})
+
+
+def process(config, params):
+    if params.action == "split" and params.folder is None:
+        raise UtilError("BAD", 2, "split needs --output.")
+    if params.action == "join" and params.output is None:
+        raise UtilError("BAD", 2, "join needs --output.")
+    out = params.folder / "part.txt" if params.action == "split" else params.output
+    out.write_text("x", encoding="utf-8")
+    return {}
+"""
+
+
+def test_a_kit_that_writes_a_file_or_a_folder_says_which_flags_do_which(kits, start):
+    """Each action's own words, followed: a name makes it one file, a scope alone a folder."""
+    make_kit(kits, "both", BOTH, interface="writes = true")
+    s = start()
+    join = s.dispatch("toolkit.both", action="join", to_scope="work")
+    error(join, "BAD")
+    needs = "needs --to-scope SCOPE (add --to-name NAME for one file)."
+    assert join.report["said"] == f"join {needs}"
+    ok(s.dispatch("toolkit.both", action="join", to_scope="work", to_name="one.txt"))
+    split = s.dispatch("toolkit.both", action="split", to_scope="work", to_name="one")
+    error(split, "BAD")
+    assert split.report["said"] == f"split {needs}"
+    ok(s.dispatch("toolkit.both", action="split", to_scope="work"))
+    assert sorted(tree(folder(s, "work"))) == ["one.txt", "part.txt"]
 
 
 @pytest.mark.parametrize(
@@ -149,7 +192,7 @@ def test_a_scripts_own_faults_break_its_operation_alone(kits, start):
     assert "line " in error(s.dispatch("toolkit.raises"), "KIT_BROKEN").message
     assert "gone" in s.dispatch("toolkit.gone").errors[0].message
     later = error(s.dispatch("toolkit.later"), "KIT_NOT_READY")
-    assert later.hint == "Run it standalone: uv run toolkit/utils/later/later.py --help"
+    assert later.hint.startswith("Run it standalone: uv run --project ")
     error(s.dispatch("toolkit.torn"), "BAD_PROCESSOR")
 
 

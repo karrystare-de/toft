@@ -28,7 +28,7 @@ from toft_toolkit.kits import MODULE, Kit, Kits
 from toft_toolkit.params import PROFILE, Shape, shape_of
 from toft_toolkit.placing import Outputs, Target
 from toft_toolkit.profile import KitProfile
-from toft_toolkit.script import Script, broken, line_of
+from toft_toolkit.script import Script, broken
 
 if TYPE_CHECKING:
     from toft.core.scoped_paths import ScopedPath
@@ -86,7 +86,7 @@ class Asked:
 
     def planned_outputs(self) -> Outputs:
         """The kit's outputs before it runs, by the names that are known then."""
-        with kits_own(self.shape.kit, self.shape.script):
+        with kits_own(self.shape.script, self.files):
             return self.outputs(self.given(), PurePath(placing.OUT))
 
     def failure(self, exc: Exception) -> HandlerError:
@@ -102,7 +102,9 @@ class Asked:
 
 
 @contextlib.contextmanager
-def kits_own(kit: Kit, script: Script, secrets: Sequence[str] = ()) -> Iterator[None]:
+def kits_own(
+    script: Script, files: Sequence[inputs.File], secrets: Sequence[str] = ()
+) -> Iterator[None]:
     """The kit's own code runs in here: `process`, its `Config`, what works a field out. What it
     prints is the run's log, scrubbed of `secrets`; its own error (`UtilError`) and toft's go
     on as they are, and anything else it raises is KIT_FAILED."""
@@ -112,7 +114,7 @@ def kits_own(kit: Kit, script: Script, secrets: Sequence[str] = ()) -> Iterator[
     except (script.error_cls, HandlerError):
         raise
     except (Exception, SystemExit) as exc:
-        raise reporting.stopped(kit, exc, line_of(exc, kit)) from None
+        raise reporting.stopped(script.kit, exc, files) from None
 
 
 class KitOperation(Handler):
@@ -125,7 +127,6 @@ class KitOperation(Handler):
     @classmethod
     def plan(cls, params: Any, planner: Planner) -> None:
         shape = shape_of(cls.kit)
-        shape.check(params)
         planner.feature(cls.kit.feature)
         files = inputs.find(inputs.given_of(shape, params), inputs.planned_by(planner))
         name = getattr(params, PROFILE, None)
@@ -144,7 +145,6 @@ class KitOperation(Handler):
     def on_handle(self, request: Request) -> Outcome:
         params, shape = request.params, shape_of(self.kit)
         job = request.planned is not None
-        shape.check(params)
         files = inputs.find(inputs.given_of(shape, params), inputs.asked_by(self.context), request)
         name = getattr(params, PROFILE, None)
         found = None if name is None else profile.in_call(name, shape.script, self.context)
@@ -190,7 +190,7 @@ class KitOperation(Handler):
         found: Any = {}
         failed: Exception | None = None
         try:
-            with kits_own(self.kit, script, secrets):
+            with inputs.kept(asked.files, self.kit.name), kits_own(script, asked.files, secrets):
                 config, given = script.config_cls(**settings), asked.given()
                 outputs = asked.outputs(given, out)
                 found = script.process(config, script.params_cls(**{**given, **outputs.values}))

@@ -61,6 +61,18 @@ def test_splitfile_writes_its_parts_into_the_folder(s):
     assert all(text.startswith("id,v") for text in parts.values())
 
 
+def test_what_a_env_file_may_not_say_an_argument_may(s):
+    """The two kits' ranges are their .env's: more than 5000 parts, more than 1000 lines."""
+    put(s, "big.csv", "id,v\n" + "".join(f"{i % 3},{i}\n" for i in range(9)))
+    more = {"by": "id", "max_files": 6000, "to_scope": "work", "to_dir": "p"}
+    assert ok(s.dispatch("toolkit.splitfile", scope="raw", name="big.csv", **more))
+    put(s, "fw.txt", "junk\n" * 1001 + "001\n")
+    put(s, "layout.csv", "name,start,length,type,format\nid,1,3,int,\n")
+    to = {"layout": "raw:layout.csv", "to_scope": "work", "to_name": "fw.csv"}
+    ok(s.dispatch("toolkit.fixedwidth", scope="raw", name="fw.txt", skip=1001, **to))
+    assert tree(folder(s, "work"))["fw.csv"].split() == ["id", "1"]
+
+
 def test_jsonflatten_and_xmltable_write_a_table(s):
     put(s, "n.json", '[{"a": 1, "b": {"c": NaN}}, {"a": null, "b": null}]')
     put(s, "x.xml", "<r><i id='1'><n>a</n></i><i id='2'/></r>")

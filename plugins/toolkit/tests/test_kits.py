@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from toft.core.shell import word
 from toft_toolkit.kits import Marks, kits_of
 
 from .toolkit_helpers import make_kit
@@ -22,7 +23,9 @@ def test_a_kit_is_what_its_file_says(tmp_path):
     assert kit.script == tmp_path / "toolkit" / "utils" / "qrcode" / "qrcode.py"
     assert kit.marks == Marks(True, "qrcode", {"size": "module_size"}) and kit.ready
     assert (kit.runs_in, kit.feature) == ("runtime", "toolkit[qrcode]")
-    assert kit.standalone == "uv run toolkit/utils/qrcode/qrcode.py"
+    assert kit.shown == "toolkit/utils/qrcode/qrcode.py"  # as a message says it
+    folder = (tmp_path / "toolkit/utils/qrcode").as_posix()
+    assert kit.standalone == f"uv run --project {word(folder)} {word(folder + '/qrcode.py')}"
 
 
 @pytest.mark.parametrize(

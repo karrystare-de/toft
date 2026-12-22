@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from toft.core.checkout import checkout, plugin_projects
+from toft.core.checkout import checkout, indexed_plugin_extras
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.dispatch import ModuleSpec, connector_schema_handler
 from toft_toolkit.catalog import catalog_of
 from toft_toolkit.kits import MODULE as NAME
-from toft_toolkit.kits import Kits, kits_of
+from toft_toolkit.kits import kits_of
 from toft_toolkit.running import operations_of
 
 
@@ -30,26 +30,15 @@ def module_of(root: Path | None) -> ModuleSpec:
     profiles)."""
     kits = kits_of(root)
     own = {k.marks.platform for k in kits if k.marks is not None and k.marks.platform == k.name}
-    platforms = {str(p): KitConnectorConfig for p in sorted(own - _elsewhere(root, own))}
+    if root is not None and own:
+        own -= indexed_plugin_extras(root, but=NAME)  # another plugin's platform
+    platforms = {str(p): KitConnectorConfig for p in sorted(own)}
     handlers = (*catalog_of(kits, root), *operations_of(kits))
     if platforms:
         handlers = (*handlers, connector_schema_handler(NAME))
     return ModuleSpec(NAME, ToolkitConfig, handlers, owns_scope=True, connector_configs=platforms)
 
 
-def _elsewhere(root: Path | None, platforms: set[str | None]) -> set[str | None]:
-    """The ones of `platforms` that are another plugin's: it has an extra of the name, which a
-    platform's runtime feature is."""
-    if root is None or not platforms:
-        return set()
-    held: set[str | None] = set()
-    for plugin in plugin_projects(root):
-        extras = plugin.project.get("optional-dependencies")
-        if plugin.name != NAME and isinstance(extras, dict):
-            held |= platforms & extras.keys()
-    return held
-
-
 MODULE = module_of(checkout())
 
-__all__ = ["MODULE", "Kits", "ToolkitConfig", "module_of"]
+__all__ = ["MODULE", "ToolkitConfig", "module_of"]

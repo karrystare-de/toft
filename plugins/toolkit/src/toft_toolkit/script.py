@@ -25,7 +25,7 @@ from typing import Any
 
 from toft.core.errors import CODE_PATTERN, ErrorCategory, HandlerError
 from toft.dispatch import scrubbed
-from toft_toolkit.kits import Kit
+from toft_toolkit.kits import Kit, usable
 
 _loading = threading.RLock()
 _loaded: dict[Path, Script] = {}
@@ -57,15 +57,17 @@ class Script:
 
 def script_of(kit: Kit) -> Script:
     """The interface of `kit`, its script loaded the first time. The kit's own problem when
-    its file can't be used, KIT_NOT_READY for one with no interface, KIT_BROKEN when the
-    script can't be loaded or lacks what the interface needs."""
+    its file can't be used, KIT_INDEX_STALE when that changed since the index was written,
+    KIT_NOT_READY for one with no interface, KIT_BROKEN when the script can't be loaded or
+    lacks what the interface needs."""
     if kit.problem is not None:
         raise kit.problem
-    if kit.marks is None:
-        raise not_ready(kit, "has no interface toft can call yet")
     with _loading:  # two calls at once load it once
         found = _loaded.get(kit.script)
         if found is None:
+            usable(kit)
+            if kit.marks is None:
+                raise not_ready(kit, "has no interface toft can call yet")
             found = _loaded[kit.script] = _interface(kit, _module(kit))
         return found
 
@@ -82,7 +84,7 @@ def not_ready(kit: Kit, why: str) -> HandlerError:
 
 def broken(kit: Kit, why: str) -> HandlerError:
     """KIT_BROKEN: the kit's script does not keep the interface its `pyproject.toml` says."""
-    where = f"toolkit/{kit.script.parent.parent.name}/{kit.name}/{kit.script.name}"
+    where = kit.shown
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "KIT_BROKEN",

@@ -44,7 +44,7 @@ from toft.dispatch.files import (
     fill_dir_template,
 )
 from toft_toolkit import inputs
-from toft_toolkit.kits import MODULE, Kit, Kits
+from toft_toolkit.kits import MODULE, Kit, Kits, as_now
 from toft_toolkit.placing import when_of
 
 if TYPE_CHECKING:
@@ -129,7 +129,7 @@ class CatalogHandler(Handler):
             )
         if kit.problem is not None:
             raise kit.problem
-        return kit
+        return as_now(kit)
 
     def _where(self) -> Path | None:
         """The folder `toft_kit` looks for the kits from."""
@@ -201,8 +201,9 @@ class ListKits(CatalogHandler):
                 and (p.ready is None or p.ready == kit.ready)
             )
 
-        kits = [_about(kit) for kit in self.kits if wanted(kit)]
-        warnings = tuple(Issue.from_error(e) for e in self.kits.problems())
+        now, stale = self.kits.as_they_are()
+        kits = [_about(kit) for kit in now if wanted(kit)]
+        warnings = tuple(Issue.from_error(e) for e in (*now.problems(), *stale))
         return Outcome(report={"count": len(kits), "kits": kits}, warnings=warnings)
 
 
@@ -562,7 +563,8 @@ class Doctor(CatalogHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: DoctorParams = request.params
-        found = [Issue.from_error(e) for e in self.kits.problems()]
+        now, stale = self.kits.as_they_are()
+        found = [Issue.from_error(e) for e in (*now.problems(), *stale)]
         found += self._stale_extras()
         notes: list[DoctorNote] = []
         try:

@@ -13,7 +13,7 @@ from __future__ import annotations
 import errno
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import PurePath
 from typing import Any
 
@@ -21,10 +21,10 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import redact
 from toft.dispatch.files import disk_full
-from toft_toolkit.inputs import File
+from toft_toolkit.inputs import File, busy
 from toft_toolkit.kits import Kit
 from toft_toolkit.params import PROFILE, Shape
-from toft_toolkit.script import failure_code
+from toft_toolkit.script import failure_code, line_of
 
 # the report's own keys: a kit's result of one of these names is under `kit_<name>`
 OWN_KEYS = frozenset({"files", "file_count", "effects", "classification", "dry_run", "said"})
@@ -200,14 +200,19 @@ def _hint(shape: Shape, hint: str, *, profile: bool) -> str:
     return f"{see} {SAID}"
 
 
-def stopped(kit: Kit, exc: BaseException, line: str) -> HandlerError:
-    """What a kit raised that is no error of its own: DISK_FULL, or KIT_FAILED, naming the
-    exception's type and the script's `line`, never its words."""
+def stopped(kit: Kit, exc: BaseException, files: Sequence[File] = ()) -> HandlerError:
+    """What a kit raised that is no error of its own: DISK_FULL, RESOURCE_BUSY for a file
+    another program holds, or KIT_FAILED, naming the exception's type and the script's line,
+    never its words. Standalone a kit says the type alone, so the hint does not send there."""
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
         return disk_full(f"the files of kit {kit.name}")
+    held = busy(exc, files)
+    if held is not None:
+        return held
     return HandlerError(
         ErrorCategory.EXTERNAL,
         "KIT_FAILED",
-        f"kit {kit.name} stopped on an error of its own ({type(exc).__name__}{line})",
-        f"To see all of it, run the kit standalone: {kit.standalone}",
+        f"kit {kit.name} stopped on an error of its own ({type(exc).__name__}{line_of(exc, kit)})",
+        f"It did not expect what it was given: its script is {kit.shown}, and what it printed "
+        "is in the run's log.",
     )

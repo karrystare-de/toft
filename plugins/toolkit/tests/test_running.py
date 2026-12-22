@@ -143,7 +143,7 @@ def test_a_dry_run_says_what_it_would_write_and_runs_nothing(kits, start, needs)
         ({}, "INVALID_PARAMS"),
         ({"scope": "raw", "dir": "../work", "name": "a.txt"}, "PATH_OUTSIDE_SCOPE"),
         ({"outside": "no/such/file.txt"}, "FILE_NOT_FOUND"),
-        ({"scope": "raw", "name": "a.txt", "times": 6}, "INVALID_PARAMS"),
+        ({"scope": "raw", "name": "a.txt", "times": "six"}, "INVALID_PARAMS"),
         ({"scope": "raw", "name": "a.txt", "to_name": "../x"}, "INVALID_PARAMS"),
         ({"scope": "raw", "name": "a.txt", "to_name": "CON"}, "INVALID_NAME"),
         ({"scope": "raw", "name": "a.txt", "to_dir": "../.."}, "INVALID_PARAMS"),
@@ -158,11 +158,8 @@ def test_what_a_call_may_not_ask_is_refused_before_the_kit_runs(kits, start, nee
     put(s, "in/b.txt", "abc")
     put(s, "there.txt", "mine", scope="work")
     asked = {"to_scope": "work", "to_name": "o.txt", **given}
-    e = error(s.dispatch("toolkit.upper", **asked), code)
-
+    error(s.dispatch("toolkit.upper", **asked), code)
     assert tree(folder(s, "work")) == {"there.txt": "mine"} and temp_scopes(s) == []
-    if "times" in given:
-        assert e.message == "`times` must be 1 to 5"
 
 
 @PLACES
@@ -549,7 +546,8 @@ def test_anything_else_a_kit_raises_is_named_by_its_type(kits, start, needs, rai
     s = start()
     e = error(s.dispatch("toolkit.tricky", to_scope="work"), "KIT_FAILED")
     assert raised.partition("(")[0] in e.message and "line " in e.message
-    assert "uv run toolkit/utils/tricky/tricky.py" in e.hint
+    # standalone it says no more than the type, so the hint does not send there
+    assert "toolkit/utils/tricky/tricky.py" in e.hint and "uv run" not in e.hint
     left_nothing(s, "hunter2")
 
 

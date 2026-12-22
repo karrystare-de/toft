@@ -3,12 +3,17 @@
 A plan and a run find them with the same functions, so both ask storage the same questions: a
 job's are answered from its ticket. Each file is one regular file: a pattern, a folder, a
 lake's files and a file with other names (a hard link) are refused, before the kit runs. The
-kit gets a path it can only read. Messages name a file as the call did, never what is in it.
+kit gets a path it can only read, which its own code can get around (`str(path)`), so each file
+is looked at before the kit runs and after it (`kept`): one it changed fails the call. Messages
+name a file as the call did, never what is in it.
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any
@@ -17,6 +22,7 @@ from toft.core.classification import DEFAULT_LEVEL, Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import same_name_key
 from toft.core.params import Params
+from toft.core.paths import held_open
 from toft.core.scoped_paths import OutsidePath, ScopedPath, scope_path
 from toft.core.shell import word
 from toft.dispatch.files import (
@@ -192,6 +198,106 @@ def stage(files: Sequence[File], planner: Planner) -> None:
                 "The kit works on copies in one folder: copy one of them into a scope (toft "
                 "storage copy-in SCOPE FILE --path NAME) and name it SCOPE:NAME.",
             )
+
+
+# -- what the kit left of them ----------------------------------------------------------------
+
+SMALL = 1 << 20  # bytes: a file up to this size is compared by its content too
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """A file as it was: which file it is, its size and the time it was changed, and the hash
+    of a small one's content (a change can keep the other three)."""
+
+    stat: tuple[int, int, int, int]
+    digest: bytes | None
+
+
+@contextmanager
+def kept(files: Sequence[File], kit: str) -> Iterator[None]:
+    """The kit runs in here. RESOURCE_BUSY or SOURCE_NOT_READABLE before it does, for a file
+    it could not read; KIT_CHANGED_INPUT after it, however it ended, when one is not as it
+    was."""
+    before = [_seen(file) for file in files]
+    try:
+        yield
+    except Exception:  # what it did to a file matters more than why it stopped
+        _refuse_changed(files, before, kit)
+        raise
+    _refuse_changed(files, before, kit)
+
+
+def _seen(file: File) -> _Seen:
+    try:
+        with file.path.open("rb") as raw:
+            found = os.fstat(raw.fileno())
+            digest = None
+            if found.st_size <= SMALL:
+                digest = hashlib.sha256(raw.read()).digest()
+    except OSError as exc:
+        raise _unreadable(exc, file.label) or exc from None
+    return _Seen(_stat(found), digest)
+
+
+def _stat(found: os.stat_result) -> tuple[int, int, int, int]:
+    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
+
+
+def _refuse_changed(files: Sequence[File], before: Sequence[_Seen], kit: str) -> None:
+    changed = [f.label for f, was in zip(files, before, strict=True) if _differs(f, was)]
+    if changed:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "KIT_CHANGED_INPUT",
+            f"{', '.join(dict.fromkeys(changed))} changed while kit {kit} read it, so none of "
+            "the kit's files was kept",
+            "toft has no copy of it as it was: look at it, and get it again from where it "
+            "came. If another program wrote it meanwhile, run the call again; else the kit's "
+            "script did, and needs fixing.",
+        )
+
+
+def _differs(file: File, was: _Seen) -> bool:
+    try:
+        if _stat(os.stat(file.path)) != was.stat:
+            return True
+        return was.digest is not None and _seen(file) != was
+    except HandlerError:  # held open just now, and nothing says it changed
+        return False
+    except OSError:  # it is gone
+        return True
+
+
+def busy(exc: BaseException, files: Sequence[File]) -> HandlerError | None:
+    """RESOURCE_BUSY when `exc` is a file another program holds open, named when it is one of
+    `files`; None for anything else. Any other file's name may come from the data."""
+    if not held_open(exc):
+        return None
+    name = getattr(exc, "filename", None)
+    label = next((f.label for f in files if str(f.path) == str(name)), "a file the kit uses")
+    return _unreadable(exc, label)
+
+
+def _unreadable(exc: BaseException, label: str) -> HandlerError | None:
+    if held_open(exc):
+        return HandlerError(
+            ErrorCategory.RESOURCE,
+            "RESOURCE_BUSY",
+            f"{label} is open in another program",
+            "Close the program that has it open (Excel holds a file it shows), then run it again.",
+        )
+    if isinstance(exc, PermissionError):
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "SOURCE_NOT_READABLE",
+            f"{label} can't be read: no permission to read it",
+            "Make the file readable to you, then run it again.",
+        )
+    return None
+
+
+# -- finding and handing them on --------------------------------------------------------------
 
 
 def values(shape: Shape, files: Sequence[File]) -> dict[str, Any]:

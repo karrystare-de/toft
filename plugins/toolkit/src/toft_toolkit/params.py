@@ -16,7 +16,6 @@ kit, made from the fields its script declares.
 from __future__ import annotations
 
 import dataclasses
-import math
 import re
 import threading
 import types
@@ -55,9 +54,6 @@ class Plain:
 
     field: str
     own: str
-    low: float | None = None  # its lowest and highest value, where the kit says one
-    high: float | None = None
-    seconds: bool = False  # a time: above 0
 
 
 @dataclass(frozen=True)
@@ -117,33 +113,6 @@ class Shape:
             return text
         return _in_toft(text, self.words)
 
-    def check(self, params: Params) -> None:
-        """INVALID_PARAMS for a value outside what the kit says a field takes: `process` only
-        gets ones that are in it."""
-        for item in self.plain:
-            problem = out_of_range(getattr(params, item.own), item.low, item.high, item.seconds)
-            if problem is not None:
-                raise HandlerError(
-                    ErrorCategory.INVALID_INPUT,
-                    "INVALID_PARAMS",
-                    f"`{item.own}` {problem}",
-                    f"Give {item.own} a number that is, or leave it out for the default.",
-                )
-
-
-def out_of_range(value: Any, low: float | None, high: float | None, seconds: bool) -> str | None:
-    """What a number must be when `value` is not that (`must be 1 to 5000`); None when it is, or
-    is no number."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    if not math.isfinite(value):
-        return "must be a finite number"
-    if seconds and value <= 0:
-        return "is a number of seconds, above 0"
-    if low is not None and high is not None and not low <= value <= high:
-        return f"must be {low} to {high}"
-    return None
-
 
 def shape_of(kit: Kit) -> Shape:
     """How `kit`'s params are toft's, its script loaded: made once, so that every call of it
@@ -164,12 +133,6 @@ def optional(kind: Any) -> Any:
         if len(members) == 1:
             return members[0]
     return kind
-
-
-def bounds(meta: Mapping[str, Any]) -> tuple[float | None, float | None]:
-    """A field's `range`, as the kit gives it."""
-    low, high = meta.get("range", (None, None))
-    return low, high
 
 
 class _Maker:
@@ -211,10 +174,11 @@ class _Maker:
 
     def _add(self, item: dataclasses.Field[Any]) -> None:
         kind, marked = self.script.params_types[item.name], item.metadata.get("file")
+        folder = any(o.folder for o in self.outputs)  # what a scope alone then means
         flags = item.metadata.get("flags") or (f"--{item.name.replace('_', '-')}",)
         if marked in _OUTPUTS:
-            named = "--to-scope SCOPE" + ("" if marked == "output_dir" else " --to-name NAME")
-            self._word(flags, named)
+            name = " (add --to-name NAME for one file)" if folder else " --to-name NAME"
+            self._word(flags, "--to-scope SCOPE" + ("" if marked == "output_dir" else name))
         elif marked == "input":
             self._input(item, optional(kind), flags)
         elif item.name == self.marks.writes:
@@ -237,18 +201,15 @@ class _Maker:
     def _plain(self, item: dataclasses.Field[Any], kind: Any, flags: Any) -> None:
         own, meta = self._own(item.name), item.metadata
         kind = self._kind(item, kind)
-        low, high = bounds(meta)
         if "by_hand" in meta and item.default is MISSING and item.default_factory is MISSING:
             kind, given = kind | None, {"default": None}
         elif item.default_factory is not MISSING:
             given = {"default_factory": item.default_factory}
         else:
             given = {} if item.default is MISSING else {"default": item.default}
-        self.plain.append(Plain(item.name, own, low, high, bool(meta.get("seconds"))))
+        self.plain.append(Plain(item.name, own))
         self._word(flags, "--" + own.replace("_", "-"))
         text = _sentence(meta.get("help"), item.name)
-        if low is not None:
-            text = f"{text[:-1]} ({low} to {high})." if text.endswith(".") else text
         more = {"positional": True} if meta.get("positional") else {}
         if meta.get("unrecorded"):
             more["unrecorded"] = True

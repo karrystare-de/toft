@@ -23,6 +23,11 @@ from .test_params import MANY
 from .toolkit_helpers import error, folder, history, left_nothing, make_kit, ok, put, temp_scopes
 
 NAMES = {"list", "show", "bundle", "verify", "cache", "doctor", "connector_schema"}
+WITH_INTERFACE = {
+    file.parent.name
+    for file in (checkout() / "toolkit").glob("*/*/pyproject.toml")
+    if "\n[tool.kit.interface]\n" in file.read_text(encoding="utf-8")
+}
 
 
 @pytest.fixture
@@ -50,10 +55,13 @@ def test_list_says_where_each_kit_runs_and_whether_it_can(s):
         "summary": kits["fixedwidth"]["summary"], "engine": kits["fixedwidth"]["engine"],
         "tags": kits["fixedwidth"]["tags"], "operation": "toolkit.fixedwidth",
         "ready": True, "runs_in": "main", "feature": "toolkit[fixedwidth]", "platform": None,
-        "standalone": "uv run toolkit/utils/fixedwidth/fixedwidth.py",
+        "standalone": kits["fixedwidth"]["standalone"],
     }  # fmt: skip
-    assert kits["oracle"]["ready"] is False and kits["oracle"]["runs_in"] == "runtime"
-    assert kits["csvdoctor"]["platform"] == "csvdoctor"
+    script = (checkout() / "toolkit/utils/fixedwidth/fixedwidth.py").as_posix()
+    assert script in kits["fixedwidth"]["standalone"]
+    assert kits["oracle"]["runs_in"] == "runtime" and kits["csvdoctor"]["platform"] == "csvdoctor"
+    # a kit is ready when it has the interface, whichever have it now
+    assert {n for n, k in kits.items() if k["ready"]} == WITH_INTERFACE
 
 
 def test_list_filters(s):
@@ -62,7 +70,7 @@ def test_list_filters(s):
 
     assert "kafka" in names(tag="Messaging") and "oracle" not in names(tag="messaging")
     assert "oracle" in names(kind="tool") and "fixedwidth" not in names(kind="tool")
-    assert len(names(ready=True)) == 9 and "oracle" in names(ready=False)
+    assert names(ready=True) == WITH_INTERFACE == names() - names(ready=False)
     assert names(engine="no such engine") == set()
 
 

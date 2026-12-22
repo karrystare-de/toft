@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import typing
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
@@ -30,7 +31,7 @@ from toft.dispatch.profiles import (
     settings_invalid,
 )
 from toft_toolkit.kits import Kit
-from toft_toolkit.params import bounds, optional, out_of_range
+from toft_toolkit.params import optional
 from toft_toolkit.script import Script, not_ready
 
 if TYPE_CHECKING:
@@ -123,6 +124,26 @@ def _settings(
     return found
 
 
+def _out_of_range(value: Any, low: float | None, high: float | None, seconds: bool) -> str | None:
+    """What a number must be when `value` is not that (`must be 1 to 5000`); None when it is, or
+    is no number."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    if not math.isfinite(value):
+        return "must be a finite number"
+    if seconds and value <= 0:
+        return "is a number of seconds, above 0"
+    if low is not None and high is not None and not low <= value <= high:
+        return f"must be {low} to {high}"
+    return None
+
+
+def _bounds(meta: Mapping[str, Any]) -> tuple[float | None, float | None]:
+    """A field's `range`, as the kit gives it."""
+    low, high = meta.get("range", (None, None))
+    return low, high
+
+
 def _value(profile: str, key: str, value: Any, kind: Any, meta: Mapping[str, Any]) -> Any:
     """A setting as its field's type: a whole number for a number, a list for a tuple."""
     one = optional(kind)
@@ -134,7 +155,7 @@ def _value(profile: str, key: str, value: Any, kind: Any, meta: Mapping[str, Any
         choices = typing.get_args(one) if typing.get_origin(one) is Literal else ()
         fix = f"--settings {key}={choices[0] if choices else 'VALUE'}"
         raise settings_invalid(profile, f"its `{key}` setting is not {type_text(one)}", fix)
-    problem = out_of_range(value, *bounds(meta), bool(meta.get("seconds")))
+    problem = _out_of_range(value, *_bounds(meta), bool(meta.get("seconds")))
     if problem is not None:
         raise settings_invalid(profile, f"its `{key}` setting {problem}", f"--settings {key}=N")
     return value

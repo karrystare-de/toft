@@ -1,6 +1,8 @@
 """The checkout's kits, as each one's `pyproject.toml` describes it: what `toft --help`, the
 completion, `toolkit.list` and `toft doctor` know of a kit. No kit's script is read here (see
-`script`), so a hundred kits cost the same as a hundred small files.
+`script`), and no kit's file either: every command starts from one index of them all
+(`toft.core.checkout.indexed_kits`). A kit someone changed since is found when it is used
+(`usable`), listed or looked over (`Kits.as_they_are`), as its file then has another hash.
 
 A kit says what toft needs before it loads the script in `[tool.kit.interface]`
 (toolkit/utils/README.md); one without that table has no `process` for toft to call yet. A kit
@@ -11,14 +13,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
-from toft.core.checkout import ProjectFile, bad_project, kit_projects
+from toft.core.checkout import KIT_INDEX, ProjectFile, as_it_is, bad_project, indexed_kits
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import normal
+from toft.core.shell import word
 
 MODULE = "toolkit"
 # what main has of the packages kits need (the root's `main` extra): a kit that needs nothing
@@ -49,7 +52,7 @@ class Marks:
 class Kit:
     """One kit: its folder's name, where its script lies, what its `pyproject.toml` says, and
     `marks` when it has the interface toft calls (None: not yet). `problem` is why its file
-    can't be used."""
+    can't be used, and `made_from` what all of that was read from."""
 
     name: str
     script: Path
@@ -61,6 +64,7 @@ class Kit:
     dependencies: tuple[str, ...] = ()
     marks: Marks | None = None
     problem: HandlerError | None = None
+    made_from: ProjectFile | None = field(default=None, compare=False, repr=False)
 
     @property
     def ready(self) -> bool:
@@ -83,9 +87,16 @@ class Kit:
         return f"{MODULE}.{self.name}"
 
     @property
+    def shown(self) -> str:
+        """Its script as a message says it: from the checkout's folder."""
+        return "/".join(("toolkit", *self.script.parts[-3:]))
+
+    @property
     def standalone(self) -> str:
-        """How it runs without toft."""
-        return f"uv run toolkit/{self.script.parent.parent.name}/{self.name}/{self.script.name}"
+        """The command that runs it without toft, from any folder and in any shell: uv takes
+        the kit's own packages from its folder (`--project`), not from the project one is in."""
+        script = self.script.as_posix()
+        return f"uv run --project {word(script.rpartition('/')[0])} {word(script)}"
 
 
 def _main_has(requirement: str) -> bool:
@@ -104,6 +115,14 @@ class Kits:
     def __iter__(self) -> Any:
         return iter(self.by_name.values())
 
+    def as_they_are(self) -> tuple[Kits, tuple[HandlerError, ...]]:
+        """The kits as their files say now, and KIT_INDEX_STALE when the index says
+        otherwise."""
+        now = {name: _now(kit) for name, kit in self.by_name.items()}
+        old = [n for n, k in now.items() if k is not self.by_name[n] and k.problem is None]
+        stale = (_stale(self.by_name[old[0]], old),) if old else ()
+        return Kits(MappingProxyType(now), self.left_out), stale
+
     def problems(self) -> tuple[HandlerError, ...]:
         """What is wrong with any of them, broken kits and the ones left out."""
         return (*(k.problem for k in self if k.problem is not None), *self.left_out)
@@ -115,7 +134,7 @@ def kits_of(root: Path | None) -> Kits:
         return Kits()
     found: dict[str, Kit] = {}
     left_out: list[HandlerError] = []
-    for project in kit_projects(root):
+    for project in indexed_kits(root):
         name, where = project.name, project.file.parent.as_posix()
         if name in found:
             left_out.append(_no_operation(where, f"another kit is called {name}"))
@@ -126,6 +145,50 @@ def kits_of(root: Path | None) -> Kits:
         else:
             found[name] = _kit(root, project)
     return Kits(MappingProxyType(dict(sorted(found.items()))), tuple(left_out))
+
+
+def as_now(kit: Kit) -> Kit:
+    """`kit` as its file says now; its own problem when that can't be used."""
+    now = _now(kit)
+    if now.problem is not None:
+        raise now.problem
+    return now
+
+
+def usable(kit: Kit) -> None:
+    """`kit`'s operation was made from the index: KIT_INDEX_STALE when its file has since come
+    to say something else that calling it rests on (where it runs, what a runtime installs,
+    its interface), its own problem when the file can't be used now."""
+    now = as_now(kit)
+    if (now.dependencies, now.marks) != (kit.dependencies, kit.marks):
+        raise _stale(kit, [kit.name])
+
+
+def _now(kit: Kit) -> Kit:
+    if kit.made_from is None:
+        return kit
+    root = kit.script.parents[3]
+    now = as_it_is(root, kit.made_from)
+    return kit if now is kit.made_from else _kit(root, now)
+
+
+def _stale(kit: Kit, names: list[str]) -> HandlerError:
+    """KIT_INDEX_STALE for the kits `names`, `kit` one of them."""
+    assert kit.made_from is not None  # it came from the index
+    script = word((kit.script.parents[3] / "scripts" / "gen_kit_extras.py").as_posix())
+    shown = ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+    what = (
+        f"{kit.made_from.file.as_posix()} was changed after the index that toft starts from"
+        if len(names) == 1
+        else f"{len(names)} kits were changed after the index that toft starts from: {shown}"
+    )
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "KIT_INDEX_STALE",
+        f"{what} ({KIT_INDEX.as_posix()})",
+        f"Write it again: uv run --no-project python {script}. If a kit's packages changed, then "
+        "run uv lock in the checkout. A notebook's session: restart its kernel.",
+    )
 
 
 def _no_operation(where: str, why: str) -> HandlerError:
@@ -139,17 +202,15 @@ def _no_operation(where: str, why: str) -> HandlerError:
 
 
 def _kit(root: Path, project: ProjectFile) -> Kit:
-    name, folder = project.name, root / project.file.parent
-    script = folder / f"{name}.py"
-    kind = "utility" if folder.parent.name == "utils" else "tool"
+    name, where = project.name, project.file.parts[-3]
+    script = root / "toolkit" / where / name / f"{name}.py"
+    made = Kit(name, script, "utility" if where == "utils" else "tool", name, made_from=project)
     if project.problem is not None:
-        return Kit(name, script, kind, title=name, problem=bad_project(project))
+        return replace(made, problem=bad_project(project))
     tool = project.tool
     try:
-        return Kit(
-            name,
-            script,
-            kind,
+        return replace(
+            made,
             title=_line(tool.get("title")) or name,
             summary=_line(tool.get("summary")),
             engine=_line(tool.get("engine")),
@@ -166,7 +227,7 @@ def _kit(root: Path, project: ProjectFile) -> Kit:
             f"Fix the file, or restore it from git: git checkout -- {file}. What its tables may "
             "hold: toolkit/utils/README.md.",
         )
-        return Kit(name, script, kind, title=name, problem=problem)
+        return replace(made, problem=problem)
 
 
 def _line(value: Any) -> str:

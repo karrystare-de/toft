@@ -55,7 +55,13 @@ In a notebook: `s.toolkit.csvdoctor(scope="raw", name="orders.csv")`.
 
 `toft toolkit list` has a column `ready`. A kit is ready when its script has the interface
 (`Config`, `Params` and `process`; see `toolkit/utils/README.md`). Calling another is
-`KIT_NOT_READY`, and the hint is the command that runs it on its own.
+`KIT_NOT_READY`, and the hint is the command that runs it on its own, from any folder.
+
+toft starts from one index of the kits, `toolkit/kits.json`, so a hundred kits cost a command one
+file. When you change a kit's `pyproject.toml`, write the index again with
+`uv run --no-project python scripts/gen_kit_extras.py`. toft compares the file's hash when it
+uses the kit: `KIT_INDEX_STALE` says its packages or its interface changed since, and `list` and
+`doctor` name every kit that did.
 
 A kit whose packages main has (the standard library, requests, cryptography, defusedxml, DuckDB
 and pyarrow) runs in main. Any other runs in a runtime, which gets the kit's packages on its
@@ -67,6 +73,10 @@ packages can't be installed together get a runtime each, and the call says so.
 - **Input.** `SCOPE NAME`, or `--outside PATH` for a file that is in no scope. A second input
   (fixedwidth's `--layout`), and each file of a kit that takes several, is `SCOPE:DIR/NAME`;
   without a scope it is a path outside toft. A file with another name (a hard link) is refused.
+  A kit only reads its inputs. toft can't stop a script that writes to one, so it looks at each
+  before and after the run: one that changed (its size, its time, or the content of a file up to
+  1 MiB) is `KIT_CHANGED_INPUT`, naming it, and none of the kit's files is kept. One another
+  program holds open is `RESOURCE_BUSY` before the kit starts.
 - **Output.** `--to-scope`, `--to-dir`, `--to-name` and `--if-exists`, as `toft files write`
   has them. `--to-name` names the kit's main file; its others (a log, a rejects file) keep
   the names the kit gives them. The kit writes in a temp scope, and its files are moved when

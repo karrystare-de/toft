@@ -28,9 +28,10 @@ from toft.core.params import Params
 from toft.runtimes.processors import kit_feature, processors_in
 from toft.session import operations
 from toft.storage.envdef import features_of
-from toft.testing import inline_session
 from toft_toolkit.kits import kits_of
 from toft_toolkit.params import shape_of
+
+from .toolkit_helpers import make_kit
 
 ROOT = checkout()
 TOMLS = {
@@ -78,25 +79,27 @@ def test_main_has_what_the_kits_that_run_in_it_need():
 
 def test_a_ready_kits_params_are_read_and_any_other_says_how_to_run_it():
     wrong: list[Any] = []
-    with inline_session() as s:
-        for kit in KITS:
-            try:
-                params_cls = shape_of(kit).params_cls
-                fields = dataclasses.fields(params_cls)
-            except HandlerError as exc:
-                standalone = f"uv run toolkit/{kit.script.parent.parent.name}/{kit.name}/"
-                if kit.ready or exc.code != "KIT_NOT_READY" or standalone not in str(exc.hint):
-                    wrong.append((kit.name, exc.code, exc.hint))
-                continue
-            assert params_cls.__repr__ is Params.__repr__, kit.name  # it hides a secret field
-            if not kit.ready or not all(f.metadata.get("help") for f in fields):
-                wrong.append((kit.name, [f.name for f in fields if not f.metadata.get("help")]))
-        # through the Dispatcher too, for one of each: main's own, and a job's while planning
-        for place in ("main", "runtime"):
-            kit = next(k for k in KITS if not k.ready and k.runs_in == place)
-            res = s.dispatch(kit.operation)
-            assert (res.status, res.errors[0].code) == (Status.FAILED, "KIT_NOT_READY")
+    for kit in KITS:
+        try:
+            params_cls = shape_of(kit).params_cls
+            fields = dataclasses.fields(params_cls)
+        except HandlerError as exc:
+            said = kit.standalone in str(exc.hint)
+            if kit.ready or exc.code != "KIT_NOT_READY" or not said:
+                wrong.append((kit.name, exc.code, exc.hint))
+            continue
+        assert params_cls.__repr__ is Params.__repr__, kit.name  # it hides a secret field
+        if not kit.ready or not all(f.metadata.get("help") for f in fields):
+            wrong.append((kit.name, [f.name for f in fields if not f.metadata.get("help")]))
     assert wrong == []
+
+
+@pytest.mark.parametrize("needs", [[], ["segno>=1.6,<2"]], ids=["main", "job"])
+def test_a_kit_that_is_not_ready_says_so_through_toft(kits, start, needs):
+    """In main, and while a job is planned."""
+    make_kit(kits, "later", dependencies=needs, interface=None)
+    res = start().dispatch("toolkit.later")
+    assert (res.status, res.errors[0].code) == (Status.FAILED, "KIT_NOT_READY")
 
 
 def test_storage_accepts_the_feature_of_every_kit_runtimes_lists():
@@ -135,7 +138,8 @@ def watch(event, args):
         script = text.endswith((".py", ".pyc")) and (
             "toolkit/tools/" in text or "toolkit/utils/" in text
         )
-        if script or text.startswith("toft_kit_"):
+        described = text.endswith("/pyproject.toml") and "/toolkit/" in text
+        if script or described and "/plugins/" not in text or text.startswith("toft_kit_"):
             seen.append(text)
 
 sys.addaudithook(watch)
@@ -168,7 +172,8 @@ def watched(tmp_path_factory) -> dict[str, Any]:
         "PYTHONIOENCODING": "utf-8",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    commands = json.dumps([["tenant", "create", "acme"], *COMMANDS])
+    last = ["toolkit", "splitfile", "--help"]  # it loads a script: for no command after it
+    commands = json.dumps([["tenant", "create", "acme"], *COMMANDS, last])
     done = subprocess.run(
         [sys.executable, "-c", WATCHED, commands],
         capture_output=True,
@@ -182,29 +187,25 @@ def watched(tmp_path_factory) -> dict[str, Any]:
     return json.loads(line.removeprefix("RESULT ")) | {"stdout": done.stdout}
 
 
-@pytest.mark.parametrize("command", [*map(" ".join, COMMANDS), "operations"])
-def test_no_kits_script_is_loaded_until_its_operation_is_used(watched, command):
-    code, scripts = watched[command]
-    assert scripts == []
-    assert code in (0, None) or (command == "doctor" and code == 5)  # it found something here
-
-
-def test_the_commands_watched_did_list_the_kits(watched):
-    """The test above would pass for a command that lists nothing."""
-    assert {f"toolkit.{n}" for n in TOMLS} <= set(watched["names"])
+def test_no_kits_script_is_loaded_until_its_operation_is_used(watched):
+    """And no file of a kit's own is read but by what is about the kits, whose hash it needs:
+    a hundred kits cost every other command one file, the index."""
+    assert {f"toolkit.{n}" for n in TOMLS} <= set(watched["names"])  # it did list them
     assert "fixedwidth" in watched["stdout"] and "csvdoctor" in watched["stdout"]
+    looks = {"toolkit list", "toolkit list --kind utility --json", "toolkit show csvdoctor",
+             "toolkit doctor", "doctor", "runtimes plugins"}  # fmt: skip
+    for command in [*map(" ".join, COMMANDS), "operations"]:
+        code, read = watched[command]
+        assert code in (0, None) or (command == "doctor" and code == 5), command
+        scripts = [f for f in read if not f.endswith("pyproject.toml")]
+        assert scripts == [] and (read == [] or command in looks), command
 
 
-def test_the_watcher_sees_a_script_that_is_loaded(tmp_path):
-    """And would for one that watches nothing: a kit's own help loads its script."""
-    env = {**os.environ, "TOFT_HOME": str(tmp_path)}
-    done = subprocess.run(
-        [sys.executable, "-c", WATCHED, json.dumps([["toolkit", "splitfile", "--help"]])],
-        capture_output=True, text=True, encoding="utf-8", env=env, cwd=tmp_path, timeout=180,
-    )  # fmt: skip
-    (line,) = [x for x in done.stderr.splitlines() if x.startswith("RESULT ")]
-    scripts = json.loads(line.removeprefix("RESULT "))["toolkit splitfile --help"][1]
-    assert {Path(s).name.partition(".")[0] for s in scripts} == {"splitfile"}
+def test_the_watcher_sees_a_script_that_is_loaded(watched):
+    """The test above would pass for one that watches nothing: a kit's own help loads its
+    script, and compares its pyproject.toml's hash."""
+    _, read = watched["toolkit splitfile --help"]
+    assert {Path(f).name.partition(".")[0] for f in read} == {"splitfile", "pyproject"}
 
 
 def test_a_kits_name_typed_wrong_says_the_close_one_and_not_all_of_them(cli):
