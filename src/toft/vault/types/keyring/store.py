@@ -121,8 +121,9 @@ def _check_fits(backend: Any, value: str) -> None:
             f"the secret is {size} bytes as UTF-16, and Windows keeps {WINDOWS_MAX_BYTES} at "
             "most in one keyring entry",
             "Windows Credential Manager keeps a secret of up to 1280 characters (fewer when "
-            "some take two UTF-16 code units, as emoji do): give a shorter one. Key material "
-            "that long (a private key) belongs in a file, not in the keyring.",
+            "some take two UTF-16 code units, as emoji do): give a shorter one. An ed25519 "
+            "private key fits (some 400 characters) and an RSA one does not: make one with "
+            "ssh-keygen -t ed25519, and have the server's owner add its .pub file.",
         )
 
 

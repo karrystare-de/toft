@@ -15,7 +15,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
-| `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), `DownloadInto`, the params they share, `fixed_name` / `source_name` / `would_write` for a file whose name only the job learns, and `kept_file`, how a reader finds the file a shortcut kept. |
+| `downloads.py` | Where a `download` operation puts its files: `Delivery` (a scope, through one deferred write a file; or, in a shortcut, the call's own temp scope), `DownloadInto`, the params they share, `fixed_name` / `source_name` / `would_write` for a file whose name only the job learns, `Delivery.already_there` for the files only the job learns of, and `kept_file`, how a reader finds the file a shortcut kept. |
 | `shortcuts.py` | A fetch that reads one remote file: `RemoteFile`, what a module gives to name its download, and the two child calls made of it. See "Shortcuts: a fetch that downloads its file". |
 | `profiles.py` | What a plugin that connects with a profile does with `vault.resolve`'s answer, in the same words everywhere: its level (`level_of`, `level_from`) and its settings' refusals (`settings_invalid`, `known_settings`, `text_setting`, `port_setting`, `no_secret`), which name the setting and never its value. |
 | `readers.py` | What readers of every format share: `MAX_DEPTH` (how deep data may nest), `INT64` (the whole numbers a column holds) and `near_name` (a close name for a hint). |
@@ -578,6 +578,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
+| `PLATFORM_REMOVED` | The profile is on `local`, a platform toft's predecessor had, and no plugin provides it: local files come in with `toft storage copy-in`. |
 | `PLAN_CYCLE` | A `child` loops back to an operation being planned. The hint shows the loop. The same child planned by two siblings is fine. |
 | `PLAN_WRITE_IN_DRY_RUN` | `ask` was given `write=True` in a dry run or explain. |
 | `INVALID_ALLOCATE` | `allocate` names a param the deferred operation does not have (with a close name and its params), or one the call also gives. |
@@ -991,10 +992,12 @@ In the runtime a download makes one `Delivery(context, request, classification=l
 `storage.write_file(scope=to_scope, path=planned_path(...), staged=..., if_exists=...,
 classification=..., allow_classification=..., source_name=<the remote name>)`: only `path`,
 `staged` and `source_name` may differ from the grant, so no write can leave the folder or
-change the rule. Two files of one call that land on one name (a fixed `to_name` for two
-sources, or `Report.csv` and `report.csv` on Windows and macOS) follow the planned
-`if_exists`: `fail` is `FILE_EXISTS` for the second, `overwrite` lets the later win, `skip`
-keeps the first. Main applies the writes, and the call's report gets `files`, one row per
+change the rule. `delivery.already_there(names)`, called before the first byte, does in the job
+what the plan does for names it knows (`download_targets(sources=...)`): two files of one call
+that would land on one name (a fixed `to_name` for two sources, or `Report.csv` and `report.csv`
+on Windows and macOS) are `INVALID_PARAMS`, whatever `if_exists` says, since one would be lost;
+under `fail` the files already in the scope are `FILE_EXISTS`, listed together; under `skip` it
+returns them, and the job downloads only the rest. Main applies the writes, and the call's report gets `files`, one row per
 file, its `source` the write's `source_name` (where the file came from, `b:c.csv`, not the
 name it was staged under; `None` when the write named none):
 

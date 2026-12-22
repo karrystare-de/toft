@@ -202,6 +202,42 @@ def test_a_piped_secret_that_is_not_utf_8_is_refused_never_shown(acme, run, no_t
     assert "UTF-8" in error["hint"] and "S3CRET" not in out + err
 
 
+KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\nBBBB\n-----END OPENSSH PRIVATE KEY-----\n"
+
+
+@pytest.mark.parametrize("after", ["", "pass phrase\n"])
+def test_a_piped_private_key_is_read_whole_with_its_passphrase(
+    acme, run, no_tty, monkeypatch, after
+):
+    text = KEY + after
+    for ends in ("\n", "\r\n"):  # as Windows' own editors save it
+        monkeypatch.setattr(sys, "stdin", piped(text.replace("\n", ends).encode()))
+        code, out, err = run("demo", "login", "--password", "-")
+        assert code == 0, err
+        assert f"length: {len(text.rstrip())}" in out and "AAAA" not in out + err
+
+
+def test_a_pipe_that_never_ends_its_key_is_read_so_far_only(acme, run, no_tty, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", piped(KEY.encode() + b"x" * 10_000_000))
+    code, out, err = run("demo", "login", "--password", "-", "--json")
+    assert code == 2 and json.loads(out)["errors"][0]["code"] == "SECRET_NOT_READ"
+    assert "x" * 100 not in out + err
+
+
+def test_a_private_key_pasted_in_a_terminal_leaves_no_line_for_the_shell(
+    acme, run, tty, monkeypatch
+):
+    lines = KEY.splitlines()
+    for argv in (("demo", "login"), ("demo", "login", "--password", "-")):
+        for typed, length in (("", len(KEY) - 1), ("opens it", len(KEY) + 8)):
+            asked = answers(monkeypatch, *lines, typed)
+            code, out, err = run(*argv)
+            assert code == 0, err
+            assert f"length: {length}" in out and "AAAA" not in out + err
+            assert [how for how, _ in asked] == ["getpass"] * 5
+            assert "passphrase" in asked[-1][1] and "Enter for none" in asked[-1][1]
+
+
 def test_the_null_device_on_stdin_is_no_terminal(acme, run, monkeypatch):
     """Windows calls NUL a tty; only a console is a terminal there, so nothing is asked."""
 

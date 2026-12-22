@@ -24,6 +24,8 @@ from toft.dispatch.handler import Handler, Outcome, Request
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.wire import to_json
 
+LOCAL = "local"  # the old platform of files on this machine: storage.copy_in brings them in
+
 
 @dataclass(frozen=True, kw_only=True)
 class ConnectorSchemaParams(Params):
@@ -141,13 +143,15 @@ def refuse_owned_platform(spec: ModuleSpec, registered: Iterable[ModuleSpec]) ->
 
 def platform_owner(modules: Sequence[ModuleSpec], platform: Any, profile: str) -> ModuleSpec:
     """The module whose connector configs hold `platform`, the platform of profile `profile`;
-    PROFILE_PLATFORM_UNOWNED, naming the owned platforms (a close one first), when none does.
-    A platform that is not text is named by its type only."""
+    PROFILE_PLATFORM_UNOWNED, naming the owned platforms (a close one first), when none does,
+    or PLATFORM_REMOVED for `local`. A platform that is not text is named by its type only."""
     owned = sorted({p for spec in modules for p in spec.connector_configs})
     if isinstance(platform, str):
         for spec in modules:  # one at most (`refuse_owned_platform`)
             if platform in spec.connector_configs:
                 return spec
+        if platform == LOCAL:
+            raise platform_removed(profile)
         found = f"platform {platform!r}, which no installed plugin provides"
         near = did_you_mean(platform, owned)
     else:
@@ -164,6 +168,18 @@ def platform_owner(modules: Sequence[ModuleSpec], platform: Any, profile: str) -
         "PROFILE_PLATFORM_UNOWNED",
         f"profile {profile!r} has {found}",
         hint,
+    )
+
+
+def platform_removed(profile: str) -> HandlerError:
+    """PLATFORM_REMOVED: `profile` is on `local`, a platform toft's predecessor had. An old
+    export can hold one, and so can a vault whose plugin for `local` was removed."""
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "PLATFORM_REMOVED",
+        f"profile {profile!r} has platform {LOCAL!r}, which toft does not have",
+        "Local files need no profile: copy them into a storage scope, e.g. toft storage "
+        "copy-in SCOPE PATH, and read them from there.",
     )
 
 

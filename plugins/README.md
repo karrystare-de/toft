@@ -258,12 +258,15 @@ class Download(Handler):
 
     def on_handle(self, request):
         level = level_of(self.context.dispatch("vault.resolve", name=...).report)
+        if request.params.dry_run:  # it has no secret: nothing is asked of the server
+            return Outcome(report={"dry_run": True, "would_write": would_write(request, [None])})
         names = ...  # connect, and list the files `name` matches; none is a refusal
-        if request.params.dry_run:
-            return Outcome(report={"dry_run": True, "would_write": would_write(request, names)})
         delivery = Delivery(self.context, request, classification=level)
         delivery.refuse_many(names)  # MULTIPLE_FILES in a shortcut, before the first byte
+        there = delivery.already_there(names)  # FILE_EXISTS, or with `skip` what to leave out
         for name in names:
+            if name in there:
+                continue
             staged = delivery.staging()
             with staged.open("wb") as sink:
                 ...  # stream the file into it
@@ -272,7 +275,9 @@ class Download(Handler):
 ```
 
 The report's `files` rows are main's to add. When the source names its file only as it answers
-(a web server), `fixed_name` and `source_name` say what the plan can refuse and what the job must:
+(a web server, or a folder a pattern is matched in), `fixed_name` and `source_name` say what the
+plan can refuse and what the job must, and `already_there` refuses in the job, before the first
+byte, two files written to one name and the ones already in the scope:
 see [the dispatch README](../src/toft/dispatch/README.md), "Files: sources and targets", and
 `plugins/httpapi/src/toft_httpapi/handlers.py`.
 

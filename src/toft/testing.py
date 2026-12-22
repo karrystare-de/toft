@@ -485,7 +485,7 @@ class _BoxDownload(Handler):
             return Outcome(report={"dry_run": True, "would_write": would_write(request, names)})
         delivery = Delivery(self.context, request, classification=self.box.level)
         delivery.refuse_many(names)  # before the first byte
-        for name in names:
+        for name in sorted(set(names) - delivery.already_there(names)):
             self.box.downloaded.append(name)
             staged = delivery.staging()
             with staged.open("wb") as sink:

@@ -3,6 +3,7 @@ is known only in the job: what the plan can refuse, and what a dry run says."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import ClassVar
@@ -13,7 +14,8 @@ from toft import modules
 from toft.contracts import Status
 from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
-from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request
+from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Planner, Request, files
 from toft.dispatch.downloads import Delivery, DownloadInto, fixed_name, source_name, would_write
 from toft.session import Session
 from toft.testing import inline_session, plan_of
@@ -53,11 +55,46 @@ class Get(Handler):
         return Outcome()
 
 
+@dataclass(frozen=True, kw_only=True)
+class GetAllParams(DownloadInto):
+    calls_them: tuple[str, ...] = field(default=(), metadata={"help": "The source's names."})
+
+
+class GetAll(Handler):
+    """A source that says in the job which files there are, as a remote folder does."""
+
+    name = "box.download_all"
+    module = "box"
+    params_cls = GetAllParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+    got: ClassVar[list[str]] = []
+
+    @classmethod
+    def plan(cls, params: GetAllParams, planner: Planner) -> None:
+        planner.download_targets(params, classification=LEVEL)
+
+    def on_handle(self, request: Request) -> Outcome:
+        delivery = Delivery(self.context, request, classification=LEVEL)
+        names = [source_name(request.params, n) for n in request.params.calls_them]
+        there = delivery.already_there(names)
+        for name in names:
+            if name in there:
+                continue
+            staged = delivery.staging()
+            with staged.open("wb") as sink:
+                sink.write(name.encode())
+            delivery.put(staged, name)
+            GetAll.got.append(name)
+        return Outcome(report={"skipped": sorted(there)})
+
+
 @pytest.fixture
 def s(monkeypatch) -> Iterator[Session]:
     monkeypatch.setattr(modules, "MODULES", modules.MANAGING, raising=False)
     monkeypatch.setattr(Get, "got", 0)
-    with inline_session(modules=(ModuleSpec("box", ModuleConfig, (Get,)),)) as session:
+    monkeypatch.setattr(GetAll, "got", [])
+    with inline_session(modules=(ModuleSpec("box", ModuleConfig, (Get, GetAll)),)) as session:
         session.dispatch("storage.create", scope="pub", classification="internal").raise_for_error()
         yield session
 
@@ -114,3 +151,58 @@ def test_a_level_above_the_scope_s_is_allowed_by_the_call_alone(s):
     assert error.code == "CLASSIFICATION_BLOCKED"
     call = {"to_scope": "open", "calls_it": "a", "allow_classification": "internal"}
     assert s.dispatch("box.download", **call).ok
+
+
+# -- several files, named in the job --------------------------------------------------------------
+
+
+def get_all(s, *names: str, **params):
+    return s.dispatch("box.download_all", to_scope="pub", calls_them=names, **params)
+
+
+def held(name: str, folder: str = "") -> bytes:
+    return (toft_home() / "tenants" / "t" / "files" / "pub" / folder / name).read_bytes()
+
+
+def test_files_already_there_are_refused_together_before_the_first_is_read(s):
+    written(get_all(s, "a.csv", "c.csv", to_dir="in"))
+    GetAll.got.clear()
+    (error,) = get_all(s, "a.csv", "b.csv", "c.csv", to_dir="in").errors
+    assert error.code == "FILE_EXISTS" and GetAll.got == []
+    assert "2 file(s)" in error.message and "in/a.csv, in/c.csv" in error.message
+    assert "--if-exists skip" in error.hint
+    assert [n for n, _ in written(get_all(s, "a.csv", "b.csv"))] == ["a.csv", "b.csv"]  # elsewhere
+
+
+def test_skip_leaves_what_is_there_and_reads_only_the_rest(s):
+    written(get_all(s, "a.csv", to_name="x_{name}"))
+    GetAll.got.clear()
+    res = get_all(s, "a.csv", "b.csv", to_name="x_{name}", if_exists="skip")
+    assert written(res) == [("x_b.csv", "b.csv")] and GetAll.got == ["b.csv"]
+    assert res.report["skipped"] == ["a.csv"]
+    assert get_all(s, "a.csv", "b.csv", to_name="x_{name}", if_exists="skip").ok
+    assert GetAll.got == ["b.csv"]
+
+
+def test_overwrite_reads_and_replaces_what_is_there(s):
+    written(get_all(s, "a.csv", to_name="x.csv"))
+    res = get_all(s, "b.csv", to_name="x.csv", if_exists="overwrite")
+    assert [f["action"] for f in res.report["files"]] == ["overwritten"] and held(
+        "x.csv"
+    ) == b"b.csv"
+
+
+@pytest.mark.parametrize("if_exists", ["fail", "overwrite", "skip"])
+def test_two_files_of_one_name_are_refused_before_the_first_is_read(s, monkeypatch, if_exists):
+    monkeypatch.setattr(files, "NAMES_FOLD_CASE", True)
+    for names, to_name in (
+        (("Day.csv", "x.csv", "day.CSV"), None),
+        (("a.csv", "b.csv"), "one.csv"),
+    ):
+        (error,) = get_all(s, *names, to_name=to_name, if_exists=if_exists).errors
+        assert error.code == "INVALID_PARAMS" and GetAll.got == []
+        assert names[0] in error.message and names[-1] in error.message
+        assert "{name}" in error.hint
+    monkeypatch.setattr(files, "NAMES_FOLD_CASE", False)
+    if os.name != "nt":
+        assert get_all(s, "Day.csv", "day.CSV").ok

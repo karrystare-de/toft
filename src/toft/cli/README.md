@@ -191,8 +191,11 @@ Off a terminal nothing is asked: a missing param is `INVALID_PARAMS`, whose hint
 flag (`Pass `--n` (int).`).
 
 A secret can also be given as `-`: in a terminal it is then typed hidden (twice for a
-`confirm` field), from a pipe it is the first line of stdin (`... --password - < file`).
-A pipe gives one secret only (`STDIN_USED`); an empty one is `STDIN_EMPTY`. The line is read
+`confirm` field), from a pipe it is the first line of stdin (`... --password - < file`), or all
+of it when that line begins a private key (`-----BEGIN `). A key pasted in a terminal is read to
+its last line, so none is left for the shell, and then its passphrase is asked for; either way
+the passphrase is the line after the key.
+A pipe gives one secret only (`STDIN_USED`); an empty one is `STDIN_EMPTY`. It is read
 as UTF-8 whatever the console's code page (a UTF-8 BOM is dropped); bytes that are no UTF-8
 are `STDIN_NOT_UTF8`, never shown. Pass a secret that way, never as its value: a value on the
 command line stays in the shell's history.

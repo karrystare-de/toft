@@ -14,7 +14,9 @@ file only: `Delivery.refuse_many` is MULTIPLE_FILES for more, before any is down
 
 `DownloadInto` is the params' part all of them share. What a remote source calls its file may be
 known only in the job, so `fixed_name` says whether the plan can refuse one already there,
-`source_name` makes the source's own name safe, and `would_write` is a dry run's answer.
+`source_name` makes the source's own name safe, and `would_write` is a dry run's answer. Which
+files there are may be too (a remote folder's, for a pattern): `Delivery.already_there` then
+does in the job what the plan could not, before the first is read.
 
 `kept_file` is the reading side: the file a shortcut's download kept, for a reader whose
 `scope` is the call's own temp scope and for no other scope.
@@ -23,13 +25,14 @@ known only in the job, so `fixed_name` says whether the plan can refuse one alre
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import FORBIDDEN
+from toft.core.names import FORBIDDEN, same_name_key
 from toft.dispatch import files
 from toft.dispatch.values import temp_scope
 
@@ -94,6 +97,45 @@ def would_write(request: Request, sources: Sequence[str | None]) -> list[dict[st
     ]
 
 
+def refuse_shared_names(names: Sequence[str], sources: Sequence[str] | None = None) -> None:
+    """INVALID_PARAMS for two of a call's files written to one name (`files.NAMES_FOLD_CASE`:
+    in any case, where the file system folds it): one would replace the other, or be taken for
+    it. They are named as the source names them (`sources`, one for each name, made safe), or
+    by their places when the call gave them itself."""
+    seen: dict[str, int] = {}
+    for at, name in enumerate(names):
+        composed = unicodedata.normalize("NFC", name)  # storage composes every name
+        key = same_name_key(name) if files.NAMES_FOLD_CASE else composed
+        first = seen.setdefault(key, at)
+        if first == at:
+            continue
+        both = (
+            f"files {first + 1} and {at + 1} of this call"
+            if sources is None
+            else f"`{sources[first]}` and `{sources[at]}`"
+        )
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"{both} would both be written as {name}",
+            "Give each its own name: a to_name with the source's {name} or {stem} in it, "
+            "or a call for each.",
+        )
+
+
+def refuse_existing(scope: str, there: Sequence[str]) -> None:
+    """FILE_EXISTS listing `there`, the paths of a call's files already in `scope`."""
+    if not there:
+        return
+    raise HandlerError(
+        ErrorCategory.CONFLICT,
+        "FILE_EXISTS",
+        f"{len(there)} file(s) of this call already exist in scope {scope!r}: {', '.join(there)}",
+        "Pass --if-exists overwrite (if_exists='overwrite') to replace them, --if-exists "
+        "skip to keep them, or give to_dir or to_name another name.",
+    )
+
+
 def call_scope(temp: str | None) -> str:
     """The name of the call's own temp scope, from its folder; a stand-in without one."""
     return NO_CALL_SCOPE if temp is None else temp_scope(temp, writable=False).scope
@@ -135,6 +177,28 @@ class Delivery:
         A plain download takes any number. Call it before the first byte is read."""
         if self._shortcut and len(names) > 1:
             raise self._many(names)
+
+    def already_there(self, sources: Sequence[str]) -> frozenset[str]:
+        """What the plan could not know when only the job learns which files there are. Call it
+        with what the source calls them (each a `source_name`) before the first byte is read.
+        Two written to one name are INVALID_PARAMS, whatever `if_exists` says; under `fail`
+        the ones already in the scope are FILE_EXISTS, listed together. Returns the ones
+        `skip` keeps as they are, which the job need not download at all. (A file that comes
+        meanwhile is storage's to refuse or keep, when main moves each into place.)"""
+        if self._shortcut:
+            return frozenset()
+        p = self._request.params
+        names = [files.planned_name(p, self._request, source) for source in sources]
+        refuse_shared_names(names, sources)
+        if p.if_exists == "overwrite":
+            return frozenset()
+        folder = files.planned_dir(p, self._request)
+        # the plan asked it of the folder, so the ticket answers it here
+        place = self._context.dispatch("storage.path", scope=p.to_scope, relative=folder).value
+        there = [at for at, name in enumerate(names) if (place / name).lexists()]
+        if p.if_exists == "fail":
+            refuse_existing(p.to_scope, [files.path_in_folder(folder, names[at]) for at in there])
+        return frozenset(sources[at] for at in there)
 
     def staging(self) -> ScopedPath:
         """Where the call writes its next file: a writable path in its temp scope, under a

@@ -1544,7 +1544,8 @@ plugin's light part, and goes through the normal gates.
   - `NOT_JSON`: an `ask` answer holds a value JSON cannot carry. The message names its type,
     never the value;
   - `PROFILE_PLATFORM_UNOWNED`: the profile's platform is not in any plugin's
-    `connector_configs`. It is raised before the secret is fetched;
+    `connector_configs` (`PLATFORM_REMOVED` for the old `local`). It is raised before the
+    secret is fetched;
   - `PLAN_CYCLE`: `child` calls loop back to an operation already being planned;
   - `NOT_A_MAIN_OPERATION`: `ask` or `defer` was given an operation that runs in a runtime
     (a runtime could never be granted it: use `child`);
@@ -2970,8 +2971,12 @@ in `toft.dispatch` hold them *(call on the names)*.
   `Content-Disposition` header keeps only its last segment. Characters Windows forbids are
   replaced. A name that is empty, reserved (`con`, `nul`, ...) or too long is refused with
   `INVALID_NAME`. Storage checks again that the final path stays inside `to_dir`.
-- **Two files that land on one name** (`Report.csv` and `report.csv` on Windows) are handled by
-  `if_exists`, like any file that already exists.
+- **Two files of one call that land on one name** (`Report.csv` and `report.csv` on Windows) are
+  refused before the first is read (`INVALID_PARAMS`), whatever `if_exists` says: `overwrite`
+  would lose one of them, and say nothing *(ticket 75)*. When only the job learns which files
+  there are (a pattern over a remote folder), the job refuses them, and there too `fail` lists
+  the files already there before anything is downloaded, and `skip` downloads only the rest
+  (`Delivery.already_there`).
 - **Every write goes through storage.** The processor writes into the call's temp scope.
   After the call, storage moves each file into place through a deferred `storage.write_file`
   with a folder grant (`path_under=to_dir`), one write per file. Temp scopes and `files/`
@@ -3303,7 +3308,9 @@ and the end-to-end secret path are Task 17b.
   boundary around a driver. On Windows' backend (`WinVaultKeyring`, by class name) a secret
   over 2560 bytes as UTF-16 (Credential Manager's limit, 1280 characters) is refused before
   it is kept, `SECRET_TOO_LONG`, also when keyring's `ChainerBackend` passes calls on to it;
-  a secret is never split across entries. A secret that is not text (a lone surrogate, from
+  a secret is never split across entries. A private key is a secret like any other, kept as its
+  file's text with its passphrase, if any, on the line after: an ed25519 one fits, an RSA one
+  does not *(ticket 75)*. A secret that is not text (a lone surrogate, from
   a broken paste or bytes that are not UTF-8) is refused on every backend, `SECRET_NOT_TEXT`:
   Credential Manager would keep it but never give it back, and keyring re-reads the
   tenant's entry on every later write. If an export's stage can't be removed after a failed
@@ -3418,7 +3425,8 @@ person using it.
   secret and `ask`: a terminal asks for it (Enter for none), and an encrypted file without
   one is `PASSPHRASE_REQUIRED`. Every entry is checked before any is written, with
   `vault.add`'s rules (name, tag, settings, classification, the platform's owners and
-  `connector_schema`); `local` is `PLATFORM_REMOVED` (hint `toft storage copy-in`). A
+  `connector_schema`); `local` is `PLATFORM_REMOVED` (hint `toft storage copy-in`), there and
+  wherever a profile's platform is looked up *(ticket 75)*. A
   refused entry is a warning with its code and fix, listed in `refused`, and the call is
   PARTIAL; the rest import. A name an active profile has is a conflict: without
   `on_conflict` the call writes nothing and fails `PROFILE_EXISTS`, listing the names (hint

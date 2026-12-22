@@ -298,8 +298,8 @@ class Import(VaultHandler):
 
     def check(self, entry: portable.Entry) -> portable.Entry:
         """`entry` as the vault would add it (its environment and settings checked), or the
-        error that refuses it: `vault.add`'s checks (`check_new`), after an import's own two
-        (an old export's archived profile, and its `local` platform)."""
+        error that refuses it: `vault.add`'s checks (`check_new`), after an import's own
+        (an old export's archived profile)."""
         if entry.archived:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
@@ -308,26 +308,11 @@ class Import(VaultHandler):
                 "An archived profile is not imported; to use it, add it again: toft vault "
                 f"add {entry.name} --platform {entry.platform}",
             )
-        self.check_platform(entry)
         return self.check_new(
             entry,
             secret=entry.secret,
             empty_secret_hint="Export it again with its secret, or set it here after: "
             + profiles.set_secret(entry.name),
-        )
-
-    def check_platform(self, entry: portable.Entry) -> None:
-        """PLATFORM_REMOVED for the old `local` platform, when no plugin provides it again
-        (`check_connector` refuses every other unowned platform, as PROFILE_PLATFORM_UNOWNED)."""
-        modules = self.context.dispatcher.modules()
-        if entry.platform != "local" or any("local" in m.connector_configs for m in modules):
-            return
-        raise HandlerError(
-            ErrorCategory.UNSUPPORTED,
-            "PLATFORM_REMOVED",
-            f"profile {entry.name!r} has platform 'local', which toft does not have",
-            "Local files need no profile: copy them into a storage scope, e.g. toft storage "
-            "copy-in SCOPE PATH, and read them from there.",
         )
 
     def carrying(self, cat: VaultCatalog, step: _Step) -> _Step:
