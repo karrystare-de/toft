@@ -27,6 +27,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import re
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -297,6 +298,13 @@ def fill_disk(monkeypatch: Any, ends: str = "") -> None:
         return Full(file) if "w" in mode and self.name.endswith(ends) else file
 
     monkeypatch.setattr(ScopedPath, "open", full)
+
+
+def python_examples(readme: Path) -> list[str]:
+    """The Python a README shows in its text: each code span that calls a session (`s.`) or
+    `toft.init`. A plugin's tests run each one as it is written, so none can go wrong unseen."""
+    text = readme.read_text(encoding="utf-8")
+    return [" ".join(code.split()) for code in re.findall(r"`((?:s\.|toft\.init\()[^`]+)`", text)]
 
 
 def held_open() -> PermissionError:

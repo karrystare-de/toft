@@ -61,10 +61,11 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
   ```
 
   From then on each call compares the key before it sends a login. Another key is
-  `HOST_KEY_CHANGED`: ask before you change the setting. A server has one key of each kind
-  (Ed25519, ECDSA, RSA), and the error says which kind it presents. No setting turns this off,
-  and no key is ever trusted by itself. toft doesn't read `~/.ssh`: not its known hosts, its keys
-  or its settings, nor an ssh agent.
+  `HOST_KEY_CHANGED`: ask before you change the setting. A `fingerprint` that can't be a key's
+  (a slip of typing) is refused, and `toft vault test bank` shows the server's key again. A
+  server has one key of each kind (Ed25519, ECDSA, RSA), and the error says which kind it
+  presents. No setting turns this off, and no key is ever trusted by itself. toft doesn't read
+  `~/.ssh`: not its known hosts, its keys or its settings, nor an ssh agent.
 - **The secret** is a password or a private key, told by the key's `-----BEGIN` line, whatever is
   above it. `--secret -` takes a key whole: pasted in a terminal, or piped in
   (`cat id_ed25519 | toft vault edit bank --secret -`). A passphrase is asked for in a terminal,
@@ -80,8 +81,9 @@ Plugin `toft-transfer` (import `toft_transfer`), module `transfer`.
     written so in `dir` and `name`: `'caf\xe9.csv'`, in Python `r"caf\xe9.csv"`. A pattern,
     `'caf?.csv'`, matches it too. Its file here is `caf_xe9.csv`.
 - **Download.** `toft transfer download bank 'out/orders_*.csv' --to-scope raw` writes every file
-  that matches into a scope (`s.transfer.download("bank", "out", "orders_*.csv",
-  to_scope="raw")` in a notebook). The report's `files` lists each with its `size` and `sha256`.
+  that matches into a scope (`s.transfer.download(profile="bank", dir="out",
+  name="orders_*.csv", to_scope="raw")` in a notebook). The report's `files` lists each with its
+  `size` and `sha256`.
   - A folder that begins with `/` is the server's own; any other starts at `base_dir`. In Git
     Bash on Windows write `//srv/out` for `/srv/out`: it turns `/srv` into a Windows folder.
   - A file is named as on the server, made safe: only the last part of a name is kept, and

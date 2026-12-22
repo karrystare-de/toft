@@ -69,8 +69,8 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   for the login is not proved: fetch one row of a path you know.
 - **Fetch rows.** `toft httpapi fetch-all crm orders --params since=2026-01-01 --json-opts
   '{"records": "data.items"}'` reads the list at `data.items` as a table
-  (`s.httpapi.fetch_all("crm", "orders", params={...}, json={"records": "data.items"})` in a
-  notebook). Records are flattened as files reads a JSON file: `customer.name` for a nested key,
+  (`s.httpapi.fetch_all(profile="crm", path="orders", params={"since": "2026-01-01"},
+  json={"records": "data.items"})` in a notebook). Records are flattened as files reads a JSON file: `customer.name` for a nested key,
   a list as JSON text, exact numbers; `json={"types": {...}}` sets a column's type. `fetch-one`
   gives the first row, `fetch-many --size 1000` a cursor, and `--to sales.orders` writes every
   row to a lake table, with the profile's classification. The types come from the first
@@ -117,10 +117,10 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   what the API answers into a scope, and the report's `files` lists it with its `size` and
   `sha256`. Its name is `--to-name`, else the one the API gives (`Content-Disposition`), else the
   path's last part; only the last part of a name is kept, and characters Windows forbids become
-  `_`. With a `--to-name` of your own, a file already there is refused before anything is sent.
-  Without one, the name is known once the API answers: a name no file can have is `INVALID_NAME`
-  before the file is read, and one already taken is refused by storage after it (the run is
-  `partial`, and the file there is kept). `--dry-run` sends nothing and fetches no secret.
+  `_`. A file already there is `FILE_EXISTS`: with a `--to-name` of your own before anything is
+  sent, else once the API has answered with a name. `--if-exists skip` keeps the one there, and
+  `overwrite` replaces it. A name no file can have is `INVALID_NAME`. The file itself is read
+  only when none of these stops it. `--dry-run` sends nothing and fetches no secret.
 - **Where a request goes.** To the scheme, host and port of `base_url`, whatever `path`, a bind
   or the API says. A redirect or a next page on another address, or from https to http, is
   `OFF_SITE_URL` and is not followed, so the secret never goes there; correct `base_url`, or make
