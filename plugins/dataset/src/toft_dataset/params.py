@@ -28,15 +28,48 @@ class TableParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
-    """What the fetch verbs read: one lake table, at its latest version or at `@N`."""
+    """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
+    SELECT over every active lake's tables. Exactly one of the two, checked as the params
+    parse: in main, and while a job is planned, before any runtime starts."""
 
-    table: str = field(
+    table: str | None = field(
+        default=None,
         metadata={
-            "help": f"{_TABLE}; alias.table@3 reads version 3 (default: the latest).",
+            "help": f"{_TABLE}; alias.table@3 reads version 3 (default: the latest). Not with sql.",
             "positional": True,
             "complete": LAKE_TABLE,
-        }
+        },
     )
+    sql: str | None = field(
+        default=None,
+        metadata={
+            "help": "One SELECT over every active lake's tables, each a view "
+            '"alias"."table" (e.g. SELECT * FROM sales.orders); it reads no file, extension or '
+            "database, and timestamps come back in UTC. The result is as strict as the "
+            "strictest active lake. Not with table. Run history keeps its length, not its text.",
+            # the caller's own query, which may quote values: run history keeps its length
+            "unrecorded": True,
+        },
+    )
+
+    def __post_init__(self) -> None:
+        if (self.table is None) == (self.sql is None):
+            both = self.table is not None
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "TABLE_OR_SQL",
+                "pass table or sql, not both" if both else "pass a table or an SQL query to read",
+                "Read one table with table= (toft dataset fetch-all sales.orders), or query the "
+                "lakes with sql= (toft dataset fetch-all --sql 'SELECT * FROM sales.orders').",
+            )
+        if self.sql is not None and not self.sql.strip():
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`sql` is empty",
+                "Pass one SELECT, e.g. sql='SELECT * FROM sales.orders', or read a table with "
+                "table=.",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)

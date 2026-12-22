@@ -155,6 +155,59 @@ def find_lake(rows: Sequence[Mapping[str, Any]], alias: str) -> Mapping[str, Any
     )
 
 
+@dataclass(frozen=True)
+class VisibleLake:
+    """An active lake an SQL query can see: its alias (the views' schema), scope, effective
+    level, folder and scope id."""
+
+    alias: str
+    scope: str
+    level: Classification
+    root: ScopedPath
+    lake_id: str
+
+    def table(self, name: str) -> Located:
+        """Table `name` of this lake, at its latest version."""
+        ref = TableRef(self.alias, name)
+        return Located(ref, self.scope, self.level, self.root / name, self.lake_id)
+
+
+def active_lakes(ask: Ask) -> list[Mapping[str, Any]]:
+    """The lakes an SQL query can see: every one `storage.list(kind="lake")` lists but the
+    archived ones."""
+    return [row for row in lakes(ask) if row.get("status") != "archived"]
+
+
+def visible_lakes(ask: Locator) -> list[VisibleLake]:
+    """The active lakes with their folders: one `storage.list(kind="lake")` and one read
+    `storage.path` per lake. The plan and the runtime make the same calls; no scratch
+    database, nothing kept between calls."""
+    return [
+        VisibleLake(
+            alias=str(row["alias"]),
+            scope=str(row["name"]),
+            level=level_of(row),
+            root=ask.path(str(row["name"])),
+            lake_id=str(row["id"]),
+        )
+        for row in active_lakes(ask)
+    ]
+
+
+def strictest_lake(levels: Mapping[str, Classification]) -> tuple[Classification, str | None]:
+    """An SQL result's level, the strictest of the lakes it can see (`levels`, by alias;
+    internal when there is none), and the lake that sets it: the first by alias of the
+    strictest (None with no lake)."""
+    level = strictest(*levels.values())
+    return level, min((alias for alias, at in levels.items() if at == level), default=None)
+
+
+def lake_levels(ask: Ask) -> dict[str, Classification]:
+    """Each active lake's level, by alias: what an SQL result's level is made of, from the
+    one call `visible_lakes` makes first."""
+    return {str(row["alias"]): level_of(row) for row in active_lakes(ask)}
+
+
 def table_names(lake_root: ScopedPath) -> list[str]:
     """The lake's tables: its folders that hold a Delta log."""
     if not lake_root.is_dir():

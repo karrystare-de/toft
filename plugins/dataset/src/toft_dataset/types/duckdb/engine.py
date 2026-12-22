@@ -1,39 +1,66 @@
-"""Lake tables through DuckDB: the only place the dataset plugin imports it. It runs in a
-runtime only (stats, check and reconcile), never in main.
+"""Lake tables through DuckDB: the only place the dataset plugin imports it. An SQL fetch
+(`Query`) runs where its call runs: in main for a call from main (ADR 0004), in the job's
+runtime for a job's step. stats, check and reconcile run in a runtime only.
 
 Each call gets an in-memory DuckDB connection of its own, locked in by `toft.core.sql`'s
 sandbox before anything else runs on it: its only files are its spill files in the call's
 temp scope, and it loads no extension and attaches no database. A table is registered as a
 view over its Arrow dataset, which deltalake reads (types/delta): DuckDB's file system never
-touches a lake. The connection is closed on every path.
+touches a lake. The one-SELECT check runs on that connection, before any view is made. The
+connection is closed on every path.
 """
 
 from __future__ import annotations
 
+import difflib
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
+from toft.contracts import Issue
 from toft.core import rules as core_rules
+from toft.core.errors import HandlerError
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import ident, sandbox_statements, sql_error
-from toft_dataset.refs import Located
+from toft.core.sql import ident, sandbox_statements, single_select, sql_error
+from toft_dataset.refs import Located, TableRef, VisibleLake, table_names
 from toft_dataset.types import needs
 from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
+if TYPE_CHECKING:
+    import pyarrow as pa
+
 DATA = core_rules.DATA  # the view stats and check read the table as; a `sql` rule reads it
+# what cannot run without duckdb, and how to get it: stats, check and reconcile run in a
+# runtime only; an SQL fetch runs in main too
+FOR_QUALITY = (
+    "lake tables cannot be summarized, checked or compared",
+    "stats, check and reconcile run in a runtime, which gets duckdb with the `dataset` "
+    "feature: toft runtimes install RUNTIME dataset.",
+)
+FOR_SQL = (
+    "lake tables cannot be queried with SQL",
+    "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
+    "uv sync --all-packages --all-extras); a runtime with the `dataset` feature "
+    "(toft runtimes install RUNTIME dataset).",
+)
+# the table a catalog or binder error names: `Table with name x does not exist`, `Table
+# with name "a.x" does not exist because ...`, `Referenced table "a.x" not found`
+_MISSING_TABLE = re.compile(
+    r'(?:Table with name|Referenced table) "?([^"!]+?)"? (?:does not exist|not found)'
+)
+# a function DuckDB does not have: `Scalar Function with name x does not exist!`, `Table
+# Function with name "delta_scan" is not in the catalog, but it exists in the delta extension`
+_MISSING_FUNCTION = re.compile(r'Function with name "?[^"\s!]+"? (?:does not exist|is not in)')
+_LISTED = 10  # the most views a hint lists
 
 
-def duckdb() -> Any:
-    with needs(
-        "duckdb",
-        "lake tables cannot be summarized, checked or compared",
-        "stats, check and reconcile run in a runtime, which gets duckdb with the `dataset` "
-        "feature: toft runtimes install RUNTIME dataset.",
-    ):
+def duckdb(needed: tuple[str, str] = FOR_QUALITY) -> Any:
+    """The driver, or NOT_INSTALLED saying what cannot run without it and how to get it."""
+    with needs("duckdb", *needed):
         import duckdb
     return duckdb
 
@@ -176,3 +203,169 @@ def reconcile(
             sample=sample,
         )
         return left_version, right_version, got
+
+
+class Query:
+    """One SELECT over every readable table of `lakes`, each a view "<alias>"."<table>" at
+    its latest version, on a sandboxed connection of its own that spills into `spill`.
+    `versions` (each view's table version) and `skipped` (TABLE_SKIPPED warnings) fill in as
+    it opens."""
+
+    def __init__(
+        self, sql: str, lakes: Sequence[VisibleLake], *, spill: ScopedPath, size: int
+    ) -> None:
+        self.sql = sql
+        self.lakes = lakes
+        self.spill = spill  # a folder of the call's own: DuckDB's only files, its spill files
+        self.size = size
+        self.versions: dict[str, int] = {}  # "alias.table": the version its view reads
+        self.skipped: list[Issue] = []
+
+    def batches(self) -> Iterator[pa.RecordBatch]:
+        """The rows in batches of up to `size`; one empty batch with the columns when there
+        are none. The statement check runs first, on the query's own connection; the
+        connection closes when this generator does, on every path."""
+        import pyarrow as pa
+
+        db = duckdb(FOR_SQL)
+        tables.deltalake()  # NOT_INSTALLED now, not as a skipped table for every table
+        con = sandboxed(self.spill)
+        reader = None
+        try:
+            single_select(con, self.sql)  # before any lake is read: refused, nothing opened
+            views = self._views(con)
+            try:
+                reader = con.sql(self.sql).to_arrow_reader(self.size)
+            except (db.Error, pa.ArrowException, OSError) as exc:
+                raise _query_error(db, exc, views) from None
+            yield from _rows(db, reader)
+        finally:
+            try:
+                if reader is not None:
+                    reader.close()
+            finally:  # a reader that will not close must not keep the connection open
+                con.close()
+
+    def _views(self, con: Lake) -> list[TableRef]:
+        """Each readable table as a view "<alias>"."<table>", by alias then table. A table
+        that cannot be read is left out, with a warning naming it and the error's code or
+        type, so one broken table does not break every query."""
+        unreadable = _unreadable()
+        made: list[TableRef] = []
+        found = [lake.table(name) for lake in self.lakes for name in table_names(lake.root)]
+        for alias in sorted({f.ref.alias for f in found}):
+            con.execute(f"CREATE SCHEMA {ident(alias)}")
+        for n, table in enumerate(found):
+            try:
+                self.versions[table.ref.name] = _view(con, table, f"__lake_{n}")
+            except unreadable as exc:
+                self.skipped.append(_skipped(table.ref, exc))
+                continue
+            made.append(table.ref)
+        return sorted(made, key=lambda ref: (ref.alias, ref.table))
+
+
+def _view(con: Lake, found: Located, registered: str) -> int:
+    """The table's latest version as view "<alias>"."<table>", over the Arrow dataset
+    registered as `registered`; its version."""
+    version = _register(con, found, registered)
+    view = f"{ident(found.ref.alias)}.{ident(found.ref.table)}"
+    con.execute(f"CREATE VIEW {view} AS SELECT * FROM {ident(registered)}")
+    return version
+
+
+def _unreadable() -> tuple[type[BaseException], ...]:
+    """What reading a table into a view can raise when the table, not the code, is at fault:
+    toft's own (a damaged log or a missing file: TABLE_UNREADABLE), deltalake's, Arrow's, the
+    file system's and DuckDB's (two folders whose names differ only in case)."""
+    import pyarrow as pa
+
+    return (
+        HandlerError,
+        tables.deltalake().exceptions.DeltaError,
+        pa.ArrowException,
+        OSError,
+        duckdb(FOR_SQL).Error,
+    )
+
+
+def _skipped(ref: TableRef, exc: BaseException) -> Issue:
+    """TABLE_SKIPPED, naming the table and the error's code or type, never its message: a
+    driver's can hold a value."""
+    why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
+    return Issue(
+        "TABLE_SKIPPED",
+        f"{ref.name} cannot be read, so the query cannot see it ({why})",
+        f"The other tables were queried. See what is wrong with: toft dataset show {ref.name}",
+    )
+
+
+def _rows(db: Any, reader: pa.RecordBatchReader) -> Iterator[pa.RecordBatch]:
+    """The reader's batches. A failure while they stream (a value that does not cast) comes
+    through Arrow with DuckDB's message, which can hold the value: `sql_error` keeps only
+    its type, or DuckDB's kind."""
+    import pyarrow as pa
+
+    batches = iter(reader)
+    empty = True
+    while True:
+        try:
+            batch = next(batches)
+        except StopIteration:
+            break
+        except (db.Error, pa.ArrowException, OSError) as exc:
+            raise sql_error(exc) from None
+        empty = False
+        yield batch
+    if empty:  # the verbs keep the columns from it
+        yield pa.RecordBatch.from_pylist([], schema=reader.schema)
+
+
+def _query_error(db: Any, exc: BaseException, views: Sequence[TableRef]) -> HandlerError:
+    """`sql_error`, with close view names in the hint for an unknown table, the sandbox's
+    built-in functions for an unknown function, and `toft dataset show` for a column."""
+    error = sql_error(exc)
+    if not isinstance(exc, db.CatalogException | db.BinderException):
+        return error
+    hint = _names_hint(error.message, views)
+    return HandlerError(error.category, error.code, error.message, hint)
+
+
+def _names_hint(message: str, views: Sequence[TableRef]) -> str:
+    if _MISSING_FUNCTION.search(message):
+        return (
+            "The function is not available in the SQL sandbox: it loads no extension and "
+            "reads no file (delta_scan, read_csv and the like), so only DuckDB's built-in "
+            "functions run, over the lakes' views. The message may name a close built-in one."
+        )
+    missing = _MISSING_TABLE.search(message)
+    if missing is None:  # a column: DuckDB's message names the candidates
+        return (
+            "Fix the query: the message says what DuckDB could not find. See a table's "
+            "columns with: toft dataset show alias.table"
+        )
+    near = _close(missing.group(1), views)
+    listed = ", ".join(_name(v) for v in views[:_LISTED])
+    listed += ", ..." if len(views) > _LISTED else ""
+    did = f"Did you mean {_name(near)}? " if near else ""
+    where = f"The query can read: {listed}." if views else "No lake has a readable table yet."
+    return f"{did}{where} See the lakes' tables with: toft dataset tables"
+
+
+def _close(name: str, views: Sequence[TableRef]) -> TableRef | None:
+    """The view closest to `name`: `alias.table`, or a table name alone (DuckDB names an
+    unknown table without its schema)."""
+    if "." in name:
+        by_name = {v.name: v for v in views}
+        near = difflib.get_close_matches(name, list(by_name), n=1)
+        return by_name[near[0]] if near else None
+    by_table: dict[str, TableRef] = {}
+    for view in views:
+        by_table.setdefault(view.table, view)
+    near = difflib.get_close_matches(name, list(by_table), n=1)
+    return by_table[near[0]] if near else None
+
+
+def _name(ref: TableRef) -> str:
+    """A view's name as SQL: "alias"."table"."""
+    return f"{ident(ref.alias)}.{ident(ref.table)}"
