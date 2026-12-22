@@ -12,6 +12,7 @@ import contextlib
 import errno
 import functools
 import itertools
+import operator
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ from toft_dataset.types.delta.columns import Fit, fits
 
 if TYPE_CHECKING:
     import pyarrow as pa
+    import pyarrow.dataset as pads
 
     from toft.dispatch.fetch import WriteMode
 
@@ -39,6 +41,7 @@ PIECE_BYTES = 16 * 2**20  # a batch of wide rows, and a row group of them, is ab
 FEW_ROWS = 5000  # but a batch has this many rows, however wide
 QUEUED = 3  # batches of a file's rows that may be held at once before the next is read
 DRAIN_S = 10.0  # the longest wait for one of them to be let go
+EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
 GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
 
 
@@ -149,6 +152,41 @@ def refuse_missing_files(found: Located, table: Any) -> None:
             "The table's folder was changed outside toft: put its files back from a backup, "
             f"or read a version whose files are all there (toft dataset history {ref.name}).",
         )
+
+
+def to_filter(table: Any) -> pads.Dataset:
+    """The table's files as an Arrow dataset, for a query that filters them.
+
+    deltalake tells Arrow each file's smallest and largest values from the Delta log, so that a
+    scan passes over files. The log has them as JSON numbers: NaN is left out, an infinity is
+    null, and a decimal is right to `EXACT_DIGITS` only. Rows would be lost, and a NaN kept that
+    no filter asked for. A table with such a column goes without them, and Arrow uses what each
+    file itself says, which it reads right. (Of a struct's fields deltalake says nothing.)"""
+    import pyarrow.dataset as pads
+
+    given = table.to_pyarrow_dataset()
+    if all(_exact_in_json(field.type) for field in given.schema):
+        return given
+
+    def bare(file: Any) -> Any:
+        # a partition's values (another tool's table) are nowhere but in the expression
+        keys = pads.get_partition_keys(file.partition_expression)
+        same = [
+            pads.field(k).is_null() if v is None else pads.field(k) == v for k, v in keys.items()
+        ]
+        kept = functools.reduce(operator.and_, same) if same else None
+        return given.format.make_fragment(file.path, file.filesystem, kept)
+
+    files = [bare(file) for file in given.get_fragments()]
+    return pads.FileSystemDataset(files, given.schema, given.format, given.filesystem)
+
+
+def _exact_in_json(type_: pa.DataType) -> bool:
+    import pyarrow as pa
+
+    if pa.types.is_decimal(type_):
+        return type_.precision <= EXACT_DIGITS
+    return not pa.types.is_floating(type_)
 
 
 def arrow_value(value: Any) -> pa.Table | pa.RecordBatchReader:

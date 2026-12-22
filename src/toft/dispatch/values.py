@@ -197,7 +197,9 @@ def shared_file(context: HandlerContext, request: Request, name: str) -> ScopedP
 
 def write_parquet(file: ScopedPath, tables: Iterator[pa.Table]) -> int:
     """Write `tables`, which share one schema, into the new Parquet file `file`, each as a row
-    group; how many rows. One table is held at a time. A file that is there already, or can't be
+    group; how many rows. One table is held at a time. The file has no smallest and largest value
+    of a column: Arrow leaves NaN out of them, and a reader that passes over rows by them (DuckDB)
+    would lose the NaNs. A file that is there already, or can't be
     written (a full drive), is VALUE_NOT_WRITTEN; what `tables` itself raises passes as it is.
     Either way no file is left."""
     import pyarrow as pa
@@ -216,7 +218,10 @@ def write_parquet(file: ScopedPath, tables: Iterator[pa.Table]) -> int:
     source = given()
     first = next(source)
     try:
-        with file.open("xb") as sink, pq.ParquetWriter(sink, first.schema) as out:
+        with (
+            file.open("xb") as sink,
+            pq.ParquetWriter(sink, first.schema, write_statistics=False) as out,
+        ):
             for table in itertools.chain((first,), source):
                 if table.num_rows:
                     out.write_table(table)

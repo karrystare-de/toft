@@ -8,7 +8,10 @@ job's step. The result is as strict as the strictest lake the query can see (fai
 
 from __future__ import annotations
 
+import decimal
+import math
 import os
+import shutil
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -16,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import deltalake
 import pyarrow as pa
 import pytest
 
@@ -703,3 +707,69 @@ def test_a_jobs_query_into_a_laxer_lake_is_refused_before_it_starts(job, plan_on
     assert "lake crm, the strictest lake the query can see" in e.hint
     assert "AssertionError" not in e.message
     assert lake_table_artifacts(job) == ["crm.customer", "sales.orders"]
+
+
+# -- values the log's statistics leave out or round ----------------------------------------------
+
+
+@pytest.mark.parametrize("kind", [pa.float64(), pa.float32()], ids=str)
+@pytest.mark.parametrize("nested", [False, True], ids=["column", "struct"])
+def test_a_filter_finds_nan_and_the_infinities(t, kind, nested):
+    """Delta's statistics of a file leave NaN out and hold an infinity as null; a scan that
+    passed over files by them would lose these rows, or keep a NaN no filter asked for. Each
+    write is one file. To DuckDB NaN is above every number, infinity included."""
+    inf, nan = math.inf, math.nan
+    first = 0
+    for file in ([nan, 5.0, 5.0], [1.0, 2.0], [inf, -inf, nan], [None, 3.0]):
+        values: list[Any] = [None if v is None else {"x": v} for v in file] if nested else file
+        column = pa.array(values, pa.struct([("x", kind)]) if nested else kind)
+        rows = pa.table({"id": pa.array(range(first, first + len(file)), pa.int64()), "f": column})
+        ok(write(t, "sales.f", rows))
+        first += len(file)
+    f = "f.x" if nested else "f"
+    expected = {
+        f"{f} < 3": [3, 4, 6],
+        f"{f} <= 5": [1, 2, 3, 4, 6, 9],
+        f"{f} = 5": [1, 2],
+        f"{f} <> 5": [0, 3, 4, 5, 6, 7, 9],
+        f"{f} > 5": [0, 5, 7],
+        f"NOT ({f} <= 5)": [0, 5, 7],
+        f"{f} = 'infinity'": [5],
+        f"isnan({f})": [0, 7],
+        f"{f} IS NULL": [8],
+    }
+    for where, ids in expected.items():
+        found = sql(t, f"SELECT id FROM sales.f WHERE {where} ORDER BY id").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where
+
+
+def test_a_partitioned_table_of_another_tool_keeps_its_partitions_values(t):
+    """They are in the log only, not in the files."""
+    ok(write(t, "sales.p", pa.table({"id": [0], "f": [0.0], "day": ["z"]})))
+    folder = lake_folder(t) / "p"
+    shutil.rmtree(folder)
+    rows = {"id": [1, 2, 3], "f": [math.nan, 5.0, 6.0], "day": ["a", "b", None]}
+    deltalake.write_deltalake(str(folder), pa.table(rows), partition_by=["day"])
+    everything = sql(t, "SELECT id, day FROM sales.p ORDER BY id").raise_for_error().value
+    assert everything.to_pydict() == {"id": [1, 2, 3], "day": ["a", "b", None]}
+    for where, ids in {"day = 'a'": [1], "day IS NULL": [3], "f > 5": [1, 3]}.items():
+        found = sql(t, f"SELECT id FROM sales.p WHERE {where} ORDER BY id").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where
+
+
+def test_a_filter_finds_long_decimals(t):
+    """The log holds a decimal's smallest and largest as a JSON number, right to some 15 digits."""
+    kind = pa.decimal128(18, 4)
+    ends = [decimal.Decimal("99999999999999.9999"), decimal.Decimal("99999999999999.9998")]
+    small = decimal.Decimal("0.1000")
+    for n, amounts in enumerate(([ends[0], small], [ends[1]], [small])):
+        ids = pa.array(range(10 * n, 10 * n + len(amounts)), pa.int64())
+        ok(write(t, "sales.d", pa.table({"id": ids, "amount": pa.array(amounts, kind)})))
+    for where, ids in {
+        f"amount = {ends[0]}": [0],
+        f"amount >= {ends[1]}": [0, 10],
+        f"amount < {ends[0]}": [1, 10, 20],
+        f"amount = {small}": [1, 20],
+    }.items():
+        found = sql(t, f"SELECT id FROM sales.d WHERE {where} ORDER BY id").raise_for_error()
+        assert found.value["id"].to_pylist() == ids, where
