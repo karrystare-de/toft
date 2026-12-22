@@ -619,7 +619,7 @@ makes or removes a file any other way.
 - **`OutsidePath`**: a path outside `TOFT_HOME`, taken only by the operations that bring
   files in or send them out (`storage.copy_in`'s `source`, `files.fetch_*`'s `outside`,
   `vault.export`, `vault.import`, a backup's `dir`, an SQLite profile's database file:
-  `db.sqlite`'s `database`): a params field typed `OutsidePath`, which the architecture
+  `db.sqlite`'s `database`, the SQL of a query: `query.save`'s `file`): a params field typed `OutsidePath`, which the architecture
   checker allows only on the params classes it lists. The field declares
   what it reaches in its metadata, an `Outside`:
 

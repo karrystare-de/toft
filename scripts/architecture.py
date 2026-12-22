@@ -118,14 +118,15 @@ ENGINE = "types/<engine>/"
 PATH_OWNERS = frozenset({"storage", "tenants"})
 # the params fields that take an OutsidePath, by module, then by params class:
 # storage.copy_in's source, files.fetch_*'s outside, vault.export's and vault.import's path,
-# backup's dir, and db.sqlite's database (an sqlite profile's file). The ticket that builds
-# each one corrects its class's name; docs and schedule add theirs.
+# backup's dir, db.sqlite's database (an sqlite profile's file) and query.save's file. The
+# ticket that builds each one corrects its class's name; docs and schedule add theirs.
 OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "storage": {"CopyInParams": frozenset({"source"})},
     "files": {"FileSource": frozenset({"outside"})},
     "vault": {"ExportParams": frozenset({"path"}), "ImportParams": frozenset({"path"})},
     "backup": {"BackupConfig": frozenset({"dir"})},
     "db": {"FileParams": frozenset({"database"})},
+    "query": {"SaveParams": frozenset({"file"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")
 # the one place outside storage that makes a ScopedPath, by file and function: a runtime's,
@@ -1385,7 +1386,7 @@ def violations(
         fix = (
             "only the params classes OUTSIDE_FIELDS lists take an OutsidePath (storage.copy_in's "
             "source, files.fetch_*'s outside, vault.export's and vault.import's path, backup's "
-            "dir, db.sqlite's database); take a scope and a path in it instead"
+            "dir, db.sqlite's database, query.save's file); take a scope and a path in it instead"
         )
         for line, field in _outside_fields(source, tree):
             add(line, Rule.OUTSIDE_PATH, f"takes `{field}` as an OutsidePath", fix)

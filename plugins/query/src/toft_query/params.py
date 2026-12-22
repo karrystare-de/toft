@@ -7,7 +7,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
+from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
 
 QUERY = "query"  # the `complete` type of a query's name: `query.list` lists them
@@ -27,14 +29,23 @@ def _name(help: str = NAME_HELP) -> Any:
 @dataclass(frozen=True, kw_only=True)
 class SaveParams(Params):
     name: str = _name()
-    sql: str = field(
+    sql: str | None = field(
+        default=None,
         metadata={
             "help": "The SQL: one SELECT (or WITH ... SELECT), kept exactly as given. Its "
             "values are binds, given when it runs: :name (Oracle, SQLite) or %(name)s "
-            "(PostgreSQL).",
+            "(PostgreSQL). A shell can change what is in quotes: give longer SQL with file.",
             "positional": True,
             "unrecorded": True,  # the query keeps it; run history keeps its size
-        }
+        },
+    )
+    file: OutsidePath | None = field(
+        default=None,
+        metadata={
+            "help": "A UTF-8 file with the SQL, instead of the SQL itself: read as it is, so no "
+            "shell changes it.",
+            "outside": Outside(),
+        },
     )
     engine: Engine = field(
         metadata={"help": "The platform it is written for: a query runs only with a profile on it."}
@@ -46,6 +57,17 @@ class SaveParams(Params):
             "unrecorded": True,
         },
     )
+
+    def __post_init__(self) -> None:
+        if (self.sql is None) == (self.file is None):
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "give the SQL (`sql`) or the file it is in (`file`)"
+                + (", not both" if self.sql is not None else ""),
+                "A file is read as it is, in UTF-8: toft query save NAME --file FILE --engine "
+                "ENGINE",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)

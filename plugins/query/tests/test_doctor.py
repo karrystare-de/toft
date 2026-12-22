@@ -132,7 +132,7 @@ def test_a_revision_whose_file_is_gone_or_changed_is_a_finding_repair_can_not_fi
     assert found(res) == ["QUERY_CORRUPT"]
     (w,) = res.warnings
     assert "`orders`" in w.message and "revision 2" in w.message
-    assert "toft query save orders SQL --engine sqlite" in w.hint
+    assert "toft query save orders --file FILE --engine sqlite" in w.hint
     assert repair(two) == [("QUERY_CORRUPT", "failed")]
     save(two, "orders", text.decode())  # what the hint says
     assert found(two.dispatch("query.doctor")) == []
@@ -185,7 +185,7 @@ def test_files_with_no_row_are_never_written_over_and_repair_reads_them_in(s):
     res = s.dispatch("query.doctor")
     assert found(res) == ["REVISION_NOT_LISTED"]
     (w,) = res.warnings
-    assert "1-3" in w.message and "toft query save years SQL --engine ENGINE" in w.hint
+    assert "1-3" in w.message and "toft query save years --file FILE --engine ENGINE" in w.hint
     assert repair(s) == [("REVISION_NOT_LISTED", "failed")]  # no one but the owner has the engine
 
     res = s.dispatch("query.save", name="years", sql="SELECT 4", engine="oracle")

@@ -42,7 +42,7 @@ from toft_query.params import (
     ShowParams,
     TextParams,
 )
-from toft_query.saved import NOT_LISTED, SAVE_AGAIN, QueryAt, SavedQueries
+from toft_query.saved import NOT_LISTED, SAVE_AGAIN, QueryAt, SavedQueries, sql_in
 from toft_query.saving import Saved
 
 type Report = dict[str, Any]
@@ -68,13 +68,17 @@ class Save(QueryHandler):
     name = "query.save"
     params_cls = SaveParams
     safety_tier = "S1"
-    history_keys = ("name", "engine", "rev", "new", "sha256")
+    history_keys = ("name", "engine", "rev", "latest", "new", "sha256")
 
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
         p, config = request.params, self.context.config
         assert isinstance(config, QueriesConfig)  # the spec's config_cls
         most = config.max_text_bytes
-        name, saved = self.saved.save(p.name, p.sql, p.engine, p.description, most)
+        sql = p.sql
+        if sql is None:
+            assert p.file is not None  # the params take one of the two
+            sql = sql_in(p.file, most)
+        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most)
         report = {
             "name": name.name,
             "id": saved.id,
@@ -85,7 +89,7 @@ class Save(QueryHandler):
             "restored": saved.restored,
             "sha256": saved.revision.sha256,
             "bytes": saved.revision.bytes,
-            "binds": list(bind_names(p.sql, p.engine)),
+            "binds": list(bind_names(sql, p.engine)),
             "saved_at": saved.revision.saved_at,
         }
         warnings = tuple(told(name, saved))

@@ -14,6 +14,7 @@ file back.
 
 from __future__ import annotations
 
+import codecs
 import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import PERSONAL, PREFIX, LevelName, level_catalog, level_name, refuse_change
 from toft.core.redact import holds_unmistakable_credential
+from toft.core.scoped_paths import OutsidePath
 from toft.core.sql_text import bind_names
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
@@ -37,7 +39,7 @@ LIST = "toft query list"
 NOT_FOUND = "QUERY_NOT_FOUND"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} query list"
-SAVE_AGAIN = "toft query save {name} SQL --engine {engine}"
+SAVE_AGAIN = "toft query save {name} --file FILE --engine {engine}"
 NOT_LISTED = "REVISION_NOT_LISTED"
 EVERY = 2**62  # as a limit of revisions: all there are
 
@@ -251,16 +253,61 @@ def _utf8(sql: str, most: int) -> bytes:
     except UnicodeEncodeError:
         raise _no_text("is not valid Unicode (it has a lone surrogate)", "Fix its text.") from None
     if len(text) > most:
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "QUERY_TOO_LARGE",
-            f"the query's SQL is {len(text)} bytes, and one is saved with at most {most}",
-            "Save a shorter one: a list of values belongs in a table the query joins. Or allow "
-            f"more: toft.init(query=QueriesConfig(max_text_bytes={len(text)}))",
-        )
+        raise too_large(len(text), most)
     if not sql.strip():
         raise _no_text("is blank", "Pass the SQL to keep: one SELECT.")
     return text
+
+
+def too_large(size: int, most: int) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "QUERY_TOO_LARGE",
+        f"the query's SQL is {size} bytes, and one is saved with at most {most}",
+        "Save a shorter one: a list of values belongs in a table the query joins. Or allow "
+        f"more: toft.init(query=QueriesConfig(max_text_bytes={size}))",
+    )
+
+
+def sql_in(file: OutsidePath, most: int) -> str:
+    """The SQL in a file of the caller's, exactly, without the byte order mark a Windows editor
+    starts UTF-8 with. SQL_NOT_UTF8 for any other encoding: read as UTF-8, or as a guess, it
+    would be saved as another text."""
+    try:
+        if not file.is_file():
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "FILE_NOT_FOUND",
+                "`file` names no file",
+                "Check the path; a relative one is taken from the folder you run toft in.",
+            )
+        with file.open("rb") as opened:
+            data = opened.read(most + len(codecs.BOM_UTF8) + 1)
+        size = max(len(data), file.stat().st_size)
+    except OSError as exc:  # its text may name more than the file: its type only
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "FILE_NOT_READ",
+            f"could not read `file` ({type(exc).__name__})",
+            "Check that you can read it: a file another program holds open can refuse it.",
+        ) from None
+    data = data.removeprefix(codecs.BOM_UTF8)
+    if len(data) > most:
+        raise too_large(size, most)
+    try:
+        sql = data.decode("utf-8")
+    except UnicodeDecodeError:
+        sql = None
+    if sql is None or "\0" in sql:  # UTF-16 without its mark is UTF-8 with NULs
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "SQL_NOT_UTF8",
+            "`file` is no UTF-8 text",
+            "Save it as UTF-8 and run this again: an editor's Save As asks for the encoding, "
+            "and Windows PowerShell's `>` writes another one (Set-Content -Encoding utf8 is "
+            "right).",
+        )
+    return sql
 
 
 def _no_text(what: str, hint: str) -> HandlerError:

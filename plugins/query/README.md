@@ -43,7 +43,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   only the run of a query goes to a runtime, as db's own call.
 
   ```sh
-  toft query save orders "$(cat orders.sql)" --engine postgres --description "Orders of a region"
+  toft query save orders --file orders.sql --engine postgres --description "Orders of a region"
+  toft query save today "SELECT count(*) FROM orders" --engine postgres
   toft query show orders                       # its SQL, its binds, its revisions (--rev 1)
   toft query list
   toft query search "region amount"            # every word: a name first, then what it says
@@ -52,8 +53,11 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   toft query fetch-all orders-by-region shop --binds region=EU --max-rows 100
   ```
 
-  In PowerShell: `toft query save orders (Get-Content orders.sql -Raw) --engine postgres`.
-  Windows takes at most 32,767 characters on a command line: save longer SQL from Python.
+  **Give SQL with `--file`** (`file=` in Python) when it is more than a few words. toft reads the
+  file itself, in UTF-8 (a byte order mark is left out), and keeps it byte for byte. A shell in
+  between can change it and say nothing: Windows PowerShell 5.1 drops the double quotes in an
+  argument, so `"Status"` arrives as `Status`, and `Get-Content` garbles `Đà Nẵng`. A file in
+  another encoding is `SQL_NOT_UTF8`.
 
   ```python
   import toft
@@ -106,7 +110,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's: `list`, `search`, `show` and
   `diff` read it, and saving or renaming it is `PERSONAL_READ_ONLY`. Running it is
   `PERSONAL_NOT_COPIED`, by hand and from a job: take a copy first, `toft query show
-  personal:NAME` for its SQL and engine, then `toft query save NAME ...`. In a personal session
+  personal:NAME` for its SQL and engine, then `toft query save NAME --file FILE --engine ENGINE`. In a personal session
   the prefix names its own. An older personal catalog is left out of `list` and `search` with
   a `CATALOG_OUTDATED` warning; `toft --tenant personal query list` brings it up to date.
 - **What is on disk.** Each revision is a file, `<id>/<rev>.sql` in the module's own scope

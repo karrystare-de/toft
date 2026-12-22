@@ -600,7 +600,8 @@ toft code a module or plugin may import.
     bring files in or send them out: `storage.copy_in`'s source, `files.fetch_*(outside=)`,
     `vault.export` / `vault.import`, backup's `dir`, a file added to the knowledge base or
     captured (`docs`), `.ics` import (`schedule`) and an SQLite profile's database file
-    (`db`) *(owner)*. The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
+    (`db`) *(owner)*, and the file a query's SQL is in (`query.save`'s `file`, from ticket
+    72's review). The checker holds that list, `OUTSIDE_FIELDS`, keyed by module, then
     by params class (one module's other classes can't take one); the docs, schedule and db
     fields are added by the tickets that build them (51, 53, 59, 65, 70).
   - **An outside path reaches exactly what was given** *(settled in ticket 10's review)*.
@@ -5139,7 +5140,10 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   screen reads with too): outside strings, comments and quoted names, `:name` on Oracle (in
   any case) and SQLite, `%(name)s` on PostgreSQL.
 - **Operations:**
-  - `save(name, sql, engine, description=None)`, which registers a `query` artifact;
+  - `save(name, sql, engine, file=None, description=None)`, which registers a `query` artifact.
+    The SQL is `sql` or in `file`, an outside path read as UTF-8 (`SQL_NOT_UTF8`), so that no
+    shell stands between a file and what is kept: Windows PowerShell 5.1 drops the double
+    quotes of an argument;
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
     latest SQL (as whole words), a name first. A diff is `difflib`'s, within a bound on its
