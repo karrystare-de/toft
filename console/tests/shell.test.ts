@@ -161,27 +161,6 @@ it('the navigation says how many runs are running, beside the screen that has th
 })
 
 describe('every button', () => {
-  it('shows its key, on every page', async () => {
-    const run = { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [] }
-    for (const address of ['/l/acme/runs?status=failed', '/l/acme/sessions', '/l/acme/runs/A', '/l/acme/vault', '/global']) {
-      const page = await open(address, {
-        '/api/levels/acme/runs': { runs: [row('A'), row('B', { status: 'failed' })], more: true },
-        '/api/levels/acme/runs/A': run,
-        '/api/levels/acme/runs/A/log': { log: 'one\n', start: 5, end: 9, size: 9, live: true },
-        '/api/levels/acme/sessions': { sessions: [{ token: 'T', jobs: [], expires_at: null }] },
-      })
-      changed('Moved', async () => {})
-      await settled()
-      const buttons = page.all('button')
-      expect(buttons.length).toBeGreaterThan(5)
-      for (const button of buttons) {
-        expect(button.querySelector('kbd'), `${address}: ${button.textContent}`).not.toBeNull()
-      }
-      const keys = buttons.map((b) => b.getAttribute('aria-keyshortcuts')).filter(Boolean)
-      expect(new Set(keys).size, `${address}: ${keys}`).toBe(keys.length)
-      close()
-    }
-  })
   it('shows it in the button also when it can’t be pressed', async () => {
     const page = await open('/l/acme/runs/A', { '/api/levels/acme/runs/A': { operation: 'x.y', status: 'success', params: {}, children: [], artifacts: [] } })
     for (const [name, keys] of [['Search and commands', 'CtrlK'], ['Copy as command', 'AltG']] as const) {

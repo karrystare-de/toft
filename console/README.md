@@ -129,7 +129,11 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 
 - **A button is a `KeyButton`**, and shows its key: `keys="Alt+P"` for one that is there once,
   `alike` for one in every row. ESLint refuses a plain `<button>`. One that can't be pressed yet
-  stays, and says why: `unavailable="Not built yet: …"`.
+  stays, and says why: `unavailable="Not built yet: …"`. The shell has `Alt+1` to `Alt+9` and
+  `Alt+0` (the levels), `Alt+←`, `Alt+→`, `Ctrl+K`, `Ctrl+Shift+Space`, `Alt+T` (try again),
+  `Alt+Z` and `Alt+H` (a notice). A screen takes any other letter with Alt; a key for two things in
+  one view is an error the page shows, and `tests/everykey.test.ts` opens every address to find
+  one: give a new page its line there. A dialog's keys are its own (`useOwnKeys`).
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.

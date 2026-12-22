@@ -2,11 +2,13 @@
 // Asks before something that can't be undone: Esc keeps things as they are, Enter does it. In the
 // page's flow, or over the page (`over`).
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { useOwnKeys } from '../keys'
 import KeyButton from './KeyButton.vue'
 
 const props = defineProps<{ title: string; keep: string; act: string; over?: boolean; danger?: boolean }>()
 const emit = defineEmits<{ keep: []; act: [] }>()
 
+useOwnKeys()
 const box = useTemplateRef('box')
 const before = document.activeElement // what opened it gets the focus back
 onMounted(() => {
