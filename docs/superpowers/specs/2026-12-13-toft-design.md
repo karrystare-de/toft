@@ -1774,8 +1774,11 @@ only the kit's dependencies.
 
 #### Pins *(owner: A)*
 
-Runtimes install exactly the versions in the repository's `uv.lock`, which CI tests. The
-workspace lock covers every plugin extra and every kit's dependencies (see "Toolkit and kits").
+Runtimes install exactly the versions in the repository's `uv.lock`. The workspace lock covers
+every plugin extra and every kit's dependencies (see "Toolkit and kits"). CI tests the plugins
+with it, and through toft the kits that have the interface. The kits' own tests run with the
+toolkit's lock, `toolkit/uv.lock`, which may have another version of a package both use: 8 of 94
+today, such as oracledb, 3.4.2 here (the db plugin's cap) and 26.2.0 there.
 - Extras that can't be installed together are declared in `[tool.uv] conflicts` (for kits,
   `scripts/gen_kit_extras.py` finds and declares them; there are none today). They are the
   only reason an `auto-*` runtime is ever created.
