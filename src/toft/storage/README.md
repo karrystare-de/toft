@@ -420,7 +420,8 @@ toft storage trash-list                # every item, oldest first
 ```
 
 `trash_list` lists every item in the trash, oldest first, as `gc` lists one (its id, scope,
-path, kind, size and age), and `lake_table`: true for a lake's table, which only the dataset
+path, kind, size and age), and `scope_id`, the id of the scope it is or came from (a name can
+be used again, an id never is), and `lake_table`: true for a lake's table, which only the dataset
 module restores (`toft dataset restore ID`, whose completion offers just those).
 
 `restore TRASH_ID` puts the item back where it was: a whole scope with its row, id,

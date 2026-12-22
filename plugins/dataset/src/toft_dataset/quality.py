@@ -2,8 +2,8 @@
 tables hold, whether they keep their rules, and whether two of them agree (light: no driver).
 
 stats, check and reconcile run in a runtime: in main, dataset only reads, writes and queries
-lake tables (ADR 0004), so they start a runtime with the dataset feature, duckdb with it,
-though main has duckdb for its queries. `plan()` asks main what they need (`refs.locate`, and
+lake tables and checks a written table's contract (ADR 0004), so they start a runtime with
+the dataset feature, duckdb with it, though main has duckdb for its queries and contracts. `plan()` asks main what they need (`refs.locate`, and
 a rules file's rules: main reads the file, `dataset.read_rules`, so the ticket carries the
 parsed rules and the runtime reads no file), and the handler asks again with the same params,
 answered from the ticket. One function makes both sets of calls (`_setup`, `_sides`), so they
@@ -61,7 +61,7 @@ class Stats(DatasetHandler):
 
     name = "dataset.stats"
     params_cls = StatsParams
-    runs_in = "runtime"  # main only reads, writes and queries lake tables (ADR 0004)
+    runs_in = "runtime"  # a whole table read for its own sake: never in main (ADR 0004)
     history_keys = ("table", "version")
     tables = {
         "columns": {
@@ -108,7 +108,7 @@ class Check(DatasetHandler):
 
     name = "dataset.check"
     params_cls = CheckParams
-    runs_in = "runtime"  # main only reads, writes and queries lake tables (ADR 0004)
+    runs_in = "runtime"  # a whole table read for its own sake: never in main (ADR 0004)
     history_keys = ("table", "version")
     tables = {
         "verdicts": {
@@ -152,7 +152,7 @@ class Reconcile(DatasetHandler):
 
     name = "dataset.reconcile"
     params_cls = ReconcileParams
-    runs_in = "runtime"  # main only reads, writes and queries lake tables (ADR 0004)
+    runs_in = "runtime"  # a whole table read for its own sake: never in main (ADR 0004)
     history_keys = ("left", "right", "left_version", "right_version", "matched")
     tables = {  # `key` and `group` map the columns a call names to their values
         "mismatches": {"key": dict, "column": str, "left_value": str, "right_value": str},

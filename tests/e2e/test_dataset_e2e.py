@@ -6,7 +6,8 @@ step that may use the network. Then, offline, a table is written from main and r
 with no runtime made (ADR 0004), and echo's `fetch_all(to=)` runs in a real runtime: the
 first runtime call makes the `default` runtime and installs both features, and the worker
 runs the `dataset.write` child there, which writes the second table and has main register it
-once the job is done."""
+once the job is done. The second table then gets a contract, which the next such write breaks in
+the runtime, and the doctor opens every table there."""
 
 from __future__ import annotations
 
@@ -58,6 +59,9 @@ class World:
     copy: ExecutionResult
     tables: list[dict[str, Any]]
     copied_run: dict[str, Any]
+    refused: ExecutionResult
+    kept: ExecutionResult
+    doctor: ExecutionResult
 
 
 @pytest.fixture(scope="module")
@@ -81,6 +85,11 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             copy = s.dispatch("dataset.fetch_all", table="sales.copy")
             tables = [dict(t) for t in ok(s.dispatch("dataset.tables")).report["tables"]]
             copied_run = dict(s.dispatch("runs.show", run_id=copied.run_id).report)
+            rules = [{"type": "unique", "columns": [copy.value.column_names[0]]}]
+            ok(s.dispatch("dataset.contract", table="sales.copy", rules=rules))
+            refused = s.dispatch("echo.fetch_all", n=5, to="sales.copy")  # the same 5 rows
+            kept = s.dispatch("dataset.fetch_all", table="sales.copy")
+            doctor = s.dispatch("dataset.doctor", deep=True)
             yield World(
                 dict(downloaded.report),
                 written,
@@ -90,6 +99,9 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                 copy,
                 tables,
                 copied_run,
+                refused,
+                kept,
+                doctor,
             )
 
 
@@ -120,3 +132,21 @@ def test_a_runtime_source_writes_a_second_table_inside_a_real_runtime(world: Wor
         ("sales.copy", True),
         ("sales.orders", True),
     ]
+
+
+def test_a_contract_is_checked_inside_a_real_runtime(world: World) -> None:
+    refused = world.refused
+    assert refused.status is Status.FAILED
+    assert [e.code for e in refused.errors] == ["CONTRACT_FAILED"]
+    assert "rule 1 (unique): 5 violations" in refused.errors[0].message
+    assert refused.report["runtime"] == "default"  # DuckDB ran there, not in main
+    assert ok(world.kept).value.num_rows == 5  # nothing was written
+
+
+def test_the_deep_doctor_opens_every_table_in_a_real_runtime(world: World) -> None:
+    doctor = ok(world.doctor)
+    assert doctor.warnings == ()
+    assert doctor.report["lakes"] == [
+        {"lake": "sales", "scope": "work/sales", "tables": 2, "opened": 2, "issues": 0}
+    ]
+    assert doctor.report["not_opened"] == 0
