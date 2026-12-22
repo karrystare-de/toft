@@ -2896,7 +2896,7 @@ to select which package to install")*.
 | query | none | none | save, show, list, search, diff, rename, text, fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
-| mail | `mail` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
+| mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
@@ -5230,7 +5230,8 @@ values.
 
 Ported from `git show dc3289409f21:src/debox/modules/api/`.
 - **Features.** `httpapi`, with pyarrow for the result, and `httpapi[http]` for the platform:
-  HTTP through the standard library as on main, so it installs nothing.
+  HTTP through the standard library as on main, so it installs nothing. The client itself is
+  `toft.dispatch.http`, which mail uses too *(ticket 76)*.
 - **Connector config.** `HttpConfig(timeout_s=30, retries=2, page_size=None)`. The module's own
   config caps what a server can send: `max_pages`, `max_page_bytes` and `max_download_bytes`.
 - **Profile settings** *(ticket 74)*: `base_url`; `login` (`none`, `bearer`, `basic`,
@@ -5349,17 +5350,50 @@ Ported from `git show dc3289409f21:src/debox/modules/transfer/` (sftp).
 
 Ported from main's transfer `owa` type (`git show
 dc3289409f21:src/debox/modules/transfer/types/owa.py`).
-- **Features.** `mail` covers OWA over HTTP. `mail[ews]` adds exchangelib (on-premises
-  Exchange).
+- **Features.** `mail` reads the rows of an attachment. `mail[owa]` is Exchange Online (what
+  Outlook on the web shows) through Microsoft Graph, over HTTP with no driver, and `mail[ews]`
+  adds exchangelib (Exchange on the organisation's own servers).
+- **Sign-in, with nobody there** *(ticket 76)*. A job never asks. On `owa` a profile's `login` is
+  `oauth_client` (the default: an app registered in the organisation's Entra ID signs in for
+  itself, and the secret is its client secret) or `oauth_device` (a person signed in once, outside
+  toft, and the secret is the refresh token that left: 90 days at most, and what a renewal gives
+  is not kept, since a job can't write to the vault). Debox's `oauth_device` asked for a code
+  while it ran; that half is gone, and its commands are in the plugin's README. The other settings
+  are `mailbox`, `tenant_id`, `client_id`, and `login_url` and `graph_url` for Microsoft's other
+  clouds. On `ews` they are `mailbox`, `server` and `user`, and the secret is a password, over
+  NTLM and TLS alone; Exchange Online is refused there, as Microsoft is turning it off. An app
+  that signs in for itself is held to one mailbox by a role in Exchange Online with a scope, and
+  no `Mail.Read` in Entra ID, which would add every mailbox: the README gives the commands.
+- **Only read** *(ticket 76)*. Every request to Graph is a GET. exchangelib can also delete and
+  answer, so each request of its is looked at just before it leaves: one that is not of the five
+  operations that read, or goes to another server than the profile's, is not sent. The same guard
+  counts an answer as it comes, and hands exchangelib only whole ones: it would read what it can
+  of a page that broke off. Where exchangelib is built otherwise than the guard knows, nothing is
+  sent.
+- **Which messages have attachments** *(ticket 76)*. The server's word for it is never taken: it
+  says no of a message whose attachments are all marked as part of its text, as some programs mark
+  a PDF. Graph brings each message's attachments along, a hundred messages a request, or is asked
+  for each message's where it does not. On `ews` a search gives neither them nor a sender's
+  address, so each page of a hundred messages is asked for again by their ids. A message that can't
+  be read is listed with what is known of it, and a warning says so.
+- **What a file is called** *(ticket 76)*. Two messages can each hold `invoice.pdf`, so a file is
+  named after its attachment and its message: `invoice_20261204-3fa9c1d2.pdf`, the day it came and
+  a short form of its id; the second of a name in one message ends in `-2`. It is always so, not
+  only when two meet: then `if_exists="skip"` knows each again in every later call. `list` shows
+  the same label, and `messages` takes it.
 - **Operations:**
   - `connector_schema` (main);
   - `probe(profile)` (runtime);
-  - `list(profile, folder="Inbox", since=None, query=None)` (runtime): messages, as a report;
-  - `download(profile, messages=(), query=None, attachment=None, +FileTarget)` (runtime, S1):
-    attachments, optionally filtered by the `attachment` name pattern. `to_name` defaults to
-    the attachment's name. It was `fetch`;
-  - `fetch_*(profile, messages=(), query=None, attachment=None, format=None, ...)` (runtime,
-    S0): the shortcut for one attachment, with `FileSource`'s read options.
+  - `list(profile, folder="Inbox", since=None, query=None)` (runtime): messages, as a report, the
+    newest 100. `folder` is a name or a path (`Inbox/Invoices`), and `query` words in the subject
+    or the sender, matched by toft: the platforms' own searches find different things;
+  - `download(profile, folder="Inbox", since=None, messages=(), query=None, attachment=None,
+    +FileTarget)` (runtime, S1): attachments, optionally filtered by the `attachment` name
+    pattern. It was `fetch`. Pictures shown in a message's text come only with a pattern, and a
+    message or a cloud file's link that is attached is named in a warning *(ticket 76)*;
+  - `fetch_*(profile, folder="Inbox", since=None, messages=(), query=None, attachment=None,
+    format=None, ...)` (runtime, S0): the shortcut for one attachment, with `FileSource`'s read
+    options.
 
 ## Toolkit and kits *(owner)*
 

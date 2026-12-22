@@ -4,14 +4,12 @@ place, from what the job left (`toft.testing.killed_mid_job`)."""
 from __future__ import annotations
 
 from toft.core.tenant import toft_home
-from toft.testing import finish_left_jobs, killed_mid_job, ok
-
-from .fakes import answer
+from toft.testing import finish_left_jobs, http_answer, killed_mid_job, ok
 
 
 def test_the_next_session_moves_the_file_a_killed_kernel_s_download_left(s, server, crm):
     ok(s.dispatch("storage.create", scope="exports", classification="internal"))
-    server.on("/base/files/report.csv", answer(b"id\n1\n"))
+    server.on("/base/files/report.csv", http_answer(b"id\n1\n"))
     run_id = killed_mid_job(
         s,
         "httpapi.download",

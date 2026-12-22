@@ -77,8 +77,8 @@ runs to its end, and then its files are refused and swept away.
 - 2026-12-23, an effect other than a storage write that dies between its work and its record
   is run again: `artifacts.register` (`dataset.write` defers one) then says `ARTIFACT_EXISTS`
   and the run is `partial`, with the artifact there: 3 of the 14 moments of such a job. There is no `rename` in `if_exists` (`fail`, `overwrite`, `skip`).
-- 2026-12-23, who stages files in a job today: `db.download`, `httpapi.download` and
-  `transfer.download`, each with a test (`test_left_job.py`). The `files` plugin's
+- 2026-12-23, who stages files in a job today: `db.download`, `httpapi.download`,
+  `transfer.download` and `mail.download`, each with a test (`test_left_job.py`). The `files` plugin's
   `write`, `pack` and `unpack` stage in main, with no job, so nothing of theirs is collected.
   No operation defers `storage.write_files` from a job yet: `echo.stage` with `folder` stands
   in for one. Run history keeps no `files` of any run, so the report that lists them is

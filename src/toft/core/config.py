@@ -364,6 +364,19 @@ def at_least(config: Config, name: str, least: int) -> None:
         )
 
 
+def up_to(config: Config, name: str, most: float) -> None:
+    """INVALID_CONFIG unless `config`'s number `name` is above 0 and at most `most`: a time to
+    wait, say. False for a NaN too."""
+    if not 0 < getattr(config, name) <= most:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_CONFIG",
+            f"{type(config).__name__}.{name} must be above 0 and at most {most}",
+            f"Set `{name}` to a number above 0, {most} at most (default: "
+            f"{typed_default(type(config), name)}).",
+        )
+
+
 @dataclass(frozen=True, kw_only=True)
 class ModuleConfig(Config):
     """Base for a module's config (`ModuleSpec.config_cls`)."""
