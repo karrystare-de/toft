@@ -14,7 +14,7 @@ from toft.core.packages import download_command
 from toft.testing import add_profile, plan_of
 
 from .conftest import SECRET, failed, ok
-from .fakes import OracleDatabaseError, PgOperationalError
+from .fakes import OracleDatabaseError, PgError, PgOperationalError
 
 DRIVER_WORDS = "db1.example:1521/ORCL as scott"  # what a driver's message may say
 
@@ -137,6 +137,43 @@ def test_a_server_profile_without_a_secret_is_refused_while_planning(s, platform
     assert caught.value.hint == "Give it one: toft vault edit bare --secret -"
     explained = s.dispatch("runtimes.explain", operation="db.list", params={"profile": "bare"})
     assert [e.code for e in explained.errors] == ["NO_SECRET"]
+
+
+def _all_closed(connections) -> bool:
+    cursors = [cur for conn in connections for cur in conn.cursors]
+    return bool(connections and cursors) and all(x.closed for x in [*connections, *cursors])
+
+
+@pytest.mark.parametrize(
+    ("operation", "failing"),
+    [("db.probe", "SELECT 1 FROM dual"), ("db.list", "FROM all_objects")],
+    ids=["the first call", "a later query"],
+)
+def test_an_oracle_failure_closes_every_cursor_and_the_connection(
+    s, erp, oracle, operation, failing
+):
+    oracle.fail[failing] = OracleDatabaseError("ORA-00942: table or view does not exist")
+    failed(s.dispatch(operation, profile=erp), "NOT_PERMITTED")
+    assert _all_closed(oracle.connections)
+
+
+@pytest.mark.parametrize(
+    ("operation", "failing"),
+    [("db.probe", "SELECT 1"), ("db.list", "FROM pg_class")],
+    ids=["the first call", "a later query"],
+)
+def test_a_postgres_failure_closes_every_cursor_and_the_connection(
+    s, shop, postgres, operation, failing
+):
+    postgres.fail[failing] = PgError("permission denied", sqlstate="42501")
+    failed(s.dispatch(operation, profile=shop), "NOT_PERMITTED")
+    assert _all_closed(postgres.connections)
+
+
+def test_every_cursor_is_closed_after_a_call_that_succeeds(s, erp, shop, oracle, postgres):
+    ok(s.dispatch("db.show", profile=erp, object="SCOTT.EMP"))
+    ok(s.dispatch("db.show", profile=shop, object="public.orders"))
+    assert _all_closed(oracle.connections) and _all_closed(postgres.connections)
 
 
 def test_a_refused_login_is_login_failed_with_a_hint(s, erp, oracle):

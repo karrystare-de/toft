@@ -119,7 +119,11 @@ class PostgresDatabase:
         self._conn = conn
 
     def _rows(self, sql: str, params: dict[str, Any] | None = None) -> list[tuple[Any, ...]]:
-        return list(self._conn.execute(sql, params or None).fetchall())
+        # a cursor of its own, closed however the query ends: connection.execute hands its
+        # cursor back open, and leaves it so when the query fails
+        with self._conn.cursor() as cur:
+            cur.execute(sql, params or None)
+            return list(cur.fetchall())
 
     def access(self) -> Access:
         self._rows("SELECT 1")  # the one trivial call

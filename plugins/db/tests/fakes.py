@@ -4,7 +4,8 @@ job runs inline in the test's process, so the engine's lazy `import oracledb` ge
 
 A fake answers by the words of each query (`FROM all_objects`, `pg_get_viewdef`), as the
 engines write them, and records what it was asked: every login's params, each cursor's
-`arraysize` and `prefetchrows`, the connection's `call_timeout`, and that it was closed.
+`arraysize` and `prefetchrows`, the connection's `call_timeout`, and that each connection
+and each cursor was closed.
 `fail` makes each query holding its words raise the error given, with any text a test
 plants in it (a password, a dsn), as a real driver's message may hold one."""
 
@@ -135,9 +136,12 @@ class OracleConnection:
         self.call_timeout = 0
         self.closed = False
         self.calls: list[tuple[str, list[Any]]] = []
+        self.cursors: list[OracleCursor] = []  # every cursor opened, to check each closed
 
     def cursor(self) -> OracleCursor:
-        return OracleCursor(self)
+        cur = OracleCursor(self)
+        self.cursors.append(cur)
+        return cur
 
     def close(self) -> None:
         self.closed = True
@@ -148,13 +152,17 @@ class OracleCursor:
         self.conn = conn
         self.arraysize = 100
         self.prefetchrows = 2
+        self.closed = False
         self._rows: list[tuple[Any, ...]] = []
 
     def __enter__(self) -> OracleCursor:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        return None
+        self.close()
+
+    def close(self) -> None:
+        self.closed = True
 
     def callproc(self, name: str, args: list[Any]) -> None:
         self.conn.calls.append((name, args))
@@ -305,8 +313,21 @@ class PgServer:
 
 
 class PgCursor:
-    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
-        self._rows = rows
+    def __init__(self, conn: PgConnection) -> None:
+        self.conn = conn
+        self.closed = False
+        self._rows: list[tuple[Any, ...]] = []
+
+    def __enter__(self) -> PgCursor:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def execute(self, sql: str, params: Mapping[str, Any] | None = None) -> PgCursor:
+        self.conn.queries.append((sql, params))
+        self._rows = self.conn.server.answer(sql, params or {})
+        return self
 
     def fetchall(self) -> list[tuple[Any, ...]]:
         return self._rows
@@ -314,16 +335,26 @@ class PgCursor:
     def fetchone(self) -> tuple[Any, ...] | None:
         return self._rows[0] if self._rows else None
 
+    def close(self) -> None:
+        self.closed = True
+
 
 class PgConnection:
     def __init__(self, server: PgServer) -> None:
         self.server = server
         self.closed = False
         self.queries: list[tuple[str, Mapping[str, Any] | None]] = []
+        self.cursors: list[PgCursor] = []  # every cursor opened, to check each closed
+
+    def cursor(self) -> PgCursor:
+        cur = PgCursor(self)
+        self.cursors.append(cur)
+        return cur
 
     def execute(self, sql: str, params: Mapping[str, Any] | None = None) -> PgCursor:
-        self.queries.append((sql, params))
-        return PgCursor(self.server.answer(sql, params or {}))
+        """As psycopg's: a cursor of its own, executed and handed back open, even when its
+        query fails (psycopg leaves it to the caller, or to the garbage collector)."""
+        return self.cursor().execute(sql, params)
 
     def close(self) -> None:
         self.closed = True
