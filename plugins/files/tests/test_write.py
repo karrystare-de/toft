@@ -20,24 +20,14 @@ from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.scoped_paths import ScopedPath
 from toft.testing import held_open, on_each_move
 
-from .files_helpers import error, fetch, folder, never_shown, ok
+from .files_helpers import error, fetch, folder, never_shown, ok, temp_scopes
 
 ORDERS = pa.table({"id": [1, 2, 3], "name": ["a", "b", "c"]})
-
-
-@pytest.fixture
-def work(s):
-    ok(s.dispatch("storage.create", scope="work"))
-    return folder(s, "work")
 
 
 def write(s, value=None, **params):
     params.setdefault("to_scope", "work")
     return s.dispatch("files.write", value, **params)
-
-
-def temp_scopes(s) -> list[str]:
-    return [r["name"] for r in ok(s.dispatch("storage.list", kind="temp")).report["scopes"]]
 
 
 def batches_of(pulled: list[int], count: int = 3):
@@ -62,7 +52,7 @@ def test_write_parquet_via_storage(s, work):
     assert report["bytes"] == target.stat().st_size > 0
     assert report["sha256"] == hashlib.sha256(target.read_bytes()).hexdigest()
     assert "classification_override" not in report
-    # storage checked it, then moved it into place: child runs of this one
+    # storage tested where it goes, then moved it into place: child runs of this one
     runs = ok(s.dispatch("runs.list", operation="storage.write_file", all=True)).report["runs"]
     assert runs and {r["parent"] for r in runs} == {res.run_id}
     assert temp_scopes(s) == []
@@ -345,9 +335,9 @@ def test_a_temp_scope_storage_cannot_remove_is_a_warning(s, work, monkeypatch):
     assert len(temp_scopes(s)) == 1  # left for the sweep
 
 
-def test_the_check_reads_apart_from_the_write_in_history(s, work):
-    """storage.write_file keeps `action` and `dry_run`: files.write's check and its write
-    are told apart in run history (`toft runs list --where dry_run=true`)."""
+def test_the_test_of_a_target_reads_apart_from_the_write_in_history(s, work):
+    """storage.write_file keeps `action` and `dry_run`: files.write's test of the
+    target and its write are told apart in run history (`toft runs list --where dry_run=true`)."""
     res = ok(write(s, ORDERS, to_name="a.parquet"))
     runs = ok(s.dispatch("runs.list", operation="storage.write_file", all=True)).report["runs"]
     assert {r["parent"] for r in runs} == {res.run_id}

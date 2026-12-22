@@ -338,7 +338,7 @@ def _write_error(exc: HandlerError | OSError, path: ScopedPath) -> HandlerError:
         code, hint = "DISK_FULL", "Free space on the disk that holds TOFT_HOME, then try again."
     else:
         code = "WRITE_FAILED"
-        hint = "Check that the scope's folder can be written to and its disk is there."
+        hint = "Make sure that the scope's folder can be written to and its disk is there."
     return HandlerError(
         ErrorCategory.RESOURCE, code, f"{rel} could not be written ({type(exc).__name__})", hint
     )

@@ -54,12 +54,6 @@ from .files_helpers import (
 SECRET = f"id,name\n1,{HIDDEN}\n".encode()  # a member's content
 
 
-@pytest.fixture
-def work(s):
-    ok(s.dispatch("storage.create", scope="work"))
-    return folder(s, "work")
-
-
 def test_show_and_unpack_know_one_list_of_archives():
     """One TARS, one BROKEN: show looks inside every archive unpack unpacks."""
     from toft_files import showing
@@ -94,7 +88,7 @@ def test_unpack_writes_each_member_through_storage(s, work):
     assert "members" not in report  # pack's `members` is a list; a count is `member_count`
     assert report["classification"] == "internal" == res.classification
     assert "classification_override" not in report and "dry_run" not in report
-    # storage checked every target, then moved the members into place: two child runs
+    # storage tested every target, then moved the members into place: two child runs
     runs = ok(s.dispatch("runs.list", operation="storage.write_file", all=True)).report["runs"]
     assert [r["operation"] for r in runs] == ["storage.write_files"] * 2  # a name prefix
     assert {r["parent"] for r in runs} == {res.run_id}
@@ -107,7 +101,7 @@ def test_unpack_writes_each_member_through_storage(s, work):
 
 
 def test_a_big_unpack_makes_as_many_child_runs_as_a_small_one(s, work):
-    """Storage checks and writes every member in two calls, so a 10,000-member archive
+    """Storage tests and writes every member in two calls, so a 10,000-member archive
     makes as many child runs as a 2-member one (300 here)."""
     put(s, "in/two.zip", zipped({"a.csv": SECRET, "d/b.csv": b"b"}))
     put(s, "in/many.zip", zipped({f"d{i % 7}/m{i}.csv": b"x" for i in range(300)}))
@@ -550,7 +544,7 @@ def test_unpack_dry_run_writes_nothing(s, work, monkeypatch):
 
 
 def test_an_existing_target_fails_before_any_member_is_written(s, work, monkeypatch):
-    """One target of many exists: storage's check of every target refuses it before a
+    """One target of many exists: storage's test of every target refuses it before a
     member is extracted, let alone written."""
     put(s, "in/batch.zip", zipped({"a.csv": SECRET, "b.csv": SECRET, "c.csv": SECRET}))
     (work / "b.csv").write_bytes(b"mine")

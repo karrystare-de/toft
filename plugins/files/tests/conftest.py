@@ -1,10 +1,11 @@
-"""The files plugin's fixture: an inline session with one folder scope, `raw`, and `cli`,
-which runs `toft ...` against it."""
+"""The files plugin's fixtures: an inline session with one folder scope, `raw`, a second one,
+`work`, and `cli`, which runs `toft ...` against it."""
 
 from __future__ import annotations
 
 import errno
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 
@@ -16,7 +17,7 @@ from toft.session import Session
 from toft.storage.handlers import TempCreate
 from toft.testing import INLINE_RUNTIMES, inline_session, without_runtimes
 
-from .files_helpers import ok
+from .files_helpers import folder, ok
 
 
 @pytest.fixture
@@ -24,6 +25,13 @@ def s() -> Iterator[Session]:
     with inline_session(modules=(toft_files.MODULE,)) as session:
         ok(session.dispatch("storage.create", scope="raw"))
         yield session
+
+
+@pytest.fixture
+def work(s) -> Path:
+    """The folder of a second scope, `work`, for what a test writes."""
+    ok(s.dispatch("storage.create", scope="work"))
+    return folder(s, "work")
 
 
 @pytest.fixture

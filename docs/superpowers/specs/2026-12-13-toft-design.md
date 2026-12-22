@@ -4477,7 +4477,7 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     mistake is), as are a delimiter that can stand in a number or a date written bare, is `"`
     or a line end, and a null string holding one: each would write a broken file without a
     word.
-  - **Parquet** `compression` is checked against the codecs pyarrow writes (`none`,
+  - **Parquet** `compression` must be one of the codecs pyarrow writes (`none`,
     `snappy`, `gzip`, `brotli`, `lz4`, `zstd`, if built in), with the close
     name. Another format's option block is refused.
   - **JSON, JSON Lines and XML** (ticket 36) say a decimal and a 64-bit whole number digit
@@ -4506,7 +4506,7 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     not UTF-8 (a CSV would hold it, and no reader take it), a time of day past midnight. Each
     batch is asked with Arrow's own full validation (62 MiB in 0.04 s). So is a date past the
     year 32767 in a text format: pyarrow writes `<value out of range: ...>` for one.
-  - **Order** *(call)*: the call's checks, then `storage.write_file(dry_run=True)` as a
+  - **Order** *(call)*: the params, then `storage.write_file(dry_run=True)` as a
     child, then the write. A refused write, and a skipped one, read no row of the value (a
     stream stays unread), and a dry run stops there and makes no temp scope. Otherwise the
     file is made in a temp scope (`storage.temp_create`, the call's session), moved into
@@ -4548,7 +4548,7 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
     fetch's. In a notebook (fix round 1) the session returns a `Previewed` (`toft.api`),
     an `Item` whose `repr` and `_repr_html_` show the report and then the preview, and whose
     `to_arrow()` gives it (None when there is none); `.result` is as for any call.
-  - It finds its file as a read does (`sources.one_file`, sharing `in_scope`'s checks): a
+  - It finds its file as a read does (`sources.one_file`, sharing `in_scope`'s refusals): a
     lake's files are `LAKE_FILES_REFUSED`, a missing file `FILE_NOT_FOUND` with close
     names, a folder `NOT_A_FILE`; a pattern is refused. A file held open or not readable
     fails with the readers' codes and hints (`ARCHIVE_UNREADABLE` and `FILE_UNREADABLE` for
@@ -4694,8 +4694,8 @@ did about a scope or a lake inside a folder is gone.
      `/`, a drive, `..`, an empty segment, or no name; a `.` segment is dropped, since `tar
      -czf x.tgz .` lists `./a.csv`; a zip's name is looked at as the archive gives it, in
      its directory and in Info-ZIP's Unicode field, since zipfile ends a name at a NUL and on
-     Windows reads a backslash as `/`: refused, never repaired); each folder through `check_folder` and the name through
-     `safe_name(name) == name` (`ARCHIVE_UNSAFE_NAME`); a link, a device or a FIFO, or a
+     Windows reads a backslash as `/`: refused, never repaired); each folder through
+     `check_folder` and the name through `safe_name(name) == name` (`ARCHIVE_UNSAFE_NAME`); a link, a device or a FIFO, or a
      zip's folder that holds bytes, which would be lost (`ARCHIVE_UNSAFE_MEMBER`); an encrypted zip member (`ARCHIVE_ENCRYPTED`) or one
      compressed with a method zipfile does not read (`ARCHIVE_FORMAT_UNSUPPORTED`, both
      UNSUPPORTED; `lzma` is imported only where an xz archive is opened, never when the
@@ -4711,7 +4711,7 @@ did about a scope or a lake inside a folder is gone.
      a tar's running declared total past it against the archive file's own size, is
      `ARCHIVE_BOMB` (every tar, compressed or not: a plain tar's sparse member declares
      more than the file holds too); the declared total past `max_unpack_bytes`
-     `ARCHIVE_TOO_LARGE`. Folder entries are checked, then left out. The listing itself is
+     `ARCHIVE_TOO_LARGE`. Folder entries are tested too, then left out. The listing itself is
      bounded (ticket 36): toft opens a tar's compression and hands the library no more than
      it may hold, so a header that asks for more than 1 MiB is `ARCHIVE_BOMB`, as is a tar
      whose bytes so far, headers included, pass the ratio rule; a zip's entries are counted
@@ -4727,7 +4727,7 @@ did about a scope or a lake inside a folder is gone.
      with no temp scope; so does a call whose every member is skipped. Its `actions` say
      which members to write: storage's word on each path, with `to_dir` normalized once
      after `check_folder` (`out/` and `out//` are `out`; fix round 2);
-  5. every member to write copied into the call's temp scope at its path (checked by the
+  5. every member to write copied into the call's temp scope at its path (tested by the
      listing, and again by storage where it lands), its bytes counted against its header:
      more or fewer is `ARCHIVE_SIZE_MISMATCH` (zipfile stops at the size a header declares
      without a word, so it is told of no limit and toft counts); no file is written over
@@ -4781,7 +4781,7 @@ did about a scope or a lake inside a folder is gone.
     a `dir` that is missing `FILE_NOT_FOUND`, and one that is a file `NOT_A_FOLDER`
     (CONFLICT, as storage's), whose hint splits it into the folder and the name.
   - Zips only: `to_name` must end in `.zip` (any case), else `ARCHIVE_FORMAT_UNSUPPORTED`
-    (UNSUPPORTED). It is filled and checked as `files.write`'s (`dispatch.files.own_name`), and
+    (UNSUPPORTED). It is filled in and refused as `files.write`'s (`dispatch.files.own_name`), and
     defaults to `<dir's last folder, or the scope's last segment>.zip`, taken as it is,
     never filled (final fix round: a folder `orders_{old}` zips to `orders_{old}.zip`,
     where it failed with "to_name uses {old}" though no `to_name` was given).
@@ -4808,7 +4808,7 @@ did about a scope or a lake inside a folder is gone.
   - The level is the scope's (`storage.path`'s `level`). It is passed to
     `storage.write_file` as `classification`, with `allow_classification`.
   - Order: the params; the files (listed and sized, none read), since the level decides
-    the target's check; `storage.write_file(dry_run=True)`; the archive being replaced
+    whether the target takes them; `storage.write_file(dry_run=True)`; the archive being replaced
     (`if_exists="overwrite"`) is left out of the members, by which file it is, so it is
     never packed into itself; then the members held to
     unpack's listing (fix round 1, below). A dry run stops there; a skip packs nothing. Otherwise the zip is built in the call's temp scope (deflate,

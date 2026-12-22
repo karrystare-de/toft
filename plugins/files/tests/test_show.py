@@ -237,7 +237,7 @@ def test_a_broken_zip_is_shown_as_unpack_says_it(s, data):
 @pytest.mark.parametrize("shape", BROKEN_TARS)
 def test_a_broken_tar_is_shown_as_unpack_says_it(s, shape, gz):
     """tarfile lists a broken tar's first members without a word (cut on a block boundary,
-    a bad later header): show checks its end as unpack does, and says ARCHIVE_CORRUPT as a
+    a bad later header): show reads to its end as unpack does, and says ARCHIVE_CORRUPT as a
     warning, with no count of its members."""
     data = shape(three_tar(b"id,name\n1,hunter2\n"))
     name = "in/bad.tar.gz" if gz else "in/bad.tar"

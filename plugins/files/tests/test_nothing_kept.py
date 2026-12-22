@@ -22,12 +22,6 @@ ROW = {"id": 1, "note": MARKER}
 TABLE = pa.table({"id": [1], "note": [MARKER]})
 
 
-@pytest.fixture
-def work(s) -> Path:
-    ok(s.dispatch("storage.create", scope="work"))
-    return folder(s, "work")
-
-
 def assert_nothing_kept(s, capfd) -> None:
     """Closes the session first: it holds locks no one may read while it is open."""
     assert temp_scopes(s) == []

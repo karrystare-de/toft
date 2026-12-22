@@ -22,13 +22,7 @@ from toft.dispatch.files import ExcelOptions
 from toft.testing import refused_imports
 from toft_files.types.excel.writer import sheet_format
 
-from .files_helpers import error, fetch, folder, never_shown, ok
-
-
-@pytest.fixture
-def work(s):
-    ok(s.dispatch("storage.create", scope="work"))
-    return folder(s, "work")
+from .files_helpers import error, fetch, never_shown, ok
 
 
 def write(s, table, name="a.xlsx", **params):

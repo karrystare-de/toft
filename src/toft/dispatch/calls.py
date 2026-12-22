@@ -60,13 +60,17 @@ class Temp:
 def make_temp(context: HandlerContext, call: RuntimeCall) -> Temp:
     """A new temp scope for `call`, made for the executor's module (`context`) in its
     session. One storage cannot make raises storage's own hinted error."""
-    request = call.request
+    return _new_temp(context, call.request, "run")[0]
+
+
+def _new_temp(context: HandlerContext, request: Request, purpose: str) -> tuple[Temp, ScopedPath]:
+    """A new temp scope, and the path to write in it that storage gives."""
     made = context.dispatch(
         "storage.temp_create",
-        purpose=f"{request.operation} run {request.run_id}",
+        purpose=f"{request.operation} {purpose} {request.run_id}",
         session=context.dispatcher.session_id,
-    ).report
-    return Temp(made["scope"], Path(made["path"]))
+    )
+    return Temp(made.report["scope"], Path(made.report["path"])), made.value
 
 
 def discard_temp(context: HandlerContext, temp: Temp) -> Issue | None:
@@ -85,30 +89,30 @@ def discard_temp(context: HandlerContext, temp: Temp) -> Issue | None:
 
 @dataclass
 class OwnTemp:
-    """A temp scope an operation in main makes for itself (`own_temp`): `folder`, to write
-    in, and `left`, once it is given back, a TEMP_NOT_REMOVED warning when storage could not
-    remove it yet."""
+    """What `own_temp` gives an operation: `folder`, to write in, and `left`, once it is
+    given back, a TEMP_NOT_REMOVED warning when storage could not remove it yet."""
 
     folder: ScopedPath
     left: tuple[Issue, ...] = ()
 
 
 @contextlib.contextmanager
-def own_temp(context: HandlerContext, request: Request) -> Iterator[OwnTemp]:
-    """A temp scope for an operation that runs in main and stages its files there before
-    storage moves them into place (a runtime's call has one already:
-    `files.staging_file`). It is given back on every path; what kept it is in `left`, for
-    the call's warnings."""
-    made = context.dispatch(
-        "storage.temp_create",
-        purpose=f"{request.operation} run {request.run_id}",
-        session=context.dispatcher.session_id,
-    )
-    own = OwnTemp(made.value)
+def own_temp(
+    context: HandlerContext, request: Request, *, purpose: str = "run"
+) -> Iterator[OwnTemp]:
+    """A folder for what an operation stages: files storage moves into place, say. In main it
+    is a temp scope made for `purpose` and given back on every path; what kept it is in
+    `left`, for the call's warnings. A runtime's call has its temp scope already, which goes
+    with the call."""
+    if request.planned is not None and request.planned.temp is not None:
+        yield OwnTemp(temp_scope(request.planned.temp, writable=True))
+        return
+    temp, folder = _new_temp(context, request, purpose)
+    own = OwnTemp(folder)
     try:
         yield own
     finally:
-        problem = discard_temp(context, Temp(made.report["scope"], Path(made.report["path"])))
+        problem = discard_temp(context, temp)
         own.left = () if problem is None else (problem,)
 
 

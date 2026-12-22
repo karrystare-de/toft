@@ -43,12 +43,6 @@ from .files_helpers import (
 SECRET = f"id,name\n1,{HIDDEN}\n".encode()  # a file's content
 
 
-@pytest.fixture
-def work(s):
-    ok(s.dispatch("storage.create", scope="work"))
-    return folder(s, "work")
-
-
 def pack(s, folder_: str, *names: str, scope: str = "raw", **params):
     """files.pack of `names` in `folder_` of `scope` into `work`."""
     params.setdefault("to_scope", "work")

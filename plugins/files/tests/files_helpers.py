@@ -1,5 +1,5 @@
-"""What the files plugin's tests share: files put straight into a scope's folder, checks on a
-result, and the check that no cell value reached a message, a hint or run history."""
+"""What the files plugin's tests share: files put straight into a scope's folder, what a
+result must hold, and that no cell value reached a message, a hint or run history."""
 
 from __future__ import annotations
 
