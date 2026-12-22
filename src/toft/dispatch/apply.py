@@ -136,7 +136,8 @@ def _given_up(effects: Sequence[Effect]) -> HandlerError:
         "EFFECTS_GIVEN_UP",
         f"{len(effects)} write(s) of this job were given up, as each session that began the next "
         f"one ended before it was done" + (f". Not finished: {shown}{more}" if named else ""),
-        "What was written is in the call's `files`. Run the call again for the rest; if a "
+        "What was written is in the call's `files`. Run the call again for the rest: with "
+        "if_exists='overwrite' if it had that, else with 'skip', which keeps what is there. If a "
         "session ends again as it finishes the job, report it as a toft bug.",
     )
 

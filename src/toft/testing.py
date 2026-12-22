@@ -539,8 +539,8 @@ def killed_mid_job(session: Session, operation: str, /, **params: Any) -> str:
 
 def finish_left_jobs(session: Session) -> list[Mapping[str, Any]]:
     """Finish the jobs killed kernels left in `session`'s tenant, as the next session to open
-    does (`runtimes.collect`, in a session of its own): each run finished, its status, and the
-    `files` it wrote."""
+    does (`runtimes.collect`, in a session of its own): each run finished, its operation,
+    how it ended and the `files` it wrote."""
     real = next(s for s in known_modules.MANAGING if s.name == EXECUTOR_MODULE)
     collect = next(h for h in real.handlers if h.name == f"{EXECUTOR_MODULE}.collect")
     runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (collect,), executor=_inline_executor)

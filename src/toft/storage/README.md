@@ -552,6 +552,10 @@ write to personal, and personal's folder gets none.
   in this tenant and environment (`JOB_NOT_ENDED`), and its session must be gone
   (`SESSION_LIVE`): its lock is held as the row changes hands, so of two sessions at once one
   has it. Its report says `taken` and `from_session`; a scope already gone is `taken: false`.
+  From then on each file moved out of the scope is kept on its row just before it moves. When
+  this session dies too, before the write is recorded, the same write by the next session finds
+  the file it moved: it counts as written, with its size and hash, neither missing from the
+  temp scope (`NOT_STAGED`) nor in the way (`FILE_EXISTS`).
 - `storage.temp_hold(session)` is the session's alone (`SESSION_ONLY` for a module): a
   notebook's or script's session takes its lock with it as it starts, before the sessions
   module records it, and keeps it until it shuts down. Taking it makes `temp/sessions/` and

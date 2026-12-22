@@ -181,21 +181,45 @@ A job keeps running when its kernel restarts, or main is killed mid-call: its wo
 tied to main (on Windows it runs in a job object of its own that outlives main; on POSIX it
 leads a session of its own). It runs to its end and keeps its result in its temp scope. The
 next session to open, or to make a call, finishes it (`runtimes.collect`): it takes over the
-job's temp scope (`storage.temp_take_over`), reads the result once by ticket id, holds it
+job's temp scope (`storage.temp_take_over`), reads the result by ticket id, holds it
 against the grant record (`TICKET_MISMATCH` for another ticket; an effect without a free grant
-is never applied), applies the effects through the normal gates and discards the temp scope.
-Two sessions finishing the same job apply its effects once. Until then the job's
-temp scope stays, whoever sweeps, and the session that started it does not expire; a session
-that finishes it hands its running jobs to the one that resumes, and `toft sessions list`
-shows each session's running jobs.
+is never applied), applies the effects through the normal gates, takes the job's end and
+discards the temp scope. Two sessions finishing the same job apply its effects once. Until its
+end is taken the job's temp scope stays, whoever sweeps, and the session that started it does
+not expire; a session that finishes that one hands its running jobs to the one that resumes,
+and `toft sessions list` shows each session's running jobs.
+
+The session says a line on stderr for each job it finished (in a notebook, under the cell),
+and one while a job takes longer than 1.5 s:
+
+```text
+toft: finished db.download, left by a session that is gone: 3 files in raw:orders
+toft: warning: db.download, left by a session that is gone, ended partial (1 file in raw:orders). See why: toft runs show 01JF3ZK8Q2N4V6W8Y0A2C4E6G8
+```
 
 So a download whose kernel was killed still lands where the call said, and its run is
 `success`. Its files are judged as they are moved, as for any job: `if_exists` decides about a
 file made in the meantime (`fail` leaves it and the run is `partial`, `FILE_EXISTS`), and the
 scope's classification still holds. `runtimes.collect` reports each run it finished, with the
-`files` it wrote. A session that dies in the middle of it leaves either the whole job, which
-the next session finishes, or a temp scope the next sweep removes, with the files not yet
-moved: no file is written twice. Run the call again for those, with `if_exists="skip"`.
+`files` it wrote.
+
+A session that dies in the middle of it, or is stopped with Ctrl-C, loses nothing: its own next
+call, or the next session, goes on from there. What was written is not written again, a file
+that was moved just before the session died counts as written, and the rest follows. Once a
+session began to finish a job, `toft runs cancel` no longer stops it
+(`NOT_A_RUNNING_JOB`). When 5 sessions in a row end on the same write, the run ends `partial`
+with `EFFECTS_GIVEN_UP`, which names the files that were not written.
+
+To write what a `partial` run left out, run the call again:
+
+- a call with `if_exists="overwrite"`: as it was. With `skip`, a file the first run did not get
+  to would keep its old content;
+- a call with `fail` (the default) or `skip`: with `if_exists="skip"`, which keeps what the first
+  run wrote. It keeps a file someone else made too: the report's `files` shows it as `skipped`.
+
+While something of toft's own is in the way (a session's lock file that is a folder, or is
+read-only), the job waits and nothing of it is lost: `toft sessions doctor` lists it
+(`JOB_NOT_FINISHED`), and `toft storage doctor` names the file to remove.
 
 ```sh
 toft sessions list            # each session's running jobs
@@ -431,6 +455,7 @@ with the range in the hint.
 | `RUNTIME_CRASHED` | The worker exited before its result, with its exit code. What it printed is on stderr; then fix the runtime: `toft runtimes doctor NAME`, then `toft runtimes reset NAME`. |
 | `WORKER_NOT_EXITED` | (warning) The worker did not exit within 30 s of its result: it was killed, and its result still counts. |
 | `JOB_CANCELLED` | The job was cancelled (`toft runs cancel`) while the call waited for it: nothing it would have written was applied. What it printed: `toft runs log RUN_ID`. |
+| `EFFECTS_GIVEN_UP` | A job left by a gone kernel: 5 sessions in a row ended on its next write, so it and those after it were given up. The message names their files; run the call again for them (see "Jobs outlive their kernel"). |
 | `JOB_LOST` | A job whose session was gone ended without keeping a result (its worker crashed or was ended): nothing was applied. |
 | `JOB_ENDED_WITH_MAIN` | A job that ends with its kernel (a deferred write holds a secret, or nothing could break away) lost its main before its result was applied: nothing was applied. Run the call again; what it was given: `toft runs show RUN_ID`. |
 | `JOB_ENDS_WITH_MAIN` (warning) | The kernel runs in a Windows job object that lets nothing break away, so this job ends if the kernel does. Keep it running until the call ends, or start Jupyter or Python from a terminal. |

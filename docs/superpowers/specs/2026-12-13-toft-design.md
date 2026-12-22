@@ -948,8 +948,8 @@ to one tenant, an environment, and the jobs it started.
 - **Jobs outlive the kernel that started them *(owner)*.** A worker writes its result
   envelope into the job's temp scope as well as to its channel, and runs apart from the
   kernel's process group. The session that finishes the old one takes over the job's temp scope,
-  with the files it staged (see "Temp scopes"), reads that envelope once (by
-  ticket id, so effects are applied once) and applies its effects through the normal gates. A
+  with the files it staged (see "Temp scopes"), reads that envelope (by ticket id) and applies
+  its effects, each once, through the normal gates. A
   cursor is not a job: it closes with its kernel. How *(call)*:
   - **The grant record.** When a job starts, main writes the ticket's grants without a
     secret (ticket id, the effects it may have, its deferred writes and allocated ids) to the
@@ -960,14 +960,23 @@ to one tenant, an environment, and the jobs it started.
   - **Output.** A job's stdout and stderr go to its run log, not to pipes, so they survive
     the kernel; a live call shows them by following the log.
   - **The sweep** skips the temp scopes of every job the `sessions` catalog lists as running.
-  - **Its files *(ticket 104, call)*.** The session takes the temp scope over before it takes
-    the job's end: until then the job counts as running, so every sweep keeps its scope, and
-    from then on the scope is an open session's. While another open session has the scope,
-    this one leaves the job to it. A session that dies between the two leaves the job as it
-    found it, for the next one. One that dies after the end was taken leaves what it had not
-    yet applied undone, never done twice, and the next sweep removes the scope. The deferred
+  - **Its files *(ticket 104, call)*.** The session takes the temp scope over first and the
+    job's end last: until then the job counts as running, so every sweep keeps its scope.
+    While another open session has the scope, this one leaves the job to it. The deferred
     writes are judged as a live job's: against the grant record, `if_exists` and the scope's
     classification, at that moment.
+  - **A session that dies as it finishes a job *(ticket 104's review, call)*,** or is stopped
+    with Ctrl-C, leaves it to the next one, or to its own next call. It says that it began
+    (`tries`; from then on the job can't be cancelled) and keeps what each effect gave, so
+    none is applied again. The one effect that was being applied is: storage keeps each move
+    out of a taken-over scope on the scope's row just before it makes it, so a file that was
+    moved counts as written. Any other deferred operation must stand being run twice for the
+    same call. When 5 sessions in a row end on one effect, the run ends with
+    `EFFECTS_GIVEN_UP`, which names the files not written.
+  - **The owner is told *(ticket 104's review)*.** A session says on stderr which jobs it
+    finished, how they ended and where their files are, and what it is doing when one takes
+    more than 1.5 s. A job that has to wait is a note of `sessions doctor`
+    (`JOB_NOT_FINISHED`), and a lock file no session can use a finding of `storage doctor`.
   - **The trade-off.** A crash of main no longer kills its workers: a job runs until it ends
     or is cancelled. This reverses the earlier rule that nothing outlives the job object's
     handle (see "The worker's process"). How cancel reaches an orphan on Windows is left to
@@ -1045,7 +1054,9 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   Code) on its own `notebooks` scope.
 - **Scoped paths *(owner)*.** Storage alone turns a name into a path and checks it stays
   inside its scope (see `toft.core.scoped_paths`). A scope belongs to one module, the only one
-  that may change what is inside it.
+  that may change what is inside it. Storage never makes a scope's folder again once it was
+  deleted or moved by hand: a write is refused with `SCOPE_FOLDER_MISSING` *(ticket 104's
+  review)*.
 
 ### Scopes and the storage catalog
 

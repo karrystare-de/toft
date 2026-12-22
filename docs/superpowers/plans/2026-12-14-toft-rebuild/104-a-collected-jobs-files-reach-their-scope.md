@@ -64,10 +64,19 @@ runs to its end, and then its files are refused and swept away.
 - 2026-12-23, when another open session has the scope, or its lock can't be taken, the collect
   leaves the job for the next try. A scope no try can take (gone, or not the runtimes
   module's) stops nothing: the run ends with what is wrong.
-- 2026-12-23, a session that dies after it took the end, half way through the files, leaves
-  those not yet moved unmoved: the next sweep removes them with the scope. Applying them later
-  would need a record of what was applied, so that no file is written twice. As before this
-  ticket, its run then stays `running` in the catalog and shows as `interrupted`.
+- 2026-12-23, a session that died half way through the files first lost those not yet moved,
+  and its run stayed `running` for ever. Of 46 moments to die in with 3 files (review 1's
+  `a2_crash.py`), 16 ended well, 22 lost 1 to 3 files and 8 left the run unended. Now the
+  job's end is taken last, what each effect gave is kept (`job_effects`), and storage keeps
+  each move of a taken-over scope just before it makes it (`scopes.moving`), so the next
+  session, or the same one's next call after Ctrl-C, goes on: 75 moments (there are more steps
+  now), all 75 with each file in place once and the run `success`. A file moved but not
+  recorded counts as done: it left the temp scope, or on POSIX has both names. After 5
+  sessions that die on one effect the run ends with `EFFECTS_GIVEN_UP`, naming the files. From
+  the first try on `runs cancel` is `NOT_A_RUNNING_JOB`.
+- 2026-12-23, an effect other than a storage write that dies between its work and its record
+  is run again: `artifacts.register` (`dataset.write` defers one) then says `ARTIFACT_EXISTS`
+  and the run is `partial`, with the artifact there: 3 of the 14 moments of such a job. There is no `rename` in `if_exists` (`fail`, `overwrite`, `skip`).
 - 2026-12-23, who stages files in a job today: `db.download`, `httpapi.download` and
   `transfer.download`, each with a test (`test_left_job.py`). The `files` plugin's
   `write`, `pack` and `unpack` stage in main, with no job, so nothing of theirs is collected.
@@ -77,3 +86,23 @@ runs to its end, and then its files are refused and swept away.
 - 2026-12-23, the scripts that showed the fault, run again on a real runtime (`db.download` of a
   slow SQLite query, its kernel killed after 4 s): both runs are `success`, `alive.csv` and
   `killed.csv` are in the scope, and `temp/scopes/` and `temp/sessions/` are empty after.
+- 2026-12-23, from the reviews: a job that has to wait is told of (`JOB_NOT_FINISHED` in
+  `sessions doctor`, `TEMP_LOCK_FAILED` in `storage doctor`, the reason in the debug log); a
+  session says on stderr which jobs it finished and where their files are; a write into a scope
+  whose folder was deleted by hand is `SCOPE_FOLDER_MISSING`, for a job and for a live call,
+  which both said `UNEXPECTED_ERROR` before.
+- 2026-12-23, a folder written by `storage.write_files` gives no `files` rows, live or
+  collected: its report has no size, hash or action for each file, and nothing but the echo
+  plugin defers one from a job. It would change that operation's report, so it is not done here.
+- 2026-12-23, the flaky `test_a_job_cancelled_from_another_session_ends_its_call_cancelled`
+  (also seen on ticket 83's branch: the temp scope was still there after the cancel): no wait
+  was too short. `runs.cancel` reads the job's log in its temp scope at the moment the call that
+  waited discards the scope, and on Windows a file open to read could not be deleted
+  (`TEMP_BUSY`, error 32 on `worker.log`). `toft runs log` of a running job did the same. The
+  log is now opened so that others may remove it (`ScopedPath.open(shared=True)`), as POSIX
+  always lets them. Doing so for every scoped read would be simpler still, but some 36 tests,
+  most of them the files plugin's (ticket 105 has it), make a file unreadable through `os.open`.
+  `test_a_log_open_as_its_job_ends_keeps_no_temp_scope` makes the moment itself and failed every
+  time before. The flaky test never failed here in 140 rounds, 100 of them with 32 busy
+  processes; with a slow reader put into it, it failed as reported before the fix, and passes
+  since.

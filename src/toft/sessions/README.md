@@ -256,9 +256,12 @@ toft runs cancel RUN_ID        # stop a running job, from any session or a termi
 A job whose main is gone is finished by the next session of its own tenant and environment
 that opens or makes a call (`runtimes.collect`), so its writes are recorded as its own: it
 takes over the job's temp scope with the files staged there, reads the result the worker kept
-in it once, by ticket id, holds it against the grant record and applies its effects through the
-normal gates; two sessions finishing the same job apply them once. Until then the job's temp
-scope stays (every sweep skips it), and its session does not expire.
+in it, by ticket id, holds it against the grant record and applies its effects through the
+normal gates; two sessions finishing the same job apply them once. Until its end is taken the
+job's temp scope stays (every sweep skips it), and its session does not expire. The end comes
+last, so a session that dies on the way leaves the job to the next one, and what each effect
+gave is kept in the `job_effects` table until then: none is applied twice. `tries` counts the
+sessions that began since one last got further (the runtimes README says what 5 of them do).
 
 The trade-off: a crash of main no longer stops its jobs. Stop one with `toft runs cancel`.
 A cursor is not a job: it closes with its kernel.
@@ -271,6 +274,8 @@ The jobs table is written only through hidden, child-only steps of other modules
 | `sessions.job_started` | runtimes | Writes a job's grant record as it starts. |
 | `sessions.job_ended` | runtimes | Takes a running job's end, once: `done`, `cancelled` or `lost`. |
 | `sessions.jobs_to_collect` | runtimes, storage | The running jobs whose worker and main are both gone: the ones a session finishes, and whose temp scopes it may take over. |
+| `sessions.job_finishing` | runtimes | A session begins to finish a job: one more try, and what the sessions before it applied. From here the job can't be cancelled. |
+| `sessions.job_effect_applied` | runtimes | Keeps what one effect of the job gave. |
 | `sessions.job_temps` | storage | The temp scopes of the running jobs, which every sweep keeps. |
 | `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |
 | `sessions.cancel_job` | runs | Takes the job's end (`cancelled`), writes its `stop` file, waits 5 s, then ends its worker and what it started. `NOT_A_RUNNING_JOB` for a run that is none. |
