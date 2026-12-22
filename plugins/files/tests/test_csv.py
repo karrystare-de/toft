@@ -394,3 +394,37 @@ def test_a_quote_left_open_over_many_blocks_names_its_row():
             e = error(res)
             assert e.code == "CSV_UNTERMINATED_QUOTE" and "cut.csv, row 4" in e.message, limit
             never_shown(s, res, "hunter2")
+
+
+@pytest.mark.parametrize(
+    ("text", "columns"),
+    [
+        ("a\n1,2\n", ["a"]),  # a first row of one column, then a wider row
+        ("a,b\n1\n", ["a", "b"]),
+        ("\n\na,b,c\n1,2,3\n", ["a", "b", "c"]),
+        ('"x\ny",b,c\n1,2,3\n', ["x\ny", "b", "c"]),
+    ],
+)
+def test_the_first_row_s_columns_are_counted_without_pyarrow_guessing_types(
+    s, monkeypatch, text, columns
+):
+    """pyarrow's guess at each column's type took 15 s for 100,000 columns: every read is
+    told its columns are text."""
+    import pyarrow.csv as pa_csv
+
+    real = pa_csv.open_csv
+    guessed: list[int] = []
+
+    def open_csv(*args, convert_options=None, **kwargs):
+        if not convert_options.column_types:
+            guessed.append(1)
+        return real(*args, convert_options=convert_options, **kwargs)
+
+    monkeypatch.setattr(pa_csv, "open_csv", open_csv)
+    put(s, "c.csv", text)
+    res = fetch(s, "c.csv")
+    if len(columns) == 1 or text.startswith("a,b\n"):
+        assert error(res).code == "CSV_BAD_ROW"  # a row of another width
+    else:
+        assert ok(res).value.column_names == columns
+    assert not guessed

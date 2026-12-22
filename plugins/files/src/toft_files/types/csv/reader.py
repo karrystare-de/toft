@@ -202,6 +202,7 @@ class _File:
         self.names: list[str] = []
         self.renamed: list[str] = []
         self._raw: IO[bytes] | None = None
+        self._going: tuple[pa.RecordBatch | None, Iterator[pa.RecordBatch]] | None = None
 
     @contextlib.contextmanager
     def held(self) -> Iterator[None]:
@@ -214,7 +215,9 @@ class _File:
             try:
                 yield
             finally:
-                self._raw = None
+                if self._going is not None:  # a read the pass did not go on with
+                    self._going[1].close()
+                self._raw = self._going = None
 
     def read_header(self) -> None:
         """Check the bytes decode, count the columns and read the header: the file's first
@@ -239,12 +242,11 @@ class _File:
         with self.held():
             row = self.options.skip_rows + 1
             skip_header = self.options.header
-            for batch in self._text():
+            for batch in self._texts():
                 if skip_header:
                     batch, row, skip_header = batch.slice(1), row + 1, False
                 if batch.num_rows:
-                    columns = [self._nulls(c) for c in batch.columns]
-                    yield row, pa.RecordBatch.from_arrays(columns, names=self.names)
+                    yield row, pa.RecordBatch.from_arrays(self._nulls(batch), names=self.names)
                     row += batch.num_rows
 
     def _text(self) -> Iterator[pa.RecordBatch]:
@@ -303,39 +305,84 @@ class _File:
         return True
 
     def _count(self) -> int:
-        """How many columns the first row has (pyarrow's own guess at the types is dropped)."""
+        """How many columns the first row has. Told a row's width, pyarrow names the first row
+        of another (`_odd_row`): told one column, then two, the first row is the first such
+        row of one of them. pyarrow's own guess at each column's type took 15 s for 100,000
+        columns."""
+        one = self._odd_row(1)
+        if one is None:
+            return 1
+        two = self._odd_row(2)
+        if two is not None and two[0] < one[0]:  # the first row is one column wide
+            return 1
+        return one[1]
+
+    def _odd_row(self, width: int) -> tuple[int, int] | None:
+        """The first row pyarrow reads that is not `width` columns wide, as (its number, its
+        width); None when every row of the first block is."""
+        import pyarrow as pa
+
+        found: list[tuple[int, int]] = []
+
+        def odd(row: Any) -> str:
+            found.append((row.number, row.actual_columns))
+            return "error"  # the first is enough
+
+        names = [f"f{i}" for i in range(width)]
         try:
-            reader = self._open({}, lambda row: "skip")
+            reader = self._open({n: pa.string() for n in names}, odd, names=names, odd=found)
         except _RowTooLong as long:
             raise self._too_long(long.row) from None
-        try:
-            return len(reader.schema)
-        finally:
+        if reader is not None:
             reader.close()
+        return found[0] if found else None
 
     def _header(self) -> list[str | None]:
+        """The first row's texts. The read goes on from there in the pass that follows, while
+        the file is held: a wide file costs pyarrow as much to open as to read."""
         texts = self._text()
-        try:
-            first = next(texts, None)
-        finally:
-            texts.close()
+        first = next(texts, None)
+        self._going = (first, texts)
         return [] if first is None else [c[0].as_py() for c in first.slice(0, 1).columns]
 
-    def _open(self, types: dict[str, Any], on_bad: Any) -> Any:
-        """pyarrow's reader of the held file, from its start. A first row longer than the
-        block grows it (`_grown`), and the reader starts again."""
+    def _texts(self) -> Iterator[pa.RecordBatch]:
+        """The rows as text, from where the header's read left off, else from the start."""
+        if self._going is None:
+            yield from self._text()
+            return
+        (first, texts), self._going = self._going, None
+        try:
+            if first is not None:
+                yield first
+                yield from texts
+        finally:
+            texts.close()
+
+    def _open(
+        self,
+        types: dict[str, Any],
+        on_bad: Any,
+        *,
+        names: list[str] | None = None,
+        odd: list[Any] | None = None,
+    ) -> Any:
+        """pyarrow's reader of the held file, from its start, its columns `names` (else
+        f0, f1, ...). A first row longer than the block grows it (`_grown`), and the reader
+        starts again. None once `on_bad` has failed the read, noting a row in `odd`."""
         import pyarrow as pa
 
         while True:
             try:
-                return self._csv(self._view(), types, on_bad)
+                return self._csv(self._view(), types, on_bad, names)
             except pa.ArrowException as exc:
+                if odd:
+                    return None
                 if not self._grown(exc, self.options.skip_rows + 1):  # no row in the block
                     raise self._unopened(exc) from None
             except OSError as exc:
                 raise unreadable("CSV_UNREADABLE", self.item.label, exc) from None
 
-    def _csv(self, raw: _View, types: dict[str, Any], on_bad: Any) -> Any:
+    def _csv(self, raw: _View, types: dict[str, Any], on_bad: Any, names: list[str] | None) -> Any:
         from pyarrow import csv
 
         o = self.options
@@ -344,7 +391,8 @@ class _File:
             read_options=csv.ReadOptions(
                 encoding=self.encoding,
                 skip_rows=o.skip_rows,
-                autogenerate_column_names=True,  # the header is read as a row, then named
+                column_names=names,
+                autogenerate_column_names=names is None,  # the header is read as a row
                 use_threads=False,  # rows numbered in order, for the messages
                 block_size=self.block,
             ),
@@ -362,14 +410,19 @@ class _File:
             ),
         )
 
-    def _nulls(self, column: pa.Array) -> pa.Array:
+    def _nulls(self, batch: pa.RecordBatch) -> list[pa.Array]:
+        """The batch's columns, null where `null_values` says: every column in one call, each
+        then sliced from it (a call a column took 100 µs)."""
         import pyarrow as pa
         import pyarrow.compute as pc
 
         if not self.options.null_values:
-            return column
-        null = pc.is_in(column, value_set=pa.array(self.options.null_values, pa.string()))
-        return pc.if_else(null, pa.scalar(None, pa.string()), column)
+            return batch.columns
+        values = pa.concat_arrays(batch.columns)
+        null = pc.is_in(values, value_set=pa.array(self.options.null_values, pa.string()))
+        values = pc.if_else(null, pa.scalar(None, pa.string()), values)
+        rows = batch.num_rows
+        return [values.slice(i * rows, rows) for i in range(batch.num_columns)]
 
     def _unopened(self, exc: BaseException) -> HandlerError:
         text = str(exc)  # only pyarrow's fixed texts are matched; none is shown
@@ -460,7 +513,7 @@ def _warn_about_names(first: _File, options: CsvOptions, warn: Warn) -> None:
 
 @dataclass
 class _Stats:
-    """What the values of one column, in every file read, allow it to be."""
+    """What the values of one column, in every file read, allow it to be (`_Plan.add`)."""
 
     kinds: set[str] = field(default_factory=lambda: set(PATTERNS))
     seen: bool = False  # a value that is not null
@@ -470,37 +523,8 @@ class _Stats:
     scale: int = 0  # the widest fraction
     nanos: bool = False  # a time with more than 6 digits of fraction
 
-    def add(self, column: pa.Array) -> None:
-        import pyarrow as pa
-        import pyarrow.compute as pc
-
-        values = pc.utf8_trim_whitespace(column.drop_null())
-        if len(values) == 0:
-            return
-        self.seen = True
-        self.kinds = {k for k in self.kinds if _all(values, PATTERNS[k])}
-        if self.kinds & {"int", "decimal"}:
-            self.leading_zero = self.leading_zero or _any(values, r"^[-+]?0\d")
-            self.digits = max(self.digits, _widest(values, r"^-?0*(\d*).*$", r"\1"))
-            self.scale = max(self.scale, _widest(values, r"^[^.]*\.?", ""))
-        if "int" in self.kinds and self.fits_int64:
-            self.fits_int64 = casts(values, pa.int64())
-        if self.kinds & {"timestamp", "timestamptz", "time"}:
-            self.nanos = self.nanos or _any(values, r"\.\d{7}")
-        for kind, type_ in self._checked().items():  # the values must be real dates and times
-            if kind in self.kinds and not casts(values, type_):
-                self.kinds.discard(kind)
-
     def _checked(self) -> dict[str, pa.DataType]:
-        import pyarrow as pa
-
-        unit = "ns" if self.nanos else "us"
-        return {
-            "date": pa.date32(),
-            "timestamp": pa.timestamp(unit),
-            "timestamptz": pa.timestamp(unit, "UTC"),
-            "time": pa.time64(unit),
-        }
+        return _time_types(self.nanos)
 
     def decide(self) -> tuple[pa.DataType, bool]:
         """The column's type, and whether it is text only because no exact type holds it."""
@@ -537,8 +561,41 @@ class _Plan:
         self.stats = {n: _Stats() for n in self.names if n not in options.types}
 
     def add(self, batch: pa.RecordBatch) -> None:
-        for name, column in self.stats.items():
-            column.add(batch.column(name))
+        """Narrow each column's stats by the batch's values: every column at once, a pyarrow
+        call per question asked of the batch, never per column (a CSV of 100,000 columns
+        took 2.4 ms a column)."""
+        import pyarrow as pa
+
+        stats = list(self.stats.values())
+        if not stats:
+            return
+        values = _Stacked.of([batch.column(n) for n in self.stats])
+        for i in values.present:
+            stats[i].seen = True
+        for kind, pattern in PATTERNS.items():
+            for i in values.failing([i for i in values.present if kind in stats[i].kinds], pattern):
+                stats[i].kinds.discard(kind)
+        numbers = [i for i in values.present if stats[i].kinds & {"int", "decimal"}]
+        for i in values.matching([i for i in numbers if not stats[i].leading_zero], r"^[-+]?0\d"):
+            stats[i].leading_zero = True
+        digits = values.widest(numbers, r"^-?0*(\d*).*$", r"\1")
+        for i, width in digits.items():
+            stats[i].digits = max(stats[i].digits, width)
+        for i, width in values.widest(numbers, r"^[^.]*\.?", "").items():
+            stats[i].scale = max(stats[i].scale, width)
+        for i in numbers:  # past 18 digits a whole number may not fit: cast it to know
+            if "int" in stats[i].kinds and stats[i].fits_int64 and digits.get(i, 0) > 18:
+                stats[i].fits_int64 = casts(values.column(i), pa.int64())
+        times = [i for i in values.present if stats[i].kinds & {"timestamp", "timestamptz", "time"}]
+        for i in values.matching([i for i in times if not stats[i].nanos], r"\.\d{7}"):
+            stats[i].nanos = True
+        for nanos in (False, True):  # the values must be real dates and times
+            for kind, type_ in _time_types(nanos).items():
+                having = [
+                    i for i in values.present if kind in stats[i].kinds and stats[i].nanos is nanos
+                ]
+                for i in values.not_casting(having, type_):
+                    stats[i].kinds.discard(kind)
 
     def decide(self, warn: Warn) -> dict[str, pa.DataType]:
         plan: dict[str, pa.DataType] = {}
@@ -584,23 +641,104 @@ def _cast(item: Input, row: int, batch: pa.RecordBatch, schema: pa.Schema) -> pa
     return pa.RecordBatch.from_arrays(arrays, schema=schema)
 
 
-def _all(values: pa.Array, pattern: str) -> bool:
-    import pyarrow.compute as pc
+def _time_types(nanos: bool) -> dict[str, pa.DataType]:
+    """The types a date or time column is read as, its values checked to cast to."""
+    import pyarrow as pa
 
-    return bool(pc.all(pc.match_substring_regex(values, pattern, ignore_case=True)).as_py())
+    unit = "ns" if nanos else "us"
+    return {
+        "date": pa.date32(),
+        "timestamp": pa.timestamp(unit),
+        "timestamptz": pa.timestamp(unit, "UTC"),
+        "time": pa.time64(unit),
+    }
 
 
-def _any(values: pa.Array, pattern: str) -> bool:
-    import pyarrow.compute as pc
+@dataclass(frozen=True)
+class _Stacked:
+    """A batch's text columns stacked into one array, nulls left out and blanks trimmed, with
+    the column (by position) of each value: a question is asked of the columns named, all in
+    one pyarrow call, and answered for each column by a group-by."""
 
-    return bool(pc.any(pc.match_substring_regex(values, pattern)).as_py())
+    values: pa.Array
+    columns: pa.Array  # the column of each value
+    present: list[int]  # the columns with a value
 
+    @classmethod
+    def of(cls, columns: Sequence[pa.Array]) -> _Stacked:
+        import pyarrow as pa
+        import pyarrow.compute as pc
 
-def _widest(values: pa.Array, pattern: str, replacement: str) -> int:
-    import pyarrow.compute as pc
+        rows = len(columns[0])
+        ends = pa.array(range(rows, rows * len(columns) + 1, rows), pa.int64())
+        which = pa.RunEndEncodedArray.from_arrays(ends, pa.array(range(len(columns)), pa.int64()))
+        values = pa.concat_arrays([c.cast(pa.string()) for c in columns])
+        valid = pc.is_valid(values)
+        kept = pc.run_end_decode(which).filter(valid)
+        present = pc.unique(kept).to_pylist()
+        return cls(pc.utf8_trim_whitespace(values.filter(valid)), kept, sorted(present))
 
-    kept = pc.replace_substring_regex(values, pattern, replacement)
-    return pc.max(pc.utf8_length(kept)).as_py() or 0
+    def _of(self, columns: Sequence[int]) -> tuple[pa.Array, pa.Array]:
+        """The values of `columns`, and the column of each."""
+        import pyarrow as pa
+        import pyarrow.compute as pc
+
+        if len(columns) == len(self.present):
+            return self.values, self.columns
+        keep = pc.is_in(self.columns, value_set=pa.array(columns, pa.int64()))
+        return self.values.filter(keep), self.columns.filter(keep)
+
+    def column(self, i: int) -> pa.Array:
+        return self._of([i])[0]
+
+    def _by_column(self, columns: pa.Array, answers: pa.Array, how: str) -> dict[int, Any]:
+        import pyarrow as pa
+
+        table = pa.table({"column": columns, "answer": answers})
+        grouped = table.group_by("column").aggregate([("answer", how)])
+        answered = grouped[f"answer_{how}"].to_pylist()
+        return dict(zip(grouped["column"].to_pylist(), answered, strict=True))
+
+    def failing(self, columns: Sequence[int], pattern: str) -> list[int]:
+        """The columns with a value `pattern` does not match (in any case)."""
+        import pyarrow.compute as pc
+
+        if not columns:
+            return []
+        values, which = self._of(columns)
+        matched = pc.match_substring_regex(values, pattern, ignore_case=True)
+        if pc.all(matched).as_py():
+            return []
+        return [i for i, all_ in self._by_column(which, matched, "all").items() if not all_]
+
+    def matching(self, columns: Sequence[int], pattern: str) -> list[int]:
+        """The columns with a value `pattern` matches."""
+        import pyarrow.compute as pc
+
+        if not columns:
+            return []
+        values, which = self._of(columns)
+        matched = pc.match_substring_regex(values, pattern)
+        if not pc.any(matched).as_py():
+            return []
+        return [i for i, any_ in self._by_column(which, matched, "any").items() if any_]
+
+    def widest(self, columns: Sequence[int], pattern: str, replacement: str) -> dict[int, int]:
+        """Each column's longest value once `pattern` is replaced by `replacement`."""
+        import pyarrow.compute as pc
+
+        if not columns:
+            return {}
+        values, which = self._of(columns)
+        lengths = pc.utf8_length(pc.replace_substring_regex(values, pattern, replacement))
+        return self._by_column(which, lengths, "max")
+
+    def not_casting(self, columns: Sequence[int], type_: pa.DataType) -> list[int]:
+        """The columns with a value that does not cast to `type_`: all asked at once, then
+        each, when one does not."""
+        if not columns or casts(self._of(columns)[0], type_):
+            return []
+        return [i for i in columns if not casts(self.column(i), type_)]
 
 
 class _Quotes:

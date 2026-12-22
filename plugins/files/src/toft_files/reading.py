@@ -115,13 +115,15 @@ def column_names(header: Sequence[str | None] | None, count: int) -> tuple[list[
     with no header); `a_2` for a second `a`. And the names that differ from the header."""
     names: list[str] = []
     renamed: list[str] = []
+    taken: set[str] = set()  # the names given so far: a list made 100,000 columns quadratic
     for i in range(count):
         given = header[i] if header is not None and i < len(header) else None
         base = given if given and given.strip() else f"column_{i + 1}"
         name, n = base, 2
-        while name in names:
+        while name in taken:
             name, n = f"{base}_{n}", n + 1
         names.append(name)
+        taken.add(name)
         if header is not None and name != given:
             renamed.append(name)
     return names, renamed
