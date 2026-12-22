@@ -288,10 +288,18 @@ def _answers_again(browser: Browser) -> bool:
     return False
 
 
+def _unvisited(start, answers=None, **limits):
+    """A console no connection came to yet, its browser with the cookie all the same: one that
+    was closed a moment ago may still be counted."""
+    up = start(answers, limits=Limits(**limits), enter=False)
+    up.browser.cookie = up.console.guard.set_cookie.partition(";")[0]
+    return up
+
+
 def test_a_client_that_never_reads_is_let_go(start):
     """What it was sent stays in memory until it reads: only so long."""
     large = {"runs.list": {"runs": ["x" * 20_000_000]}}
-    up = start(large, limits=Limits(wait_s=0.5, connections=1))
+    up = _unvisited(start, large, wait_s=0.5, connections=1)
     ask = f"GET {RUNS} HTTP/1.1\r\nHost: {up.console.host}\r\nCookie: {up.browser.cookie}\r\n\r\n"
     with socket.create_connection(("127.0.0.1", up.console.port), timeout=30) as con:
         con.sendall(ask.encode())
@@ -300,7 +308,7 @@ def test_a_client_that_never_reads_is_let_go(start):
 
 
 def test_only_so_many_connections_at_once(start):
-    up = start(limits=Limits(connections=3))
+    up = _unvisited(start, connections=3)
     at = ("127.0.0.1", up.console.port)
     held = [socket.create_connection(at, timeout=30) for _ in range(3)]
     try:
