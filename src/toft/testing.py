@@ -286,10 +286,10 @@ class Stopped:
 
 
 @contextlib.contextmanager
-def ctrl_c(when: Callable[[], bool], presses: int = 1) -> Iterator[Stopped]:
+def ctrl_c(when: Callable[[], bool], presses: int = 1, apart: float = 0.02) -> Iterator[Stopped]:
     """Press Ctrl-C once `when()` is true while the block runs on the main thread: `presses`
-    times, 20 ms apart, as a person who is not answered does. The block must end in
-    KeyboardInterrupt; a press that comes after its end is taken here."""
+    times, `apart` seconds from one to the next, as a person who is not answered does. The
+    block must end in KeyboardInterrupt; a press that comes after its end is taken here."""
     got, first, over = Stopped(), [], threading.Event()
     ended = threading.Event()
 
@@ -299,7 +299,7 @@ def ctrl_c(when: Callable[[], bool], presses: int = 1) -> Iterator[Stopped]:
         first.append(time.monotonic())
         for _ in range(presses):
             _thread.interrupt_main()
-            over.wait(0.02)
+            time.sleep(apart)
         over.set()
 
     threading.Thread(target=press, daemon=True).start()

@@ -407,11 +407,11 @@ def query_threads() -> list[threading.Thread]:
     return [t for t in threading.enumerate() if t.name.startswith("toft-duckdb") and t.is_alive()]
 
 
-@pytest.mark.parametrize("presses", [1, 3])
-def test_ctrl_c_stops_a_query_however_often_it_is_pressed(presses):
-    con = Long(stubborn=4)
+@pytest.mark.parametrize(("presses", "apart"), [(1, 0), (3, 0.02), (100, 0.001)])
+def test_ctrl_c_stops_a_query_however_often_it_is_pressed(presses, apart):
+    con = Long(stubborn=6)
     with contextlib.closing(Stoppable(con)) as stoppable:
-        with ctrl_c(lambda: con.running, presses):
+        with ctrl_c(lambda: con.running, presses, apart):
             stoppable.execute("SELECT 1")
         assert not con.running  # nothing is left at work, whatever comes next
     assert con.closed

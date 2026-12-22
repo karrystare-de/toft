@@ -300,16 +300,23 @@ class Stoppable[C: Running]:
             while not over.wait(_LOOK_S):
                 pass
         except BaseException:
-            # on a thread: a second Ctrl-C comes to this one only
-            threading.Thread(target=self._stop, args=(over,), daemon=True).start()
-            _sit_out(over)
+            self._stop(over)
             raise
         return ran.result()
 
     def _stop(self, over: threading.Event) -> None:
-        # asked again and again, as one that comes before the query starts is lost
-        while not over.wait(_LOOK_S) and not self._closed:
-            self._con.interrupt()
+        """Interrupt what runs until it is `over`, whatever else is pressed meanwhile,
+        `_STOP_S` at most. It is asked again and again: what comes before a query starts is
+        lost."""
+        until = time.monotonic() + _STOP_S
+        while not over.is_set() and time.monotonic() < until:
+            # one more Ctrl-C asks for what is under way. The loop is in here too, so that
+            # there is next to no moment for it outside
+            with contextlib.suppress(BaseException):
+                while time.monotonic() < until:
+                    self._con.interrupt()
+                    if over.wait(_LOOK_S):
+                        return
 
     def execute(self, sql: str, /, *parameters: Any) -> Stoppable[C]:
         self.run(lambda con: con.execute(sql, *parameters))
@@ -346,14 +353,6 @@ def _do_each(jobs: SimpleQueue[Callable[[], None] | None]) -> None:
     for job in iter(jobs.get, None):
         job()
         del job  # what it holds goes now, not when the next one comes
-
-
-def _sit_out(over: threading.Event) -> None:
-    """Wait for `over`, whatever else is pressed meanwhile, `_STOP_S` at most."""
-    until = time.monotonic() + _STOP_S
-    while not over.is_set() and time.monotonic() < until:
-        with contextlib.suppress(BaseException):  # one more Ctrl-C asks for what is under way
-            over.wait(_LOOK_S)
 
 
 def _stream_kind(exc: BaseException) -> str | None:
