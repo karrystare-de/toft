@@ -14,10 +14,10 @@ from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.dispatch import ModuleSpec, connector_schema_handler
 from toft.testing import add_profile, failed, inline_session, ok, plan_of
+from toft.testing import http_answer as answer
 from toft_httpapi.configs import HttpApiConfig
 
 from .conftest import SECRET, add_http
-from .fakes import answer
 
 ORDERS = [
     {"id": 1, "amount": 0.10, "who": {"name": "An", "vip": True}, "tags": ["a"]},

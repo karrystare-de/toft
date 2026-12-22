@@ -91,13 +91,14 @@ jobs:
         run: >-
           uv run pytest -m "not integration and not e2e" -n logical --dist worksteal
           --part "$PART"
-      # An adapter's faults show only through its driver. The SFTP server these reach is
-      # paramiko's own, in the test's process: they need no image and no network. Linux alone,
-      # as it has time to spare.
-      - name: SFTP integration tests
+      # An adapter's faults show only through its driver. The SFTP and Exchange servers these
+      # reach run in the test's process: they need no image and no network. Linux alone, as it
+      # has time to spare.
+      - name: SFTP and Exchange integration tests
         if: steps.scope.outputs.skip != 'true' && matrix.os == 'ubuntu-latest' && matrix.part == 2
         run: >-
-          uv run pytest plugins/transfer -m "integration and sftp" -n logical --dist worksteal
+          uv run pytest plugins/transfer plugins/mail -m "integration and (sftp or ews)"
+          -n logical --dist worksteal
       - name: CLI smoke test
         if: steps.scope.outputs.skip != 'true' && matrix.part == 1
         run: uv run toft --version

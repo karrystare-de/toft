@@ -4,13 +4,13 @@ what is tried again.
 - **One place.** A request goes to the profile's own scheme, host and port. A redirect or a next
   page that leads anywhere else is not followed (OFF_SITE_URL), so nothing the profile logs in
   with is ever sent elsewhere; within it, a GET follows five redirects at most, and a POST none.
-  Only `oauth_client`'s client secret goes to another place, the profile's own `login_url`
-  (`toft_httpapi.logins`).
-- **Tried again** (the connector's `retries`, waiting 1, 2, 4... seconds, or what the API's
-  Retry-After asks, 60 at most): what `toft_httpapi.connection` calls `Again`, and only a call
-  that is safe to repeat (a GET; a POST when the call says `repeat_post`).
+  Only what a token is asked for with goes to another place, the profile's own address for it
+  (`access.TokenAccess`).
+- **Tried again** (the connector's `retries`, waiting 1, 2, 4... seconds, or what the
+  server's Retry-After asks, 60 at most): what `connection` calls `Again`, and only a call that
+  is safe to repeat (`Call.repeat`).
 
-How much of an answer is read is `toft_httpapi.bodies`' to say.
+How much of an answer is read is `bodies`' to say.
 
 Ported from debox dc3289409f21 (`modules/transfer/types/http.py`).
 """
@@ -18,20 +18,21 @@ Ported from debox dc3289409f21 (`modules/transfer/types/http.py`).
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import quote, urljoin, urlsplit
 
-from toft.contracts import Issue
-from toft.core.shell import word
-from toft_httpapi import errors
-from toft_httpapi.bodies import Body
-from toft_httpapi.connection import MAX_WAIT_S, Again, Connection
-from toft_httpapi.logins import Key
-from toft_httpapi.settings import HttpSettings
-from toft_httpapi.sites import PORTS, URL_CHARS
-from toft_httpapi.templates import encoded_query
-from toft_httpapi.transport import USER_AGENT, Answer, Sent
+from toft.dispatch.http.access import Access, Key
+from toft.dispatch.http.bodies import Body
+from toft.dispatch.http.connection import MAX_WAIT_S, Again, Connection
+from toft.dispatch.http.errors import HttpErrors
+from toft.dispatch.http.sites import PORTS, URL_CHARS, Site, encoded_query
+from toft.dispatch.http.transport import USER_AGENT, Answer, Sent, Transport
+
+if TYPE_CHECKING:
+    from toft.dispatch.handler import HandlerContext
+    from toft.dispatch.profiles import Profile
 
 JSON_TYPE = "application/json"
 REDIRECTS = frozenset({301, 302, 303, 307, 308})
@@ -52,32 +53,25 @@ class Call:
 
 
 class HttpClient:
-    """The requests of one job, on one profile."""
+    """The requests of one job, on one profile's `site`. `headers` go with each, beside what
+    `access` logs in with and what the connection writes itself."""
 
-    def __init__(self, settings: HttpSettings, key: Key, retries: int) -> None:
-        self.profile, self.settings = key.profile, settings
-        self._connection: Connection = key.connection
-        self._access = settings.login.access(key)
-        self._retries = retries
-
-    @property
-    def warnings(self) -> tuple[Issue, ...]:
-        setting = self.settings.in_the_clear
-        if setting is None:
-            return ()
-        return (
-            Issue(
-                "SECRET_NOT_ENCRYPTED",
-                f"profile {self.profile!r} sends its secret over plain http, which anyone on the "
-                "way can read, and a proxy this computer is set up with",
-                f"Use the API's https address: toft vault edit {word(self.profile)} --settings "
-                f"{setting}=https://HOST/PATH",
-            ),
-        )
+    def __init__(
+        self,
+        site: Site,
+        connection: Connection,
+        access: Access,
+        *,
+        retries: int = 0,
+        headers: Sequence[tuple[str, str]] = (),
+    ) -> None:
+        self.profile = connection.errors.profile
+        self._site, self._connection, self._access = site, connection, access
+        self._retries, self._headers = retries, tuple(headers)
 
     def target(self, path: str, query: tuple[tuple[str, str], ...] = ()) -> str:
         """What follows the host for a filled `path` and `query`."""
-        whole = (self.settings.site.path + path) or "/"
+        whole = (self._site.path + path) or "/"
         return f"{whole}?{encoded_query(query)}" if query else whole
 
     def exchange[T](
@@ -131,11 +125,7 @@ class HttpClient:
                 return answer
             with answer:
                 target = self._redirected(call, answer, target, place)
-        raise errors.outside(
-            "TOO_MANY_REDIRECTS",
-            f"profile {self.profile!r}: {place} was redirected more than {MAX_REDIRECTS} times",
-            "The API sends the call in a circle: check `path` against its documentation.",
-        )
+        raise self._connection.errors.too_many_redirects(place, MAX_REDIRECTS)
 
     def _redirected(self, call: Call, answer: Answer, target: str, place: str) -> str:
         """Where an answer that is no success leads on the profile's own host; raises for one
@@ -143,15 +133,9 @@ class HttpClient:
         location = answer.header("Location")
         if answer.status in REDIRECTS and location is not None:
             if call.method != "GET":
-                raise errors.outside(
-                    "REDIRECTED",
-                    f"profile {self.profile!r}: the API answered {place} with "
-                    f"{errors.status_text(answer.status)}, and a {call.method} is not sent on",
-                    "Give the path the API answers itself (a missing or extra / at its end is "
-                    "the usual cause).",
-                )
+                raise self._connection.errors.redirected(place, answer.status, call.method)
             return self.same_site(location, target, place, "a redirect")
-        refused = self._connection.refused(answer, place, login=self.settings.logs_in)
+        refused = self._connection.refused(answer, place, login=self._access.logs_in)
         if answer.status == 401 and not isinstance(refused, Again) and self._access.renewed():
             raise Again(refused, renewed=True)
         raise refused
@@ -160,16 +144,16 @@ class HttpClient:
         """The target a server's `link` names, when it is on the profile's own scheme, host
         and port; OFF_SITE_URL otherwise. Only its path and query are kept, so whatever the
         link is made to look like, the request goes where every other does."""
-        site = self.settings.site
+        site, errors = self._site, self._connection.errors
         try:
             parts = urlsplit(urljoin(f"{site.origin}{current}", _ascii(link)))
             port = parts.port or PORTS.get(parts.scheme)
         except ValueError:
-            raise errors.off_site(self.profile, place, what) from None
+            raise errors.off_site(place, what) from None
         host = (parts.hostname or "").lower()
         ours = (site.scheme, site.host.strip("[]").lower(), site.port)
         if (parts.scheme, host, port) != ours or "@" in parts.netloc:
-            raise errors.off_site(self.profile, place, what)
+            raise errors.off_site(place, what)
         path = quote(parts.path, safe=URL_CHARS) or "/"
         query = quote(parts.query, safe=URL_CHARS + "?")
         return f"{path}?{query}" if query else path
@@ -178,7 +162,7 @@ class HttpClient:
         headers = {
             "accept": ("Accept", call.accept),
             "user-agent": ("User-Agent", USER_AGENT),
-            **{name.lower(): (name, value) for name, value in self.settings.headers},
+            **{name.lower(): (name, value) for name, value in self._headers},
             "accept-encoding": ("Accept-Encoding", "gzip"),
         }
         if call.body is not None:
@@ -187,12 +171,48 @@ class HttpClient:
             headers[login[0].lower()] = login
         sent = Sent(
             method=call.method,
-            site=self.settings.site,
+            site=self._site,
             target=target,
             headers=tuple(headers.values()),
             body=call.body,
         )
         return self._connection.send(sent, place)
+
+
+class Patience(Protocol):
+    """What a platform's connector config says of its server: how long a job waits for each part
+    of an answer, and how often it asks again."""
+
+    @property
+    def timeout_s(self) -> float: ...
+
+    @property
+    def retries(self) -> int: ...
+
+
+def job_client(
+    profile: Profile[Any, Patience],
+    secret: str,
+    context: HandlerContext,
+    *,
+    site: Site,
+    errors: HttpErrors,
+    transport: Transport,
+    access: Callable[[Key], Access],
+    headers: Sequence[tuple[str, str]] = (),
+) -> HttpClient:
+    """The client of the job in `context`, on `profile`, whose requests go to `site` through
+    `transport`. `access` makes what the profile logs in with of its `secret` ("" for none)."""
+    connection = Connection(errors=errors, transport=transport, timeout_s=profile.config.timeout_s)
+    key = Key(
+        profile=profile.name,
+        secret=secret,
+        connection=connection,
+        mark_secret=context.mark_secret,
+    )
+    return HttpClient(
+        site, connection, access(key), retries=profile.config.retries, headers=headers
+    )
 
 
 def _ascii(link: str) -> str:

@@ -113,7 +113,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 - `ruff format` also formats the Python blocks in Markdown files such as this one.
 - pytest refuses a marker the project hasn't declared. The markers are `integration` (needs a
   disposable database or an installed driver), `e2e` (builds a real runtime, or starts a real
-  JupyterLab on 127.0.0.1: `tests/e2e/`), the engine markers `oracle`, `postgres` and `sftp`,
+  JupyterLab on 127.0.0.1: `tests/e2e/`), the engine markers `oracle`, `postgres`, `sftp` and `ews`,
   and `uv` (runs the real uv, which needs the package index: a new project's lint, format
   and tests, `tests/integration/test_project_template.py`).
 - Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` and `TOFT_ENVIRONMENT` are
@@ -122,7 +122,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   program is a `code` command, fails the test (the root `conftest.py`). A test that opens VS
   Code monkeypatches `jupyter.launch` with a fake of its own.
 - CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request
-  (on Linux the `sftp` integration tests too, whose server runs in the test itself),
+  (on Linux the `sftp` and `ews` integration tests too, whose servers run in the test itself),
   and a `light main` job that installs main with no extras at all and imports every plugin
   with the drivers refused, and a `console front end` job that checks the console's page
   ([console/README.md](console/README.md)) and that the committed build is its own. For a change that touches only the toolkit, those steps skip
