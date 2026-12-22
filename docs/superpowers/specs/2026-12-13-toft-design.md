@@ -3616,7 +3616,12 @@ copied. Each rule gives one `Verdict`.
   The exception is a `relationship` rule, whose `to` names its other table by alias: after
   that lake's alias changes, the target is not found, so every write to the table (and a
   `check` of its contract) is refused, naming the rule and how to update the contract
-  (fail-closed), until the contract names the table as it is now. *(Final review:)*
+  (fail-closed), until the contract names the table as it is now. The contract keeps each
+  target's lake (its scope id) beside its rules, so an alias that another lake has taken since
+  is refused the same way, never read, and the refusal says which alias the table's lake has
+  now, or what restores the table (or its lake) from the trash. A `warn` rule whose target is
+  gone cannot run, so it lets the write through with its warning *(ticket 34's review)*.
+  *(Final review:)*
   `contract` looks each target up when it is set, so a typo is refused then
   (`TABLE_NOT_FOUND` or `LAKE_NOT_FOUND`, with the close name), not on the next write.
 - **Drop and restore.** `drop` marks the entry with the trash id (hidden from `show`, writes
@@ -4122,7 +4127,9 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   runs on `connected(spill)`, the one sandboxed connection every DuckDB of the plugin is.
 - **The key** is the lake's scope id (`refs.Located.lake_id`, from `storage.list`) and the
   table's folder name. An alias change or a scope rename keeps a table's entry. A
-  relationship rule's `to` stays an `alias.table` the user wrote; a target not found while
+  relationship rule's `to` stays an `alias.table` the user wrote, and `rules_json` keeps the
+  scope id of its lake beside the rules (`{"rules": [...], "lakes": {to: id}}`,
+  `rulesets.contract_targets`) *(ticket 34's review)*; a target not found while
   planning a write, or a check of the contract, keeps its code (`LAKE_NOT_FOUND`,
   `TABLE_NOT_FOUND`) and says which rule of which contract to update.
 - **A note** is stripped; an empty one clears it; more than 4000 characters, or a lone

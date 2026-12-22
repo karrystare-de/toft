@@ -46,7 +46,7 @@ from toft_dataset import locking, manage, refs
 from toft_dataset.catalog import DatasetCatalog, Key, Stored, contract_unreadable
 from toft_dataset.handlers import DatasetHandler, Locating, Planning, delta_engine
 from toft_dataset.params import DoctorParams, InspectParams
-from toft_dataset.rulesets import relationship_targets
+from toft_dataset.rulesets import contract_targets
 
 if TYPE_CHECKING:
     from toft.dispatch import Planner
@@ -157,14 +157,19 @@ class _Read:
     a contract's relationship targets, as a write finds them. Each table is looked up once,
     however many rules name it, and a missing one is told from the listing."""
 
-    def __init__(self, rows: Sequence[Mapping[str, Any]], lakes: Sequence[_Lake]) -> None:
-        self._rows = rows
+    def __init__(
+        self,
+        rows: Sequence[Mapping[str, Any]],
+        lakes: Sequence[_Lake],
+        trash: Sequence[Mapping[str, Any]],
+    ) -> None:
+        self._reports = {"storage.list": {"scopes": rows}, "storage.trash_list": {"trash": trash}}
         self._lakes = {lake.scope: lake for lake in lakes}
         self._aliases = {lake.alias: lake for lake in lakes}
         self._found: dict[refs.TableRef, refs.Located | HandlerError] = {}
 
     def __call__(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
-        return {"scopes": self._rows}  # storage.list(kind="lake")
+        return self._reports[operation]
 
     def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
         lake = self._lakes[scope]
@@ -237,8 +242,9 @@ class Doctor(DatasetHandler):
         if p.deep:
             opened, deep = self._inspect([lake for lake in tested if tables[lake.lake_id]])
             found += deep
-        trash = _Trash(ask("storage.trash_list")["trash"])
-        found += self._catalog(_Read(rows, lakes), lakes, trash)
+        items = ask("storage.trash_list")["trash"]
+        trash = _Trash(items)
+        found += self._catalog(_Read(rows, lakes, items), lakes, trash)
         found += self._artifacts(ask, lakes, trash)
         held = _held(lakes, found, trash)
         found = [_blocked(f, held) for f in found]
@@ -658,11 +664,15 @@ def _targets(
     read: _Read, row: Stored, rules: Sequence[Mapping[str, Any]], lake: _Lake
 ) -> list[_Finding]:
     """CONTRACT_TARGET_GONE: a relationship rule of the contract names a table that is not
-    there, or can't be read, so every write to the table is refused. The same lookup a write
-    makes (`relationship_targets`), with its message and hint; never repaired."""
-    table = f"{lake.alias}.{row.key.folder}"
+    there, is another one now, or can't be read, so every write to the table is refused. The
+    same lookup a write makes (`contract_targets`), with its message and hint; never
+    repaired."""
+    ref = refs.TableRef(lake.alias, row.key.folder)
+    table = ref.name
     try:
-        relationship_targets(read, rules, own=table, contract_of=table, find=read.table)
+        contract_targets(
+            read, ref, lake.lake_id, rules, row.entry.lakes, find=read.table, warn_too=True
+        )
     except HandlerError as exc:
         message = exc.message
         if exc.category is not ErrorCategory.NOT_FOUND:  # named as it is, by its code

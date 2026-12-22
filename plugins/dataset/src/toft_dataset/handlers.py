@@ -35,7 +35,7 @@ from toft_dataset.params import (
 )
 from toft_dataset.rulesets import (
     UNABLE,
-    Kept,
+    Tested,
     contract_of,
     failed_rules,
     rule_places,
@@ -224,8 +224,8 @@ class Write(DatasetHandler):
         samples hold: the table's rows, the new ones and the targets'."""
         with _scratch(self.context, write.request, purpose="contract") as scratch:
             outcome = self._under_contract(write, scratch.folder)
-        targets = (target.level for target in write.contract.targets.values())
-        level = strictest(write.found.level, write.params.classification or VALUE_LEVEL, *targets)
+        rows = write.params.classification or VALUE_LEVEL
+        level = strictest(write.found.level, rows, *write.contract.levels)
         return dataclasses.replace(
             outcome, warnings=(*outcome.warnings, *scratch.left), classification=level
         )
@@ -321,7 +321,7 @@ class _Writing:
     request: Request
     found: refs.Located
     data: pa.Table | pa.RecordBatchReader
-    contract: Kept
+    contract: Tested
     artifact: str | None
     override: dict[str, str] | None
 

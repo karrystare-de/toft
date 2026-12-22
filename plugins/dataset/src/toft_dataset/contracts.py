@@ -86,12 +86,15 @@ class Contract(DatasetHandler):
         ask = Locating(self.context)
         found, artifact = _table(ask, p.table, "a contract is every version's", write=True)
         rules = _cleared(p) if p.clear else self._rules(ask, p, found.ref.name)
-        if rules is not None:  # a missing other table is refused now, not at every write
-            relationship_targets(ask, rules, own=found.ref.name)
+        # a missing other table is refused now, not at every write; each one's lake is kept
+        # with the rules, as its alias may be another lake's one day
+        others = relationship_targets(ask, rules or [], own=found.ref.name)
+        lakes = {to: other.lake_id for to, other in others.items()}
+        lakes[found.ref.name] = found.lake_id  # for a rule that names the table itself
         with locking.changing(found):  # no write goes on under the rules it replaces
             refs.require_table(found)  # a drop may have ended since
             with DatasetCatalog.for_tenant(self.context.tenant) as cat:
-                change = cat.set_rules(key_of(found), rules, _now())
+                change = cat.set_rules(key_of(found), rules, _now(), lakes=lakes)
         return Outcome(
             report={
                 "table": found.ref.name,
@@ -163,8 +166,10 @@ class ContractRules(DatasetHandler):
                 entry = catalog.entry(Key(request.params.lake_id, ref.table))
         if entry is not None and entry.unreadable is not None:  # no write goes on unchecked
             raise contract_unreadable(ref.name)
-        rules = [] if entry is None or entry.rules is None else entry.rules
-        return Outcome(report={"rules": rules}, metrics={"rules": len(rules)})
+        if entry is None or entry.rules is None:
+            return Outcome(report={"rules": [], "lakes": {}}, metrics={"rules": 0})
+        report = {"rules": entry.rules, "lakes": entry.lakes}
+        return Outcome(report=report, metrics={"rules": len(entry.rules)})
 
 
 def _table(

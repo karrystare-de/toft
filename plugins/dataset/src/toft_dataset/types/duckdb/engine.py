@@ -13,7 +13,7 @@ view is made. The connection is closed on every path.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Container, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -154,7 +154,7 @@ _STATS_ORDER = (
 def check(
     found: Located,
     rules: Sequence[Mapping[str, Any]],
-    targets: Mapping[str, Located],
+    targets: Mapping[str, Located | None],
     *,
     spill: ScopedPath,
     now: datetime,
@@ -167,17 +167,29 @@ def check(
     `kept`: the rules are the table's contract."""
     with connected(spill) as con:
         version = _register(con, found, DATA)
-        views = _targets(con, targets)
         if kept:
-            return version, _verdicts(con, found, rules, views, now=now, sample=sample)
+            return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
+        views = _targets(con, targets)
         return version, core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
 
 
-def _targets(con: Lake, targets: Mapping[str, Located]) -> dict[str, str]:
-    """Each relationship target registered, by the rule's `to`: its view's name."""
-    views = {to: f"__to_{n}" for n, to in enumerate(targets)}
-    for to, target in targets.items():
-        _register(con, target, views[to])
+def _targets(
+    con: Lake, targets: Mapping[str, Located | None], optional: Container[str] = ()
+) -> dict[str, str]:
+    """Each relationship target registered, by the rule's `to`: its view's name, `__to_N` in
+    the order the rules name them. One that is not there has none, and nor has an `optional`
+    one that can't be read: a rule that needs it cannot run."""
+    views: dict[str, str] = {}
+    for n, (to, target) in enumerate(targets.items()):
+        if target is None:
+            continue
+        try:
+            _register(con, target, f"__to_{n}")
+        except HandlerError:
+            if to not in optional:
+                raise
+        else:
+            views[to] = f"__to_{n}"
     return views
 
 
@@ -185,7 +197,7 @@ def contract(
     found: Located,
     new: Any,
     rules: Sequence[Mapping[str, Any]],
-    targets: Mapping[str, Located],
+    targets: Mapping[str, Located | None],
     *,
     append: bool,
     spill: ScopedPath,
@@ -212,15 +224,14 @@ def contract(
             con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
         except db.Error as exc:
             raise sql_error(exc) from None
-        views = _targets(con, targets)
-        return version, _verdicts(con, found, rules, views, now=now, sample=sample)
+        return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
 
 
 def _verdicts(
     con: Lake,
     found: Located,
     rules: Sequence[Mapping[str, Any]],
-    views: Mapping[str, str],
+    targets: Mapping[str, Located | None],
     *,
     now: datetime,
     sample: int,
@@ -228,6 +239,8 @@ def _verdicts(
     """The verdicts of `found`'s own contract over view `data`, which a relationship rule that
     names the table itself reads too. One that cannot run is named by its place, and refuses
     the call only at level `error` (`rule_cannot_run`)."""
+    needed = {r["to"] for r in rules if "to" in r and r["level"] == core_rules.RuleLevel.ERROR}
+    views = _targets(con, targets, optional=targets.keys() - needed)
     return core_rules.evaluate(
         con,
         DATA,

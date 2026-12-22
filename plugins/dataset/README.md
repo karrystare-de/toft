@@ -271,7 +271,9 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
 - **Setting one** replaces the whole contract. It opens no table: rows that break it already
   are not found, nor is a column that is not there, until the next write or check. Try
   the rules first: `toft dataset check sales.orders --rules ...`. A `relationship` rule's
-  other table must be there (`TABLE_NOT_FOUND`).
+  other table must be there (`TABLE_NOT_FOUND`), and stays the table it was then: when it is
+  dropped, or its lake's alias changes or goes to another lake, every write is refused
+  until it is back or the contract names it as it is now (the hint says which).
 - **A write keeps the contract it began with**, and no other comes before it has committed.
   So `contract`, `drop` and `restore` wait 5 seconds for the writes under way, then are
   `TABLE_BUSY`, naming the run to wait for or to stop (`toft runs cancel RUN_ID`). A job
@@ -318,7 +320,7 @@ toft dataset doctor --repair
 | `LAKE_FOLDER_MISSING`, `LAKE_UNREADABLE` | a lake's folder is gone, or toft can't read it whole | none, and nothing else of that lake is repaired |
 | `CONTRACT_ORPHAN` | a note or contract whose table is gone | removes it |
 | `ENTRY_TRASH_GONE` | a dropped table's note or contract, and its trash item is gone | removes it |
-| `CONTRACT_TARGET_GONE` | a `relationship` rule names a table that is not there: every write is refused | none: set the contract again |
+| `CONTRACT_TARGET_GONE` | a `relationship` rule names a table that is not there, or is another one now: every write is refused (for a `warn` rule, warned of) | none: bring the table back, or set the contract again |
 | `CONTRACT_UNREADABLE` | the stored contract is damaged: every write is refused | none: set it again, or `--clear` it |
 | `ARTIFACT_TRASH_GONE` | a dropped table's archived artifact, and its trash item is gone | removes it |
 | `ALIAS_ORPHAN` | an artifact named after an alias its lake no longer has | renames it to its table; archives it when there is none |

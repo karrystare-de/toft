@@ -10,7 +10,8 @@ note nor a contract is removed.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from toft.core import rules as core_rules
@@ -50,12 +51,15 @@ def key_of(found: Located) -> Key:
 @dataclass(frozen=True)
 class Entry:
     """A table's note and its contract's rules (None when it has none, or when they can't be
-    read: `unreadable` then says why, by the error's type or code only)."""
+    read: `unreadable` then says why, by the error's type or code only). `lakes`: the lake of
+    each table its relationship rules name (`alias.table`) when it was set, by its scope id,
+    as the alias may be another lake's since."""
 
     note: str | None
     rules: list[dict[str, Any]] | None
     updated_at: str
     unreadable: str | None = None
+    lakes: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -102,13 +106,21 @@ class DatasetCatalog(Catalog):
             row = self._live(key)
             return self._put(key, row, note, None if row is None else row["rules_json"], now)
 
-    def set_rules(self, key: Key, rules: list[dict[str, Any]] | None, now: str) -> Change:
-        """Replace the table's contract (None removes it), a damaged one too: that is how it
-        is put right. Its note stays."""
+    def set_rules(
+        self,
+        key: Key,
+        rules: list[dict[str, Any]] | None,
+        now: str,
+        *,
+        lakes: Mapping[str, str] | None = None,
+    ) -> Change:
+        """Replace the table's contract (None removes it) and the `lakes` its rules name, a
+        damaged one too: that is how it is put right. Its note stays."""
+        kept = None if rules is None else json.dumps({"rules": rules, "lakes": dict(lakes or {})})
         with self.transaction():
             row = self._live(key)
             note = None if row is None else row["note"]
-            return self._put(key, row, note, None if rules is None else json.dumps(rules), now)
+            return self._put(key, row, note, kept, now)
 
     def mark(self, key: Key, trash_id: str) -> None:
         """Hide the dropped table's entry, tied to its trash item."""
@@ -156,16 +168,23 @@ class DatasetCatalog(Catalog):
 def _read(row: Row) -> Entry:
     """The row's entry. Stored rules are read as a contract's are given (`load_rules`): any
     other text (not JSON, `null`, a rule no contract keeps) is `unreadable`, never no
-    contract."""
+    contract. A lake that is missing from `lakes` is no lake's: its rule finds no table."""
     note, stored, at = row["note"], row["rules_json"], row["updated_at"]
     if stored is None:
         return Entry(note, None, at)
     try:
-        return Entry(note, core_rules.load_rules(json.loads(stored)), at)
+        kept = json.loads(stored)
+        rules, lakes = (kept.get("rules"), kept.get("lakes")) if _is_map(kept) else (kept, None)
+        loaded = core_rules.load_rules(rules)
+        return Entry(note, loaded, at, lakes=lakes if _is_map(lakes) else {})
     except ValueError as exc:  # not JSON
         return Entry(note, None, at, type(exc).__name__)
     except HandlerError as exc:  # rules no contract keeps
         return Entry(note, None, at, exc.code)
+
+
+def _is_map(value: object) -> bool:
+    return isinstance(value, dict)
 
 
 def contract_unreadable(table: str) -> HandlerError:

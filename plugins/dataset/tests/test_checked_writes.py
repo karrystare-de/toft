@@ -30,6 +30,7 @@ from .conftest import (
     as_json,
     contract,
     dataset_catalog,
+    drop,
     error,
     history,
     lake_folder,
@@ -433,12 +434,92 @@ def test_a_relationship_reads_its_target_and_counts_its_level(t):
     assert e.code == "CONTRACT_FAILED" and "rule 1 (relationship): 1 violation" in e.message
     assert bad.classification == "restricted"
     assert [row["id"] for row in bad.report["verdicts"][0]["sample"]] == [5]
-    # a target that goes later refuses every write until it is back
-    ok(t.dispatch("dataset.drop", table="hr.people"))
+
+
+def test_a_relationship_s_target_in_the_trash_refuses_until_it_is_restored(t):
+    ok(t.dispatch("storage.create", scope="work/hr", kind="lake"))
+    ok(write(t, "hr.people", with_ids(0, 1, 2, 3)))
+    ok(contract(t, rules=[relationship("hr.people")]))
+    first = drop(t, "hr.people")
+    ok(t.dispatch("dataset.restore", trash_id=first))
+    tid = drop(t, "hr.people")
+    named = "rule 1 (relationship) of sales.orders's contract names hr.people"
     e = error(write(t, "sales.orders", with_ids(3)))
-    assert e.code == "TABLE_NOT_FOUND"
-    assert "rule 1 (relationship) of sales.orders's contract names hr.people" in e.message
-    assert shown(t)["version"] == 1
+    assert e.code == "TABLE_NOT_FOUND" and named in e.message
+    assert f"toft dataset restore {tid}" in e.hint and "alias" not in e.hint
+    (w,) = [w for w in t.dispatch("dataset.doctor").warnings if w.code == "CONTRACT_TARGET_GONE"]
+    assert named in w.message and f"toft dataset restore {tid}" in w.hint
+    ok(t.dispatch("dataset.restore", trash_id=tid))
+    ok(write(t, "sales.orders", with_ids(3)))
+    lake = ok(t.dispatch("storage.trash", scope="work/hr")).report["trash_id"]  # its whole lake
+    e = error(write(t, "sales.orders", with_ids(2)))
+    assert e.code == "LAKE_NOT_FOUND" and f"toft storage restore {lake}" in e.hint
+    ok(t.dispatch("storage.restore", trash_id=lake))
+    ok(write(t, "sales.orders", with_ids(2)))
+
+
+def test_a_relationship_never_reads_another_lake_that_took_its_target_s_alias(t):
+    """The contract keeps which lake it meant: the alias alone would switch the rule to
+    another table, without a word."""
+    ok(t.dispatch("storage.create", scope="work/hr", kind="lake"))
+    ok(write(t, "hr.people", with_ids(0, 1, 2)))
+    ok(contract(t, rules=[relationship("hr.people")]))
+    ok(t.dispatch("storage.mark", scope="work/hr", alias="staff"))
+    ok(t.dispatch("storage.create", scope="work/other", kind="lake", alias="hr"))
+    ok(write(t, "hr.people", with_ids(9)))
+    for res in (
+        write(t, "sales.orders", with_ids(9)),
+        t.dispatch("dataset.check", table="sales.orders"),
+    ):
+        e = error(res)
+        assert (e.code, e.category) == ("LAKE_NOT_FOUND", ErrorCategory.NOT_FOUND)
+        assert "rule 1 (relationship)" in e.message and "another lake" in e.message
+        assert HINT_SET in e.hint and "name it staff.people" in e.hint
+    (w,) = t.dispatch("dataset.doctor").warnings
+    assert w.code == "CONTRACT_TARGET_GONE" and "another lake" in w.message
+    ok(contract(t, rules=[relationship("staff.people")]))  # the table as it is now
+    ok(write(t, "sales.orders", with_ids(2)))
+
+
+def test_a_relationship_to_the_table_itself_is_no_other_table_that_takes_its_name(s):
+    """sales.tree refers to itself; then its lake's alias goes to another lake."""
+    tree = pa.table({"id": pa.array([1], pa.int64()), "parent": pa.array([1], pa.int64())})
+    ok(write(s, "sales.tree", tree))
+    ok(contract(s, "sales.tree", rules=[relationship("sales.tree", "parent")]))
+    ok(s.dispatch("storage.mark", scope="work/sales", alias="old"))
+    e = error(write(s, "old.tree", tree))
+    assert e.code == "LAKE_NOT_FOUND" and "name it old.tree" in e.hint
+    # and one that means another lake's table is not itself once their aliases are swapped
+    ok(s.dispatch("storage.create", scope="work/hr", kind="lake", alias="hr"))
+    ok(write(s, "hr.tree", tree))
+    ok(contract(s, "old.tree", rules=[relationship("hr.tree", "parent")]))
+    ok(s.dispatch("storage.mark", scope="work/hr", alias="sales"))
+    ok(s.dispatch("storage.mark", scope="work/sales", alias="hr"))
+    e = error(write(s, "hr.tree", tree, mode="overwrite"))
+    assert e.code == "LAKE_NOT_FOUND" and "name it sales.tree" in e.hint
+
+
+def test_a_warn_relationship_whose_table_is_gone_lets_the_write_through(t):
+    ok(t.dispatch("storage.create", scope="work/hr", kind="lake"))
+    for table in ("hr.people", "hr.teams"):
+        ok(write(t, table, with_ids(0, 1, 2)))
+    # the sql rule reads the second target, whatever became of the first
+    rules = [
+        {**relationship("hr.people"), "level": "warn"},
+        {"type": "sql", "sql": "SELECT * FROM data WHERE id NOT IN (SELECT id FROM __to_1)"},
+        relationship("hr.teams"),
+    ]
+    ok(contract(t, rules=rules))
+    tid = drop(t, "hr.people")
+    (w,) = ok(write(t, "sales.orders", with_ids(2))).warnings
+    assert w.message.endswith("rule 1 (relationship): it cannot run on the table")
+    assert "CONTRACT_TARGET_GONE" in [w.code for w in t.dispatch("dataset.doctor").warnings]
+    ok(t.dispatch("dataset.restore", trash_id=tid))
+    log = lake_folder(t, "work/hr") / "people" / "_delta_log"  # there, and can't be opened
+    for file in log.iterdir():
+        file.write_bytes(b"{")
+    assert len(ok(write(t, "sales.orders", with_ids(2))).warnings) == 1
+    assert "rule 3" in error(write(t, "sales.orders", with_ids(8))).message
 
 
 def test_a_relationship_to_the_table_itself_reads_it_after_the_write(s):
@@ -467,7 +548,7 @@ def test_a_relationship_names_its_target_by_alias_and_must_follow_it(t):
         e = error(res)
         assert e.code == "LAKE_NOT_FOUND" and "rule 2 (relationship)" in e.message
         assert "sales.orders's contract" in e.message and "hr.people" in e.message
-        assert HINT_SET in e.hint and "toft storage list --kind lake" in e.hint
+        assert HINT_SET in e.hint and "name it staff.people" in e.hint
     # rules given to check name their own tables: no contract to update
     rules = [relationship("hr.people")]
     e = error(t.dispatch("dataset.check", table="sales.orders", rules=rules))

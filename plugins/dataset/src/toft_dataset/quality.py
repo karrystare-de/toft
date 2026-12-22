@@ -34,6 +34,7 @@ from toft_dataset.handlers import DatasetHandler, Locating, Planning
 from toft_dataset.params import CheckParams, ReadRulesParams, ReconcileParams, StatsParams
 from toft_dataset.rulesets import (
     UNABLE,
+    Tested,
     contract_of,
     failed_rules,
     given_rules,
@@ -125,17 +126,17 @@ class Check(DatasetHandler):
         _setup(Planning(planner), params)
 
     def on_handle(self, request: Request) -> Outcome:
-        found, rules, targets, kept = _setup(Locating(self.context), request.params)
+        found, tested, kept = _setup(Locating(self.context), request.params)
         version, verdicts = duckdb_engine().check(
             found,
-            rules,
-            targets,
+            tested.rules,
+            tested.targets,
             spill=_spill(request),
             now=datetime.now(UTC),
             sample=self.context.config.sample_rows,
             kept=kept,
         )
-        level = strictest(found.level, *(t.level for t in targets.values()))
+        level = strictest(found.level, *tested.levels)
         return _outcome(found.ref.name, version, verdicts, level, kept=kept)
 
 
@@ -247,9 +248,7 @@ class ReadRules(DatasetHandler):
 # -- check ---------------------------------------------------------------------------------
 
 
-def _setup(
-    ask: refs.Locator, params: CheckParams
-) -> tuple[refs.Located, list[dict[str, Any]], dict[str, refs.Located], bool]:
+def _setup(ask: refs.Locator, params: CheckParams) -> tuple[refs.Located, Tested, bool]:
     """What a check needs, in the order its refusals come: the table, the rules (those given,
     else the table's contract, which the last value says), then each relationship target.
     `plan()` and the handler both call it, so they ask the same things."""
@@ -258,7 +257,7 @@ def _setup(
         params, command="check", read=lambda scope, path: _read_rules(ask, scope, path)
     )
     if rules is not None:
-        return found, rules, relationship_targets(ask, rules), False
+        return found, Tested(rules, relationship_targets(ask, rules)), False
     contract = contract_of(ask, found.ref, found.lake_id)
     if not contract.rules:
         name = found.ref.name
@@ -269,7 +268,7 @@ def _setup(
             f"{rules_forms('check', _NOT_NULL, name)}. To keep rules with the table, and have "
             f"every write checked, give the same options to: toft dataset contract {name}.",
         )
-    return found, contract.rules, contract.targets, True
+    return found, contract, True
 
 
 def _read_rules(ask: refs.Locator, scope: str, path: str) -> list[dict[str, Any]]:

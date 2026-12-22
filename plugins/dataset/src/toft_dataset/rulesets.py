@@ -11,6 +11,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from toft.core import rules as core_rules
+from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.scoped_paths import ScopedPath
 from toft_dataset import refs
@@ -18,6 +19,7 @@ from toft_dataset.params import CheckParams, ContractParams
 
 MAX_RULES_BYTES = 1024 * 1024  # a rules file is a list of [[rules]] tables: 1 MiB is plenty
 UNABLE = "it cannot run on the table"  # the `detail` of a warn-level rule that could not run
+_WARN = core_rules.RuleLevel.WARN
 _SHOWN = 5  # the failed rules a message names; the report's verdicts hold them all
 
 
@@ -138,66 +140,133 @@ def given_rules(
 
 
 @dataclass(frozen=True)
-class Kept:
-    """A table's contract, as a write or a check keeps it: its rules (none when it has no
-    contract) and where each relationship rule's other table is."""
+class Tested:
+    """The rules a write or a check tests a table by (a contract's: none when the table has no
+    contract), and where each relationship rule's other table is, by the rule's `to` (None: a
+    warn-level rule's that is not there, so the rule cannot run)."""
 
     rules: list[dict[str, Any]]
-    targets: dict[str, refs.Located]
+    targets: Mapping[str, refs.Located | None]
+
+    @property
+    def levels(self) -> list[Classification]:
+        """The levels of the tables the relationship rules read."""
+        return [target.level for target in self.targets.values() if target is not None]
 
 
 def contract_of(
     ask: refs.Locator, ref: refs.TableRef, lake_id: str, *, stamp: str | None = None
-) -> Kept:
+) -> Tested:
     """The table's contract (`dataset.contract_rules`, answered in main) and its targets:
     `plan()` and the handler ask the same things. A write asks by the contract's `stamp`
     (`locking.py`), so a job whose plan saw another one gets no answer (NOT_GRANTED).
     CONTRACT_UNREADABLE when what is stored is damaged, so no write goes on unchecked."""
     asked = ask("dataset.contract_rules", table=ref.name, lake_id=lake_id, stamp=stamp)
     rules = list(asked["rules"])
-    return Kept(rules, relationship_targets(ask, rules, own=ref.name, contract_of=ref.name))
+    return Tested(rules, contract_targets(ask, ref, lake_id, rules, asked["lakes"]))
 
 
 def relationship_targets(
-    ask: refs.Locator,
-    rules: Sequence[Mapping[str, Any]],
-    *,
-    own: str | None = None,
-    contract_of: str | None = None,
-    find: Callable[[refs.Locator, refs.TableRef], refs.Located] = refs.find_table,
+    ask: refs.Locator, rules: Sequence[Mapping[str, Any]], *, own: str | None = None
 ) -> dict[str, refs.Located]:
-    """Each relationship rule's other table, by the rule's `to`, and it must exist
-    (TABLE_NOT_FOUND, with close names, while planning). Its current version is read: a `to`
-    with `@N` is refused by `load_rules`, which runs first. `own`, the table whose contract
-    the rules are, is left out: a rule that names it reads the table being checked.
-    `contract_of`: the table whose stored contract holds the rules, which a refusal then
-    says to update. `find` looks a table up (the doctor's remembers what it found)."""
-    targets: dict[str, refs.Located] = {}
-    for place, rule in enumerate(rules, 1):
-        to = rule["to"] if rule["type"] == core_rules.RuleType.RELATIONSHIP else None
-        if to is None or to in targets or to == own:
-            continue
+    """Each other table the relationship rules given to a call name, by the rule's `to`, and
+    it must exist (TABLE_NOT_FOUND, with close names, while planning). Its current version is
+    read: a `to` with `@N` is refused by `load_rules`, which runs first. `own`, the table a
+    contract is set for, is left out: a rule that names it reads the table being checked."""
+    named = [to for to in _named(rules) if to != own]
+    return {to: refs.find_table(ask, refs.parse_table(to)) for to in named}
+
+
+def contract_targets(
+    ask: refs.Locator,
+    ref: refs.TableRef,
+    lake_id: str,
+    rules: Sequence[Mapping[str, Any]],
+    lakes: Mapping[str, str],
+    *,
+    find: Callable[[refs.Locator, refs.TableRef], refs.Located] = refs.find_table,
+    warn_too: bool = False,
+) -> dict[str, refs.Located | None]:
+    """Each other table the contract of `ref` (in lake `lake_id`) names. A rule names it by
+    its lake's alias, and `lakes` says which lake that was when the contract was set (by the
+    rule's `to`, its scope id): an alias another lake has now names another table, which is
+    refused, never read. So is one that is gone; but a warn-level rule never stops a write, so
+    its target is None then (`warn_too`: refused as well, for the doctor, which also gives a
+    `find` that remembers what it found)."""
+    targets: dict[str, refs.Located | None] = {}
+    for to, (place, level) in _named(rules).items():
+        if to == ref.name and lakes.get(to) == lake_id:
+            continue  # the table itself: the rule reads it as the write leaves it
         try:
-            targets[to] = find(ask, refs.parse_table(to))
+            found = find(ask, refs.parse_table(to))
+            if found.lake_id != lakes.get(to):
+                raise _another_lake(found.ref.alias)
+            targets[to] = found
         except HandlerError as exc:
-            if contract_of is None or exc.category is not ErrorCategory.NOT_FOUND:
+            if level == _WARN and not warn_too:
+                targets[to] = None
+            elif exc.category is ErrorCategory.NOT_FOUND:
+                raise _stale_target(ask, exc, ref.name, place, to, lakes.get(to)) from None
+            else:
                 raise
-            raise _stale_target(exc, contract_of, place, to) from None
     return targets
 
 
-def _stale_target(exc: HandlerError, table: str, place: int, to: str) -> HandlerError:
-    """A contract's relationship target that is not there: the rule names it by alias, so a
-    lake's alias change leaves it behind. Every write stays refused (fail-closed) until the
-    table is back, or the contract names it as it is now."""
+def _named(rules: Sequence[Mapping[str, Any]]) -> dict[str, tuple[int, str]]:
+    """The tables the relationship rules name, in order, each with the place (from 1) and
+    level of the first rule that needs it: an error-level one, if any does."""
+    named: dict[str, tuple[int, str]] = {}
+    for place, rule in enumerate(rules, 1):
+        if rule["type"] == core_rules.RuleType.RELATIONSHIP:
+            was = named.get(rule["to"])
+            if was is None or (was[1], rule["level"]) == (_WARN, core_rules.RuleLevel.ERROR):
+                named[rule["to"]] = (place, rule["level"])
+    return named
+
+
+def _another_lake(alias: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.NOT_FOUND,
+        "LAKE_NOT_FOUND",
+        f"the alias {alias!r} is another lake's now than when the contract was set",
+    )
+
+
+def _stale_target(
+    ask: refs.Locator, exc: HandlerError, table: str, place: int, to: str, lake_id: str | None
+) -> HandlerError:
+    """A contract's relationship target that is not there. Every write stays refused
+    (fail-closed) until the table is back, or the contract names it as it is now."""
+    where = _where_now(ask, refs.parse_table(to), lake_id)
     return HandlerError(
         exc.category,
         exc.code,
         f"rule {place} (relationship) of {table}'s contract names {to}: {exc.message}",
-        "A relationship rule names its other table by its lake's alias, which an alias change "
-        f"does not follow. {_set_contract(table)}; see it with: toft dataset show {table}. "
-        f"{exc.hint or ''}".rstrip(),
+        f"{where or exc.hint or ''} {_set_contract(table)}; see it with: toft dataset show "
+        f"{table}.".lstrip(),
     )
+
+
+def _where_now(ask: refs.Locator, ref: refs.TableRef, lake_id: str | None) -> str:
+    """Where a contract's target went, and what brings it back: its lake (`lake_id`) has
+    another alias, or the table or its lake is in the trash. "" when none of these is so, and
+    in a job, which may ask only what its plan did."""
+    try:
+        alias = next((row["alias"] for row in refs.lakes(ask) if row["id"] == lake_id), None)
+        if alias is not None and alias != ref.alias:
+            return f"An alias change moved it: name it {alias}.{ref.table}."
+        trash = ask("storage.trash_list")["trash"]
+    except HandlerError:
+        return ""
+    for item in reversed([item for item in trash if item["scope_id"] == lake_id]):  # newest
+        if item["path"] is None:
+            back = f"Its lake is in the trash: toft storage restore {item['trash_id']}"
+        elif item["path"] == ref.table and item["lake_table"]:
+            back = f"It is in the trash: toft dataset restore {item['trash_id']}"
+        else:
+            continue
+        return f"{back} brings it back. Otherwise take the rule out."
+    return ""
 
 
 def rule_cannot_run(exc: core_rules.RuleNotRun, table: str) -> core_rules.Verdict:
@@ -207,7 +276,7 @@ def rule_cannot_run(exc: core_rules.RuleNotRun, table: str) -> core_rules.Verdic
     says so (`UNABLE`). What the engine says of it can repeat the rule, which may hold a value,
     so that is left out: a check with the same rules says it."""
     kind = exc.rule["type"]
-    if exc.rule.get("level") == core_rules.RuleLevel.WARN:
+    if exc.rule.get("level") == _WARN:
         return core_rules.verdict(exc.place, exc.rule, passed=False, detail=UNABLE)
     raise HandlerError(
         exc.category,
