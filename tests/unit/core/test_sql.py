@@ -9,14 +9,12 @@ from __future__ import annotations
 import contextlib
 import json
 import threading
-import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from toft.core import sql
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import (
     Stoppable,
@@ -459,17 +457,12 @@ def test_a_stoppable_connection_answers_as_its_own_does():
     stoppable.close()  # again: nothing
 
 
-def test_the_thread_of_a_closed_connection_is_over(monkeypatch):
-    """Else a caller that looks right after finds DuckDB still there, on a slow machine."""
-
-    def slowly(jobs: Any, do_each: Any = sql._do_each) -> None:
-        do_each(jobs)
-        time.sleep(0.2)
-
-    monkeypatch.setattr(sql, "_do_each", slowly)
+def test_the_thread_of_a_closed_connection_is_over():
+    """Else a caller that looks right after finds DuckDB still there, now and then."""
     before = query_threads()
-    Stoppable(Answers()).close()
-    assert query_threads() == before
+    for _ in range(500):  # a thread that nobody waits for is seen in some of them
+        Stoppable(Answers()).close()
+        assert query_threads() == before
 
 
 def test_ctrl_c_as_a_connection_s_thread_starts_leaves_no_thread(monkeypatch):

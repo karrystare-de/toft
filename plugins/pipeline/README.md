@@ -53,6 +53,9 @@ print(new.to_pydict())
   tried out on a table gives those rows in a pipeline too. A step's rows go through a Parquet
   file there, which has fewer types than Arrow: a duration comes back as its number, and a sum
   of whole numbers as a `DOUBLE`. A direct function gives them so as well.
+- **A column it can't take is refused by name** with `COLUMN_NOT_READ`: a type DuckDB has none
+  for, such as a dense union, or a value too big for the type a file would give the column. Cast
+  the column first, or leave it out.
 - **It takes tables first, then the op's args,** by place or by name: those the op needs, then the
   others. `help(toft.pipeline.filter)` lists them. It takes `pyarrow.Table` and `RecordBatch`; for
   anything else, a data frame or a reader, `pyarrow.table(data)` makes one.
