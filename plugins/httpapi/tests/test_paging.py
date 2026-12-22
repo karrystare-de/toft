@@ -7,10 +7,10 @@ import pytest
 
 import toft_httpapi
 from toft.core.errors import ErrorCategory
-from toft.testing import inline_session
+from toft.testing import failed, inline_session, ok
 from toft_httpapi.configs import HttpApiConfig
 
-from .conftest import SECRET, add_http, failed, ok
+from .conftest import SECRET, add_http
 from .fakes import answer
 
 LINK = {"style": "link_header"}

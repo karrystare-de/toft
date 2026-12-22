@@ -14,11 +14,11 @@ import pytest
 
 import toft_httpapi
 from toft.core.redact import forms
-from toft.testing import inline_session
+from toft.testing import failed, inline_session, ok
 from toft_httpapi.configs import HttpApiConfig
 from toft_httpapi.transport import Failure
 
-from .conftest import LOGINS, SECRET, add_http, failed, ok
+from .conftest import LOGINS, SECRET, add_http
 from .fakes import FakeAnswer, answer, broken
 
 ROW = [{"id": 1}]

@@ -3,26 +3,20 @@ fake drivers installed in `sys.modules`, and a profile on each platform."""
 
 from __future__ import annotations
 
-import importlib
 import sqlite3
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 import toft_db
-from toft.cli import main
-from toft.contracts import ExecutionResult, Status
 from toft.session import Session
-from toft.testing import MemorySecrets, add_profile, inline_session, refused_imports
-from toft.vault.configs import VaultConfig
+from toft.testing import TenantCli, add_profile, inline_session, refused_imports, tenant_cli
 
 from .fakes import OracleServer, PgServer
 
 SECRET = "pw-7f3a-marker"  # a profile's password: no output may hold it
-
-type Run = Callable[..., tuple[int, str, str]]
 
 
 @pytest.fixture
@@ -108,46 +102,6 @@ def local(s, app_db) -> str:
 
 
 @pytest.fixture
-def cli(capsys, monkeypatch) -> Run:
-    """`cli(*argv, tty=False)` on tenant acme: the exit code, stdout and stderr, stdin and
-    stdout a terminal when `tty`. Every command runs in an inline session, and the sessions
-    share one memory store for secrets."""
-    assert main(["tenant", "create", "acme"]) == 0
-    capsys.readouterr()
-    store = MemorySecrets()
-    runners = importlib.import_module("toft.cli.main")  # the module: the package's main is
-    real = runners.runner_for  # the function
-
-    def runner_for(needs_tenant, args):
-        if not needs_tenant:
-            return real(needs_tenant, args)
-        return inline_session(
-            args.tenant or "acme",
-            modules=(toft_db.MODULE,),
-            environment=args.environment,
-            vault=VaultConfig(secret_store=store),
-        )
-
-    monkeypatch.setattr(runners, "runner_for", runner_for)
-
-    def call(*argv: str, tty: bool = False) -> tuple[int, str, str]:
-        # set at each call: pytest swaps its own stdout in after the fixtures
-        monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
-        monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
-        code = main(list(argv) if argv[:1] == ("_complete",) else ["--tenant", "acme", *argv])
-        out, err = capsys.readouterr()
-        return code, out, err
-
-    return call
-
-
-def ok(res: ExecutionResult) -> ExecutionResult:
-    assert res.status is Status.SUCCESS, res.errors
-    return res
-
-
-def failed(res: ExecutionResult, code: str):
-    assert res.status is Status.FAILED, res
-    (error,) = res.errors
-    assert error.code == code and error.hint, error
-    return error
+def cli(capsys, monkeypatch) -> TenantCli:
+    """`cli(*argv, tty=False)` on tenant acme, with this plugin (`toft.testing.tenant_cli`)."""
+    return tenant_cli(capsys, monkeypatch, toft_db.MODULE)

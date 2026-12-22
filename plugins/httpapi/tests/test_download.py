@@ -12,9 +12,9 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.tenant import toft_home
-from toft.testing import plan_of
+from toft.testing import failed, ok, plan_of
 
-from .conftest import SECRET, add_http, failed, ok
+from .conftest import SECRET, add_http
 from .fakes import FakeAnswer, answer, broken
 
 DATA = bytes(range(256)) * 40

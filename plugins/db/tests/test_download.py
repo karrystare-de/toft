@@ -21,10 +21,10 @@ from toft.contracts import Status
 from toft.core.tenant import toft_home
 from toft.dispatch import files
 from toft.session import TenantCommands
-from toft.testing import MemorySecrets, add_profile, inline_session, plan_of
+from toft.testing import MemorySecrets, add_profile, failed, inline_session, ok, plan_of
 from toft.vault.configs import VaultConfig
 
-from .conftest import SECRET, failed, ok
+from .conftest import SECRET
 from .fakes import ORACLE_TYPES, PgColumn, Result
 
 NUMBER, VARCHAR = ORACLE_TYPES["DB_TYPE_NUMBER"], ORACLE_TYPES["DB_TYPE_VARCHAR"]

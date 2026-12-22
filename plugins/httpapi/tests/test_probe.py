@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import pytest
 
-from toft.testing import plan_of
+from toft.testing import failed, ok, plan_of
 from toft_httpapi.transport import Failure
 
-from .conftest import SECRET, add_http, failed, ok
+from .conftest import SECRET, add_http
 from .fakes import answer, broken
 
 

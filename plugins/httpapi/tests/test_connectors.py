@@ -13,9 +13,10 @@ from packaging.requirements import Requirement
 
 import toft_httpapi
 from toft.dispatch import FetchConfig
+from toft.testing import failed, ok
 from toft_httpapi.configs import HttpApiConfig, HttpConfig
 
-from .conftest import BASE, failed, ok
+from .conftest import BASE
 
 
 def test_the_http_feature_needs_the_standard_library_and_pyarrow():

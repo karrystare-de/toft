@@ -9,9 +9,9 @@ import pytest
 
 import toft_httpapi
 from toft import modules
-from toft.testing import inline_session, plan_of
+from toft.testing import failed, inline_session, ok, plan_of
 
-from .conftest import add_http, failed, ok
+from .conftest import add_http
 from .fakes import answer
 
 EVIL = "../admin?x=1&y=2#z"

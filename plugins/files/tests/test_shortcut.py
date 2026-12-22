@@ -1,13 +1,12 @@
 """files' side of a shortcut (`toft.dispatch.shortcuts`): `files.fetch_*` of the file a
-calling module's download kept in the call's own temp scope. A test module, `remote`,
-downloads what the test gives it; the real readers read it."""
+calling module's download kept in the call's own temp scope. A test plugin (`RemoteBox`) downloads
+what the test gives it; the real readers read it."""
 
 from __future__ import annotations
 
 import io
 from collections.abc import Iterator
-from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -15,88 +14,18 @@ import pytest
 
 from toft.contracts import Status
 from toft.core.classification import Classification
-from toft.core.params import Params
-from toft.dispatch import FetchConfig, FetchHandler, Handler, ModuleSpec, Outcome, Planner, Request
-from toft.dispatch.downloads import Delivery
-from toft.dispatch.fetch import Ask
-from toft.dispatch.files import FileTarget, ReadOptions
-from toft.dispatch.shortcuts import RemoteFile
 from toft.session import Session
-from toft.testing import inline_session, plan_of
-
-
-@dataclass(frozen=True, kw_only=True)
-class NameParams(Params):
-    name: str = field(metadata={"help": "The remote file."})
-
-
-@dataclass(frozen=True, kw_only=True)
-class GetParams(NameParams, FileTarget):
-    allow_classification: Classification | None = field(default=None, metadata={"help": "-"})
-
-
-class Get(Handler):
-    name = "remote.download"
-    module = "remote"
-    params_cls = GetParams
-    safety_tier = "S1"
-    runs_in = "runtime"
-    data: ClassVar[bytes] = b""
-    got: ClassVar[int] = 0
-
-    @classmethod
-    def plan(cls, params: GetParams, planner: Planner) -> None:
-        planner.download_targets(params, classification=Classification.CONFIDENTIAL)
-
-    def on_handle(self, request: Request) -> Outcome:
-        Get.got += 1
-        delivery = Delivery(self.context, request, classification=Classification.CONFIDENTIAL)
-        staged = delivery.staging()
-        with staged.open("wb") as sink:
-            sink.write(self.data)
-        delivery.put(staged, request.params.name)
-        return Outcome(report={"bytes": len(self.data)})
-
-
-@dataclass(frozen=True, kw_only=True)
-class FetchParams(NameParams, ReadOptions):
-    pass
-
-
-class Fetch(FetchHandler):
-    """Read one remote file's rows."""
-
-    module = "remote"
-    source_cls = FetchParams
-
-    def batches(self, params: Any, context: Any) -> Iterator[Any]:
-        raise AssertionError("files reads it")
-
-    @classmethod
-    def remote_file(cls, params: FetchParams) -> RemoteFile:
-        return RemoteFile(
-            download="remote.download",
-            source={"name": params.name},
-            name=params.name,
-            options=params,
-        )
-
-    @classmethod
-    def planned_classification(cls, params: FetchParams, ask: Ask) -> Classification:
-        return Classification.CONFIDENTIAL
-
-    @classmethod
-    def classification_origin(cls, params: FetchParams, ask: Ask) -> str:
-        return "the remote box"
-
-
-REMOTE = ModuleSpec("remote", FetchConfig, (Get, *Fetch.verbs()))
+from toft.testing import RemoteBox, inline_session, plan_of
 
 
 @pytest.fixture
-def s(monkeypatch) -> Iterator[Session]:
-    monkeypatch.setattr(Get, "got", 0)
-    with inline_session(modules=(REMOTE,)) as session:
+def box() -> RemoteBox:
+    return RemoteBox(Classification.CONFIDENTIAL)
+
+
+@pytest.fixture
+def s(box) -> Iterator[Session]:
+    with inline_session(modules=(box.module,)) as session:
         yield session
 
 
@@ -121,8 +50,8 @@ def parquet(rows: list[dict[str, Any]]) -> bytes:
         ),
     ],
 )
-def test_each_format_is_read_from_the_file_the_download_kept(s, monkeypatch, name, data, more):
-    monkeypatch.setattr(Get, "data", data)
+def test_each_format_is_read_from_the_file_the_download_kept(s, box, name, data, more):
+    box.files[name] = data
     res = s.dispatch("remote.fetch_all", name=name, **more)
     assert res.status is Status.SUCCESS, res.errors
     (row,) = res.value.to_pylist()
@@ -147,21 +76,21 @@ def test_the_reader_s_feature_is_planned_for_the_runtime(s):
         ({"name": "orders.csv", "json": {"records": "a"}}, "INVALID_PARAMS"),
     ],
 )
-def test_what_files_refuses_while_planning_downloads_nothing(s, params, code):
+def test_what_files_refuses_while_planning_downloads_nothing(s, box, params, code):
     res = s.dispatch("remote.fetch_all", **params)
-    assert res.errors[0].code == code and Get.got == 0
+    assert res.errors[0].code == code and box.downloaded == []
 
 
-def test_a_file_that_cannot_be_read_names_it_not_its_text(s, monkeypatch):
-    monkeypatch.setattr(Get, "data", b"id,amount\n1,secret-9f2,extra\n")
+def test_a_file_that_cannot_be_read_names_it_not_its_text(s, box):
+    box.files["orders.csv"] = b"id,amount\n1,secret-9f2,extra\n"
     res = s.dispatch("remote.fetch_all", name="orders.csv")
     error = res.errors[0]
     assert "orders.csv" in error.message and "secret-9f2" not in str(res.errors)
 
 
-def test_a_write_the_lake_refuses_says_what_set_the_level(s):
+def test_a_write_the_lake_refuses_says_what_set_the_level(s, box):
     s.dispatch("storage.create", scope="sales", kind="lake", classification="internal")
     res = s.dispatch("remote.fetch_all", name="orders.csv", to="sales.orders")
     error = res.errors[0]
     assert error.code == "CLASSIFICATION_BLOCKED" and "the remote box" in error.hint
-    assert Get.got == 0
+    assert box.downloaded == []

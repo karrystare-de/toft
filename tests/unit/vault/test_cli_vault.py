@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import builtins
 import getpass
-import importlib
 import json
 import sys
 from collections.abc import Callable
@@ -16,8 +15,7 @@ import pytest
 import toft_echo
 from toft import modules
 from toft.cli import main
-from toft.testing import MemorySecrets, inline_session
-from toft.vault.configs import VaultConfig
+from toft.testing import MemorySecrets, inline_commands
 
 from .conftest import SECRET
 
@@ -40,22 +38,7 @@ def secrets(run, monkeypatch) -> MemorySecrets:
     (the root conftest's keyring keeps nothing)."""
     assert run("tenant", "create", "acme")[0] == 0
     monkeypatch.setattr(modules, "MODULES", (*modules.MODULES, toft_echo.MODULE))
-    store = MemorySecrets()
-    cli_main = importlib.import_module("toft.cli.main")  # the module: the package's main is
-    real = cli_main.runner_for  # the function
-
-    def runner_for(needs_tenant, args):
-        if not needs_tenant:
-            return real(needs_tenant, args)
-        return inline_session(
-            args.tenant or "acme",
-            modules=(toft_echo.MODULE,),
-            environment=args.environment,
-            vault=VaultConfig(secret_store=store),
-        )
-
-    monkeypatch.setattr(cli_main, "runner_for", runner_for)
-    return store
+    return inline_commands(monkeypatch, toft_echo.MODULE)
 
 
 def tty(monkeypatch, on: bool = True) -> None:

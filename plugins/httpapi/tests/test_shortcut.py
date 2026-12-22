@@ -14,9 +14,9 @@ from toft import modules
 from toft.contracts import Status
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
-from toft.testing import inline_session, plan_of
+from toft.testing import failed, inline_session, ok, plan_of
 
-from .conftest import SECRET, add_http, failed, ok
+from .conftest import SECRET, add_http
 from .fakes import FakeAnswer, answer
 
 

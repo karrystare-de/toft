@@ -14,7 +14,10 @@ Its vault keeps secrets in a `MemorySecrets`, never the OS keyring; `add_profile
 profile through `vault.add`, as a person would. `folder_link` and `remove_folder_link` make
 and remove a link to a folder, as a test of a planted link needs, on every system. `run_cli`
 runs the CLI in the test's process, as a terminal or not; `answer_prompts` types a terminal's
-answers, and `row_ids` reads a printed table's ids. `refused_imports` makes packages
+answers, and `row_ids` reads a printed table's ids. `tenant_cli` gives a plugin's CLI tests a
+tenant and commands that run in inline sessions. `ok` and `failed` assert a call's result.
+`RemoteBox` is a plugin with files somewhere else, for tests of a download and a shortcut, and
+the smallest example of one. `refused_imports` makes packages
 missing for a block, as a runtime without a plugin's driver has them.
 """
 
@@ -23,18 +26,38 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, ClassVar, Literal, Protocol
 
 from toft import modules as known_modules
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.classification import Classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_tenant_name
+from toft.core.params import Params
 from toft.core.tenant import read_tenants, toft_home
-from toft.dispatch import HandlerContext, ModuleSpec, Plan
+from toft.dispatch import (
+    Delivery,
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Plan,
+    Planner,
+    RemoteFile,
+    Request,
+)
 from toft.dispatch._inline import InlineExecutor
+from toft.dispatch.downloads import DownloadInto, would_write
 from toft.dispatch.explain import Explain
+from toft.dispatch.fetch import Ask
+from toft.dispatch.files import ReadOptions
 from toft.session import Session, TenantCommands
 
 EXECUTOR_MODULE = "runtimes"
@@ -155,6 +178,59 @@ def run_cli(
     code = main(list(argv))
     out, err = capsys.readouterr()
     return code, out, err
+
+
+def inline_commands(monkeypatch: Any, *modules: ModuleSpec) -> MemorySecrets:
+    """Run each of the CLI's commands on a tenant in an inline session with `modules`. The
+    sessions share the memory store returned, as a person's commands share the OS keyring."""
+    import importlib
+
+    store = MemorySecrets()
+    commands = importlib.import_module("toft.cli.main")  # the module: the package's main is
+    real = commands.runner_for  # the function
+
+    def runner_for(needs_tenant: bool, args: Any) -> Any:
+        if not needs_tenant:
+            return real(needs_tenant, args)
+        configs = _with_memory_store({}, known_modules.MODULES, store)
+        return inline_session(
+            args.tenant or "acme", modules=modules, environment=args.environment, **configs
+        )
+
+    monkeypatch.setattr(commands, "runner_for", runner_for)
+    return store
+
+
+type TenantCli = Callable[..., tuple[int, str, str]]
+
+
+def tenant_cli(capsys: Any, monkeypatch: Any, *modules: ModuleSpec) -> TenantCli:
+    """`cli(*argv, tty=False)` on a new tenant acme, for a plugin's `cli` fixture: the exit
+    code, stdout and stderr of a command that runs with `modules` (`inline_commands`), stdin and
+    stdout a terminal when `tty`."""
+    code, out, err = run_cli(("tenant", "create", "acme"), capsys, monkeypatch)
+    assert code == 0, out + err
+    inline_commands(monkeypatch, *modules)
+
+    def cli(*argv: str, tty: bool = False) -> tuple[int, str, str]:
+        whole = argv if argv[:1] == ("_complete",) else ("--tenant", "acme", *argv)
+        return run_cli(whole, capsys, monkeypatch, tty=tty)
+
+    return cli
+
+
+def ok(result: ExecutionResult) -> ExecutionResult:
+    """`result`, which is a success."""
+    assert result.status is Status.SUCCESS, result.errors
+    return result
+
+
+def failed(result: ExecutionResult, code: str) -> Issue:
+    """The one error of `result`, which failed with `code` and a hint."""
+    assert result.status is Status.FAILED, result
+    (error,) = result.errors
+    assert error.code == code and error.hint, error
+    return error
 
 
 def answer_prompts(monkeypatch: Any, *typed: str) -> list[str]:
@@ -278,14 +354,14 @@ def _with_modules(
 
 
 def _with_memory_store(
-    configs: dict[str, ModuleConfig], specs: Sequence[ModuleSpec]
+    configs: dict[str, ModuleConfig], specs: Sequence[ModuleSpec], store: Secrets | None = None
 ) -> dict[str, ModuleConfig]:
-    """`configs`, with a vault config whose store is a new `MemorySecrets` when none is given
-    (a vault config given is the caller's: its store, or the OS keyring when it names none)."""
+    """`configs`, with a vault config that keeps its secrets in `store` (a new `MemorySecrets`)
+    when none is given (a vault config given is the caller's: its store, or the OS keyring when
+    it names none)."""
     vault = next((s for s in specs if s.name == VAULT_MODULE), None)
     if vault is not None and VAULT_MODULE not in configs:
-        store: Secrets = MemorySecrets()
-        configs[VAULT_MODULE] = vault.config_cls(secret_store=store)  # type: ignore[call-arg]
+        configs[VAULT_MODULE] = vault.config_cls(secret_store=store or MemorySecrets())  # type: ignore[call-arg]
     return configs
 
 
@@ -317,3 +393,102 @@ def add_profile(
         .raise_for_error()
         .report
     )
+
+
+# -- a plugin with files somewhere else --------------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class BoxParams(Params):
+    name: str = field(metadata={"help": "The file in the box, or a pattern."})
+
+
+@dataclass(frozen=True, kw_only=True)
+class BoxDownloadParams(BoxParams, DownloadInto):
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
+class BoxFetchParams(BoxParams, ReadOptions):
+    pass
+
+
+class RemoteBox:
+    """A plugin, `remote`, whose files are in a box: `remote.download` puts them into a scope,
+    and `remote.fetch_*` reads one as rows, a shortcut that only names its download. A test
+    fills `files` (name to bytes), sets their `level`, and reads which were `downloaded`.
+    `module` is what a session registers. `refused` is a name the download's plan refuses."""
+
+    refused = "refused.csv"
+
+    def __init__(self, level: Classification = Classification.INTERNAL, **files: bytes) -> None:
+        self.files: dict[str, bytes] = dict(files)
+        self.level = level
+        self.downloaded: list[str] = []
+        mine = {"box": self}
+        download = type("BoxDownload", (_BoxDownload,), mine)
+        fetch = type("BoxFetch", (_BoxFetch,), {"__doc__": _BoxFetch.__doc__, **mine})
+        self.module = ModuleSpec("remote", FetchConfig, (download, *fetch.verbs()))
+
+    def matches(self, name: str) -> list[str]:
+        """The files `name` is or matches."""
+        return [name] if name in self.files else [n for n in self.files if fnmatchcase(n, name)]
+
+
+class _BoxDownload(Handler):
+    """Download the files `name` matches."""
+
+    name = "remote.download"
+    module = "remote"
+    params_cls = BoxDownloadParams
+    safety_tier = "S1"
+    runs_in = "runtime"
+    box: ClassVar[RemoteBox]
+
+    @classmethod
+    def plan(cls, params: BoxDownloadParams, planner: Planner) -> None:
+        if params.name == cls.box.refused:
+            raise HandlerError(ErrorCategory.INVALID_INPUT, "REMOTE_REFUSED", "no", "Another.")
+        planner.download_targets(params, classification=cls.box.level, level_from="the remote box")
+
+    def on_handle(self, request: Request) -> Outcome:
+        names = self.box.matches(request.params.name)
+        if request.params.dry_run:
+            return Outcome(report={"dry_run": True, "would_write": would_write(request, names)})
+        delivery = Delivery(self.context, request, classification=self.box.level)
+        delivery.refuse_many(names)  # before the first byte
+        for name in names:
+            self.box.downloaded.append(name)
+            staged = delivery.staging()
+            with staged.open("wb") as sink:
+                sink.write(self.box.files[name])
+            delivery.put(staged, name)
+        return Outcome(report={"files_read": len(names), "dry_run": False}, metrics={"sent": 7})
+
+
+class _BoxFetch(FetchHandler):
+    """Read one of the box's files as rows."""
+
+    module = "remote"
+    source_cls = BoxFetchParams
+    box: ClassVar[RemoteBox]
+
+    def batches(self, params: BoxFetchParams, context: HandlerContext) -> Iterator[Any]:
+        raise AssertionError("a shortcut's file is read by files.fetch_*")
+
+    @classmethod
+    def remote_file(cls, params: BoxFetchParams) -> RemoteFile:
+        return RemoteFile(
+            download="remote.download",
+            source={"name": params.name},
+            name=params.name,
+            options=params,
+        )
+
+    @classmethod
+    def planned_classification(cls, params: BoxFetchParams, ask: Ask) -> Classification:
+        return cls.box.level
+
+    @classmethod
+    def classification_origin(cls, params: BoxFetchParams, ask: Ask) -> str:
+        return "the remote box"

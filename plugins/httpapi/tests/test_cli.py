@@ -3,10 +3,11 @@ param asked for in a terminal, and `--json`."""
 
 from __future__ import annotations
 
-import builtins
 import json
 
 import pytest
+
+from toft.testing import answer_prompts
 
 from .conftest import BASE, SECRET
 from .fakes import answer
@@ -75,9 +76,7 @@ def test_profiles_complete_and_the_hidden_operation_is_not_listed(cli, crm):
 
 def test_a_missing_param_is_asked_for_in_a_terminal(cli, server, crm, monkeypatch):
     server.on("/base/o", answer([{"id": 1}]))
-    asked: list[str] = []
-    typed = iter(["crm", "/o"])
-    monkeypatch.setattr(builtins, "input", lambda prompt="": asked.append(prompt) or next(typed))
+    asked = answer_prompts(monkeypatch, "crm", "/o")
     code, out, err = cli("httpapi", "fetch-all", tty=True)
     assert code == 0, out + err
     assert [p.split(" ")[0] for p in asked] == ["profile", "path"]

@@ -25,10 +25,10 @@ from cryptography.x509.oid import NameOID
 
 import toft_httpapi
 from toft.core.tenant import toft_home
-from toft.testing import inline_session
+from toft.testing import failed, inline_session, ok
 from toft_httpapi.configs import HttpApiConfig
 
-from .conftest import SECRET, add_http, failed, ok
+from .conftest import SECRET, add_http
 
 FAST = {"retries": 0, "timeout_s": 10}
 

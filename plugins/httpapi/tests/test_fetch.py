@@ -13,10 +13,10 @@ from toft.contracts import Status
 from toft.core.config import ConnectorConfig, ModuleConfig
 from toft.core.errors import HandlerError
 from toft.dispatch import ModuleSpec, connector_schema_handler
-from toft.testing import add_profile, inline_session, plan_of
+from toft.testing import add_profile, failed, inline_session, ok, plan_of
 from toft_httpapi.configs import HttpApiConfig
 
-from .conftest import SECRET, add_http, failed, ok
+from .conftest import SECRET, add_http
 from .fakes import answer
 
 ORDERS = [
