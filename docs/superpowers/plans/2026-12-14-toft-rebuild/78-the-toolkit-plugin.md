@@ -1,20 +1,17 @@
-# 78: The toolkit plugin and the Tools screen
+# 78: The toolkit plugin
 
 **What to build:** toft runs every kit that fits a flow as an operation of its own,
 `toolkit.<kit>` (`toft toolkit csvdoctor landing in/orders.csv --to-scope clean`): storage
 reads its inputs and moves its outputs into place, a vault profile fills its config, and it
 runs in main when main has its dependencies, otherwise as a job. The `toolkit` plugin also
-keeps the toolkit's catalog operations, and the console's Tools screen (screen 26) lists every
-operation and kit with a run form and its presets.
+keeps the toolkit's catalog operations. Its screen is ticket 101.
 
-**Blocked by:** 67 Mockups: lakes, queries, pipelines, tools, 68 Re-run and presets, 77 The kit
-interface in the toolkit
+**Blocked by:** 77 The kit interface in the toolkit
 
 **Status:** ready-for-agent
 
 **Design:** "How toft runs a kit", "The main notebook's kits", "Special file handling is a
-kit", "The toolkit plugin (`toft-toolkit`)", "The plugin catalog", "Catalogs", "Screens",
-"Console QoL"
+kit", "The toolkit plugin (`toft-toolkit`)", "The plugin catalog", "Catalogs"
 
 **Port from:** debox plan Task 33; the old catalog operations at
 `git show dc3289409f21:src/debox/toolkit/`, and debox `toolkit/src/debox_kit/` at 1291f13.
@@ -51,11 +48,9 @@ kit", "The toolkit plugin (`toft-toolkit`)", "The plugin catalog", "Catalogs", "
       extras are declared in the root `[tool.uv] conflicts`, storage accepts
       `toolkit[<kit>]` for every kit `runtimes.plugins` lists, and
       `toft runtimes install NAME --kit fixedwidth` works.
-- [ ] Screen 26 lists every operation (`Dispatcher.operations`) and every kit, each with a run
-      form built from its typed params (`params.describe`) with the CLI's defaults, required
-      fields and hints; submitting it is a recorded run (or job) that opens on screen 28, and
-      a kit that is not ready shows its standalone hint instead of a form.
-- [ ] Screen 26 shows the presets saved for each operation or kit, runs one, and saves a
-      form's params as a preset (`runs.preset_save`); loading the screen records no run.
-- [ ] Matches the approved mockup (ticket 67).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22: the Tools screen (screen 26) is now ticket 101, so this plugin waits for neither
+  the mockups nor presets (ticket 68), which only the screen uses.

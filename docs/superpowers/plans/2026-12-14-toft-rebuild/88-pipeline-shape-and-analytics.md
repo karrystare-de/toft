@@ -5,7 +5,7 @@ roll-ups, `pivot`, `unpivot` and `explode`, window analytics (ranks, lag and lea
 totals, moving averages), `ratio_to_total`, `pct_change` and compound growth. Each is a saved
 step and a direct function, compiled to DuckDB SQL.
 
-**Blocked by:** 86 Pipeline: core steps and sources
+**Blocked by:** 86 Pipeline: core steps
 
 **Status:** ready-for-agent
 

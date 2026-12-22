@@ -13,6 +13,8 @@ tickets build all of it, in the phases of the design's "Build order".
   ticket can be done by an agent.
 - Each ticket's file holds its acceptance criteria and its `Status` (see
   `docs/agents/issue-tracker.md`). The breakdown was approved on 2026-12-17.
+- **Split on 2026-12-22 (owner):** 72, 78, 85 and 86 were each two pieces of work. They keep
+  their numbers for the part other tickets wait for; the rest is 100 to 103, listed after them.
 
 ## Phase 1: foundation
 
@@ -104,27 +106,31 @@ tickets build all of it, in the phases of the design's "Build order".
 | 69 | [The Lakes screen](2026-12-14-toft-rebuild/69-the-lakes-screen.md) | 34, 46, 67 | Screen 19: lakes and the table page (schema, stats, notes, contract, history). |
 | 70 | [db: engines, connector schema, probe, list, show](2026-12-14-toft-rebuild/70-db-engines-connector-schema-probe-list-show.md) | 19, 21, 23, 27 | debox plan Task 25. |
 | 71 | [db: `fetch_*` and `download`](2026-12-14-toft-rebuild/71-db-fetch-and-download.md) | 31, 70 | debox plan Task 26. |
-| 72 | [The query plugin and the Queries screen](2026-12-14-toft-rebuild/72-the-query-plugin-and-the-queries-screen.md) | 67, 71 | debox plan Task 27, plus screen 21: library, editor and results grid. |
+| 72 | [The query plugin](2026-12-14-toft-rebuild/72-the-query-plugin.md) | 71 | debox plan Task 27. |
+| 100 | [The Queries screen](2026-12-14-toft-rebuild/100-the-queries-screen.md) | 46, 67, 72 | Screen 21: library, editor and results grid. |
 | 73 | [The lookups plugin](2026-12-14-toft-rebuild/73-the-lookups-plugin.md) | 23, 27 | debox plan Task 28. |
 | 74 | [The httpapi plugin](2026-12-14-toft-rebuild/74-the-httpapi-plugin.md) | 19, 21, 23, 27, 31, 35, 73 | debox plan Task 29. |
 | 75 | [The transfer plugin](2026-12-14-toft-rebuild/75-the-transfer-plugin.md) | 19, 21, 23, 27, 35 | debox plan Task 30. |
 | 76 | [The mail plugin](2026-12-14-toft-rebuild/76-the-mail-plugin.md) | 19, 21, 23, 27, 35 | debox plan Task 31. |
 | 77 | [The kit interface in the toolkit](2026-12-14-toft-rebuild/77-the-kit-interface-in-the-toolkit.md) | 40, 44 | debox plan Task 32. |
-| 78 | [The toolkit plugin and the Tools screen](2026-12-14-toft-rebuild/78-the-toolkit-plugin-and-the-tools-screen.md) | 67, 68, 77 | debox plan Task 33, plus screen 26: every operation and kit with a run form and presets. |
+| 78 | [The toolkit plugin](2026-12-14-toft-rebuild/78-the-toolkit-plugin.md) | 77 | debox plan Task 33. |
+| 101 | [The Tools screen](2026-12-14-toft-rebuild/101-the-tools-screen.md) | 46, 67, 68, 78 | Screen 26: every operation and kit with a run form and presets. |
 | 79 | [The backup plugin](2026-12-14-toft-rebuild/79-the-backup-plugin.md) | 49 | debox plan Task 35, with backups on screen 33. |
 | 80 | [Pipeline: plugin and expression DSL](2026-12-14-toft-rebuild/80-pipeline-plugin-and-expression-dsl.md) | 33 | debox plan Task 36. |
 | 81 | [Pipeline: document model and op registry](2026-12-14-toft-rebuild/81-pipeline-document-model-and-op-registry.md) | 80 | debox plan Task 37. |
 | 82 | [Pipeline: the catalog](2026-12-14-toft-rebuild/82-pipeline-the-catalog.md) | 13, 81 | debox plan Task 38, with documents and revisions as catalog rows and no folder. |
 | 83 | [Pipeline: the runner](2026-12-14-toft-rebuild/83-pipeline-the-runner.md) | 82 | debox plan Task 39: step files in the temp scope, dry run on 1,000 rows, a failed run keeps nothing, and the run stays in main when every step can. |
 | 84 | [Pipeline: builder API and direct functions](2026-12-14-toft-rebuild/84-pipeline-builder-api-and-direct-functions.md) | 83 | debox plan Task 40. |
-| 85 | [Pipeline: handlers, run plan, CLI and the Pipelines screen](2026-12-14-toft-rebuild/85-pipeline-handlers-run-plan-cli-and-the-pipelines-screen.md) | 28, 67, 73, 84 | debox plan Task 41, plus screen 22: list, step diagram and runs per step. |
-| 86 | [Pipeline: core steps and sources](2026-12-14-toft-rebuild/86-pipeline-core-steps-and-sources.md) | 36, 71, 72, 74, 85 | debox plan Task 42. |
-| 87 | [Pipeline: `merge` writes](2026-12-14-toft-rebuild/87-pipeline-merge-writes.md) | 86 | debox plan Task 44. |
+| 85 | [Pipeline: handlers, run plan and CLI](2026-12-14-toft-rebuild/85-pipeline-handlers-run-plan-and-cli.md) | 28, 73, 84 | debox plan Task 41. |
+| 102 | [The Pipelines screen](2026-12-14-toft-rebuild/102-the-pipelines-screen.md) | 46, 67, 85 | Screen 22: list, step diagram and runs per step. |
+| 86 | [Pipeline: core steps](2026-12-14-toft-rebuild/86-pipeline-core-steps.md) | 84 | debox plan Task 42: the steps that reshape rows. |
+| 103 | [Pipeline: sources](2026-12-14-toft-rebuild/103-pipeline-sources.md) | 36, 71, 72, 74, 85 | debox plan Task 42: database, API and file sources, with saved queries pinned. |
+| 87 | [Pipeline: `merge` writes](2026-12-14-toft-rebuild/87-pipeline-merge-writes.md) | 83 | debox plan Task 44. |
 | 88 | [Pipeline: shape and analytics](2026-12-14-toft-rebuild/88-pipeline-shape-and-analytics.md) | 86 | debox plan Task 45. |
-| 89 | [Pipeline: slices and variables](2026-12-14-toft-rebuild/89-pipeline-slices-and-variables.md) | 86 | debox plan Task 46. |
+| 89 | [Pipeline: slices and variables](2026-12-14-toft-rebuild/89-pipeline-slices-and-variables.md) | 85, 86, 103 | debox plan Task 46. |
 | 90 | [Pipeline: JSON steps](2026-12-14-toft-rebuild/90-pipeline-json-steps.md) | 86 | debox plan Task 47. |
 | 91 | [Pipeline: XML steps](2026-12-14-toft-rebuild/91-pipeline-xml-steps.md) | 86 | debox plan Task 48. |
-| 92 | [Pipeline: its own runtime, as one job](2026-12-14-toft-rebuild/92-pipeline-its-own-runtime-as-one-job.md) | 28, 30, 86 | debox plan Task 49: a pipeline with a step main can't run goes to its own runtime as one job. |
+| 92 | [Pipeline: its own runtime, as one job](2026-12-14-toft-rebuild/92-pipeline-its-own-runtime-as-one-job.md) | 28, 30, 85, 103 | debox plan Task 49: a pipeline with a step main can't run goes to its own runtime as one job. |
 
 ## Phase 5: safety and global
 
@@ -135,7 +141,7 @@ tickets build all of it, in the phases of the design's "Build order".
 | 95 | [Promote](2026-12-14-toft-rebuild/95-promote.md) | 13, 37, 51, 68, 72, 82, 94 | The `tenants` module's gateway; promote scans for the word list, credentials, emails, IPs and hostnames, lists findings in a dry run and copies to personal only with `confirm=True`, leaving no tenant trace; screen 31. |
 | 96 | [The global view](2026-12-14-toft-rebuild/96-the-global-view.md) | 65, 95 | Screen 34: each level's facts (created, last active, status, storage, counts) and trends, and the global schedule showing tenants as busy only. |
 | 97 | [The vault screen and copy without showing](2026-12-14-toft-rebuild/97-the-vault-screen-and-copy-without-showing.md) | 19, 46, 93 | `vault.copy` copies a secret kept out of clipboard history, cleared after 30 s and logged by name; screen 30 never shows a value. |
-| 98 | [Use here: personal items in a tenant](2026-12-14-toft-rebuild/98-use-here-personal-items-in-a-tenant.md) | 51, 68, 72, 78, 82 | A personal query, pipeline, preset, template or kit is copied into the tenant ("Use here"), linked `derived_from` the original; the tenant's runs then use the copy only. |
+| 98 | [Use here: personal items in a tenant](2026-12-14-toft-rebuild/98-use-here-personal-items-in-a-tenant.md) | 51, 68, 72, 78, 85, 100, 101, 102 | A personal query, pipeline, preset, template or kit is copied into the tenant ("Use here"), linked `derived_from` the original; the tenant's runs then use the copy only. |
 
 ## Finish
 
