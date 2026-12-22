@@ -1,7 +1,7 @@
 """Runs a pipeline document, step by step, with no step's rows held in memory.
 
 Each step's rows are a Parquet file, `<step-id>.parquet`, in the run's temp scope; memory holds
-only what a later step needs to know of it (`_Kept`). A source brings its rows in through its
+only what a later step needs to know of it (`_Output`). A source brings its rows in through its
 own operation, which streams them into the file (`fetch_all`'s `to_parquet`); an SQL step's
 file is written by the run's DuckDB as it reads its inputs' files; and a write gives the file
 to `dataset.write`. All of it are children of the one call that runs the pipeline, so a run in
@@ -13,8 +13,8 @@ tables are not one transaction: those before a failure stay, and the error says 
 
 No report, warning or error holds a variable's value, a literal of an expression or a source's
 credential. A dry run's sample rows, and the rows a contract found wrong, are in the report
-only: the operation that gives it keeps them out of run history (`history_keys`), and the
-outcome's level is the strictest of what the report shows.
+only, under `samples` and `verdicts`: the operation that gives it keeps those out of run
+history (`history_keys`), and the outcome's level is the strictest of what the report shows.
 
 Light: DuckDB is imported by `types/duckdb`, when a run starts."""
 
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -33,18 +33,17 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import ident
 from toft.dispatch.calls import own_temp
 from toft.dispatch.dispatcher import unexpected_error
-from toft.dispatch.handler import HandlerContext, Outcome, Request, child_result
+from toft.dispatch.handler import HandlerContext, Outcome, Request
+from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, Step
-from toft_pipeline.ops import OPS, Call, Input, Op, OpKind
+from toft_pipeline.ops import OPS, Call, Input, Op, OpKind, StepFile, child_call, file_name
 from toft_pipeline.validation import read_args, variable_kinds
 
 if TYPE_CHECKING:
     from toft_pipeline.types.duckdb.engine import StepRows
 
 SAMPLE_ROWS = 5  # of each step's, in a dry run's report
-CONTRACT_FAILED = "CONTRACT_FAILED"
-_SHOWN_WRITES = 10  # the most an error's hint names
 
 
 def run_pipeline(
@@ -60,10 +59,13 @@ def run_pipeline(
     tests each write's contract all the same.
 
     A document that may not run is refused here, before a row is read. After that the outcome
-    says how it went: its report has the pipeline's `name`, `dry_run`, `steps` (each one's id,
-    op, rows, columns with their types, seconds, findings and error; in a dry run a `sample`),
-    `failed` (the id of the first step that failed), `variables` (each one's name and kind)
-    and `writes` (each one's step, table, version and rows)."""
+    says how it went: its report has the pipeline's `name`, `dry_run`, `steps`
+    (`report.StepLine`: each one's id, op, rows, columns with their types, `first_rows`,
+    seconds, findings and error), `failed` (the id of the first step that failed), `variables`
+    (each one's name and kind), `writes` (`report.Write`: each one's step, table, version and
+    rows), `samples` (in a dry run the first rows of each step, by its id) and `verdicts` (all
+    that a write's contract said, each with its `step` and `first_rows`). Only the last two
+    hold rows."""
     document.validate()
     kinds = variable_kinds(document.vars)
     _refuse_lists(kinds)
@@ -91,20 +93,40 @@ class _Runnable:
     args: Any
 
     @property
+    def id(self) -> str:
+        return self.step.id
+
+    @property
     def name(self) -> str:
-        return f"step `{self.step.id}` ({self.op.name})"
+        return f"step `{self.id}` ({self.op.name})"
+
+    def call(self, rows: StepFile | None = None, cap: int | None = None) -> Call:
+        return child_call(self.id, self.op, self.args, rows=rows, cap=cap)
 
 
 @dataclass(frozen=True)
-class _Kept:
-    """All that memory holds of a step that ran: its file in the temp scope, its columns with
-    their DuckDB types, how many rows, their level and the step that level came in with."""
+class _Output:
+    """All that memory holds of a step's rows: their file in the temp scope with their level,
+    their columns with their DuckDB types, and how many there are. `first_rows` is the dry
+    run's cap when it cut a source they come from."""
 
-    file: str
+    file: StepFile
     columns: Mapping[str, str]
-    rows: int
-    level: Classification
-    level_from: str
+    count: int
+    first_rows: int | None = None
+
+
+@dataclass(frozen=True)
+class _Ran:
+    """How a step went. `output` is what the steps after it take, None when it has none;
+    `count` the rows its line gives; `verdicts` all that its contract said; `wrote` its write,
+    when that was committed, and `error` why it failed, which can be both."""
+
+    output: _Output | None = None
+    count: int | None = None
+    verdicts: Sequence[Mapping[str, Any]] = ()
+    wrote: report.Write | None = None
+    error: Issue | None = None
 
 
 def _refuse_lists(kinds: Mapping[str, VariableKind]) -> None:
@@ -121,11 +143,12 @@ def _refuse_lists(kinds: Mapping[str, VariableKind]) -> None:
 def _runnable(step: Step) -> _Runnable:
     op = OPS[step.op]
     ready = _Runnable(step, op, read_args(op, step))
-    if op.select is None and op.call is None:
+    if op.kind not in _RUNNERS or (op.select is None and op.call is None):
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
             "STEP_NOT_RUNNABLE",
-            f"{ready.name}: this toft can save a pipeline with this step, and not run it yet",
+            f"{ready.name}: this toft can save a pipeline with a `{op.kind}` step like it, and "
+            "not run it yet",
             "Run a pipeline without it, or a newer toft.",
         )
     return ready
@@ -140,15 +163,18 @@ class _Run:
         request: Request,
         document: PipelineDocument,
         kinds: Mapping[str, VariableKind],
-        held: StepRows,
+        db: StepRows,
         cap: int | None,
     ) -> None:
         self.context, self.request, self.document = context, request, document
-        self.kinds, self.held, self.cap = kinds, held, cap
+        self.kinds, self.db, self.cap = kinds, db, cap
         self.dry_run = cap is not None
-        self.kept: dict[str, _Kept] = {}
-        self.lines: list[dict[str, Any]] = []
-        self.writes: list[dict[str, Any]] = []
+        self.outputs: dict[str, _Output] = {}  # by the step's id
+        self.lines: list[report.StepLine] = []
+        self.writes: list[report.Write] = []
+        self.samples: dict[str, list[dict[str, Any]]] = {}
+        self.verdicts: list[dict[str, Any]] = []
+        self.cut: list[str] = []  # the sources a dry run read no further than its cap
         self.warnings: list[Issue] = []
         self.errors: list[Issue] = []
         self.artifacts: list[str] = []
@@ -156,158 +182,157 @@ class _Run:
 
     def outcome(self, steps: Sequence[_Runnable]) -> Outcome:
         for ready in steps:
-            if not self._go(ready):
+            if not self._run_step(ready):
                 break
-        failed = next((line["id"] for line in self.lines if line["error"] is not None), None)
+        if self.cap is not None and self.cut:
+            self.warnings.append(report.first_rows_only(self.cut, self.cap))
         return Outcome(
             status=Status.FAILED if self.errors else Status.SUCCESS,
             report={
                 "name": self.document.name,
                 "dry_run": self.dry_run,
-                "steps": self.lines,
-                "failed": failed,
+                "steps": [line.to_dict() for line in self.lines],
+                "failed": next((line.id for line in self.lines if line.error is not None), None),
                 "variables": [
                     {"name": name, "kind": str(kind)} for name, kind in sorted(self.kinds.items())
                 ],
-                "writes": self.writes,
+                "writes": [write.to_dict() for write in self.writes],
+                "samples": self.samples,
+                "verdicts": self.verdicts,
             },
             warnings=tuple(self.warnings),
             errors=tuple(self.errors),
             metrics={
-                "steps": sum(line["error"] is None for line in self.lines),
-                "rows": sum(write["rows"] for write in self.writes),
+                "steps": sum(line.error is None for line in self.lines),
+                "rows": sum(write.rows for write in self.writes),
             },
             classification=strictest(*self.levels) if self.levels else None,
             artifacts=tuple(dict.fromkeys(self.artifacts)),
         )
 
-    def _go(self, ready: _Runnable) -> bool:
-        """Run a step and add its line to the report; whether the run goes on. A step's failure
-        ends here, whatever it is, as the report must still say what was written before it.
-        Ctrl-C goes on: the run is recorded cancelled, with its writes under it."""
-        line: dict[str, Any] = {
-            "id": ready.step.id,
-            "op": ready.op.name,
-            "rows": None,
-            "columns": None,
-            "seconds": None,
-            "findings": [],
-            "error": None,
-        }
-        self.lines.append(line)
-        start, issue = time.perf_counter(), None
-        try:
-            kept = self._run(ready, line)
-            self._show(ready, kept, line)
-        except HandlerError as exc:
-            issue = Issue.from_error(exc)
-        except Exception as exc:
-            issue = unexpected_error(self.request.run_id, self.request.operation, exc)
-        finally:
-            line["seconds"] = round(time.perf_counter() - start, 3)
-        if issue is None:
-            return True
-        line["error"] = {"code": issue.code, "message": issue.message}
-        self.errors.append(self._said(ready, issue))
-        # a dry run is for finding all that is wrong: a failed contract wrote nothing and
-        # changed no row, so the steps after it can be tried
-        return self.dry_run and issue.code == CONTRACT_FAILED
+    def _run_step(self, ready: _Runnable) -> bool:
+        """Run a step and add what the report says of it; whether the run goes on. A step's
+        failure ends here, whatever it is, as the report must still say what was written before
+        it. Ctrl-C goes on: the run is recorded cancelled, with its writes under it.
 
-    def _said(self, ready: _Runnable, issue: Issue) -> Issue:
-        """A step's error as the run's: it names the step, and what was written before it."""
-        hint = issue.hint or ""
-        if self.writes and not self.dry_run:
-            shown = [f"{w['table']} version {w['version']}" for w in self.writes[:_SHOWN_WRITES]]
-            more = len(self.writes) - len(shown)
-            shown += [f"{more} more"] if more else []
-            hint = f"Written before it, and kept: {', '.join(shown)}. {hint}"
-        return dataclasses.replace(
-            issue, message=f"{ready.name}: {issue.message}", hint=hint.strip() or None
+        A dry run is for finding all that is wrong, so it goes on after a write that is refused,
+        whatever refused it: that changed no table, and the steps after it take the rows it was
+        given. After any other step that fails there are no rows to go on with."""
+        start = time.perf_counter()
+        try:
+            ran = _RUNNERS[ready.op.kind](self, ready, [self.outputs[i] for i in ready.step.inputs])
+            if self.dry_run and ran.error is None:
+                self.samples[ready.id] = self.db.sample(ready.id, SAMPLE_ROWS)
+        except HandlerError as exc:
+            ran = _Ran(error=Issue.from_error(exc))
+        except Exception as exc:
+            error = unexpected_error(self.request.run_id, self.request.operation, exc)
+            ran = _Ran(error=error)
+        self._report(ready, ran, round(time.perf_counter() - start, 3))
+        return ran.error is None or (self.dry_run and ran.output is not None)
+
+    def _report(self, ready: _Runnable, ran: _Ran, seconds: float) -> None:
+        """Keep a step's output for the steps after it, and say in the report how it went."""
+        output, error = ran.output, ran.error
+        first_rows = None
+        if output is not None:
+            self.outputs[ready.id] = output
+            self.levels.append(output.file.level)
+            first_rows = output.first_rows
+        self.lines.append(
+            report.StepLine(
+                ready.id,
+                ready.op.name,
+                seconds,
+                rows=ran.count,
+                columns=None if output is None else output.columns,
+                first_rows=first_rows,
+                findings=report.findings(ran.verdicts),
+                error=error,
+            )
         )
+        self.verdicts += [
+            {"step": ready.id, "first_rows": first_rows, **json_value(v)} for v in ran.verdicts
+        ]
+        if error is not None:
+            error = report.of_step(error, ready.name, first_rows)
+            if not self.dry_run:
+                error = report.with_writes(error, self.writes, ran.wrote)
+            self.errors.append(error)
+        if ran.wrote is not None:
+            self.writes.append(ran.wrote)
 
     # -- a step --------------------------------------------------------------------------------
 
-    def _run(self, ready: _Runnable, line: dict[str, Any]) -> _Kept:
-        inputs = [self.kept[name] for name in ready.step.inputs]
-        if ready.op.kind is OpKind.SQL:
-            return self._select(ready, inputs)
-        if ready.op.kind is OpKind.SOURCE:
-            return self._read(ready, line)
-        return self._write(ready, inputs, line)
-
-    def _show(self, ready: _Runnable, kept: _Kept, line: dict[str, Any]) -> None:
-        """Keep what the step made for the steps after it, and say it in the report."""
-        self.kept[ready.step.id] = kept
-        self.levels.append(kept.level)
-        line.update(rows=kept.rows, columns=dict(kept.columns))
-        if self.dry_run:
-            line["sample"] = self.held.sample(ready.step.id, SAMPLE_ROWS)
-
-    def _read(self, ready: _Runnable, line: dict[str, Any]) -> _Kept:
+    def _read(self, ready: _Runnable, inputs: Sequence[_Output]) -> _Ran:
         """A source: its rows as they come, into the step's file. A dry run's cap is the rows
         it is asked for, and no row past them is taken from a source that gives more."""
-        call, file = _call_of(ready), _file_of(ready)
-        res = self._child(ready, line, call, to_parquet=file, max_rows=self.cap)
-        level = strictest(res.classification)
-        columns = self.held.show(ready.step.id, file)
-        return _Kept(file, columns, int(res.metrics["rows"]), level, ready.name)
+        call = ready.call(cap=self.cap)
+        res = self._child(ready, call)
+        error = report.child_error(res, None)
+        if error is not None:
+            return _Ran(error=error)
+        file, count = file_name(ready.id), int(res.metrics["rows"])
+        # nothing says whether a source had more than it was asked for
+        cut = count == call.params["max_rows"] and call != ready.call()
+        if cut:
+            self.cut.append(ready.name)
+        rows = StepFile(file, strictest(res.classification), ready.name)
+        columns = self.db.show(ready.id, file)
+        return _Ran(_Output(rows, columns, count, self.cap if cut else None), count)
 
-    def _select(self, ready: _Runnable, inputs: Sequence[_Kept]) -> _Kept:
+    def _select(self, ready: _Runnable, inputs: Sequence[_Output]) -> _Ran:
         """An SQL step: its SELECT over its inputs' files, into its own. Its rows are as strict
         as the strictest input."""
         assert ready.op.select is not None
         views = tuple(
-            Input(ident(name), kept.columns)
-            for name, kept in zip(ready.step.inputs, inputs, strict=True)
+            Input(ident(name), given.columns)
+            for name, given in zip(ready.step.inputs, inputs, strict=True)
         )
-        query, file = ready.op.select(ready.args, views, self.kinds), _file_of(ready)
-        rows = self.held.make(query, self.document.vars, file)
-        columns = self.held.show(ready.step.id, file)
-        level = strictest(*(kept.level for kept in inputs))
-        level_from = next((k.level_from for k in inputs if k.level is level), ready.name)
-        return _Kept(file, columns, rows, level, level_from)
+        query, file = ready.op.select(ready.args, views, self.kinds), file_name(ready.id)
+        count = self.db.make(query, self.document.vars, file)
+        columns = self.db.show(ready.id, file)
+        level = strictest(*(given.file.level for given in inputs))
+        level_from = next(
+            (given.file.level_from for given in inputs if given.file.level is level), ready.name
+        )
+        first_rows = next((given.first_rows for given in inputs if given.first_rows), None)
+        rows = StepFile(file, level, level_from)
+        return _Ran(_Output(rows, columns, count, first_rows), count)
 
-    def _write(self, ready: _Runnable, inputs: Sequence[_Kept], line: dict[str, Any]) -> _Kept:
+    def _write(self, ready: _Runnable, inputs: Sequence[_Output]) -> _Ran:
         """A write: its input's file, through the operation every other write goes through. The
-        steps after it take the rows it took."""
-        (rows,) = inputs
-        kept = dataclasses.replace(rows, columns=self.held.show(ready.step.id, rows.file))
-        self.kept[ready.step.id] = kept  # for a dry run's next steps, when its contract fails
-        res = self._child(
-            ready,
-            line,
-            _call_of(ready),
-            parquet=rows.file,
-            classification=rows.level,
-            level_from=rows.level_from,
-            dry_run=self.dry_run,
+        steps after it take the rows it took, how many of them it wrote.
+
+        One that answers with an error and what it wrote was committed: it failed after that."""
+        (given,) = inputs
+        output = dataclasses.replace(given, columns=self.db.show(ready.id, given.file.name))
+        res = self._child(ready, ready.call(given.file, self.cap))
+        wrote = None
+        if res.ok:
+            done = {name: res.report[name] for name in ("table", "version", "rows")}
+            wrote = report.Write(ready.id, **done)
+        return _Ran(
+            output,
+            None if wrote is None else wrote.rows,
+            res.report.get("verdicts", ()),
+            wrote,
+            report.child_error(res, given.file),
         )
-        done = {name: res.report[name] for name in ("table", "version", "rows")}
-        self.writes.append({"step": ready.step.id, **done})
-        self.artifacts += res.artifacts
-        return kept
 
-    def _child(
-        self, ready: _Runnable, line: dict[str, Any], call: Call, **given: Any
-    ) -> ExecutionResult:
-        """Run a step's operation as a child of the run, with what it found in the step's line;
-        its error raised, naming the child run."""
-        res = self.context.dispatch(call.operation, check=False, **call.params, **given)
-        line["findings"] = [
-            json_value(v) for v in res.report.get("verdicts", ()) if not v["passed"]
-        ]
-        if res.classification is not None:  # its findings hold rows of the target's as well
+    def _child(self, ready: _Runnable, call: Call) -> ExecutionResult:
+        """Run a step's operation as a child of the run, whose warnings, level and artifacts
+        are the run's too."""
+        res = self.context.dispatch(call.operation, check=False, **call.params)
+        if res.classification is not None:  # its verdicts hold rows of the target's as well
             self.levels.append(Classification(res.classification))
-        self.warnings += [
-            dataclasses.replace(w, message=f"{ready.name}: {w.message}") for w in res.warnings
-        ]
-        return child_result(res)
+        self.warnings += [report.of_step(w, ready.name, None) for w in res.warnings]
+        self.artifacts += res.artifacts
+        return res
 
 
-def _file_of(ready: _Runnable) -> str:
-    return f"{ready.step.id}.parquet"
-
-
-def _call_of(ready: _Runnable) -> Call:
-    assert ready.op.call is not None
-    return ready.op.call(ready.args)
+_RUNNERS: Mapping[OpKind, Callable[[_Run, _Runnable, Sequence[_Output]], _Ran]] = {
+    OpKind.SOURCE: _Run._read,
+    OpKind.SQL: _Run._select,
+    OpKind.WRITE: _Run._write,
+}

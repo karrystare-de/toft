@@ -8,7 +8,8 @@ a document's expressions are read before anything runs.
 
 It says how its steps run as well: an SQL op writes the SELECT that makes the step's rows
 (`select`), and a source or a write names the operation that brings them in or takes them out
-(`call`). `toft_pipeline.runner` does the rest, so an op never sees a row, a file or a path.
+(`call`). `child_call` adds what every source or write is told, and `toft_pipeline.runner` does
+the rest, so an op never sees a row, a file or a path.
 
 Light: main reads a document with it, with no driver."""
 
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from toft.core.classification import Classification
 from toft.core.config import Config, field_types, union_members
 from toft.core.dsl import Compiled, VariableKind
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -64,12 +66,20 @@ class Input:
 @dataclass(frozen=True)
 class Call:
     """What a source or a write step runs, as a child of the run: an operation and the params
-    the step's args give it. The runner adds its own: for a source the file its rows go to
-    (`to_parquet`) and a dry run's cap (`max_rows`); for a write the file they come from
-    (`parquet`), their level (`classification`, `level_from`) and `dry_run`."""
+    the step's args give it, which `child_call` adds the run's own to."""
 
     operation: str
     params: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class StepFile:
+    """A step's rows, as an operation of another step is told of them: their file's name in the
+    run's temp scope, their level, and what that level came in with."""
+
+    name: str
+    level: Classification
+    level_from: str
 
 
 # An SQL step's SELECT, from its args, its inputs and each variable's kind. A variable's value
@@ -99,6 +109,38 @@ class Op:
     sql: str | None = None
     select: Select | None = None
     call: Callable[[Any], Call] | None = None
+
+
+def file_name(step: str) -> str:
+    """The name of the file that holds the rows of the step with id `step`."""
+    return f"{step}.parquet"
+
+
+def child_call(
+    step: str, op: Op, args: Any, *, rows: StepFile | None = None, cap: int | None = None
+) -> Call:
+    """The whole call of the source or the write step with id `step`: what a plan names and the
+    run dispatches, so both give the same params, each one of them. `cap` is a dry run's, None
+    in a real one.
+
+    A source gets the file its rows go to and how many it may give: the lower of `cap` and a
+    `max_rows` its op gives itself. A write gets its input's `rows` and whether it is a dry
+    run."""
+    assert op.call is not None
+    call = op.call(args)
+    if op.kind is OpKind.SOURCE:
+        own = call.params.get("max_rows")
+        most = min((n for n in (own, cap) if n is not None), default=None)
+        given = {"to_parquet": file_name(step), "max_rows": most}
+    else:
+        assert rows is not None
+        given = {
+            "parquet": rows.name,
+            "classification": rows.level,
+            "level_from": rows.level_from,
+            "dry_run": cap is not None,
+        }
+    return Call(call.operation, {**call.params, **given})
 
 
 _RUN_BY = {"select": (OpKind.SQL,), "call": (OpKind.SOURCE, OpKind.WRITE)}

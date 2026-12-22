@@ -3,7 +3,8 @@ module `probe`, whose operations see what a step's child call sees.
 
 `raw` is an SQL step with any text of the test's, as the `sql` step will take the owner's;
 `stack` puts its inputs under one another. `numbers` is a source that can't be told to stop
-early, and `look` a write that keeps what it finds in the run's temp scope."""
+early, `look` a write that keeps what it finds in the run's temp scope, and `half` one that
+writes half of its rows, and may fail once they are committed."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Any, ClassVar
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from toft.contracts import ExecutionResult
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.classification import Classification
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
@@ -159,7 +160,35 @@ class Look(Handler):
         return Outcome(report={"table": "probe", "version": 0, "rows": len(held)})
 
 
-PROBE = ModuleSpec("probe", FetchConfig, (Look, *Numbers.verbs()))
+@dataclass(frozen=True, kw_only=True)
+class HalfParams(LookParams):
+    fails: bool = False
+
+
+class Half(Handler):
+    """A write that says it wrote half of its rows, as version 4 of `sales.half`. With `fails`
+    it answers as `dataset.write` does when something after its commit failed: partial, with
+    what it wrote and the error."""
+
+    name = "probe.half"
+    module = "probe"
+    safety_tier = "S1"
+    params_cls = HalfParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p: HalfParams = request.params
+        file = shared_file(self.context, request, str(p.parquet))
+        rows = pq.read_metadata(file.os_path_to_read()).num_rows // 2
+        report = {"table": "sales.half", "version": 4, "rows": rows}
+        if not p.fails:
+            return Outcome(report=report)
+        error = Issue("REGISTER_FAILED", "it was written, and not registered", "Register it.")
+        return Outcome(
+            status=Status.PARTIAL, report=report, errors=(error,), artifacts=("half-artifact",)
+        )
+
+
+PROBE = ModuleSpec("probe", FetchConfig, (Look, Half, *Numbers.verbs()))
 
 
 def forget_probes() -> None:
@@ -190,6 +219,14 @@ class NumbersArgs(Params):
     n: int
     level: str | None = None
     fault: str | None = None
+    max_rows: int | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class HalfArgs(Params):
+    """Whether it fails once its rows are committed."""
+
+    fails: bool = False
 
 
 def _raw(args: RawArgs, inputs: tuple[Input, ...], kinds: Any) -> Compiled:
@@ -204,7 +241,10 @@ def _stacked(args: NoArgs, inputs: tuple[Input, ...], kinds: Any) -> Compiled:
 
 
 def _numbers(args: NumbersArgs) -> Call:
-    return Call("probe.fetch_all", {"n": args.n, "level": args.level, "fault": args.fault})
+    given = {"n": args.n, "level": args.level, "fault": args.fault}
+    if args.max_rows is not None:  # an op may give a source's own cap
+        given["max_rows"] = args.max_rows
+    return Call("probe.fetch_all", given)
 
 
 RUNNABLE = (
@@ -212,5 +252,6 @@ RUNNABLE = (
     Op("stack", OpKind.SQL, NoArgs, max_inputs=None, select=_stacked),
     Op("numbers", OpKind.SOURCE, NumbersArgs, min_inputs=0, max_inputs=0, call=_numbers),
     Op("look", OpKind.WRITE, NoArgs, call=lambda args: Call("probe.look", {})),
+    Op("half", OpKind.WRITE, HalfArgs, call=lambda args: Call("probe.half", vars(args))),
     Op("later", OpKind.PYTHON, NoArgs),  # an op this toft can save and not run
 )
