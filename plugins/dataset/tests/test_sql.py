@@ -326,6 +326,7 @@ def test_sql_error_keeps_values_out_of_history(lakes):
         results += [res, lakes.dispatch("dataset.fetch_one", sql=query)]
     # the last one failed while its rows streamed: Arrow's OSError, DuckDB's kind recovered
     assert "(Conversion Error)" in e.message, e.message
+    assert "the call's temp folder" in e.hint and "runtime" not in e.hint  # it ran in main
     for res in results:  # a fetch_one may stop before the failing row
         assert SENTINEL not in as_json(res) and SENTINEL not in repr(res)
     home = Path(os.environ["TOFT_HOME"])

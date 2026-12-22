@@ -73,7 +73,8 @@ class Planning:
 
 class DatasetHandler(Handler):
     """A dataset operation. It runs in main (ADR 0004) unless it says otherwise: stats, check
-    and reconcile set `runs_in = "runtime"`, as main only reads and writes lake tables."""
+    and reconcile set `runs_in = "runtime"`, as main only reads, writes and queries lake
+    tables."""
 
     module = "dataset"
     safety_tier = "S0"
