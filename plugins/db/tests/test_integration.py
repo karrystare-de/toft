@@ -1,7 +1,8 @@
 """db against real databases: probe, list, show, the fetch verbs and a download through the
 inline executor and the real driver, and a write through a query's own SQL refused. Each
 needs a disposable database, named by environment variables, and is skipped without them;
-never point one at a database you care about (each makes and drops a table).
+never point one at a database you care about (each makes and drops a table, and on
+PostgreSQL a role: the user given must be a superuser or have CREATEROLE).
 
     TOFT_TEST_ORACLE_DSN=localhost:1521/FREEPDB1 TOFT_TEST_ORACLE_USER=toft_it \\
     TOFT_TEST_ORACLE_PASSWORD=... uv run pytest -m "integration and oracle" plugins/db
@@ -15,7 +16,10 @@ TOFT_TEST_POSTGRES_PORT is 5432 when unset."""
 from __future__ import annotations
 
 import os
+import secrets
+import time
 from collections.abc import Iterator
+from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
@@ -30,6 +34,7 @@ from .conftest import failed, ok
 TABLE = "TOFT_IT_ORDERS"
 WRITES = "TOFT_WRITES_A_ROW"  # a function that inserts a row: no query may call it and write
 ROWS = [(i, f"note {i}") for i in range(1, 8)]
+READER = "toft_it_reader"  # PostgreSQL: the profile's role, made and dropped by the fixture
 
 
 def _fetch_and_download(session, profile: str, sql: str, ddl_of: str) -> None:
@@ -71,6 +76,20 @@ def _count(session, profile: str) -> int:
     return ok(session.dispatch("db.fetch_one", profile=profile, sql=sql)).value.column(0)[0].as_py()
 
 
+def _settled(session, profile: str) -> None:
+    """Wait until the table just made can be read: Oracle's read-only transaction refuses a
+    table whose DDL ran in the last seconds (TABLE_JUST_CHANGED), as the hint says."""
+    sql = f"SELECT COUNT(*) AS n FROM {TABLE}"
+    for _ in range(30):
+        res = session.dispatch("db.fetch_one", profile=profile, sql=sql)
+        if res.ok:
+            return
+        (error,) = res.errors
+        assert error.code == "TABLE_JUST_CHANGED", error
+        time.sleep(1)
+    pytest.fail(f"{TABLE} was still TABLE_JUST_CHANGED after 30 seconds")
+
+
 def _env(*names: str) -> dict[str, str]:
     found = {name: os.environ.get(f"TOFT_TEST_{name}", "") for name in names}
     missing = [f"TOFT_TEST_{n}" for n, v in found.items() if not v]
@@ -103,6 +122,7 @@ class TestOracle:
             )
             conn.commit()
         add_profile(session, "erp", "oracle", secret=env["ORACLE_PASSWORD"], settings=login)
+        _settled(session, "erp")
         yield "erp"
         with oracledb.connect(password=env["ORACLE_PASSWORD"], **login) as conn:
             conn.cursor().execute(f"DROP FUNCTION {WRITES}")
@@ -135,8 +155,16 @@ class TestOracle:
             "SET TRANSACTION READ WRITE",
             f"WITH FUNCTION f RETURN NUMBER IS BEGIN DELETE FROM {TABLE}; RETURN 1; END; "
             "SELECT f FROM dual",
+            # nested, with a hint: an autonomous transaction would commit its own insert
+            f"SELECT /*+ WITH_PLSQL */ * FROM (WITH FUNCTION g RETURN NUMBER IS PRAGMA "
+            f"AUTONOMOUS_TRANSACTION; BEGIN INSERT INTO {TABLE} VALUES (96, 'nested'); COMMIT; "
+            "RETURN 1; END; SELECT g() AS x FROM dual)",
         ):
             failed(session.dispatch("db.fetch_all", profile=erp, sql=sql), "READ_ONLY_SQL")
+        # the read-only transaction: a row lock is a write
+        locks = f"SELECT id FROM {TABLE} FOR UPDATE"
+        e = failed(session.dispatch("db.fetch_all", profile=erp, sql=locks), "READ_ONLY_SQL")
+        assert "ORA-01456" in e.message
         assert _refused(session, erp, f"SELECT 1 FROM dual; DELETE FROM {TABLE}") == "DB_FAILED"
         e = failed(session.dispatch("db.fetch_all", profile=erp, sql=f"SELECT {WRITES} FROM dual"),
                    "READ_ONLY_SQL")  # fmt: skip
@@ -148,30 +176,46 @@ class TestOracle:
 @pytest.mark.postgres
 class TestPostgres:
     @pytest.fixture
-    def shop(self, session) -> Iterator[str]:
-        psycopg = pytest.importorskip("psycopg")
+    def admin(self) -> dict[str, Any]:
+        """The login the environment names, which makes the table and the reader role."""
+        pytest.importorskip("psycopg")
         env = _env("POSTGRES_HOST", "POSTGRES_DATABASE", "POSTGRES_USER", "POSTGRES_PASSWORD")
-        settings = {
+        return {
             "host": env["POSTGRES_HOST"],
             "port": int(os.environ.get("TOFT_TEST_POSTGRES_PORT") or 5432),
-            "database": env["POSTGRES_DATABASE"],
+            "dbname": env["POSTGRES_DATABASE"],
             "user": env["POSTGRES_USER"],
+            "password": env["POSTGRES_PASSWORD"],
         }
-        login = {k: v for k, v in settings.items() if k != "database"}
-        dbname, password = settings["database"], env["POSTGRES_PASSWORD"]
-        with psycopg.connect(dbname=dbname, password=password, autocommit=True, **login) as conn:
-            conn.execute(f"CREATE TABLE {TABLE.lower()} (id integer PRIMARY KEY, note varchar(40))")
+
+    @pytest.fixture
+    def shop(self, session, admin) -> Iterator[str]:
+        """Profile `shop`: a role of its own, no superuser (a query with one is refused), that
+        may write the table, so what refuses a write is the read-only session, not a grant."""
+        import psycopg
+        from psycopg import sql as pgsql
+
+        t, reader, password = TABLE.lower(), READER, secrets.token_urlsafe(24)
+        with psycopg.connect(autocommit=True, **admin) as conn:
+            conn.execute(f"CREATE TABLE {t} (id integer PRIMARY KEY, note varchar(40))")
             with conn.cursor() as cur:
-                cur.executemany(f"INSERT INTO {TABLE.lower()} VALUES (%s, %s)", ROWS)
+                cur.executemany(f"INSERT INTO {t} VALUES (%s, %s)", ROWS)
             conn.execute(
                 f"CREATE FUNCTION {WRITES.lower()}() RETURNS integer LANGUAGE sql AS "
-                f"$$ INSERT INTO {TABLE.lower()} VALUES (99, 'written') RETURNING 1 $$"
+                f"$$ INSERT INTO {t} VALUES (99, 'written') RETURNING 1 $$"
             )
+            conn.execute(pgsql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                pgsql.Identifier(reader), pgsql.Literal(password)))  # fmt: skip
+            conn.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {t} TO {reader}")
+        settings = {k: admin[k] for k in ("host", "port")}
+        settings.update(database=admin["dbname"], user=reader)
         add_profile(session, "shop", "postgres", secret=password, settings=settings)
         yield "shop"
-        with psycopg.connect(dbname=dbname, password=password, autocommit=True, **login) as conn:
+        with psycopg.connect(autocommit=True, **admin) as conn:
             conn.execute(f"DROP FUNCTION {WRITES.lower()}()")
-            conn.execute(f"DROP TABLE {TABLE.lower()}")
+            conn.execute(f"DROP TABLE {t}")
+            conn.execute(f"DROP OWNED BY {reader}")
+            conn.execute(f"DROP ROLE {reader}")
 
     def test_probe_list_and_show(self, session, shop):
         report = ok(session.dispatch("db.probe", profile=shop)).report
@@ -183,13 +227,9 @@ class TestPostgres:
         assert shown["columns"][1]["type"] == "character varying(40)"
         assert "PRIMARY KEY (id)" in shown["ddl"]
 
-    def test_a_wrong_password_is_login_failed(self, session, shop):
-        settings = {
-            "host": os.environ["TOFT_TEST_POSTGRES_HOST"],
-            "port": int(os.environ.get("TOFT_TEST_POSTGRES_PORT") or 5432),
-            "database": os.environ["TOFT_TEST_POSTGRES_DATABASE"],
-            "user": os.environ["TOFT_TEST_POSTGRES_USER"],
-        }
+    def test_a_wrong_password_is_login_failed(self, session, shop, admin):
+        settings = {"host": admin["host"], "port": admin["port"], "database": admin["dbname"],
+                    "user": READER}  # fmt: skip
         add_profile(session, "wrong", "postgres", secret="not-the-password", settings=settings)
         failed(session.dispatch("db.probe", profile="wrong"), "LOGIN_FAILED")
 
@@ -225,3 +265,31 @@ class TestPostgres:
                    "READ_ONLY_SQL")  # fmt: skip
         assert "25006" in e.message
         assert _count(session, shop) == len(ROWS)
+
+    def test_a_notify_from_a_query_is_never_delivered(self, session, shop, admin):
+        """NOTIFY is allowed in a read-only transaction and sent only when it commits: the
+        session always rolls back, so a listener never hears it."""
+        import psycopg
+
+        with psycopg.connect(autocommit=True, **admin) as listener:
+            listener.execute("LISTEN toft_it")
+            sql = "SELECT pg_notify('toft_it', 'from the query') AS sent"
+            assert ok(session.dispatch("db.fetch_all", profile=shop, sql=sql)).value.num_rows == 1
+            listener.execute("SELECT pg_notify('toft_it', 'control')")  # one it does hear
+            heard = [n.payload for n in listener.notifies(timeout=3.0, stop_after=2)]
+        assert heard == ["control"]
+
+    def test_a_superuser_login_is_refused_and_probe_warns(self, session, shop, admin):
+        import psycopg
+
+        with psycopg.connect(autocommit=True, **admin) as conn:
+            row = conn.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+            if not row.fetchone()[0]:
+                pytest.skip(f"{admin['user']} is no superuser")
+        settings = {"host": admin["host"], "port": admin["port"], "database": admin["dbname"],
+                    "user": admin["user"]}  # fmt: skip
+        add_profile(session, "admin", "postgres", secret=admin["password"], settings=settings)
+        for verb in ("db.fetch_all", "db.fetch_one"):
+            failed(session.dispatch(verb, profile="admin", sql="SELECT 1 AS x"), "SUPERUSER_LOGIN")
+        probed = ok(session.dispatch("db.probe", profile="admin"))
+        assert [w.code for w in probed.warnings] == ["SUPERUSER_LOGIN"]
