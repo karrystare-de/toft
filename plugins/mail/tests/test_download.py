@@ -14,7 +14,7 @@ from toft.testing import failed, http_answer, http_broken, inline_session, ok, p
 from toft_mail.configs import MailConfig
 
 from .conftest import add_owa
-from .graph_server import GRAPH
+from .graph_server import GRAPH, TOKEN, TOKEN_PATH, refused
 from .world import File, Mail
 
 
@@ -301,6 +301,19 @@ def test_after_the_server_refuses_no_more_is_asked_of_it(s, server, raw, reply, 
     res = download(s)
     assert res.status is Status.PARTIAL and codes(res) == [code]
     assert "1 file(s) came and 3 did not" in res.errors[0].hint and len(names(res)) == 1
+
+
+def test_a_sign_in_that_runs_out_halfway_is_renewed_or_ends_the_call(s, server, ann, raw):
+    """A token lasts an hour, and a large download longer."""
+    mail = Mail("m", [File(f"{n}.csv") for n in range(4)])
+    server.world.add(mail)
+    server.on(_bytes_of(server, mail, 1), http_answer({}, 401), http_answer(b"id"))
+    assert len(ok(download(s)).report["files"]) == 4
+    server.on(_bytes_of(server, mail, 1), http_answer({}, 401))
+    server.on(TOKEN_PATH, http_answer({"access_token": TOKEN}), refused("invalid_client", 401))
+    res = download(s, if_exists="overwrite")
+    assert res.status is Status.PARTIAL and codes(res) == ["AUTH_FAILED"]
+    assert "3 did not" in res.errors[0].hint and "--secret -" in res.errors[0].hint
 
 
 def test_a_try_that_breaks_off_leaves_nothing_of_itself(s, server, ann, raw):
