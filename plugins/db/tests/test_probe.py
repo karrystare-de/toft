@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from toft.core.errors import HandlerError
 from toft.core.packages import download_command
 from toft.testing import add_profile, plan_of
 
@@ -117,6 +118,25 @@ def test_vault_test_on_the_command_line(cli, oracle):
     error = json.loads(out)["errors"][0]
     assert code != 0 and error["code"] == "NO_SECRET", out + err  # added without one
     assert "toft vault edit erp --secret -" in error["hint"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "settings"),
+    [
+        ("oracle", {"dsn": "db1:1521/ORCL", "user": "scott"}),
+        ("postgres", {"host": "db2", "database": "shop", "user": "app"}),
+    ],
+)
+def test_a_server_profile_without_a_secret_is_refused_while_planning(s, platform, settings):
+    """Refused in main, before any runtime is chosen or built: offline, NO_SECRET comes
+    before PACKAGES_UNAVAILABLE, and explaining the call says it too."""
+    add_profile(s, "bare", platform, settings=settings)
+    with pytest.raises(HandlerError) as caught:
+        plan_of(s, "db.probe", profile="bare")
+    assert caught.value.code == "NO_SECRET"
+    assert caught.value.hint == "Give it one: toft vault edit bare --secret -"
+    explained = s.dispatch("runtimes.explain", operation="db.list", params={"profile": "bare"})
+    assert [e.code for e in explained.errors] == ["NO_SECRET"]
 
 
 def test_a_refused_login_is_login_failed_with_a_hint(s, erp, oracle):

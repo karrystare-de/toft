@@ -51,10 +51,13 @@ class DbHandler(Handler):
         layered(platform, _connector(resolved), call_values(params))  # INVALID_CONFIG now
         if platform == SQLITE:
             planner.child(FILE_OPERATION, **file_call(cls.verb, params, resolved))
-        elif platform == ORACLE:
+            return
+        if platform == ORACLE:
             profile_settings.oracle(params.profile, resolved.get("settings") or {})
         else:
             profile_settings.postgres(params.profile, resolved.get("settings") or {})
+        if not resolved.get("has_secret"):  # NO_SECRET now, before a runtime is chosen
+            profile_settings.secret_of(params.profile, None)
 
     def on_handle(self, request: Request) -> Outcome:
         p = request.params

@@ -1,8 +1,9 @@
 """A profile's settings as each platform connects with them (light: no driver).
 
 They are checked while a call is planned, in main, so a profile that can't connect fails
-before any runtime starts. A refusal names the setting, never its value: a dsn typed in the
-wrong place may hold a login.
+before any runtime is chosen or built: its settings, and a server profile with no secret
+(`NO_SECRET`, from `vault.resolve`'s `has_secret`). A refusal names the setting, never its
+value: a dsn typed in the wrong place may hold a login.
 
 - **oracle:** `dsn` (Easy Connect `host[:port]/service`, or a TNS alias), or `host` and
   `service` (`port` 1521 by default); `user`. The password is the profile's secret.
