@@ -954,8 +954,9 @@ after it. Outside a planned call they are `NOT_PLANNED`.
 
 **Names from a source** (a remote file's, an attachment's) are untrusted: `safe_name(raw)`
 keeps the last segment and replaces what Windows forbids with `_` (`../../etc/passwd` gives
-`passwd`, `a:b.csv` gives `a_b.csv`; a byte that is no UTF-8 is written out: `caf_xe9.csv`); an
-empty, reserved (`CON.txt`) or over 255-byte name is `INVALID_NAME`. `planned_name` runs it on
+`passwd`, `a:b.csv` gives `a_b.csv`; a byte that is no UTF-8 is written out: `caf_xe9.csv`), and
+drops the characters that turn text around (U+202E and its like, with which `gnp.exe` shows as
+`exe.png`); an empty, reserved (`CON.txt`) or over 255-byte name is `INVALID_NAME`. `planned_name` runs it on
 the source's name, and fills `to_name`'s `{name}`, `{stem}` and `{ext}` from the safe one.
 **The caller's own `to_name` is never rewritten**:
 `check_name_template` (run by `download_targets` while planning) refuses one that holds a
