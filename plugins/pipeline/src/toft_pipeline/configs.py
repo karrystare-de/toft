@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from toft.core.config import ModuleConfig
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.config import ModuleConfig, at_least
 
 DRY_RUN_ROWS = 1000
 
@@ -24,10 +23,4 @@ class PipelineConfig(ModuleConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.dry_run_rows < 1:
-            raise HandlerError(
-                ErrorCategory.INVALID_INPUT,
-                "INVALID_CONFIG",
-                f"{type(self).__name__}.dry_run_rows must be 1 or more",
-                f"Set `dry_run_rows` to 1 or more (default: {DRY_RUN_ROWS}).",
-            )
+        at_least(self, "dry_run_rows", 1)
