@@ -205,6 +205,7 @@ FILE_CALLS: dict[str, tuple[Arg, ...]] = {
     **{name: _args(_WRITE, "src", "dst") for name in ("os.rename", "os.replace", "os.link",
                                                        "os.symlink", "shutil.move")},
     "os.renames": _args(_WRITE, "old", "new"),
+    f"{TOP}.core.scoped_paths.move_new_file": _args(_WRITE, "source", "to"),
     **{name: (Arg(0, "src", _READ), Arg(1, "dst", _WRITE))
        for name in ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree",
                     "shutil.copymode", "shutil.copystat")},
