@@ -5113,9 +5113,9 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   (owner), one for each revision, `<id>/<rev>.sql`: named by the id, so no name has to be one
   a file system takes.
   - A save holds the catalog's write lock over all of it: the artifact (a first save), the
-    file, then the row that makes it count. A process that dies on the way leaves an artifact
-    with no revision, listed as such, or a file no row names; the next save of that name
-    completes the one and writes over the other.
+    file, then the row that makes it count. A rename waits for the same lock. A process that
+    dies on the way leaves an artifact with no revision, listed as such, or a file no row
+    names; the next save of that name completes the one and writes over the other.
   - The row keeps the file's size and sha256. A file changed or removed by hand is
     `QUERY_CORRUPT` when it is read, and never runs; saving its text again puts it back.
   - A text the query has kept before is that revision again, and the latest one.

@@ -6,9 +6,10 @@ makes one from its context: `SavedQueries(self.context)`.
 artifact's id; each revision's SQL is a file (`toft_query.files`). A save holds the query
 catalog's write lock over all of it, so two saves of one name at once make one query and two
 revisions. In the lock it registers the artifact (a first save), writes the file, and then the
-row that makes it count: a process that dies on the way leaves an artifact with no revision, or
-a file no row names, and the next save of that name completes the one and writes over the
-other. A first save that fails takes its artifact and its file back.
+row that makes it count; a rename waits for the same lock. A process that dies on the way
+leaves an artifact with no revision, or a file no row names, and the next save of that name
+completes the one and writes over the other. A first save that fails takes its artifact and its
+file back.
 
 **What is stored is not trusted.** A revision's text is given only when its file is the one
 saved (its size and its sha256); any other is QUERY_CORRUPT, and saving the text again puts the
@@ -129,12 +130,14 @@ class SavedQueries:
 
     def rename(self, name: str, to: str) -> tuple[str, LevelName]:
         """Give a query another name, in the artifacts catalog; its id and its new name. Its
-        revisions and their files are not touched."""
+        revisions and their files are not touched. It holds a save's lock: a save that found no
+        query of the new name would otherwise fail to register the one it makes."""
         old, new = self.name(name), self.name(to)
         refuse_change(old.personal or new.personal, "query.rename")
-        found = self.named.found(old)
         try:
-            self.context.dispatch("artifacts.rename", id=found.id, name=new.name)
+            with QueryCatalog.for_tenant(self.tenant) as catalog, catalog.transaction():
+                found = self.named.found(old)
+                self.context.dispatch("artifacts.rename", id=found.id, name=new.name)
         except HandlerError as exc:
             if exc.code != "ARTIFACT_EXISTS":
                 raise

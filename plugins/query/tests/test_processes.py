@@ -152,3 +152,37 @@ def test_a_later_save_that_dies_leaves_the_query_as_it_was(s):
     assert (shown["rev"], shown["sql"], shown["count"]) == (1, ORDERS, 1)
     assert save(s, sql="SELECT 2", engine="oracle")["rev"] == 2
     assert files()[f"{made['id']}/2.sql"] == b"SELECT 2"
+
+
+# Its process renames a query while another saves under the new name.
+RENAMER = """
+import sys, time
+from pathlib import Path
+
+from toft.testing import inline_session
+
+folder, me, rounds = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+with inline_session() as s:
+    for i in range(rounds):
+        (folder / f"{i}-{me}").touch()
+        while not (folder / f"{i}-{'save' if me == 'rename' else 'rename'}").exists():
+            time.sleep(0.001)
+        if me == "rename":
+            res = s.dispatch("query.rename", name=f"old{i}", to=f"new{i}")
+        else:
+            res = s.dispatch("query.save", name=f"new{i}", sql="SELECT 2", engine="sqlite")
+        print(*[e.code for e in res.errors])
+"""
+
+
+def test_a_rename_and_a_save_of_the_new_name_at_once_each_get_their_turn(s, tmp_path):
+    for i in range(ROUNDS):
+        save(s, name=f"old{i}", sql="SELECT 1")
+    done = finish([start(RENAMER, str(tmp_path), me, str(ROUNDS)) for me in ("rename", "save")])
+    assert [code for code, _, _ in done] == [0, 0], done
+    renamed, saved = (out.splitlines() for _, out, _ in done)
+    assert saved == [""] * ROUNDS  # a save never fails for a rename that came first
+    assert set(renamed) <= {"", "QUERY_EXISTS"}
+    for i, code in enumerate(renamed):
+        count = ok(s.dispatch("query.show", name=f"new{i}"))["count"]
+        assert count == (1 if code else 2)

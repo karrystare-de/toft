@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from typing import get_args
 
 import pytest
 
@@ -12,7 +13,9 @@ import toft_query
 from toft.contracts import Status
 from toft.core.errors import HandlerError
 from toft.testing import fill_disk, inline_session
+from toft_db.platforms import PLATFORMS
 from toft_query.configs import QueriesConfig
+from toft_query.params import Engine
 
 from .conftest import MODULES, ORDERS, files, names, ok, refused, save
 
@@ -35,6 +38,10 @@ def test_the_module_keeps_a_scope_and_artifacts_and_runs_in_main():
     assert spec.artifact_types == ("query",)
     assert {h.runs_in for h in spec.handlers} == {"main"}
     assert spec.config_cls().max_text_bytes == 1_000_000
+
+
+def test_a_query_is_written_for_a_platform_db_runs_sql_on():
+    assert set(get_args(Engine)) == set(PLATFORMS)
 
 
 def test_a_first_save_makes_the_query_its_artifact_and_its_file(s):
@@ -72,7 +79,13 @@ def test_another_text_is_a_revision_and_the_same_one_is_not(s):
 
 
 @pytest.mark.parametrize(
-    "sql", ["SELECT 1\r\n-- trailing \n\n", "SELECT 'Đơn hàng' AS n", "SELECT\t1"]
+    "sql",
+    [
+        "SELECT 1 FROM users WHERE password = :password AND token = :token",
+        "SELECT 1\r\n-- trailing \n\n",
+        "SELECT 'Đơn hàng' AS n",
+        "SELECT\t1",
+    ],
 )
 def test_a_text_is_kept_byte_for_byte(s, sql):
     save(s, sql=sql)

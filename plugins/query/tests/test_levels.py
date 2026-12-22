@@ -49,6 +49,8 @@ def test_a_tenant_changes_none_of_personal_s_queries(s, personal):
         assert "personal session" in e.hint
     res = s.personal.dispatch("query.save", name="orders", sql="SELECT 2", engine="sqlite")
     refused(res, "PERSONAL_READ_ONLY")
+    assert ok(s.personal.dispatch("query.show", name="orders"))["sql"] == ORDERS
+    assert names(s.personal.dispatch("query.list")) == ["orders"]
     assert names(personal.dispatch("query.list")) == ["orders"]
     assert ok(personal.dispatch("query.show", name="orders"))["count"] == 1
 
