@@ -229,10 +229,11 @@ def test_a_server_that_says_nothing_times_out(s, local):
 
 
 def test_a_port_nobody_answers_is_unreachable(s):
-    with socket.socket() as taken:  # bound, never listening
-        taken.bind(("127.0.0.1", 0))
-        error = failed(fetch(s, profile(s, taken.getsockname()[1])), "HTTP_UNREACHABLE")
-    assert "ConnectionRefusedError" in error.message or "TimeoutError" in error.message
+    with socket.socket() as once:  # closed by the call: macOS says nothing for a bound one
+        once.bind(("127.0.0.1", 0))
+        port = once.getsockname()[1]
+    error = failed(fetch(s, profile(s, port)), "HTTP_UNREACHABLE")
+    assert "ConnectionRefusedError" in error.message
 
 
 def test_a_proxy_of_this_computer_s_settings_is_used(s, local, monkeypatch):
