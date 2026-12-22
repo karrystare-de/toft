@@ -382,8 +382,9 @@ def not_copied(name: LevelName) -> HandlerError:
         ErrorCategory.PERMISSION,
         "PERSONAL_NOT_COPIED",
         f"a tenant's runs and jobs use only its own queries, and `{name.shown}` is personal's",
-        f"Take a copy into this tenant and run that: toft query show {name.shown} gives its SQL "
-        f"and engine, and {SAVE_AGAIN.format(name=name.name, engine='ENGINE')} keeps it here.",
+        "Take a copy into this tenant and run that. Its SQL and engine: "
+        f"toft query show {name.shown}. Keep them here: "
+        f"{SAVE_AGAIN.format(name=name.name, engine='ENGINE')}",
     )
 
 
