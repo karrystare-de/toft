@@ -4,14 +4,14 @@ import type { Issue } from '../../api'
 export interface RunLine {
   run_id: string
   operation: string
+  about: string | null
   status: string
   duration: string | null
+  runs_in: string | null // null: its runtime's name is not known yet, or it reached none
 }
 export interface RunRow extends RunLine {
   parent: string | null
   parent_operation: string | null
-  about: string | null
-  runs_in: string | null // null: its runtime's name is not known yet, or it reached none
   environment: string | null
   opened_by: string | null
   notebook: string | null
@@ -30,10 +30,12 @@ export interface NamedArtifact {
   read_only: boolean | null
 }
 export interface Run extends RunLine {
+  module: string
   caller: string | null
   parent_run_id: string | null
+  tenant: string | null
+  level: string
   environment: string | null
-  runs_in: string | null
   session_id: string | null
   opened_by: string | null
   notebook: string | null

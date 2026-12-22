@@ -1,15 +1,17 @@
 <script setup lang="ts">
 // How many runs are running in the level, always in sight.
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../api'
 import { labelOf } from '../levels'
 import { usePoll } from '../poll'
 import { countOf, type Counts } from '../screens/runs/counts'
 import { visible } from '../text'
+import { running } from './running'
 
 const props = defineProps<{ level: string }>()
-const running = ref<number | null>(null)
+running.value = null
+onBeforeUnmount(() => { running.value = null })
 const { failure } = usePoll<Counts>({
   ask: (signal) => get(inLevel(props.level, 'runs', 'counts'), { status: 'running' }, signal),
   got: ({ counts }) => { running.value = countOf(counts, 'total') },

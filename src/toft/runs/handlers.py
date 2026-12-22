@@ -31,7 +31,7 @@ from toft.runs.catalog import (
     status_of,
     utc_now,
 )
-from toft.runs.listing import CountRuns, ListRuns
+from toft.runs.listing import CountRuns, ListRuns, wide
 from toft.runs.logs import Log
 from toft.runs.reading import (
     Read,
@@ -43,7 +43,6 @@ from toft.runs.reading import (
     line,
     refuse_below_one,
     running_job,
-    runs_in,
     runtime_operations,
 )
 
@@ -65,7 +64,8 @@ class Show(Read):
         assert cat is not None  # find raised RUN_NOT_FOUND without one
         status = status_of(row)
         job = running_job(self.context, row) if row.status == RUNNING else None
-        in_runtime = row.operation in runtime_operations(self.context.dispatcher)
+        runtimes = runtime_operations(self.context.dispatcher)
+        told = wide(row, runtimes)
         kids = cat.query(
             "WITH RECURSIVE t(id, depth, path) AS ("
             " SELECT id, 1, id FROM runs WHERE parent_run_id = ?"
@@ -77,12 +77,14 @@ class Show(Read):
         )  # path sorts depth-first: ids are fixed-width and time-ordered
         children = []
         for k in kids:
-            shown = line(k)
+            more = wide(k, runtimes)
+            shown = {**line(k), "about": more["about"], "runs_in": more["runs_in"]}
             shown["operation"] = "  " * (k.depth - 1) + shown["operation"]  # the tree
             children.append(shown)
         return {
             "run_id": row.id,
             "operation": row.operation,
+            "about": told["about"],
             "status": status,
             "module": row.module,
             "caller": row.caller,
@@ -90,7 +92,7 @@ class Show(Read):
             "tenant": row.tenant,
             "level": row.level,
             "environment": row.environment,
-            "runs_in": job.runtime if job is not None else runs_in(row, in_runtime),
+            "runs_in": job.runtime if job is not None else told["runs_in"],
             "session_id": row.session_id,
             "opened_by": row.opened_by,
             "notebook": row.notebook,

@@ -54,6 +54,7 @@ export class ShownPage {
     let answer: unknown = this.answers[name]
     if (answer === undefined && name.endsWith('/runs')) answer = NO_RUNS
     if (answer === undefined && name.endsWith('/runs/counts')) answer = NO_COUNTS
+    if (answer === undefined && name.endsWith('/sessions')) answer = { sessions: [] }
     if (answer === undefined) answer = refused(404, 'NOT_FOUND', `no answer for ${name}`, 'Add it.')
     const said = await (typeof answer === 'function' ? answer(asked) : answer)
     init.signal?.throwIfAborted()

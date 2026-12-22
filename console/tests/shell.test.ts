@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { close, counts, later, open, refused, row, settled, START } from './page'
+import { type Asked, close, counts, later, open, refused, row, settled, START } from './page'
 
 afterEach(close)
 const at = () => location.pathname + location.search
@@ -148,6 +148,18 @@ describe('the running jobs in the header', () => {
   })
 })
 
+it('the navigation says how many runs are running, beside the screen that has them', async () => {
+  let running = 2
+  const page = await open('/l/acme/runs', {
+    '/api/levels/acme/runs/counts': ({ query }: Asked) => counts(query.status === 'running' ? running : 9),
+  })
+  const badge = () => page.the('nav a', 'Runs and jobs').querySelector('.badge')?.textContent?.trim()
+  expect(badge()).toBe('2 running')
+  running = 0
+  await later(5000)
+  expect(badge()).toBeUndefined()
+})
+
 describe('every button', () => {
   it('shows its key, on every page', async () => {
     const run = { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [] }
@@ -168,6 +180,12 @@ describe('every button', () => {
       const keys = buttons.map((b) => b.getAttribute('aria-keyshortcuts')).filter(Boolean)
       expect(new Set(keys).size, `${address}: ${keys}`).toBe(keys.length)
       close()
+    }
+  })
+  it('shows it in the button also when it can’t be pressed', async () => {
+    const page = await open('/l/acme/runs/A', { '/api/levels/acme/runs/A': { operation: 'x.y', status: 'success', params: {}, children: [], artifacts: [] } })
+    for (const [name, keys] of [['Search and commands', 'CtrlK'], ['Copy as command', 'AltG']] as const) {
+      expect(page.button(name).querySelector(':scope > .keys')?.textContent).toBe(keys)
     }
   })
   it('says why it can’t be pressed when it can’t, and does nothing', async () => {

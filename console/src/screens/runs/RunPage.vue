@@ -15,8 +15,9 @@ import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
-import { openedBy, ranIn } from './filters'
+import { ranIn } from './filters'
 import RunLog from './RunLog.vue'
+import StartedFrom from './StartedFrom.vue'
 import type { Run } from './shapes'
 
 const props = defineProps<{ level: string; runId: string }>()
@@ -38,13 +39,13 @@ const summary = computed(() => {
   if (!of) return []
   return [
     ['Run', of.run_id],
+    ['Module', of.module],
+    ['Tenant', of.level === 'personal' ? 'personal' : (of.tenant ?? '–')],
     ['Started', wholeMoment(of.started_at)],
     ['Ended', of.finished_at ? wholeMoment(of.finished_at) : '–'],
     ['Took', of.duration ?? '–'],
     ['Runs in', ranIn(of)],
     ['Environment', of.environment ?? '–'],
-    ['Started from', of.notebook ?? openedBy(of.opened_by)],
-    ['Session', of.session_id ?? '–'],
   ].map(([name, value]) => [name, visible(String(value))])
 })
 
@@ -70,7 +71,9 @@ async function cancel(): Promise<void> {
     <template v-if="run">
       <div class="row">
         <div class="row grow">
-          <h1 class="mono">{{ visible(run.operation) }}</h1><StatusPill :status="run.status" />
+          <h1 class="mono">{{ visible(run.operation) }}</h1>
+          <span v-if="run.about" class="muted">{{ visible(run.about) }}</span>
+          <StatusPill :status="run.status" />
         </div>
         <KeyButton v-if="running && run.job" keys="Alt+C" look="danger" @press="asking = true">Cancel job</KeyButton>
         <KeyButton keys="Alt+R" unavailable="Not built yet: run it again">Re-run</KeyButton>
@@ -87,7 +90,15 @@ async function cancel(): Promise<void> {
       <div class="cards">
         <section class="card" aria-label="Summary">
           <h2>Summary</h2>
-          <dl><template v-for="[name, value] in summary" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></template></dl>
+          <dl>
+            <template v-for="[name, value] in summary" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></template>
+            <dt>Started from</dt><dd><StartedFrom :of="run" /></dd>
+            <dt>Session</dt>
+            <dd>
+              <RouterLink v-if="run.session_id" :to="inThisLevel('sessions')">{{ visible(run.session_id) }}</RouterLink>
+              <template v-else>none</template>
+            </dd>
+          </dl>
         </section>
         <section class="card" aria-label="Params">
           <h2>Params <span class="muted small">sanitized before it was kept</span></h2>
@@ -114,11 +125,15 @@ async function cancel(): Promise<void> {
           <h2>Child runs</h2>
           <div v-if="run.children.length" class="scroll">
             <table>
-              <thead><tr><th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Took</th></tr></thead>
+              <thead><tr><th scope="col">Status</th><th scope="col">Operation</th><th scope="col">Runs in</th><th scope="col">Took</th></tr></thead>
               <tbody>
                 <tr v-for="child in run.children" :key="child.run_id">
                   <td><StatusPill :status="child.status" /></td>
-                  <td><RouterLink class="mono strong" :to="inThisLevel('runs', child.run_id)">{{ visible(child.operation) }}</RouterLink></td>
+                  <td>
+                    <RouterLink class="mono strong" :to="inThisLevel('runs', child.run_id)">{{ visible(child.operation) }}</RouterLink>
+                    <div v-if="child.about" class="muted under">{{ visible(child.about) }}</div>
+                  </td>
+                  <td>{{ visible(ranIn(child)) }}</td>
                   <td>{{ visible(child.duration ?? '–') }}</td>
                 </tr>
               </tbody>

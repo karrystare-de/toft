@@ -4,9 +4,9 @@ import { type Answers, type Asked, close, later, open, refused, row } from './pa
 afterEach(close)
 const RUN = '/api/levels/acme/runs/R'
 const run = (more = {}) => ({
-  run_id: 'R', operation: 'dataset.load', status: 'success', module: 'dataset', caller: null,
+  run_id: 'R', operation: 'dataset.load', about: 'sales.orders', status: 'success', module: 'dataset', caller: null,
   parent_run_id: null, tenant: 'acme', level: 'tenant', environment: 'prod', runs_in: 'spark',
-  session_id: 'S', opened_by: 'notebook', notebook: 'orders.ipynb', job: false,
+  session_id: 'S', opened_by: 'notebook', notebook: 'D:\\work\\orders.ipynb', job: false,
   started_at: '2026-12-22T14:00:00.000+00:00', finished_at: '2026-12-22T14:00:07.000+00:00',
   duration: '7s', params: { table: 'sales.orders', columns: ['id', 'amount'] },
   result: { report: { rows: 1200, runtime: 'spark' }, warnings: [], errors: [], metrics: {} },
@@ -28,19 +28,36 @@ describe('a run’s page', () => {
         { id: '1', type: 'table', name: 'sales.orders', read_only: false },
         { id: '2', type: 'query', name: 'daily', read_only: true },
       ],
-      children: [row('K', { operation: 'storage.write', status: 'failed' })],
+      children: [row('K', { operation: 'storage.write', about: 'lake/orders', runs_in: 'spark', status: 'failed' })],
     }, log('reading orders.csv\n'))
     expect(page.the('h1', '').textContent).toBe('dataset.load')
+    expect(page.the('h1 + *', '').textContent).toBe('sales.orders')
     expect(page.the('section.card', 'Params').textContent).toMatch(/table.*sales\.orders.*columns.*id.*amount/s)
     expect(page.the('section.card', 'Params').textContent).toContain('sanitized before it was kept')
     expect(page.the('section.card', 'Result').textContent).toMatch(/rows.*1200/s)
     expect(page.link('storage.write').getAttribute('href')).toBe('/l/acme/runs/K')
+    expect(page.the('section.card', 'Child runs').textContent).toMatch(/storage\.write.*lake\/orders.*runtime spark/s)
     const [mine, personal] = page.all('[data-artifact]').map((a) => a.textContent)
     expect(mine).toContain('sales.orders')
     expect(mine).not.toContain('read-only')
     expect(personal).toMatch(/daily.*personal, read-only/s)
     expect(shownLog(page)).toContain('reading orders.csv')
     expect(document.title).toBe('dataset.load · acme · toft')
+  })
+  it('sums it up: module, tenant, where it ran and what started it', async () => {
+    const said = (page: Awaited<ReturnType<typeof show>>) => Object.fromEntries(
+      page.all('dl dt').map((name) => [name.textContent, name.nextElementSibling?.textContent?.trim()]),
+    )
+    const page = await show({})
+    expect(said(page)).toMatchObject({
+      Run: 'R', Module: 'dataset', Tenant: 'acme', 'Runs in': 'runtime spark', Environment: 'prod', Took: '7s',
+      'Started from': 'orders.ipynb', Session: 'S',
+    })
+    expect(page.the('dd span', 'orders.ipynb').title).toBe('D:\\work\\orders.ipynb') // whole, in its tip
+    expect(page.the('dd a', 'S').getAttribute('href')).toBe('/l/acme/sessions')
+    close()
+    const typed = await show({ level: 'personal', tenant: null, session_id: null, opened_by: 'cli', notebook: null })
+    expect(said(typed)).toMatchObject({ Tenant: 'personal', 'Started from': 'the CLI', Session: 'none' })
   })
   it('shows why it failed and how to fix it', async () => {
     const page = await show({

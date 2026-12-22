@@ -9,12 +9,13 @@ import KeyButton from '../../components/KeyButton.vue'
 import { labelOf } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { fileName, visible } from '../../text'
 import { startedAt, until, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { openedBy } from './filters'
 import RunsTabs from './RunsTabs.vue'
 import type { Session } from './shapes'
+import StartedFrom from './StartedFrom.vue'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
@@ -27,7 +28,7 @@ const { failure, now } = usePoll<{ sessions: Session[] }>({
 })
 
 const short = (token: string) => visible(token.length > 10 ? `…${token.slice(-6)}` : token)
-const whose = (one: Session) => (one.current ? 'this console' : visible(one.notebook ?? openedBy(one.opened_by)))
+const whose = (one: Session) => (one.current ? 'this console' : visible(one.notebook ? fileName(one.notebook) : openedBy(one.opened_by)))
 const asked = shallowRef<Session | null>(null)
 async function finish(): Promise<void> {
   const one = asked.value
@@ -43,7 +44,7 @@ async function finish(): Promise<void> {
 <template>
   <section class="page">
     <div><h1>Runs and jobs</h1><div class="muted">The sessions open in {{ name }}.</div></div>
-    <RunsTabs :level="level" :sessions="sessions?.length" />
+    <RunsTabs :level="level" :sessions="sessions?.length ?? null" />
     <template v-if="sessions?.length">
       <div class="scroll">
         <table class="sessions">
@@ -57,7 +58,7 @@ async function finish(): Promise<void> {
           <tbody>
             <tr v-for="one in sessions" :key="one.token">
               <td><span class="mono" :title="visible(one.token)">{{ short(one.token) }}</span><div class="muted under">opened {{ startedAt(one.opened_at) }}</div></td>
-              <td>{{ whose(one) }}<div v-if="one.notebook" class="muted under">{{ visible(openedBy(one.opened_by)) }}</div></td>
+              <td><template v-if="one.current">this console</template><StartedFrom v-else :of="one" /><div v-if="one.notebook" class="muted under">{{ visible(openedBy(one.opened_by)) }}</div></td>
               <td>{{ visible(one.tenant ?? '–') }}</td>
               <td>{{ visible(one.environment ?? '–') }}</td>
               <td>

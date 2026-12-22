@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { GLOBAL, GROUPS, type Screen, screenAt } from '../screens'
+import { GLOBAL, GROUPS, RUNS, type Screen, screenAt } from '../screens'
+import { running } from './running'
 
 const props = defineProps<{ level: string | null }>()
 const route = useRoute()
@@ -34,6 +35,7 @@ const address = (screen: Screen) => (screen === GLOBAL ? '/global' : `${base.val
       >
         <span class="number">{{ screen.number }}</span><span class="nav-label">{{ screen.label }}</span>
         <span v-if="!screen.pages" class="hidden">(not built yet)</span>
+        <span v-else-if="screen === RUNS && running" class="badge">{{ running }}<span class="hidden"> running</span></span>
       </RouterLink>
     </details>
     <p class="muted nav-note">Screens in grey are not built yet.</p>

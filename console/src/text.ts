@@ -24,3 +24,6 @@ export function shownValue(value: unknown): string {
   if (typeof value === 'string') return visible(value)
   return visible(typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value))
 }
+
+/** The name of the file at `path`, of any system. */
+export const fileName = (path: string): string => path.split(/[\\/]/).at(-1) || path

@@ -66,6 +66,7 @@ details[open] summary .count { display: none; }
 .nav.later { color: #6a6c72; }
 .nav .number { width: 18px; flex: none; text-align: right; font-size: 11px; color: #6a6c72; }
 .nav[aria-current=page] { background: var(--white); box-shadow: 0 0 0 1px #deded8; font-weight: 600; color: var(--ink); }
+.badge { margin-left: auto; padding: 0 6px; border-radius: 999px; background: #dfe7fb; color: #1e44a8; font-size: 11px; font-weight: 600; }
 .nav-note { padding: 0 8px; font-size: 11.5px; }
 
 /* the header */

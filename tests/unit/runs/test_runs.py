@@ -88,6 +88,8 @@ def test_child_runs_carry_their_parents_id(s):
     assert len(runs(s, all=True)) == 4  # parent, ok, nest, nested ok
     kids = show(s, top.run_id)["children"]
     assert [k["operation"] for k in kids] == ["probe.ok", "probe.nest", "  probe.ok"]
+    assert [k["about"] for k in kids] == ["child", "hi", "grandchild"]  # as a wide list says it
+    assert {k["runs_in"] for k in kids} == {"main"}
     child = show(s, kids[0]["run_id"])
     assert child["parent_run_id"] == top.run_id and child["caller"] == "probe"
     assert show(s, kids[2]["run_id"])["parent_run_id"] == kids[1]["run_id"]
@@ -387,6 +389,7 @@ def test_show_takes_a_full_id_a_unique_first_part_or_at_last_run(s):
     assert whole["result"]["report"] == {"text": "one", "n": 3, "flag": True}
     assert whole["artifacts"] == ["A1"] and whole["children"] == []
     assert whole["session_id"] == s.token and whole["tenant"] == "acme"
+    assert whole["about"] == "one"
     assert show(s, res.run_id[:20].lower()) == whole
     assert show(s, "@last-run") == whole
 

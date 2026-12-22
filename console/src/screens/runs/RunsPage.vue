@@ -20,9 +20,10 @@ import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import { type Count, countOf, type Counts } from './counts'
-import { addressOf, askedOf, choicesOf, FACETS, type Filters, filtersOf, openedBy, ranIn, STARTED } from './filters'
+import { addressOf, askedOf, choicesOf, FACETS, type Filters, filtersOf, ranIn, STARTED } from './filters'
 import RunsTabs from './RunsTabs.vue'
 import type { RunPage, RunRow } from './shapes'
+import StartedFrom from './StartedFrom.vue'
 
 const props = defineProps<{ level: string }>()
 const route = useRoute()
@@ -84,7 +85,7 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
       </div>
       <KeyButton keys="Alt+R" unavailable="Not built yet: run the last failed run again">Re-run last failed</KeyButton>
     </div>
-    <RunsTabs :level="level" :runs="total" />
+    <RunsTabs :level="level" :runs="filtered ? undefined : total" />
     <div class="with-aside">
       <aside aria-label="Filters">
         <ChoiceRow
@@ -132,7 +133,7 @@ const runAddress = (id: string) => `/l/${encodeURIComponent(props.level)}/runs/$
                 <td>{{ visible(run.duration ?? '–') }}</td>
                 <td>{{ visible(ranIn(run)) }}</td>
                 <td>{{ visible(run.environment ?? '–') }}</td>
-                <td>{{ visible(run.notebook ?? openedBy(run.opened_by)) }}</td>
+                <td><StartedFrom :of="run" /></td>
               </tr>
             </tbody>
           </table>

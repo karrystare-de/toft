@@ -24,7 +24,7 @@ const props = defineProps<
 const emit = defineEmits<{ press: [] }>()
 
 const button = useTemplateRef('button')
-const tipped = computed(() => props.tip || !!props.label || !!props.unavailable)
+const keyInTip = computed(() => props.tip || !!props.label)
 const press = () => {
   if (!props.unavailable) emit('press')
 }
@@ -41,7 +41,7 @@ defineExpose({ focus: () => button.value?.focus() })
   >
     <slot />
     <KeyHint v-if="alike" class="focused" keys="Enter" />
-    <KeyHint v-else-if="keys && !tipped" :keys="keys" />
-    <span v-if="tipped" class="tip">{{ unavailable || label }} <KeyHint v-if="keys" :keys="keys" /></span>
+    <KeyHint v-else-if="keys && !keyInTip" :keys="keys" />
+    <span v-if="keyInTip || unavailable" class="tip">{{ unavailable || label }} <KeyHint v-if="keys && keyInTip" :keys="keys" /></span>
   </button>
 </template>

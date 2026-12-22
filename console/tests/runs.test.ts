@@ -14,7 +14,7 @@ describe('the list of runs', () => {
     const page = await open('/l/acme/runs', {
       [RUNS]: {
         runs: [
-          row('C', { status: 'running', duration: '7s', operation: 'dataset.load', about: 'sales.orders' }),
+          row('C', { status: 'running', duration: '7s', operation: 'dataset.load', about: 'sales.orders', notebook: 'D:\\work\\orders.ipynb' }),
           row('B', { runs_in: 'main', opened_by: 'cli', notebook: null, environment: null, status: 'failed' }),
           row('A', { parent: 'Z', parent_operation: 'etl.run', opened_by: null, notebook: null }),
         ],
@@ -26,6 +26,8 @@ describe('the list of runs', () => {
     for (const part of ['running', 'dataset.load', 'sales.orders', '7s', 'runtime spark', 'prod', 'orders.ipynb']) {
       expect(load).toContain(part)
     }
+    expect(load).not.toContain('work')
+    expect(page.the('tbody span', 'orders.ipynb').title).toBe('D:\\work\\orders.ipynb')
     for (const part of ['failed', 'main', 'the CLI']) expect(failed).toContain(part)
     expect(child).toContain('└')
     expect(child).toContain('in etl.run')
@@ -61,7 +63,7 @@ describe('filters', () => {
     expect(page.the('label', 'failed').textContent).toContain('2')
     await page.click(page.the('label', 'failed').querySelector('input') as HTMLElement)
     expect(page.of('/acme/runs').at(-1)?.query).toEqual({ status: 'failed' })
-    expect(page.of('/acme/runs/counts').at(-1)?.query).toEqual({ status: 'failed' })
+    expect(page.of('/acme/runs/counts').map((asked) => asked.query)).toContainEqual({ status: 'failed' })
     await page.click(page.the('label', 'etl').querySelector('input') as HTMLElement)
     await page.click(page.the('label', 'none').querySelector('input') as HTMLElement)
     await page.click(page.the('label', 'Today').querySelector('input') as HTMLElement)
