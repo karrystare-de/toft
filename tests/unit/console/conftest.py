@@ -1,0 +1,257 @@
+"""A console running for a test: its real server on a free port of this machine, over fake
+sessions that keep each call they get (`FakeSession`), and a browser that is only an HTTP client
+(`Browser`), which sends exactly the headers it is given. Every console a test starts is
+stopped after it, also when the test fails. No test opens a real browser (the root conftest)."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import http.client
+import json
+import threading
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.console.pages import Pages
+from toft.console.server import Console, Limits
+from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.errors import ErrorCategory
+from toft.core.ids import new_id
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.sessions import MODULE as SESSIONS
+from toft.storage import MODULE as STORAGE
+
+START_S = 30  # the longest a test waits for a console to start, answer or stop
+
+type Answer = Mapping[str, Any] | ExecutionResult | Callable[..., Any]
+
+
+def result(operation: str, report: Mapping[str, Any] | None = None, **fields: Any):
+    return ExecutionResult(
+        run_id=new_id(),
+        operation=operation,
+        status=fields.pop("status", Status.SUCCESS),
+        report=dict(report or {}),
+        **fields,
+    )
+
+
+def failed(operation: str, code: str, category: ErrorCategory, message="no", hint="Do this."):
+    error = Issue(code=code, message=message, hint=hint, category=category)
+    return result(operation, status=Status.FAILED, errors=(error,))
+
+
+# what a level with no runs and no other session answers
+NOTHING: Mapping[str, Answer] = {
+    "runs.list": {"runs": []},
+    "runs.counts": {"counts": [{"filter": "total", "value": None, "runs": 0}]},
+    "sessions.list": {"sessions": []},
+}
+
+
+@dataclass
+class FakeSession:
+    """A level's session: it keeps each call (how it was made, the operation, its params) and
+    answers it from `answers`, by operation."""
+
+    level: str
+    answers: Mapping[str, Answer]
+    calls: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
+    closed: bool = False
+
+    def _answer(self, how: str, operation: str, params: dict[str, Any]) -> ExecutionResult:
+        params.pop("from_cli", None)
+        self.calls.append((how, operation, params))
+        answer = self.answers.get(operation, NOTHING.get(operation, {}))
+        if callable(answer):
+            answer = answer(self, **params)
+        return answer if isinstance(answer, ExecutionResult) else result(operation, answer)
+
+    def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult:
+        return self._answer("dispatch", operation, params)
+
+    def read(self, operation: str, /, **params: Any) -> ExecutionResult:
+        return self._answer("read", operation, params)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@dataclass
+class Reply:
+    status: int
+    headers: http.client.HTTPMessage
+    body: bytes
+
+    @property
+    def text(self) -> str:
+        return self.body.decode("utf-8")
+
+    def json(self) -> Any:
+        return json.loads(self.body)
+
+    @property
+    def error(self) -> dict[str, Any]:
+        return self.json()["error"]
+
+
+@dataclass
+class Browser:
+    """Requests to a console: with the headers a browser on its page sends, but those a test
+    changes (None leaves one out; a list repeats it)."""
+
+    console: Console
+    cookie: str | None = None
+
+    def ask(self, method: str, target: str, body: bytes | None = None, **changed: Any) -> Reply:
+        headers: dict[str, Any] = {"host": self.console.host, "cookie": self.cookie}
+        if method != "GET":
+            headers |= {"origin": self.console.origin, "content-type": "application/json"}
+        headers |= {k.replace("_", "-"): v for k, v in changed.items()}
+        con = http.client.HTTPConnection("127.0.0.1", self.console.port, timeout=START_S)
+        with contextlib.closing(con):
+            con.putrequest(method, target, skip_host=True, skip_accept_encoding=True)
+            for name, value in headers.items():
+                for one in value if isinstance(value, list) else [value]:
+                    if one is not None:
+                        con.putheader(name, one)
+            if body is not None and "content-length" not in headers:
+                con.putheader("content-length", str(len(body)))
+            con.endheaders(body)
+            reply = con.getresponse()
+            return Reply(reply.status, reply.headers, reply.read())
+
+    def get(self, target: str, **changed: Any) -> Reply:
+        return self.ask("GET", target, **changed)
+
+    def post(self, target: str, body: Mapping[str, Any] | None = None, **changed: Any) -> Reply:
+        return self.ask("POST", target, json.dumps(body or {}).encode(), **changed)
+
+    def enter(self) -> Reply:
+        """Open the link the console starts the browser with, and keep the cookie it sets."""
+        reply = self.get(self.console.link.removeprefix(self.console.origin), cookie=None)
+        self.cookie = (reply.headers["Set-Cookie"] or "").split(";")[0]
+        return reply
+
+
+@contextlib.contextmanager
+def running(console: Console) -> Iterator[Callable[[], None]]:
+    """`console` serving, in a thread; stopped after the block, or by what this gives."""
+    ready, ended = threading.Event(), []
+
+    def serve() -> None:
+        try:
+            asyncio.run(console.serve(ready.set))
+        except BaseException as exc:
+            ended.append(exc)
+        finally:
+            ready.set()
+
+    thread = threading.Thread(target=serve, name="console-under-test", daemon=True)
+    thread.start()
+
+    def stop() -> None:
+        console.stop()
+        thread.join(START_S)
+        assert not thread.is_alive() and not ended, ended
+
+    try:
+        assert ready.wait(START_S) and not ended, ended
+        yield stop
+    finally:
+        stop()
+
+
+TENANTS = {"tenants": [{"name": n, "status": "active"} for n in ("personal", "acme", "beta")]}
+PAGES = Pages({"/index.html": (b"<!doctype html><title>toft</title>", "text/html"),
+               "/assets/app-1.js": (b"export {}", "text/javascript")})  # fmt: skip
+
+
+@dataclass
+class Setup:
+    """A console over fake sessions, and the sessions it opened, by level."""
+
+    console: Console
+    browser: Browser
+    opened: list[FakeSession]
+    commands: FakeSession
+    stop: Callable[[], None]
+
+    def session(self, level: str) -> FakeSession:
+        (found,) = [s for s in self.opened if s.level == level]
+        return found
+
+    @property
+    def calls(self) -> list[tuple[str, str, dict[str, Any]]]:
+        """Every call any session got but the list of levels: what was dispatched."""
+        return [c for s in self.opened for c in s.calls]
+
+
+@pytest.fixture
+def start() -> Iterator[Callable[..., Setup]]:
+    """`start(answers, **console)`: a console over fake sessions, its browser entered."""
+    with contextlib.ExitStack() as running_now:
+
+        def make(
+            answers: Mapping[str, Answer] | None = None,
+            *,
+            tenants: Answer = TENANTS,
+            limits: Limits | None = None,
+            enter: bool = True,
+            open_session: Callable[[str], Any] | None = None,
+            **fields: Any,
+        ) -> Setup:
+            opened: list[FakeSession] = []
+
+            def open_fake(level: str) -> FakeSession:
+                opened.append(FakeSession(level, answers or {}))
+                return opened[-1]
+
+            commands = FakeSession("", {"tenant.list": tenants})
+            console = Console(
+                open_session=open_session or open_fake,
+                open_commands=lambda: commands,
+                pages=fields.pop("pages", PAGES),
+                limits=limits or Limits(),
+                **fields,
+            )
+            stop = running_now.enter_context(running(console))
+            browser = Browser(console)
+            if enter:
+                browser.enter()
+            return Setup(console, browser, opened, commands, stop)
+
+        yield make
+
+
+@pytest.fixture
+def gone_session() -> Callable[[str], str]:
+    """`gone_session(tenant)`: a session whose process went without closing it: its record
+    stays open, and its lock is free. Its token."""
+
+    def make(tenant: str) -> str:
+        d = Dispatcher(
+            TenantContext.at(toft_home(), tenant), {}, NullRunStore(), session_id=new_id()
+        )
+        for spec in (SESSIONS, STORAGE):
+            d.register(spec)
+        d.session_call("sessions.open", notebook="load.ipynb", opened_by="notebook")
+        d.close()
+        return str(d.session_id)
+
+    return make
+
+
+@pytest.fixture
+def web(tmp_path: Path) -> Path:
+    folder = tmp_path / "web"
+    (folder / "assets").mkdir(parents=True)
+    (folder / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    (folder / "assets" / "app-1.js").write_text("export {}", encoding="utf-8")
+    return folder

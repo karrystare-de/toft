@@ -1,0 +1,208 @@
+"""Each level has a session of its own (ticket 46, criteria 1, 3, 4 and 8): opened the first
+time the level is used, kept while the console runs, one request at a time, and never the
+process's current one."""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+import toft
+from toft.console.pages import Pages
+from toft.console.server import Console, Limits
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.session import Session, TenantCommands, current_session
+from toft.sessions import catalog as sessions_catalog
+
+from .conftest import PAGES, START_S, Browser, failed, running
+
+
+def runs(level: str) -> str:
+    return f"/api/levels/{level}/runs"
+
+
+def test_a_levels_session_opens_the_first_time_it_is_used_and_stays(start):
+    up = start()
+    assert up.browser.get("/").status == 200 and up.browser.get("/api/start").status == 200
+    assert up.opened == []  # no page load opens one: a request that names a level does
+    for level in ("acme", "acme", "personal", "acme"):
+        assert up.browser.get(runs(level)).status == 200
+    assert [s.level for s in up.opened] == ["acme", "personal"]
+    assert not any(s.closed for s in up.opened)
+    assert len(up.session("acme").calls) == 3 and len(up.session("personal").calls) == 1
+
+
+def test_the_switcher_lists_personal_and_every_tenant(start):
+    up = start()
+    said = up.browser.get("/api/start").json()
+    assert [level["name"] for level in said["levels"]] == ["personal", "acme", "beta"]
+    assert said["version"] == toft.__version__
+
+
+def test_the_level_chosen_at_the_start_is_the_one_the_page_opens_at(start):
+    assert start(selected="beta").browser.get("/api/start").json()["selected"] == "beta"
+    assert start().browser.get("/api/start").json()["selected"] is None
+
+
+@pytest.mark.parametrize("level", ["nobody", "ACME", "..", "acme%2f..", "%00", "%20acme", "global"])
+def test_a_level_that_is_not_there_is_not_found_and_opens_nothing(start, level):
+    up = start()
+    reply = up.browser.get(runs(level))
+    assert reply.status == 404 and reply.error["code"] == "LEVEL_NOT_FOUND"
+    assert "toft tenant list" in reply.error["hint"]
+    assert up.opened == []
+
+
+def test_two_levels_answer_at_once_each_with_its_own_data(start):
+    """acme's answer waits until beta's is given: neither waits for the other's session, and
+    neither sees the other's rows."""
+    both = threading.Barrier(2, timeout=START_S)
+
+    def answer(session, **params):
+        both.wait()
+        return {"runs": [{"run_id": f"{session.level}'s"}]}
+
+    up = start({"runs.list": answer})
+    with ThreadPoolExecutor(2) as pool:
+        for _ in range(5):
+            acme, beta = pool.map(lambda level: up.browser.get(runs(level)), ["acme", "beta"])
+            assert acme.json()["runs"] == [{"run_id": "acme's"}]
+            assert beta.json()["runs"] == [{"run_id": "beta's"}]
+
+
+def test_requests_to_one_level_run_one_at_a_time_on_one_thread(start):
+    busy, most, threads = [], [], set()
+
+    def answer(session, **params):
+        busy.append(1)
+        most.append(len(busy))
+        threads.add(threading.get_ident())
+        busy.pop()
+        return {"runs": []}
+
+    up = start({"runs.list": answer})
+    with ThreadPoolExecutor(8) as pool:
+        replies = list(pool.map(lambda _: up.browser.get(runs("acme")), range(24)))
+    assert {r.status for r in replies} == {200}
+    assert len(up.opened) == 1 and max(most) == 1 and len(threads) == 1
+
+
+def test_a_request_that_waits_too_long_for_its_level_says_so_and_does_nothing(start):
+    began, go = threading.Event(), threading.Event()
+
+    def answer(session, **params):
+        began.set()
+        assert go.wait(START_S)
+        return {"runs": []}
+
+    up = start({"runs.list": answer}, limits=Limits(busy_s=0.2))
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(up.browser.get, runs("acme"))
+        try:
+            assert began.wait(START_S)
+            late = up.browser.post(f"{runs('acme')}/R1/cancel")
+            assert late.status == 503 and late.error["code"] == "LEVEL_BUSY"
+        finally:
+            go.set()
+        assert first.result(START_S).status == 200  # one that runs is waited for
+    assert [op for _, op, _ in up.calls] == ["runs.list"]
+
+
+def test_a_session_that_does_not_open_says_why_and_is_tried_again(start):
+    tried = []
+
+    def open_session(level):
+        tried.append(level)
+        raise HandlerError(ErrorCategory.CONFLICT, "TENANT_LOCKED", "held to beta", "Unset it.")
+
+    up = start(open_session=open_session)
+    for _ in range(2):
+        reply = up.browser.get(runs("acme"))
+        assert reply.status == 409
+        assert reply.error == {"code": "TENANT_LOCKED", "message": "held to beta",
+                               "hint": "Unset it."}  # fmt: skip
+    assert tried == ["acme", "acme"]
+
+
+def test_the_levels_that_cannot_be_read_are_an_error_with_its_fix(start):
+    up = start(tenants=failed("tenant.list", "CATALOG_LOCKED", ErrorCategory.RESOURCE))
+    for target in ("/api/start", runs("acme")):
+        reply = up.browser.get(target)
+        assert reply.status == 500 and reply.error["code"] == "CATALOG_LOCKED"
+
+
+def test_a_console_that_stops_closes_its_sessions(start):
+    up = start()
+    up.browser.get(runs("acme"))
+    up.browser.get(runs("personal"))
+    up.stop()
+    assert all(s.closed for s in up.opened) and up.commands.closed
+
+
+def test_a_call_that_still_runs_does_not_hold_the_stop(start):
+    """A call that waits for a job may take hours. The job goes on without the console."""
+    began, go = threading.Event(), threading.Event()
+
+    def answer(session, **params):
+        began.set()
+        go.wait(START_S)
+        return {"runs": []}
+
+    up = start({"runs.list": answer}, limits=Limits(close_s=0.2))
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(up.browser.get, runs("acme"))
+        try:
+            assert began.wait(START_S)
+            up.stop()
+            assert up.session("acme").closed and not go.is_set()
+        finally:
+            go.set()
+            asked.exception(START_S)
+
+
+# -- real sessions --------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def real(tmp_path):
+    """A console over toft's own sessions, in the tenants acme and beta."""
+    with TenantCommands() as commands:
+        for name in ("acme", "beta"):
+            assert commands.dispatch("tenant.create", name=name).ok
+    console = Console(
+        open_session=lambda level: Session(level, opened_by="console"),
+        open_commands=TenantCommands,
+        pages=PAGES,
+    )
+    with running(console):
+        browser = Browser(console)
+        browser.enter()
+        yield browser
+
+
+def test_the_processs_current_session_is_never_used(real):
+    with toft.init(tenant="acme") as mine:
+        for level in ("beta", "acme", "personal"):
+            assert real.get(runs(level)).status == 200
+            listed = real.get(f"/api/levels/{level}/sessions").json()["sessions"]
+            (own,) = [s for s in listed if s["current"]]
+            assert own["tenant"] == level and own["token"] != mine.token
+            assert own["opened_by"] == "console"
+        assert current_session() is mine and mine.current().tenant == "acme"
+    assert current_session() is None
+
+
+def test_opening_a_level_finishes_its_expired_sessions(real, monkeypatch, gone_session):
+    token = gone_session("acme")
+    later = sessions_catalog.now() + sessions_catalog.IDLE * 2
+    monkeypatch.setattr(sessions_catalog, "now", lambda: later)
+    listed = real.get("/api/levels/acme/sessions").json()["sessions"]
+    assert [s["token"] for s in listed if not s["current"]] == [], token
+
+
+def test_pages_come_from_a_folder_read_once(web):
+    pages = Pages.read(web)
+    assert pages.files["/assets/app-1.js"] == (b"export {}", "text/javascript")
+    assert set(pages.files) == {"/index.html", "/assets/app-1.js"}

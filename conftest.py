@@ -92,6 +92,20 @@ def _no_vs_code(monkeypatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_browser(monkeypatch) -> None:
+    """No test opens the owner's browser: `webbrowser.open` (its `open_new` and `open_new_tab`
+    call it) raises here. A test of what opens one gives it a stand-in of its own."""
+    import webbrowser
+
+    def refuse(url: str, *args: object, **kwargs: object) -> bool:
+        raise AssertionError(
+            "a test opened the owner's real browser: monkeypatch.setattr(webbrowser, 'open', fake)"
+        )
+
+    monkeypatch.setattr(webbrowser, "open", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _no_current_session() -> Iterator[None]:
     """Every test starts without a current session (`toft.init()`) and with no tenant fixed
     for the process: the session it opened is closed after it, so no test inherits another's

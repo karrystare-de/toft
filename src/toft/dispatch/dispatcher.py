@@ -132,7 +132,7 @@ SESSION_CALLER = "session"  # the caller of what a session runs for itself (its 
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
 # a module of one of these names would make every command fail to parse
-CLI_COMMANDS = ("completion", "doctor")
+CLI_COMMANDS = ("completion", "doctor", "console")
 # the plain folder in a tenant's files that holds the runtimes and the package store, which
 # the runtimes module makes through storage: no scope, and no module's own scope either
 RUNTIMES_FOLDER = "runtimes"

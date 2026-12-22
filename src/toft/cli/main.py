@@ -306,8 +306,8 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
             op = opsub.add_parser(name, aliases=dashed, help=listed, description=info.help)
             _fill(op, info)
     for command in TOP_COMMANDS:
-        command.add_arguments(sub.add_parser(command.name, help=command.help,
-                                             description=command.help))  # fmt: skip
+        added = sub.add_parser(command.name, help=command.help, description=command.help)
+        command.add_arguments(added)  # it may say more in its description
     return parser
 
 

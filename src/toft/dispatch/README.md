@@ -196,7 +196,7 @@ says how to fix it:
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
 | `HANDLER_NAME_INVALID` | A handler has no `name`, or it is not `<module>.<operation>` with the operation in lower-case letters, digits and `_`, starting with a letter. |
 | `MODULE_EXISTS`, `OPERATION_EXISTS` | A module or an operation of that name is registered already. |
-| `MODULE_NAME_RESERVED` | The module is named `session` (the caller of what a session runs for itself), or like a command of toft's own beside the command groups (`CLI_COMMANDS`: `completion`, `doctor`), which its command group would hide. |
+| `MODULE_NAME_RESERVED` | The module is named `session` (the caller of what a session runs for itself), or like a command of toft's own beside the command groups (`CLI_COMMANDS`: `completion`, `doctor`, `console`), which its command group would hide. |
 | `MODULE_SCOPE_RESERVED` | The module owns a scope (`owns_scope`) at `runtimes` or in it (`RUNTIMES_FOLDER`): that folder holds the runtimes and the package store, and is no scope. |
 | `DOCTOR_INVALID` | Its `<module>.doctor` could not run as `toft doctor` runs it: not S0, not in main, hidden or child-only, or a param with no default (the message says which). |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |

@@ -192,11 +192,11 @@ def test_no_module_may_be_named_session():
 
 @pytest.mark.parametrize("name", CLI_COMMANDS)
 def test_no_module_may_take_the_name_of_a_command_of_toft_s_own(name):
-    """`toft completion` and `toft doctor` sit beside the modules' command groups: a module of
-    that name would make every command fail to parse."""
+    """`toft completion`, `toft doctor` and `toft console` sit beside the modules' command
+    groups: a module of that name would make every command fail to parse."""
     e = refused(ModuleSpec(name, ModuleConfig, ()), "MODULE_NAME_RESERVED")
     assert f"toft {name}" in e.message and "another name" in e.hint
-    assert set(CLI_COMMANDS) == {"completion", "doctor"}
+    assert set(CLI_COMMANDS) == {"completion", "doctor", "console"}
 
 
 @pytest.mark.parametrize(
