@@ -25,10 +25,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from toft.dispatch.http import Site, parse_site
 from toft.dispatch.profiles import known_settings, no_secret, settings_invalid
 from toft_httpapi.configs import HTTP
 from toft_httpapi.logins import LOGINS, NOT_HEADERS, Login, LoginKind
-from toft_httpapi.sites import Site, parse_site
 
 HEADER = "header_"  # and the header's name: one setting for each
 BASE_URL = "--settings base_url=https://HOST/PATH"

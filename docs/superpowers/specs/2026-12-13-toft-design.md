@@ -5150,7 +5150,8 @@ values.
 
 Ported from `git show dc3289409f21:src/debox/modules/api/`.
 - **Features.** `httpapi`, with pyarrow for the result, and `httpapi[http]` for the platform:
-  HTTP through the standard library as on main, so it installs nothing.
+  HTTP through the standard library as on main, so it installs nothing. The client itself is
+  `toft.dispatch.http`, which mail uses too *(ticket 76)*.
 - **Connector config.** `HttpConfig(timeout_s=30, retries=2, page_size=None)`. The module's own
   config caps what a server can send: `max_pages`, `max_page_bytes` and `max_download_bytes`.
 - **Profile settings** *(ticket 74)*: `base_url`; `login` (`none`, `bearer`, `basic`,

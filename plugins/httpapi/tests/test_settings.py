@@ -6,9 +6,9 @@ from __future__ import annotations
 import pytest
 
 from toft.testing import failed, ok
+from toft.testing import http_answer as answer
 
 from .conftest import SECRET, add_http
-from .fakes import answer
 
 HTTPS = "https://api.test/base"
 

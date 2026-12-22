@@ -6,23 +6,23 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.shell import word
 from toft.dispatch import HandlerContext
+from toft.dispatch.http import Connection, HttpClient, Key, Transport
 from toft.dispatch.profiles import Profile, job_secret, level_of
 from toft_httpapi import settings as profile_settings
-from toft_httpapi.client import HttpClient
 from toft_httpapi.configs import HTTP, HttpConfig
-from toft_httpapi.connection import Connection
-from toft_httpapi.logins import Key
+from toft_httpapi.errors import ApiErrors
 from toft_httpapi.settings import HttpSettings
-from toft_httpapi.transport import Transport
 
 HttpProfile = Profile[HttpSettings, HttpConfig]
 
 
 def open_transport() -> Transport:
     """What sends a job's requests (a test gives one that has no network)."""
-    from toft_httpapi.types.http import HttpTransport
+    from toft.dispatch.http.stdlib import HttpTransport
 
     return HttpTransport()
 
@@ -32,15 +32,40 @@ def open_client(profile: HttpProfile, context: HandlerContext) -> HttpClient:
     secret = None
     if profile.settings.logs_in:
         secret = job_secret(profile.name, context)
+    connection = Connection(
+        errors=ApiErrors(profile.name),
+        transport=open_transport(),
+        timeout_s=profile.config.timeout_s,
+    )
     key = Key(
         profile=profile.name,
         secret=secret or "",
-        connection=Connection(
-            profile=profile.name, transport=open_transport(), timeout_s=profile.config.timeout_s
-        ),
+        connection=connection,
         mark_secret=context.mark_secret,
     )
-    return HttpClient(profile.settings, key, profile.config.retries)
+    return HttpClient(
+        profile.settings.site,
+        connection,
+        profile.settings.login.access(key),
+        retries=profile.config.retries,
+        headers=profile.settings.headers,
+    )
+
+
+def clear_text_warnings(profile: HttpProfile) -> tuple[Issue, ...]:
+    """SECRET_NOT_ENCRYPTED for a profile whose secret crosses a network in the clear."""
+    setting = profile.settings.in_the_clear
+    if setting is None:
+        return ()
+    return (
+        Issue(
+            "SECRET_NOT_ENCRYPTED",
+            f"profile {profile.name!r} sends its secret over plain http, which anyone on the "
+            "way can read, and a proxy this computer is set up with",
+            f"Use the API's https address: toft vault edit {word(profile.name)} --settings "
+            f"{setting}=https://HOST/PATH",
+        ),
+    )
 
 
 def read_profile(name: str, resolved: Mapping[str, Any]) -> HttpProfile:

@@ -324,6 +324,13 @@ says so with `may_have_more()`, and its cursor asks for a page only when a batch
 
 `toft.testing.RemoteBox` is all of this in 100 lines, with its files in memory.
 
+## HTTP
+
+A plugin that speaks HTTP uses `toft.dispatch.http` and writes no client of its own. It sends a
+profile's requests to the profile's own host only, tries again what may be tried again, reads
+each answer to a limit, and says what went wrong in the plugin's words: subclass `HttpErrors`.
+`plugins/httpapi/src/toft_httpapi/engines.py` is an example of how a job opens one.
+
 ## Tests
 
 - Unit tests live in `plugins/<name>/tests/` and use fake drivers: no network, no database.
@@ -351,7 +358,8 @@ says so with `may_have_more()`, and its cursor asks for a page only when a batch
 - `toft.testing` has what plugins' tests share: `add_profile` and `MemorySecrets` (a vault with
   no keyring), `plan_of` (a call's plan), `ok` and `failed` (a result), `tenant_cli` (the plugin's
   commands on a tenant, as a person types them), `answer_prompts`, `refused_imports` (a missing
-  driver) and `RemoteBox` (a plugin with files to download).
+  driver), `RemoteBox` (a plugin with files to download) and `FakeServer` (what a plugin's HTTP
+  requests reach, with no network).
 - Run one plugin's tests with `uv run pytest plugins/<name>`. Set up the workspace first with
   `uv sync --all-packages --all-extras`, which installs every plugin.
 - Cover the failure paths, and make sure no secret appears in output, errors or stored runs.
