@@ -47,3 +47,9 @@ builder", "Anti-goals"
 - [ ] Sources and Dictionaries stay out: they are the design's later phase.
 - [ ] The design's status is updated, every ticket is `Status: done`, and the final
       PR has the owner's OK.
+
+## Comments
+
+- 2026-12-22, from ticket 75's review: many small files download slowly, about 130 ms a file
+  (5,000 of them would take some 10 minutes), mostly storage's one write per file. Measure it
+  with the others, and write them in batches if that is where the time goes.
