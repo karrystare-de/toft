@@ -13,12 +13,13 @@ from urllib.parse import quote, quote_plus
 import toft_httpapi
 from toft.contracts import ExecutionResult
 from toft.core.tenant import toft_home
+from toft.dispatch.http import Failure
 from toft.runs.catalog import RunCatalog
-from toft.testing import inline_session
-from toft_httpapi.transport import Failure
+from toft.testing import FakeAnswer, inline_session
+from toft.testing import http_answer as answer
+from toft.testing import http_broken as broken
 
 from .conftest import LOGINS, SECRET, add_http
-from .fakes import FakeAnswer, answer, broken
 
 TOKEN = "issued-91c4-token"  # what the API's login gave
 BOUND = "bound/4e1c&value"

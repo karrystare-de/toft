@@ -656,6 +656,29 @@ def test_a_name_from_outside_keeps_its_last_segment_with_forbidden_characters_re
     assert safe_name(raw) == expected
 
 
+TURNS_TEXT = "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
+
+def test_a_name_from_outside_loses_what_turns_its_text_around():
+    """`\u202egnp.exe` shows as `exe.png`: a program that looks like a picture."""
+    assert safe_name("invoice_\u202egnp.exe") == "invoice_gnp.exe"
+    for mark in TURNS_TEXT:
+        assert safe_name(f"{mark}a{mark}b.csv{mark}") == "ab.csv"
+    # the letters of a language written from the right, and what joins them, stay
+    for name in (
+        "\u05d7\u05e9\u05d1\u05d5\u05df.pdf",
+        "\u0645\u06cc\u200c\u0634\u0648\u062f.csv",
+        "a\u200db.csv",
+    ):
+        assert safe_name(name) == name
+
+
+def test_what_is_left_without_them_is_held_to_the_same_rules():
+    for raw in ("CO\u202eN.txt", TURNS_TEXT, "..\u200f"):
+        assert refused(lambda raw=raw: safe_name(raw)).code == "INVALID_NAME"
+    assert safe_name("a.csv.\u200e. ") == "a.csv"
+
+
 @pytest.mark.parametrize(
     "raw",
     [

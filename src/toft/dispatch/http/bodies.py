@@ -12,9 +12,8 @@ import zlib
 from collections.abc import Callable, Iterator
 
 from toft.core.errors import HandlerError
-from toft_httpapi import errors
-from toft_httpapi.connection import Again, Connection
-from toft_httpapi.transport import Answer, TransportFailed
+from toft.dispatch.http.connection import Again, Connection
+from toft.dispatch.http.transport import Answer, TransportFailed
 
 READ_BYTES = 64 * 1024
 _LENGTH = re.compile(r"[0-9]{1,18}")
@@ -40,7 +39,7 @@ class Body:
         self.size = 0  # the bytes given so far
 
     def chunks(self) -> Iterator[bytes]:
-        profile, clock = self._connection.profile, self._connection.transport.clock
+        errors, clock = self._connection.errors, self._connection.transport.clock
         expected = self._expected()
         if expected is not None and expected > self._limit:
             raise self._too_large()
@@ -56,11 +55,9 @@ class Body:
                     raise self._too_large()
                 yield piece
             if self._seconds is not None and clock() - started > self._seconds:
-                fix = "Ask for less at a time: paginate with a limit."
-                raise errors.too_slow(profile, self._place, self._seconds, fix)
+                raise errors.too_slow(self._place, self._seconds)
         if (expected is not None and received < expected) or not unpack.whole:
-            setting = self._connection.setting
-            raise Again(errors.incomplete(profile, self._place, setting))
+            raise Again(errors.incomplete(self._place))
 
     def read(self) -> bytes:
         return b"".join(self.chunks())
@@ -72,7 +69,7 @@ class Body:
             raise self._connection.failed(exc, self._place) from None
 
     def _expected(self) -> int | None:
-        """The length the API says the body has, when it says one that can be compared."""
+        """The length the server says the body has, when it says one that can be compared."""
         if self._answer.header("Transfer-Encoding"):
             return None
         said = (self._answer.header("Content-Length") or "").strip()
@@ -82,14 +79,13 @@ class Body:
         coding = (self._answer.header("Content-Encoding") or "").strip().lower()
         if coding in ("", "identity"):
             return _Plain()
-        profile, place = self._connection.profile, self._place
+        errors, place = self._connection.errors, self._place
         if coding in ("gzip", "x-gzip", "deflate"):
-            return _Packed(lambda: errors.unreadable(profile, place))
-        raise errors.encoding_not_supported(profile, place)
+            return _Packed(lambda: errors.unreadable(place))
+        raise errors.encoding_not_supported(place)
 
     def _too_large(self) -> HandlerError:
-        profile = self._connection.profile
-        return errors.too_large(profile, self._place, self._limit, self._raised_by)
+        return self._connection.errors.too_large(self._place, self._limit, self._raised_by)
 
 
 class _Plain:

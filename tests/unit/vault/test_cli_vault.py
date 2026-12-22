@@ -125,9 +125,9 @@ def test_platform_and_profile_names_complete_with_last(secrets, monkeypatch, run
         assert code == 0, err
         return out.split()
 
-    # echo's, httpapi's, transfer's (sftp) and db's: each module's connector configs name the
-    # platforms a profile is on
-    owned = ["echo", "http", "oracle", "postgres", "sftp", "sqlite"]
+    # echo's, mail's (ews, owa), httpapi's, transfer's (sftp) and db's: each module's connector
+    # configs name the platforms a profile is on
+    owned = ["echo", "ews", "http", "oracle", "owa", "postgres", "sftp", "sqlite"]
     assert complete("vault", "add", "x", "--platform", "") == owned  # no @last: not one
     for op in ("show", "test", "archive"):
         assert complete("vault", op, "") == ["erp", "warehouse", "@last"], op
