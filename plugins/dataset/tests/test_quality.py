@@ -208,11 +208,21 @@ def test_stats_reports_every_column_json_safe(s):
     assert by_name["amt"]["column_type"] == "DECIMAL(18,2)"
     assert by_name["amt"]["min"] == by_name["amt"]["max"] == "1.50"  # a Decimal, as text
     assert by_name["ts"]["min"].startswith("2026-12-06")  # a timestamp, as ISO text
-    assert by_name["amt"]["null_percentage"] == "50.00" and by_name["id"]["count"] == 2
-    assert by_name["id"]["approx_unique"] == 2
+    assert by_name["amt"]["null_count"] == 1 and by_name["id"]["count"] == 2
+    assert by_name["id"]["approx_distinct"] == 2  # an estimate, and named so
+    assert "null_percentage" not in by_name["id"] and "approx_unique" not in by_name["id"]
     json.dumps(res.to_dict())  # nothing JSON cannot hold
     assert res.classification == "internal"
     assert (res.metrics["columns"], res.metrics["rows"]) == (4, 2)
+
+
+def test_stats_counts_every_null_exactly(s):
+    """One null in 200,001 rows is 1, not a percentage rounded to 0.00."""
+    rows = pa.table({"id": pa.array([None, *range(200_000)], pa.int64()), "full": [1] * 200_001})
+    ok(write(s, "sales.big", rows))
+    columns = {c["column_name"]: c for c in ok(stats(s, "sales.big")).report["columns"]}
+    assert (columns["id"]["null_count"], columns["full"]["null_count"]) == (1, 0)
+    assert columns["id"]["count"] == 200_001
 
 
 def test_stats_of_a_damaged_table_names_the_error_s_type_only(s):

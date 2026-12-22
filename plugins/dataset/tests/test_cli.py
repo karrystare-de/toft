@@ -144,7 +144,7 @@ def test_stats_prints_each_column(tenant, run):
     ok(write(tenant, "sales.orders", orders()))
     code, out, err = run("dataset", "stats", "sales.orders")
     assert code == 0, err
-    assert "column_name" in out and "DECIMAL(18,2)" in out and "null_percentage" in out
+    assert "column_name" in out and "DECIMAL(18,2)" in out and "null_count" in out
     code, out, _ = run("--json", "dataset", "stats", "sales.orders@0")
     columns = json.loads(out)["report"]["columns"]
     assert [c["column_name"] for c in columns] == ["id", "amt", "ts", "note"]

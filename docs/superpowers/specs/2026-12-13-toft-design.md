@@ -3540,8 +3540,10 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 ### Stats, check and reconcile
 
 They return reports, not data.
-- **`stats(table)`:** a per-column summary (type, nulls, distinct, min, max, ...), from
-  DuckDB `SUMMARIZE` over every row.
+- **`stats(table)`:** a per-column summary (type, min, max, ...), from DuckDB `SUMMARIZE` over
+  every row, with an exact `null_count` from one more aggregate over every column (SUMMARIZE's
+  `null_percentage` rounds one null in 200,000 to 0.00) and `approx_distinct`, SUMMARIZE's
+  estimate of the distinct values, named so as it is no exact count.
 - **`check(table, rules)`:** runs quality rules and returns each rule's verdict with up to 20
   violating sample rows.
 - **`reconcile(left, right, keys)`:** compares two tables, or two versions of one

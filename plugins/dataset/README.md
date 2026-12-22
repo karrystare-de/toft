@@ -93,12 +93,14 @@ toft dataset restore TRASH_ID
 ### Stats, check and reconcile
 
 `stats` summarizes a table; `check` tests it against quality rules; `reconcile` compares two
-tables, or two versions of one. Each reads every row of one table version on a DuckDB
+tables, or two versions of one. stats is DuckDB's SUMMARIZE over every row, with each column's
+nulls counted exactly (`null_count`); `approx_distinct` is SUMMARIZE's estimate of the
+distinct values, not an exact count. Each reads every row of one table version on a DuckDB
 connection of the call's own, in a runtime: in main, dataset only reads and writes lake
 tables. The runtime gets duckdb with the `dataset` feature, so main needs none.
 
 ```sh
-toft dataset stats sales.orders@3     # per column: type, min, max, approx_unique, null_percentage
+toft dataset stats sales.orders@3     # per column: type, min, max, approx_distinct, null_count
 toft dataset check sales.orders --rules '[{"type":"not_null","column":"id"}]'
 toft dataset check sales.orders --rules-scope work/rules --rules-file orders.toml
 toft dataset reconcile sales.orders@3 sales.orders --keys id

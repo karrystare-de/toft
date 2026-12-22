@@ -48,9 +48,9 @@ class Stats(DatasetHandler):
     """Summarize a lake table: each column's type, minimum, maximum, distinct and null counts.
 
     DuckDB's SUMMARIZE over every row of the table (`alias.table@3`: version 3): one row per
-    column with `column_type`, `min`, `max`, `approx_unique` (the distinct values, counted
-    approximately), `avg`, `std`, the quartiles, `count` and `null_percentage`. Values are
-    JSON-safe (decimals and times as text)."""
+    column with `column_type`, `min`, `max`, `approx_distinct` (an estimate of the distinct
+    values, not an exact count), `avg`, `std`, the quartiles, `count` (the rows) and
+    `null_count` (exact). Values are JSON-safe (decimals and times as text)."""
 
     name = "dataset.stats"
     params_cls = StatsParams
@@ -59,8 +59,8 @@ class Stats(DatasetHandler):
     tables = {
         "columns": {
             "column_name": str, "column_type": str, "min": str, "max": str,
-            "approx_unique": int, "avg": str, "std": str, "q25": str, "q50": str,
-            "q75": str, "count": int, "null_percentage": str,
+            "approx_distinct": int, "avg": str, "std": str, "q25": str, "q50": str,
+            "q75": str, "count": int, "null_count": int,
         }
     }  # fmt: skip
 

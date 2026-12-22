@@ -67,9 +67,11 @@ def _register(con: Any, found: Located, name: str) -> int:
 
 def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any]]]:
     """DuckDB's SUMMARIZE over every row of the table, one dict per column, in JSON-safe
-    values: the table's version and its columns. A failure while the data is read (a file
-    gone, a value that cannot be read) comes through `sql_error`: its type only, as
-    DuckDB's message can hold a value."""
+    values, with an exact `null_count` (SUMMARIZE's `null_percentage` rounds 1 null in 200,000
+    to 0.00) and SUMMARIZE's estimate of the distinct values named `approx_distinct`: the
+    table's version and its columns. A failure while the data is read (a file gone, a value
+    that cannot be read) comes through `sql_error`: its type only, as DuckDB's message can
+    hold a value."""
     import pyarrow as pa
 
     db = duckdb()
@@ -79,12 +81,38 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
         try:
             cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
             names = [d[0] for d in cursor.description]
-            columns = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+            summary = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+            nulls = _null_counts(con, [c["column_name"] for c in summary])
         except (db.Error, pa.ArrowException, OSError) as exc:
             raise sql_error(exc) from None
-        return version, core_rules.json_safe(columns)
+        return version, core_rules.json_safe([_column(c, nulls) for c in summary])
     finally:
         con.close()
+
+
+def _null_counts(con: Any, columns: Sequence[str]) -> dict[str, int]:
+    """Each column's nulls, counted exactly: one aggregate over every row for all of them."""
+    if not columns:
+        return {}
+    counts = ", ".join(f"count(*) - count({ident(c)})" for c in columns)
+    row = con.execute(f"SELECT {counts} FROM {ident(DATA)}").fetchone()
+    return dict(zip(columns, row, strict=True))
+
+
+def _column(summary: Mapping[str, Any], nulls: Mapping[str, int]) -> dict[str, Any]:
+    """A SUMMARIZE row as stats reports it: its distinct estimate named as one, and the exact
+    null count in place of the rounded percentage."""
+    column = {k: v for k, v in summary.items() if k not in ("approx_unique", "null_percentage")}
+    column["approx_distinct"] = summary["approx_unique"]
+    column["null_count"] = nulls[summary["column_name"]]
+    order = (*_STATS_ORDER, *(k for k in column if k not in _STATS_ORDER))
+    return {k: column[k] for k in order if k in column}
+
+
+_STATS_ORDER = (
+    "column_name", "column_type", "min", "max", "approx_distinct", "avg", "std", "q25", "q50",
+    "q75", "count", "null_count",
+)  # fmt: skip
 
 
 def check(
