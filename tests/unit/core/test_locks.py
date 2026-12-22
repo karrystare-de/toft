@@ -80,9 +80,9 @@ def test_wait_for_says_what_it_waits_for_when_the_wait_is_over_at_the_first_try(
 
 
 def test_storage_uses_the_core_locks():
-    from toft.storage import temp_locks, temp_sweep
+    from toft.storage import temp_locks
 
-    assert temp_locks.try_lock is locks.try_lock and temp_sweep.drop is locks.drop
+    assert temp_locks.try_lock is locks.try_lock and temp_locks.drop is locks.drop
     assert temp_locks.wait_for is locks.wait_for  # one poll loop for every lock wait
 
 
