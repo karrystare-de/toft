@@ -339,8 +339,8 @@ class Steps:
 def ctrl_c_at(at: Callable[[], bool]) -> Iterator[Steps]:
     """Press Ctrl-C at each step of the block for which `at()` is true: it is asked at every
     one, in order. A step is a place in toft's own code, run on the main thread, where Python
-    answers a signal: as a function begins, as a generator goes on, after a call of a function
-    in C and at a loop's jump back. So a test tries every moment there is, and needs no luck:
+    answers a signal: as a function begins, as a generator goes on, and after a call of a
+    function in C. So a test tries each such moment, and needs no luck:
 
         for step in itertools.count():
             left = itertools.count()
@@ -348,6 +348,9 @@ def ctrl_c_at(at: Callable[[], bool]) -> Iterator[Steps]:
                 ...
             if not got.pressed:
                 break  # it has no more steps
+
+    Python answers one at a loop's jump back too, which is left out: what `sys.monitoring`
+    raises there stays `sys.exception()` for good (3.12), and changes the tests after it.
     """
     got, on, main = Steps(), sys.monitoring, threading.main_thread()
     events, tool = on.events, next(n for n in (3, 4) if on.get_tool(n) is None)
@@ -372,19 +375,13 @@ def ctrl_c_at(at: Callable[[], bool]) -> Iterator[Steps]:
         if of_toft(code):
             step(code, offset)
 
-    def jumps(code: CodeType, offset: int, to: int) -> Any:
-        if not of_toft(code):
-            return on.DISABLE
-        return step(code, offset) if to < offset else None
-
     on.use_tool_id(tool, "toft.testing.ctrl_c_at")
     try:
         on.register_callback(tool, events.PY_START, begins)
         on.register_callback(tool, events.PY_RESUME, begins)
         on.register_callback(tool, events.CALL, calls)
         on.register_callback(tool, events.C_RETURN, returned)
-        on.register_callback(tool, events.JUMP, jumps)
-        on.set_events(tool, events.PY_START | events.PY_RESUME | events.CALL | events.JUMP)
+        on.set_events(tool, events.PY_START | events.PY_RESUME | events.CALL)
         yield got
     except KeyboardInterrupt:
         got.stopped = True

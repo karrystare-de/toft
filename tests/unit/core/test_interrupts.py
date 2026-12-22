@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import itertools
 import signal
+import sys
 import threading
 
 import pytest
@@ -53,6 +56,93 @@ def test_what_is_interruptible_in_it_stops_at_once_and_the_rest_still_finishes()
         call()
     assert done == ["recorded"]
     finishes(done.clear)()  # the first press was answered: none is left over
+
+
+def test_what_a_press_stopped_cleans_up_before_the_next_one_is_answered():
+    """Its files, its connections: a person who presses three times leaves none of them."""
+    done = []
+
+    @interruptible
+    def clean(what: str) -> None:  # a call of its own, as the removal of a temp scope is
+        press()
+        done.append(what)
+
+    @interruptible
+    def work() -> None:
+        try:
+            press()
+        finally:
+            press(2)
+            try:
+                raise OSError
+            except OSError:  # raised in the clean-up, and handled there
+                finishes(clean)("one")
+            clean("two")
+
+    with pytest.raises(KeyboardInterrupt):
+        finishes(work)()
+    assert done == ["one", "two"]
+
+
+def test_a_clean_up_that_takes_too_long_is_stopped_by_one_more(monkeypatch):
+    class Clock:
+        now = 1000.0
+
+        def perf_counter(self) -> float:
+            self.now += 0.001
+            return self.now
+
+    clock, done = Clock(), []
+    monkeypatch.setattr(importlib.import_module("toft.core.interrupts"), "time", clock)
+
+    @interruptible
+    def work() -> None:
+        try:
+            press()
+        finally:
+            clock.now += 9
+            press()
+            done.append("goes on")
+            clock.now += 2
+            press()
+            done.append("goes on for ever")
+
+    with pytest.raises(KeyboardInterrupt):
+        finishes(work)()
+    assert done == ["goes on"]
+
+
+def test_work_that_goes_on_after_a_press_is_stopped_by_the_next():
+    done = []
+
+    @interruptible
+    def work() -> None:
+        with contextlib.suppress(KeyboardInterrupt):
+            press()
+        done.append("went on")
+        press()
+        done.append("went on again")
+
+    with pytest.raises(KeyboardInterrupt):
+        finishes(work)()
+    assert done == ["went on"]
+
+
+def test_a_press_that_an_earlier_call_answered_holds_up_none_in_the_next():
+    """A script that makes a call in its own `except KeyboardInterrupt`."""
+    done = []
+
+    @interruptible
+    def work() -> None:
+        press()
+        done.append("went on")
+
+    with pytest.raises(KeyboardInterrupt):
+        try:
+            finishes(work)()
+        except KeyboardInterrupt:
+            finishes(work)()
+    assert done == []
 
 
 def test_a_press_before_the_work_stops_it_as_it_begins():
@@ -144,9 +234,31 @@ def test_a_press_as_one_call_ends_does_not_stop_the_next():
             record([])
         if not got.pressed:
             break
+        assert sys.exception() is None  # nor does the test leave one to the tests after it
         done: list[str] = []
         record(done)
         assert done == ["started", "finished"], got.pressed
+
+
+def test_a_program_told_to_end_while_ctrl_c_stops_a_call_is_told_so(monkeypatch):
+    """Ctrl-C may stop one call of a program that goes on; SIGTERM ends the program."""
+    told = []
+    before = signal.signal(signal.SIGTERM, lambda *_: told.append("end"))
+
+    @interruptible
+    def work() -> None:
+        try:
+            press()
+        finally:
+            press(signum=signal.SIGTERM)
+            assert not told
+
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            finishes(work)()
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert told == ["end"]
 
 
 def test_in_another_thread_both_just_run():

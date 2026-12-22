@@ -1494,7 +1494,9 @@ after it.
   the Dispatcher does between the two (`toft.core.interrupts`: `finishes`, `interruptible`). So
   no run that started is left `running` by it. The record waits for a locked history for a
   bounded time, so Ctrl-C does too. A call whose work was done when it was pressed is recorded
-  as it ended, and KeyboardInterrupt is raised then.
+  as it ended, and KeyboardInterrupt is raised then. More presses wait while the work that was
+  stopped cleans up (closes its connections, removes its files); one that comes 10 s after the
+  first (`CLEAN_UP_S`) stops the clean-up too, so that none that hangs holds the caller.
 - A pipeline's dry run is labelled `dry_run` and never counted as a real run (see "Execution").
 
 ## Runtimes

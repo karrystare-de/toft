@@ -20,6 +20,7 @@ from toft.dispatch import (
     Outcome,
     cancelled_run,
 )
+from toft.dispatch.calls import own_temp
 from toft.runs.catalog import RunHistory
 from toft.testing import Steps, ctrl_c_at, inline_session
 
@@ -179,6 +180,33 @@ def test_a_press_at_any_step_of_a_cursor_leaves_it_open_or_ended(d, store, step,
         ends(store)
         OPEN.clear()
         opened.append(d.dispatch("rows.fetch_many", size=1).run_id)
+
+
+class Staging(Fine):
+    """Is stopped with a file in a temp scope of its own."""
+
+    name = "staging.stop"
+    module = "staging"
+
+    def on_handle(self, request):
+        with own_temp(self.context, request) as temp:
+            (temp.folder / "half.parquet").os_path_to_write().write_bytes(b"half")
+            STOPPED.append(request.run_id)
+            signal.raise_signal(signal.SIGINT)
+
+
+def test_more_presses_leave_none_of_its_files():
+    """At every step after the first, in storage's own code that removes them too."""
+    STOPPED.clear()
+    staging = ModuleSpec("staging", ModuleConfig, (Staging,))
+    with inline_session(modules=(staging,)) as s:
+        with ctrl_c_at(lambda: bool(STOPPED)) as got:
+            s.dispatch("staging.stop")
+        assert got.stopped and len(got.pressed) > 100
+        listed = s.dispatch("storage.list", kind="temp").raise_for_error().report
+        assert not listed["scopes"], got.pressed[:20]
+        runs = s.dispatch("runs.list", all=True, status="running").raise_for_error().report["runs"]
+        assert not runs
 
 
 class Far(Fine):

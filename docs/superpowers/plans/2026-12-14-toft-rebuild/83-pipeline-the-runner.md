@@ -60,5 +60,7 @@ can. `dataset.write`'s `parquet` param changes debox `plugins/dataset/` at 1291f
   thread to end and did not wait for it (Linux); it waits now. And a second or third Ctrl-C
   stopped the Dispatcher as it recorded the first, so the run stayed `running` (macOS). One
   Ctrl-C could do that too, between the record of the start and the call. The record is now
-  finished first (`toft.core.interrupts`). The tests press at each step of a call, not at a
-  moment that luck picks (`toft.testing.ctrl_c_at`).
+  finished first (`toft.core.interrupts`). The runner's `test_ctrl_c_in_a_query_cancels_the_run`
+  failed the same way. More presses could also cut its clean-up short, and leave its files until
+  the session closed: they wait for it now, for 10 s at most. The tests press at each step of a
+  call, not at a moment that luck picks (`toft.testing.ctrl_c_at`).

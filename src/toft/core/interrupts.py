@@ -15,6 +15,10 @@ A press that waited is raised as soon as it may be: when an `interruptible` func
 when the outermost one that `finishes` returns. One that ends in KeyboardInterrupt has answered
 it already.
 
+What a press stopped may clean up in its `finally`: a query's connection, the files of a run. The
+next press waits for that too, but one that comes `CLEAN_UP_S` after the first stops it: nobody
+is held by a clean-up that hangs.
+
 Which of the two holds is read from the stack at the moment of the press, the innermost mark
 first. A flag, or a signal handler put in place and taken away around each part, would leave a
 step before it is set in which a press still does harm."""
@@ -25,15 +29,18 @@ import functools
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable
 from types import FrameType
 from typing import Any
 
+CLEAN_UP_S = 10.0  # how long after a press the next one waits for what it stopped
 _SIGNALS = (signal.SIGTERM, signal.SIGINT)
 _Answer = Callable[[int, FrameType | None], Any]
 
 _answers: dict[int, _Answer] = {}  # what a signal does when nothing is finishing
 _waiting: list[int] = []  # the signals that came meanwhile
+_began = 0.0  # when the outermost call that now finishes did: a press answered before is not its
 
 
 def finishes[**P, R](work: Callable[P, R]) -> Callable[P, R]:
@@ -47,8 +54,9 @@ def finishes[**P, R](work: Callable[P, R]) -> Callable[P, R]:
         except Exception:
             _raise_what_waits()
             raise
-        except BaseException:  # Ctrl-C ends it already, however often it was pressed
-            _what_waits()
+        except BaseException as exc:  # Ctrl-C ends it already, however often it was pressed
+            if signal.SIGTERM in _what_waits() and isinstance(exc, KeyboardInterrupt):
+                _pressed(signal.SIGTERM, sys._getframe())  # it ends more than this call
             raise
         _raise_what_waits()
         return result
@@ -68,6 +76,7 @@ def interruptible[**P, R](work: Callable[P, R]) -> Callable[P, R]:
 
 def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
     """Run `work`. While this is on the stack, with no `_open` inside it, a press waits."""
+    global _began
     placed = []
     try:
         for signum in _SIGNALS if _on_main_thread() else ():  # none is answered in another
@@ -76,6 +85,7 @@ def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
                 _answers[signum] = answer
                 # one is left when a press ended the last call as its marks ended: that is over
                 _waiting[:] = [left for left in _waiting if left != signum]
+                _began = time.perf_counter()
                 signal.signal(signum, _pressed)
                 placed.append(signum)
         return work(*args, **kwargs)
@@ -86,7 +96,8 @@ def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
 
 def _open(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
     """Run `work`. While this is on the stack, with no `_finishing` inside it, a press is
-    answered at once, so one that came before this began is the last to have waited."""
+    answered at once (but in the clean-up after one), so one that came before this began is the
+    last to have waited."""
     _raise_what_waits()
     return work(*args, **kwargs)
 
@@ -98,7 +109,26 @@ def _pressed(signum: int, frame: FrameType | None) -> None:
             _waiting.append(signum)
             return
         at = at.f_back
-    _answers[signum](signum, frame)
+    if at is not None and _cleans_up():
+        _waiting.append(signum)
+        return
+    try:
+        _answers[signum](signum, frame)
+    except BaseException as exc:
+        exc.toft_answered = time.perf_counter()  # type: ignore[attr-defined]
+        raise
+
+
+def _cleans_up() -> bool:
+    """Whether the code at hand is on its way out after a press this call answered not long ago:
+    in an `except`, a `finally` or an `__exit__`, or in what one of them calls."""
+    handled = sys.exception()
+    while handled is not None:
+        answered = getattr(handled, "toft_answered", None)
+        if answered is not None:
+            return answered > _began and time.perf_counter() - answered < CLEAN_UP_S
+        handled = handled.__context__  # raised in the clean-up, or in place of the press
+    return False
 
 
 def _raise_what_waits() -> None:
