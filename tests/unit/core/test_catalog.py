@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import functools
 import importlib
 import json
 import os
@@ -337,10 +338,11 @@ def test_a_new_catalog_on_a_slow_disk_keeps_no_process_waiting_for_another(path,
 
 # A process that dies just before step number `last` of opening the catalog `path`. What changes
 # a file is a step: an SQL statement (but a PRAGMA that only sets or reads), and a file or folder
-# opened, made, moved or deleted, as the interpreter's audit events tell. It prints how many
-# steps it did, if it lives.
+# opened, made, moved or deleted, as the interpreter's audit events tell. With `last` 0 it lives,
+# and prints what was on disk before each step: each file's name, but for the id in it, and a sum
+# of its bytes.
 DYING = """
-import functools, json, os, sqlite3, sys
+import functools, json, os, re, sqlite3, sys, zlib
 from pathlib import Path
 from toft.core.catalog import Catalog
 
@@ -348,14 +350,25 @@ CHANGES = {"open", "sqlite3.connect"} | {
     f"os.{call}" for call in ("mkdir", "chmod", "rename", "link", "remove", "rmdir")
 }
 path, migrations, last = Path(sys.argv[1]), json.loads(sys.argv[2]), int(sys.argv[3])
-steps = 0
+steps, seen, looking = 0, [], False
 
 
 def step():
-    global steps
+    global steps, looking
+    if looking:
+        return
     steps += 1
     if steps == last:
         os._exit(9)
+    if not last:
+        looking = True
+        there = sorted(path.parent.iterdir()) if path.parent.is_dir() else None
+        seen.append(there and [
+            (re.sub("new-[0-9a-f]+", "new", file.name), file.suffix != ".lock" and
+             zlib.crc32(file.read_bytes()))  # a lock's file is empty, and Windows locks its bytes
+            for file in there
+        ])
+        looking = False
 
 
 class Stepped(sqlite3.Connection):
@@ -373,14 +386,14 @@ sqlite3.connect = functools.partial(sqlite3.connect, factory=Stepped)
 Logged = type("Logged", (Catalog,), {"MIGRATIONS": tuple(migrations)})
 sys.addaudithook(lambda event, args: step() if event in CHANGES else None)
 Logged(path).open()
-print(steps)
+print(json.dumps(seen))
 """
 SHORT = (LOGGED[0], "INSERT INTO applied VALUES (2)")
 
 
 def dies_at(path: Path, last: int) -> subprocess.CompletedProcess[str]:
     """A process opening a catalog of the SHORT steps, that dies at its step `last` (0: it
-    lives, and prints how many it did)."""
+    lives, and prints what was on disk before each)."""
     return subprocess.run(
         [sys.executable, "-c", DYING, str(path), json.dumps(SHORT), str(last)],
         capture_output=True,
@@ -390,12 +403,16 @@ def dies_at(path: Path, last: int) -> subprocess.CompletedProcess[str]:
 
 
 def test_a_process_killed_at_any_step_of_making_a_catalog_leaves_nothing_half_made(tmp_path):
+    """A kill leaves what is on disk at that moment and nothing else, so of the steps that find
+    the same there, one says it for all."""
     lived = dies_at(tmp_path / "0" / "probe.sqlite", 0)
     assert lived.returncode == 0, lived.stderr
-    count = int(lived.stdout)
-    paths = [tmp_path / str(n) / "probe.sqlite" for n in range(1, count + 1)]
+    seen = json.loads(lived.stdout)
+    steps = [n for n, there in enumerate(seen, 1) if there not in seen[: n - 1]]
+    assert len(steps) >= 8  # no folder, an empty one, a lock, a file, each change to it, moved
+    paths = [tmp_path / str(n) / "probe.sqlite" for n in steps]
     with ThreadPoolExecutor(4) as pool:
-        killed = list(pool.map(dies_at, paths, range(1, count + 1)))
+        killed = list(pool.map(dies_at, paths, steps))
 
     assert {k.returncode for k in killed} == {9}
     left = {p: names(p.parent) if p.parent.is_dir() else [] for p in paths}
@@ -499,6 +516,53 @@ def test_a_new_catalog_is_flushed_whole_before_it_is_moved_into_place(
     assert happened == order
     assert sizes == [path.stat().st_size] * (len(order) - 1)
     assert tables(path) == {"a", "b"}
+
+
+def test_a_new_catalog_is_one_file_at_every_step_until_it_is_moved(path, monkeypatch):
+    """The move takes one file. SQLite says nothing when it can't fold a -wal file in as it
+    closes (a full disk), and what that file still held would be missing from the catalog.
+    A -journal file would only cost time: nobody goes on with what a maker leaves."""
+    beside: list[list[str]] = []
+
+    class Watched(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "COMMIT":  # what the migration wrote is in the file, or in one beside it
+                beside.append([n for n in names(path.parent) if not n.endswith(".lock")])
+            return super().execute(sql, *args)
+
+    monkeypatch.setattr(sqlite3, "connect", functools.partial(sqlite3.connect, factory=Watched))
+    with Probe(path) as cat:
+        assert cat.one("PRAGMA journal_mode") == {"journal_mode": "wal"}
+
+    assert len(beside) == len(Probe.MIGRATIONS) + 1  # and the look under the lock that ends it
+    assert all(len(made) == 1 and made[0].startswith(".new-") for made in beside)
+
+
+def test_a_file_that_cannot_be_deleted_now_goes_when_a_catalog_beside_it_opens(path, monkeypatch):
+    """A scanner may hold a file the maker is done with (another process's came first). Its
+    lock's file has to stay with it: by that one, and nothing else, a leftover is found."""
+    system_unlink = os.unlink
+
+    def scanned(file, **kwargs):
+        name = Path(file).name
+        if name.startswith(".new-") and not name.endswith(".lock"):
+            raise held_open()
+        system_unlink(file, **kwargs)
+
+    def another_comes_first(source: str, target: str) -> None:
+        shutil.copy(path.parent / source, path)
+
+    with monkeypatch.context() as held:
+        held.setattr(os, "unlink", scanned)
+        on_each_move(held, another_comes_first)
+        with Probe(path) as cat:
+            assert cat.query("SELECT * FROM a") == []
+        (made, lock, _) = names(path.parent)
+        assert lock == f"{made}.lock" and made.startswith(".new-")
+
+    with Probe(path.with_name("other.sqlite")):
+        pass
+    assert names(path.parent) == ["other.sqlite", "probe.sqlite"]
 
 
 def test_a_new_catalog_that_cannot_be_flushed_is_unavailable_and_leaves_nothing(path, monkeypatch):
@@ -742,17 +806,28 @@ def test_a_new_catalog_needs_a_folder_whose_files_can_be_locked(path, monkeypatc
 
 
 @pytest.mark.parametrize("link", [False, True], ids=["a file", "a link"])
-def test_a_new_catalog_takes_nothing_from_what_an_old_one_left_beside_it(path, tmp_path, link):
-    """A catalog moved aside, as CATALOG_CORRUPT's hint says, can leave its -wal file: SQLite
-    would read the old one's pages from it into a whole file put in its place."""
+@pytest.mark.parametrize("left", ["-wal", "-journal"])
+def test_a_new_catalog_takes_nothing_from_what_an_old_one_left_beside_it(
+    path, tmp_path, link, left
+):
+    """A catalog moved aside alone can leave its -wal file (or its -journal file, when an older
+    toft was killed making it). SQLite would write the old one's pages from it into a whole
+    file put in its place."""
     with Probe(path) as cat:
-        cat.execute("INSERT INTO a (v) VALUES ('old')")
-        for file in path.parent.iterdir():
-            shutil.copy(file, tmp_path / file.name)  # with its -wal, as a killed process has it
+        cat.execute("INSERT INTO a (v) VALUES (?)", ("old" * 5000,))
+    con = sqlite3.connect(path, autocommit=True)
+    con.execute(f"PRAGMA journal_mode = {'WAL' if left == '-wal' else 'DELETE'}")
+    con.execute("PRAGMA cache_size = 1")  # so it writes before the transaction ends
+    con.execute("BEGIN")
+    con.execute("UPDATE a SET v = replace(v, 'old', 'new')")
+    if left == "-wal":
+        con.execute("COMMIT")
+    shutil.copy(f"{path}{left}", tmp_path / "left")  # as a process killed now leaves it
+    con.close()
     path.unlink()
     kept = linked(path, tmp_path) if link else path
     for at in {path, kept}:  # Windows looks for a link's beside it, Linux beside what it leads to
-        shutil.copy(tmp_path / "probe.sqlite-wal", f"{at}-wal")
+        shutil.copy(tmp_path / "left", f"{at}{left}")
 
     other = with_migrations("CREATE TABLE z (v TEXT); INSERT INTO z VALUES ('new')")
     with other(path) as cat:

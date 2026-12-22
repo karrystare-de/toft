@@ -290,22 +290,26 @@ class Catalog:
         # In two cases it is made in its place instead, empty first, and the others wait for it
         # under SQLite's own lock:
         # - Its name is a link that leads nowhere yet: what the link leads to is made.
-        # - A file of SQLite's own stands beside it. An old catalog left it (it was moved aside
-        #   alone), or another process made this catalog just now. SQLite would read an old
-        #   -wal file's pages into a whole catalog put there, and drops it for an empty one.
+        # - A -wal or -journal file stands beside it. An old catalog left it (it was moved aside
+        #   alone), or another process made this catalog just now. SQLite would write an old
+        #   one's pages into a whole catalog put there, and drops it for an empty one.
         if self.path.is_symlink():
             _make_private_file(Path(os.path.realpath(self.path)))
             return
-        if any(os.path.exists(f"{self.path}{suffix}") for suffix in _FILES[1:]):
+        if any(os.path.exists(f"{self.path}{suffix}") for suffix in ("-wal", "-journal")):
             _make_private_file(self.path)
             return
         with _new_file(self.path.parent) as made:
             con = sqlite3.connect(made, autocommit=True)
             try:
                 self._set_up(con, "OFF")  # nobody has it yet: it is flushed whole, below
+                # A maker that dies leaves nothing to roll back to, and a journal's file, made
+                # and deleted for each migration, takes a third of the time.
                 con.execute("PRAGMA journal_mode = MEMORY")
                 self._migrate(con)
-                self._use_wal(con)  # last, so no -wal file holds a part of it
+                # Last, so all of it is in the one file that is moved: SQLite says nothing when
+                # it can't fold a -wal file in as it closes (a full disk).
+                self._use_wal(con)
             finally:
                 con.close()
             if SYNCHRONOUS != "OFF":
