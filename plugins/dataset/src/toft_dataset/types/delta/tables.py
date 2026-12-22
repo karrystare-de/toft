@@ -17,9 +17,10 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.packages import needs
 from toft.core.scoped_paths import ScopedPath
 from toft_dataset.refs import DELTA_LOG, Located, table_not_found
-from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, needs
+from toft_dataset.types import IN_MAIN_OR_A_RUNTIME
 from toft_dataset.types.delta.columns import Fit, fits
 
 if TYPE_CHECKING:

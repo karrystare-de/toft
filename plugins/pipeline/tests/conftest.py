@@ -15,7 +15,7 @@ import pytest
 
 from toft import modules
 from toft.contracts import ExecutionResult, Issue, Status
-from toft.core.sql import sandbox_statements
+from toft.core import sql
 from toft.session import Session, TenantCommands
 from toft.testing import inline_session
 from toft_pipeline.ops import register
@@ -45,10 +45,8 @@ def sandboxed(tmp_path: Path, lists: Path) -> Iterator[Any]:
     its spill files under `tmp_path`, no extension."""
     import duckdb
 
-    con = duckdb.connect()
+    con = sql.sandboxed(duckdb.connect, tmp_path, [lists])
     try:
-        for statement in sandbox_statements([lists], tmp_path):
-            con.execute(statement)
         yield con
     finally:
         con.close()

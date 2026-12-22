@@ -1,8 +1,8 @@
 """What every DuckDB caller shares: one SELECT only, errors safe to keep, the sandbox, and
 quoting (`ident` for a name, `literal` for text).
 
-The `sql` rule (`toft.core.rules`) and dataset's DuckDB use it; dataset's `fetch_*(sql=...)`
-and the pipeline's `sql` step will too. Core imports no driver: `single_select` takes the
+The `sql` rule (`toft.core.rules`), dataset's DuckDB and the pipeline's steps use it. Core
+imports no driver: `sandboxed` is given the driver's `connect`, `single_select` takes the
 caller's connection through `Statements`, `sql_error` judges an exception by its class name,
 and `sandbox_statements` is text.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -29,6 +29,8 @@ SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # kind on this list is kept, and nothing after it.
 STREAM_ERROR_KINDS = ("Conversion", "Invalid Input", "Out of Range", "Out of Memory", "IO")
 _STREAM_KIND = re.compile("(" + "|".join(map(re.escape, STREAM_ERROR_KINDS)) + ") Error:")
+
+_JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
 
 _ONE_SELECT = (
     "Pass exactly one SELECT statement (a WITH ... SELECT is one): no ;-joined statements, "
@@ -68,6 +70,14 @@ class Statements(Protocol):
     def execute(
         self, sql: str, parameters: Sequence[Any] | Mapping[str, Any] = (), /
     ) -> Cursor: ...
+
+
+class Opened(Protocol):
+    """What `sandboxed` needs of a new connection."""
+
+    def execute(self, sql: str, /) -> Any: ...
+
+    def close(self) -> None: ...
 
 
 # the parts DuckDB builds a SELECT of; any other (INSERT_QUERY_NODE, ...) is a WITH that
@@ -165,7 +175,7 @@ def sql_error(exc: BaseException) -> HandlerError:
         return HandlerError(
             ErrorCategory.INVALID_INPUT,
             SQL_ERROR,
-            _words(str(exc)) or kind,
+            without_literals(_words(str(exc))) or kind,
             "Fix the query and run it again: the message says what DuckDB could not read.",
         )
     if kind == SANDBOX_ERROR:
@@ -185,6 +195,20 @@ def sql_error(exc: BaseException) -> HandlerError:
         "narrow it to the rows that fail. If DuckDB ran out of memory or disk, read fewer "
         "rows or columns, or free disk space for the call's temp folder.",
     )
+
+
+def sandboxed[C: Opened](connect: Callable[[], C], temp: Path, allowed: Sequence[Path] = ()) -> C:
+    """A new connection from `connect` (the driver's, for a database in memory), locked in by
+    `sandbox_statements` before anything else runs on it; closed again if a SET fails. The
+    caller closes it. Every DuckDB of toft's is opened here, so all have the same lock."""
+    con = connect()
+    try:
+        for statement in sandbox_statements(allowed, temp):
+            con.execute(statement)
+    except BaseException:
+        con.close()
+        raise
+    return con
 
 
 def sandbox_statements(allowed: Sequence[Path], temp: Path) -> list[str]:
@@ -231,6 +255,13 @@ def literal(text: str) -> str:
 def _quoted(path: Path) -> str:
     """A path as an SQL string literal."""
     return literal(str(path))
+
+
+def without_literals(words: str) -> str:
+    """DuckDB's words about SQL text or a schema (`SQL_TEXT_ERRORS`) with no literal of the
+    query's. Only one such error repeats one, a bad JSON path (`json_get(note, '$.[')`): its
+    words end where the path would start."""
+    return _JSON_PATH.sub(r"\1", words)
 
 
 def _words(text: str) -> str:

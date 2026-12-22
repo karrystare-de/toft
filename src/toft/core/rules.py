@@ -36,6 +36,7 @@ from toft.core.sql import (
     ident,
     single_select,
     sql_error,
+    without_literals,
 )
 
 INVALID_RULES = "INVALID_RULES"
@@ -673,7 +674,8 @@ def _driver_error(exc: BaseException, kind: str, columns: Mapping[str, str]) -> 
     error go through `sql_error`, which keeps no row values."""
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:
-        line = (str(exc).strip().splitlines() or [name])[0][:MESSAGE_CHARS]
+        first = (str(exc).strip().splitlines() or [name])[0]
+        line = without_literals(first)[:MESSAGE_CHARS]
         return _invalid(line, _text_error_hint(line, kind, columns))
     safe = sql_error(exc)
     hint = safe.hint

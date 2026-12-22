@@ -594,13 +594,13 @@ def test_a_python_variable_is_no_table(tmp_path):
 def test_spill_in_temp_scope(lakes, monkeypatch, tmp_path):
     """A sort bigger than DuckDB's memory spills, and only into the call's temp scope: from
     main, one storage makes for the call and removes when its cursor closes."""
-    from toft_dataset.types.duckdb import engine
+    from toft.core import sql
 
     def small(allowed, temp):  # a test-only memory limit, set before the sandbox's lock
         *sets, lock = sandbox_statements(allowed, temp)
         return [*sets, "SET memory_limit = '32MB'", "SET threads = 1", lock]
 
-    monkeypatch.setattr(engine, "sandbox_statements", small)
+    monkeypatch.setattr(sql, "sandbox_statements", small)
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     monkeypatch.chdir(cwd)  # DuckDB's own default spill folder is <cwd>/.tmp

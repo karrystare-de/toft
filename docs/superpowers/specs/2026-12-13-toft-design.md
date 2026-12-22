@@ -555,12 +555,14 @@ toft code a module or plugin may import.
       (`extract_statements`, each statement's `.type.name`).
     - `sql_error(exc)`: a DuckDB error as a `HandlerError`, judged by its class name.
       `ParserException`, `BinderException` and `CatalogException` keep DuckDB's words
-      (`SQL_ERROR`); `PermissionException` is `SQL_SANDBOX_REFUSED`; any other names its type
+      (`SQL_ERROR`), less a bad JSON path, which is a literal of the query's;
+      `PermissionException` is `SQL_SANDBOX_REFUSED`; any other names its type
       only (`SQL_ERROR`), because DuckDB puts row values in its other messages. A plain
       `OSError` (Arrow's, for a failure while a result streams) names DuckDB's kind from the
       start of its text instead, when the kind is on `STREAM_ERROR_KINDS` (Conversion,
       Invalid Input, Out of Range, Out of Memory, IO); nothing after the kind is kept.
-    - `sandbox_statements(allowed, temp)`: the `SET`s that lock a connection in (see "SQL").
+    - `sandboxed(connect, temp, allowed)`: a new connection from the driver's `connect`,
+      locked in by `sandbox_statements`' `SET`s before anything else runs on it (see "SQL").
 
     `dataset.fetch_*(sql=...)`, the `sql` rule and the pipeline's `sql` step use all three.
   - **`toft.core.dsl`** (plan Task 20): the expression language, from the old

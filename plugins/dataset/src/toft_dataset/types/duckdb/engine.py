@@ -20,14 +20,16 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from toft.contracts import Issue
 from toft.core import rules as core_rules
+from toft.core import sql as core_sql
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.ids import new_id
+from toft.core.packages import needs
 from toft.core.rules import Connection
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import ident, sandbox_statements, single_select, sql_error
+from toft.core.sql import ident, single_select, sql_error
 from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
 from toft_dataset.rulesets import rule_cannot_run
-from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed, needs
+from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
 from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
@@ -73,15 +75,7 @@ def sandboxed(spill: ScopedPath) -> Lake:
     before anything else runs on it; closed again if a SET fails. No folder is allowed:
     DuckDB allows its own spill folder in `spill` (a folder of the call's own), and nothing
     else."""
-    db = duckdb()
-    con = db.connect()
-    try:
-        for statement in sandbox_statements([], spill.os_path_to_write()):
-            con.execute(statement)
-    except BaseException:
-        con.close()
-        raise
-    return con
+    return core_sql.sandboxed(duckdb().connect, spill.os_path_to_write())
 
 
 @contextmanager

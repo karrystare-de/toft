@@ -538,6 +538,16 @@ def test_permission_exception_is_the_sandbox_refusal():
     assert "/etc/x" not in exc.value.message and exc.value.hint
 
 
+def test_a_rule_s_json_path_is_not_in_the_error_that_is_kept():
+    """DuckDB repeats the path of a `json_get` in an expect rule, a literal of its author's."""
+    err = BinderException(f"Binder Error: JSON path error near '.[{SENTINEL}'")
+    con = FakeConnection(fail=("count(*) FROM (", err))
+    with pytest.raises(HandlerError) as exc:
+        _run([{"type": "expect", "expr": "amount > 0"}], con)
+    assert exc.value.code == "INVALID_RULES" and "JSON path error" in exc.value.message
+    assert SENTINEL not in exc.value.message + (exc.value.hint or "")
+
+
 def test_other_driver_error_keeps_no_row_value():
     err = ConversionException(f"Conversion Error: could not convert '{SENTINEL}' to INT")
     con = FakeConnection(fail=("count(*) FROM (", err))

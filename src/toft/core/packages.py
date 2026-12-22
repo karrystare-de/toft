@@ -1,12 +1,14 @@
 """The rule for a plain package a person names (`toft storage add SCOPE polars`): a
 requirement from the package index. An operation's params refuse anything else, before its
 run is recorded, so a URL with a token in it never reaches run history; a refusal names the
-package's position, never its value."""
+package's position, never its value. And how a package that is not installed is said
+(`needs`), by whoever imports it only when it is used."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from importlib import metadata
 
 from toft.core.checkout import feature_text, split_feature
@@ -26,6 +28,21 @@ def package_name(spec: str) -> str:
     """The comparable name (`normal`) of requirement `spec`: `Requests>=2` is `requests`."""
     found = NAME.match(spec)
     return normal(found[0] if found else spec)
+
+
+@contextmanager
+def needs(driver: str, so: str, hint: str) -> Iterator[None]:
+    """Run a driver's lazy import: NOT_INSTALLED, naming what can't run (`so`) and how to get
+    it, when `driver` itself is missing. Something the driver imports in turn is a real error:
+    it passes through."""
+    try:
+        yield
+    except ModuleNotFoundError as exc:
+        if exc.name != driver:
+            raise
+        raise HandlerError(
+            ErrorCategory.UNSUPPORTED, "NOT_INSTALLED", f"{driver} is not installed, so {so}", hint
+        ) from None
 
 
 NETWORK_VARIABLES_SAID = (

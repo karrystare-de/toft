@@ -14,7 +14,14 @@ from typing import Any
 import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql import ident, literal, sandbox_statements, single_select, sql_error
+from toft.core.sql import (
+    ident,
+    literal,
+    sandbox_statements,
+    sandboxed,
+    single_select,
+    sql_error,
+)
 
 from .conftest import (
     BinderException,
@@ -337,6 +344,41 @@ def test_sandbox_statements_quote_a_path_with_a_quote():
     assert "SET allowed_directories = ['/data/O''Brien''s temp']" in [
         s.replace("\\", "/") for s in got
     ]
+
+
+class Opened:
+    """A connection as a driver's `connect` gives it: `fails` is the statement it refuses."""
+
+    def __init__(self, fails: str | None = None) -> None:
+        self.fails, self.ran, self.closed = fails, [], False
+
+    def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> FakeCursor:
+        if self.fails is not None and self.fails in sql:
+            raise RuntimeError("no such setting")
+        self.ran.append(sql)
+        return FakeCursor([], [])
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_a_sandboxed_connection_is_locked_in_before_the_caller_has_it(tmp_path):
+    con = Opened()
+    assert sandboxed(lambda: con, tmp_path, [tmp_path]) is con
+    assert con.ran == sandbox_statements([tmp_path], tmp_path) and not con.closed
+
+
+def test_a_connection_that_cannot_be_locked_in_is_closed(tmp_path):
+    con = Opened(fails="enable_external_access")
+    with pytest.raises(RuntimeError):
+        sandboxed(lambda: con, tmp_path)
+    assert con.closed
+
+
+def test_a_json_path_error_keeps_no_part_of_the_path():
+    """The one text error in which DuckDB repeats a literal of the query's."""
+    e = sql_error(BinderException(f"Binder Error: JSON path error near '.[{SENTINEL}'"))
+    assert e.message == "Binder Error: JSON path error" and SENTINEL not in e.hint
 
 
 def test_no_allowed_folder_is_an_empty_list(tmp_path):
