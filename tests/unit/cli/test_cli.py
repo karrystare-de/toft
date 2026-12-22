@@ -11,6 +11,7 @@ import signal
 import sqlite3
 import sys
 from contextlib import closing
+from dataclasses import dataclass, field
 
 import pytest
 
@@ -18,7 +19,8 @@ from toft import modules
 from toft.cli import main
 from toft.cli.render import plain
 from toft.core.config import ModuleConfig
-from toft.dispatch import Dispatcher, ModuleSpec, Shortcut
+from toft.core.params import Params
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, Shortcut
 
 from .conftest import fill_shortcut
 
@@ -58,6 +60,35 @@ def test_toft_help_lists_every_group_and_operation(capsys):
         main(["tenant", "--help"])
     out = " ".join(capsys.readouterr().out.split())
     assert "create Create a tenant with its folders" in out and "unarchive" in out
+
+
+@dataclass(frozen=True, kw_only=True)
+class ShareParams(Params):
+    part: int = field(default=50, metadata={"help": "How much, in % of the rows (100% is all)."})
+
+
+class Share(Handler):
+    """Give 50% of the rows."""
+
+    name = "pct.share"
+    module = "pct"
+    params_cls = ShareParams
+    safety_tier = "S0"
+
+
+def test_a_percent_sign_in_help_shows_as_typed(capsys, monkeypatch):
+    """argparse fills `%(...)s` in an operation's and a field's help: a `%` there is kept,
+    in the group's list and the operation's own help."""
+    pct = ModuleSpec("pct", ModuleConfig, (Share,))
+    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, pct), raising=False)
+    for argv, shown in (
+        (["pct", "--help"], "share Give 50% of the rows."),
+        (["pct", "share", "--help"], "How much, in % of the rows (100% is all). (default: 50)"),
+    ):
+        with pytest.raises(SystemExit) as e:
+            main(argv)
+        assert e.value.code == 0
+        assert shown in " ".join(capsys.readouterr().out.split())
 
 
 def test_a_required_positional_shows_bare_in_usage_an_optional_one_in_brackets(capsys):

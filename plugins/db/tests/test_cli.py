@@ -11,6 +11,7 @@ import sqlite3
 import pytest
 
 from toft.core.tenant import toft_home
+from toft.testing import answer_prompts, row_ids
 
 from .conftest import SECRET
 
@@ -119,29 +120,10 @@ def many(app_db) -> None:
     conn.close()
 
 
-def answers(monkeypatch, *typed: str) -> list[str]:
-    """Answer each `input` prompt from `typed`, then end of input; what was asked."""
-    asked: list[str] = []
-    left = list(typed)
-
-    def answer(prompt: str = "") -> str:
-        asked.append(prompt)
-        if not left:
-            raise EOFError
-        return left.pop(0)
-
-    monkeypatch.setattr(builtins, "input", answer)
-    return asked
-
-
-def row_ids(out: str) -> list[int]:
-    return [int(line.split()[0]) for line in out.splitlines() if line.split()[:1] != ["id"]]
-
-
 def test_fetch_many_in_a_terminal_shows_1000_rows_and_asks_for_more(
     cli, profiles, many, monkeypatch
 ):
-    asked = answers(monkeypatch, "y", "n")
+    asked = answer_prompts(monkeypatch, "y", "n")
     code, out, err = cli("db", "fetch-many", "local", BY_ID, "--size", "1000", tty=True)
     assert code == 0, out + err
     assert row_ids(out) == list(range(2000))  # two batches of 1,000, then no
@@ -170,7 +152,7 @@ def test_a_fetch_takes_its_binds_as_flags(cli, profiles, many):
 
 def test_a_download_of_rows_asks_for_its_file_name_in_a_terminal(cli, profiles, many, monkeypatch):
     assert cli("storage", "create", "exports")[0] == 0
-    asked = answers(monkeypatch, "orders.csv")
+    asked = answer_prompts(monkeypatch, "orders.csv")
     options = '{"delimiter": ";"}'
     code, out, err = cli("db", "download", "local", "--sql", BY_ID, "--format", "csv",
                          "--csv", options, "--to-scope", "exports", tty=True)  # fmt: skip

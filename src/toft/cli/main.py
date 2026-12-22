@@ -301,7 +301,9 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
         opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
         for name, info in sorted(members.items()):
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
-            op = opsub.add_parser(name, aliases=dashed, help=info.help, description=info.help)
+            # argparse fills %(...)s in a listed help, not in a description without %(prog)
+            listed = info.help.replace("%", "%%")
+            op = opsub.add_parser(name, aliases=dashed, help=listed, description=info.help)
             _fill(op, info)
     for command in TOP_COMMANDS:
         command.add_arguments(sub.add_parser(command.name, help=command.help,
