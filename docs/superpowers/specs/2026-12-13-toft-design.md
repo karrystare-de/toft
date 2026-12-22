@@ -670,7 +670,8 @@ toft code a module or plugin may import.
   Nobody calls the hooks but the Dispatcher.
 - **What a handler declares:** a stable `<module>.<operation>` name, `params_cls`,
   `safety_tier`, `module`, and `runs_in: Literal["main", "runtime"]`, default `"main"`
-  *(call)*. `Dispatcher.register` refuses any other `runs_in` with `INVALID_RUNS_IN`.
+  *(call)*. `Dispatcher.register` refuses any other `runs_in` with `INVALID_RUNS_IN`. One that
+  changes nothing, whatever its params, may set `reads_only` (S0 in main only) *(ticket 46)*.
 - **A runtime handler may implement `plan(params, planner)`** (see "Planning a call").
 - **An operation that needs its value** (dataset.write's rows) sets `value_required` to a
   hint that says how to give one: main refuses a top-level call with none, `VALUE_REQUIRED`,
@@ -1012,6 +1013,8 @@ to one tenant, an environment, and the jobs it started.
   folder, then start the console *(owner)* with TENANT selected when given. They set no
   `TOFT_TENANT`, so the console's tenant switcher keeps working. They keep using
   main's environment (the checkout's `.venv` from `uv sync`); runtimes never use it.
+  `run.sh -- COMMAND` runs any other toft command with that home, so the first tenant of a new
+  folder can be made in it; the console's first-run hints name it *(ticket 46)*.
 
 ## Storage
 
@@ -1437,8 +1440,9 @@ after it.
 ## Runs (module `runs`)
 
 - **`RunCatalog`** holds, for each run: id, operation, module, tenant, environment,
-  parent_run_id, caller, session token, status, started_at, finished_at, sanitized params, the
-  result contract, and `artifacts` (the ids the operation touched).
+  parent_run_id, caller, session token, what opened that session (a notebook and its name, a
+  script, the CLI, the console), the runtime it ran in, status, started_at, finished_at,
+  sanitized params, the result contract, and `artifacts` (the ids the operation touched).
 - The Dispatcher writes through the `RunStore` protocol that `runs` implements, injected when
   the session is built.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
@@ -1449,9 +1453,11 @@ after it.
   output) is kept with its run, redacted the way errors are, and capped at
   `RunsConfig.max_log_bytes` (1 MiB *(owner)*; the end is kept, and the log says what was cut).
   Logs older than `RunsConfig.keep_log_days` (30 *(owner)*) are pruned; the run record stays.
+  A running job's log is read as it is written. `runs.log` gives a log whole or a part at a
+  time, so a long one is followed and read back quickly *(ticket 46)*.
 - **Cancel *(owner)*.** `runs.cancel(run_id)` stops a running job (its worker is told to stop,
-  then ended) and records it as `cancelled`, as Ctrl-C does. The console's Runs and jobs
-  screen has the button.
+  then ended) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
+  its log, though its kernel is gone. The console's Runs and jobs screen has the button.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
   params. Anything the record dropped (secret fields, bind values, unrecorded items) is asked
   for again: prompted in a terminal, a form in the console, `MISSING_PARAMS` with the names
@@ -1459,8 +1465,9 @@ after it.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value). `runs.preset_run(name, **overrides)` runs it. Presets are artifacts (`preset`).
-- **Operations:** `runs.list`, `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`,
-  `runs.rerun` and the preset operations. `runs.list --where KEY=VALUE` filters on a key run
+- **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
+  leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun` and the preset
+  operations. `runs.list --where KEY=VALUE` filters on a key run
   history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
   SQLite would otherwise read as 1 or 0.
 - A call stopped with Ctrl-C is recorded as `cancelled`. A pipeline's dry run is labelled
@@ -5954,28 +5961,35 @@ CLI stays for small lookups, record changes and triggers.
 - **One console, a tenant switcher.** Switching level (personal, a tenant, global) changes
   which session the console's requests use. The console's own server keeps no tenant data
   between requests. How *(call)*: one server process opens one session per level the first
-  time it is used and keeps it while the console runs. Each request names its session and
-  runs in that one only; the console never uses the process's current session. Requests to
+  time it is used and keeps it while the console runs (a level that Global only counts gets
+  none *(ticket 46)*). Each request names its session and runs in that one only; the console
+  never uses the process's current session. Requests to
   one session run one at a time, and each session has its own catalog connections. The rule
   that a kernel never changes tenant is about notebooks; the console never mixes two levels
   in one request. Long actions are jobs, and live logs follow the run log.
 - **What is recorded *(call)*.** Everything that changes something or starts a job is a
   recorded run. The console's own reads (page loads, polling running jobs, `[[` suggestions,
-  search as you type) dispatch S0 operations with recording off, so run history holds work,
-  not page views. The CLI and notebooks record reads as today.
+  search as you type) dispatch with recording off, so run history holds work, not page views.
+  Only an operation that says it changes nothing may (`reads_only`, off by default: an S0
+  operation may repair or end something) *(ticket 46)*. The CLI and notebooks record reads as
+  today.
 - **Web first.** It runs in the owner's browser. An optional pywebview window that wraps the
   same app may come later.
 - **Stack:** Vue 3, TypeScript and Vite for the front end, built to static files and served by
-  a small server in `src/toft/console/` that dispatches through `toft.init` sessions. The
-  server library is left to the builder (A/B under the `AGENTS.md` rule).
+  a small server in `src/toft/console/` that dispatches through sessions of its own. The
+  server is built on Tornado, and the built files are committed (`src/toft/console/web`), so
+  using the console needs no Node; CI builds them again and compares *(ticket 46)*.
 
 ### Security
 
 - It listens on `127.0.0.1` only, on a port chosen at start.
-- **A token made at each start,** passed once in the URL it opens and kept in a cookie for the
-  session *(call)*. Every request needs it.
+- **A token made at each start,** kept in a cookie for the session *(call)*. Every request needs
+  it. The URL the console opens carries another token, which works once: it is swapped for the
+  cookie, so what the browser's history keeps is worth nothing. A fresh URL shows in the terminal
+  each time one was used, so another browser, or one that was closed, can come in *(ticket 46)*.
 - **Host and Origin validation** refuses any request whose `Host` is not the console's own address,
-  or whose `Origin` is another site.
+  or whose `Origin` is another site. What this does not stop (whoever opens the URL
+  first, the owner's other programs) is in the console's README.
 - **It never shows a secret.** Profiles show names, platforms and settings only.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
@@ -6403,8 +6417,6 @@ The owner's decisions are marked *(owner)* where they apply; the hard-to-reverse
   functions share one implementation (they should).
 - The project template's exact sample test and its file name, and the version bounds of its
   dev tools at build time (lower bound and a cap on the next major, as every dependency).
-- The console's server library, its front-end test tools, and how the built front end ships
-  with the checkout (A/B under the `AGENTS.md` rule).
 - The `sessions` catalog's layout, how a kernel names its notebook in JupyterLab and VS Code,
   and how a worker runs apart from its kernel's process group on each OS.
 - How the architecture checker recognises a path that is not a scoped path.

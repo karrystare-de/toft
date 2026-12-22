@@ -1,0 +1,113 @@
+"""What an operation says when it sets `reads_only`: it changes nothing, so it may run with
+recording off (`Dispatcher.read`, the console's page loads). Each one that says so is run here,
+over a level that has something of everything, and nothing in the home may differ after it."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing
+from typing import Any
+
+import pytest
+
+from toft.core.ids import new_id
+from toft.core.tenant import TenantContext, toft_home
+from toft.dispatch import Dispatcher, NullRunStore
+from toft.modules import MODULES
+from toft.session import Session, TenantCommands
+
+# each operation that sets `reads_only`, with params that make it read what the level has:
+# {artifact} is one of its artifacts, {run} a run that ended, {job} one that runs
+CASES: dict[str, dict[str, Any] | str] = {
+    "artifacts.find": {"text": "raw", "status": "all"},
+    "artifacts.get": {"id": "{artifact}"},
+    "artifacts.graph": {"id": "{artifact}", "depth": 2},
+    "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
+    "artifacts.names": {},
+    "artifacts.recent": {},
+    "artifacts.related": {"id": "{artifact}", "depth": 2},
+    "artifacts.search": {"text": "raw"},
+    "artifacts.types": {},
+    "runs.counts": {"all": True},
+    "runs.list": {"all": True, "wide": True},
+    "runs.log": {"run_id": "{job}"},
+    "runs.recent": {},
+    "runs.show": {"run_id": "{run}"},
+    "sessions.list": {},
+    "sessions.running_job": "a child of runs.show and runs.log",
+}
+MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
+
+
+@pytest.fixture
+def level(start_job) -> Iterator[dict[str, str]]:
+    """Tenant acme with artifacts, runs, a job that runs and an open session; the ids that
+    CASES name."""
+    with TenantCommands() as commands:
+        commands.dispatch("tenant.create", name="acme").raise_for_error()
+    with Session("acme", opened_by="script") as s:
+        made = s.dispatch("storage.create", scope="raw", kind="folder").raise_for_error()
+        s.dispatch("artifacts.tag", id=made.artifacts[0], tags=["star"]).raise_for_error()
+        job = start_job(s)
+        yield {"artifact": made.artifacts[0], "run": made.run_id, "job": job.run_id}
+
+
+def contents() -> dict[str, Any]:
+    """Every file of the home: a database as its rows, so that opening it is no change."""
+    home = toft_home()
+    found: dict[str, Any] = {}
+    for path in sorted(p for p in home.rglob("*") if p.is_file()):
+        name = path.relative_to(home).as_posix()
+        if path.suffix == ".sqlite":
+            with closing(sqlite3.connect(path)) as db:
+                found[name] = list(db.iterdump())
+        elif path.suffix == ".lock":  # empty; Windows lets only its holder read it
+            found[name] = None
+        elif not name.endswith((".sqlite-wal", ".sqlite-shm")):
+            found[name] = path.read_bytes()
+    return found
+
+
+def filled(value: Any, ids: dict[str, str]) -> Any:
+    if isinstance(value, list):
+        return [filled(v, ids) for v in value]
+    return value.format(**ids) if isinstance(value, str) else value
+
+
+def test_each_operation_that_says_it_only_reads_has_a_case_here():
+    assert sorted(CASES) == sorted(MARKED), "run a new one here: does it change nothing?"
+
+
+@pytest.mark.parametrize("operation", [n for n, given in CASES.items() if isinstance(given, dict)])
+def test_it_changes_nothing(level, operation):
+    acme = TenantContext.at(toft_home(), "acme")
+    with Dispatcher(acme, {}, NullRunStore(), session_id=new_id()) as d:
+        for spec in MODULES:
+            d.register(spec)
+        before = contents()
+        params = {k: filled(v, level) for k, v in CASES[operation].items()}
+        d.read(operation, **params).raise_for_error()
+        assert contents() == before
+    assert len(before) > 3
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"),
+    [
+        ("artifacts.doctor", {"repair": True}),
+        ("artifacts.doctor", {}),
+        ("notebook.stop", {}),
+        ("sessions.finish", {"token": "x"}),
+        ("storage.open", {"scope": "raw"}),
+        ("storage.lint", {"scope": "raw"}),
+        ("storage.test", {"scope": "raw"}),
+    ],
+)
+def test_an_s0_operation_that_may_change_something_is_refused(level, operation, params):
+    """Their tier says only how much they may break; each ends, repairs or starts something."""
+    with Session("acme") as s:
+        before = len(s.read("runs.list", all=True, limit=1000).report["runs"])
+        (error,) = s.read(operation, **params).errors
+        assert error.code == "NOT_A_READ" and operation in error.message
+        assert len(s.read("runs.list", all=True, limit=1000).report["runs"]) == before

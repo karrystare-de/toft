@@ -1,0 +1,6 @@
+# cmd reads a batch file's labels wrongly without Windows' line ends, and sh a script's with them
+*.bat text eol=crlf
+*.sh text eol=lf
+# the console's built page, byte for byte as `npm run build` in console/ wrote it (CI compares)
+src/toft/console/web/** -text linguist-generated
+console/** text eol=lf

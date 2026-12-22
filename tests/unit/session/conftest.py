@@ -57,6 +57,7 @@ class Look(_Probe):
     """Report what this handler sees of its tenant."""
 
     name = "probe.look"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         tenant = self.context.tenant

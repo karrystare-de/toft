@@ -1,0 +1,61 @@
+"""Screen 28, Runs and jobs: a level's runs a page at a time, one run with its log, and the open
+sessions; cancel a job, finish a session."""
+
+from __future__ import annotations
+
+from toft.console.screens.base import Action, Asked, Report, Route
+
+PAGE = 50  # runs on a page
+FILTERS = (
+    "operation", "level", "status", "since", "all", "where", "find", "module",
+    "in_environment", "runtime", "opened_by",
+)  # fmt: skip
+LOG_PART = 128 * 1024  # bytes of a log in one answer
+
+
+def runs(asked: Asked) -> Report:
+    """A page of runs, and whether there are older ones (`more`)."""
+    found = asked.read("runs.list", wide=True, limit=PAGE + 1, **asked.given)["runs"]
+    return {"runs": found[:PAGE], "more": len(found) > PAGE}
+
+
+def counts(asked: Asked) -> Report:
+    return asked.read("runs.counts", **asked.given)
+
+
+def run(asked: Asked) -> Report:
+    """One run, its artifacts by name (history keeps ids only)."""
+    shown = asked.read("runs.show", run_id=asked.path["run_id"])
+    if shown.get("artifacts"):
+        shown["artifacts"] = asked.read("artifacts.named", ids=shown["artifacts"])["artifacts"]
+    return shown
+
+
+def log(asked: Asked) -> Report:
+    """A part of a run's log: its end, or what comes after or before a position."""
+    return asked.read("runs.log", run_id=asked.path["run_id"], limit=LOG_PART, **asked.given)
+
+
+def cancel(asked: Action) -> Report:
+    return asked.do("runs.cancel", run_id=asked.path["run_id"])
+
+
+def sessions(asked: Asked) -> Report:
+    return asked.read("sessions.list")
+
+
+def finish(asked: Action) -> Report:
+    """`sessions.finish` is S0, so that an archived tenant's session is finished too, but it
+    ends one: a run, as `toft sessions finish` is."""
+    return asked.do("sessions.finish", token=asked.path["token"])
+
+
+ROUTES = (
+    Route("GET", "runs", runs, takes=(*FILTERS, "before")),
+    Route("GET", "runs/counts", counts, takes=FILTERS, opens=False),
+    Route("GET", "runs/{run_id}", run),
+    Route("GET", "runs/{run_id}/log", log, takes=("after", "before")),
+    Route("POST", "runs/{run_id}/cancel", cancel),
+    Route("GET", "sessions", sessions),
+    Route("POST", "sessions/{token}/finish", finish),
+)

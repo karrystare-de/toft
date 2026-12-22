@@ -1,0 +1,58 @@
+// Each page with what the real server answers of real runs (answers.ts).
+import { afterEach, describe, expect, it } from 'vitest'
+import { REAL } from './answers'
+import { type Answers, close, open, settled } from './page'
+
+afterEach(close)
+const LEVEL = '/api/levels/acme'
+const ANSWERS: Answers = {
+  '/api/start': REAL.start,
+  [`${LEVEL}/runs`]: REAL.runs,
+  [`${LEVEL}/runs/counts`]: REAL.counts,
+  [`${LEVEL}/sessions`]: REAL.sessions,
+}
+const logOf = (name: string) =>
+  name === 'running' ? REAL.log.live : name === 'child' ? REAL.log.of_a_child : REAL.log.none
+const showRun = async (name: keyof typeof REAL.run) => {
+  const run = REAL.run[name]
+  const at = `${LEVEL}/runs/${run.run_id}`
+  return open(`/l/acme/runs/${run.run_id}`, { ...ANSWERS, [at]: run, [`${at}/log`]: logOf(name) })
+}
+
+describe('what the server really answers', () => {
+  it('shows as a list with each run in it, and goes on being asked', async () => {
+    const page = await open('/l/acme/runs?children=1', ANSWERS)
+    const rows = page.all('tbody tr').map((r) => r.textContent ?? '')
+    expect(rows).toHaveLength(REAL.runs.runs.length)
+    const [lost] = rows.filter((r) => r.includes('db.list') && !r.includes('in db.list'))
+    expect(lost).toContain('no runtime reached')
+    expect(rows.join(' ')).not.toMatch(/null|undefined/)
+    expect(page.the('label', 'failed').textContent).toContain('3')
+  })
+  it.each(Object.keys(REAL.run) as (keyof typeof REAL.run)[])('shows as the page of a run: %s', async (name) => {
+    const page = await showRun(name)
+    const run = REAL.run[name]
+    expect(page.the('h1', '').textContent).toContain(run.operation)
+    expect(page.text).not.toMatch(/runtime null|undefined/)
+    for (const { message } of run.result?.errors ?? []) expect(page.text).toContain(message)
+    for (const child of run.children) expect(page.link(child.operation)).toBeTruthy()
+    expect(page.all('[data-artifact]')).toHaveLength(run.artifacts.length)
+  })
+  it('says that a run got to no runtime, and that an artifact is gone', async () => {
+    expect((await showRun('reached_no_runtime')).the('section.card', 'Summary').textContent).toContain('no runtime reached')
+    close()
+    expect((await showRun('artifact_gone')).the('[data-artifact]', '').textContent).toContain('gone')
+  })
+  it('shows as the open sessions', async () => {
+    const page = await open('/l/acme/sessions', ANSWERS)
+    expect(page.all('tbody tr')).toHaveLength(REAL.sessions.sessions.length)
+    expect(page.text).toContain('load.ipynb')
+  })
+  it('shows a refusal with its hint', async () => {
+    const page = await open('/l/acme/runs/X', {
+      ...ANSWERS, [`${LEVEL}/runs/X`]: () => new Response(JSON.stringify(REAL.refused), { status: 404 }),
+    })
+    expect(page.the('[role=alert]', 'RUN_NOT_FOUND').textContent).toContain('toft runs list')
+    await settled()
+  })
+})

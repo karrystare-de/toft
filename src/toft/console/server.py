@@ -1,0 +1,499 @@
+"""The console's HTTP server: the built page, and what the page asks of a level.
+
+Every request goes through one handler, which asks the guard before anything else, a file's
+request and a request that is no path of the console's included. What a page asks of a level is
+answered by the `Route` that takes it, in that level's session. Tornado reads and writes HTTP
+(why: the pull request that added the console).
+
+The handler takes GET and POST, and no web socket. A handler for anything else, as ticket 48's
+JupyterLab will need, has to ask the guard first too: `_Handler.prepare` is where."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import signal
+import socket
+import sys
+import threading
+import urllib.parse
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any
+
+from tornado.httpserver import HTTPServer
+from tornado.web import Application, RequestHandler, stream_request_body
+
+from toft import __version__
+from toft.console.guard import HERE, Guard, Refusal
+from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession
+from toft.console.pages import Pages
+from toft.console.screens import ROUTES, Action, Asked, Route
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+
+API = "/api/"
+LEVELS = "/api/levels/"
+APP_PATHS = ("/l/", "/global")  # the page's own addresses, beside `/`: it reads the rest itself
+LEVEL_KEYS = ("name", "display_name", "status", "current")  # what the page is told of a level
+SAFE_INT = 2**53 - 1  # the largest whole number a browser reads exactly
+QUERY_FIELDS = 50
+
+HEADERS = {
+    # nothing but the console's own files: no inline script or style, no other site's page
+    # around it, and nowhere to send anything
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
+STATUS = {
+    ErrorCategory.INVALID_INPUT: 400,
+    ErrorCategory.PERMISSION: 403,
+    ErrorCategory.NOT_FOUND: 404,
+    ErrorCategory.CONFLICT: 409,
+}  # any other: 500
+STATUS_OF_CODE = {
+    "LEVEL_BUSY": 503,
+    "CONSOLE_STOPPING": 503,
+    "METHOD_NOT_ALLOWED": 405,
+    "BODY_TOO_LARGE": 413,
+}
+LAST_ANSWERS_S = 1.0  # for the answers that are ready when the sessions are closed, to be sent
+
+
+@dataclass(frozen=True)
+class Limits:
+    """What one client can take of the console."""
+
+    body: int = 1024 * 1024  # bytes of a request's body
+    headers: int = 32 * 1024  # and of its headers
+    connections: int = 100  # at once; a browser holds six to a site
+    wait_s: float = 15.0  # for a request to arrive whole, and for its answer to be read
+    busy_s: float = 30.0  # for a call's turn in its level
+    close_s: float = 10.0  # for the calls that run when the console stops
+
+
+def _nothing() -> None:
+    pass
+
+
+class Console:
+    """A console, listening from the moment it is made. `serve` answers until `stop` (or
+    until it is interrupted), then closes every level's session."""
+
+    def __init__(
+        self,
+        *,
+        open_session: OpenSession,
+        open_reader: OpenSession,
+        open_commands: OpenCommands,
+        pages: Pages,
+        selected: str | None = None,
+        toft: str = "toft",
+        limits: Limits = Limits(),  # noqa: B008  (frozen)
+        routes: Sequence[Route] = ROUTES,
+    ) -> None:
+        self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
+        self._socket = _listen()
+        self.address: tuple[str, int] = self._socket.getsockname()
+        self.guard = Guard(self.address[1])
+        self.toft = toft  # what a command line starts with, as the owner types it
+        self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
+        self.link_used: Callable[[], None] = _nothing
+        self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._stopped = asyncio.Event()
+
+    @property
+    def port(self) -> int:
+        return self.guard.port
+
+    @property
+    def host(self) -> str:
+        return self.guard.host
+
+    @property
+    def origin(self) -> str:
+        return self.guard.origin
+
+    @property
+    def link(self) -> str:
+        """What a browser is opened with. It works once: then this is another."""
+        return self.guard.link
+
+    async def serve(
+        self, ready: Callable[[], None] = _nothing, link_used: Callable[[], None] = _nothing
+    ) -> None:
+        """Answer requests until `stop`, then close. `ready` is called once it answers, and
+        `link_used` each time a browser came in by its link, so that the fresh one can be
+        shown; neither may wait for anything."""
+        self.link_used = link_used
+        self._loop = asyncio.get_running_loop()
+        application = Application(
+            [(r".*", _Handler, {"console": self})],
+            log_function=lambda handler: None,  # an address may hold a token
+        )
+        server = _Server(
+            application,
+            most=self.limits.connections,
+            max_body_size=self.limits.body,
+            max_header_size=self.limits.headers,
+            idle_connection_timeout=self.limits.wait_s,
+            body_timeout=self.limits.wait_s,
+        )
+        with _tornado_silent(), _woken_by_signals(self._loop):
+            server.add_sockets([self._socket])
+            try:
+                ready()
+                await self._stopped.wait()
+            finally:
+                server.stop()
+                self.close()  # an interrupt awaits nothing more, so this waits here
+                if self.answering:
+                    await asyncio.wait(self.answering, timeout=LAST_ANSWERS_S)
+                await server.close_all_connections()
+
+    def stop(self) -> None:
+        """Stop serving, from any thread; before it serves, it then ends as it starts."""
+        if self._loop is None:
+            self._stopped.set()
+        elif not self._loop.is_closed():
+            self._loop.call_soon_threadsafe(self._stopped.set)
+
+    def close(self) -> None:
+        """Close the socket and every level's session: `serve` does as it ends."""
+        self._socket.close()
+        self.levels.close(self.limits.close_s)
+
+
+def _listen() -> socket.socket:
+    """A socket on this machine's own address only, on a port the system picks."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if sys.platform == "win32":  # else another program could listen on the same port
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    listener.setblocking(False)
+    listener.bind((HERE, 0))
+    listener.listen(128)
+    return listener
+
+
+@contextmanager
+def _tornado_silent() -> Iterator[None]:
+    """Tornado's loggers write what a request held (its address, a malformed line): nothing
+    of them is shown. What goes wrong is in the answer, by its kind."""
+    logger = logging.getLogger("tornado")
+    silent = logging.NullHandler()
+    before = logger.propagate
+    logger.propagate = False
+    logger.addHandler(silent)
+    try:
+        yield
+    finally:
+        logger.removeHandler(silent)
+        logger.propagate = before
+
+
+@contextmanager
+def _woken_by_signals(loop: asyncio.AbstractEventLoop) -> Iterator[None]:
+    """Wake the loop when a signal comes. The system may give one to any thread, a level's for
+    one, and only the main thread runs what the signal does: asleep in the loop, it would wait
+    for the next request. On Windows asyncio does this by itself."""
+    if sys.platform == "win32" or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    woken, wakes = socket.socketpair()
+    with woken, wakes:
+        woken.setblocking(False)
+        wakes.setblocking(False)
+        loop.add_reader(woken, woken.recv, 4096)
+        before = signal.set_wakeup_fd(wakes.fileno(), warn_on_full_buffer=False)
+        try:
+            yield
+        finally:
+            signal.set_wakeup_fd(before)
+            loop.remove_reader(woken)
+
+
+class _Server(HTTPServer):
+    """Tornado's server, with only `most` connections at once."""
+
+    def initialize(self, *args: Any, most: int, **kwargs: Any) -> None:
+        super().initialize(*args, **kwargs)
+        self._most, self._now = most, 0
+
+    def handle_stream(self, stream: Any, address: Any) -> None:
+        if self._now >= self._most:
+            stream.close()
+            return
+        self._now += 1
+        super().handle_stream(stream, address)
+
+    def on_close(self, server_conn: object) -> None:
+        self._now -= 1
+        super().on_close(server_conn)
+
+
+def _error(status: ErrorCategory, code: str, message: str, hint: str) -> HandlerError:
+    return HandlerError(status, code, message, hint)
+
+
+NOT_THERE = _error(
+    ErrorCategory.NOT_FOUND, "NOT_FOUND", "the console has nothing at this address", "Go to /"
+)
+WRONG_METHOD = _error(
+    ErrorCategory.INVALID_INPUT,
+    "METHOD_NOT_ALLOWED",
+    "this address is not asked in this way",
+    "Reload the page: it may be older than the console.",
+)
+TOO_LARGE = _error(
+    ErrorCategory.INVALID_INPUT, "BODY_TOO_LARGE", "the request is too large", "Send less at once."
+)
+NOT_JSON = _error(
+    ErrorCategory.INVALID_INPUT,
+    "INVALID_REQUEST",
+    "the request's body is not a JSON object",
+    "Send application/json with an object.",
+)
+
+
+@stream_request_body  # so `prepare` refuses a request before its body is read
+class _Handler(RequestHandler):
+    """One request."""
+
+    SUPPORTED_METHODS = ("GET", "POST")  # any other is refused before `prepare`
+
+    def initialize(self, console: Console) -> None:
+        self.console = console
+        self._body = bytearray()
+
+    def set_default_headers(self) -> None:
+        self.clear_header("Server")
+        for name, value in HEADERS.items():
+            self.set_header(name, value)
+
+    def compute_etag(self) -> None:
+        return None
+
+    async def prepare(self) -> None:
+        if (task := asyncio.current_task()) is not None:
+            self.console.answering.add(task)
+            task.add_done_callback(self.console.answering.discard)
+        request, guard = self.request, self.console.guard
+        assert request.method is not None and request.uri is not None
+        refusal = guard.refusal(request.method, request.uri, request.headers)
+        if refusal is not None:
+            await self._refuse(refusal)
+        elif guard.is_link(request.method, request.uri):
+            if guard.use(request.uri):
+                self.set_header("Set-Cookie", guard.set_cookie)
+                self.console.link_used()
+            self.set_header("Location", "/")
+            self.set_status(303)
+            await self._send(b"", "text/plain")
+        elif self._length() > self.console.limits.body:
+            await self._fail(TOO_LARGE)
+
+    def _length(self) -> int:
+        length = self.request.headers.get("Content-Length", "0")
+        return int(length) if length.isdecimal() else 0  # Tornado refuses what is no number
+
+    def data_received(self, chunk: bytes) -> None:
+        self._body += chunk  # at most `Limits.body`: Tornado stops there
+
+    async def get(self) -> None:
+        path = self.request.path
+        if path.startswith(API):
+            await self._answer(self._asked)
+        elif path == "/" or path.startswith(APP_PATHS):
+            await self._send(*self.console.pages.index)
+        elif path in self.console.pages.files:
+            await self._send(*self.console.pages.files[path])
+        else:
+            await self._fail(NOT_THERE)
+
+    async def post(self) -> None:
+        if self.request.path.startswith(API):
+            await self._answer(self._asked)
+        else:
+            await self._fail(WRONG_METHOD)
+
+    # -- what the page asks -------------------------------------------------------------------
+
+    async def _answer(self, answer: Callable[[], Any]) -> None:
+        try:
+            body = await answer()
+        except HandlerError as exc:
+            await self._fail(exc)
+        else:
+            await self._json(200, body)
+
+    async def _asked(self) -> dict[str, Any]:
+        path, method = self.request.path, self.request.method
+        if path == API + "start":
+            if method != "GET":
+                raise WRONG_METHOD
+            return await self._start()
+        if not path.startswith(LEVELS):
+            raise NOT_THERE
+        level, *rest = _parts(path.removeprefix(LEVELS))
+        found = [(r, m) for r in self.console.routes if (m := r.match(rest)) is not None]
+        if not found:
+            raise NOT_THERE
+        for route, named in found:
+            if route.method == method:
+                return await self._level(level, route, named)
+        raise WRONG_METHOD
+
+    async def _start(self) -> dict[str, Any]:
+        """What the page starts from: the levels there are, and the one asked for."""
+        listed = await self.console.levels.listed()
+        return {
+            "levels": [{key: level.get(key) for key in LEVEL_KEYS} for level in listed],
+            "selected": self.console.selected,
+            "toft": self.console.toft,
+            "version": __version__,
+        }
+
+    async def _level(self, level: str, route: Route, named: dict[str, str]) -> dict[str, Any]:
+        given = self._query() if route.method == "GET" else self._fields()
+        _refuse_unknown(given, route.takes)
+
+        def work(session: LevelSession) -> dict[str, Any]:
+            kind = Asked if route.method == "GET" else Action
+            asked = kind(session, named, given)
+            report = route.answer(asked)
+            return {**report, "warnings": [_shown(w) for w in asked.warnings]}
+
+        levels = self.console.levels
+        return await (levels.ask if route.opens else levels.look)(level, work)
+
+    def _query(self) -> dict[str, str]:
+        try:
+            pairs = urllib.parse.parse_qsl(
+                self.request.query,
+                keep_blank_values=True,
+                errors="strict",
+                max_num_fields=QUERY_FIELDS,
+            )
+        except ValueError:
+            pairs = None
+        if pairs is None or len(dict(pairs)) != len(pairs):
+            raise _error(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_REQUEST",
+                "the address's query can't be read, or names something twice",
+                "Give each name once, as name=value.",
+            )
+        return dict(pairs)
+
+    def _fields(self) -> dict[str, Any]:
+        """The JSON object of a POST. A form of another site can send text, never JSON."""
+        kind = self.request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        if kind != "application/json":
+            raise NOT_JSON
+        try:
+            found = json.loads(bytes(self._body) or b"{}")
+            read = json.dumps(found)  # as it was read: a letter may be sent as its number
+        except (ValueError, RecursionError):
+            raise NOT_JSON from None
+        if not isinstance(found, dict) or self.console.guard.holds_token(read):
+            raise NOT_JSON  # the token would be kept with the run
+        return found
+
+    # -- answers --------------------------------------------------------------------------------
+
+    async def _refuse(self, refusal: Refusal) -> None:
+        self.set_status(403)
+        if self.request.path.startswith(API):
+            await self._send(json.dumps({"error": _shown(refusal)}).encode(), "application/json")
+        else:
+            page = f"<!doctype html><title>toft</title><p>{refusal.message}. {refusal.hint}</p>"
+            await self._send(page.encode(), "text/html")
+
+    async def _fail(self, exc: HandlerError) -> None:
+        status = STATUS_OF_CODE.get(exc.code) or STATUS.get(exc.category, 500)
+        await self._json(status, {"error": _shown(exc)})
+
+    async def _json(self, status: int, body: Mapping[str, Any]) -> None:
+        self.set_status(status)
+        text = json.dumps(_readable(body), allow_nan=False)  # ASCII: a lone surrogate too
+        await self._send(self.console.guard.redacted(text).encode("ascii"), "application/json")
+
+    async def _send(self, body: bytes, kind: str) -> None:
+        """Answer, and wait until the client has read it, only so long: what it leaves unread
+        stays in memory."""
+        self.set_header("Content-Type", f"{kind}; charset=utf-8")
+        sent = self.finish(body)
+        try:
+            await asyncio.wait_for(asyncio.shield(sent), self.console.limits.wait_s)
+        except TimeoutError:
+            self.request.connection.close()  # type: ignore[union-attr]
+        except OSError:  # it went away
+            return
+
+    def write_error(self, status_code: int, **kwargs: Any) -> None:
+        """What no other answer covers: another method, or a bug, said by its kind, as its
+        text may hold anything."""
+        exc = (kwargs.get("exc_info") or (None, None))[1]
+        failure = WRONG_METHOD if status_code == 405 else _bug(exc)
+        self.set_header("Content-Type", "application/json; charset=utf-8")
+        self.finish(json.dumps({"error": _shown(failure)}))
+
+    def log_exception(self, *exc_info: Any) -> None:
+        """Nothing: Tornado would write the request's address and the error's text."""
+
+
+def _parts(path: str) -> list[str]:
+    try:
+        return [urllib.parse.unquote(part, errors="strict") for part in path.split("/")]
+    except UnicodeDecodeError:
+        raise NOT_THERE from None
+
+
+def _refuse_unknown(given: Mapping[str, Any], takes: Sequence[str]) -> None:
+    if set(given) <= set(takes):
+        return
+    raise _error(
+        ErrorCategory.INVALID_INPUT,
+        "INVALID_REQUEST",
+        "the request gives a name this address does not take",
+        f"It takes: {', '.join(takes) or 'none'}.",
+    )
+
+
+def _shown(problem: Issue | HandlerError | Refusal) -> dict[str, Any]:
+    return {"code": problem.code, "message": problem.message, "hint": problem.hint}
+
+
+def _bug(exc: BaseException | None) -> HandlerError:
+    return _error(
+        ErrorCategory.INTERNAL,
+        "INTERNAL_ERROR",
+        f"the console failed: {type(exc).__name__}",
+        "This is a bug in toft. The same call in a terminal (toft ...) shows more.",
+    )
+
+
+def _readable(value: Any) -> Any:
+    """`value` as a browser reads it exactly: a whole number too large for it, and a number
+    that is none (NaN), as text."""
+    if isinstance(value, Mapping):
+        return {str(k): _readable(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_readable(v) for v in value]
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        return value if abs(value) <= SAFE_INT else str(value)
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    return str(value)

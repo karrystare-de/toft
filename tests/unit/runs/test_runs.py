@@ -19,6 +19,7 @@ import toft
 from toft.cli import main
 from toft.runs import RunsConfig
 from toft.runs.catalog import RunCatalog, pid_alive
+from toft.session import Session
 
 from .conftest import LEAK, MARKER, VAULT_SECRET, Login, catalog_bytes, err, ok, rows, runs, show
 
@@ -87,6 +88,8 @@ def test_child_runs_carry_their_parents_id(s):
     assert len(runs(s, all=True)) == 4  # parent, ok, nest, nested ok
     kids = show(s, top.run_id)["children"]
     assert [k["operation"] for k in kids] == ["probe.ok", "probe.nest", "  probe.ok"]
+    assert [k["about"] for k in kids] == ["child", "hi", "grandchild"]  # as a wide list says it
+    assert {k["runs_in"] for k in kids} == {"main"}
     child = show(s, kids[0]["run_id"])
     assert child["parent_run_id"] == top.run_id and child["caller"] == "probe"
     assert show(s, kids[2]["run_id"])["parent_run_id"] == kids[1]["run_id"]
@@ -128,6 +131,24 @@ def test_a_cli_command_records_its_run_without_a_session_token(home, capsys):
     (row,) = rows(home)
     assert row["operation"] == "probe.ok" and row["status"] == "success"
     assert row["session_id"]  # the command's own session, which keeps no record of itself
+
+
+def test_each_run_keeps_what_its_session_was_opened_by(home, capsys, monkeypatch):
+    with Session("acme", opened_by="console") as console:
+        ok(console.dispatch("probe.parent"))
+    with Session("acme") as script:
+        ok(script.dispatch("probe.ok"))
+    assert main(["--tenant", "acme", "probe", "ok"]) == 0
+    monkeypatch.setenv("JPY_SESSION_NAME", str(home / "secret-client" / "orders.ipynb"))
+    with Session("acme") as notebook:
+        ok(notebook.dispatch("probe.ok"))
+    kept = [(r["opened_by"], r["notebook"]) for r in rows(home)]
+    assert kept == [
+        *[("console", None)] * 4,  # its child runs too
+        ("script", None),
+        ("cli", None),
+        ("notebook", "orders.ipynb"),  # its file's name, never the folders above it
+    ]
 
 
 def test_tenant_commands_and_completion_record_no_run(home, capsys):
@@ -368,6 +389,7 @@ def test_show_takes_a_full_id_a_unique_first_part_or_at_last_run(s):
     assert whole["result"]["report"] == {"text": "one", "n": 3, "flag": True}
     assert whole["artifacts"] == ["A1"] and whole["children"] == []
     assert whole["session_id"] == s.token and whole["tenant"] == "acme"
+    assert whole["about"] == "one"
     assert show(s, res.run_id[:20].lower()) == whole
     assert show(s, "@last-run") == whole
 
@@ -490,3 +512,15 @@ def test_the_sessions_running_jobs_are_read_without_recording_a_run(s):
     assert s.dispatch("probe.ok").ok
     assert toft.current().jobs == () and s.current().jobs == ()
     assert [r["operation"] for r in runs(s, all=True)] == ["probe.ok"]
+
+
+# -- reads with recording off (the console's own) -----------------------------------------------
+
+
+def test_a_read_with_recording_off_adds_nothing_to_run_history(s):
+    assert ok(s.read("probe.parent")) == {}  # its reading children neither
+    assert ok(s.read("sessions.list"))["sessions"]
+    assert runs(s, all=True) == []
+    ok(s.dispatch("sessions.list"))
+    assert [r["operation"] for r in runs(s, all=True)] == ["sessions.list"]
+    assert ok(s.read("runs.show", run_id="@last-run"))["operation"] == "sessions.list"

@@ -4,9 +4,10 @@ once, what the sweeps keep, and the cancel.
 
 These are hidden steps of other modules' work, never runs of their own, each for the module
 that takes it: `job_started`, `job_ended` and `jobs_to_collect` for the runtimes module (its
-executor, and the collect a session runs), `job_temps` for storage's sweeps, `cancel_job` for
-`runs.cancel`. A job's worker is named by its identity (`toft.core.processes`), so any
-process tells whether it still runs, and ends it."""
+executor, and the collect a session runs), `job_temps` for storage's sweeps, `running_job` and
+`cancel_job` for the runs module (`runs.show` and `runs.log`, `runs.cancel`). A job's worker is
+named by its identity (`toft.core.processes`), so any process tells whether it still runs, and
+ends it."""
 
 from __future__ import annotations
 
@@ -60,7 +61,7 @@ class JobEndedParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class CancelJobParams(Params):
+class JobRunParams(Params):
     run_id: str = field(metadata={"help": "The run of a running job."})
 
 
@@ -200,17 +201,35 @@ class JobTemps(_JobStep):
         return Outcome(report={"scopes": scopes})
 
 
+class RunningJob(_JobStep):
+    """The running job of a run, or none: where a log viewer reads what it writes."""
+
+    name = "sessions.running_job"
+    reads_only = True
+    params_cls = JobRunParams
+    callers = ("runs",)
+
+    def on_handle(self, request: Request) -> Outcome:
+        catalog = self.existing(request)
+        if catalog is None:
+            return Outcome(report={"job": None})
+        with catalog:
+            job = catalog.job_of_run(request.params.run_id)
+        running = job is not None and job.status is JobStatus.RUNNING
+        return Outcome(report={"job": job_report(job) if running else None})
+
+
 class CancelJob(_JobStep):
     """Cancel a running job: take its end (`cancelled`), tell its worker to stop, then end
     the worker and what it started (`toft.core.processes.end`) once it has had `STOP_WAIT_S`.
     NOT_A_RUNNING_JOB for a run that is no running job."""
 
     name = "sessions.cancel_job"
-    params_cls = CancelJobParams
+    params_cls = JobRunParams
     callers = ("runs",)
 
     def on_handle(self, request: Request) -> Outcome:
-        p: CancelJobParams = request.params
+        p: JobRunParams = request.params
         catalog = self.existing(request)
         if self.home.read_only:
             raise personal_read_only(self.home.name, self.name)
@@ -315,6 +334,7 @@ HANDLERS: tuple[type[Handler], ...] = (
     JobEnded,
     JobsToCollect,
     JobTemps,
+    RunningJob,
     CancelJob,
     HeldJobs,
 )

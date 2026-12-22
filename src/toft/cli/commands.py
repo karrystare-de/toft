@@ -1,7 +1,7 @@
-"""toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
-one table, which the parser, shell completion and the unknown-flag hint read. Their names are
-`toft.dispatch.CLI_COMMANDS`, which no module may take (MODULE_NAME_RESERVED), so a plugin
-never hides one."""
+"""toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`,
+`toft console`): one table, which the parser, shell completion and the unknown-flag hint read.
+Their names are `toft.dispatch.CLI_COMMANDS`, which no module may take (MODULE_NAME_RESERVED),
+so a plugin never hides one."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from toft.cli.doctor import doctor
 from toft.cli.flags import GLOBALS, HELP, add_globals
 from toft.cli.scripts import SCRIPTS, SHELLS, unix_lines
+from toft.console import command as console
 from toft.dispatch import OperationInfo
 
 
@@ -64,6 +65,13 @@ TOP_COMMANDS = (
         _globals_only,
         doctor,
         flags=(*(g.spelled for g in GLOBALS), HELP),
+    ),
+    TopCommand(
+        console.COMMAND,
+        console.HELP,
+        console.add_arguments,
+        console.run,
+        flags=("--no-browser", *(g.spelled for g in GLOBALS), HELP),
     ),
 )
 _BY_NAME = {c.name: c for c in TOP_COMMANDS}

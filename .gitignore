@@ -16,3 +16,6 @@ build/
 *.duckdb.wal
 *.sqlite
 *.parquet
+
+# The console's front end: its packages (npm ci in console/)
+node_modules/

@@ -14,6 +14,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch import ModuleSpec, RunLog, RunStart
+from toft.session import Session
 
 from .conftest import MANAGING, PROBE
 
@@ -224,3 +225,24 @@ def test_a_personal_session_reaches_no_tenant(create):
         encoding="utf-8"
     ) == "mine"
     assert secret.read_text(encoding="utf-8") == "acme's data"
+
+
+# -- a read with recording off (the console's own reads) ----------------------------------------
+
+
+def test_a_read_with_recording_off_reads_at_each_level_and_changes_nothing(home, personal_note):
+    with Session("acme") as s:
+        assert s.read("probe.look").report["tenant"] == "acme"
+        assert s.personal.read("probe.look").report["tenant"] == "personal"
+        fails(s.read("probe.change"), "NOT_A_READ")
+        fails(s.personal.read("probe.change"), "NOT_A_READ")
+        assert not (home / "tenants" / "acme" / "files" / "changed.txt").exists()
+
+
+def test_a_read_with_recording_off_is_still_a_call_of_the_session(home):
+    s = toft.init()
+    before = s.current().expires_at
+    assert s.read("probe.look").ok
+    assert s.current().expires_at >= before  # it renews the session, as any call does
+    s.close()
+    fails(s.read("probe.look"), "SESSION_CLOSED")
