@@ -5947,8 +5947,9 @@ CLI stays for small lookups, record changes and triggers.
 - **One console, a tenant switcher.** Switching level (personal, a tenant, global) changes
   which session the console's requests use. The console's own server keeps no tenant data
   between requests. How *(call)*: one server process opens one session per level the first
-  time it is used and keeps it while the console runs. Each request names its session and
-  runs in that one only; the console never uses the process's current session. Requests to
+  time it is used and keeps it while the console runs (a level that Global only counts gets
+  none *(ticket 46)*). Each request names its session and runs in that one only; the console
+  never uses the process's current session. Requests to
   one session run one at a time, and each session has its own catalog connections. The rule
   that a kernel never changes tenant is about notebooks; the console never mixes two levels
   in one request. Long actions are jobs, and live logs follow the run log.
