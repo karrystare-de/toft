@@ -523,6 +523,13 @@ def test_a_catalog_that_is_a_link_to_a_file_not_made_yet_is_made_where_it_leads(
     assert path.is_symlink() and tables(kept) == {"a", "b"}
     assert names(kept.parent) == ["kept.sqlite"] and names(path.parent) == ["probe.sqlite"]
 
+    kept.unlink()
+    assert dies_at(path, 8).returncode == 9
+    assert not kept.exists() and names(kept.parent)  # half of it is there
+    with Probe(path):
+        pass
+    assert names(kept.parent) == ["kept.sqlite"] and names(path.parent) == ["probe.sqlite"]
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows moves a file without a hard link")
 def test_a_new_catalog_on_a_volume_without_hard_links_is_made_in_its_place(path, monkeypatch):
@@ -556,6 +563,23 @@ def test_a_new_catalog_a_scanner_reads_for_a_moment_is_moved_once_it_is_let_go(p
 
     assert refused == ["probe.sqlite"] * 3
     assert names(path.parent) == ["probe.sqlite"]
+
+
+def test_a_new_catalog_takes_nothing_from_what_an_old_one_left_beside_it(path, tmp_path):
+    """A catalog moved aside, as CATALOG_CORRUPT's hint says, can leave its -wal file: SQLite
+    would read the old one's pages from it into a whole file put in its place."""
+    with Probe(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES ('old')")
+        for file in path.parent.iterdir():
+            shutil.copy(file, tmp_path / file.name)  # with its -wal, as a killed process has it
+    path.unlink()
+    shutil.copy(tmp_path / "probe.sqlite-wal", path.parent)
+
+    other = with_migrations("CREATE TABLE z (v TEXT); INSERT INTO z VALUES ('new')")
+    with other(path) as cat:
+        assert cat.query("SELECT v FROM z") == [{"v": "new"}]
+        assert cat.one("PRAGMA integrity_check") == {"integrity_check": "ok"}
+    assert tables(path) == {"z"} and names(path.parent) == ["probe.sqlite"]
 
 
 @pytest.mark.parametrize("made", [0, 1], ids=["an empty file", "one of its migrations"])

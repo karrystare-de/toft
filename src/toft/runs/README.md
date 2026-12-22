@@ -2,7 +2,9 @@
 
 Every call is a **run**. This module, `runs`, keeps the tenant's run history in its `runs`
 catalog (`TOFT_HOME/tenants/<tenant>/catalogs/runs.sqlite`): what ran, when, for whom, how
-it ended and what it wrote to stderr. The session writes it; `toft runs` reads it.
+it ended and what it wrote to stderr. The session writes it; `toft runs` reads it. While a
+call runs, what it recorded so far may stand in `runs.sqlite-wal` beside it; the end of the
+call folds that file in.
 
 ```sh
 uv run toft --tenant acme runs list                  # the latest calls, newest first

@@ -287,8 +287,16 @@ class Catalog:
         then moved in. So no process waits for another that makes it too, none sees a half of
         it, and one killed on the way leaves none. Several may make it at once: the first one
         moved in is the catalog, and the others drop theirs."""
-        # a link that leads nowhere yet: what it leads to is made, there, and the link stays
-        place = Path(os.path.realpath(self.path)) if self.path.is_symlink() else self.path
+        place = self.path
+        if place.is_symlink():  # it leads nowhere yet: what it leads to is made, and it stays
+            place = Path(os.path.realpath(place))
+            _remove_abandoned(place.parent)
+        if any(os.path.exists(f"{at}{s}") for at in (self.path, place) for s in _FILES[1:]):
+            # An old catalog left them (it was moved aside alone), or another process made this
+            # one just now. SQLite would read an old -wal file's pages into a whole catalog put
+            # beside it. It drops the file for an empty one, so this is made in its place.
+            _make_private_file(place)
+            return
         with _new_file(place.parent) as made:
             con = sqlite3.connect(made, autocommit=True)
             try:
