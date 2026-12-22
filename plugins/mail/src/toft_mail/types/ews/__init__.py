@@ -12,7 +12,7 @@ exchangelib (the only code that imports it), signed in to with a password over N
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from typing import IO, TYPE_CHECKING, Any
@@ -21,6 +21,7 @@ from toft.core.errors import HandlerError
 from toft_mail import errors
 from toft_mail.mailbox import (
     Attachment,
+    Clock,
     Folder,
     Kind,
     Message,
@@ -28,6 +29,7 @@ from toft_mail.mailbox import (
     cut,
     kept,
     named_address,
+    pace,
 )
 from toft_mail.types.ews import guarded
 
@@ -45,20 +47,22 @@ _KINDS = {
     f"{_T}ItemAttachment": Kind.MESSAGE,
     f"{_T}ReferenceAttachment": Kind.LINK,
 }
+# what else a mail folder may hold, which nobody sent
+_NO_MESSAGES = {f"{_T}{kind}" for kind in ("CalendarItem", "Contact", "DistributionList", "Task")}
 
 # exchangelib logs what it asked and what a server said to it: none of that is for a run's log
 logging.getLogger("exchangelib").setLevel(logging.CRITICAL + 1)
 
 
 class EwsMailbox:
-    """`toft_mail.mailbox.Mailbox` over exchangelib. `tick` is called while something is
-    listed, and raises once the call has taken too long."""
+    """`toft_mail.mailbox.Mailbox` over exchangelib, its times measured by `clock`."""
 
     def __init__(
-        self, profile: EwsProfile, password: str, config: MailConfig, tick: Callable[[], None]
+        self, profile: EwsProfile, password: str, config: MailConfig, clock: Clock
     ) -> None:
         settings = profile.settings
-        self._profile, self._tick, self._most = profile.name, tick, config.max_page_bytes
+        self._profile, self._config, self._clock = profile.name, config, clock
+        self._tick = pace(clock, config.max_list_s, errors.list_too_long(profile.name, config))
         self._watch = guarded.Watch(
             settings.site, errors.EwsErrors(profile.name), profile.config.timeout_s
         )
@@ -66,9 +70,11 @@ class EwsMailbox:
             self._account = guarded.connected(
                 self._watch, settings.mailbox, settings.user, password
             )
-        except ImportError:
+            self._services = guarded.services()
+        except ModuleNotFoundError:
             raise errors.driver_missing() from None
-        self._services = guarded.services()
+        except (guarded.Unfamiliar, ImportError, AttributeError, TypeError) as exc:
+            raise self._unfamiliar(exc) from None
 
     # -- the seam ------------------------------------------------------------------------------
 
@@ -76,7 +82,7 @@ class EwsMailbox:
         service = self._services.folder(account=self._account)
         try:
             with self._listing("the mailbox"):
-                (found,) = _elements(
+                (found,) = self._elements(
                     service.call(
                         folders=[self._place(name)],
                         additional_fields=_folder_fields(),
@@ -94,7 +100,7 @@ class EwsMailbox:
         service = self._services.folders(account=self._account, page_size=FOLDERS_A_PAGE)
         place = self._place("msgfolderroot" if parent is None else parent)
         with self._listing("the mailbox's folders"):
-            for found in _elements(
+            for found in self._elements(
                 service.call(
                     folders=[place],
                     additional_fields=_folder_fields(),
@@ -119,7 +125,7 @@ class EwsMailbox:
         fields = _message_fields("subject", "author", "datetime_received", "has_attachments")
         service = self._services.messages(account=self._account, page_size=MESSAGES_A_PAGE)
         with self._listing("the messages"):
-            for found in _elements(
+            for found in self._elements(
                 service.call(
                     folders=[place],
                     additional_fields=fields,
@@ -141,7 +147,7 @@ class EwsMailbox:
 
         service = self._services.message(account=self._account)
         with self._listing("a message's attachments"):
-            (found,) = _elements(
+            (found,) = self._elements(
                 service.call(
                     items=[ItemId(id=message.key)],
                     additional_fields=_message_fields("attachments"),
@@ -158,17 +164,23 @@ class EwsMailbox:
         name, watch, size = f"`{cut(attachment.name)}`", self._watch, 0
         service = self._services.content(account=self._account)
         limit = PREFACE + room // 3 * 4 + 4  # base64 is four thirds of the file
-        with (
-            self._asking(name, limit, "max_download_bytes"),
-            closing(service.stream_file_content(AttachmentId(id=attachment.key))) as pieces,
-        ):
-            watch.preface = PREFACE  # all that comes before the file is kept in memory
-            for piece in pieces:
-                watch.preface = None
-                size += len(piece)
-                if size > room:
-                    raise errors.too_much(self._profile, name)
-                sink.write(piece)
+        late = errors.file_too_slow(self._profile, name, self._config)
+        with self._asking(name):
+            watch.asking(
+                name,
+                limit,
+                "max_download_bytes",
+                pace(self._clock, self._config.max_file_s, late),
+                preface=PREFACE,  # all that comes before the file is kept in memory
+            )
+            with closing(service.stream_file_content(AttachmentId(id=attachment.key))) as pieces:
+                for piece in pieces:
+                    self._seen()
+                    watch.preface = None
+                    size += len(piece)
+                    if size > room:
+                        raise errors.too_much(self._profile, name)
+                    sink.write(piece)
         return size
 
     def close(self) -> None:
@@ -179,40 +191,50 @@ class EwsMailbox:
     @contextmanager
     def _listing(self, place: str) -> Iterator[None]:
         """A step that lists something: each answer a page, and all of them in time."""
-        pages = 0
-
-        def tick() -> None:
-            nonlocal pages
-            self._tick()
-            if not self._watch.status:  # called for a request, not for a piece of its answer
-                pages += 1
-            if pages > MAX_PAGES:
-                raise errors.no_last_page(self._profile, place)
-
-        with self._asking(place, self._most, "max_page_bytes", tick):
+        with self._asking(place):
+            most = self._config.max_page_bytes
+            self._watch.asking(place, most, "max_page_bytes", self._tick, pages=MAX_PAGES)
             yield
 
     @contextmanager
-    def _asking(
-        self, place: str, limit: int, raised_by: str, tick: Callable[[], None] = lambda: None
-    ) -> Iterator[None]:
-        """Hold the requests of the block to these limits, and tell what fails in it."""
-        watch = self._watch
-        watch.place, watch.limit, watch.raised_by, watch.tick = place, limit, raised_by, tick
-        watch.preface = None
+    def _asking(self, place: str) -> Iterator[None]:
+        """A step that asks the server for something: tell what fails in it."""
         try:
             yield
-        except (HandlerError, guarded.NotARead, ImportError):
+        except (HandlerError, guarded.NotARead):
             raise
         except Exception as exc:  # whatever exchangelib, requests or a parser makes of an answer
             raise self._told(exc, place) from None
+
+    def _elements(self, answer: Iterable[Any]) -> Iterator[Any]:
+        """The elements of an answer; exchangelib puts an error among them."""
+        for found in answer:
+            self._seen()
+            if isinstance(found, Exception):
+                raise found
+            if not hasattr(found, "tag"):
+                raise ValueError("an answer without what was asked for")
+            yield found
+
+    def _seen(self) -> None:
+        """Whether the answer read now is one the watch let through and held to its limits."""
+        if not self._watch.answered:
+            raise guarded.Unfamiliar("an answer to a request the watch never saw")
+
+    def _unfamiliar(self, exc: Exception) -> HandlerError:
+        return errors.driver_unfamiliar(self._profile, guarded.version(), type(exc).__name__)
 
     def _told(self, exc: Exception, place: str) -> HandlerError:
         """The error for what exchangelib raised, by its type: its words are the server's."""
         from exchangelib import errors as theirs
 
         own, name, status = self._watch.errors, type(exc).__name__, self._watch.status
+        ours = isinstance(exc, (guarded.Unfamiliar, ImportError))
+        if ours or (not self._watch.sent and isinstance(exc, (AttributeError, TypeError))):
+            return self._unfamiliar(exc)  # it was called as another version of it is
         match exc:
+            case guarded.NoLastPage():
+                return errors.no_last_page(self._profile, place)
             case _ if 300 <= status < 400:
                 return own.redirected(place, status, "POST")
             case _ if status not in (0, 200, 401, 500):  # a fault of Exchange's comes with 500
@@ -241,7 +263,8 @@ class EwsMailbox:
                 return errors.exchange_failed(self._profile, place, name)
             case _ if status == 500:
                 return own.status_refused(place, status, login=True)
-        return errors.unreadable(self._profile, place, f"is not what Exchange sends ({name})")
+        why = f"is not what Exchange sends, or broke off ({name}, exchangelib {guarded.version()})"
+        return errors.unreadable(self._profile, place, why)
 
     def _place(self, at: Folder | str) -> Any:
         """A folder as exchangelib takes one: by its id, or one every mailbox has by its name."""
@@ -300,16 +323,6 @@ def _restriction(
 # -- what comes ------------------------------------------------------------------------------------
 
 
-def _elements(answer: Iterable[Any]) -> Iterator[Any]:
-    """The elements of an answer; exchangelib puts an error among them."""
-    for found in answer:
-        if isinstance(found, Exception):
-            raise found
-        if not hasattr(found, "tag"):
-            raise ValueError("an answer without what was asked for")
-        yield found
-
-
 def _text(element: Any, *path: str) -> str:
     found = element.find("/".join(f"{_T}{name}" for name in path))
     return "" if found is None else (found.text or "")
@@ -328,11 +341,10 @@ def _folder(element: Any) -> Folder:
 
 
 def _message(element: Any) -> Message | None:
-    """A message; None for what never came, as a contact kept in a mail folder."""
-    received = _text(element, "DateTimeReceived")
-    if not received:
+    """A message; None for what is none: a contact kept in a mail folder."""
+    if element.tag in _NO_MESSAGES:
         return None
-    moment = datetime.fromisoformat(received)
+    moment = datetime.fromisoformat(_text(element, "DateTimeReceived"))
     who = ("From", "Mailbox")
     return Message(
         key=_key(element, "ItemId"),

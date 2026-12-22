@@ -81,6 +81,7 @@ def exchange(tmp_path, monkeypatch) -> Iterator[Any]:
             return _add(s, name, "ews", secret, given)
 
         running.add_profile = add  # type: ignore[attr-defined]
+        monkeypatch.setattr("toft_mail.engines.clock", lambda: running.now)
         yield running
 
 

@@ -4,7 +4,7 @@ sends a request, and the driver of `ews`, are imported here alone, when a job co
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -37,13 +37,17 @@ def open_transport() -> Transport:
     return HttpTransport()
 
 
-def open_ews(
-    profile: EwsProfile, password: str, config: MailConfig, tick: Callable[[], None]
-) -> Mailbox:
-    """An `ews` job's mailbox (a test gives one that has no driver)."""
+def clock() -> float:
+    """What an `ews` job's times are measured by (a test gives its own); an `owa` job's is its
+    transport's."""
+    return time.monotonic()
+
+
+def open_ews(profile: EwsProfile, password: str, config: MailConfig) -> Mailbox:
+    """An `ews` job's mailbox."""
     from toft_mail.types.ews import EwsMailbox
 
-    return EwsMailbox(profile, password, config, tick)
+    return EwsMailbox(profile, password, config, clock)
 
 
 @contextmanager
@@ -56,8 +60,7 @@ def opened(profile: MailProfile, context: HandlerContext) -> Iterator[Mailbox]:
     if isinstance(profile.settings, OwaSettings):
         box: Mailbox = _graph(profile, profile.settings, secret, context, config)
     else:
-        tick = _pace(profile.name, config.max_list_s, time.monotonic)
-        box = open_ews(profile, secret, config, tick)
+        box = open_ews(profile, secret, config)
     try:
         yield box
     finally:
@@ -93,8 +96,8 @@ def _graph(
         client,
         settings.mailbox,
         server=settings.server,
-        max_page_bytes=config.max_page_bytes,
-        tick=_pace(profile.name, config.max_list_s, transport.clock),
+        config=config,
+        clock=transport.clock,
     )
 
 
@@ -105,17 +108,6 @@ def _token_form(settings: OwaSettings, secret: str) -> list[tuple[str, str]]:
     if settings.login is LoginKind.OAUTH_CLIENT:
         return [("grant_type", "client_credentials"), ("client_secret", secret), *form]
     return [("grant_type", "refresh_token"), ("refresh_token", secret), *form]
-
-
-def _pace(profile: str, seconds: float, clock: Callable[[], float]) -> Callable[[], None]:
-    """A `tick` that raises LIST_TOO_LONG once `seconds` have gone by since now."""
-    started = clock()
-
-    def tick() -> None:
-        if clock() - started > seconds:
-            raise errors.list_too_long(profile, seconds)
-
-    return tick
 
 
 def read_profile(name: str, resolved: Mapping[str, Any]) -> MailProfile:

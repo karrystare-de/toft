@@ -30,13 +30,15 @@ type Reply = Callable[[Any], None]
 
 
 class ExchangeServer:
-    """`asked` are the operations that were signed in for, `logins` how many NTLM logins were
-    tried. `on(operation, *replies)` answers it another way, the last reply again and again; None
-    is what the server would answer anyway."""
+    """`asked` are the operations that were signed in for, `gave` what the server itself answered
+    each with, `logins` how many NTLM logins were tried. `on(operation, *replies)` answers it
+    another way, the last reply again and again; None is what the server would answer anyway.
+    `now` is the clock of a job that reaches it, which stands still unless a reply moves it."""
 
     def __init__(self) -> None:
-        self.world, self.page, self.port = World(), 1000, 0
+        self.world, self.page, self.port, self.now = World(), 1000, 0, 0.0
         self.asked: list[str] = []
+        self.gave: list[tuple[str, bytes]] = []
         self.logins = 0
         self.hosts: set[str] = set()
         self._replies: dict[str, list[Reply | None]] = {}
@@ -53,7 +55,9 @@ class ExchangeServer:
         reply = replies.pop(0) if len(replies) > 1 else replies[0] if replies else None
         if reply is None:
             act = getattr(self, f"_{operation}", None)
-            reply = send(soap(act(asked)) if act else soap(fault("ErrorInvalidRequest")))
+            body = soap(act(asked) if act else fault("ErrorInvalidRequest"))
+            self.gave.append((operation, body))
+            reply = send(body)
         reply(handler)
 
     # -- the operations ------------------------------------------------------------------------
@@ -167,6 +171,19 @@ def send(body: bytes, status: int = 200, **headers: str) -> Reply:
             handler.send_header(name, value)
         handler.end_headers()
         handler.wfile.write(body)
+
+    return reply
+
+
+def cut(body: bytes, share: float = 1.0) -> Reply:
+    """The first `share` of `body`, and then the connection is gone: the server says no length,
+    so only what came tells that there was more."""
+
+    def reply(handler: Any) -> None:
+        handler.send_response(200)
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        handler.wfile.write(body[: int(len(body) * share)])
 
     return reply
 

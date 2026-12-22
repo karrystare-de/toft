@@ -35,6 +35,10 @@ class MailConfig(FetchConfig):
         default=600,
         metadata={"help": "Seconds a call may take to find its messages (LIST_TOO_LONG)."},
     )
+    max_file_s: int = field(
+        default=3_600,
+        metadata={"help": "Seconds one attachment may take to come (FILE_TOO_SLOW past it)."},
+    )
     max_page_bytes: int = field(
         default=8 * MIB,
         metadata={"help": "Bytes one answer with messages may hold (RESPONSE_TOO_LARGE past it)."},
@@ -50,7 +54,7 @@ class MailConfig(FetchConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        for name in ("max_messages", "max_list_s", "max_page_bytes", "max_files",
+        for name in ("max_messages", "max_list_s", "max_file_s", "max_page_bytes", "max_files",
                      "max_download_bytes"):  # fmt: skip
             at_least(self, name, 1)
 

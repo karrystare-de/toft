@@ -9,12 +9,13 @@ from collections.abc import Iterable, Sequence
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.packages import download_command
 from toft.core.shell import word
-from toft.core.sizes import human_size
 from toft.dispatch.downloads import listed, shown
 from toft.dispatch.http import HttpErrors, NoToken, TokenAccess, status_text
+from toft_mail.configs import MailConfig
 from toft_mail.settings import LoginKind, OwaSettings
 
 FEATURE = "mail[ews]"
+EXCHANGELIB = "5.6.1"  # the version toft is tested with
 SHOWN_FOLDERS = 20
 _SIGN_IN = "The mail plugin's README, `Sign in once`, has the commands (plugins/mail/README.md)."
 
@@ -292,10 +293,10 @@ def too_many_messages(profile: str, folder: str, most: int) -> HandlerError:
     )
 
 
-def list_too_long(profile: str, seconds: float) -> HandlerError:
+def list_too_long(profile: str, config: MailConfig) -> HandlerError:
     return outside(
         "LIST_TOO_LONG",
-        f"profile {profile!r}: finding the messages took longer than {seconds:g} seconds",
+        f"profile {profile!r}: finding the messages took longer than {config.max_list_s} seconds",
         "Look at the new ones only (--since 7d), or name the messages (--messages); or raise the "
         "mail config's `max_list_s`.",
     )
@@ -340,13 +341,20 @@ def too_many_found(profile: str, most: int) -> HandlerError:
     )
 
 
-def too_much(profile: str, name: str, most: int | None = None) -> HandlerError:
+def file_too_slow(profile: str, name: str, config: MailConfig) -> HandlerError:
+    return outside(
+        "FILE_TOO_SLOW",
+        f"profile {profile!r}: {name} took longer than {config.max_file_s} seconds to come",
+        "Run it again; for a file that large, raise the mail config's `max_file_s`.",
+    )
+
+
+def too_much(profile: str, name: str) -> HandlerError:
     """TOO_MUCH_DATA while a file comes: the server said it was smaller, or not how large."""
-    limit = "" if most is None else f" ({human_size(most)})"
     return HandlerError(
         ErrorCategory.INVALID_INPUT,
         "TOO_MUCH_DATA",
-        f"profile {profile!r}: with {name} the files come to more than one download brings{limit}",
+        f"profile {profile!r}: with {name} the files come to more than one download brings",
         "Take fewer (--messages, --attachment '*.csv'), or raise the mail config's "
         "`max_download_bytes`.",
     )
@@ -362,6 +370,19 @@ def exchange_failed(profile: str, place: str, name: str) -> HandlerError:
         f"profile {profile!r}: the Exchange server could not give {place} ({name})",
         "Run it again in a few minutes. If it goes on, tell your Exchange administrator that "
         "name: Microsoft's documentation of Exchange Web Services says what it means.",
+    )
+
+
+def driver_unfamiliar(profile: str, version: str, name: str) -> HandlerError:
+    """DRIVER_NOT_SUPPORTED: exchangelib is built otherwise than toft knows it."""
+    tested = f"exchangelib=={EXCHANGELIB}"
+    return HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "DRIVER_NOT_SUPPORTED",
+        f"profile {profile!r}: toft can't hold exchangelib {version} to reading the mailbox, and "
+        f"takes nothing from it ({name})",
+        f"toft is tested with exchangelib {EXCHANGELIB}: give the runtime that one (toft "
+        f"runtimes install NAME --package {word(tested)}).",
     )
 
 

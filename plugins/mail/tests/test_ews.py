@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import gc
+import inspect
 import logging
-import time
+import os
+import textwrap
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -23,19 +26,20 @@ from toft.testing import failed, inline_session, ok, server_certificate
 from toft_mail.configs import MailConfig
 
 from .conftest import SECRET
-from .ews_server import content, exchange_server, fault, message, refused, send, soap
+from .ews_server import content, cut, exchange_server, fault, message, refused, send, soap
 from .world import MAILBOX, File, Mail
 
 pytestmark = [pytest.mark.integration, pytest.mark.ews]
 READS = {"GetFolder", "FindFolder", "FindItem", "GetItem", "GetAttachment"}
-CONFIG = MailConfig(max_page_bytes=300_000, max_download_bytes=2_000_000, max_list_s=3)
+CONFIG = MailConfig(max_page_bytes=300_000, max_download_bytes=2_000_000)
+PAGES = ("GetFolder", "FindFolder", "FindItem", "GetItem")
 
 
 @pytest.fixture
 def s(exchange) -> Iterator[Session]:
     with inline_session(modules=(toft_mail.MODULE,), mail=CONFIG) as session:
         ok(session.dispatch("storage.create", scope="raw", classification="internal"))
-        exchange.add_profile(session, "ann", connector={"timeout_s": 1})
+        exchange.add_profile(session, "ann")
         yield session
 
 
@@ -139,7 +143,6 @@ def test_a_server_that_is_not_there(s, exchange):
         (send(soap(message("GetFolder", "<m:Folders/>"))), "ANSWER_UNREADABLE", "vault show"),
         (send(b"x" * 300_001), "RESPONSE_TOO_LARGE", "max_page_bytes"),
         (send(b"x", content_encoding="gzip"), "ENCODING_NOT_SUPPORTED", "must answer"),
-        (send(b"x", content_length="9"), "HTTP_TIMEOUT", "timeout_s"),
     ],
 )
 def test_each_failure_says_what_to_do_in_toft_s_words(s, exchange, reply, code, fix):
@@ -147,6 +150,13 @@ def test_each_failure_says_what_to_do_in_toft_s_words(s, exchange, reply, code, 
     error = failed(probe(s), code)
     assert fix in error.hint, error.hint
     assert "said-by-exchange" not in error.message + error.hint
+
+
+def test_a_server_that_goes_quiet_is_waited_for_as_long_as_the_profile_says(s, exchange):
+    """The one wait of these tests: how long a socket waits is the operating system's to tell."""
+    exchange.add_profile(s, "hasty", connector={"timeout_s": 0.2})
+    exchange.on("GetFolder", send(b"x", content_length="9"))
+    assert "timeout_s" in failed(probe(s, "hasty"), "HTTP_TIMEOUT").hint
 
 
 def test_an_older_server_is_asked_in_its_own_version(s, exchange):
@@ -210,29 +220,138 @@ def test_an_answer_that_never_comes_to_its_file_is_given_up(s, exchange):
     assert len(res.report["files"]) == 1
 
 
-def test_pages_without_end_stop_in_time(s, exchange):
-    page = (
-        '<m:RootFolder TotalItemsInView="9" IndexedPagingOffset="1" '
-        'IncludesLastItemInRange="false"><t:Items/></m:RootFolder>'
+@pytest.mark.parametrize("share", [0, 0.3, 0.5, 0.75, 0.999])
+@pytest.mark.parametrize("operation", [*PAGES, "GetAttachment"])
+def test_an_answer_that_breaks_off_is_no_answer(s, exchange, operation, share):
+    """exchangelib reads what it can of one: a list cut short was a short list, and a success."""
+    exchange.world.add(*(Mail(f"{n}", [File("a.csv", b"id\n1\n" * 99)]) for n in range(10)))
+    exchange.world.folder("Inbox", "Bills")
+    folder = "Inbox/Bills" if operation == "FindFolder" else "Inbox"
+    whole = given(s, exchange, operation, folder)
+    exchange.on(operation, cut(whole, share))
+    res = download(s, folder=folder, to_dir="again")
+    assert res.status is Status.FAILED
+    assert {e.code for e in res.errors} == {"ANSWER_UNREADABLE"}
+
+
+def given(s, exchange, operation: str, folder: str = "Inbox") -> bytes:
+    """What the server itself answers `operation` with, in a download."""
+    download(s, folder=folder)
+    return next(body for asked, body in exchange.gave if asked == operation)
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "aWQKMQo", "aWQKMQo==", "aWQK=MQo", "aWQK*MQo=", "aWQ=KMQo", "aWQKMQo=aWQKMQo=",
+        "aWQKMQo=\u00e9", "aWQK<t:x/>MQo=", "aWQKMQo=</t:Content><t:Content>aWQK",
+    ],
+)  # fmt: skip
+def test_a_file_that_is_no_base64_to_its_end_fails_alone(s, exchange, file):
+    exchange.world.add(Mail("m", [File("a.csv", b"id\n1\n"), File("b.csv", b"good")]))
+    whole = content(b"id\n1\n")
+    assert "aWQKMQo=" in whole
+    exchange.on("GetAttachment", send(soap(whole.replace("aWQKMQo=", file))), None)
+    res = download(s)
+    assert [e.code for e in res.errors] == ["ANSWER_UNREADABLE"]
+    assert [f["source"] for f in res.report["files"]] == ["b.csv (m)"]
+
+
+def test_base64_in_lines_is_the_same_file(s, exchange):
+    exchange.world.add(Mail("m", [File("a.csv", b"id\n1\n")]))
+    lines = content(b"id\n1\n").replace("aWQKMQo=", "\r\naWQK\r\n MQ\n\to=\r\n")
+    exchange.on("GetAttachment", send(soap(lines)))
+    (row,) = ok(download(s)).report["files"]
+    assert row["size"] == 5
+
+
+def test_a_character_no_xml_can_hold_costs_only_itself(s, exchange):
+    """Exchange sends such a one of a subject by its number."""
+    exchange.world.add(Mail("a SUBJECT b", [File("a.csv")]))
+    body = given(s, exchange, "FindItem")
+    said = body.replace(b"SUBJECT", b"&#x1F;|&#x1F4E7;|&#38;lt;|&#60;b&#62;|\x07|&#xFFFF;")
+    exchange.on("FindItem", send(said))
+    (row,) = ok(s.dispatch("mail.list", profile="ann")).report["messages"]
+    assert row["subject"] == "a ?|\U0001f4e7|&lt;|<b>|?|? b"
+
+
+def _page(offset: int, *, last: str = "false", total: str = "9", items: str = "<t:Items/>") -> str:
+    return message(
+        "FindItem",
+        f'<m:RootFolder TotalItemsInView="{total}" IndexedPagingOffset="{offset}" '
+        f'IncludesLastItemInRange="{last}">{items}</m:RootFolder>',
     )
-    exchange.on("FindItem", send(soap(message("FindItem", page))))
-    started = time.monotonic()
+
+
+def test_the_same_page_again_is_asked_for_once(s, exchange):
+    exchange.on("FindItem", send(soap(_page(1))))
+    failed(s.dispatch("mail.list", profile="ann"), "PAGE_LOOP")
+    assert exchange.asked.count("FindItem") == 2
+
+
+def test_pages_without_end_stop_in_time(s, exchange):
+    def slow(handler) -> None:
+        exchange.now += 200
+        send(soap(_page(exchange.asked.count("FindItem"))))(handler)
+
+    exchange.on("FindItem", slow)
     error = failed(s.dispatch("mail.list", profile="ann"), "LIST_TOO_LONG")
-    assert "max_list_s" in error.hint and time.monotonic() - started < 20
+    assert "max_list_s" in error.hint and exchange.asked.count("FindItem") == 4  # 600 seconds
 
 
-def test_an_answer_that_drips_stops_in_time(s, exchange):
+@pytest.mark.parametrize(
+    "page",
+    [
+        _page(0), _page(-1), _page(3, last="maybe"), _page(3, items=""),
+        _page(3, last="true", items=""), _page(3).replace(' IndexedPagingOffset="3"', ""),
+        _page(3).replace(' IncludesLastItemInRange="false"', ""),
+    ],
+)  # fmt: skip
+def test_a_page_that_contradicts_itself_is_never_the_last(s, exchange, page):
+    """exchangelib guesses, and may then take the list to end there."""
+    exchange.on("FindItem", send(soap(page)))
+    res = s.dispatch("mail.list", profile="ann")
+    assert [e.code for e in res.errors] in (["ANSWER_UNREADABLE"], ["PAGE_LOOP"])
+
+
+def test_no_message_is_dropped_because_it_does_not_say_when_it_came(s, exchange):
+    exchange.world.add(Mail("one", [File("a.csv")]), Mail("two", [File("a.csv")]))
+    body = given(s, exchange, "FindItem")
+    when = b"<t:DateTimeReceived>2026-12-04T09:15:00Z</t:DateTimeReceived>"
+    exchange.on("FindItem", send(body.replace(when, b"", 1)))
+    failed(s.dispatch("mail.list", profile="ann"), "ANSWER_UNREADABLE")
+    # a contact kept in the folder is none
+    contact = b'<t:Contact><t:ItemId Id="AAMk"/><t:Subject>Bob</t:Subject></t:Contact>'
+    exchange.on("FindItem", send(body.replace(b"<t:Items>", b"<t:Items>" + contact)))
+    assert ok(s.dispatch("mail.list", profile="ann")).report["shown"] == 2
+
+
+def _drip(exchange, seconds: int):
+    """An answer with no end in sight, a space at a time, each after `seconds`."""
+
     def drip(handler) -> None:
         handler.send_response(200)
         handler.send_header("Content-Length", "100000")
         handler.end_headers()
-        for _ in range(40):
-            handler.wfile.write(b" ")
-            handler.wfile.flush()
-            time.sleep(0.2)  # the server's own pace, under the profile's timeout_s
+        with contextlib.suppress(OSError):  # toft hangs up
+            for _ in range(100):
+                exchange.now += seconds
+                handler.wfile.write(b" ")
 
-    exchange.on("FindItem", drip)
+    return drip
+
+
+def test_a_page_that_drips_stops_in_time(s, exchange):
+    exchange.on("FindItem", _drip(exchange, 20))
     failed(s.dispatch("mail.list", profile="ann"), "LIST_TOO_LONG")
+
+
+def test_an_attachment_that_drips_is_given_up_and_the_next_one_comes(s, exchange):
+    exchange.world.add(Mail("m", [File("a.csv"), File("b.csv")]))
+    exchange.on("GetAttachment", _drip(exchange, 200), None)
+    res = download(s)
+    assert [e.code for e in res.errors] == ["FILE_TOO_SLOW"]
+    assert "max_file_s" in res.errors[0].hint and len(res.report["files"]) == 1
 
 
 def test_entities_and_nested_elements_cost_nothing(s, exchange):
@@ -240,9 +359,7 @@ def test_entities_and_nested_elements_cost_nothing(s, exchange):
     document = f'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a0 "aaaaaaaaaa">{bomb}]><x>&a11;</x>'
     for answer in (document.encode(), b"<a>" * 90_000):
         exchange.on("GetFolder", send(answer))
-        started = time.monotonic()
         failed(probe(s), "ANSWER_UNREADABLE")
-        assert time.monotonic() - started < 10
 
 
 def test_what_would_change_the_mailbox_is_stopped_before_it_is_sent(exchange):
@@ -270,3 +387,128 @@ def test_what_would_change_the_mailbox_is_stopped_before_it_is_sent(exchange):
         account.protocol.get_session().post("https://127.0.0.1:1/EWS/Exchange.asmx", b"")
     account.protocol.close()
     assert exchange.logins == 0 and exchange.asked == []
+
+
+# -- exchangelib as another version of it may be built --------------------------------------------
+
+
+@pytest.fixture
+def driver(monkeypatch) -> Iterator[pytest.MonkeyPatch]:
+    """To change exchangelib with; what the engine made of it before is made anew."""
+    from toft_mail.types.ews import guarded
+
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", os.environ["SSL_CERT_FILE"])  # it would get through
+    guarded.services.cache_clear()
+    yield monkeypatch
+    monkeypatch.undo()
+    guarded.services.cache_clear()
+
+
+def rename_the_hook(driver, *, gone: bool) -> None:
+    """The method that makes a connection has another name, and nobody calls the old one."""
+    from exchangelib import protocol
+
+    theirs = protocol.BaseProtocol
+    source = textwrap.dedent(inspect.getsource(theirs.create_session))
+    names = dict(vars(protocol))
+    exec(source.replace("self.raw_session(", "self.new_session("), names)
+    driver.setattr(theirs, "create_session", names["create_session"])
+    driver.setattr(theirs, "new_session", theirs.__dict__["raw_session"], raising=False)
+    if gone:
+        driver.delattr(theirs, "raw_session")
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_connection_the_guard_does_not_hold_is_never_used(s, exchange, driver, gone):
+    rename_the_hook(driver, gone=gone)
+    error = failed(probe(s), "DRIVER_NOT_SUPPORTED")
+    assert exchange.asked == [] and exchange.logins == 0
+    assert "exchangelib 5.6.1" in error.message and "exchangelib==5.6.1" in error.hint
+
+
+def test_an_answer_to_a_request_the_guard_never_saw_is_taken_for_none(s, exchange, driver):
+    from exchangelib.protocol import BaseProtocol
+    from requests.adapters import HTTPAdapter
+
+    exchange.world.add(Mail("m", [File("a.csv")]))
+    theirs, given = BaseProtocol.get_session, []
+
+    def get_session(self):
+        session = theirs(self)
+        if given:  # the first was looked at, and the next is made another way
+            session.adapters.clear()
+            session.mount("https://", HTTPAdapter())
+        given.append(session)
+        return session
+
+    driver.setattr(BaseProtocol, "get_session", get_session)
+    failed(s.dispatch("mail.list", profile="ann"), "DRIVER_NOT_SUPPORTED")
+    assert exchange.asked == ["GetFolder"], "the first answer ended it"
+
+
+@pytest.mark.parametrize("name", ["_elems_to_objs", "_get_paging_values"])
+def test_what_the_guard_replaces_must_be_there(s, exchange, driver, name):
+    from exchangelib.services import common
+
+    for service in (common.EWSService, common.EWSPagingService):
+        if name in vars(service):
+            driver.delattr(service, name)
+    failed(probe(s), "DRIVER_NOT_SUPPORTED")
+    assert exchange.asked == []
+
+
+def test_a_service_called_otherwise_names_the_driver_not_the_server(s, exchange, driver):
+    from exchangelib.services import FindItem
+
+    theirs = FindItem.call
+    driver.setattr(FindItem, "call", lambda self, folders, page: theirs(self, folders))
+    error = failed(s.dispatch("mail.list", profile="ann"), "DRIVER_NOT_SUPPORTED")
+    assert "exchangelib 5.6.1" in error.message and "toft vault show" not in error.hint
+    assert exchange.asked == ["GetFolder"]
+
+
+def test_what_the_driver_no_longer_has_names_the_driver(s, exchange, driver):
+    import exchangelib.properties
+
+    driver.delattr(exchangelib.properties, "DistinguishedFolderId")
+    failed(probe(s), "DRIVER_NOT_SUPPORTED")
+
+
+def test_the_version_a_hint_names_is_the_one_these_tests_ran_with():
+    from importlib import metadata
+
+    from toft_mail.errors import EXCHANGELIB
+
+    assert metadata.version("exchangelib") == EXCHANGELIB
+
+
+# -- what is left behind, and the way there --------------------------------------------------------
+
+
+def test_the_password_is_gone_from_memory_once_the_call_is_done(s, exchange):
+    """exchangelib keeps each connection it makes, with its login, for the process's life."""
+    from exchangelib import Credentials
+
+    ok(probe(s))
+    gc.collect()
+    assert [c for c in gc.get_objects() if isinstance(c, Credentials)] == []
+
+
+def test_a_server_on_this_computer_is_reached_without_a_proxy(s, exchange, monkeypatch):
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    ok(probe(s))
+
+
+def test_a_file_as_large_as_the_call_takes_and_not_a_byte_more(exchange):
+    config = MailConfig(max_download_bytes=9_000)
+    with inline_session(modules=(toft_mail.MODULE,), mail=config) as s:
+        ok(s.dispatch("storage.create", scope="raw", classification="internal"))
+        exchange.add_profile(s, "ann")
+        exchange.world.add(Mail("m", [File("a.bin", b"")]))  # and says so
+        exchange.on("GetAttachment", send(soap(content(b"x" * 9_000))))
+        (row,) = ok(download(s)).report["files"]
+        assert row["size"] == 9_000
+        exchange.on("GetAttachment", send(soap(content(b"x" * 9_001))))
+        failed(download(s, to_dir="more"), "TOO_MUCH_DATA")

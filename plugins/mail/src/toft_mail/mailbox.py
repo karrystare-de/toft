@@ -9,12 +9,13 @@ holds it as it came: `cut` is how a report or a message says it.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import IO, Protocol
 
+from toft.core.errors import HandlerError
 from toft.dispatch.downloads import shown
 
 MAX_TOLD = 200  # characters of a subject or a name in a report or a message
@@ -42,6 +43,20 @@ def named_address(name: str, address: str) -> str:
 def utc_second(moment: datetime) -> str:
     """The second `moment` is in: `2026-12-22T09:30:00Z`."""
     return moment.astimezone(UTC).replace(microsecond=0, tzinfo=None).isoformat() + "Z"
+
+
+type Clock = Callable[[], float]  # seconds, on a clock that only goes forward
+
+
+def pace(clock: Clock, seconds: float, late: HandlerError) -> Callable[[], None]:
+    """What a step calls while it goes on: it raises `late` once `seconds` have gone by."""
+    started = clock()
+
+    def tick() -> None:
+        if clock() - started > seconds:
+            raise late
+
+    return tick
 
 
 class WellKnown(StrEnum):

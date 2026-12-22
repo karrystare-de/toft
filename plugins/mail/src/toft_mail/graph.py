@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from typing import IO, Any
 from urllib.parse import quote
@@ -26,8 +26,10 @@ from urllib.parse import quote
 from toft.core.errors import HandlerError
 from toft.dispatch.http import Answer, Body, Call, HttpClient
 from toft_mail import errors
+from toft_mail.configs import MailConfig
 from toft_mail.mailbox import (
     Attachment,
+    Clock,
     Folder,
     Kind,
     Message,
@@ -35,6 +37,7 @@ from toft_mail.mailbox import (
     cut,
     kept,
     named_address,
+    pace,
     utc_second,
 )
 
@@ -48,9 +51,8 @@ _LONG_AGO = datetime(1900, 1, 1, tzinfo=UTC)
 
 
 class GraphMailbox:
-    """One mailbox, through `client`, whose requests all go to Graph's address. `tick` is
-    called before each request that lists something, and raises once the call has taken too
-    long."""
+    """One mailbox, through `client`, whose requests all go to Graph's address, its times
+    measured by `clock`."""
 
     def __init__(
         self,
@@ -58,11 +60,11 @@ class GraphMailbox:
         address: str,
         *,
         server: str,
-        max_page_bytes: int,
-        tick: Callable[[], None],
+        config: MailConfig,
+        clock: Clock,
     ) -> None:
-        self._client, self._server, self._tick = client, server, tick
-        self._most = max_page_bytes
+        self._client, self._server, self._config, self._clock = client, server, config, clock
+        self._tick = pace(clock, config.max_list_s, errors.list_too_long(client.profile, config))
         self._user = f"/users/{quote(address, safe='')}"
 
     @property
@@ -136,11 +138,15 @@ class GraphMailbox:
 
     def read(self, message: Message, attachment: Attachment, sink: IO[bytes], room: int) -> int:
         path = f"{self._message(message)}/attachments/{_quoted(attachment.key)}/$value"
+        name = f"`{cut(attachment.name)}`"
+        late = errors.file_too_slow(self._profile, name, self._config)
+        tick = pace(self._clock, self._config.max_file_s, late)  # over every try
 
         def save(answer: Answer, body: Body) -> int:
             sink.seek(0)  # a try that broke off left its beginning
             sink.truncate()
             for piece in body.chunks():
+                tick()
                 sink.write(piece)
             return body.size
 
@@ -148,7 +154,7 @@ class GraphMailbox:
         return self._client.exchange(
             call,
             save,
-            place=f"`{cut(attachment.name)}`",
+            place=name,
             limit=room,
             raised_by="max_download_bytes",
             seconds=None,
@@ -184,12 +190,19 @@ class GraphMailbox:
                 raise errors.no_last_page(self._profile, place)
 
     def _get(self, target: str, place: str) -> Mapping[str, Any]:
+        def whole(answer: Answer, body: Body) -> bytes:
+            page = bytearray()
+            for piece in body.chunks():
+                self._tick()
+                page += piece
+            return bytes(page)
+
         self._tick()
         data = self._client.exchange(
             Call(method="GET", target=target),
-            lambda answer, body: body.read(),
+            whole,
             place=place,
-            limit=self._most,
+            limit=self._config.max_page_bytes,
             raised_by="max_page_bytes",
         )
         try:
