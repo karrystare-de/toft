@@ -33,11 +33,12 @@ USES = USE.format("*")
 MAKE_TRIES = 3  # a lock makes its folder again this often when something deletes it meanwhile
 
 
-def try_lock(path: Path) -> IO[bytes] | None:
+def try_lock(path: Path, *, denied_s: float = DENIED_S) -> IO[bytes] | None:
     """An exclusive OS lock on `path` (created if missing): the open handle, or None when
     someone else holds it. Release it with `unlock` (or `drop`). A path that can't be opened
-    at all raises its OSError."""
-    fh = _opened(path)
+    at all raises its OSError; `denied_s` is how long Windows' refusal is tried again first (0
+    where another look comes later, or where nobody else knows of the path)."""
+    fh = _opened(path, denied_s)
     try:
         if os.name == "nt":
             import msvcrt
@@ -57,17 +58,17 @@ def try_lock(path: Path) -> IO[bytes] | None:
     return fh
 
 
-def _opened(path: Path) -> IO[bytes]:
+def _opened(path: Path, denied_s: float) -> IO[bytes]:
     """`path` open, for its lock. Windows refuses to open a file another process is removing
     just then (`drop`; a PermissionError): it is gone a moment later, so it is tried again,
-    for up to `DENIED_S`. A folder in its place or a read-only file raises at once."""
+    for up to `denied_s`. A folder in its place or a read-only file raises at once."""
     since: float | None = None
     while True:
         try:
             return open(path, "a+b")
         except PermissionError:
             since = since or time.monotonic()
-            if os.name != "nt" or time.monotonic() - since >= DENIED_S or refused(path):
+            if os.name != "nt" or time.monotonic() - since >= denied_s or refused(path):
                 raise
         time.sleep(DENIED_POLL_S)
 

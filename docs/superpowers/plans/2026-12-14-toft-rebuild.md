@@ -149,6 +149,8 @@ tickets build all of it, in the phases of the design's "Build order".
 |---|---|---|---|
 | 104 | [A collected job's files reach their scope](2026-12-14-toft-rebuild/104-a-collected-jobs-files-reach-their-scope.md) | 30 | A download whose kernel is killed still lands: the session that finishes the job takes over its temp scope. |
 | 105 | [A query download's name and format agree](2026-12-14-toft-rebuild/105-a-query-downloads-name-and-format-agree.md) | 71 | `--to-name orders.csv` never gets a Parquet file: refused, as `files.write` refuses it. |
+| 106 | [A new catalog opened by several processes at once](2026-12-14-toft-rebuild/106-a-new-catalog-opened-by-several-at-once.md) | none | Processes that make the same new catalog at once don't wait for each other, however slow the disk is, and a killed one leaves nothing half-made. First saves of a pipeline can still end `CATALOG_BUSY` there: 107. |
+| 107 | [No other operation runs under a catalog's lock](2026-12-14-toft-rebuild/107-no-other-operation-runs-under-a-catalogs-lock.md) | 83 | Several first saves of a pipeline at once all succeed on a slow disk: `pipeline.save` registers its artifact before it takes its catalog's lock. |
 
 ## Finish
 

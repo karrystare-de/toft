@@ -1093,6 +1093,21 @@ CAUGHT = {
             "8: opens a catalog at a path it did not get as a ScopedPath (NotesCatalog)",
         ],
     ),
+    "the core's own move, whatever it is called here": (
+        "from toft.core import scoped_paths\n"
+        "from toft.core.scoped_paths import move_new_file\n"
+        "from toft.core.scoped_paths import move_new_file as moved\n"
+        "def f(src: ScopedPath, root: str):\n"
+        "    move_new_file(root, src.os_path_to_write())\n"
+        "    scoped_paths.move_new_file(source=src.os_path_to_read(), to=src)\n"
+        "    moved(src.os_path_to_write(), src.os_path_to_write())\n",
+        [
+            f"8: {OPENS} (toft.core.scoped_paths.move_new_file)",
+            "9: gives toft.core.scoped_paths.move_new_file a ScopedPath, not one of its OS forms",
+            "9: writes with toft.core.scoped_paths.move_new_file through a read form "
+            "(os_path_to_read)",
+        ],
+    ),
     "an unannotated helper with no caller here": (
         "def tidy(target):\n    target.unlink()\n    open(target, 'w')\n",
         [
