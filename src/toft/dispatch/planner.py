@@ -2,8 +2,9 @@
 
 A job gets everything it needs at the start and can never ask for more, so main plans the
 call first. `Planner.plan(handler, params)` adds the plugin's base feature, plans every
-`complete="profile"` param with `profile`, then runs the handler's `plan(params, planner)`
-hook, which may name:
+`complete="profile"` param with `profile` (resolved only in the call's own dry run, which
+reads nothing through it: no secret, no engine feature), then runs the handler's
+`plan(params, planner)` hook, which may name:
 
 - `feature(name)`: a feature the runtime must install (`db[oracle]`);
 - `profile(name)`: a profile's settings and secret, answered now, and its engine feature;
@@ -328,11 +329,19 @@ class Planner:
             for f in dataclasses.fields(params):
                 value = getattr(params, f.name)
                 if f.metadata.get("complete") == PROFILE and value is not None:
-                    self.profile(value)
+                    self._plan_profile(value)
                 self._place_outside(value)
             self._run_hook(handler, params)
         finally:
             chain.pop()
+
+    def _plan_profile(self, name: str) -> None:
+        """A profile param: `profile`, or in the call's own dry run, which reads nothing
+        through it, the profile resolved only (no secret fetched, no engine feature)."""
+        if self.call_dry_run:
+            self.ask(RESOLVE_OPERATION, name=name)
+        else:
+            self.profile(name)
 
     def _place_outside(self, value: Any) -> None:
         """Keep what main found binding each outside path of a params field (alone or in a

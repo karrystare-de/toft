@@ -23,7 +23,7 @@ from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from toft.contracts import Issue
-from toft.core.classification import Classification
+from toft.core.classification import Classification, check_classification
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.shell import word
@@ -73,12 +73,17 @@ SECRET = "vault.secret"
 WRITE_FILE = "storage.write_file"
 
 
-def planned_profile(params: Any, planner: Planner) -> tuple[Platform, Any]:
+def planned_profile(
+    params: Any, planner: Planner, *, dry_run: bool = False
+) -> tuple[Platform, Any]:
     """Plan a call's profile (planned already: its field completes profiles; this reads it
     again): its platform, with its settings checked (what the check gave: an SQLite file's
     path) and the call's connector values over the profile's (INVALID_CONFIG now); a server
-    profile with no secret is NO_SECRET now, before a runtime is chosen."""
-    resolved = planner.profile(params.profile)
+    profile with no secret is NO_SECRET now, before a runtime is chosen. A `dry_run` reads
+    nothing, so it is resolved only: no secret fetched, no driver feature added."""
+    resolved = (
+        planner.ask(RESOLVE, name=params.profile) if dry_run else planner.profile(params.profile)
+    )
     platform = platform_of(params.profile, resolved)
     layered(platform.name, _connector(resolved), call_values(params))
     checked = platform.check(params.profile, resolved.get("settings") or {})
@@ -353,15 +358,17 @@ class Download(Handler):
 
     @classmethod
     def plan(cls, params: DownloadParams, planner: Planner) -> None:
-        platform, checked = planned_profile(params, planner)
+        dry_run = params.dry_run or planner.call_dry_run
+        platform, checked = planned_profile(params, planner, dry_run=dry_run)
         downloads.check(params, run_id=planner.run_id, now=planner.planned_at)
         if params.sql is not None:
             screen_sql(params.sql, platform.name)
         validate_binds(params.binds, sql=params.sql, platform=platform.name)
         level = level_of(planner.ask(RESOLVE, name=params.profile))
         folder = planner.download_targets(params, classification=level)
+        _refuse_level(params, planner, level)
         _refuse_existing(params, planner, folder)
-        if platform.server or params.dry_run:
+        if platform.server or dry_run:
             return
         if params.sql is not None:
             planner.child(FILE_OPERATION, **file_call("fetch", params, checked))
@@ -487,6 +494,18 @@ def _planned_name(p: DownloadParams, planner: Planner, planned: downloads.Planne
     return fill_name_template(
         p.to_name, source_name=source, run_id=planner.run_id, now=planner.planned_at
     )
+
+
+def _refuse_level(params: DownloadParams, planner: Planner, level: Classification) -> None:
+    """CLASSIFICATION_BLOCKED while planning, from the profile's level and the scope's, so
+    nothing is read for a file storage would refuse; storage's own gate rules again as it
+    moves each file into place."""
+    held = planner.ask("storage.show", scope=params.to_scope).get("classification")
+    try:
+        check_classification(level, held, params.allow_classification, scope=params.to_scope)
+    except HandlerError as exc:
+        why = f"The rows are {level} because of profile {params.profile!r}, where they are read. "
+        raise HandlerError(exc.category, exc.code, exc.message, why + (exc.hint or "")) from None
 
 
 def _refuse_existing(p: DownloadParams, planner: Planner, folder: str) -> None:

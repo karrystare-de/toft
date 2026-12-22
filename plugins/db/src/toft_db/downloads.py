@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import codecs
 import itertools
+import sys
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.dispatch.files import CsvOptions, ParquetOptions, fill_name_template
 from toft_db.params import DownloadParams
 from toft_db.reports import split_name
@@ -27,6 +30,8 @@ if TYPE_CHECKING:
 QUERY_SOURCE = "query"  # what a file of rows came from, in the call's `files` rows
 _CODECS = ("none", "snappy", "gzip", "brotli", "lz4", "zstd")
 _ROW_FORMATS = ("parquet", "csv")
+# where one file name is another in another case (Windows', macOS's file systems)
+FOLDS_CASE = sys.platform in ("win32", "darwin")
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,8 @@ def check(p: DownloadParams, *, run_id: str, now: Any) -> None:
             "Keep each object's own name in it: to_name='{stem}_{date}{ext}', or leave it "
             "out for {object}.sql.",
         )
+    if p.objects:
+        _refuse_shared_names(p, run_id=run_id, now=now)
     csv, parquet = csv_options(p), parquet_options(p)
     if p.format != "csv" and csv != CsvOptions():
         raise _invalid("`csv` options are given for a download that is not csv", "Drop `csv`.")
@@ -181,6 +188,35 @@ def _check_rows_name(p: DownloadParams, *, run_id: str, now: Any) -> None:
             "in a terminal, toft db download asks for it.",
         )
     fill_name_template(p.to_name, source_name=None, run_id=run_id, now=now)  # no {name}
+
+
+def _refuse_shared_names(p: DownloadParams, *, run_id: str, now: Any) -> None:
+    """INVALID_PARAMS for an object no file can be named after (`"a/b"`: a separator, or any
+    character or name `toft.core.names` refuses) when its name is the file's, and for two
+    objects that would be written to one file (`"a.b"` and `a.b`; `orders` and `ORDERS`
+    where names fold case). Each is named by its place: an object is named as it was typed."""
+    seen: dict[str, int] = {}
+    for place, planned in enumerate(planned_files(p), start=1):
+        if p.to_name is None or _per_object(p.to_name):
+            why = name_problem(unicodedata.normalize("NFC", planned.source_name))
+            if why is not None:
+                raise _invalid(
+                    f"object {place}'s file would be named after it, and that name {why}",
+                    f"Download it alone with a file name of its own (to_name='leads.sql'); a "
+                    f"file name has {WINDOWS_NAME_RULE}.",
+                )
+        name = planned.source_name
+        if p.to_name is not None:
+            name = fill_name_template(p.to_name, source_name=name, run_id=run_id, now=now)
+        key = unicodedata.normalize("NFC", name)
+        key = key.casefold() if FOLDS_CASE else key
+        if key in seen:
+            raise _invalid(
+                f"objects {seen[key]} and {place} would both be written to the file {name}",
+                "Download them apart, each with a to_name of its own (to_name='leads.sql'), "
+                "or list each object once.",
+            )
+        seen[key] = place
 
 
 def _per_object(to_name: str) -> bool:

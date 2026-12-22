@@ -22,6 +22,7 @@ from toft.core.tenant import toft_home
 from toft.session import TenantCommands
 from toft.testing import MemorySecrets, add_profile, inline_session, plan_of
 from toft.vault.configs import VaultConfig
+from toft_db import downloads
 
 from .conftest import SECRET, failed, ok
 from .fakes import ORACLE_TYPES, PgColumn, Result
@@ -181,6 +182,46 @@ def test_one_fixed_to_name_for_several_objects_is_invalid_params(s, shop, postgr
 # -- if_exists and dry_run -----------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("objects", "to_name", "folds"),
+    [
+        (('"a.b"', "a.b"), None, False),  # one quoted name, and a schema's object: a.b.sql
+        (("orders", "orders"), None, False),
+        (("orders", '"orders"'), "{stem}_{date}{ext}", False),
+        (("orders", "ORDERS"), None, True),  # one file where names fold case
+    ],
+)
+def test_objects_written_to_one_file_are_invalid_params_while_planning(
+    s, shop, postgres, out, monkeypatch, objects, to_name, folds
+):
+    monkeypatch.setattr(downloads, "FOLDS_CASE", folds)
+    res = download(s, profile=shop, objects=objects, format="sql", to_scope=out, to_name=to_name)
+    e = failed(res, "INVALID_PARAMS")
+    assert "objects 1 and 2" in e.message and "to_name" in e.hint
+    assert not postgres.connections
+
+
+def test_objects_that_differ_in_case_are_two_files_where_names_keep_case(
+    s, shop, postgres, out, monkeypatch
+):
+    monkeypatch.setattr(downloads, "FOLDS_CASE", False)
+    res = ok(download(s, profile=shop, objects=("orders", '"ORDERS"'), format="sql",
+                      to_scope=out, dry_run=True))  # fmt: skip
+    assert [f["to_name"] for f in res.report["would_write"]] == ["orders.sql", "ORDERS.sql"]
+
+
+@pytest.mark.parametrize("obj", ['"a/b"', '"a\\b"', '"sales:2026"', 'sales."q?"', '"con"'])
+def test_an_object_no_file_can_be_named_after_is_invalid_params(s, shop, postgres, out, obj):
+    """The file would be named after the object: a name no file may have is refused, never
+    rewritten into another object's file."""
+    e = failed(download(s, profile=shop, objects=(obj,), format="sql", to_scope=out),
+               "INVALID_PARAMS")  # fmt: skip
+    assert "object 1" in e.message and "to_name=" in e.hint
+    assert not postgres.connections
+    res = download(s, profile=shop, objects=(obj,), format="sql", to_scope=out, to_name="x.sql")
+    assert res.errors[0].code != "INVALID_PARAMS"  # a name of its own: it is planned
+
+
 def test_if_exists_fail_lists_every_file_there_while_planning(s, shop, postgres, out):
     objects = ("orders", "order_totals", "order_seq")
     ok(download(s, profile=shop, objects=objects[:2], format="sql", to_scope=out))
@@ -217,16 +258,28 @@ def test_a_dry_run_lists_what_would_be_written_and_writes_nothing(s, shop, postg
     assert not postgres.connections  # nothing is read
 
 
+@pytest.mark.parametrize("platform", ["postgres", "sqlite"])
+def test_a_dry_run_plans_no_driver_feature_and_fetches_no_secret(s, shop, local, out, platform):
+    profile = shop if platform == "postgres" else local
+    params = {"profile": profile, "objects": ("orders",), "format": "sql", "to_scope": out}
+    plan = plan_of(s, "db.download", **params, dry_run=True)
+    assert plan.features == ("db",)  # no driver: a dry run reads nothing
+    assert not any(a.call.operation == "vault.secret" or a.secret for a in plan.answers)
+    assert not plan.children  # no SQLite file is read either
+    full = plan_of(s, "db.download", **params)
+    assert full.features == ("db", f"db[{platform}]")
+
+
 def test_a_download_into_a_scope_below_the_profiles_level_is_classification_blocked(s, oracle):
     add_profile(s, "hr", "oracle", secret=SECRET, classification="confidential",
                 settings={"dsn": "db1:1521/ORCL", "user": "scott"})  # fmt: skip
     ok(s.dispatch("storage.create", scope="open", classification="internal"))
     oracle.queries[ORDERS] = ora_orders(1)
     params = {"profile": "hr", "sql": ORDERS, "to_scope": "open", "to_name": "o.parquet"}
-    blocked = download(s, **params)  # storage's gate, as main moves the file into place
-    assert blocked.status is Status.PARTIAL and "files" not in blocked.report
-    (e,) = blocked.errors
-    assert e.code == "CLASSIFICATION_BLOCKED" and "--allow-classification" in e.hint
+    for more in ({}, {"dry_run": True}):  # refused while planning: nothing read or staged
+        e = failed(download(s, **params, **more), "CLASSIFICATION_BLOCKED")
+        assert "--allow-classification" in e.hint and "profile 'hr'" in e.hint
+        assert not oracle.connections and not list(toft_home().rglob("download-*"))
     assert not (toft_home() / "tenants" / "t" / "files" / "open" / "o.parquet").exists()
     res = ok(download(s, **params, allow_classification="confidential"))
     assert res.report["files"][0]["action"] == "written"
@@ -273,6 +326,7 @@ def test_fetch_all_to_a_lake_below_the_profiles_level_is_classification_blocked(
     e = failed(s.dispatch("db.fetch_all", profile="hr", sql=ORDERS, to="sales.orders"),
                "CLASSIFICATION_BLOCKED")  # fmt: skip
     assert "--allow-classification" in e.hint
+    assert not oracle.connections  # dataset.write's plan refused it: nothing was read
     assert not oracle.connections  # refused while planning
 
 

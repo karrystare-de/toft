@@ -376,6 +376,15 @@ def test_a_hook_runs_after_the_base_feature_and_the_profiles(d):
     assert ops(plan) == ["vault.resolve", "vault.secret", "storage.path"]
 
 
+def test_a_dry_run_resolves_its_profiles_only_fetching_no_secret_and_no_feature(d, marker):
+    """A dry run reads nothing through its profiles, so it needs neither their secrets nor
+    their engines' drivers."""
+    plan = planner(d, dry_run=True).plan(Bare, QueryParams(conn="prod"))
+    assert plan.features == ("fake",) and ops(plan) == ["vault.resolve"]
+    assert marker not in repr([dict(a.report) for a in plan.answers])
+    assert ("vault.secret", "fake") not in SEEN
+
+
 def test_a_profile_param_left_out_plans_no_profile(d):
     plan = planner(d).plan(Bare, QueryParams())
     assert plan.features == ("fake",) and plan.answers == ()
