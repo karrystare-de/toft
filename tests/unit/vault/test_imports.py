@@ -209,7 +209,8 @@ OLD = {
          "classification": "internal", "tags": ["team"], "aliases": ["d"],
          "archived_at": None, "secret_ref": None, "rebind_required": True},
         {"id": "2", "name": "files", "platform": "local", "params": {"root": "/data"}},
-        {"id": "3", "name": "ora", "platform": "oracle", "params": {}},
+        # a platform no plugin owns (oracle is db's)
+        {"id": "3", "name": "td", "platform": "teradata", "params": {}},
         {"id": "4", "name": "gone", "platform": "echo", "archived_at": "2026-01-01T00:00:00"},
         {"id": "5", "name": "leaky", "platform": "echo", "params": {"password": "hunter2"}},
         # a pointer to a variable holding a password: a credential lives only in the secret
@@ -229,7 +230,7 @@ def test_mains_old_export_imports_without_a_passphrase_needing_a_secret_where_it
         refused = {r["name"]: r["code"] for r in report["refused"]}
         assert refused == {
             "files": "PLATFORM_REMOVED",
-            "ora": "PROFILE_PLATFORM_UNOWNED",
+            "td": "PROFILE_PLATFORM_UNOWNED",
             "gone": "PROFILE_ARCHIVED",
             "leaky": "SECRET_IN_SETTINGS",
             "pointer": "SECRET_IN_SETTINGS",

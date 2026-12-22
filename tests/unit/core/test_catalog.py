@@ -729,6 +729,7 @@ def test_a_read_that_sqlite_cannot_recover_read_only_is_not_called_a_refused_wri
 )
 def test_the_read_only_uri_reaches_every_kind_of_path(path, uri):
     assert read_only_uri(path) == f"{uri}?mode=ro"
+    assert read_only_uri(path, immutable=True) == f"{uri}?mode=ro&immutable=1"
 
 
 def test_a_read_only_catalog_opens_under_a_folder_with_odd_names():

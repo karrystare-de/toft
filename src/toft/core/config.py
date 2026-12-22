@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 import os
 import types
 import typing
@@ -335,6 +336,24 @@ class Config:
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
+
+
+def typed_default(cls: type, name: str) -> str:
+    """Field `name`'s default as a person types it back (`--connector KEY=VALUE` reads JSON):
+    `10000`, never `10_000`; `null`, `true`, `"text"`."""
+    return json.dumps(cls.__dataclass_fields__[name].default)
+
+
+def at_least(config: Config, name: str, least: int) -> None:
+    """INVALID_CONFIG when `config`'s number `name` is below `least`, its hint giving the
+    default as it is typed: for a `__post_init__` that bounds a knob."""
+    if getattr(config, name) < least:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_CONFIG",
+            f"{type(config).__name__}.{name} must be {least} or more",
+            f"Set `{name}` to {least} or more (default: {typed_default(type(config), name)}).",
+        )
 
 
 @dataclass(frozen=True, kw_only=True)

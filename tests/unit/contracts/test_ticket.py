@@ -15,6 +15,7 @@ from toft.contracts import (
     AnsweredPath,
     Call,
     DeferredGrant,
+    PlannedOutside,
     Ticket,
 )
 from toft.core.errors import ErrorCategory
@@ -52,6 +53,7 @@ def a_ticket() -> Ticket:
                 ids={"artifact_id": ARTIFACT_ID},
             ),
         ),
+        outside=(PlannedOutside("in.csv", "/data/in.csv", "/mnt/data/in.csv", 41, 7, 2),),
         temp="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000",
         value_in="tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/in.arrow",
         planned_at=PLANNED,
@@ -86,6 +88,7 @@ def test_a_ticket_holds_what_the_runtime_needs_and_no_path_to_a_tenants_catalogs
         "answers",
         "children",
         "deferred",
+        "outside",
         "temp",
         "value_in",
         "planned_at",
@@ -133,6 +136,16 @@ def test_a_ticket_turns_into_compact_json_bytes():
                 "ids": {"artifact_id": ARTIFACT_ID},
             }
         ],
+        "outside": [
+            {
+                "given": "in.csv",
+                "folder": "/data/in.csv",
+                "root": "/mnt/data/in.csv",
+                "device": 41,
+                "inode": 7,
+                "home_device": 2,
+            }
+        ],
         "temp": "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000",
         "value_in": "tenants/acme/temp/01JFZ8Q4V6W7X8Y9Z0TEMP0000/in.arrow",
         "planned_at": "2020-01-01T23:59:59-05:00",
@@ -149,6 +162,7 @@ def test_a_ticket_comes_back_unchanged_from_its_bytes():
     assert again.answers[0].report["password"] == SECRET  # the runtime gets the secret
     assert again.deferred[0].ids == {"artifact_id": ARTIFACT_ID}
     assert again.deferred[0].path_under == "files/out"
+    assert again.outside[0].placement().inode == 7
 
 
 def test_a_ticket_with_only_what_it_must_have_takes_the_defaults():
@@ -179,6 +193,7 @@ def test_a_ticket_with_only_what_it_must_have_takes_the_defaults():
     assert (ticket.environment, ticket.runtime, ticket.caller, ticket.value_in) == (None,) * 4
     assert (dict(ticket.plugin_versions), dict(ticket.configs)) == ({}, {})
     assert (ticket.features, ticket.answers, ticket.children, ticket.deferred) == ((),) * 4
+    assert ticket.outside == ()
     assert read(ticket.to_dict()) == ticket
 
 
@@ -340,6 +355,11 @@ def test_another_schema_version_is_ticket_version_with_a_hint_naming_a_real_comm
         (
             {"children": [{"module": "m", "operation": "m.o"}]},
             "ticket.children[0]: missing `params`",
+        ),
+        ({"outside": [{"given": "a", "folder": "/a"}]}, "ticket.outside[0]: missing `root`"),
+        (
+            {"outside": [{"given": "a", "folder": "/a", "root": "/a", "inode": "7"}]},
+            "ticket.outside[0]: `inode` has the wrong type",
         ),
         (
             {"children": [{"module": 1, "operation": "m.o", "params": {}}]},

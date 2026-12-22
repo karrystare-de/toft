@@ -67,7 +67,9 @@ def test_resolve_and_secret_answer_shapes(s):
         "connector": {"retries": 3},
         "classification": "internal",
         "environment": None,
+        "has_secret": True,  # whether it has one, for a plan to refuse one without
     }
+    assert ok(ask(s, "vault.resolve", name="plain"))["has_secret"] is False
     assert ok(ask(s, "vault.secret", name="erp")) == {"secret": SECRET}
     assert ok(ask(s, "vault.secret", name="plain")) == {"secret": None}  # never had one
     failed(ask(s, "vault.secret", name="nope"), "PROFILE_NOT_FOUND")

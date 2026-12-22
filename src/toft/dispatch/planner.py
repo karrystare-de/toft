@@ -47,13 +47,13 @@ from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, Ticket
+from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, PlannedOutside, Ticket
 from toft.core.classification import Classification
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.params import Params, parse
+from toft.core.params import Params, bind_outside_paths, parse
 from toft.core.scoped_paths import OutsidePath, ScopedPath, scope_path
-from toft.core.tenant import tenant_required
+from toft.core.tenant import tenant_required, toft_home
 from toft.dispatch import files
 from toft.dispatch.connectors import platform_owners
 from toft.dispatch.executor import no_executor
@@ -143,6 +143,8 @@ class Plan:
     answers: tuple[Answer, ...]
     children: tuple[Call, ...]
     deferred: tuple[DeferredGrant, ...]
+    # the outside paths main bound for the call and its children, which the runtime binds
+    outside: tuple[PlannedOutside, ...] = ()
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (a pipeline's id)
     tenant: str | None  # None outside a tenant: such a plan builds no ticket
@@ -207,6 +209,7 @@ class Plan:
             answers=self.answers,
             children=self.children,
             deferred=self.deferred,
+            outside=self.outside,
             temp=self.temp,
             value_in=value_in,
             planned_at=self.planned_at,
@@ -230,6 +233,7 @@ class _State:
     answers: dict[str, Answer] = field(default_factory=dict)  # by Call.key()
     children: dict[str, Call] = field(default_factory=dict)  # by Call.key()
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
+    outside: dict[str, PlannedOutside] = field(default_factory=dict)  # by the text given
     profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
     would_ask: dict[str, Call] = field(default_factory=dict)  # explain: by Call.key()
     would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
@@ -295,6 +299,7 @@ class Planner:
             answers=tuple(s.answers.values()),
             children=tuple(s.children.values()),
             deferred=tuple(s.deferred),
+            outside=tuple(s.outside.values()),
             runtime=s.runtime,
             made_for=s.made_for,
             tenant=tenant.name if tenant else None,
@@ -324,9 +329,18 @@ class Planner:
                 value = getattr(params, f.name)
                 if f.metadata.get("complete") == PROFILE and value is not None:
                     self.profile(value)
+                self._place_outside(value)
             self._run_hook(handler, params)
         finally:
             chain.pop()
+
+    def _place_outside(self, value: Any) -> None:
+        """Keep what main found binding each outside path of a params field (alone or in a
+        list), for the ticket: the runtime binds the same path from it. One left unbound (a
+        field's SCOPE:PATH) is its handler's to read in the scope."""
+        for path in value if isinstance(value, list | tuple) else (value,):
+            if isinstance(path, OutsidePath) and path.is_bound():
+                self._state.outside[path.given] = PlannedOutside.of(path.given, path.placement())
 
     def _run_hook(self, handler: type[Handler], params: Params) -> None:
         """Run `handler`'s plan hook. A bug in it (any exception but a HandlerError) becomes
@@ -473,6 +487,10 @@ class Planner:
         planned too (its features, profiles, questions and writes join this plan)."""
         cls, parsed = self._parse(_Verb.CHILD, operation, params)
         self._context.dispatcher.refuse_by_tenant(cls)
+        # its outside paths checked now, as the Dispatcher checks a call's: the runtime binds
+        # them from what main found, having no TOFT_HOME of its own
+        tenant = self._context.tenant
+        parsed = bind_outside_paths(parsed, toft_home(), tenant.name if tenant else "")
         call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         self._for_module(cls.module)._plan_handler(cls, parsed)

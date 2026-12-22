@@ -797,6 +797,7 @@ LISTED = [
     ("vault", "ExportParams", "path"),
     ("vault", "ImportParams", "path"),
     ("backup", "BackupConfig", "dir"),
+    ("db", "FileParams", "database"),
 ]
 
 
@@ -912,6 +913,20 @@ CAUGHT = {
     "sqlite3.connect": (
         "def f(root):\n    sqlite3.connect(root + '/x.sqlite').execute('create table t(a)')\n",
         [f"5: {OPENS} (sqlite3.connect)"],
+    ),
+    "sqlite3.connect, a read form's read-only URI not taken as a URI": (
+        "from toft.core.catalog import read_only_uri\n"
+        "def f(ctx):\n"
+        + READ_FORM.replace("    q", "    r")
+        + "    sqlite3.connect(read_only_uri(r.os_path_to_read()))\n"
+        "    sqlite3.connect(read_only_uri(r.os_path_to_read()), uri=False)\n"
+        "    sqlite3.connect(read_only_uri(P('x.sqlite')), uri=True)\n",
+        [
+            "7: writes with sqlite3.connect through a read form (os_path_to_read)",
+            "8: writes with sqlite3.connect through a read form (os_path_to_read)",
+            "9: builds a path with Path(...)",
+            f"9: {OPENS} (sqlite3.connect)",
+        ],
     ),
     "shutil's archives": (
         "def f():\n    shutil.make_archive(P('a'), 'zip')\n    shutil.unpack_archive('a', 'b')\n",
@@ -1148,6 +1163,12 @@ PASSES = {
         "    tarfile.open(name=p.os_path_to_read())\n"
         "    open(file=p.os_path_to_read(), mode='rb').close()\n"
         "    zipfile.ZipFile(file=p.os_path_to_read()).close()\n"
+    ),
+    "an SQLite file read through its read form, opened read-only (mode=ro)": (
+        "from toft.core.catalog import read_only_uri\n"
+        "def f(src: ScopedPath) -> None:\n"
+        "    sqlite3.connect(read_only_uri(src.os_path_to_read()), uri=True).close()\n"
+        "    sqlite3.connect(database=read_only_uri(src.os_path_to_read()), uri=True)\n"
     ),
     "a file a ScopedPath opened, given to a library": (
         "def f(src: ScopedPath) -> None:\n"

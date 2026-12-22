@@ -10,7 +10,7 @@ from typing import Literal
 
 import pytest
 
-from toft.core.config import Config, ConnectorConfig, ModuleConfig, matches_type
+from toft.core.config import Config, ConnectorConfig, ModuleConfig, at_least, matches_type
 from toft.core.errors import ErrorCategory, HandlerError
 
 
@@ -269,3 +269,21 @@ def test_a_config_subclass_without_its_own_dataclass_is_refused():
 
     shape_refused(Undecorated, "Undecorated")
     shape_refused(lambda: Undecorated.from_dict({"port": 5}), "Undecorated")
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Knobs(ConnectorConfig):
+    batch: int = 10_000
+    timeout_ms: int | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        at_least(self, "batch", 1)
+
+
+def test_at_least_refuses_a_value_below_with_its_default_as_it_is_typed():
+    with pytest.raises(HandlerError) as e:
+        _Knobs(batch=0)
+    assert (e.value.code, e.value.message) == ("INVALID_CONFIG", "_Knobs.batch must be 1 or more")
+    assert e.value.hint == "Set `batch` to 1 or more (default: 10000)."  # not 10_000: JSON
+    assert _Knobs(batch=1).batch == 1

@@ -59,14 +59,20 @@ class CatalogPaths(Protocol):
     def catalog_path(self, module: str) -> Path: ...
 
 
-def read_only_uri(path: PurePath) -> str:
+def read_only_uri(path: PurePath, *, immutable: bool = False) -> str:
     """The SQLite URI that opens the file at absolute `path` read-only, whatever its kind:
     `file:///C:/a%20b/c.sqlite`, `file:////host/share/c.sqlite` (a UNC path), and
     `file:///home/c.sqlite`. Every character a URI gives a meaning (`%`, `?`, `#`, a space)
-    and every non-ASCII one is percent-encoded."""
+    and every non-ASCII one is percent-encoded.
+
+    `immutable` also tells SQLite the file never changes, so it makes nothing beside it (no
+    -wal or -shm file, which a read-only open of a WAL-mode file makes) and takes no lock: for
+    a file that is someone else's. It then reads the file alone, never writes still held in
+    a -wal or -journal file beside it, and the caller must check the file did not change."""
     text = path.as_posix()  # C:/a b, //host/share/a, /home/a
     lead = "" if text.startswith("/") else "/"
-    return f"file://{lead}{urllib.parse.quote(text, safe='/:')}?mode=ro"
+    flags = "?mode=ro&immutable=1" if immutable else "?mode=ro"
+    return f"file://{lead}{urllib.parse.quote(text, safe='/:')}{flags}"
 
 
 def _name(exc: BaseException, code: int) -> str:
