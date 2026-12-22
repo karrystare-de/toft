@@ -7,6 +7,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.packages import download_command
 from toft.core.shell import word
 
 
@@ -92,11 +93,11 @@ def settings_invalid(profile: str, what: str, fix: str) -> HandlerError:
 def driver_missing(platform: str, package: str) -> HandlerError:
     """DRIVER_MISSING: the runtime lacks the driver of `platform`, so it was built without
     the platform's feature (a feature is installed with its driver)."""
-    feature = word(f"db[{platform}]")
+    feature = f"db[{platform}]"
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "DRIVER_MISSING",
         f"{package} is not installed here, so no {platform} profile can connect",
-        f"A {platform} profile's call installs {feature} in its runtime; download it while "
-        f"online (toft runtimes download {feature}) and run the call again.",
+        f"A runtime gets {word(feature)} for a profile on {platform}: download it while "
+        f"online ({download_command([feature])}) and run the call again.",
     )

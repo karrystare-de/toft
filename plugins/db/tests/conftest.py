@@ -15,7 +15,7 @@ import toft_db
 from toft.cli import main
 from toft.contracts import ExecutionResult, Status
 from toft.session import Session
-from toft.testing import MemorySecrets, add_profile, inline_session
+from toft.testing import MemorySecrets, add_profile, inline_session, refused_imports
 from toft.vault.configs import VaultConfig
 
 from .fakes import OracleServer, PgServer
@@ -29,6 +29,17 @@ type Run = Callable[..., tuple[int, str, str]]
 def s() -> Iterator[Session]:
     with inline_session(modules=(toft_db.MODULE,)) as session:
         yield session
+
+
+DRIVERS = ("oracledb", "psycopg")
+
+
+@pytest.fixture
+def no_drivers() -> Iterator[None]:
+    """No db driver installed, as in main or in a runtime built without the platform's
+    feature: each import of one fails."""
+    with refused_imports(DRIVERS):
+        yield
 
 
 @pytest.fixture

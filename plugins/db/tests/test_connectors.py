@@ -20,25 +20,7 @@ from toft.core.errors import HandlerError
 from toft.dispatch import FetchConfig
 from toft_db.configs import DbConfig, OracleConfig, PostgresConfig, SqliteConfig, layered
 
-from .conftest import failed, ok
-
-DRIVERS = ("oracledb", "psycopg")
-
-
-class _Refuse:
-    """A meta-path finder that fails every import of a db driver."""
-
-    def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in DRIVERS:
-            raise ModuleNotFoundError(f"No module named {name!r} (refused by the test)", name=name)
-        return None
-
-
-@pytest.fixture
-def no_drivers(monkeypatch) -> None:
-    for name in [n for n in sys.modules if n.split(".")[0] in DRIVERS]:
-        monkeypatch.delitem(sys.modules, name)
-    monkeypatch.setattr(sys, "meta_path", [_Refuse(), *sys.meta_path])
+from .conftest import DRIVERS, failed, ok
 
 
 def test_each_platform_is_a_feature_with_its_own_driver():

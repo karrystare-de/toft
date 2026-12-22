@@ -8,7 +8,13 @@ from importlib import metadata
 import pytest
 
 from toft.core.errors import HandlerError
-from toft.core.packages import normal, package_name, plain_packages, toft_version
+from toft.core.packages import (
+    download_command,
+    normal,
+    package_name,
+    plain_packages,
+    toft_version,
+)
 
 
 def test_plain_requirements_pass_with_their_spaces_squeezed():
@@ -79,3 +85,23 @@ def test_toft_version_is_main_s_installed_version_or_none(monkeypatch):
 
     monkeypatch.setattr(metadata, "version", missing)
     assert toft_version() is None
+
+
+@pytest.mark.parametrize(
+    ("features", "said"),
+    [
+        (("db", "db[oracle]"), 'toft runtimes download "db[oracle]"'),  # a plan's features
+        (("db[oracle]",), 'toft runtimes download "db[oracle]"'),  # a runtime's
+        (
+            ("dataset", "db[postgres]", "db[oracle]"),
+            'toft runtimes download dataset "db[oracle,postgres]"',
+        ),
+        (("echo", "echo"), "toft runtimes download echo"),
+        ((), "toft runtimes download"),
+    ],
+)
+def test_the_download_command_names_each_plugin_once_with_its_extras(features, said):
+    """Every hint that says what to download says it alike, whichever list of features it
+    has: a plugin's base feature is in each of its extras, so it is named once."""
+    assert download_command(features) == said
+    assert download_command(features, ["attrs"]) == f'{said} --package "attrs"'

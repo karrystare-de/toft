@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from toft.core.packages import fetch_hint
+from toft.core.packages import download_command
 from toft.testing import add_profile, plan_of
 
 from .conftest import SECRET, failed, ok
@@ -26,11 +26,23 @@ def test_probe_plans_the_profiles_engine_feature(s, erp, shop, local):
     assert [c.operation for c in plan.children] == ["db.sqlite"]  # its file, an outside path
 
 
-def test_offline_the_missing_feature_is_named_in_the_download_hint(s, erp):
-    """A runtime without oracledb, offline: storage's PACKAGES_UNAVAILABLE names the plan's
-    features in its download command, so `db[oracle]` is the one to fetch."""
-    hint = fetch_hint(plan_of(s, "db.probe", profile=erp).features)
-    assert 'toft runtimes download db "db[oracle]"' in hint
+def test_offline_every_hint_names_the_one_command_to_download(s, erp, cli, no_drivers):
+    """A runtime without oracledb, as one built while offline: `toft db probe` says the
+    command to run, the one the runtimes module names when the package store lacks the
+    plan's features (`download_command`, which merges `db` into `db[oracle]`)."""
+    assert download_command(plan_of(s, "db.probe", profile=erp).features) == (
+        'toft runtimes download "db[oracle]"'
+    )
+    login = ("--settings", "dsn=db1:1521/ORCL", "--settings", "user=scott", "--secret", SECRET)
+    code, out, err = cli("vault", "add", "erp", "--platform", "oracle", *login)
+    assert code == 0, out + err
+    code, out, _ = cli("--json", "db", "probe", "erp")
+    (error,) = json.loads(out)["errors"]
+    assert (code, error["code"]) == (1, "DRIVER_MISSING")
+    assert error["hint"].startswith(
+        'A runtime gets "db[oracle]" for a profile on oracle: download it while online '
+        '(toft runtimes download "db[oracle]") and run the call again.'
+    )
 
 
 def test_an_oracle_probe_says_what_the_login_may_do(s, erp, oracle):
