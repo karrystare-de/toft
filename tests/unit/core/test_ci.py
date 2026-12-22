@@ -1,9 +1,9 @@
 """The main CI (.github/workflows/ci.yml): its `test (<os>)` jobs are required checks, so they
 run on every pull request; for a change that touches only the toolkit, which has its own
 workflow (toolkit.yml), they and the `light main` job skip their steps.
-.github/scripts/ci_changes.py decides, with real git here. Windows runs the unit tests in
-parts (`pytest --part I/N`, tests/unit/core/test_ci_split.py), and one job that needs them all
-reports `test (windows-latest)`. The `e2e` job runs the end-to-end tests on their own."""
+.github/scripts/ci_changes.py decides, with real git here. Windows and macOS run the unit tests
+in parts (`pytest --part I/N`, tests/unit/core/test_ci_split.py), and for each one job that
+needs all its parts reports `test (<os>)`. The `e2e` job runs the end-to-end tests on their own."""
 
 from __future__ import annotations
 
@@ -23,6 +23,8 @@ SCRIPT = ROOT / ".github" / "scripts" / "ci_changes.py"
 SKIP = "if: steps.scope.outputs.skip != 'true'"
 # What the script reads from a CI run; a test sets them itself.
 CI_VARS = {"EVENT", "BASE", "TOKEN", "GITHUB_OUTPUT"}
+# The systems whose tests run in parts: `<system>-parts` runs them, `<system>` is the check.
+IN_PARTS = ["windows", "macos"]
 
 _spec = importlib.util.spec_from_file_location("ci_changes", SCRIPT)
 ci_changes = importlib.util.module_from_spec(_spec)
@@ -104,37 +106,41 @@ def test_the_required_jobs_keep_their_names_and_always_run():
     `test (windows-latest)` and `light main`."""
     jobs = _job_texts(CI)
     assert re.search(r"^    name: test \(\$\{\{ matrix\.os \}\}\)$", jobs["test"], re.M)
-    assert _matrix("test")["os"] == "[ubuntu-latest, macos-latest]"
+    assert _matrix("test")["os"] == "[ubuntu-latest]"
     assert re.search(r"^    name: test \(windows-latest\)$", jobs["windows"], re.M)
+    assert re.search(r"^    name: test \(macos-latest\)$", jobs["macos"], re.M)
     assert re.search(r"^    name: light main$", jobs["light-main"], re.M)
-    # A path filter or a job-level `if` would leave a required check pending; the one `if`
-    # makes the Windows check run whatever its parts did.
+    # A path filter or a job-level `if` would leave a required check pending; the only `if`s
+    # make the Windows and macOS checks run whatever their parts did.
     assert "paths" not in CI.split("\njobs:\n")[0]
-    assert re.findall(r"^    if: .*$", CI, re.M) == ["    if: always()"]
-    assert "    if: always()" in jobs["windows"]
+    assert re.findall(r"^    if: .*$", CI, re.M) == ["    if: always()"] * len(IN_PARTS)
+    assert all("\n    if: always()\n" in jobs[system] for system in IN_PARTS)
 
 
-def test_the_windows_parts_have_names_of_their_own():
+@pytest.mark.parametrize("system", IN_PARTS)
+def test_the_parts_have_names_of_their_own(system):
     """A part's check must not be named like the required one it stands behind."""
     name = "test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})"
-    assert f"    name: {name}\n" in _job_texts(CI)["windows-parts"]
-    assert _matrix("windows-parts")["os"] == "[windows-latest]"
+    assert f"    name: {name}\n" in _job_texts(CI)[f"{system}-parts"]
+    assert _matrix(f"{system}-parts")["os"] == f"[{system}-latest]"
 
 
-def test_windows_passes_only_when_every_part_passed():
+@pytest.mark.parametrize("system", IN_PARTS)
+def test_a_system_passes_only_when_every_part_passed(system):
     """`needs.<job>.result` is `success` only when every part of the matrix succeeded; it is
     `failure`, `cancelled` or `skipped` otherwise, and each of those fails the check."""
     jobs = _job_texts(CI)
-    assert "    needs: windows-parts\n" in jobs["windows"]
-    (step,) = _jobs(CI)["windows"]
-    assert "RESULT: ${{ needs.windows-parts.result }}" in step
+    assert f"    needs: {system}-parts\n" in jobs[system]
+    (step,) = _jobs(CI)[system]
+    assert f"RESULT: ${{{{ needs.{system}-parts.result }}}}" in step
     assert '[ "$RESULT" = success ]' in _run_lines(step)
     assert "steps.scope" not in step  # it runs for toolkit-only changes too, and passes then
 
 
+@pytest.mark.parametrize("system", IN_PARTS)
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped"])
-def test_the_windows_check_reads_the_parts_result(result, tmp_path):
-    (step,) = _jobs(CI)["windows"]
+def test_the_check_reads_the_parts_result(system, result, tmp_path):
+    (step,) = _jobs(CI)[system]
     script = tmp_path / "check.sh"
     script.write_text("\n".join(_run_lines(step)) + "\n", encoding="utf-8", newline="\n")
     bash = _bash()
@@ -159,13 +165,16 @@ def _bash() -> str:
     return str(found[0])
 
 
-def test_windows_runs_every_part_with_the_test_jobs_steps():
-    matrix = _matrix("windows-parts")
+@pytest.mark.parametrize("system", IN_PARTS)
+def test_every_part_runs_with_the_test_jobs_steps(system):
+    matrix = _matrix(f"{system}-parts")
     count = int(matrix["parts"].strip("[]"))
     assert matrix["part"] == str(list(range(1, count + 1))) and count > 1
-    assert _written_jobs(CI)["windows-parts"] == ["    steps: *test-steps"]
-    assert _jobs(CI)["windows-parts"] == _jobs(CI)["test"]
-    # Linux and macOS run the whole suite: part 1 of 1.
+    assert _written_jobs(CI)[f"{system}-parts"] == ["    steps: *test-steps"]
+    assert _jobs(CI)[f"{system}-parts"] == _jobs(CI)["test"]
+
+
+def test_linux_runs_the_whole_suite_as_part_1_of_1():
     assert (_matrix("test")["part"], _matrix("test")["parts"]) == ("[1]", "[1]")
 
 
@@ -184,7 +193,7 @@ def test_the_checks_that_are_not_tests_run_once_per_system(name):
     assert "matrix.part == 1" in _step("test", name)
 
 
-@pytest.mark.parametrize("job", ["test", "windows-parts", "light-main", "e2e"])
+@pytest.mark.parametrize("job", ["test", "windows-parts", "macos-parts", "light-main", "e2e"])
 def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
     steps = _jobs(CI)[job]
     scope = next(i for i, step in enumerate(steps) if "id: scope" in step)
@@ -198,7 +207,8 @@ def test_every_step_after_the_scope_check_skips_for_toolkit_only_changes(job):
 
 
 def test_the_jobs_are_the_tests_light_main_and_e2e():
-    assert list(_jobs(CI)) == ["test", "windows-parts", "windows", "light-main", "e2e"]
+    parts = ["windows-parts", "windows", "macos-parts", "macos"]
+    assert list(_jobs(CI)) == ["test", *parts, "light-main", "e2e"]
     assert re.search(r"^    name: light main$", CI, re.M)
     assert re.search(r"^    name: e2e$", CI, re.M)
 

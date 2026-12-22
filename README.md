@@ -111,18 +111,18 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
-CI runs the Windows unit tests in four parts, on four runners at once
-(`test (windows-latest, part 1 of 4)` and so on); the required check `test (windows-latest)`
-passes once every part has passed. `--part I/N` (the root `conftest.py`) runs only the test
-files dealt to part I of N, whole, by their stored times in `tests/durations.json`: the
-longest file first, each to the part with the least time so far. A file longer than a part's
-share (the stored total over N) could not fit in any part, so its tests are dealt one by one
-over every part, each by a hash of its id; no file is that long today. A
-file with no stored time, a new one, goes to a part picked by a hash of its path. Every test
-runs in exactly one part. To run one part as CI does:
+CI runs the Windows unit tests in six parts and the macOS ones in two, each on a runner of its
+own (`test (windows-latest, part 1 of 6)` and so on); the required checks
+`test (windows-latest)` and `test (macos-latest)` pass once every part of theirs has passed.
+`--part I/N` (the root `conftest.py`) runs only the test files dealt to part I of N, whole, by
+their stored times in `tests/durations.json`: the longest file first, each to the part with
+the least time so far. A file longer than a part's share (the stored total over N) could not
+fit in any part, so its tests are dealt one by one over every part, each by a hash of its id;
+no file is that long today. A file with no stored time, a new one, goes to a part picked by a
+hash of its path. Every test runs in exactly one part. To run one part as CI does:
 
 ```sh
-uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/4
+uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6
 ```
 
 New files and slower tests make the parts drift apart. To refresh the times, run the whole
