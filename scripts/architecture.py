@@ -110,13 +110,14 @@ ENGINE = "types/<engine>/"
 PATH_OWNERS = frozenset({"storage", "tenants"})
 # the params fields that take an OutsidePath, by module, then by params class:
 # storage.copy_in's source, files.fetch_*'s outside, vault.export's and vault.import's path,
-# and backup's dir. The ticket that builds each one corrects its class's name; docs, schedule
-# and db add theirs.
+# backup's dir, and db.sqlite's database (an sqlite profile's file). The ticket that builds
+# each one corrects its class's name; docs and schedule add theirs.
 OUTSIDE_FIELDS: dict[str, dict[str, frozenset[str]]] = {
     "storage": {"CopyInParams": frozenset({"source"})},
     "files": {"FileSource": frozenset({"outside"})},
     "vault": {"ExportParams": frozenset({"path"}), "ImportParams": frozenset({"path"})},
     "backup": {"BackupConfig": frozenset({"dir"})},
+    "db": {"FileParams": frozenset({"database"})},
 }
 PATH_TYPES = ("ScopedPath", "OutsidePath")
 # the one place outside storage that makes a ScopedPath, by file and function: a runtime's,
@@ -128,6 +129,9 @@ SCOPED_PATH_FIX = (
     "for the call's temp scope; a staged file is files.staged_file): ask storage for one with "
     "context.dispatch('storage.path', scope=..., relative=...).value"
 )
+# calls that give a file a ScopedPath opened, by dotted name: a plugin's helper around the
+# path's own open() (files' reader opens each file through it, naming what it refuses)
+HANDLE_MAKERS = frozenset({"toft_files.reading.opened"})
 # calls that build a path from a value: a concrete pathlib path, or os.path's joins
 BUILDERS = frozenset(
     {
@@ -251,6 +255,9 @@ READING_FLAGS = frozenset(
 )  # fmt: skip
 # a ScopedPath's two OS forms, for a library that opens a path itself
 FORMS = {"os_path_to_read": Role.READ, "os_path_to_write": Role.WRITE}
+# what makes the URI that sqlite3.connect(..., uri=True) opens read-only (mode=ro): given one
+# of a path's forms, the call reads through it, and a read form may be given
+READ_ONLY_URIS = frozenset({"toft.core.catalog.read_only_uri"})
 # what a path does to the file system by its own name, whatever the path came from
 PATH_METHODS = frozenset(
     {"read_text", "read_bytes", "write_text", "write_bytes", "mkdir", "rmdir", "unlink",
@@ -941,8 +948,9 @@ class _Unit:
         return False
 
     def is_handle(self, node: ast.expr) -> bool:
-        """An open file, not a path: what a ScopedPath's own `open()` gives, or a FILE_CALLS
-        opener's result (that call is checked where it is made), or a name holding one."""
+        """An open file, not a path: what a ScopedPath's own `open()` gives (or a
+        HANDLE_MAKERS call), or a FILE_CALLS opener's result (that call is checked where it
+        is made), or a name holding one."""
         if isinstance(node, ast.Name):
             return node.id in self.handles
         if not isinstance(node, ast.Call):
@@ -950,6 +958,10 @@ class _Unit:
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "open":
             return self.is_scoped(func.value)
+        if self.paths.dotted(func) in HANDLE_MAKERS:
+            return True
+        if isinstance(func, ast.Attribute) and func.attr == "enter_context" and node.args:
+            return self.is_handle(node.args[0])  # an ExitStack gives what the context gives
         roles = FILE_CALLS.get(self.paths.dotted(func), ())
         return any(arg.role is Role.MODE for arg in roles)
 
@@ -1056,6 +1068,8 @@ class _Unit:
             role = arg.role
             if role is Role.MODE:
                 role = Role.WRITE if _writes(call, node) else Role.READ
+            if (opened := self._read_only_uri(call, node, value)) is not None:
+                value, role = opened, Role.READ if _uri(node) else role
             form = self.form(value)
             if self.is_handle(value) or form is Role.WRITE or (form is role is Role.READ):
                 yield None
@@ -1065,6 +1079,15 @@ class _Unit:
                 yield f"gives {call} a ScopedPath, not one of its OS forms"
             else:
                 yield _opens(call) + self._unannotated(value)
+
+    def _read_only_uri(self, call: str, node: ast.Call, value: ast.expr) -> ast.expr | None:
+        """The path inside `read_only_uri(<path>)` when sqlite3.connect is given that URI, or
+        None. Taken as a URI (`uri=True`), it opens the file read-only."""
+        if call != "sqlite3.connect" or not isinstance(value, ast.Call):
+            return None
+        if self.paths.dotted(value.func) not in READ_ONLY_URIS or len(value.args) != 1:
+            return None
+        return value.args[0]
 
     def _reached(self, node: ast.Call) -> str | None:
         """The file, process or path call `getattr(module, "name")` reaches, or None."""
@@ -1167,6 +1190,12 @@ def _argument(node: ast.Call, index: int, keyword: str) -> ast.expr | None:
     if index < len(node.args) and not any(isinstance(a, ast.Starred) for a in node.args[:index]):
         return node.args[index]
     return next((k.value for k in node.keywords if k.arg == keyword), None)
+
+
+def _uri(node: ast.Call) -> bool:
+    """Whether a sqlite3.connect call takes its database as a URI: `uri=True`, a constant."""
+    given = _argument(node, 7, "uri")  # its eighth parameter
+    return isinstance(given, ast.Constant) and given.value is True
 
 
 def _writes(call: str, node: ast.Call) -> bool:
@@ -1281,7 +1310,7 @@ def violations(
         fix = (
             "only the params classes OUTSIDE_FIELDS lists take an OutsidePath (storage.copy_in's "
             "source, files.fetch_*'s outside, vault.export's and vault.import's path, backup's "
-            "dir); take a scope and a path in it instead"
+            "dir, db.sqlite's database); take a scope and a path in it instead"
         )
         for line, field in _outside_fields(source, tree):
             add(line, Rule.OUTSIDE_PATH, f"takes `{field}` as an OutsidePath", fix)

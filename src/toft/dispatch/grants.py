@@ -32,7 +32,7 @@ from toft.contracts import Answer, Call, DeferredGrant, Ticket
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.paths import same_name_key
-from toft.core.scoped_paths import relative_parts
+from toft.core.scoped_paths import OutsidePlacement, relative_parts
 from toft.dispatch.handler import Handler, Planned
 from toft.dispatch.planner import FOLDER_WRITE, call_of
 
@@ -115,6 +115,12 @@ class CallRules(Protocol):
         """How main planned the call every request here belongs to; None in main."""
         ...
 
+    @property
+    def outside(self) -> Mapping[str, OutsidePlacement] | None:
+        """What main found binding each outside path it planned, by the text given, for a
+        runtime to bind it from; None in main, which binds one against TOFT_HOME."""
+        ...
+
     def take_ticket_call(self, operation: str, runs_in: str) -> None: ...
 
     def allow(
@@ -135,6 +141,7 @@ class _InMain:
     in_runtime = False
     ticket_call: TicketCall | None = None
     planned: Planned | None = None
+    outside: Mapping[str, OutsidePlacement] | None = None
 
     def take_ticket_call(self, operation: str, runs_in: str) -> None:
         pass  # main has no ticket: never asked, since ticket_call is None
@@ -168,6 +175,8 @@ class Grants:
     answers: Mapping[str, Answer] = field(default_factory=dict)
     deferred: tuple[DeferredGrant, ...] = ()  # in plan order: exact and `path_under` grants
     named: frozenset[tuple[str, str]] = frozenset()  # (module, operation) of every grant
+    # the outside paths main bound, by the text given: a runtime binds only these
+    outside: Mapping[str, OutsidePlacement] = field(default_factory=dict)
     _used: set[tuple[int, str]] = field(default_factory=set, init=False, compare=False)
     _ticket_taken: list[str] = field(default_factory=list, init=False, compare=False)
     _taking: threading.Lock = field(default_factory=threading.Lock, init=False, compare=False)
@@ -190,6 +199,7 @@ class Grants:
             answers={a.call.key(): a for a in ticket.answers},
             deferred=tuple(ticket.deferred),
             named=frozenset((c.module, c.operation) for c in calls),
+            outside={o.given: o.placement() for o in ticket.outside},
         )
 
     def __repr__(self) -> str:  # answers can hold secrets: counts only

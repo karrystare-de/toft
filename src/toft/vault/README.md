@@ -46,7 +46,10 @@ Python keyword). Every command takes `--json`.
 
 `resolve`, `secret` and `secret_env` are hidden and child-only (`CHILD_ONLY` at the top
 level, and through the session's own `session_call` too: only a module's handler asks them),
-and run history keeps none of their report: the planner and storage ask them.
+and run history keeps none of their report: the planner and storage ask them. `resolve`
+gives a profile's platform, settings, connector values, classification, environment and
+`has_secret` (whether it has a secret, never the secret), so a plan can refuse a profile that
+needs one before any runtime starts (db's `NO_SECRET`).
 `platforms` is hidden too: it lists the registered platforms, for `--platform`'s completion.
 Every profile is an artifact of type `profile`, so a name argument takes `@last` (the profile
 added or changed last) and Tab completes the names. Names are compared without case, as

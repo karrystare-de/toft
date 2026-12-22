@@ -70,7 +70,8 @@ def test_fetch_config_under_one_is_invalid_config_with_its_default(name):
     with pytest.raises(HandlerError) as e:
         FetchConfig(**{name: 0})
     assert e.value.code == "INVALID_CONFIG" and name in e.value.message
-    assert e.value.hint and "1 or more" in e.value.hint
+    default = {"max_rows": "1000000", "fetch_size": "10000"}[name]
+    assert e.value.hint == f"Set `{name}` to 1 or more (default: {default})."  # as it is typed
 
 
 # -- the verbs -----------------------------------------------------------------------------------

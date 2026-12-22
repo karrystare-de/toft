@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
 from toft.contracts import Issue, Status
 from toft.core.classification import LEVELS, Classification, strictest
-from toft.core.config import ModuleConfig
+from toft.core.config import ModuleConfig, at_least
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Returns
@@ -138,13 +138,7 @@ class FetchConfig(ModuleConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         for name in ("max_rows", "fetch_size"):
-            if getattr(self, name) < 1:
-                raise HandlerError(
-                    ErrorCategory.INVALID_INPUT,
-                    "INVALID_CONFIG",
-                    f"{type(self).__name__}.{name} must be 1 or more",
-                    f"Set `{name}` to 1 or more (default: {getattr(FetchConfig, name):_}).",
-                )
+            at_least(self, name, 1)
         if not 0 < self.cursor_idle_s < math.inf:  # NaN is refused too
             raise HandlerError(
                 ErrorCategory.INVALID_INPUT,

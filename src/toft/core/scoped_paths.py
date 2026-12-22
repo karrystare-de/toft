@@ -974,6 +974,29 @@ def _fixed(name: str) -> HandlerError:
     )
 
 
+@dataclass(frozen=True)
+class OutsidePlacement:
+    """What main found binding an outside path while planning, for a runtime to bind it the
+    same way with no TOFT_HOME (`OutsidePath.placed`): the path as given made absolute
+    (`folder`), its real path (`root`), the identity of what it named then (`device`,
+    `inode`; None when nothing was there), and TOFT_HOME's volume (`home_device`), where a
+    hard-linked file is refused."""
+
+    folder: str
+    root: str
+    device: int | None
+    inode: int | None
+    home_device: int | None
+
+
+def _identity(path: str) -> tuple[int, int] | None:
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
 class OutsidePath(_Guarded):
     """A path outside `TOFT_HOME`, as the caller gave it (`given`): the one other kind of path
     a handler takes, and only the operations on the architecture checker's list take one (a
@@ -989,14 +1012,19 @@ class OutsidePath(_Guarded):
       (personal's folder included) or above it INSIDE_TOFT_HOME, and a hard-linked file on
       TOFT_HOME's volume HARD_LINKED_FILE.
 
+    A runtime has no TOFT_HOME to check against: it binds the path from what main found
+    while planning (`placement`, carried in the ticket), and every use there refuses a path
+    that names another file than main checked (PATH_OUTSIDE_GIVEN), by its identity.
+
     Errors name the param (`label`), never the path."""
 
-    __slots__ = ("_home", "_label", "_own", "_use", "given")
+    __slots__ = ("_home", "_label", "_own", "_placement", "_use", "given")
 
     def __init__(self, given: str | os.PathLike[str]) -> None:
         self.given = os.fspath(given)
         self._folder, self._root, self._parts = Path(), "", ()
         self._home: Path | None = None  # None until the Dispatcher binds it
+        self._placement: OutsidePlacement | None = None  # a runtime's binding
         self._own, self._label, self._use = "", "the path", Outside()
         self.note = None
 
@@ -1012,16 +1040,48 @@ class OutsidePath(_Guarded):
         made._refuse_hard_link(made._real())
         return made
 
+    def is_bound(self) -> bool:
+        """Whether the Dispatcher bound it (in main, or in a runtime from main's placement)."""
+        return self._home is not None or self._placement is not None
+
+    def placement(self) -> OutsidePlacement:
+        """What this bound path is now, for a runtime to bind it the same way (`placed`).
+        Unbound, OUTSIDE_PATH_UNBOUND."""
+        self._real()
+        found = _identity(self._root)
+        return OutsidePlacement(
+            folder=str(self._folder),
+            root=self._root,
+            device=None if found is None else found[0],
+            inode=None if found is None else found[1],
+            home_device=self._home_device(),
+        )
+
+    def placed(
+        self, placement: OutsidePlacement, own: str, label: str, use: Outside | None = None
+    ) -> OutsidePath:
+        """This path as main bound it while planning (`placement`), in a runtime, which has no
+        TOFT_HOME to check against: main refused another tenant's folder and TOFT_HOME, and
+        each use here refuses a path that names another file than main checked then
+        (PATH_OUTSIDE_GIVEN), a link or a file swapped in since."""
+        made = OutsidePath(self.given)
+        made._folder, made._root = Path(placement.folder), placement.root
+        made._placement, made._own, made._label = placement, own, label
+        made._use = use or Outside()
+        made._refuse_hard_link(made._real())
+        return made
+
     def _copy(self, parts: tuple[str, ...]) -> OutsidePath:
         child = OutsidePath(self.given)
         child._folder, child._root, child._parts = self._folder, self._root, parts
         child._home, child._own, child._label, child._use = (
             self._home, self._own, self._label, self._use
         )  # fmt: skip
+        child._placement = self._placement
         return child
 
     def _real(self) -> Path:
-        if self._home is None:
+        if self._home is None and self._placement is None:
             raise HandlerError(
                 ErrorCategory.INTERNAL,
                 "OUTSIDE_PATH_UNBOUND",
@@ -1032,6 +1092,9 @@ class OutsidePath(_Guarded):
         return super()._real()
 
     def _refuse_place(self, real: str) -> None:
+        if self._placement is not None:
+            self._refuse_swap(self._placement)
+            return
         assert self._home is not None  # _real checked it
         place = refuse_other_tenant(self._home, self._own, Path(real), f"`{self._label}`")
         # personal is no other tenant to a tenant (every tenant reads it), but it is in
@@ -1056,6 +1119,14 @@ class OutsidePath(_Guarded):
 
     def _left_root(self) -> HandlerError:
         return self._beyond("now leads somewhere else than when it was given (a link replaced it)")
+
+    def _refuse_swap(self, placement: OutsidePlacement) -> None:
+        """In a runtime: refuse a root that is another file or folder than main checked (one
+        moved or copied over it since). One that is gone is left to the use to report."""
+        was = (placement.device, placement.inode)
+        now = _identity(str(self._folder))
+        if was != (None, None) and now is not None and now != was:
+            raise self._beyond("is now another file than the one checked when it was planned")
 
     def _led_out(self) -> HandlerError:
         return self._beyond("leads out of what was given through a link or junction")
@@ -1083,6 +1154,8 @@ class OutsidePath(_Guarded):
         self._real()
 
     def _home_device(self) -> int | None:
+        if self._placement is not None:
+            return self._placement.home_device
         assert self._home is not None
         try:
             return os.stat(self._home).st_dev

@@ -1,16 +1,19 @@
 """A ticket run as a runtime runs it, given a ticket made by hand: the runtime trusts only
-what the ticket says, binds its outside paths again, and runs it once."""
+what the ticket says, binds its outside paths from what main found while planning (never
+against a home of its own), and runs it once."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 import pyarrow as pa
 import pytest
 
-from toft.contracts import Answer, Call, Status
+from toft.contracts import Answer, Call, PlannedOutside, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import MAX_NESTING, Params
@@ -25,6 +28,8 @@ from toft.dispatch import (
     Request,
 )
 from toft.dispatch._ticketrun import TicketRun
+
+from .conftest import planned_outside
 
 opened: list[str] = []
 
@@ -127,33 +132,48 @@ class Stopping(FetchHandler):
 STOP = ModuleSpec("stop", FetchConfig, Stopping.verbs())
 
 
+def _read(make_ticket, source: Path, *outside: PlannedOutside) -> TicketRun:
+    return TicketRun(make_ticket("probe.read", {"source": str(source)}, outside=outside), (PROBE,))
+
+
 def test_an_outside_path_is_bound_again_in_the_runtime(make_ticket, tmp_path):
     source = tmp_path / "in.csv"
     source.write_bytes(b"a,b")
-    run = TicketRun(make_ticket("probe.read", {"source": str(source)}), (PROBE,))
-    outcome = run.result().outcome
+    outcome = _read(make_ticket, source, planned_outside(source)).result().outcome
     assert outcome.status is Status.SUCCESS, outcome.errors
     assert dict(outcome.report) == {"text": "a,b"} and opened == [str(source)]
 
 
-def test_an_outside_path_in_another_tenants_folder_is_refused_in_the_runtime(make_ticket, create):
-    """Main refuses such a path before a call runs; a ticket that carries one anyway (made
-    by hand here) is refused again where the job runs, before its handler does."""
+def test_an_outside_path_main_did_not_check_is_refused_in_the_runtime(make_ticket, create):
+    """Main refuses another tenant's file before a call runs, and sends what it found of each
+    path it checked. A ticket that carries a path without that (made by hand here) is refused
+    where the job runs, before its handler does: a runtime has no TOFT_HOME to check it by."""
     home = create("acme", "beta")
     theirs = home / "tenants" / "beta" / "files" / "x.csv"
     theirs.parent.mkdir(parents=True, exist_ok=True)
     theirs.write_text("theirs", encoding="utf-8")
-    run = TicketRun(make_ticket("probe.read", {"source": str(theirs)}), (PROBE,))
-    outcome = run.result().outcome
+    outcome = _read(make_ticket, theirs).result().outcome
     assert outcome.status is Status.FAILED
-    assert outcome.errors[0].code == "OTHER_TENANT_PATH" and str(theirs) not in str(outcome)
+    assert outcome.errors[0].code == "OUTSIDE_PATH_NOT_PLANNED" and str(theirs) not in str(outcome)
     assert opened == []
+
+
+def test_a_file_swapped_in_after_planning_is_refused_in_the_runtime(make_ticket, tmp_path):
+    source = tmp_path / "in.csv"
+    source.write_text("mine", encoding="utf-8")
+    planned = planned_outside(source)
+    other = tmp_path / "other.csv"
+    other.write_text("someone else's", encoding="utf-8")
+    os.replace(other, source)  # the same name, another file
+    outcome = _read(make_ticket, source, planned).result().outcome
+    assert outcome.status is Status.FAILED
+    assert outcome.errors[0].code == "PATH_OUTSIDE_GIVEN" and opened == []
 
 
 def test_a_ticket_runs_once(make_ticket, tmp_path):
     source = tmp_path / "in.csv"
     source.write_text("x", encoding="utf-8")
-    run = TicketRun(make_ticket("probe.read", {"source": str(source)}), (PROBE,))
+    run = _read(make_ticket, source, planned_outside(source))
     assert run.result().outcome.ok
     with pytest.raises(HandlerError) as e:
         run.result()

@@ -1,0 +1,316 @@
+"""The `postgres` engine: psycopg 3, imported when a profile connects.
+
+It reads `pg_catalog`, which lists every object of the database whatever the login may
+read, and builds DDL from it (PostgreSQL has no GET_DDL): a table's columns, constraints
+and indexes, a view's query, a sequence's options, a function's own definition. Each session
+is opened read-only (`default_transaction_read_only=on`): nothing here writes. Ported from
+debox (dc3289409f21, src/debox/modules/database/types/postgres/): the settings, the error
+codes (errors.py) and the catalog queries (catalog.py).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from toft_db import settings as profile_settings
+from toft_db.configs import POSTGRES, PostgresConfig
+from toft_db.engines import Access, Column, DbObject, Login, config_of
+from toft_db.errors import Refusal, driver_missing, refused
+
+# SQLSTATE -> what kind of refusal it is, and the engine's words for it
+_CODES: dict[str, tuple[Refusal, str]] = {
+    "28P01": (Refusal.LOGIN, "the user name or password was rejected"),
+    "28000": (Refusal.LOGIN, "the login was refused (an unknown role, or a pg_hba.conf rule)"),
+    "42501": (Refusal.PERMISSION, "insufficient privileges"),
+    "42P01": (Refusal.PERMISSION, "the table or view does not exist or is not visible"),
+    "3F000": (Refusal.PERMISSION, "the schema does not exist or is not visible"),
+    "3D000": (Refusal.SETTINGS, "the database does not exist"),
+    "57014": (Refusal.TIMEOUT, "the statement took longer than statement_timeout_ms"),
+    "08006": (Refusal.NETWORK, "the connection to the server was lost"),
+}
+# A failure to connect has no SQLSTATE on psycopg's error: libpq's words say which it is.
+# The server's refusals carry its SQLSTATE in their words, so it is named; they come first,
+# as one may name SSL (`no pg_hba.conf entry ..., SSL off`).
+_SERVER_WORDS = tuple(
+    (re.compile(pattern), code)
+    for pattern, code in (
+        (r"password authentication failed|no password supplied", "28P01"),
+        (r'role ".*" does not exist|no pg_hba\.conf entry', "28000"),
+        (r'database ".*" does not exist', "3D000"),
+        (r"permission denied for database", "42501"),
+    )
+)
+# a failure on this side, which no SQLSTATE names (first match wins)
+_CLIENT_WORDS = tuple(
+    (re.compile(pattern), kind, why)
+    for pattern, kind, why in (
+        (r"gssapi|\bgss\b|sspi", Refusal.KERBEROS, "the Kerberos (GSSAPI) login failed"),
+        (r"\bssl\b|certificate", Refusal.ENCRYPTION, "the SSL handshake failed"),
+        (
+            r"could not receive data|server closed the connection",
+            Refusal.NETWORK,
+            "the connection to the server was lost",
+        ),
+        (
+            r"timeout expired|connection refused|could not translate host name"
+            r"|failed to resolve host|could not connect|connection to server",
+            Refusal.NETWORK,
+            "the client could not connect to the server",
+        ),
+    )
+)
+_USER_SCHEMAS = "n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'"
+_RELATIONS = {"r": "table", "p": "table", "v": "view", "m": "materialized view", "S": "sequence"}
+_ROUTINES = {"f": "function", "p": "procedure"}
+_WITH_COLUMNS = ("table", "view", "materialized view")
+# a role's attributes, and what each lets the login do
+_ATTRIBUTES = (
+    ("rolsuper", "SUPERUSER", "do anything (superuser)"),
+    ("rolcreatedb", "CREATEDB", "create databases"),
+    ("rolcreaterole", "CREATEROLE", "create roles"),
+    ("rolreplication", "REPLICATION", "replicate"),
+    ("rolbypassrls", "BYPASSRLS", "bypass row security"),
+)
+
+
+@contextlib.contextmanager
+def opened(login: Login) -> Iterator[PostgresDatabase]:
+    """Connect with `login`, read-only; the connection closes however the block ends. A
+    refusal is the error for its SQLSTATE (LOGIN_FAILED for a refused login), never the
+    driver's message."""
+    psycopg = _driver()
+    settings = profile_settings.postgres(login.profile, login.settings)
+    password = profile_settings.secret_of(login.profile, login.secret)
+    config = config_of(login, PostgresConfig)
+    options = ["-c default_transaction_read_only=on"]
+    if config.statement_timeout_ms is not None:
+        options.append(f"-c statement_timeout={config.statement_timeout_ms}")
+    try:
+        conn = psycopg.connect(
+            host=settings.host,
+            port=settings.port,
+            dbname=settings.database,
+            user=settings.user,
+            password=password,
+            connect_timeout=profile_settings.CONNECT_TIMEOUT_S,
+            application_name="toft",
+            options=" ".join(options),
+            autocommit=True,
+        )
+    except psycopg.Error as exc:
+        raise _refused(login.profile, exc) from None
+    try:
+        yield PostgresDatabase(conn)
+    except psycopg.Error as exc:
+        raise _refused(login.profile, exc) from None
+    finally:
+        with contextlib.suppress(psycopg.Error):
+            conn.close()
+
+
+class PostgresDatabase:
+    """An open PostgreSQL connection, as the db operations ask of it."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def _rows(self, sql: str, params: dict[str, Any] | None = None) -> list[tuple[Any, ...]]:
+        # a cursor of its own, closed however the query ends: connection.execute hands its
+        # cursor back open, and leaves it so when the query fails
+        with self._conn.cursor() as cur:
+            cur.execute(sql, params or None)
+            return list(cur.fetchall())
+
+    def access(self) -> Access:
+        self._rows("SELECT 1")  # the one trivial call
+        ((server, user, schema, *attributes, create),) = self._rows(
+            "SELECT current_setting('server_version'), current_user, current_schema(), "
+            + ", ".join(f"r.{a}" for a, _, _ in _ATTRIBUTES)
+            + ", has_schema_privilege(current_schema(), 'CREATE') "
+            "FROM pg_roles r WHERE r.rolname = current_user"
+        )
+        roles = tuple(
+            r
+            for (r,) in self._rows(
+                "SELECT b.rolname FROM pg_roles b WHERE b.rolname <> current_user "
+                "AND pg_has_role(current_user, b.oid, 'member') ORDER BY b.rolname"
+            )
+        )
+        held = [(f, w) for (_, f, w), on in zip(_ATTRIBUTES, attributes, strict=True) if on]
+        may = ["connect", *(word for _, word in held)]
+        if create and schema:
+            may.append(f"create in schema {schema}")
+        if "pg_read_all_data" in roles:
+            may.append("read any table")
+        privileges = tuple(flag for flag, _ in held)
+        return Access(server, user, schema, tuple(may), roles, privileges)
+
+    def fold(self, name: str) -> str:
+        return name.lower()
+
+    def default_schema(self) -> str:
+        ((schema,),) = self._rows("SELECT current_schema()")
+        return str(schema)
+
+    def schemas(self) -> list[str]:
+        sql = f"SELECT n.nspname FROM pg_namespace n WHERE {_USER_SCHEMAS} ORDER BY 1"
+        return [s for (s,) in self._rows(sql)]
+
+    def objects(self, schema: str | None) -> list[DbObject]:
+        where, params = _USER_SCHEMAS, {}
+        if schema is not None:
+            where, params = "n.nspname = %(schema)s", {"schema": schema}
+        relations = self._rows(
+            "SELECT n.nspname, c.relname, c.relkind FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            f"WHERE c.relkind IN ('r', 'p', 'v', 'm', 'S') AND NOT c.relispartition AND {where}",
+            params,
+        )
+        routines = self._rows(
+            "SELECT n.nspname, p.proname, p.prokind FROM pg_proc p "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            f"WHERE p.prokind IN ('f', 'p') AND {where} "
+            # an extension's functions are the extension's, not the schema's
+            "AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass "
+            "AND d.objid = p.oid AND d.deptype = 'e')",
+            params,
+        )
+        found = {DbObject(s, n, _RELATIONS[k]) for s, n, k in relations}
+        found |= {DbObject(s, n, _ROUTINES[k]) for s, n, k in routines}  # once per overload
+        return sorted(found, key=lambda o: (o.schema, o.name, o.type))
+
+    def columns(self, obj: DbObject) -> list[Column]:
+        if obj.type not in _WITH_COLUMNS:
+            return []
+        rows = self._rows(
+            "SELECT a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), "
+            "NOT a.attnotnull, pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+            "WHERE n.nspname = %(schema)s AND c.relname = %(name)s AND a.attnum > 0 "
+            "AND NOT a.attisdropped ORDER BY a.attnum",
+            {"schema": obj.schema, "name": obj.name},
+        )
+        return [Column(int(p), n, kind, bool(null), default) for p, n, kind, null, default in rows]
+
+    def ddl(self, obj: DbObject) -> str:
+        if obj.type in _ROUTINES.values():
+            return self._routine(obj)
+        named = {"schema": obj.schema, "name": obj.name}
+        ((oid, kind, qualified),) = self._rows(
+            "SELECT c.oid, c.relkind, quote_ident(n.nspname) || '.' || quote_ident(c.relname) "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = %(schema)s AND c.relname = %(name)s",
+            named,
+        )
+        if kind in ("v", "m"):
+            ((query,),) = self._rows("SELECT pg_get_viewdef(%(oid)s::oid, true)", {"oid": oid})
+            what = "VIEW" if kind == "v" else "MATERIALIZED VIEW"
+            return f"CREATE {what} {qualified} AS\n{_ended(query)}"
+        if kind == "S":
+            return self._sequence(oid, qualified)
+        return self._table(oid, kind, qualified)
+
+    def _table(self, oid: int, kind: str, qualified: str) -> str:
+        at = {"oid": oid}
+        columns = self._rows(
+            "SELECT quote_ident(a.attname), format_type(a.atttypid, a.atttypmod), a.attnotnull, "
+            "pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a LEFT JOIN pg_attrdef d "
+            "ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = %(oid)s::oid "
+            "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum",
+            at,
+        )
+        lines = [
+            f"{name} {kind_}{' NOT NULL' if not_null else ''}"
+            + (f" DEFAULT {default}" if default is not None else "")
+            for name, kind_, not_null, default in columns
+        ]
+        lines += [
+            f"CONSTRAINT {name} {definition}"
+            for name, definition in self._rows(
+                "SELECT quote_ident(conname), pg_get_constraintdef(oid, true) FROM pg_constraint "
+                "WHERE conrelid = %(oid)s::oid AND contype IN ('p', 'u', 'f', 'c', 'x') "
+                "ORDER BY contype = 'f', conname",
+                at,
+            )
+        ]
+        body = ",\n".join(f"    {line}" for line in lines)
+        text = f"CREATE TABLE {qualified} (\n{body}\n)"
+        if kind == "p":
+            ((key,),) = self._rows("SELECT pg_get_partkeydef(%(oid)s::oid)", at)
+            text += f" PARTITION BY {key}"
+        indexes = self._rows(
+            "SELECT pg_get_indexdef(i.indexrelid) FROM pg_index i WHERE i.indrelid = %(oid)s::oid "
+            "AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid) "
+            "ORDER BY i.indexrelid",
+            at,
+        )
+        return "".join([f"{text};\n", *(f"{index};\n" for (index,) in indexes)])
+
+    def _sequence(self, oid: int, qualified: str) -> str:
+        ((kind, start, step, least, most, cache, cycle),) = self._rows(
+            "SELECT format_type(seqtypid, NULL), seqstart, seqincrement, seqmin, seqmax, "
+            "seqcache, seqcycle FROM pg_sequence WHERE seqrelid = %(oid)s::oid",
+            {"oid": oid},
+        )
+        return (
+            f"CREATE SEQUENCE {qualified} AS {kind} INCREMENT BY {step} MINVALUE {least} "
+            f"MAXVALUE {most} START WITH {start} CACHE {cache}{'' if cycle else ' NO'} CYCLE;\n"
+        )
+
+    def _routine(self, obj: DbObject) -> str:
+        texts = self._rows(
+            "SELECT pg_get_functiondef(p.oid) FROM pg_proc p "
+            "JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = %(schema)s AND p.proname = %(name)s AND p.prokind = %(kind)s "
+            "ORDER BY p.oid",
+            {
+                "schema": obj.schema,
+                "name": obj.name,
+                "kind": "f" if obj.type == "function" else "p",
+            },
+        )
+        return "".join(_ended(text) for (text,) in texts)  # every overload
+
+
+def _ended(text: str) -> str:
+    """`text` as one statement ending with `;` and a new line."""
+    return text.strip().rstrip(";").rstrip() + ";\n"
+
+
+def sqlstate(exc: BaseException) -> str | None:
+    """The error's SQLSTATE; for a failure to connect, which has none on the error, the
+    server's own that its words name. Only libpq's words are read, and its message goes no
+    further. None for a failure on this side (`_CLIENT_WORDS`)."""
+    code = getattr(exc, "sqlstate", None)
+    if code:
+        return str(code)
+    text = str(exc).lower()
+    return next((code for pattern, code in _SERVER_WORDS if pattern.search(text)), None)
+
+
+def _refused(profile: str, exc: BaseException) -> Exception:
+    code = sqlstate(exc)
+    said = f"SQLSTATE {code}" if code else None
+    if code in _CODES:
+        kind, why = _CODES[code]
+        return refused(kind, profile, said, why)
+    if code and code.startswith("08"):
+        return refused(Refusal.NETWORK, profile, said, "the connection failed")
+    if code is None:
+        text = str(exc).lower()
+        for pattern, kind, why in _CLIENT_WORDS:
+            if pattern.search(text):
+                return refused(kind, profile, None, why)
+    return refused(Refusal.OTHER, profile, said, "the call failed")
+
+
+def _driver() -> Any:
+    try:
+        import psycopg
+    except ImportError:
+        raise driver_missing(POSTGRES, "psycopg") from None
+    return psycopg

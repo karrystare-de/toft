@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterable, Sequence
 from importlib import metadata
 
+from toft.core.checkout import feature_text, split_feature
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
 
@@ -36,9 +37,20 @@ NETWORK_VARIABLES_SAID = (
 
 def download_command(features: Sequence[str], packages: Sequence[str] = ()) -> str:
     """The command that fetches `features` and the packages added by hand into the store
-    (with none, toft's own wheels): storage's hints and the runtimes module's say it alike."""
-    words = [*map(word, features), *(f'--package "{p}"' for p in packages)]
+    (with none, toft's own wheels): every hint says it alike, whichever list it has. Each
+    plugin is named once with all its extras, as a plugin's base feature is in each of them:
+    a plan's `db`, `db[oracle]` is `"db[oracle]"`."""
+    words = [*map(word, _merged(features)), *(f'--package "{p}"' for p in packages)]
     return " ".join(["toft runtimes download", *words])
+
+
+def _merged(features: Sequence[str]) -> list[str]:
+    """`features`, one per plugin with its extras, in the order each plugin first comes."""
+    extras: dict[str, set[str]] = {}
+    for text in features:
+        plugin, more = split_feature(text)
+        extras.setdefault(plugin, set()).update(more)
+    return [feature_text(plugin, more) for plugin, more in extras.items()]
 
 
 def fetch_hint(features: Sequence[str], packages: Sequence[str] = ()) -> str:

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from toft.dispatch import ModuleSpec
+from toft.testing import refused_imports
 
 ROOT = Path(__file__).parents[3]
 _spec = importlib.util.spec_from_file_location("architecture", ROOT / "scripts" / "architecture.py")
@@ -32,6 +33,7 @@ def _extra_packages(repo: Path) -> frozenset[str]:
     names = set()
     for folder in arch.plugin_folders(repo):
         project = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+        own = _import_name(project["project"]["name"])
         extras = project["project"].get("optional-dependencies", {})
         for extra, requirements in extras.items():
             if extra == "run":
@@ -39,22 +41,17 @@ def _extra_packages(repo: Path) -> frozenset[str]:
             for requirement in requirements:
                 found = _NAME.match(requirement)
                 assert found, requirement
-                names.add(found.group().lower().replace("-", "_").replace(".", "_"))
+                if _import_name(found.group()) != own:  # its own extra: `toft-files[xml]`
+                    names.add(_import_name(found.group()))
     return frozenset(names)
+
+
+def _import_name(name: str) -> str:
+    return name.lower().replace("-", "_").replace(".", "_")
 
 
 DRIVERS = arch.DRIVERS  # the checker's list: one list of drivers
 REFUSED = DRIVERS | _extra_packages(ROOT)
-
-
-class _Refuse:
-    """A meta-path finder that fails every import of a driver, or of a package a plugin's
-    extra installs, as where it is not installed."""
-
-    def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in REFUSED:
-            raise ModuleNotFoundError(f"No module named {name!r} (refused by the test)", name=name)
-        return None
 
 
 def _plugin_packages(repo: Path) -> list[Path]:
@@ -82,22 +79,20 @@ def _light_submodules(folder: Path) -> list[str]:
 
 @pytest.fixture
 def no_drivers() -> Iterator[None]:
-    """Drivers refused, plugins imported afresh; afterwards sys.modules is as it was."""
+    """Drivers refused (`toft.testing.refused_imports`, db's helper too), plugins imported
+    afresh; afterwards sys.modules is as it was."""
     saved = dict(sys.modules)
     for name in list(sys.modules):
-        top = name.split(".")[0]
-        if top in REFUSED or top.startswith(arch.PLUGIN_PREFIX):
+        if name.split(".")[0].startswith(arch.PLUGIN_PREFIX):
             del sys.modules[name]
     # toft.modules stays imported and keeps MODULES once read: one built here would hold
     # the fresh plugins' specs after the real ones are back
     modules = saved.get(f"{arch.TOP}.modules")
     built = vars(modules).get("MODULES") if modules is not None else None
-    finder = _Refuse()
-    sys.meta_path.insert(0, finder)
     try:
-        yield
+        with refused_imports(REFUSED):
+            yield
     finally:
-        sys.meta_path.remove(finder)
         for name in set(sys.modules) - set(saved):
             del sys.modules[name]
         sys.modules.update(saved)

@@ -1,0 +1,40 @@
+[project]
+name = "toft-db"
+version = "0.1.0"
+description = "Databases: Oracle, PostgreSQL and SQLite profiles, probed, listed and shown through toft."
+requires-python = ">=3.12,<3.13"
+dependencies = ["toft"]
+
+[project.optional-dependencies]
+run = [
+    "pyarrow>=17,<27",  # the rows themselves (main's own bounds)
+]
+oracle = [
+    "oracledb>=3.0,<4",  # thin mode: no Oracle client to install
+]
+postgres = [
+    "psycopg[binary]>=3.2,<4",  # the binary wheels bring libpq
+]
+sqlite = []  # Python's own sqlite3: the `sqlite` platform needs nothing more
+
+[tool.uv.sources]
+toft = { workspace = true }
+
+[tool.toft]
+title = "Db"
+summary = "Databases: test an Oracle, PostgreSQL or SQLite profile, list what it holds and show one object's columns and DDL."
+module = "db"
+tags = ["database", "oracle", "postgres", "sqlite"]
+
+[tool.toft.features]
+run = "installs pyarrow: every db call's rows"
+oracle = "installs oracledb (thin mode, no Oracle client): profiles on the oracle platform"
+postgres = "installs psycopg with its binary libpq: profiles on the postgres platform"
+sqlite = "installs nothing more (Python's sqlite3): profiles on the sqlite platform"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toft_db"]

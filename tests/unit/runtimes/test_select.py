@@ -347,6 +347,16 @@ def test_a_store_without_toft_names_the_calls_features_to_download(d, storage):
     assert fetch_hint(()).startswith("Download them while online: toft runtimes download. ")
 
 
+def test_a_plans_features_are_named_once_in_the_download_hint(d, storage):
+    """A db plan's features are `db` and `db[oracle]`: the hint names `db[oracle]` alone, as
+    db's own DRIVER_MISSING does (`download_command`)."""
+    storage.fail["storage.env_add"] = HandlerError(
+        ErrorCategory.EXTERNAL, "PACKAGES_UNAVAILABLE", "toft could not be found", fetch_hint(())
+    )
+    e = refused(lambda: ensure(d, "db", "db[oracle]"), "PACKAGES_UNAVAILABLE")
+    assert e.hint.startswith('Download them while online: toft runtimes download "db[oracle]". ')
+
+
 def test_a_broken_runtime_rebuilt_empty_gets_the_plans_features_after(d, storage, capsys):
     """Ticket 26's review: a create storage failed part-way leaves no definition, so its
     rebuild holds toft alone. The call installs its features after the rebuild, as
