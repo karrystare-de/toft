@@ -9,9 +9,9 @@ revision's text makes that one the latest again. `updated_at` is when the latest
 
 The search index (`query_search`, FTS5) holds the SQL of each query's latest revision, under
 the query's `num`. `keep` writes it in the transaction that makes the revision the latest, so no
-crash falls between the two. The text is in no row, so the index is made again from the files
-(`make_index`), and the sha256 of each revision tells whether it holds the right one. A save goes
-on without a broken one (`toft_query.saved`): the queries are whole."""
+crash falls between the two. The text is in no row, so the search index is made again from the
+files (`make_index`), and the sha256 of each revision tells whether it holds the right one. A
+save goes on without a broken one (`toft_query.saving`): the queries are whole."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ _INDEX_FAILS = frozenset(
 )
 
 # STRICT: a row put there by hand, with a text where a number goes, would break every listing.
-# `num` is the query's row number, which the index is kept under: SQLite may renumber a rowid
+# `num` is the query's row number, which the search index is kept under: SQLite may renumber a rowid
 # that has no column of its own.
 MIGRATIONS = (
     f"""
@@ -212,7 +212,7 @@ class QueryCatalog(IndexedCatalog):
     def index_in_step(self) -> bool:
         """Whether it holds the text of each query's latest revision and nothing else, as the
         revisions' sha256s tell. An empty text is a revision whose file could not be read when
-        the index was made."""
+        the search index was made."""
         latest = self._latest()
         if {r["rowid"] for r in self.query(f"SELECT rowid FROM {SEARCH}")} != set(latest):
             return False

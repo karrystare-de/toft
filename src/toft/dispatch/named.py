@@ -5,12 +5,7 @@ an archive or a tag changes one catalog, and the plugin's own never disagrees wi
 `NamedArtifacts` finds those of one artifact type at the call's level and, from a tenant, at
 personal's (`personal:NAME`, read-only), by child dispatch of `artifacts.find`; a name that is
 none is refused with the plugin's own code, saying what became of an archived one, or with the
-closest name. `ranges` says revision numbers in a few words.
-
-The pipeline plugin's `saved.py` and `catalog.py` came first and still hold their own copy of
-these rules, with the numbering of revisions under the catalog's lock that `toft_query.catalog`
-has too: ticket 83 holds the plugin's files. Whoever edits them next takes the names from here.
-"""
+closest name. `ranges` says revision numbers in a few words."""
 
 from __future__ import annotations
 
@@ -92,7 +87,7 @@ class NamedArtifacts:
         warning when personal's artifacts catalog is outdated, which leaves them out."""
         return self._find(name=PREFIX if personal else None, status="active")
 
-    def called(self, name: LevelName) -> list[NamedArtifact]:
+    def _called(self, name: LevelName) -> list[NamedArtifact]:
         """Those called `name`, whatever their status, the newest change first;
         CATALOG_OUTDATED when personal's artifacts catalog, which has them, is."""
         found, warnings = self._find(name=name.shown, exact=True, status="all")
@@ -103,11 +98,11 @@ class NamedArtifacts:
 
     def active(self, name: LevelName) -> NamedArtifact | None:
         """The active one called `name`: a name is that of one active artifact at most."""
-        return _active(self.called(name))
+        return _active(self._called(name))
 
     def found(self, name: LevelName) -> NamedArtifact:
         """The active one `name` names, or its refusal."""
-        called = self.called(name)
+        called = self._called(name)
         found = _active(called)
         if found is None:
             raise self._inactive(called[0]) if called else self._unknown(name)

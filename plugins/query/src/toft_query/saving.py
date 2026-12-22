@@ -9,7 +9,7 @@ in as a revision). A save that fails takes back what it made.
 
 **A broken search index stops no save.** SQLite fails a write to one in several ways, some only
 when the transaction is committed, so the whole change is made again without it; the save then
-says that a search does not find the text until the index is made again."""
+says that a search does not find the text until the search index is made again."""
 
 from __future__ import annotations
 

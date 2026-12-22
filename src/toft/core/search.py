@@ -112,7 +112,7 @@ def snippet_of(text: str, words: Iterable[str]) -> str | None:
 
 def without_accents(text: str) -> str:
     """`text` as a search compares it, in lower case with no accents, for what is looked through
-    outside a search index: the index reads its own text so (`remove_diacritics`). A letter
+    outside a search index, which reads its own text so (`remove_diacritics`). A letter
     that is no letter with an accent (`đ`) stays itself, here and there."""
     parts = unicodedata.normalize("NFD", text.casefold())
     return unicodedata.normalize("NFC", _ACCENTS.sub("", parts))
@@ -183,12 +183,12 @@ def _middle(text: str, size: int) -> str:
 class SearchIndex:
     """A catalog's search index: an FTS5 table (`name`, the catalog's only virtual table) of
     the rows of `rows`, its columns (`columns`) filled with each row's `values(<table>)`, kept
-    in step by `triggers`, so every write to a row writes the index in the same statement.
+    in step by `triggers`, so every write to a row writes this table in the same statement.
     `statements` make the table, its triggers and its rows. `what` names the rows in a
     message (`the lookups`); `repair` and `personal_repair` are the commands that make it
     again, at the caller's level and at personal's read from a tenant.
 
-    An index of text that is in no row (a saved query's SQL is a file) has no `rows`, `columns`,
+    One of text that is in no row (a saved query's SQL is a file) has no `rows`, `columns`,
     `values` or `triggers`: its catalog says what it should hold (`index_in_step`) and fills it
     (`rebuild_index`)."""
 
@@ -204,20 +204,20 @@ class SearchIndex:
 
     @property
     def tables(self) -> frozenset[str]:
-        """The index's table and those FTS5 keeps it in."""
+        """The search index's table and those FTS5 keeps it in."""
         return frozenset({self.name, *(f"{self.name}_{part}" for part in _FTS5_PARTS)})
 
 
 class IndexedCatalog(Catalog):
-    """A catalog with a search index (`INDEX`). A damaged index, or a write that fails
-    because the index, or a part of it, is gone (a trigger writes to it), is SEARCH_INDEX_STALE,
+    """A catalog with a search index (`INDEX`). A damaged one, or a write that fails because
+    it, or a part of it, is gone (a trigger writes to it), is SEARCH_INDEX_STALE,
     whose hint rebuilds it: what it is made from is whole, so it is never restored from a backup.
     `index_problem` tells a doctor what is wrong with it; `rebuild_index` makes it again."""
 
     INDEX: ClassVar[SearchIndex]
 
     def index_problem(self) -> str | None:
-        """What is wrong with the index, or None when it is whole and in step: it is missing,
+        """What is wrong with the search index, or None when it is whole and in step: it is missing,
         a trigger that keeps it in step is gone, FTS5's integrity check fails (a damaged
         block), or it holds other text than the rows (a VACUUM renumbered them). The
         integrity check is an INSERT, so a read-only catalog (personal's, read from a
@@ -241,8 +241,8 @@ class IndexedCatalog(Catalog):
         return None
 
     def index_in_step(self) -> bool:
-        """Whether the index, whole, holds the text of the rows. A catalog whose text is in no
-        row asks its own question here."""
+        """Whether the search index, whole, holds the text of the rows. A catalog whose text is
+        in no row asks its own question here."""
         index = self.INDEX
         columns = ", ".join(index.columns)
         text = self.query(f"SELECT rowid, {columns} FROM {index.name} ORDER BY rowid")
@@ -252,8 +252,8 @@ class IndexedCatalog(Catalog):
         return [tuple(r.values()) for r in text] == [tuple(r.values()) for r in rows]
 
     def rebuild_index(self, fill: Callable[[], None] | None = None) -> None:
-        """Make the index and its triggers again, from the rows, or empty and then filled by
-        `fill`, in the same transaction. Dropping it reads none of it, so a damaged one goes
+        """Make the search index and its triggers again, from the rows, or empty and then filled
+        by `fill`, in the same transaction. Dropping it reads none of it, so a damaged one goes
         too."""
         index = self.INDEX
         with self.transaction():
@@ -277,7 +277,7 @@ class IndexedCatalog(Catalog):
 
     def _damaged(self, name: str) -> HandlerError:
         """A damaged virtual table is the search index (the catalog's only one). With a part of
-        the index gone, SQLite says the file is damaged, and it is not."""
+        it gone, SQLite says the file is damaged, and it is not."""
         broken = "is damaged" if name == "SQLITE_CORRUPT_VTAB" else self._index_lack()
         return super()._damaged(name) if broken is None else self._index_broken(broken)
 
@@ -290,8 +290,8 @@ class IndexedCatalog(Catalog):
         )
 
     def _index_lack(self) -> str | None:
-        """What the index lacks to be read at all, or None: asked of the open connection itself,
-        since a refusal is being chosen, so nothing here may fail into another."""
+        """What the search index lacks to be read at all, or None: asked of the open connection
+        itself, since a refusal is being chosen, so nothing here may fail into another."""
         con, index = self._con, self.INDEX
         if con is None:
             return None

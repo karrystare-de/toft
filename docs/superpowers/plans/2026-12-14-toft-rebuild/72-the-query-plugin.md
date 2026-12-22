@@ -62,5 +62,13 @@ given, and child-dispatches the same verb on db, which runs as a job. Its screen
   "child-dispatches" holds for `fetch_one` and `fetch_all` only. The design's "query
   (`toft-query`)" says why.
 - 2026-12-23: the names of saved things (found at both levels, refused with the closest) are in
-  `toft.dispatch.named`. `toft_pipeline.saved` holds its own copy of them until ticket 83 lets go
-  of the plugin's files; whoever edits it next takes them from there.
+  `toft.dispatch.named`. `toft_pipeline.saved` holds its own copy of them: ticket 108.
+- 2026-12-23, after the reviews. A broken search index stops no save, and `query.doctor` mends it.
+  A save puts a damaged revision's file back without making it the latest, and never writes over a
+  file that no row names: it takes the next number, and the doctor reads such a file in as a
+  revision. `--file` takes the SQL from a file, since Windows PowerShell 5.1 changes a text it
+  passes on. The two runs of a fetch in batches name each other (`handed_by`, `handed_to`), and
+  the caller gets the query's run.
+- `query.save` registers a first save's artifact while it holds its catalog's write lock, as
+  `pipeline.save` does. Ticket 107, written the same day, says why that can end `CATALOG_BUSY` on
+  a slow disk; it changes both.
