@@ -47,12 +47,12 @@ anyway once its wait is over.
 
 A cursor is not a job: it closes with its kernel, and its worker exits when its stdin ends; so
 does a job started `--ends-with-main`. Between batches a cursor reads stdin's end as main
-going away and closes. While a batch (or such a job) runs, a thread polls stdin for its
-hang-up without reading it (POSIX); once it hangs up and the call has not ended within
-`STDIN_GRACE_S`, the worker ends itself at once, with its process group when it leads one
-(`procs.start` makes it the leader of a session of its own), so a source that hangs never
-keeps it, and the secrets in its memory, alive. On Windows their job object ends them with
-main (`procs`).
+going away and closes. While a batch (or such a job) runs, a thread watches stdin for its
+hang-up without reading it (POSIX: poll, or kqueue where the OS has one, as macOS does);
+once it hangs up and the call has not ended within `STDIN_GRACE_S`, the worker ends itself
+at once, with its process group when it leads one (`procs.start` makes it the leader of a
+session of its own), so a source that hangs never keeps it, and the secrets in its memory,
+alive. On Windows their job object ends them with main (`procs`).
 """
 
 from __future__ import annotations
@@ -560,26 +560,49 @@ def _watch_hangup(channel_in: IO[bytes], served: threading.Event) -> None:
     that ends with main runs), without reading it (a cursor reads its requests itself,
     between batches): once main's end is closed (main closed it, or is gone, even killed
     without warning) and the call has not been `served` `STDIN_GRACE_S` later (its source
-    hangs), end this worker. POSIX only: a pipe's hang-up is polled for; on Windows their
-    job object ends them with main."""
+    hangs), end this worker. POSIX only (`_pipe_hangup`); on Windows their job object ends
+    them with main."""
     if os.name == "nt":
         return
     try:
         fd = channel_in.fileno()
     except (OSError, ValueError):  # not a stream of the process's own (a test's serve)
         return
-    import select
 
     def watch() -> None:
-        hangup = select.poll()
-        hangup.register(fd, 0)  # a hang-up is always polled for; nothing is read
-        while not served.is_set():
-            if hangup.poll(int(STOP_POLL_S * 1000)):
-                if not served.wait(STDIN_GRACE_S):
-                    end_this_worker()
-                return
+        with _pipe_hangup(fd) as hung_up:
+            while not served.is_set():
+                if hung_up(STOP_POLL_S):
+                    if not served.wait(STDIN_GRACE_S):
+                        end_this_worker()
+                    return
 
     threading.Thread(target=watch, name="toft-stdin-watch", daemon=True).start()
+
+
+@contextlib.contextmanager
+def _pipe_hangup(fd: int) -> Iterator[Callable[[float], bool]]:
+    """`hung_up(seconds)`: whether the pipe `fd` reads from has hung up (its writer closed)
+    within `seconds`, nothing read; data that comes is no hang-up, and data left unread hides
+    none. POSIX. kqueue where the OS has one (macOS, the BSDs), which says it as `EV_EOF`:
+    macOS's poll() says nothing of a pipe polled for no event. Elsewhere (Linux) poll, which
+    says a hang-up whatever it was asked for."""
+    import select
+
+    if not hasattr(select, "kqueue"):
+        hangup = select.poll()
+        hangup.register(fd, 0)  # no event asked for: data never wakes it, a hang-up does
+        yield lambda seconds: bool(hangup.poll(int(seconds * 1000)))
+        return
+    queue = select.kqueue()
+    try:  # EV_CLEAR: data left unread wakes it once, not on every wait
+        flags = select.KQ_EV_ADD | select.KQ_EV_CLEAR
+        queue.control([select.kevent(fd, select.KQ_FILTER_READ, flags)], 0)
+        yield lambda seconds: any(
+            event.flags & select.KQ_EV_EOF for event in queue.control(None, 1, seconds)
+        )
+    finally:
+        queue.close()
 
 
 def _check_versions(ticket: Ticket) -> None:

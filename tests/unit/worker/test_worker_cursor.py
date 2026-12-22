@@ -3,9 +3,10 @@ stdin with the next one, until the source runs out, a close arrives or main goes
 closes the source and sends the final result with the cursor's effects and child runs.
 
 Each test starts a real `python -m toft.worker` as a runtime does (see conftest.py), except
-the few that run the worker's loop (`serve`) in this process to break its channel. The test
-plugin probe's `Drip` source yields one row per batch and says "probe source closed" on
-stderr when it is closed, and "probe shut down" when its handler shuts down.
+the few that run the worker's loop (`serve`) in this process to break its channel, and one
+that watches a pipe as the worker watches its stdin. The test plugin probe's `Drip` source
+yields one row per batch and says "probe source closed" on stderr when it is closed, and
+"probe shut down" when its handler shuts down.
 """
 
 from __future__ import annotations
@@ -285,7 +286,28 @@ def test_a_worker_started_by_hand_ends_only_itself(worker, drip, wait_s, process
         time.sleep(0.05)
     worker.process.stdin.close()  # main's end goes away
     assert worker.process.wait(timeout=worker_main.STDIN_GRACE_S + wait_s) == -signal.SIGKILL
+    assert not worker.timed_out, "the test's timer killed it: it never ended itself"
     assert watch.gone_within(wait_s)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX: Windows ends it with its job object")
+def test_the_stdin_watch_sees_main_s_end_close_and_takes_a_request_for_none(wait_s):
+    """What the worker watches stdin with (`_pipe_hangup`) says when main's end of the pipe
+    is closed, nothing read: a request main sends is no hang-up (a cursor reads it itself),
+    and one left unread hides none. macOS's poll() says nothing of a pipe polled for no
+    event, so there a cursor's worker outlived main until its source gave up."""
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as channel_in:
+        with worker_main._pipe_hangup(channel_in.fileno()) as hung_up:
+            try:
+                os.write(write, b"a request")  # main is still there
+                assert not hung_up(0.2)
+            finally:
+                os.close(write)
+            deadline = time.monotonic() + wait_s
+            while not hung_up(0.2):
+                assert time.monotonic() < deadline, "main's end closed, and the watch never saw it"
+        assert channel_in.read() == b"a request"  # the watch read nothing
 
 
 def test_a_worker_killed_mid_batch_is_runtime_crashed_and_gone(worker, drip, wait_s):
