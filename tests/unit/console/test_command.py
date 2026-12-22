@@ -4,12 +4,14 @@ a stand-in here, and the root conftest refuses the real one."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import signal
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 import webbrowser
@@ -131,6 +133,45 @@ def test_the_link_is_not_printed_where_it_would_be_kept(visit, capsys):
 def test_sigterm_closes_its_sessions_too(visit):
     visit(stop=signal.SIGTERM, code=143, ask=lambda b: b.get("/api/levels/acme/runs").status)
     assert statuses("acme") == ["closed"]
+
+
+def _main_thread_sleeps() -> bool:
+    """Whether the main thread waits in one and the same call of the loop's for a while: it has
+    answered what came, and nothing else is due."""
+
+    def waits_in() -> object:
+        frame = sys._current_frames()[threading.main_thread().ident]
+        return frame if frame.f_code.co_name in ("select", "_poll") else None
+
+    before = waits_in()
+    time.sleep(0.05)
+    return before is not None and waits_in() is before
+
+
+def test_a_signal_another_thread_gets_stops_a_console_nobody_uses(monkeypatch):
+    """The system gives a signal to any thread, and only the main one runs what it does: it has
+    to be woken, as nothing else comes."""
+    ended, looked, late = threading.Event(), threading.Event(), []
+
+    def interrupt(browser: Browser) -> None:
+        by = time.monotonic() + START_S
+        while not _main_thread_sleeps() and time.monotonic() < by:
+            pass
+        signal.raise_signal(signal.SIGINT)  # this thread gets it
+        if not ended.wait(5):
+            late.append("woken")
+            with contextlib.suppress(OSError):  # it stops as it answers
+                browser.enter()
+        looked.set()
+
+    def opened(link: str) -> bool:
+        threading.Thread(target=interrupt, args=(Browser(_At.of(link)),), daemon=True).start()
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", opened)
+    assert main(["console"]) == 0
+    ended.set()
+    assert looked.wait(START_S) and not late, "only a request woke it"
 
 
 def test_the_tenant_and_the_environment_named_are_the_ones_it_opens_at(visit):

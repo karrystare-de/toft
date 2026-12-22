@@ -12,8 +12,10 @@ import asyncio
 import json
 import logging
 import math
+import signal
 import socket
 import sys
+import threading
 import urllib.parse
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -125,7 +127,7 @@ class Console:
             idle_connection_timeout=self.limits.wait_s,
             body_timeout=self.limits.wait_s,
         )
-        with _tornado_silent():
+        with _tornado_silent(), _woken_by_signals(self._loop):
             server.add_sockets([self._socket])
             try:
                 ready()
@@ -136,8 +138,10 @@ class Console:
                 await server.close_all_connections()
 
     def stop(self) -> None:
-        """Stop serving, from any thread."""
-        if self._loop is not None and not self._loop.is_closed():
+        """Stop serving, from any thread; before it serves, it then ends as it starts."""
+        if self._loop is None:
+            self._stopped.set()
+        elif not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._stopped.set)
 
     def close(self) -> None:
@@ -171,6 +175,27 @@ def _tornado_silent() -> Iterator[None]:
     finally:
         logger.removeHandler(silent)
         logger.propagate = before
+
+
+@contextmanager
+def _woken_by_signals(loop: asyncio.AbstractEventLoop) -> Iterator[None]:
+    """Wake the loop when a signal comes. The system may give one to any thread, a level's for
+    one, and only the main thread runs what the signal does: asleep in the loop, it would wait
+    for the next request. On Windows asyncio does this by itself."""
+    if sys.platform == "win32" or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    woken, wakes = socket.socketpair()
+    with woken, wakes:
+        woken.setblocking(False)
+        wakes.setblocking(False)
+        loop.add_reader(woken, woken.recv, 4096)
+        before = signal.set_wakeup_fd(wakes.fileno(), warn_on_full_buffer=False)
+        try:
+            yield
+        finally:
+            signal.set_wakeup_fd(before)
+            loop.remove_reader(woken)
 
 
 class _Server(HTTPServer):

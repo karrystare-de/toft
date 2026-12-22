@@ -4,6 +4,7 @@ process's current one."""
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -16,7 +17,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.session import Session, TenantCommands, current_session
 from toft.sessions import catalog as sessions_catalog
 
-from .conftest import PAGES, START_S, Browser, failed, running
+from .conftest import PAGES, START_S, Browser, FakeSession, failed, running
 
 
 def runs(level: str) -> str:
@@ -161,6 +162,14 @@ def test_a_call_that_still_runs_does_not_hold_the_stop(start):
         finally:
             go.set()
             asked.exception(START_S)
+
+
+def test_a_console_told_to_stop_before_it_serves_ends_as_it_starts():
+    """Ctrl-C the moment after `toft console`."""
+    commands = FakeSession("", {})
+    console = Console(open_session=pytest.fail, open_commands=lambda: commands, pages=PAGES)
+    console.stop()
+    asyncio.run(asyncio.wait_for(console.serve(), 5))
 
 
 # -- real sessions --------------------------------------------------------------------------------
