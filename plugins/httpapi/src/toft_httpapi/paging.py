@@ -188,7 +188,7 @@ class Pages:
         label = self._label(place)
         if (line := too_deep(data)) is not None:
             raise errors.outside(
-                "JSON_TOO_DEEP",
+                "ANSWER_TOO_DEEP",
                 f"{label} nests too deep at line {line} for data",
                 "Check that `path` is the data's own endpoint.",
             )
@@ -199,7 +199,7 @@ class Pages:
         except json.JSONDecodeError as exc:
             why = "is empty" if not data.strip() else f"is not JSON (line {exc.lineno})"
         raise errors.outside(
-            "NOT_JSON",
+            "ANSWER_NOT_JSON",
             f"{label} {why}",
             "If the API answers with a file, say its format: format='csv' (or xlsx, parquet, "
             "xml, jsonl); if with a web page, the path or the login is not the API's.",

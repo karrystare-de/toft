@@ -313,6 +313,15 @@ def test_an_answer_too_large_is_given_up_at_the_limit(small, server, body):
         assert server.answers[-1].read_bytes <= 70_000 and server.answers[-1].closed
 
 
+def test_a_token_answer_too_large_says_what_to_check(s, server):
+    """Its limit is toft's own, so no config raises it."""
+    oauth(s)
+    server.on("/oauth/token", FakeAnswer(200, {}, endless()))
+    error = failed(fetch(s, "api"), "RESPONSE_TOO_LARGE")
+    assert "its token request" in error.message and "login_url" in error.hint
+    assert "max_page_bytes" not in error.hint
+
+
 def test_a_page_that_drips_is_given_up(s, server):
     add_http(s, "api", connector={"retries": 0})
 

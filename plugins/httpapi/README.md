@@ -81,6 +81,8 @@ Plugin `toft-httpapi` (import `toft_httpapi`), module `httpapi`.
   `toft httpapi fetch-all crm "branches/{{branch}}/orders" --binds branch=HN`. A value can't
   become more of the request than its place: in the path it stays one part (a `/` in it is
   sent as `%2F`), in a parameter one value, in the body one JSON value, a number still a number.
+  A misspelt `{{regoin}}` is `BIND_MISMATCH`, with the bind it is close to. `body` is a JSON
+  object or a list: `--body since=2026-01-01`, or `--body '[{"id": 1}]'`.
   Run history keeps the parameters' names and no value of theirs, of a bind or of the body. It
   keeps `path` as it is typed, so what must not be kept there goes in a bind.
 - **Pages.** Without `paginate` there is one page. A page is asked for when its rows are needed:

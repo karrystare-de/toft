@@ -237,7 +237,8 @@ class JsonRows:
                         Issue(
                             "JSON_DUPLICATE_KEY",
                             f"{named} appears twice in one object; the last value is kept",
-                            "Fix the file if the first value was the one meant.",
+                            "If the first value was the one meant, it is lost: it has to be put "
+                            "right where the JSON is made.",
                         )
                     )
             out[key] = value
@@ -272,8 +273,7 @@ class JsonRows:
                 raise bad(
                     "JSON_KEY_COLLISION",
                     f"{label}, {record.where}: {named} is both a key and a path of nested keys",
-                    "Read the nested objects as structs: json={'flatten': 'struct'}, or rename "
-                    "the key in the file.",
+                    "Read the nested objects as structs: json={'flatten': 'struct'}.",
                 )
             else:  # each name kept once: a thousand records share their columns' names
                 out[self._seen.setdefault(prefix, prefix)] = inner

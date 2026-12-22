@@ -4998,7 +4998,7 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
     - Two params more *(ticket 74)*: `binds`, whose values fill `{{name}}` in `path`, `params`
       and `body` as values (a bind in the path stays one part of it), as `{{lookup:NAME}}` is
       filled from a lookup; and `repeat_post`, which says a POST only reads, so it may be tried
-      again. A GET always may.
+      again. A GET always may. `body` is a JSON object or a list.
   - `download(profile, path, method="GET", params={}, body=None, +FileTarget)` (runtime, S1).
     `to_name` defaults to the name in `Content-Disposition`, else the URL's last segment. A
     `to_name` that needs neither is known while planning, so `FILE_EXISTS` is too; otherwise the
@@ -5014,7 +5014,9 @@ Ported from `git show dc3289409f21:src/debox/modules/api/`.
 - **A server's answer is untrusted** *(ticket 74)*. Its size, as sent and unpacked, its pages,
   its nesting and its columns are capped; a page asked for twice is `PAGE_LOOP`; an answer that
   stops short is `RESPONSE_INCOMPLETE`, never a short table. An error names the status and the
-  page, never the server's words.
+  page, never the server's words. An answer that is no JSON, or nests too deep, has codes of its
+  own (`ANSWER_NOT_JSON`, `ANSWER_TOO_DEEP`, external): `NOT_JSON` and `JSON_TOO_DEEP` are what a
+  caller gave.
 - **Not ported** *(ticket 74)*: `verify_tls`, `rate_limit_per_s` (a 429 is waited for instead)
   and `password_env`.
 

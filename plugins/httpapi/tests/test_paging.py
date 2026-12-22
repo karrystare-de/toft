@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 import toft_httpapi
+from toft.core.errors import ErrorCategory
 from toft.testing import inline_session
 from toft_httpapi.configs import HttpApiConfig
 
@@ -185,11 +186,11 @@ def test_a_next_cursor_that_is_no_cursor_is_refused(s, server, crm, cursor):
 @pytest.mark.parametrize(
     ("body", "code"),
     [
-        (b"<html>hunter2</html>", "NOT_JSON"),
-        (b"", "NOT_JSON"),
-        (b'{"a": "hunter2', "NOT_JSON"),
-        (b'\xff\xfe"hunter2"', "NOT_JSON"),
-        (b"[" * 100_000, "JSON_TOO_DEEP"),
+        (b"<html>hunter2</html>", "ANSWER_NOT_JSON"),
+        (b"", "ANSWER_NOT_JSON"),
+        (b'{"a": "hunter2', "ANSWER_NOT_JSON"),
+        (b'\xff\xfe"hunter2"', "ANSWER_NOT_JSON"),
+        (b"[" * 100_000, "ANSWER_TOO_DEEP"),
         (b'{"hunter2": []}', "NOT_RECORDS"),
         (b'"hunter2"', "NOT_RECORDS"),
         (b'["hunter2"]', "NOT_RECORDS"),
@@ -205,11 +206,22 @@ def test_an_answer_that_is_no_list_of_records_names_the_page_not_its_words(
 
 def test_an_answer_too_wide_is_refused(s, server, crm):
     server.on("/base/o", answer([{f"k{i}": 1 for i in range(5000)}]))
-    assert "flatten" in failed(fetch(s, crm, None), "JSON_TOO_WIDE").hint
+    error = failed(fetch(s, crm, None), "JSON_TOO_WIDE")
+    assert "flatten" in error.hint and error.category is ErrorCategory.INVALID_INPUT
     assert ok(fetch(s, crm, None, json={"flatten": "none"})).value.num_rows == 1
 
 
 def test_a_page_of_records_with_no_key_in_common_is_refused(s, server, crm, monkeypatch):
     monkeypatch.setattr("toft_httpapi.handlers.MAX_CELLS", 1000)
     server.on("/base/o", answer([{f"k{i}": 1} for i in range(40)]))
-    assert "page 1" in failed(fetch(s, crm, None), "JSON_TOO_WIDE").message
+    error = failed(fetch(s, crm, None), "JSON_TOO_WIDE")
+    assert "page 1" in error.message and error.category is ErrorCategory.INVALID_INPUT
+
+
+@pytest.mark.parametrize("body", [b'[{"a": {"b": 1}, "a.b": 2}]', b'[{"a": 1, "a": 2}]'])
+def test_what_is_wrong_with_an_answer_is_never_called_a_file_s(s, server, crm, body):
+    server.on("/base/o", answer(body))
+    res = fetch(s, crm, None)
+    (told,) = res.errors or res.warnings
+    said = f"{told.message} {told.hint}".split()
+    assert told.code.startswith("JSON_") and "file" not in said and "file." not in said

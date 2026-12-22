@@ -42,6 +42,21 @@ def test_a_post_s_body_is_typed_as_json(cli, server, crm):
     assert json.loads(server.sent[-1].body) == {"ids": [1, 2], "deep": {"a": True}}
 
 
+def test_a_body_is_typed_as_a_list_or_as_its_keys(cli, server, crm):
+    server.on("/base/find", answer([{"id": 1}]))
+    post = ("httpapi", "fetch-one", crm, "/find", "--method", "POST")
+    for words, sent in (
+        (['[{"id": 1}]'], [{"id": 1}]),
+        (["since=2026-01-01", "limit=5"], {"since": "2026-01-01", "limit": 5}),
+    ):
+        flags = [part for word in words for part in ("--body", word)]
+        code, out, err = cli(*post, *flags)
+        assert code == 0, out + err
+        assert json.loads(server.sent[-1].body) == sent
+    code, out, err = cli(*post, "--body", '[{"id": 1}')  # a slip is no text of its own
+    assert code != 0 and "INVALID_PARAMS" in err and len(server.sent) == 2
+
+
 def test_json_prints_the_result_contract(cli, server, crm):
     code, out, err = cli("--json", "httpapi", "fetch-all", crm, "/none")
     result = json.loads(out)

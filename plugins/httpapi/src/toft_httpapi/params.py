@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -49,9 +49,9 @@ class RequestParams(Params):
             "names_only": True,
         },
     )
-    body: Mapping[str, Any] | None = field(
+    body: Mapping[str, Any] | Sequence[Any] | None = field(
         default=None,
-        metadata={"help": "The body of a POST, a JSON object.", "unrecorded": True},
+        metadata={"help": "The body of a POST: a JSON object or a list.", "unrecorded": True},
     )
     binds: Mapping[str, Any] = field(
         default_factory=dict,

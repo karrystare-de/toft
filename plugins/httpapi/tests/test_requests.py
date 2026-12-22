@@ -114,6 +114,21 @@ def test_a_bind_is_filled_as_a_value_wherever_it_stands(s, server, crm):
     }
 
 
+@pytest.mark.parametrize(
+    ("body", "sent"),
+    [
+        ([{"id": 1}, {"id": "{{n}}"}], [{"id": 1}, {"id": 7}]),
+        ([], []),
+        ({}, {}),
+        ((1, "{{n}}"), [1, 7]),
+    ],
+)
+def test_a_body_is_a_list_or_an_object(s, server, crm, body, sent):
+    binds = {"n": 7} if "{{n}}" in str(body) else {}
+    got = fetched(s, server, crm, path="/o", method="POST", body=body, binds=binds)
+    assert json.loads(got.body) == sent
+
+
 def test_a_line_break_in_a_param_or_a_bind_starts_no_header(s, server, crm):
     sent = fetched(s, server, crm, path="/o", params={"a": LINES, "b": "{{x}}"}, binds={"x": LINES})
     assert "\r" not in sent.target and "\n" not in sent.target and " " not in sent.target
@@ -153,6 +168,30 @@ def test_a_bind_the_path_can_t_take_is_refused(s, server, crm, value):
 def test_a_request_that_can_t_be_made_is_refused_before_it_is_sent(s, server, crm, params, code):
     failed(s.dispatch("httpapi.fetch_all", profile=crm, **params), code)
     assert server.sent == []
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"path": "/{{regoin}}"},
+        {"path": "/o", "params": {"at": "in {{ regoin }}"}},
+        {"path": "/o", "method": "POST", "body": ["{{regoin}}"]},
+    ],
+)
+def test_a_misspelt_hole_is_named_with_the_bind_close_to_it(s, server, crm, more):
+    given = {"region": "hunter2", "day": 1}
+    error = failed(
+        s.dispatch("httpapi.fetch_all", profile=crm, binds=given, **more), "BIND_MISMATCH"
+    )
+    assert "{{regoin}}, which no bind fills" in error.message
+    assert error.hint.startswith("Did you mean `region`?") and "hunter2" not in error.hint
+
+
+def test_a_hole_that_may_be_a_value_is_not_named(s, server, crm):
+    token = "ghp_" + "a" * 36
+    call = {"profile": crm, "path": f"/{{{{{token}}}}}", "binds": {token[:-1]: 1}}
+    error = failed(s.dispatch("httpapi.fetch_all", **call), "BIND_MISMATCH")
+    assert "ghp_" not in f"{error.message}{error.hint}"
 
 
 def test_a_name_that_may_be_a_value_is_told_by_its_place(s, server, crm):

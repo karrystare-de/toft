@@ -80,12 +80,17 @@ def off_site(profile: str, place: str, what: str) -> HandlerError:
     )
 
 
-def too_large(profile: str, place: str, limit: int, name: str) -> HandlerError:
+def too_large(profile: str, place: str, limit: int, raised_by: str | None) -> HandlerError:
+    """`raised_by`: the config field that raises the limit; None for a token's, which none
+    does."""
     return outside(
         "RESPONSE_TOO_LARGE",
         f"profile {profile!r}: {place} is larger than {limit:_} bytes, the most toft reads",
-        "Ask for less at a time (paginate with a limit, a filter in params), or raise the "
-        f"httpapi config's `{name}`.",
+        "No answer with a token is that long: check that login_url is the API's address for one "
+        f"(toft vault show {word(profile)})."
+        if raised_by is None
+        else "Ask for less at a time (paginate with a limit, a filter in params), or raise the "
+        f"httpapi config's `{raised_by}`.",
     )
 
 

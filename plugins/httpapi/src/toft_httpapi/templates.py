@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, quote_plus
 
-from toft.core.errors import HandlerError
+from toft.core.errors import HandlerError, did_you_mean
 from toft.core.redact import redact
 from toft.dispatch.fetch import Ask
 from toft_httpapi.errors import invalid
@@ -98,10 +98,11 @@ class _Values:
         if not _BIND.fullmatch(name):
             raise _bad_template(where)
         if name not in self._binds:
+            near = did_you_mean(name, filter(_tellable, self._binds))
             raise invalid(
-                f"{where} has a {{{{...}}}} that no bind fills",
-                "Give each {{name}} its value: binds={'name': ...}; a lookup's value is "
-                "{{lookup:NAME}}.",
+                f"{where} has {{{{{name if _tellable(name) else '...'}}}}}, which no bind fills",
+                f"{near} Give each {{{{name}}}} its value: binds={{'name': ...}}; a lookup's "
+                "value is {{lookup:NAME}}.".lstrip(),
                 "BIND_MISMATCH",
             )
         self.used.add(name)
@@ -296,8 +297,11 @@ def _refuse_open(text: str, where: str) -> None:
 def _label(kind: str, name: object, place: int) -> str:
     """param `since` for a name run history would keep; param 2 for any other, which may be a
     value in the wrong place."""
-    plain = isinstance(name, str) and _PLAIN_NAME.fullmatch(name) and redact(name) == name
-    return f"{kind} `{name}`" if plain else f"{kind} {place}"
+    return f"{kind} `{name}`" if _tellable(name) else f"{kind} {place}"
+
+
+def _tellable(name: object) -> bool:
+    return bool(isinstance(name, str) and _PLAIN_NAME.fullmatch(name) and redact(name) == name)
 
 
 def _bad_template(where: str) -> HandlerError:

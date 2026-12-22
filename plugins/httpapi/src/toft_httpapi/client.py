@@ -82,7 +82,7 @@ class Body:
         answer: Answer,
         place: str,
         limit: int,
-        limit_name: str,
+        limit_name: str | None,
         seconds: float | None,
     ) -> None:
         self._client, self._answer, self._place = client, answer, place
@@ -416,7 +416,7 @@ class HttpClient:
                     raise _Again(error, retry_after(answer.header("Retry-After")))
                 if not 200 <= answer.status < 300:
                     raise self._no_token(f"was answered with {errors.status_text(answer.status)}")
-                data = Body(self, answer, place, TOKEN_BYTES, "max_page_bytes", PAGE_SECONDS).read()
+                data = Body(self, answer, place, TOKEN_BYTES, None, PAGE_SECONDS).read()
         except TransportFailed as exc:
             raise self.failed(exc, place) from None
         token = _access_token(data)

@@ -229,11 +229,11 @@ def _shaped(
     try:
         for page in itertools.chain(head, coming):
             if len(page.values) * len(schema.names) > MAX_CELLS:
-                raise errors.outside(
-                    "JSON_TOO_WIDE",
+                raise errors.invalid(
                     f"the records of page {page.number} have {len(schema.names):_} columns between "
                     f"them, which makes more than {MAX_CELLS:_} cells",
                     "Read each record as text in one column: json={'flatten': 'none'}.",
+                    "JSON_TOO_WIDE",  # as `JsonRows` refuses one of too many columns
                 )
             for start in range(0, len(page.values), size):
                 batch = rows.batch(page.records(start, start + size), schema)
