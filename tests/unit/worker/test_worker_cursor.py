@@ -3,9 +3,10 @@ stdin with the next one, until the source runs out, a close arrives or main goes
 closes the source and sends the final result with the cursor's effects and child runs.
 
 Each test starts a real `python -m toft.worker` as a runtime does (see conftest.py), except
-the few that run the worker's loop (`serve`) in this process to break its channel. The test
-plugin probe's `Drip` source yields one row per batch and says "probe source closed" on
-stderr when it is closed, and "probe shut down" when its handler shuts down.
+the few that run the worker's loop (`serve`) in this process to break its channel, and one
+that watches a pipe as the worker watches its stdin. The test plugin probe's `Drip` source
+yields one row per batch and says "probe source closed" on stderr when it is closed, and
+"probe shut down" when its handler shuts down.
 """
 
 from __future__ import annotations

@@ -30,8 +30,8 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 # How long `then="wait"` and probe.job wait for the test to kill the worker, stop it or say go:
-# longer than any test waits for a worker (its TIMEOUT_S, plus a grace), so a test never
-# passes because the probe gave up and the worker ended on its own.
+# longer than any test waits for a worker (the worker tests' TIMEOUT_S, plus a grace), so a
+# test never passes because the probe gave up and the worker ended on its own.
 WAIT_S = 600
 
 
