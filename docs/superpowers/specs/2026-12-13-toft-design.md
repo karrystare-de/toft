@@ -4766,6 +4766,7 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
 | `db.probe(profile)` | runtime | S0 | profile | `connection_test`, `permissions` |
 | `db.list(profile, schema=None, pattern=None)` | runtime | S0 | profile | `catalog` |
 | `db.show(profile, object)` | runtime | S0 | profile | `catalog` for one object, and `ddl` as text |
+| `db.sqlite(profile, database, verb, schema=None, pattern=None, object=None)`: hidden, child-only | runtime | S0 | none | |
 | `db.fetch_*(profile, sql, binds={}, oracle={}, postgres={})` | runtime | S0 | profile; `fetch_targets` | `extract` |
 | `db.download(profile, sql=None, objects=(), format="parquet", csv={}, parquet={}, +FileTarget)` | runtime | S1 | profile; `download_targets` | `extract` to a file, and `ddl` |
 
@@ -4781,6 +4782,25 @@ Ported from `git show dc3289409f21:src/debox/modules/database/`.
   runtime there (the runtime's own tenant is never archived: main checked it).
 - **Connections.** One connection per call, or per open cursor. The worker exits afterwards,
   so there is no pool to manage.
+- **An SQLite profile's file** is opened by the child `db.sqlite`, which takes it as an
+  outside path (`Outside()`: one file, read). The planner binds it while planning the
+  child, as the Dispatcher binds a call's (another tenant's folder and TOFT_HOME refused),
+  and the ticket carries what it found (`Ticket.outside`); the runtime binds it from that,
+  never against a home of its own, and refuses a file swapped in since *(ticket 70's
+  review)*.
+- **Nothing is made beside an SQLite profile's file** *(ticket 70's review)*. The file is
+  someone else's, so it is opened read-only and immutable (`mode=ro&immutable=1`, through
+  `read_only_uri(..., immutable=True)`): SQLite makes no -wal or -shm file beside it (a
+  plain read-only open of a WAL-mode file makes both) and takes no lock. The trade-off:
+  - SQLite reads the file alone. Writes another program still holds in a -wal or -journal
+    file beside it are not read; the call's warning `DB_WRITES_NOT_READ` says so when
+    either file holds anything.
+  - With no lock, another program may write the file during the read. Its identity, size
+    and last change are read before and after; any change is `DB_CHANGED` (CONFLICT, "run
+    it again"), whatever the read made of it (a page read mid-write can look damaged).
+  - Rejected: copying the file (and its -wal) into the call's temp scope and opening the
+    copy. It would read every write, but it costs a whole copy of a file that may be large
+    for a list of names, and the two files copied one after the other can disagree.
 - **Not ported *(call)*:** the old `--reuse` extraction cache. Extracts land in the lake, which
   keeps versions.
 

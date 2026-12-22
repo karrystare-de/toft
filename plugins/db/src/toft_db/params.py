@@ -82,7 +82,8 @@ class FileParams(Params):
     # its name only, for messages: the parent call planned the profile
     profile: str = field(metadata={"help": "The sqlite profile whose file it is."})
     database: OutsidePath = field(
-        # read only: the file is opened read-only, so SQLite writes no journal beside it
+        # one file, read: it is opened read-only and immutable, so SQLite makes nothing
+        # beside it (types/sqlite)
         metadata={"help": "The SQLite database file.", "outside": Outside()}
     )
     verb: Verb = field(metadata={"help": "What to do: probe, list or show."})

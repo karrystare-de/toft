@@ -4,10 +4,14 @@ values layered default < profile < call on each engine."""
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+
 import pytest
 
 from toft.api import Rows
 from toft.testing import add_profile
+from toft_db import reports
 
 from .conftest import SECRET, failed, ok
 
@@ -162,6 +166,73 @@ def test_a_relative_file_is_refused_while_planning(s):
     error = failed(s.dispatch("db.probe", profile="near"), "SETTINGS_INVALID")
     assert "full path" in error.message and "toft vault edit near --settings path=" in error.hint
     assert "here/shop.db" not in error.message + error.hint
+
+
+def _wal_database(path: Path) -> Path:
+    path.parent.mkdir(parents=True)
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("CREATE TABLE t (a)")
+    conn.commit()
+    conn.close()
+    return path
+
+
+def _folder(path: Path) -> list[tuple[str, int, int]]:
+    """What is in `path`'s folder: each file's name, size and last change."""
+    return sorted((f.name, f.stat().st_size, f.stat().st_mtime_ns) for f in path.parent.iterdir())
+
+
+def test_a_read_leaves_nothing_beside_the_owners_file_and_changes_nothing(s, tmp_path):
+    """The file is the owner's, read only: probe, list and show on one in WAL mode make no
+    -wal or -shm file beside it and change nothing in its folder."""
+    wal = _wal_database(tmp_path / "theirs" / "w.db")
+    before = _folder(wal)
+    add_profile(s, "wal", "sqlite", settings={"path": str(wal)})
+    ok(s.dispatch("db.probe", profile="wal"))
+    assert ok(s.dispatch("db.list", profile="wal")).report["objects"] == [
+        {"schema": "main", "name": "t", "type": "table"}
+    ]
+    assert ok(s.dispatch("db.show", profile="wal", object="t")).warnings == ()
+    assert _folder(wal) == before
+
+
+def test_writes_still_beside_the_file_are_said_not_read(s, tmp_path):
+    """Another program's writes that SQLite keeps in the -wal file until it copies them into
+    the file (a checkpoint) are not read, and the warning says so."""
+    wal = _wal_database(tmp_path / "theirs" / "w.db")
+    writer = sqlite3.connect(wal)
+    writer.execute("PRAGMA wal_autocheckpoint = 0")  # its writes stay in the -wal file
+    writer.execute("CREATE TABLE u (b)")
+    writer.commit()
+    try:
+        before = _folder(wal)
+        add_profile(s, "wal", "sqlite", settings={"path": str(wal)})
+        res = ok(s.dispatch("db.list", profile="wal"))
+        assert [o["name"] for o in res.report["objects"]] == ["t"]  # u is in the -wal only
+        (warning,) = res.warnings
+        assert warning.code == "DB_WRITES_NOT_READ" and str(wal) not in warning.message
+        assert _folder(wal) == before
+    finally:
+        writer.close()
+
+
+def test_a_file_changed_while_it_is_read_is_refused(s, tmp_path, monkeypatch):
+    """Read without locks, a file another program writes meanwhile could give a mix of old
+    and new: the read is refused, to run again."""
+    wal = _wal_database(tmp_path / "theirs" / "w.db")
+    add_profile(s, "wal", "sqlite", settings={"path": str(wal)})
+    listed = reports.list_report
+
+    def written_meanwhile(*args, **kwargs):
+        with sqlite3.connect(wal) as writer:
+            writer.execute("CREATE TABLE later (c)")
+        writer.close()
+        return listed(*args, **kwargs)
+
+    monkeypatch.setattr(reports, "list_report", written_meanwhile)
+    error = failed(s.dispatch("db.list", profile="wal"), "DB_CHANGED")
+    assert str(wal) not in error.message + error.hint
 
 
 def test_a_file_that_is_no_database_is_refused(s, tmp_path):

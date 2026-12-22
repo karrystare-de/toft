@@ -1,17 +1,25 @@
 """The `sqlite` engine: Python's own sqlite3 on an SQLite profile's database file.
 
-The file comes as an outside path (`db.sqlite`'s `database`), opened through its read form
-read-only (`mode=ro`, then `query_only`), so SQLite writes no journal beside it and nothing
-is changed. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object. Ported
-from debox (dc3289409f21, src/debox/modules/database/types/sqlite/: adapter.py, catalog.py).
+The file comes as an outside path (`db.sqlite`'s `database`) and is someone else's, so it is
+read and nothing beside it is made or changed: it is opened through its read form, read-only
+and immutable (`mode=ro&immutable=1`, then `query_only`). SQLite then makes no -wal or -shm
+file and takes no lock, at a cost: it reads the file alone, so writes another program still
+holds in a -wal or -journal file beside it are not read (DB_WRITES_NOT_READ says so), and a
+file that changes during the read is refused (DB_CHANGED), as its pages could mix old and
+new. A file has one schema, `main`; DDL is the SQL SQLite keeps for each object. Ported from
+debox (dc3289409f21, src/debox/modules/database/types/sqlite/: adapter.py, catalog.py).
 """
 
 from __future__ import annotations
 
 import contextlib
+import os
 import sqlite3
+import stat
 from collections.abc import Iterator
+from pathlib import Path
 
+from toft.contracts import Issue
 from toft.core.catalog import read_only_uri
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath
@@ -20,27 +28,80 @@ from toft_db.engines import Access, Column, DbObject
 from toft_db.errors import Refusal, refused
 
 SCHEMA = "main"
-BUSY_TIMEOUT_S = 5  # how long a read waits for another program's write to finish
 _LISTED = ("table", "view", "trigger")
 _WITH_COLUMNS = ("table", "view")
+# where SQLite keeps writes beside a file until it copies them in: WAL mode, rollback mode
+_BESIDE = ("-wal", "-journal")
 
 
 @contextlib.contextmanager
 def opened(database: OutsidePath, profile: str) -> Iterator[SqliteDatabase]:
-    """Open profile `profile`'s database file read-only; it closes however the block ends."""
+    """Open profile `profile`'s database file read-only and immutable; it closes however the
+    block ends. A file changed by the time the block is done is DB_CHANGED, whatever the
+    block made of it: a page read mid-write can look damaged, or hide an object."""
+    path = database.os_path_to_read()
+    before = _stamp(path)
     try:
-        conn = sqlite3.connect(
-            read_only_uri(database.os_path_to_read()), uri=True, timeout=BUSY_TIMEOUT_S
-        )
+        conn = sqlite3.connect(read_only_uri(path, immutable=True), uri=True)
     except sqlite3.Error as exc:
         raise _refused(profile, exc) from None
     try:
         conn.execute("PRAGMA query_only = ON")
         yield SqliteDatabase(conn)
-    except sqlite3.Error as exc:
+    except (sqlite3.Error, HandlerError) as exc:
+        if _stamp(path) != before:
+            raise _changed(profile) from None
+        if isinstance(exc, HandlerError):
+            raise
         raise _refused(profile, exc) from None
     finally:
         conn.close()
+    if _stamp(path) != before:
+        raise _changed(profile)
+
+
+def writes_not_read(database: OutsidePath, profile: str) -> Issue | None:
+    """DB_WRITES_NOT_READ when a -wal or -journal file beside the file holds anything: the
+    writes of a program that has it open, which a read of the file alone does not see."""
+    path = database.os_path_to_read()
+    if not any(_size(path.with_name(f"{path.name}{suffix}")) for suffix in _BESIDE):
+        return None
+    return Issue(
+        "DB_WRITES_NOT_READ",
+        f"another program has the database file of profile {profile!r} open, and writes it "
+        "has not yet copied into the file (kept in its -wal or -journal file) are not read",
+        "Run it again once that program has closed the file, or has copied its writes in "
+        "(PRAGMA wal_checkpoint in WAL mode).",
+    )
+
+
+def _changed(profile: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "DB_CHANGED",
+        f"the database file of profile {profile!r} changed while it was read, so what was "
+        "read may mix old and new",
+        "Run it again once the program writing it is done.",
+    )
+
+
+def _stamp(path: Path) -> tuple[int, int, int, int] | None:
+    """The file's identity, size and last change: another write changes one of them."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
+
+
+def _size(path: Path) -> int:
+    """The size of SQLite's own file `path` beside the database; 0 when there is none. Its
+    entry alone is read, never where a link there leads: SQLite makes no link."""
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return 0
+    return found.st_size if stat.S_ISREG(found.st_mode) else 0
 
 
 class SqliteDatabase:
@@ -116,19 +177,11 @@ def _refused(profile: str, exc: sqlite3.Error) -> HandlerError:
             f"Point the profile at an SQLite file: toft vault edit {word(profile)} --settings "
             "path=FILE",
         )
-    if "locked" in text or "busy" in text:
-        return HandlerError(
-            ErrorCategory.CONFLICT,
-            "DB_LOCKED",
-            f"the database file of profile {profile!r} is locked by another program's write",
-            "Run it again once that program has finished writing.",
-        )
     if "unable to open" in text:
         return HandlerError(
             ErrorCategory.RESOURCE,
             "DB_NOT_OPENED",
             f"the database file of profile {profile!r} could not be opened",
-            "Check that this account may read the file and its folder; a database in WAL mode "
-            "also needs its -wal and -shm files beside it.",
+            "Check that this account may read the file and its folder.",
         )
     return refused(Refusal.OTHER, profile, type(exc).__name__, "the call failed")

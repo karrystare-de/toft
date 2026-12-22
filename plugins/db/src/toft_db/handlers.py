@@ -12,6 +12,7 @@ found, so the runtime opens that file only and refuses one swapped in since.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -61,7 +62,9 @@ class DbHandler(Handler):
         platform = platform_of(p.profile, resolved)
         if platform == SQLITE:
             done = self.context.dispatch(FILE_OPERATION, **file_call(self.verb, p, resolved))
-            return Outcome(report=dict(done.report), metrics=dict(done.metrics))
+            return Outcome(
+                report=dict(done.report), warnings=done.warnings, metrics=dict(done.metrics)
+            )
         secret = self.context.dispatch(SECRET, name=p.profile).report["secret"]
         login = Login(
             profile=p.profile,
@@ -111,11 +114,13 @@ class Show(DbHandler):
 
 
 class Sqlite(Handler):
-    """Probe, list or show an SQLite profile's database file, opened read-only.
+    """Probe, list or show an SQLite profile's database file, read only.
 
     The child of db.probe, db.list and db.show for an sqlite profile: its `database`, the
-    profile's `path` setting, is an outside path, which the Dispatcher checks before it runs
-    (a file in TOFT_HOME or another tenant's is refused)."""
+    profile's `path` setting, is an outside path, which main checks while planning (a file in
+    TOFT_HOME or another tenant's is refused). The file alone is read, and nothing is made
+    beside it: writes still in its -wal or -journal file are not read (DB_WRITES_NOT_READ),
+    and a file changed during the read is DB_CHANGED."""
 
     name = FILE_OPERATION
     module = MODULE_NAME
@@ -137,8 +142,10 @@ class Sqlite(Handler):
                 f"Point the profile at its file: toft vault edit {word(p.profile)} --settings "
                 "path=FILE",
             )
+        unread = sqlite.writes_not_read(p.database, p.profile)
         with sqlite.opened(p.database, p.profile) as db:
-            return answer(p.verb, db, SQLITE, p)
+            done = answer(p.verb, db, SQLITE, p)
+        return dataclasses.replace(done, warnings=(unread,) if unread else ())
 
 
 def answer(verb: Verb, db: Database, platform: str, p: Any) -> Outcome:

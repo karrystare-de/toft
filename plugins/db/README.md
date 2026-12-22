@@ -18,7 +18,7 @@ Plugin `toft-db` (import `toft_db`), module `db`.
 | `db.list` | runtime | S0 | List the objects at a profile's source: each one's schema, name and type. |
 | `db.probe` | runtime | S0 | Test a profile: log in, run one trivial call and say what the login may do. |
 | `db.show` | runtime | S0 | Show one object of a profile's source: its type, its columns and its DDL as text. |
-| `db.sqlite` | runtime | S0 | Probe, list or show an SQLite profile's database file, opened read-only. |
+| `db.sqlite` | runtime | S0 | Probe, list or show an SQLite profile's database file, read only. |
 
 ## Features
 
@@ -45,7 +45,14 @@ Plugin `toft-db` (import `toft_db`), module `db`.
     --settings database=shop --settings user=app --secret -` (`port`, 5432 by default;
     or `dsn=db2:5432/shop`);
   - sqlite: `toft vault add local --platform sqlite --settings path=C:/data/app.db`
-    (no secret; a full path to a file outside TOFT_HOME, opened read-only).
+    (no secret; a full path to a file outside TOFT_HOME and outside every tenant's
+    folder, checked in main when the call is planned).
+- **An SQLite file is read, never changed.** It is opened read-only and immutable, so
+  nothing is made beside it: no -wal or -shm file, even for a database in WAL mode, and
+  no lock. The trade-off: the file alone is read. Writes another program still holds in
+  its -wal or -journal file are not read, and the call warns `DB_WRITES_NOT_READ`; run
+  it again once that program has closed the file. A file changed while it is read is
+  refused (`DB_CHANGED`): run it again.
 - **Test, list, show.** `toft vault test erp` (or `toft db probe erp`) logs in, runs
   one trivial call and says what the login may do. `toft db list erp --schema SALES
   --pattern "ORD*"` lists objects; `toft db show erp SALES.ORDERS` gives one object's
