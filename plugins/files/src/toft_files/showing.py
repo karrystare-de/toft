@@ -26,7 +26,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.shell import word
 from toft.dispatch import CsvOptions, Handler, JsonOptions, Outcome, Request, Returns
 from toft.dispatch.files import format_of
-from toft_files import archives, sources
+from toft_files import archives, listing, sources
 from toft_files.configs import FilesConfig
 from toft_files.handlers import Locating, reader
 from toft_files.params import ShowParams, SourceParams
@@ -186,7 +186,7 @@ def _archive(item: Input, kind: str) -> Look:
         for name, size in archive.files():
             total += 1
             if len(shown) < MEMBERS_SHOWN:
-                shown.append({"name": archives.listed_name(name), "bytes": size})
+                shown.append({"name": listing.listed_name(name), "bytes": size})
     return Look(kind, {"members": shown, "members_total": total})
 
 

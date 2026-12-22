@@ -5,9 +5,9 @@ standard library's zip).
 patterns. Each member keeps its path under `dir`. A link, or a Windows junction, is never
 followed: it is left out and named in a LINK_SKIPPED warning, so nothing outside what was
 named gets in; so is a file, or a folder on its way, swapped for a link between the walk and
-its read. Whatever pack writes, unpack accepts: the members are held to `archives`' listing
-before a file is read, and exactly the bytes that were measured are packed. Messages name the
-scope's files, never what is in them.
+its read. Whatever pack writes, unpack accepts: the members are held to unpack's listing
+(`listing`) before a file is read, and exactly the bytes that were measured are packed.
+Messages name the scope's files, never what is in them.
 """
 
 from __future__ import annotations
@@ -42,9 +42,9 @@ from toft.dispatch.files import (
     own_name,
     path_in_folder,
 )
-from toft_files import archives
-from toft_files.archives import RATIO
+from toft_files import listing
 from toft_files.handlers import Locating
+from toft_files.listing import RATIO
 from toft_files.params import PackParams
 from toft_files.reading import unreadable
 from toft_files.sources import (
@@ -126,7 +126,7 @@ class Pack(Handler):
         if not files:
             raise _nothing_to_pack(p.scope, folder, p.names)
         cap = self.context.config.max_unpack_bytes
-        archives.packable(((f.name, f.size) for f in files), path, cap)
+        listing.packable(((f.name, f.size) for f in files), path, cap)
         call = _Call(p, folder, level)
         if p.dry_run or tested["action"] == "would_skip":  # what is there stays
             done = tested if p.dry_run else {**tested, "action": "skipped"}
@@ -337,8 +337,8 @@ class _Walk:
                         with _naming(label):
                             path.refuse_hard_link()
                     got.files.append(Packed(path, name, found.st_size, _identity(found), real))
-                    if len(got.files) > archives.MAX_MEMBERS + 1:  # one may be the archive
-                        raise archives.too_many_to_pack(self.archive)
+                    if len(got.files) > listing.MAX_MEMBERS + 1:  # one may be the archive
+                        raise listing.too_many_to_pack(self.archive)
             elif stat.S_ISDIR(found.st_mode) and not is_link(found):
                 inside = _entries(path, real, label)
                 if inside is None:
@@ -389,7 +389,7 @@ def _refuse_unservable(path: ScopedPath, label: str) -> None:
     (one Windows refuses, made on POSIX), with what to do on pack's side."""
     if path.note is not None:
         what = f"{label}: its name {path.note}"
-        raise _invalid(what, archives.PACK_HINT, "ARCHIVE_UNSAFE_NAME")
+        raise _invalid(what, listing.PACK_HINT, "ARCHIVE_UNSAFE_NAME")
 
 
 def _identity(found: os.stat_result) -> tuple[int, int]:

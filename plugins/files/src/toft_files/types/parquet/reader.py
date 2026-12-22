@@ -3,7 +3,7 @@
 A small file can declare columns that unpack to gigabytes (a value of 1 MiB in 1,600 rows,
 written without a dictionary, zips to 77 KB): a column chunk over 1 MiB that declares more
 than 100 times its packed size is PARQUET_UNSAFE from the metadata, before a page is read
-(the archives' rule, `archives.expands_too_much`). A batch holds `fetch_size` rows at most,
+(the archives' rule, `listing.expands_too_much`). A batch holds `fetch_size` rows at most,
 and fewer when the row group's rows are large: as many as BATCH_BYTES holds, by the bytes the
 metadata declares a row, so fetch_one never decodes a whole row group.
 """
@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING
 from toft.core.config import Config
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sizes import human_size
-from toft_files.archives import RATIO, expands_too_much
 from toft_files.configs import FilesConfig
+from toft_files.listing import RATIO, expands_too_much
 from toft_files.reading import Tagged, Warn, opened, same_columns, same_type, unreadable
 from toft_files.sources import Input
 

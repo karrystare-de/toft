@@ -126,7 +126,7 @@ archive comes from outside, so it is refused whole, before the first write:
 |---|---|
 | a path that is absolute, holds `..`, a drive or a backslash, or is over 100 folders or 4,096 bytes long | `ARCHIVE_UNSAFE_PATH` |
 | a name Windows refuses | `ARCHIVE_UNSAFE_NAME` |
-| a link, a device, a pipe; two members that are one file where case or the way an accent is written does not matter | `ARCHIVE_UNSAFE_MEMBER` |
+| a link, a device, a pipe; a folder that holds bytes; two members that are one file where case or the way an accent is written does not matter | `ARCHIVE_UNSAFE_MEMBER` |
 | a member, or the whole, over 1 MiB that unpacks to more than 100 times its size; a tar header that asks for more than 1 MiB | `ARCHIVE_BOMB` |
 | a member that holds more or fewer bytes than its header says | `ARCHIVE_SIZE_MISMATCH` |
 | more than 10,000 members; more than `max_unpack_bytes` | `ARCHIVE_TOO_MANY_MEMBERS`, `ARCHIVE_TOO_LARGE` |

@@ -4660,15 +4660,16 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
 Built in toft with ticket 36, on scoped paths; no scope holds another there, so what debox
 did about a scope or a lake inside a folder is gone.
 
-- **One ratio rule.** `toft_files/archives.py` (the plugin's light part) holds `RATIO = 100`,
+- **One ratio rule.** `toft_files/listing.py` (the plugin's light part) holds `RATIO = 100`,
   `SMALL = 2**20` and `expands_too_much(size, packed)`: more than `SMALL` and more than
   `RATIO` times `packed`. The workbook guard (`types/excel/package.py`) imports it; the codes
   stay each caller's (`WORKBOOK_UNSAFE`, `ARCHIVE_BOMB`).
 - **`files.unpack`.** Formats by the extension: `.zip` and `archives.TARS` (`.tar`, `.tgz`,
-  `.tar.gz`, `.tbz`, `.tbz2`, `.tar.bz2`, `.txz`, `.tar.xz`; a tar opened with `r:*`,
-  whatever its extension says), else `NOT_AN_ARCHIVE`. `files.show` uses the same `TARS`
+  `.tar.gz`, `.tbz`, `.tbz2`, `.tar.bz2`, `.txz`, `.tar.xz`; a tar's compression is told by
+  its first bytes, whatever its extension says), else `NOT_AN_ARCHIVE`. `files.show` uses the same `TARS`
   and the same `archives.BROKEN` (fix round 1: show had its own lists, with `.tbz2` and
-  `.txz` that unpack refused). The order:
+  `.txz` that unpack refused). `archives` opens and reads an archive; what one may hold is
+  `listing`'s to say, for pack too. The order:
   1. the params, then the target (`storage.path` of `to_scope`/`to_dir`: a lake is
      `LAKE_FILES_REFUSED`, a missing scope `SCOPE_NOT_FOUND`), then the source (found as
      `files.show` finds it: `LAKE_FILES_REFUSED`, `FILE_NOT_FOUND` with close names), before
@@ -4678,9 +4679,11 @@ did about a scope or a lake inside a folder is gone.
      first problem): at most `MAX_MEMBERS = 10_000` entries, folders counted
      (`ARCHIVE_TOO_MANY_MEMBERS`); the path (`ARCHIVE_UNSAFE_PATH`: a backslash, a leading
      `/`, a drive, `..`, an empty segment, or no name; a `.` segment is dropped, since `tar
-     -czf x.tgz .` lists `./a.csv`); each folder through `check_folder` and the name through
-     `safe_name(name) == name` (`ARCHIVE_UNSAFE_NAME`); a link, a device or a FIFO
-     (`ARCHIVE_UNSAFE_MEMBER`); an encrypted zip member (`ARCHIVE_ENCRYPTED`) or one
+     -czf x.tgz .` lists `./a.csv`; a zip's name is looked at as the archive gives it, in
+     its directory and in Info-ZIP's Unicode field, since zipfile ends a name at a NUL and on
+     Windows reads a backslash as `/`: refused, never repaired); each folder through `check_folder` and the name through
+     `safe_name(name) == name` (`ARCHIVE_UNSAFE_NAME`); a link, a device or a FIFO, or a
+     zip's folder that holds bytes, which would be lost (`ARCHIVE_UNSAFE_MEMBER`); an encrypted zip member (`ARCHIVE_ENCRYPTED`) or one
      compressed with a method zipfile does not read (`ARCHIVE_FORMAT_UNSUPPORTED`, both
      UNSUPPORTED; `lzma` is imported only where an xz archive is opened, never when the
      plugin loads, so on a Python built without it an xz tar, found by its first bytes
@@ -4795,8 +4798,8 @@ did about a scope or a lake inside a folder is gone.
     `sha256` (the zip's; a skip's are what is there, a dry run's none), `action`,
     `classification`, `classification_override`, `dry_run`. History keeps the scalars
     (`members` is a list, so `member_count` is there, as a read's `input_count`).
-  - Whatever pack writes, unpack accepts (fix round 1). `archives.packable` runs each
-    member (its name in the zip, its size) through unpack's `_Listing.add` before a file is
+  - Whatever pack writes, unpack accepts (fix round 1). `listing.packable` runs each
+    member (its name in the zip, its size) through unpack's `Listing.add` before a file is
     read: the codes are the listing's (`ARCHIVE_UNSAFE_NAME`, `ARCHIVE_UNSAFE_PATH`,
     `ARCHIVE_UNSAFE_MEMBER`, `ARCHIVE_TOO_MANY_MEMBERS`, `ARCHIVE_TOO_LARGE`), the hints
     pack's ("Rename it, or leave it out of `names`; toft could not unpack an archive

@@ -18,7 +18,7 @@ import pyarrow as pa
 import pytest
 
 from toft.core.errors import ErrorCategory
-from toft_files import archives, showing
+from toft_files import archives, listing, showing
 
 from .files_helpers import (
     BROKEN_TARS,
@@ -458,7 +458,7 @@ def test_a_member_s_name_can_t_write_to_the_terminal(s, cli):
     assert code == 0, err
     assert "\x1b" not in out and "[2Jb.csv" in out
     members = ok(show(s, "in/esc.zip")).report["members"]
-    assert members[1]["name"] == "n" * archives.LISTED_NAME + "..."
+    assert members[1]["name"] == "n" * listing.LISTED_NAME + "..."
     bad = tarred({"caf\udce9.csv": b"x"}, "w")  # a Latin-1 name, as tarfile reads one
     put(s, "in/latin.tar", bad)
     for argv in (("in/latin.tar",), ("in/latin.tar", "--json")):

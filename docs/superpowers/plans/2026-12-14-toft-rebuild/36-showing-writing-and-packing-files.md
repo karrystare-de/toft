@@ -18,7 +18,7 @@ what"
 
 **Port from:** debox plan Task 24 (built as 24a and 24b) for `show`, the Parquet and CSV writes,
 `pack`, `unpack` and `storage.write_files`; debox `plugins/files/` (`showing.py`, `writing.py`,
-`packing.py`, `archives.py`) with `test_show.py`, `test_write.py` and `test_archives.py`, and
+`packing.py`, `archives.py`, `listing.py`) with `test_show.py`, `test_write.py` and `test_archives.py`, and
 `src/debox/storage/handlers.py` (`storage.write_files`) with
 `tests/unit/storage/test_write_files.py`, at 1291f13. Writing JSON, JSON Lines, XML and Excel is
 new in toft.

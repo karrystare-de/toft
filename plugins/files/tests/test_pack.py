@@ -17,9 +17,9 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.files import NAMES_FOLD_CASE
-from toft_files import archives
-from toft_files.archives import PACK_HINT
+from toft_files import listing
 from toft_files.configs import FilesConfig
+from toft_files.listing import PACK_HINT
 
 from .files_helpers import (
     CLOSE_IT,
@@ -384,13 +384,13 @@ def test_pack_holds_its_members_to_unpack_s_listing():
     """The listing's rules on pack's side, everywhere: the same codes, pack's hints."""
     cap = FilesConfig().max_unpack_bytes
     with pytest.raises(HandlerError) as caught:
-        archives.packable([("A.csv", 1), ("d/x.csv", 1), ("a.csv", 1)], "x.zip", cap)
+        listing.packable([("A.csv", 1), ("d/x.csv", 1), ("a.csv", 1)], "x.zip", cap)
     assert caught.value.code == "ARCHIVE_UNSAFE_MEMBER" and caught.value.hint == PACK_HINT
     for bad, code in [("con.csv", "ARCHIVE_UNSAFE_NAME"), ("a\\b.csv", "ARCHIVE_UNSAFE_PATH")]:
         with pytest.raises(HandlerError) as caught:
-            archives.packable([(bad, 1)], "x.zip", cap)
+            listing.packable([(bad, 1)], "x.zip", cap)
         assert caught.value.code == code and caught.value.hint == PACK_HINT
-    archives.packable([("A.csv", 1), ("d/a.csv", 1)], "x.zip", cap)  # no error
+    listing.packable([("A.csv", 1), ("d/a.csv", 1)], "x.zip", cap)  # no error
 
 
 def test_pack_refuses_more_members_than_unpack_takes(s, work, monkeypatch):
@@ -400,7 +400,7 @@ def test_pack_refuses_more_members_than_unpack_takes(s, work, monkeypatch):
     put(s, "in/b.csv", SECRET)
     put(s, "in/c.csv", SECRET)
     never_read(monkeypatch)
-    monkeypatch.setattr(archives, "MAX_MEMBERS", 2)
+    monkeypatch.setattr(listing, "MAX_MEMBERS", 2)
     e = refused(s, pack(s, "in", "*.csv"), "ARCHIVE_TOO_MANY_MEMBERS", work)
     assert "several zips" in e.hint
 
@@ -665,7 +665,7 @@ def test_a_name_windows_keeps_only_whole_is_refused(s, work, monkeypatch, name):
 
 def test_a_folder_of_too_many_files_stops_the_walk(s, work, monkeypatch):
     """10,002 files (4 here): refused as soon as they are found, whatever else is there."""
-    monkeypatch.setattr(archives, "MAX_MEMBERS", 2)
+    monkeypatch.setattr(listing, "MAX_MEMBERS", 2)
     for i in range(9):
         put(s, f"in/{i}.csv", SECRET)
     looked = []

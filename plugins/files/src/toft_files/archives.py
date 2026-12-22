@@ -1,38 +1,23 @@
-"""Zip and tar archives: what files.unpack reads, files.show lists and files.pack must be able
-to unpack again (light: the standard library, and lzma only where an xz archive is opened).
+"""Zip and tar archives, opened and read: for files.unpack and files.show (light: the standard
+library, and lzma only where an xz archive is opened). What an archive may hold is `listing`'s
+to say.
 
-**The ratio rule** a zip's member, a compressed tar, a workbook's part and a Parquet column
-are held to: a small file can declare parts that unpack to gigabytes, so anything over `SMALL`
-that unpacks to more than `RATIO` times its packed size is refused before it is read. Each
-caller keeps its own code (WORKBOOK_UNSAFE, PARQUET_UNSAFE, and here ARCHIVE_BOMB).
-
-**An archive comes from outside toft**, so `Archive.members` looks at every member before
-anything is written, and refuses, never repairs, on the first problem:
+**An archive comes from outside toft**, so each library is given it through a bound, and
+`Archive.members` holds every entry to the listing's rules before anything is written:
 
 - formats `.zip` and `TARS` (NOT_AN_ARCHIVE). A file that is not the archive its name says, or
   is cut short, is ARCHIVE_CORRUPT, as is a tar whose last member is not followed by its end (a
-  block of zeros); an encrypted zip member ARCHIVE_ENCRYPTED, and one compressed in a way
-  zipfile does not read ARCHIVE_FORMAT_UNSUPPORTED;
-- at most `MAX_MEMBERS` members, folders counted (ARCHIVE_TOO_MANY_MEMBERS), told from a zip's
-  directory before zipfile makes an object of each entry; a link, a device or a FIFO is
-  ARCHIVE_UNSAFE_MEMBER, as are two members that are one file where case, or the way an accent
-  is written, does not matter (`core.names.same_name_key`), and a file another member needs as
-  a folder;
-- a path that is absolute, names a drive, holds `..`, a backslash or an empty name is
-  ARCHIVE_UNSAFE_PATH, as is one deeper or longer than any system takes (a `.` folder is
-  dropped: `tar -czf x.tgz .` lists `./a.csv`); a name Windows refuses (`name_problem`)
-  ARCHIVE_UNSAFE_NAME;
-- declared sizes: a zip member past the ratio rule, or an archive that unpacks to more than it
-  allows for the archive's own size, is ARCHIVE_BOMB; more than `FilesConfig.max_unpack_bytes`
-  in all ARCHIVE_TOO_LARGE. A tar is listed a header at a time, so its listing stops, and
-  nothing more is decompressed, as soon as a limit is passed; and no header may ask for more
-  than `CHUNK` bytes of its own (tarfile reads a long name or a pax header whole).
+  block of zeros);
+- a zip's members are counted from its directory before zipfile makes an object of each entry,
+  and each name is the one the archive gives, not the one zipfile makes of it;
+- a tar is listed a header at a time, so its listing stops, and nothing more is decompressed,
+  as soon as a limit is passed; and no header may ask for more than `CHUNK` bytes of its own
+  (tarfile reads a long name or a pax header whole).
 
 `Archive.extract` then copies each member into the call's temp scope, counting its bytes: a
 member that holds more or less than its header declares is ARCHIVE_SIZE_MISMATCH, and no more
-than a chunk past its declared size is read. Messages name the archive and members from its
-own listing (quoted, so no control character reaches a terminal), never a member's content or
-a library's message.
+than a chunk past its declared size is read. Messages name the archive and its members, never
+a member's content or a library's message.
 """
 
 from __future__ import annotations
@@ -51,26 +36,30 @@ import zlib
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
-from pathlib import PureWindowsPath
-from typing import IO, Any
+from typing import IO
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import WINDOWS_NAME_RULE, name_problem, same_name_key
 from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.scoped_paths import HeldFolders, ScopedPath
 from toft.core.sizes import human_size
 from toft_files import reading
+from toft_files.listing import (
+    FROM_ELSEWHERE,
+    Entry,
+    Listing,
+    Member,
+    clash,
+    headers_too_large,
+    refusal,
+    refuse_bomb,
+    shown,
+    too_many,
+)
 from toft_files.reading import unreadable
 from toft_files.sources import Input
 from toft_files.writing import disk_full
 
-RATIO = 100  # how many times its packed size a part may unpack to
-SMALL = 2**20  # parts up to this size are never a bomb, however well they compress
-MAX_MEMBERS = 10_000  # an archive's members, folders counted: what unpack takes
 MAX_COUNTED = 100_000  # the members show counts; an archive of more is not listed
-MAX_DEPTH = 100  # folders one inside another in a member's path
-MAX_PATH_BYTES = 4_096  # a member's whole path: Linux takes no longer one
 CHUNK = 2**20  # bytes copied at a time, and the most a tar's header may ask for
 LISTING_BYTES = 16 * 2**20  # a zip's directory: 10,000 members take about 1 MiB
 BLOCK = 512  # a tar's block: its end is at least one block of zeros
@@ -80,6 +69,7 @@ TARS = (".tar", ".tgz", ".tar.gz", ".tbz", ".tbz2", ".tar.bz2", ".txz", ".tar.xz
 FORMATS = (".zip", *TARS)
 ZIP_METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA)
 ZIP_ENTRY, ZIP_ENTRY_SIZE = b"PK\x01\x02", 46  # an entry of a zip's directory, names after it
+UNICODE_PATH = 0x7075  # the extra field that gives a zip entry's name again, in UTF-8
 GZIP = b"\x1f\x8b"
 BZIP2 = b"1AY&SY"  # from the fifth byte: `BZh9` alone could start a plain tar's first name
 XZ = (b"\xfd7zXZ\x00", b"\x5d\x00\x00\x80")  # an xz stream, and lzma's own (as tarfile)
@@ -105,17 +95,6 @@ BROKEN_HINT = (
     "Look whether the archive is complete (a copy or a download can stop part way) and is what "
     "its name says; then copy it, or make it, again."
 )
-SHOWN = 120  # a member's name in a message, at most (in characters)
-LISTED_NAME = 1_000  # and in show's list
-FROM_ELSEWHERE = (
-    "unpack it with your system's tool or 7-Zip, then copy the files in with toft storage "
-    "copy-in SCOPE PATH"
-)
-
-
-def expands_too_much(size: int, packed: int) -> bool:
-    """Whether `size` bytes unpacked from `packed` is past the ratio rule."""
-    return size > SMALL and size > RATIO * packed
 
 
 def kind_of(name: str) -> str | None:
@@ -128,27 +107,8 @@ def kind_of(name: str) -> str | None:
     return None
 
 
-def shown(name: str) -> str:
-    """A member's name for a message: quoted, its control characters escaped (a name from an
-    archive could hold a terminal's escape codes), and cut at `SHOWN` characters."""
-    return repr(name if len(name) <= SHOWN else name[:SHOWN] + "...")
-
-
-def listed_name(name: str) -> str:
-    """A member's name for a report: what is no text (a byte of a name that is not UTF-8)
-    escaped, as no output can hold it, and cut at `LISTED_NAME` characters."""
-    cut = name if len(name) <= LISTED_NAME else name[:LISTED_NAME] + "..."
-    return cut.encode("utf-8", "backslashreplace").decode("utf-8")
-
-
-def _err(
-    code: str, message: str, hint: str, category: ErrorCategory = ErrorCategory.INVALID_INPUT
-) -> HandlerError:
-    return HandlerError(category, code, message, hint)
-
-
 def not_an_archive(label: str) -> HandlerError:
-    return _err(
+    return refusal(
         "NOT_AN_ARCHIVE",
         f"{label} is not an archive files.unpack reads",
         f"Unpack a {', '.join(FORMATS[:-1])} or {FORMATS[-1]} file (by its extension); read a "
@@ -179,7 +139,7 @@ def _broken(label: str, exc: BaseException) -> HandlerError:
     if isinstance(exc, PermissionError):
         return unreadable("ARCHIVE_UNREADABLE", label, exc)
     error = unreadable("ARCHIVE_CORRUPT", label, exc)
-    return _err(error.code, error.message, BROKEN_HINT)
+    return refusal(error.code, error.message, BROKEN_HINT)
 
 
 # -- an archive opened ------------------------------------------------------------------------
@@ -284,7 +244,7 @@ def opened(item: Input, members: int) -> Iterator[Archive]:
         except _TooMany:
             raise too_many(label, members) from None
         except _TooMuch:
-            raise _headers_too_large(label) from None
+            raise headers_too_large(label) from None
         except broken_errors() as exc:
             raise _broken(label, exc) from None
         yield archive
@@ -311,36 +271,12 @@ def _need_lzma(label: str) -> None:
     """lzma, loaded for an xz archive: one this Python can't read (built without lzma) is
     ARCHIVE_FORMAT_UNSUPPORTED, saying what to do."""
     if not has_lzma():
-        raise _err(
+        raise refusal(
             "ARCHIVE_FORMAT_UNSUPPORTED",
             f"{label} is compressed with xz, and this Python was built without lzma",
             f"{NO_LZMA_HINT}{FROM_ELSEWHERE}.",
             ErrorCategory.UNSUPPORTED,
         )
-
-
-@dataclass(frozen=True)
-class Member:
-    """A file in an archive: its name as the archive lists it, the path it unpacks to (`/`
-    between folders, `.` folders dropped), its declared size, and the library's entry."""
-
-    name: str
-    path: str
-    size: int
-    entry: Any  # a ZipInfo or a TarInfo; None: a file pack will add
-
-
-@dataclass(frozen=True)
-class _Entry:
-    """What the listing reads of one entry of a zip or a tar."""
-
-    name: str
-    kind: str  # file, folder, link or special file
-    size: int
-    packed: int | None = None  # a zip member's compressed size; a tar's members have none
-    encrypted: bool = False
-    method: int | None = None  # a zip member's compression, when zipfile does not read it
-    entry: Any = None
 
 
 class Archive(ABC):
@@ -350,7 +286,7 @@ class Archive(ABC):
         self.label, self.size, self._most = label, size, members
 
     @abstractmethod
-    def _entries(self) -> Iterator[_Entry]:
+    def _entries(self) -> Iterator[Entry]:
         """Every entry, folders and links too, in the archive's order."""
 
     @abstractmethod
@@ -361,28 +297,28 @@ class Archive(ABC):
         """The files to unpack, in the archive's order, once every entry passed the listing's
         rules; folders are left out (an empty one is never made). `cap` is
         max_unpack_bytes."""
-        listing = _Listing(self.label, cap, self.size, self._most)
+        listing = Listing(self.label, cap, self.size, self._most)
         for entry in self._listed():
             listing.add(entry)
         return listing.files
 
     def files(self) -> Iterator[tuple[str, int]]:
-        """Each file's name and declared size as the archive lists them, folders left out:
-        files.show's look, which holds none of them to unpack's rules."""
+        """Each file's name and declared size as the archive lists them, folders left out
+        (but one that holds bytes): files.show's look, which holds none to unpack's rules."""
         for count, entry in enumerate(self._listed(), start=1):
             if count > self._most:
                 raise too_many(self.label, self._most)
-            if entry.kind != "folder":
+            if entry.kind != "folder" or entry.size:
                 yield entry.name, entry.size
 
-    def _listed(self) -> Iterator[_Entry]:
+    def _listed(self) -> Iterator[Entry]:
         """`_entries`; a broken archive is ARCHIVE_CORRUPT."""
         entries = self._entries()
         while True:
             try:
                 entry = next(entries, None)
             except _TooMuch:
-                raise _headers_too_large(self.label) from None
+                raise headers_too_large(self.label) from None
             except broken_errors() as exc:
                 raise _broken(self.label, exc) from None
             if entry is None:
@@ -437,12 +373,12 @@ class Archive(ABC):
         if exc.errno == errno.ENOSPC:
             return disk_full(member.path)
         if isinstance(exc, FileExistsError | NotADirectoryError):
-            return _clash(
+            return clash(
                 f"{self.label}: member {shown(member.name)} and another one are the same file "
                 "on this disk"
             )
         if path_too_long(exc, exc.filename if isinstance(exc.filename, str) else None):
-            return _err(
+            return refusal(
                 "PATH_TOO_LONG",
                 f"{self.label}: member {shown(member.name)} can't be copied out: its path is "
                 "longer than the system allows",
@@ -464,14 +400,19 @@ class _Zip(Archive):
         super().__init__(label, size, members)
         self._zip = handle
 
-    def _entries(self) -> Iterator[_Entry]:
+    def _entries(self) -> Iterator[Entry]:
         for info in self._zip.infolist():
             method = info.compress_type
             reads = method in ZIP_METHODS and (method != zipfile.ZIP_LZMA or has_lzma())
-            yield _Entry(
-                info.filename,
-                "folder" if info.is_dir() else _mode_kind(info.external_attr >> 16),
-                info.file_size,
+            name = _given_name(info)
+            folder = name.endswith("/")
+            size = info.file_size
+            if folder and method == zipfile.ZIP_STORED:  # a size of 0 may hide what it holds
+                size = max(size, info.compress_size)
+            yield Entry(
+                name,
+                "folder" if folder else _mode_kind(info.external_attr >> 16),
+                size,
                 info.compress_size,
                 bool(info.flag_bits & 0x1),
                 None if reads else method,
@@ -484,6 +425,28 @@ class _Zip(Archive):
         info = copy.copy(member.entry)
         info.file_size = sys.maxsize
         return self._zip.open(info)
+
+
+def _given_name(info: zipfile.ZipInfo) -> str:
+    """The entry's name as the archive gives it: in its directory, or again as UTF-8 in an
+    extra field (Info-ZIP's Unicode path), which zipfile takes in its place. zipfile ends a
+    name at a NUL, and on Windows reads a backslash as /, before anyone sees it: a name it
+    changed so is given as it was, for the listing to refuse."""
+    for name in (info.orig_filename, *_unicode_names(info.extra)):
+        if name != info.filename and zipfile.ZipInfo(name).filename == info.filename:
+            return name
+    return info.filename
+
+
+def _unicode_names(extra: bytes) -> Iterator[str]:
+    """The names in an entry's Unicode path fields (0x7075: a version, a checksum of the
+    directory's name, the name), whose lengths zipfile looked at."""
+    at = 0
+    while at + 4 <= len(extra):
+        kind, size = struct.unpack_from("<HH", extra, at)
+        if kind == UNICODE_PATH:
+            yield extra[at + 9 : at + 4 + size].decode("utf-8", "replace")
+        at += 4 + size
 
 
 def _mode_kind(mode: int) -> str:
@@ -501,18 +464,19 @@ class _Tar(Archive):
         super().__init__(label, size, members)
         self._tar = handle
 
-    def _entries(self) -> Iterator[_Entry]:
+    def _entries(self) -> Iterator[Entry]:
         """A header at a time. What the tar holds so far, the member just listed included, is
         held to the ratio rule before its data is decompressed to reach the next header. (By
         iteration, never `next()`: that goes on after a header it could not read.)"""
-        after, last = -1, None
+        after, last, end = -1, None, 0
         for info in self._tar:
             self._tar.members.clear()  # it keeps every header it read; each Member has its own
             self._forward(info, after)
-            after, last = info.offset, info.name
-            _refuse_bomb(self._tar.offset, self.size, self.label)
-            yield _Entry(info.name, _tar_kind(info), info.size, entry=info)
-        self._refuse_no_end(last)
+            after, last, end = info.offset, info.name, self._tar.offset
+            refuse_bomb(end, self.size, self.label)
+            kind = _tar_kind(info)  # a folder's size says nothing: no bytes follow it
+            yield Entry(info.name, kind, 0 if kind == "folder" else info.size, entry=info)
+        self._refuse_no_end(last, end)
 
     def _forward(self, info: tarfile.TarInfo, after: int) -> None:
         """A header must say a size of zero or more and start past the one before it
@@ -520,24 +484,26 @@ class _Tar(Archive):
         same member listed again, or the next read from inside this one's data; later ones
         refuse it themselves. Either way it is ARCHIVE_CORRUPT."""
         if info.size < 0 or info.offset <= after:
-            raise _err(
+            raise refusal(
                 "ARCHIVE_CORRUPT",
                 f"{self.label} could not be read at member {shown(info.name)}: its header "
                 "says a negative size, which points back into the archive",
                 BROKEN_HINT,
             )
 
-    def _refuse_no_end(self, last: str | None) -> None:
-        """tarfile stops without a word at a header it can't read (a bad checksum, a copy cut
-        short, junk), so what follows the last member must be a tar's end: at least one block
-        of zeros (GNU tar accepts one), and nothing but zeros in the first MiB."""
+    def _refuse_no_end(self, last: str | None, end: int) -> None:
+        """tarfile stops without a word at a header it can't read (a bad checksum, a size
+        below zero, a copy cut short, junk), so what follows the last member it gave, from
+        `end`, must be a tar's end: at least one block of zeros (GNU tar accepts one), and
+        nothing but zeros in the first MiB. (`end`, never where tarfile stands: it may have
+        gone past the member it dropped.)"""
         stream = self._tar.fileobj
         assert stream is not None  # an open tar always has one
-        stream.seek(self._tar.offset)
+        stream.seek(end)
         rest = stream.read(END_READ)
         if len(rest) < BLOCK or rest.strip(b"\0"):
             after = f"member {shown(last)}" if last is not None else "its start"
-            raise _err(
+            raise refusal(
                 "ARCHIVE_CORRUPT",
                 f"{self.label} could not be read past {after}: a tar ends in blocks of zeros, "
                 "and this one stops or holds something else there",
@@ -556,237 +522,8 @@ def _tar_kind(info: tarfile.TarInfo) -> str:
     return "link" if info.issym() or info.islnk() else "special file"
 
 
-# -- what a listing may hold ------------------------------------------------------------------
-
-PACK_HINT = "Rename it, or leave it out of `names`; toft could not unpack an archive holding it."
-
-
-def packable(files: Iterable[tuple[str, int]], label: str, cap: int) -> None:
-    """What files.pack is to write into `label` (each file's name in the zip and its size)
-    held to unpack's listing: the names and their paths, two that are one file where case
-    does not matter, MAX_MEMBERS and `cap` (max_unpack_bytes). Whatever pack writes, unpack
-    accepts. The codes are the listing's; the hints say what to do on pack's side."""
-    listing = _Listing(label, cap, None, MAX_MEMBERS)
-    try:
-        for name, size in files:
-            listing.add(_Entry(name, "file", size))
-    except HandlerError as exc:
-        raise HandlerError(exc.category, exc.code, exc.message, _pack_hint(exc.code)) from None
-
-
-def too_many_to_pack(label: str) -> HandlerError:
-    """`packable`'s refusal, for a walk that has found more files than one zip may hold."""
-    exc = too_many(label, MAX_MEMBERS)
-    exc.hint = _pack_hint(exc.code)
-    return exc
-
-
-def _pack_hint(code: str) -> str:
-    if code == "ARCHIVE_TOO_MANY_MEMBERS":
-        return (
-            f"Pack at most {MAX_MEMBERS:,} files in one zip: name fewer, in several zips; "
-            "toft could not unpack more."
-        )
-    if code == "ARCHIVE_TOO_LARGE":
-        return (
-            "Pack fewer files, in several zips, or raise the limit: "
-            "toft.session(files=FilesConfig(max_unpack_bytes=N)); toft could not unpack more."
-        )
-    return PACK_HINT
-
-
-class _Listing:
-    """An archive's entries taken one at a time, and the files the rules let through."""
-
-    def __init__(self, label: str, cap: int, size: int | None, most: int) -> None:
-        self.label, self.cap, self.most = label, cap, most
-        # the archive file's size, which its declared total is held to (None: not made yet)
-        self.size = size
-        self.count = self.total = 0
-        self.files: list[Member] = []
-        self._files: dict[str, str] = {}  # each file's key (`same_name_key`): its name
-        self._folders: dict[str, str] = {}  # each folder's key: a file listed inside it
-
-    def add(self, e: _Entry) -> None:
-        self.count += 1
-        if self.count > self.most:
-            raise too_many(self.label, self.most)
-        path = self._path(e)
-        if e.kind == "folder":
-            return
-        self._readable(e)
-        self._unique(e.name, path)
-        self._size(e)
-        self.files.append(Member(e.name, path, e.size, e.entry))
-
-    def _path(self, e: _Entry) -> str:
-        """The relative path `e` unpacks to, every segment looked at; "" for the archive's own
-        top folder (`./`)."""
-        folder = e.kind == "folder"
-        raw = e.name.rstrip("/") if folder else e.name
-        why = _unsafe(e.name, raw)
-        parts = [part for part in raw.split("/") if part != "."]
-        if why is None and not parts and not folder:
-            why = "names no file"
-        if why is not None:
-            raise _err(
-                "ARCHIVE_UNSAFE_PATH",
-                f"{self.label}: member {shown(e.name)} {why}",
-                "Unpack archives whose members have relative paths with / between names: no "
-                "`..`, drive, leading / or backslash, and no empty name. Make the archive "
-                "again from the folder that holds its files.",
-            )
-        if any(name_problem(part) is not None for part in parts):
-            raise _err(
-                "ARCHIVE_UNSAFE_NAME",
-                f"{self.label}: member {shown(e.name)} has a name Windows refuses",
-                f"Rename it in the archive (unpack never rewrites a name): {WINDOWS_NAME_RULE}; "
-                "then unpack again.",
-            )
-        return "/".join(parts)
-
-    def _readable(self, e: _Entry) -> None:
-        """A regular file the library can read: never a link, a device or a FIFO."""
-        if e.kind != "file":
-            raise _err(
-                "ARCHIVE_UNSAFE_MEMBER",
-                f"{self.label}: member {shown(e.name)} is a {e.kind}: links and special files "
-                "are never unpacked",
-                "Make the archive again from regular files and folders: copy the file a link "
-                "points at in its place.",
-            )
-        if e.encrypted:
-            raise _err(
-                "ARCHIVE_ENCRYPTED",
-                f"{self.label}: member {shown(e.name)} is encrypted",
-                "toft does not unpack encrypted archives: unpack it with your system's tool "
-                "or 7-Zip, which ask for its password, then copy the files in with toft "
-                "storage copy-in SCOPE PATH.",
-                ErrorCategory.UNSUPPORTED,
-            )
-        if e.method is not None:
-            raise _err(
-                "ARCHIVE_FORMAT_UNSUPPORTED",
-                f"{self.label}: member {shown(e.name)} is compressed with a method Python's "
-                f"zipfile does not read (method {e.method})",
-                f"Make the archive again with deflate (any zip tool's default), or "
-                f"{FROM_ELSEWHERE}.",
-                ErrorCategory.UNSUPPORTED,
-            )
-
-    def _unique(self, name: str, path: str) -> None:
-        """One member per file, where case does not matter too, and no file where another
-        member needs a folder."""
-        key = same_name_key(path)
-        other = self._files.get(key)
-        if other is not None:
-            if other == name:
-                said = f"lists {shown(name)} twice"
-            elif other.casefold() == name.casefold():
-                said = (
-                    f"has {shown(other)} and {shown(name)}, one file where case does not "
-                    "matter (Windows, macOS)"
-                )
-            else:
-                said = (
-                    f"has {shown(other)} and {shown(name)}, one file where an accent written "
-                    "two ways is one name (macOS)"
-                )
-            raise _clash(f"{self.label} {said}")
-        inside = self._folders.get(key)
-        if inside is not None:
-            raise _clash(
-                f"{self.label} has {shown(name)}, and {shown(inside)} needs it as a folder"
-            )
-        parts = key.split("/")
-        for end in range(1, len(parts)):
-            folder = "/".join(parts[:end])
-            if folder in self._files:
-                raise _clash(
-                    f"{self.label} has {shown(self._files[folder])}, and {shown(name)} needs "
-                    "it as a folder"
-                )
-            self._folders.setdefault(folder, name)
-        self._files[key] = name
-
-    def _size(self, e: _Entry) -> None:
-        if e.packed is not None:
-            _refuse_bomb(e.size, e.packed, f"{self.label}: member {shown(e.name)}")
-        self.total += e.size
-        if self.size is not None:
-            _refuse_bomb(self.total, self.size, self.label)
-        if self.total > self.cap:
-            raise _err(
-                "ARCHIVE_TOO_LARGE",
-                f"{self.label} unpacks to more than FilesConfig max_unpack_bytes allows "
-                f"({human_size(self.cap)})",
-                "Unpack a smaller archive, or raise the limit: "
-                "toft.session(files=FilesConfig(max_unpack_bytes=N)).",
-            )
-
-
-def _unsafe(name: str, raw: str) -> str | None:
-    """Why a member's path leads out of its folder, names no file in it, or is longer than any
-    system takes; None if not. `raw` is the name without a folder's trailing /."""
-    if "\\" in name:
-        return "holds a backslash, which Windows reads as a folder"
-    if name.startswith("/"):
-        return "is an absolute path"
-    if PureWindowsPath(name).drive:
-        return "names a drive"
-    parts = raw.split("/")
-    if ".." in parts:
-        return "leads out of its folder (`..`)"
-    if "" in parts:
-        return "has an empty name in its path"
-    if len(name.encode("utf-8", "surrogatepass")) > MAX_PATH_BYTES:
-        return f"is longer than {MAX_PATH_BYTES:,} bytes"
-    if len(parts) > MAX_DEPTH + 1:
-        return f"is more than {MAX_DEPTH} folders deep"
-    return None
-
-
-def too_many(label: str, most: int) -> HandlerError:
-    return _err(
-        "ARCHIVE_TOO_MANY_MEMBERS",
-        f"{label} holds more than {most:,} members",
-        f"Split it into archives of at most {MAX_MEMBERS:,} members, or {FROM_ELSEWHERE}.",
-    )
-
-
-def _clash(message: str) -> HandlerError:
-    return _err(
-        "ARCHIVE_UNSAFE_MEMBER", message, "Rename one of them in the archive, then unpack again."
-    )
-
-
-BOMB_HINT = (
-    "It expands far more than real data does, as a zip bomb does: nothing was unpacked. "
-    "Look at where the archive came from."
-)
-
-
-def _refuse_bomb(size: int, packed: int, what: str) -> None:
-    """ARCHIVE_BOMB for `what`, which unpacks to `size` from `packed` past the ratio rule."""
-    if expands_too_much(size, packed):
-        raise _err(
-            "ARCHIVE_BOMB",
-            f"{what} unpacks to {human_size(size)} from {human_size(packed)}, more than "
-            f"{RATIO} times",
-            BOMB_HINT,
-        )
-
-
-def _headers_too_large(label: str) -> HandlerError:
-    return _err(
-        "ARCHIVE_BOMB",
-        f"{label}: its listing alone is larger than any real archive's",
-        BOMB_HINT,
-    )
-
-
 def _mismatch(label: str, member: Member, more: str) -> HandlerError:
-    return _err(
+    return refusal(
         "ARCHIVE_SIZE_MISMATCH",
         f"{label} holds {more} than the {human_size(member.size)} its header declares",
         "The archive's listing does not match its content: it is broken or made to mislead, "

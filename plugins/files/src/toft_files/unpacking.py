@@ -1,5 +1,5 @@
 """files.unpack: a zip's or tar's members into a scope, in main, through storage (light: the
-standard library). What an archive may hold is `archives`' to say; storage's
+standard library). What an archive may hold is `listing`'s to say; storage's
 `storage.write_files` tests every target before the first write and moves the members into
 place in one call."""
 
@@ -18,9 +18,9 @@ from toft.core.shell import word
 from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.calls import own_temp
 from toft.dispatch.files import check_folder, fill_dir_template
-from toft_files import archives, sources
-from toft_files.archives import Member
+from toft_files import archives, listing, sources
 from toft_files.handlers import Locating
+from toft_files.listing import Member
 from toft_files.params import SourceParams, UnpackParams
 from toft_files.sources import Input
 
@@ -80,7 +80,7 @@ class Unpack(Handler):
         item, level = sources.one_file(source, locator, "unpack reads")
         call = _Call(p, folder, item, level)
         with ExitStack() as temps:
-            with archives.opened(item, archives.MAX_MEMBERS) as archive:
+            with archives.opened(item, listing.MAX_MEMBERS) as archive:
                 members = archive.members(self.context.config.max_unpack_bytes)
                 if not members:
                     return call.empty()

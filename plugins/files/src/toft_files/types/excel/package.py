@@ -9,7 +9,7 @@ so the declared sizes bound what openpyxl can read:
 - a package of more than MAX_PARTS parts is WORKBOOK_UNSAFE, counted in its directory's
   bytes before zipfile makes an object of each (300,000 empty parts cost 440 MB);
 - a part over 1 MiB that expands more than 100 times is WORKBOOK_UNSAFE (spreadsheet XML
-  compresses about ten times; the rule is the archives' own, `archives.expands_too_much`),
+  compresses about ten times; the rule is the archives' own, `listing.expands_too_much`),
   and so is a `[Content_Types].xml` over 16 MiB (it is parsed whole, below; a workbook's is
   a few KiB);
 - parts that declare more than `FilesConfig.max_unpack_bytes` in all, or shared strings that
@@ -29,8 +29,9 @@ from zipfile import ZipInfo
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sizes import human_size
-from toft_files.archives import RATIO, expands_too_much, lists_more
+from toft_files.archives import lists_more
 from toft_files.configs import FilesConfig
+from toft_files.listing import RATIO, expands_too_much
 
 MAX_PARTS = 10_000  # a workbook of a thousand sheets holds a few thousand
 CONTENT_TYPES = "[Content_Types].xml"

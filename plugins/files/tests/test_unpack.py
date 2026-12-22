@@ -27,7 +27,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.names import WINDOWS_NAME_RULE
 from toft.core.scoped_paths import HeldFolder
 from toft.testing import held_open, on_each_move
-from toft_files import archives
+from toft_files import archives, listing
 
 from .files_helpers import (
     BROKEN_TARS,
@@ -75,12 +75,12 @@ def test_one_ratio_rule_for_archives_and_workbooks():
     in an archive and in a workbook alike; a smaller one never is."""
     from toft_files.types.excel import package
 
-    assert (archives.RATIO, archives.SMALL) == (100, 2**20)
-    assert not archives.expands_too_much(archives.SMALL, 0)  # small: never a bomb
-    assert archives.expands_too_much(archives.SMALL + 1, 0)
-    assert not archives.expands_too_much(100 * 2**20, 2**20)  # exactly 100 times
-    assert archives.expands_too_much(100 * 2**20 + 1, 2**20)
-    assert package.expands_too_much is archives.expands_too_much
+    assert (listing.RATIO, listing.SMALL) == (100, 2**20)
+    assert not listing.expands_too_much(listing.SMALL, 0)  # small: never a bomb
+    assert listing.expands_too_much(listing.SMALL + 1, 0)
+    assert not listing.expands_too_much(100 * 2**20, 2**20)  # exactly 100 times
+    assert listing.expands_too_much(100 * 2**20 + 1, 2**20)
+    assert package.expands_too_much is listing.expands_too_much
 
 
 def test_unpack_writes_each_member_through_storage(s, work):
@@ -131,14 +131,68 @@ def test_unpack_zip_slip_refused(s, work, name, why):
     e = refused(s, unpack(s, "in/slip.tar"), "ARCHIVE_UNSAFE_PATH", work)
     assert f"in/slip.tar: member {name!r} {why}" in e.message
     assert e.category == ErrorCategory.INVALID_INPUT and "relative" in e.hint
-    # zipfile reads a backslash as / on Windows: there the path leads out of its folder
-    put(s, "in/slip.zip", zipped({"ok.csv": SECRET, name: SECRET}))
+    put(s, "in/slip.zip", zipped_as({"ok.csv": SECRET, name: SECRET}))
     e = refused(s, unpack(s, "in/slip.zip"), "ARCHIVE_UNSAFE_PATH", work)
-    assert "in/slip.zip: member" in e.message
-    assert why in e.message or (sys.platform == "win32" and "out of its folder" in e.message)
+    assert f"in/slip.zip: member {name!r} {why}" in e.message
     leaf = name.replace("\\", "/").rsplit("/", 1)[-1]
     home = Path(os.environ["TOFT_HOME"])
     assert not list(home.rglob(leaf)) and not list(home.rglob("ok.csv"))
+
+
+def zipped_as(members: dict[str, bytes]) -> bytes:
+    """A zip that holds `members` under their names as given: Python's zipfile ends a name at
+    a NUL, and turns a backslash into / on Windows, as it writes one too."""
+    plain = {name: name.replace("\\", "#").replace("\0", "%") for name in members}
+    data = zipped({plain[name]: content for name, content in members.items()})
+    for name, stood_in in plain.items():
+        data = data.replace(stood_in.encode(), name.encode())
+    return data
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("a\\b.txt", "ARCHIVE_UNSAFE_PATH"),
+        ("d\\", "ARCHIVE_UNSAFE_PATH"),
+        ("a.txt\0evil", "ARCHIVE_UNSAFE_NAME"),
+        ("a\0/../../x", "ARCHIVE_UNSAFE_PATH"),
+    ],
+)
+def test_a_zip_name_is_looked_at_as_the_archive_gives_it(s, work, name, code):
+    """zipfile repairs a name before toft sees it (a backslash is / on Windows, and a NUL ends
+    the name): refused, as in a tar, never written under another name."""
+    put(s, "in/odd.zip", zipped_as({"ok.csv": SECRET, name: SECRET}))
+    e = refused(s, unpack(s, "in/odd.zip"), code, work)
+    assert f"member {name!r}" in e.message
+    listed = ok(s.dispatch("files.show", scope="raw", dir="in", name="odd.zip")).report["members"]
+    assert [m["name"] for m in listed] == ["ok.csv", name]
+
+
+@pytest.mark.parametrize("name", ["é\\b.txt", "é.txt"])
+def test_a_name_in_a_zip_s_unicode_field_is_looked_at_too(s, work, name):
+    """Info-ZIP gives a name again as UTF-8 in an extra field, which zipfile takes in place of
+    the directory's: one it would change is refused, and any other is the member's name."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        info = zipfile.ZipInfo("x.txt")
+        said = struct.pack("<BL", 1, zlib.crc32(b"x.txt")) + name.encode()
+        info.extra = struct.pack("<HH", 0x7075, len(said)) + said
+        z.writestr(info, SECRET)
+    put(s, "in/up.zip", buffer.getvalue())
+    if "\\" in name:
+        e = refused(s, unpack(s, "in/up.zip"), "ARCHIVE_UNSAFE_PATH", work)
+        assert f"member {name!r}" in e.message
+    else:
+        assert ok(unpack(s, "in/up.zip")).report["written"] == [name]
+
+
+def test_a_zip_s_folder_that_holds_bytes_is_refused(s, work):
+    """Folders are not written, so what one holds would be dropped without a word."""
+    put(s, "in/full.zip", zipped({"a.csv": SECRET, "d/": SECRET, "e/": b""}))
+    e = refused(s, unpack(s, "in/full.zip"), "ARCHIVE_UNSAFE_MEMBER", work)
+    assert f"member 'd/' is marked as a folder and holds {len(SECRET)} B" in e.message
+    listed = ok(s.dispatch("files.show", scope="raw", dir="in", name="full.zip")).report["members"]
+    assert listed == [{"name": n, "bytes": len(SECRET)} for n in ("a.csv", "d/")]
 
 
 @pytest.mark.parametrize("name", ["a//b.csv", "", "d/./", "."])
@@ -331,6 +385,9 @@ def test_unpack_case_duplicates_refused(s, work):
         put(s, "in/dup.zip", zipped(members))
         e = refused(s, unpack(s, "in/dup.zip"), "ARCHIVE_UNSAFE_MEMBER", work)
         assert all(repr(n) in e.message for n in members), (members, e.message)
+    put(s, "in/dot.zip", zipped({"./a.csv": SECRET, "a.csv": SECRET}))  # one path, two names
+    e = refused(s, unpack(s, "in/dot.zip"), "ARCHIVE_UNSAFE_MEMBER", work)
+    assert e.message == "in/dot.zip has './a.csv' and 'a.csv', which are one path"
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z, pytest.warns(UserWarning, match="Duplicate name"):
         z.writestr("a.csv", SECRET)
@@ -389,7 +446,7 @@ def test_unpack_tar_round_trip(s, work, name, mode):
 def test_a_zip_s_total_is_held_to_the_ratio(s, work):
     """Members of exactly 1 MiB of zeros each pass the per-member rule (a member over 1 MiB
     is judged), but together they unpack to far more than 100 times the zip: a bomb."""
-    ones = {f"z{i}.bin": b"\0" * archives.SMALL for i in range(3)}
+    ones = {f"z{i}.bin": b"\0" * listing.SMALL for i in range(3)}
     put(s, "in/many.zip", zipped(ones))
     e = refused(s, unpack(s, "in/many.zip"), "ARCHIVE_BOMB", work)
     assert e.message.startswith("in/many.zip unpacks to 2.0 MiB from ")  # stops at the 2nd
@@ -435,6 +492,27 @@ def test_a_negative_tar_size_is_corrupt(s, work, monkeypatch, size, suffix, mode
     put(s, f"in/neg{suffix}", buffer.getvalue())
     refused(s, unpack(s, f"in/neg{suffix}"), "ARCHIVE_CORRUPT", work)
     shown_ = ok(s.dispatch("files.show", scope="raw", dir="in", name=f"neg{suffix}"))
+    assert [w.code for w in shown_.warnings] == ["ARCHIVE_CORRUPT"]
+    assert "members_total" not in shown_.report
+
+
+@pytest.mark.parametrize("before", [0, 1], ids=["the only member", "the last of two"])
+@pytest.mark.parametrize("gz", [False, True], ids=["tar", "tar.gz"])
+def test_a_tar_never_loses_its_last_member_to_a_bad_size(s, work, before, gz):
+    """tarfile stops without a word at a size it refuses, once it is past the member: the
+    tar's end follows, and the member is missing."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz" if gz else "w", format=tarfile.PAX_FORMAT) as t:
+        for i in range(before + 1):
+            info = tarfile.TarInfo(f"m{i}.csv")
+            info.size = len(SECRET)
+            info.pax_headers = {"size": "-512"} if i == before else {}
+            t.addfile(info, io.BytesIO(SECRET))
+    name = "neg.tar.gz" if gz else "neg.tar"
+    put(s, f"in/{name}", buffer.getvalue())
+    e = refused(s, unpack(s, f"in/{name}"), "ARCHIVE_CORRUPT", work)
+    assert f"m{before}.csv" in e.message or "past " in e.message
+    shown_ = ok(s.dispatch("files.show", scope="raw", dir="in", name=name))
     assert [w.code for w in shown_.warnings] == ["ARCHIVE_CORRUPT"]
     assert "members_total" not in shown_.report
 
@@ -845,7 +923,7 @@ def test_a_chain_of_tar_headers_is_corrupt(s, work):
 def test_ten_thousand_and_one_members_are_too_many(s, work, monkeypatch):
     """Refused from the zip's directory, whatever its end record says, before zipfile makes an
     object of any; a tar's listing stops at the 10,001st. 10,000 are taken."""
-    assert archives.MAX_MEMBERS == 10_000
+    assert listing.MAX_MEMBERS == 10_000
     names = {f"d{i % 50}/m{i}.csv": b"" for i in range(10_001)}
     data = bytearray(zipped(names, zipfile.ZIP_STORED))
     end = data.rfind(b"PK\x05\x06")
