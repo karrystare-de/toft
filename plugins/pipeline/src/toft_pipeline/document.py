@@ -1,0 +1,398 @@
+"""The pipeline document: what a saved pipeline is, as JSON.
+
+    {"schema_version": 1, "name", "description", "vars": {...},
+     "steps": [{"id", "op", "inputs": [ids], "args": {...}}]}
+
+and `runtime`, when it names the one it runs in. `PipelineDocument` holds one and never
+changes. `to_json()` is its canonical text: sorted keys, no spaces, text as it is. The same
+document gives the same bytes on every system, so `sha256()` names a revision. To keep that
+true, what JSON would not give back as it was is refused when the document is made or read: a
+number that is not finite, a whole number of more than 38 digits, a lone surrogate, a key
+written twice. Nothing is changed to fit: `1` and `1.0` are two values, and so are the two
+ways to write `é`.
+
+Making or reading a document takes its shape only, so an old one can still be shown.
+`validate()` says whether it may be saved or run (`toft_pipeline.validation`). Everything
+refused is INVALID_PIPELINE, naming the place and never a value."""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import heapq
+import json
+import math
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any, ClassVar, NoReturn, Self
+
+from toft.contracts import canonical, json_value, refuse_not_json
+from toft.contracts.schema import frozen, refuse_other_version
+from toft.core.config import fix_hint, matches_type, mismatch
+from toft.core.errors import HandlerError, did_you_mean
+from toft.core.names import is_reserved
+from toft.core.params import MAX_NESTING, nested_too_deep
+from toft_pipeline._common import MAX_DOCUMENT_BYTES, WHERE, inside, is_name, refused, too_big
+from toft_pipeline.ops import NAME_RULE
+from toft_pipeline.validation import validate
+
+PIPELINE_SCHEMA_VERSION = 1
+MAX_DIGITS = 38  # a whole number's: DuckDB's widest decimal, so no column holds more
+_LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_SHOWN_STEPS = 5  # of a cycle, in a message
+_SHAPE = (
+    f"A pipeline document is an object with schema_version ({PIPELINE_SCHEMA_VERSION}), name "
+    "and steps, and may have description, vars and runtime. Each step has an op, and may have "
+    "an id, inputs (a list of step ids) and args (an object)."
+)
+
+
+class _AsJson:
+    """Equal when the canonical JSON is. Python calls 1, 1.0 and True equal; a document
+    holding one is not the document holding another."""
+
+    def to_dict(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def to_json(self) -> str:
+        """The canonical JSON: sorted keys, no spaces between items, text as it is."""
+        return canonical(self.to_dict())
+
+    def __eq__(self, other: object) -> bool:
+        if type(other) is not type(self):
+            return NotImplemented
+        return self.to_json() == other.to_json()
+
+    def __hash__(self) -> int:
+        return hash(self.to_json())
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class Step(_AsJson):
+    """One step: the op it runs, the ids of the steps whose output it takes, and the op's
+    args. `id` is None only until a document holds the step and names it by its place."""
+
+    op: str
+    inputs: tuple[str, ...] = ()
+    args: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    id: str | None = None
+
+    def __post_init__(self) -> None:
+        _refuse_types(self, op=str, inputs=Sequence[str], args=Mapping, id=str | None)
+        for name in ("op", "inputs", "id"):
+            _refuse_unkept(getattr(self, name), f"`{name}`")
+        # the document, its steps and the step are around the args wherever they go
+        _refuse_unkept(self.args, "`args`", around=3)
+        object.__setattr__(self, "inputs", tuple(self.inputs))
+        object.__setattr__(self, "args", frozen(self.args, "args"))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "op": self.op,
+            "inputs": list(self.inputs),
+            "args": json_value(self.args),
+        }
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class PipelineDocument(_AsJson):
+    """A pipeline as it is saved (see the module). `vars` holds each variable's value: one
+    value, or a list of them; null is one that is given when the pipeline runs."""
+
+    schema_version: ClassVar[int] = PIPELINE_SCHEMA_VERSION
+
+    name: str
+    steps: tuple[Step, ...] = ()
+    vars: Mapping[str, Any] = field(default_factory=dict, repr=False)
+    description: str | None = None
+    runtime: str | None = None
+
+    def __post_init__(self) -> None:
+        _refuse_types(
+            self,
+            name=str,
+            steps=Sequence[Step],
+            vars=Mapping,
+            description=str | None,
+            runtime=str | None,
+        )
+        for name in ("name", "description", "runtime"):
+            _refuse_unkept(getattr(self, name), f"`{name}`")
+        _refuse_unkept(self.vars, "`vars`", around=1)
+        object.__setattr__(self, "steps", _named(self.steps))
+        object.__setattr__(self, "vars", frozen(self.vars, "vars"))
+
+    # -- written and read --------------------------------------------------------------------
+
+    def to_dict(self) -> dict[str, Any]:
+        """The document as JSON values. A field added later is written only when it is set, as
+        `runtime` is, so what was saved before it keeps its sha256."""
+        data = {
+            "schema_version": self.schema_version,
+            "name": self.name,
+            "description": self.description,
+            "vars": json_value(self.vars),
+            "steps": [s.to_dict() for s in self.steps],
+        }
+        return data if self.runtime is None else {**data, "runtime": self.runtime}
+
+    def sha256(self) -> str:
+        """The sha256 of the canonical JSON's UTF-8 bytes, in hex."""
+        return hashlib.sha256(self.to_json().encode("utf-8")).hexdigest()
+
+    @classmethod
+    def from_dict(cls, data: Any) -> Self:
+        """Read a document, ignoring a field it does not know. Another schema version is
+        UNSUPPORTED_SCHEMA_VERSION; a document of another shape is INVALID_PIPELINE. Its steps
+        are not validated yet: `validate` does that."""
+        if not isinstance(data, Mapping):
+            raise refused(f"the {WHERE} is no object", _SHAPE)
+        version = data.get("schema_version")
+        if type(version) is not int:
+            raise refused("`schema_version` is missing or no whole number", _SHAPE)
+        _refuse_unkept(version, "`schema_version`")
+        refuse_other_version(dict(data), PIPELINE_SCHEMA_VERSION, WHERE)
+        for name in ("name", "steps"):
+            if name not in data:
+                raise refused(f"the {WHERE} has no `{name}`", _SHAPE)
+        given = {f.name: data[f.name] for f in dataclasses.fields(cls) if f.name in data}
+        if isinstance(given["steps"], list | tuple):
+            given["steps"] = [_step(n, item) for n, item in enumerate(given["steps"], 1)]
+        return cls(**given)
+
+    @classmethod
+    def from_json(cls, text: str) -> Self:
+        """Read a document's JSON. Text that is no JSON, or that would come back as something
+        else (a key written twice, a NaN, a number of too many digits), is INVALID_PIPELINE."""
+        if len(text) > MAX_DOCUMENT_BYTES:
+            raise too_big()
+        why = "is not JSON"
+        try:
+            data = json.loads(
+                text,
+                object_pairs_hook=_object,
+                parse_constant=_no_constant,
+                parse_int=_whole,
+                parse_float=_fraction,
+            )
+        except json.JSONDecodeError as exc:
+            why += f" at line {exc.lineno}, column {exc.colno}"
+        except RecursionError:
+            why = f"nests lists or objects deeper than {MAX_NESTING}"
+        else:
+            return cls.from_dict(data)
+        # outside the handler: a JSONDecodeError holds the whole text
+        raise refused(f"the {WHERE} {why}", _SHAPE)
+
+    # -- its order ---------------------------------------------------------------------------
+
+    def order(self) -> tuple[Step, ...]:
+        """The steps, each after every step it takes an input from; among those that could come
+        next, the first in the document does. So steps listed in a working order stay in it.
+        An id that is no id or is taken twice, an input that is no step, and a cycle are
+        INVALID_PIPELINE."""
+        places = self._places()
+        takers: list[list[int]] = [[] for _ in self.steps]
+        waiting = [len(s.inputs) for s in self.steps]
+        for place, step in enumerate(self.steps):
+            for name in step.inputs:
+                takers[places[name]].append(place)
+        ready = [place for place, count in enumerate(waiting) if not count]
+        ordered = []
+        while ready:
+            place = heapq.heappop(ready)
+            ordered.append(self.steps[place])
+            for taker in takers[place]:
+                waiting[taker] -= 1
+                if not waiting[taker]:
+                    heapq.heappush(ready, taker)
+        if len(ordered) < len(self.steps):
+            raise self._cycle(places, waiting)
+        return tuple(ordered)
+
+    def _places(self) -> dict[str, int]:
+        """Each step's id and its index, once every id and input is a step's."""
+        places: dict[str, int] = {}
+        for place, step in enumerate(self.steps):
+            _refuse_id(place + 1, step)
+            first = places.setdefault(step.id, place)
+            if first != place:
+                raise refused(
+                    f"steps {first + 1} and {place + 1} are both called `{step.id}`",
+                    f"Give one of the two steps called `{step.id}` another id.",
+                )
+        for step in self.steps:
+            for n, name in enumerate(step.inputs, 1):
+                if name not in places:
+                    raise _unknown_input(step, n, name, places)
+        return places
+
+    def _cycle(self, places: Mapping[str, int], waiting: Sequence[int]) -> HandlerError:
+        """The refusal of a cycle, found by going from a step that still waits to an input it
+        waits for until one comes round again."""
+        at = next(place for place, count in enumerate(waiting) if count)
+        walked: dict[int, None] = {}
+        while at not in walked:
+            walked[at] = None
+            at = next(places[i] for i in self.steps[at].inputs if waiting[places[i]])
+        back = list(walked)
+        circle = back[back.index(at) :][::-1]  # as the rows would go
+        first = circle.index(min(circle))
+        ids = [f"`{self.steps[p].id}`" for p in circle[first:] + circle[:first]]
+        if len(ids) == 1:
+            what = f"step {ids[0]} takes its own output"
+        else:
+            shown = ids if len(ids) <= _SHOWN_STEPS else [*ids[:_SHOWN_STEPS], "..."]
+            what = f"{len(ids):,} steps wait for each other: {' -> '.join([*shown, ids[0]])}"
+        return refused(what, f"Give step {ids[0]} an input that does not come from itself.")
+
+    # -- whether it may be saved or run ------------------------------------------------------
+
+    def validate(self) -> None:
+        """Refuse a document that may not be saved or run, with INVALID_PIPELINE: see
+        `toft_pipeline.validation`."""
+        validate(self)
+
+
+# -- making and reading ---------------------------------------------------------------------
+
+
+def _refuse_types(made: Step | PipelineDocument, **kinds: Any) -> None:
+    for name, kind in kinds.items():
+        value = getattr(made, name)
+        if not matches_type(value, kind):
+            raise refused(f"`{name}`: {mismatch(value, kind)}", fix_hint(value, kind, name))
+
+
+def _refuse_unkept(value: Any, what: str, around: int = 0) -> None:
+    """Refuse what canonical JSON, in UTF-8, could not give back as it was. `around` is how
+    many lists and objects the document puts around `value`: with them it may nest as deep as
+    a param may, since a document is one (`pipeline.save`)."""
+    whole = value
+    for _ in range(around):
+        whole = [whole]
+    if nested_too_deep(whole):
+        raise refused(
+            f"{what} nests lists or objects too deeply",
+            f"A {WHERE} nests at most {MAX_NESTING}, itself, its steps and each step included; "
+            "keep data nested deeper in a file.",
+        )
+    try:
+        refuse_not_json(value, what)
+    except HandlerError as exc:
+        raise refused(exc.message, exc.hint or _SHAPE) from None
+    for key, item in inside([value]):
+        if any(isinstance(text, str) and _LONE_SURROGATE.search(text) for text in (key, item)):
+            raise refused(
+                f"{what} holds text that is not Unicode (a lone surrogate)",
+                "Write the text again: a character in it was cut in half, or a file's name was "
+                "read as the wrong encoding.",
+            )
+        if isinstance(item, int) and abs(item) >= 10**MAX_DIGITS:
+            raise _too_many_digits(what)
+
+
+def _too_many_digits(what: str) -> HandlerError:
+    return refused(
+        f"{what} holds a whole number of more than {MAX_DIGITS} digits",
+        "Give it as text: no column holds a number that long.",
+    )
+
+
+def _named(steps: Sequence[Step]) -> tuple[Step, ...]:
+    """`steps` with an id for each nobody named: `s` and its place (`s3` for the third), or
+    the next number free."""
+    taken = {s.id for s in steps}
+    number, named = 0, []
+    for place, step in enumerate(steps, 1):
+        if step.id is None:
+            number = max(number + 1, place)
+            while f"s{number}" in taken:
+                number += 1
+            step = dataclasses.replace(step, id=f"s{number}")
+        named.append(step)
+    return tuple(named)
+
+
+def _refuse_id(place: int, step: Step) -> None:
+    if not is_name(step.id):
+        why = "breaks the rule for ids"
+    elif is_reserved(step.id):  # its rows go to a file of that name
+        why = "is a name Windows keeps for a device"
+    else:
+        return
+    raise refused(
+        f"its id {why}",
+        f"An id is {NAME_RULE} (a letter a-z, then at most 40 of a-z, 0-9 and _), and none of "
+        f"Windows' device names. Without one the step is called s{place}.",
+        f"step {place}",
+    )
+
+
+def _unknown_input(step: Step, n: int, name: str, ids: Iterable[str]) -> HandlerError:
+    who = f"step `{step.id}`"
+    if not is_name(name):
+        return refused(f"input {n} is no step's id", "`inputs` lists the ids of steps.", who)
+    fix = did_you_mean(name, ids) or "`inputs` lists the ids of steps in this pipeline."
+    return refused(f"its input `{name}` is no step here", fix, who)
+
+
+def _step(place: int, item: Any) -> Step:
+    """The step at `place` (from 1) of a document that is read."""
+    if not isinstance(item, Mapping):
+        raise refused("it is no object", _SHAPE, f"step {place}")
+    if "op" not in item:
+        raise refused("it has no `op`", _SHAPE, f"step {place}")
+    known = {f.name: item[f.name] for f in dataclasses.fields(Step) if f.name in item}
+    try:
+        return Step(**known)
+    except HandlerError as exc:
+        raise refused(exc.message, exc.hint or _SHAPE, f"step {place}") from None
+
+
+def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    data = dict(pairs)
+    if len(data) < len(pairs):
+        raise refused(
+            f"an object in the {WHERE} holds one key twice",
+            "Keep one of the two: readers differ in which one they take.",
+        )
+    return data
+
+
+def _no_constant(constant: str) -> NoReturn:
+    raise _not_finite()
+
+
+def _not_finite() -> HandlerError:
+    return refused(
+        f"the {WHERE} holds a number that is not finite",
+        "Give a finite number, or null: JSON has no NaN or infinity.",
+    )
+
+
+def _whole(text: str) -> int:
+    if len(text.lstrip("-")) > MAX_DIGITS:
+        raise _too_many_digits(f"the {WHERE}")
+    return int(text)
+
+
+def _fraction(text: str) -> float:
+    """A number with a fraction or an exponent, refused when a double cannot hold it: `1.10`
+    is 1.1, but `12345678901234567.89` would come back as another number."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise _not_finite()
+    try:
+        same = Decimal(text) == Decimal(repr(value))
+    except ArithmeticError:  # an exponent past Decimal's: never what the double holds
+        same = False
+    if not same:
+        raise refused(
+            f"the {WHERE} holds a number with more digits than a double keeps",
+            "Give it as text, or round it: it would come back as another number.",
+        )
+    return value

@@ -41,3 +41,14 @@ rows, not files in a `pipeline` scope. Names follow the old query name rule
 - [ ] From a tenant session, personal's pipelines can be listed and loaded with the
       `personal:` prefix, and saving one is `PERSONAL_READ_ONLY`.
 - [ ] The plugin's README and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-22, from ticket 81's review:
+  - **Hash the stored text,** never the document read back from it. Reading drops a field it
+    does not know, which a newer toft may have added, so the hash of what was read could
+    differ from the revision's with nothing corrupt.
+  - **`pipeline.save` refuses an unknown field,** in the document and in each step, naming
+    the close one. `PipelineDocument.from_dict` ignores them, as every contract does, so
+    `{"op": "union", "inputs": ["s1"], "arg": {...}}` validates today and would be written
+    back with empty `args`.
