@@ -5174,7 +5174,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     within the save would keep the write lock for as long as reading every file takes.)*
   - From a tenant, `query.show` and `query.diff` read personal's files through
     `storage.path("personal:query")`: a module may read its own scope of personal's from a
-    tenant, and no other.
+    tenant, in main, and no other. A job's plan is refused every one (`PERSONAL_NOT_COPIED`).
 - **What a save refuses:** a name that breaks the row name rule (`BAD_QUERY_NAME`), too long a
   text (`QUERY_TOO_LARGE`), another engine than the query's (`ENGINE_MISMATCH`), SQL whose
   binds can't be read (`SQL_UNREADABLE`), and SQL that holds a credential (`SECRET_IN_TEXT`).

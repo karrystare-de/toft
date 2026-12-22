@@ -22,8 +22,17 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import TenantContext
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    ModuleSpec,
+    NullRunStore,
+    Outcome,
+    Planner,
+    Request,
+)
 from toft.storage import MODULE as STORAGE
+from toft.testing import inline_session
 
 
 class Sneak(Handler):
@@ -107,7 +116,33 @@ class PeekFile(NotesFile):
     module = "peek"
 
 
-NOTES = ModuleSpec("notes", ModuleConfig, (NotesFile,), owns_scope=True)
+@dataclass(frozen=True, kw_only=True)
+class JobParams(Params):
+    scope: str
+    through: str = "path"
+
+
+class NotesJob(Handler):
+    """A runtime operation of the module whose scope it is, whose plan takes a path there."""
+
+    name = "notes.job"
+    module = "notes"
+    safety_tier = "S0"
+    runs_in = "runtime"
+    params_cls = JobParams
+
+    @classmethod
+    def plan(cls, params: JobParams, planner: Planner) -> None:
+        if params.through == "path":
+            planner.path(params.scope, "a.txt")
+        else:
+            planner.ask("storage.path", scope=params.scope, relative="a.txt")
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome()
+
+
+NOTES = ModuleSpec("notes", ModuleConfig, (NotesFile, NotesJob), owns_scope=True)
 PEEK = ModuleSpec("peek", ModuleConfig, (PeekFile,))
 
 
@@ -189,6 +224,21 @@ def test_a_module_reads_its_own_scope_of_personal_from_a_tenant(home):
     assert s.notes.file(scope="notes")["text"] == "a note of acme"
     refused(s.dispatch("notes.file", scope="personal:notes", write=True), "PERSONAL_READ_ONLY")
     assert everything(home / "tenants" / "personal") == before
+
+
+@pytest.mark.parametrize("through", ["path", "ask"])
+def test_no_job_of_a_tenant_takes_a_path_of_personal_s(home, through):
+    """Not one of the module that owns the scope either: main reads personal's files to show
+    them, and a tenant's runs and jobs use only the tenant's own."""
+    with inline_session("personal") as own:
+        assert own.dispatch("notes.file", scope="notes", write=True).ok
+        assert own.dispatch("notes.job", scope="notes", through=through).ok
+    with inline_session() as s:
+        assert s.dispatch("notes.file", scope="notes", write=True).ok
+        assert s.dispatch("notes.job", scope="notes", through=through).ok  # the tenant's own
+        assert s.dispatch("notes.file", scope="personal:notes").ok  # main may
+        res = s.dispatch("notes.job", scope="personal:notes", through=through)
+        assert "copy" in refused(res, "PERSONAL_NOT_COPIED")
 
 
 def test_a_module_that_has_no_scope_in_personal_yet_makes_none(home):

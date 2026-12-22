@@ -102,8 +102,9 @@ is only read: a path into personal refuses every write with `PERSONAL_READ_ONLY`
 A module that keeps files of its own may show a tenant what personal has of them (a saved
 query's SQL): from a tenant it reads its own scope of personal's as `personal:<scope>`, never
 to write. Any other scope named with the prefix, or asked for by another module or by you, is
-`INVALID_NAME`: you read personal's scopes through `s.personal`, and no job takes a path of
-personal's.
+`INVALID_NAME`: you read personal's scopes through `s.personal`. No job of a tenant takes a
+path of personal's, not one of that module's either: the plan is refused
+(`PERSONAL_NOT_COPIED`).
 
 `OutsidePath` is the one other kind of path a handler takes: a path outside `TOFT_HOME`,
 for the few operations that bring files in or send them out (see the core README, Paths).
