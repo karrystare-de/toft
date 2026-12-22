@@ -282,6 +282,16 @@ class StorageCatalog(Catalog):
             row=TempRow,
         )
 
+    def hand_temp(self, name: str, owner: str | None, to: str) -> bool:
+        """Make temp scope `name`, session `owner`'s, session `to`'s; False when it is not
+        `owner`'s any more."""
+        found = self.execute(
+            "UPDATE scopes SET session_id = ?, updated_at = ? "
+            "WHERE name = ? AND kind = 'temp' AND session_id IS ? RETURNING name",
+            (to, now(), name, owner),
+        )
+        return bool(found)
+
     def discard_failed(self, name: str, problem: str) -> None:
         """Mark temp scope `name`'s discard failed now, for `problem` (its code)."""
         moment = now()

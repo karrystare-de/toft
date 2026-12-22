@@ -32,6 +32,8 @@ from toft.runs.catalog import RunHistory, RunsConfig
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
 from ..conftest import job_grants_text, job_record
+from ..storage.test_temp import dispatcher as storage_session
+from ..storage.test_temp import make
 from .conftest import acme, err, ok
 from .executor_helpers import WAIT_S, after, result_of, shown, with_effects
 
@@ -331,6 +333,19 @@ def test_a_job_that_kept_no_result_is_lost_and_applies_nothing(make_d, d, gone, 
     assert error["code"] == "JOB_LOST" and "toft runs log" in error["hint"]
     assert a_job(job.ticket_id).status is JobStatus.LOST
     assert found(d) == []
+
+
+def test_a_job_whose_temp_scope_can_t_be_taken_over_ends_its_run_all_the_same(
+    make_d, d, gone, tmp_path
+):
+    """Its grant record names a temp scope made for another module (SCOPE_OWNED for the
+    collect): nothing in it is this session's to move or discard, and no later try could do
+    better, so the run ends now, with what its result asks for besides files."""
+    with storage_session(toft_home()) as other:
+        folder = Path(make(other, "probe")["path"])
+    job = orphan(d, gone, folder)
+    assert collect(make_d()) == [{"run_id": job.run_id, "status": "success"}]
+    assert found(d) == ["kept"] and folder.is_dir()
 
 
 def test_a_job_that_ended_with_main_is_recorded_so_and_applies_nothing(make_d, d, gone, tmp_path):

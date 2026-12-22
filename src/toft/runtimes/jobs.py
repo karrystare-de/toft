@@ -11,11 +11,22 @@ its run is JOB_ENDED_WITH_MAIN, to be run again.
 When main lives, the executor takes the job's end once (`sessions.job_ended`) and applies its
 result as any call's. When main is gone (a kernel restarted, a process killed), the job runs to
 its end all the same, and a session finishes it (`collect`, the session runs
-`runtimes.collect`): once its worker and main are both gone, it takes the job's end once, reads
-the result the worker kept in the temp scope (`toft.dispatch.jobs`), holds it against the grant
-record (TICKET_MISMATCH for another ticket; an effect the record does not grant, or whose grant
-is used, is never applied), applies it through the normal gates, and finishes the job's run
-with the worker's log as its run log."""
+`runtimes.collect`), once its worker and main are both gone, in this order:
+
+1. it takes the job's temp scope over from the session that is gone
+   (`storage.temp_take_over`), so the files the job staged there are its own to move into
+   place. While another session has it (SESSION_LIVE), that one finishes the job;
+2. it reads the result the worker kept there (`toft.dispatch.jobs`), and takes the job's end
+   once;
+3. it holds the result against the grant record (TICKET_MISMATCH for another ticket; an
+   effect the record does not grant, or whose grant is used, is never applied), applies it
+   through the normal gates, and finishes the job's run with the worker's log as its run log;
+4. it discards the temp scope, as a live call does.
+
+The scope first, then the end: until its end is taken the job still counts as running, so every
+sweep keeps its temp scope, and from then on the scope is an open session's. A session that dies
+after 1 leaves the job as it found it, for the next one; one that dies after 2 leaves a temp
+scope for the next sweep, and what it had not yet moved is not moved later."""
 
 from __future__ import annotations
 
@@ -32,6 +43,7 @@ JOB_STARTED = "sessions.job_started"
 JOB_ENDED = "sessions.job_ended"
 TO_COLLECT = "sessions.jobs_to_collect"
 JOB_RUNNING = "runs.job_running"
+TAKE_OVER = "storage.temp_take_over"
 
 
 def record_started(
@@ -90,19 +102,34 @@ def collect(context: HandlerContext) -> list[ExecutionResult]:
 
 
 def _collect_one(context: HandlerContext, job: JobReport) -> ExecutionResult | None:
-    """Finish one job, once: None when another session took it first."""
+    """Finish one job, once: None when another session has it, or took its end first."""
+    if not _took_over(context, job):
+        return None
     problem: HandlerError | None = None
     try:
         kept = read_result(job.temp_folder)
     except HandlerError as exc:  # a file that is no result: the run fails with what it was
         kept, problem = None, exc
     if not take_end(context, job.ticket_id, "done" if kept is not None else "lost"):
-        return None
+        return None  # cancelled, or another thread of this session has it, scope and all
     missing = _ended_with_main(job) if job.ends_with_main else _lost(job)
     finished = finish_job(context, job, kept, problem or missing)
-    # the job's temp scope: discarded when this session holds it, else the next sweep's
+    # one the OS will not delete yet is this session's closing sweep's
     context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
     return finished
+
+
+def _took_over(context: HandlerContext, job: JobReport) -> bool:
+    """Take the job's temp scope over, with the files it staged. False when a later try may
+    do better, so the job's end is left to it: another session has the scope (SESSION_LIVE,
+    or it took the job's end meanwhile), or its lock or the catalog could not be used. A scope
+    that no try can take (gone, or no scope of a job's) stops nothing: the run then ends with
+    what is wrong."""
+    try:
+        context.dispatch(TAKE_OVER, scope=job.temp_scope)
+    except HandlerError as exc:
+        return exc.category not in (ErrorCategory.CONFLICT, ErrorCategory.RESOURCE)
+    return True
 
 
 def _lost(job: JobReport) -> HandlerError:
@@ -154,9 +181,16 @@ class Collect(Handler):
         tenant = self.context.tenant
         if (tenant.temp_home or tenant).read_only:  # its jobs are where its temp scopes are
             return Outcome(report={"collected": []})
-        finished = collect(self.context)
-        report = [{"run_id": r.run_id, "status": r.status.value} for r in finished]
-        return Outcome(report={"collected": report})
+        return Outcome(report={"collected": [_finished_row(r) for r in collect(self.context)]})
+
+
+def _finished_row(run: ExecutionResult) -> dict[str, Any]:
+    """What the collect says of a job it finished: its run, how it ended, and the files it
+    wrote, if any, as the call's own report lists them."""
+    row: dict[str, Any] = {"run_id": run.run_id, "status": run.status.value}
+    if "files" in run.report:
+        row["files"] = run.report["files"]
+    return row
 
 
 HANDLERS: tuple[type[Handler], ...] = (Collect,)

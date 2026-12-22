@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import HandlerError
 from toft.core.locks import drop
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -153,31 +153,13 @@ def _sweep_other(
     cat: StorageCatalog, tenant: TenantContext, owner: str, rows: list[TempRow], swept: Swept
 ) -> None:
     """Discard another session's temp scopes when it is gone, holding its lock meanwhile."""
-    if not SESSION.fullmatch(owner):  # no session can hold it: nobody comes back
-        swept.discard(cat, tenant, rows)
-        return
 
     def gone() -> None:
-        swept.sessions_gone += 1
+        if SESSION.fullmatch(owner):  # else its row names no session at all
+            swept.sessions_gone += 1
         swept.discard(cat, tenant, rows)
 
-    _while_gone(tenant, owner, gone)
-
-
-def _while_gone(tenant: TenantContext, owner: str, work: Callable[[], None]) -> bool:
-    """Run `work` holding the lock of session `owner` when nobody holds it, as it is gone;
-    False, and nothing run, when it is open in this process or another."""
-    path = temp_locks.lock_path(tenant, owner)
-    if temp_locks.held_here(path):
-        return False
-    handle = temp_locks.take_free(tenant, path)
-    if handle is None:  # open in another process
-        return False
-    try:
-        work()
-    finally:
-        drop(handle, path)
-    return True
+    temp_locks.while_gone(tenant, owner, gone)
 
 
 def finish(tenant: TenantContext, owner: str, keep: frozenset[str] = frozenset()) -> Swept:
@@ -192,18 +174,6 @@ def finish(tenant: TenantContext, owner: str, keep: frozenset[str] = frozenset()
         rows = [r for r in cat.temps() if r.session_id == owner and r.name not in keep]
         swept.discard(cat, tenant, rows)
     return swept
-
-
-def session_live(session: str, where: str) -> HandlerError:
-    """SESSION_LIVE: session `session` holds its lock in `where`, so it is open there."""
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "SESSION_LIVE",
-        f"session {session} is held in {where}: it is open there, or being finished",
-        "Only a session whose process is gone can be finished: close it where it runs "
-        "(s.close()), or restart that kernel first. toft sessions list shows the open "
-        "sessions.",
-    )
 
 
 def _remove_free_locks(tenant: TenantContext, known: set[str]) -> None:

@@ -346,7 +346,8 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
                 raise state.fail[self.name]
             if spawns.answer == "none":
                 return Outcome(report={"scope": p.scope, "temp": p.temp})
-            folder = acme().temp / SCOPES / p.temp
+            home = self.context.tenant.temp_home or self.context.tenant
+            folder = home.temp / SCOPES / p.temp
             proc = spawns.start(list(p.argv), folder, outlives_main=p.outlives_main)
             report = {"scope": p.scope, "temp": p.temp, "pid": proc.pid}
             ends = spawns.ends_with_main or not p.outlives_main
@@ -360,7 +361,7 @@ def executor_storage(state: FakeStorage, spawns: Spawns):
             return Outcome(report=report, value=proc)
 
     spec = fake_storage(state)
-    temp_ops = (real.TempCreate, real.TempDiscard, real.TempSweep)
+    temp_ops = (real.TempCreate, real.TempDiscard, real.TempSweep, real.TempTakeOver)
     return dataclasses.replace(spec, handlers=(*spec.handlers, *temp_ops, Spawn))
 
 

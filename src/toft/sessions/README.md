@@ -254,10 +254,11 @@ toft runs cancel RUN_ID        # stop a running job, from any session or a termi
 ```
 
 A job whose main is gone is finished by the next session of its own tenant and environment
-that opens or makes a call (`runtimes.collect`), so its writes are recorded as its own: it reads the result the worker kept in the job's temp scope once, by
-ticket id, holds it against the grant record and applies its effects through the normal
-gates; two sessions finishing the same job apply them once. Until then the job's temp scope
-stays (every sweep skips it), and its session does not expire.
+that opens or makes a call (`runtimes.collect`), so its writes are recorded as its own: it
+takes over the job's temp scope with the files staged there, reads the result the worker kept
+in it once, by ticket id, holds it against the grant record and applies its effects through the
+normal gates; two sessions finishing the same job apply them once. Until then the job's temp
+scope stays (every sweep skips it), and its session does not expire.
 
 The trade-off: a crash of main no longer stops its jobs. Stop one with `toft runs cancel`.
 A cursor is not a job: it closes with its kernel.
@@ -269,7 +270,7 @@ The jobs table is written only through hidden, child-only steps of other modules
 |---|---|---|
 | `sessions.job_started` | runtimes | Writes a job's grant record as it starts. |
 | `sessions.job_ended` | runtimes | Takes a running job's end, once: `done`, `cancelled` or `lost`. |
-| `sessions.jobs_to_collect` | runtimes | The running jobs whose worker and main are both gone. |
+| `sessions.jobs_to_collect` | runtimes, storage | The running jobs whose worker and main are both gone: the ones a session finishes, and whose temp scopes it may take over. |
 | `sessions.job_temps` | storage | The temp scopes of the running jobs, which every sweep keeps. |
 | `sessions.running_job` | runs | The running job of a run, or none: where `runs log` reads what it writes. |
 | `sessions.cancel_job` | runs | Takes the job's end (`cancelled`), writes its `stop` file, waits 5 s, then ends its worker and what it started. `NOT_A_RUNNING_JOB` for a run that is none. |

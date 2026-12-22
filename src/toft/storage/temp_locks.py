@@ -8,11 +8,13 @@ once, and the last one releases the lock and removes its file.
 
 Finishing a gone session claims its lock (`claim`): taken at once or not at all, and held
 by the finishing Dispatcher until it lets go (`unclaim`), so nobody else finishes, or
-resumes, that session meanwhile."""
+resumes, that session meanwhile. A step on what a gone session left (`while_gone`: a sweep's
+discard, a job's temp scope taken over) holds its lock the same way, for that step."""
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -21,7 +23,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.locks import drop, try_lock, wait_for
 from toft.core.tenant import TenantContext
 from toft.storage import temp_folders
-from toft.storage.temp_folders import SCOPES, SESSIONS, check_session
+from toft.storage.temp_folders import SCOPES, SESSION, SESSIONS, check_session
 
 LOCK_WAIT = 2.0  # seconds `hold` retries a lock a sweep is testing or a session releasing
 
@@ -129,6 +131,39 @@ def release(path: Path) -> None:
             return
         del _held[path]
     drop(held.handle, path)
+
+
+def while_gone(tenant: TenantContext, owner: str | None, work: Callable[[], object]) -> bool:
+    """Run `work` holding the lock of session `owner` when nobody holds it, as it is gone;
+    False, and nothing run, when it is open in this process or another. No session can hold
+    the lock of an `owner` that is no session's id: nobody comes back for it."""
+    if owner is None or not SESSION.fullmatch(owner):
+        work()
+        return True
+    path = lock_path(tenant, owner)
+    if held_here(path):
+        return False
+    handle = take_free(tenant, path)
+    if handle is None:  # open in another process
+        return False
+    try:
+        work()
+    finally:
+        drop(handle, path)
+    return True
+
+
+def session_live(tenant: TenantContext, session: str) -> HandlerError:
+    """SESSION_LIVE: somebody holds the lock of `session`, so it is open, or being finished."""
+    where = "this process" if held_here(lock_path(tenant, session)) else "another process"
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "SESSION_LIVE",
+        f"session {session} is held in {where}: it is open there, or being finished",
+        "Only a session whose process is gone can be finished: close it where it runs "
+        "(s.close()), or restart that kernel first. toft sessions list shows the open "
+        "sessions.",
+    )
 
 
 def held_here(path: Path) -> bool:

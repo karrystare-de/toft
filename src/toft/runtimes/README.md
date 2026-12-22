@@ -180,13 +180,22 @@ discards the temp scope and frees the runtime.
 A job keeps running when its kernel restarts, or main is killed mid-call: its worker is not
 tied to main (on Windows it runs in a job object of its own that outlives main; on POSIX it
 leads a session of its own). It runs to its end and keeps its result in its temp scope. The
-next session to open, or to make a call, finishes it (`runtimes.collect`): it reads the
-result once by ticket id, holds it against the grant record (`TICKET_MISMATCH` for another
-ticket; an effect without a free grant is never applied) and applies the effects through the
-normal gates. Two sessions finishing the same job apply its effects once. Until then the job's
+next session to open, or to make a call, finishes it (`runtimes.collect`): it takes over the
+job's temp scope (`storage.temp_take_over`), reads the result once by ticket id, holds it
+against the grant record (`TICKET_MISMATCH` for another ticket; an effect without a free grant
+is never applied), applies the effects through the normal gates and discards the temp scope.
+Two sessions finishing the same job apply its effects once. Until then the job's
 temp scope stays, whoever sweeps, and the session that started it does not expire; a session
 that finishes it hands its running jobs to the one that resumes, and `toft sessions list`
 shows each session's running jobs.
+
+So a download whose kernel was killed still lands where the call said, and its run is
+`success`. Its files are judged as they are moved, as for any job: `if_exists` decides about a
+file made in the meantime (`fail` leaves it and the run is `partial`, `FILE_EXISTS`), and the
+scope's classification still holds. `runtimes.collect` reports each run it finished, with the
+`files` it wrote. A session that dies in the middle of it leaves either the whole job, which
+the next session finishes, or a temp scope the next sweep removes, with the files not yet
+moved: no file is written twice. Run the call again for those, with `if_exists="skip"`.
 
 ```sh
 toft sessions list            # each session's running jobs

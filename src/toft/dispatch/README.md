@@ -703,6 +703,12 @@ with inline_session(modules=(toft_echo.MODULE,)) as s:
 A real runtime runs the same `TicketRun` in a worker process, `python -m toft.worker`, one
 ticket per process over its stdin and stdout: see `src/toft/worker/README.md`.
 
+`toft.testing.killed_mid_job(s, operation, **params)` leaves that call's job as a killed kernel
+does: it ran to its end, and its result and staged files wait in its temp scope.
+`finish_left_jobs(s)` then finishes it as the next session does, and returns each run's status
+and `files`. An operation whose job writes files has a test with the two (`test_left_job.py` in
+the db, httpapi and transfer plugins).
+
 **What inline mode can't prove.** The job runs in the test's process, so a handler that keeps
 a context in a global, or finds main's Dispatcher through `gc`, can reach main's Dispatcher
 here and call past its ticket. A real runtime runs the job in a worker process where main's

@@ -4,7 +4,8 @@ once, what the sweeps keep, and the cancel.
 
 These are hidden steps of other modules' work, never runs of their own, each for the module
 that takes it: `job_started`, `job_ended` and `jobs_to_collect` for the runtimes module (its
-executor, and the collect a session runs), `job_temps` for storage's sweeps, `running_job` and
+executor, and the collect a session runs), `job_temps` for storage's sweeps (and
+`jobs_to_collect`, for the temp scopes a session may take over), `running_job` and
 `cancel_job` for the runs module (`runs.show` and `runs.log`, `runs.cancel`). A job's worker is
 named by its identity (`toft.core.processes`), so any process tells whether it still runs, and
 ends it."""
@@ -163,9 +164,11 @@ class JobsToCollect(_JobStep):
     """The running jobs whose worker and main are both gone, of this tenant and environment:
     a session of both finishes them (reads their result once, and applies it, under the
     call's own tenant and environment). One whose worker or main can't be told is listed
-    under `unknown`, never collected."""
+    under `unknown`, never collected. Storage asks too: only their temp scopes may be taken
+    over from the session that made them."""
 
     name = "sessions.jobs_to_collect"
+    callers = ("runtimes", "storage")
 
     def on_handle(self, request: Request) -> Outcome:
         catalog = self.existing(request)
