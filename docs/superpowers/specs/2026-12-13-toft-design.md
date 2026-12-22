@@ -2353,8 +2353,9 @@ Running a call in a worker; cursors are 15c.
   named, kills on nothing, and the worker holds a handle to it; on POSIX it leads a session
   of its own. A cursor, and a job whose deferred write holds a secret, close with main
   instead. Windows: their job object kills on close, and main holds its only handle. POSIX:
-  the worker keeps stdin open, and a thread polls it for its hang-up while a batch (or such a
-  job) runs; once it hangs up and the call has not ended within `STDIN_GRACE_S` (5 s), the
+  the worker keeps stdin open, and a thread watches it for its hang-up while a batch (or such
+  a job) runs (poll; kqueue on macOS, whose poll says nothing of a pipe polled for no
+  event); once it hangs up and the call has not ended within `STDIN_GRACE_S` (5 s), the
   worker ends at once, with its process group when it leads one. Main passes no pid.
 - **Ctrl-C.** Main exchanges frames on a helper thread and waits in 0.1 s steps (a blocking
   pipe read cannot be interrupted on Windows): KeyboardInterrupt kills the worker, the run is
