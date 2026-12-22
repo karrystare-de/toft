@@ -99,6 +99,7 @@ from toft.dispatch.channel import doctor_hint
 from toft.dispatch.connectors import (
     refuse_connector_without_default,
     refuse_connector_without_schema,
+    refuse_owned_platform,
 )
 from toft.dispatch.debug import print_where
 from toft.dispatch.doctor import refuse_unrunnable_doctor
@@ -379,6 +380,7 @@ class Dispatcher:
             refuse_unrunnable_doctor(spec)  # once its handlers passed: it reads them
             refuse_connector_without_schema(spec)
             refuse_connector_without_default(spec)
+            refuse_owned_platform(spec, self._specs.values())
             self._specs[spec.name] = spec
             self._ops.update({h.name: h for h in spec.handlers})
 

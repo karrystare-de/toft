@@ -58,7 +58,7 @@ from toft.core.params import Params, parse
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft.core.tenant import tenant_required
 from toft.dispatch import downloads, files
-from toft.dispatch.connectors import platform_owners
+from toft.dispatch.connectors import platform_owner
 from toft.dispatch.executor import no_executor
 from toft.dispatch.fetch import LAKE_WRITE, LakeTarget, lake_write_params
 from toft.dispatch.handler import Handler, HandlerContext
@@ -414,8 +414,8 @@ class Planner:
         if known is None:
             resolved = self.ask(RESOLVE_OPERATION, name=name)
             platform = resolved.get("platform")
-            for spec in platform_owners(self._context.dispatcher.modules(), platform, name):
-                self.feature(f"{spec.name}[{platform}]")
+            owner = platform_owner(self._context.dispatcher.modules(), platform, name)
+            self.feature(f"{owner.name}[{platform}]")
             secret = None
             _, parsed = self._parse(_Verb.ASK, SECRET_OPERATION, {"name": name})
             if self.explain:

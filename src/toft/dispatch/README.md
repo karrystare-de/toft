@@ -20,7 +20,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `jsonrows.py` | JSON records as Arrow rows, for a file (files) and an answer (httpapi) alike: `JsonRows` (flattening, types, exact numbers), `too_deep`, and `Limits` for how wide records may be. |
 | `jsonvalues.py` | JSON values as Arrow arrays, each unchanged or refused (`Unfit`): pyarrow alone reads 10.75 into a column of whole numbers as 10. |
 | `planner.py` | The `Planner` and its `Plan`: what main works out before a runtime call runs, and the `Ticket` it builds. |
-| `connectors.py` | `platform_owners`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which tests a platform's connector values for the vault; and the register checks that such a module lists it (`CONNECTOR_SCHEMA_MISSING`) and that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
+| `connectors.py` | `platform_owner`: which plugin owns a profile's platform; `connector_schema_handler(module)`, the `<module>.connector_schema` operation every module with `connector_configs` lists, which tests a platform's connector values for the vault; and the register checks that such a module lists it (`CONNECTOR_SCHEMA_MISSING`) and that every `ConnectorConfig` field has a default (`CONNECTOR_FIELD_WITHOUT_DEFAULT`). |
 | `wire.py` | `to_json` and `fields_to_json`: params and reports as the JSON values that cross to a runtime (sets sorted, paths as text, an outside path as the text it was given, configs as their fields); the rest is refused with the contracts' own `refuse_not_json`. `fields_from_json` gives them back in the shapes a params or config class declares. |
 | `grants.py` | `CallRules`, what a Dispatcher asks of the place it runs in: `IN_MAIN` in main, or `Grants`, what one ticket allows inside a runtime (a child, an answer, a deferred write), each deferred grant once. |
 | `_ticketrun.py` | `TicketRun` (private: the worker's and `toft.testing`'s only): one ticket run as a runtime runs it, its main-side operations replaced by stand-ins (`StandIn`) but those marked `child_in_runtime`; `BufferedRunStore` keeps the runtime's child runs for main. |
@@ -127,7 +127,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `name`, `config_cls`, `handlers` | The module's name, its `ModuleConfig` class and its handler classes. |
 | `owns_scope`, `scope` | Whether it owns a scope, and the scope's top-level name: its own name unless set (`notebooks` for `notebook`). |
 | `artifact_types` | The artifact types it registers. |
-| `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature. |
+| `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
 | `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={})`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. The CLI's completion and prompts dispatch it. |
@@ -206,6 +206,7 @@ says how to fix it:
 | `DOCTOR_INVALID` | Its `<module>.doctor` could not run as `toft doctor` runs it: not S0, not in main, hidden or child-only, or a param with no default (the message says which). |
 | `PARAM_NAME_RESERVED` | A param is named `value`, `check` or `from_cli`, which `dispatch` and `context.dispatch` take themselves; or like a global CLI flag (`json`, `tenant`, `environment`, `help`, `version`) without being an option block (a `Config` field). |
 | `EXECUTOR_EXISTS` | A second module sets `executor`. |
+| `PLATFORM_EXISTS` | A second module provides a platform (`connector_configs`): one plugin owns it, with its settings, feature and probe. |
 | `NAME_SOURCE_EXISTS` | A second module lists the names of one `complete` type. |
 | `SHORTCUT_UNKNOWN` | A module fills a shortcut word toft does not have. |
 | `SHORTCUT_EXISTS` | A second module fills one shortcut word. |

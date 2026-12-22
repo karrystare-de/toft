@@ -11,7 +11,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
-from toft.dispatch import Outcome, platform_owners
+from toft.dispatch import Outcome, platform_owner
 from toft.vault import profiles
 from toft.vault.catalog import ProfileRow, VaultCatalog
 from toft.vault.handlers import NoParams, ProfileHandler
@@ -109,7 +109,7 @@ class Doctor(ProfileHandler):
         plugin upgrade)."""
         dispatcher = self.context.dispatcher
         try:
-            platform_owners(dispatcher.modules(), row.platform, row.name)
+            platform_owner(dispatcher.modules(), row.platform, row.name)
         except HandlerError as exc:
             why = f"no installed plugin provides its platform {row.platform!r}"
             fix = f"{exc.hint} Or archive it: toft vault archive {row.name}"

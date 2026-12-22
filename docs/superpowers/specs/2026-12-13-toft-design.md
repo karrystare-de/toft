@@ -3318,8 +3318,10 @@ and the end-to-end secret path are Task 17b.
   `<module>.connector_schema(platform, values=None)` (S0, hidden): `{platform, fields: [{name,
   type, default, help}]}`, or with `values` the class's own `from_dict` check
   (`INVALID_CONFIG` with the close name). `vault.add` and `vault.edit` child-dispatch it to
-  every owner of the platform, found by `toft.dispatch.platform_owners`, the one lookup the
-  planner uses too. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the close name and
+  the platform's owner, found by `toft.dispatch.platform_owner`, the one lookup the
+  planner uses too. **A platform has one owner** *(owner, 2026-12-22)*: a second module that
+  names it is refused when it registers (`PLATFORM_EXISTS`), for a profile has one plugin's
+  settings, feature and probe. An unowned platform is `PROFILE_PLATFORM_UNOWNED`, with the close name and
   the platforms there are. The internal `echo` plugin owns platform `echo`
   (`EchoConnector`), for tests.
 - **Connector fields are tuning knobs, so each has a default.** A profile may leave every
@@ -3352,8 +3354,8 @@ and the end-to-end secret path are Task 17b.
 profile secret. The vault's own README (`src/toft/vault/README.md`) says the same for the
 person using it.
 
-- **`vault.test(name)`**, S0: it finds the platform's owners (`platform_owners`) and
-  child-dispatches the first one's `<module>.probe(profile=name)`, a runtime operation, so
+- **`vault.test(name)`**, S0: it finds the platform's owner (`platform_owner`) and
+  child-dispatches its `<module>.probe(profile=name)`, a runtime operation, so
   planning it applies the environment rule and puts the secret in the ticket. The report is
   `{name, platform, ok, ...}` plus the probe's other keys; a probe's failure is the probe's
   own code and hint. An owner without a probe is `PROBE_MISSING` (UNSUPPORTED; the hint: the

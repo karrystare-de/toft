@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from toft.core.errors import HandlerError
 from toft.dispatch.apply import apply_result
-from toft.dispatch.connectors import connector_schema_handler, platform_owners
+from toft.dispatch.connectors import connector_schema_handler, platform_owner
 from toft.dispatch.dispatcher import (
     CLI_COMMANDS,
     EXECUTOR_HISTORY_KEYS,
@@ -140,7 +140,7 @@ __all__ = [
     "planned_dir",
     "planned_name",
     "planned_path",
-    "platform_owners",
+    "platform_owner",
     "refuse_unless_caller",
     "refuse_unless_session",
     "refuse_unless_sessions_module",
