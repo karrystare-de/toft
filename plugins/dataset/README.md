@@ -138,10 +138,14 @@ level = "warn"
 
 A `sql` rule sees only the checked table, as `data`, and the relationship targets of the same
 check, as `__to_0`, `__to_1`, ... in the order the rules name them. It is one SELECT, in a
-sandbox: no file, no extension, no other table. An `expect` expression uses columns, numbers,
-text, `None` (`x == None` is SQL's `IS NULL`), comparisons, `and`, `or`, `not`, arithmetic
-and the functions `trim`, `upper`, `lower`, `substr`, `concat`, `coalesce`, `cast`,
-`parse_date`, `nullif` and `round`. A bad expression is `EXPRESSION_INVALID`, naming the
+sandbox: no file, no extension, no other table.
+
+An `expect` expression is comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, one per pair of
+operands) joined by `and`, `or` and `not`; a boolean column or call alone works too. An
+operand is a column, text, a number (`-` only before one), `None` (`x == None` is SQL's
+`IS NULL`) or a call to `trim`, `upper`, `lower`, `substr`, `concat`, `coalesce`,
+`cast(x, 'decimal(12,2)')`, `parse_date(x, '%Y%m%d')`, `nullif` or `round`. There is no
+arithmetic (`id + 1` is refused). A bad expression is `EXPRESSION_INVALID`, naming the
 functions or the close column names.
 
 **Verdicts.** A check returns one verdict per rule: `passed`, `violations` and up to

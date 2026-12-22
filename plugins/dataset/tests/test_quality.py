@@ -494,6 +494,13 @@ def test_bad_rule_shapes(t):
     assert "rule 1 (expect)" in function.message and "coalesce" in function.hint
 
 
+@pytest.mark.parametrize("expr", ["id + 1 > 0", "id * 2 == 4", "-id < 0"])
+def test_an_expect_expression_has_no_arithmetic(t, expr):
+    """As the README says: comparisons over columns, literals and the listed calls."""
+    e = error(check(t, rules=[{"type": "expect", "expr": expr}]))
+    assert e.code == "EXPRESSION_INVALID" and "coalesce" in e.hint
+
+
 def test_check_without_rules_says_how_to_give_them(t):
     e = error(check(t))
     assert (e.code, e.category) == ("RULES_REQUIRED", ErrorCategory.INVALID_INPUT)
