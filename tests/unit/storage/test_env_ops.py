@@ -1461,7 +1461,9 @@ def test_env_spawn_of_a_job_logs_its_stderr_and_names_it_for_any_process(d, uv, 
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
     temp = temp_scope(d)
-    code = "import sys; print('job says hi', file=sys.stderr); print('out')"
+    # it waits for stdin's end, as a worker waits for its ticket: it still runs when the report
+    # reads its start time (a process already ended has none to read)
+    code = "import sys; print('job says hi', file=sys.stderr); sys.stdin.read(); print('out')"
     res = rt(d, "env_spawn", scope=DEV, argv=["-c", code], temp=temp, outlives_main=True)
     got = ok(res)
     out, errs = res.value.communicate(timeout=60)
