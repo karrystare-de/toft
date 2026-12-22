@@ -172,6 +172,17 @@ def test_off_a_terminal_a_download_of_rows_names_the_to_name_flag(cli, profiles,
     assert code == 2 and error["code"] == "INVALID_PARAMS" and "--to-name" in error["hint"]
 
 
+def test_a_download_named_as_another_format_says_what_to_type(cli, profiles, many):
+    assert cli("storage", "create", "exports")[0] == 0
+    words = ["--json", "db", "download", "local", "--sql", BY_ID, "--to-scope", "exports"]
+    code, out, _ = cli(*words, "--to-name", "orders.csv")
+    (error,) = json.loads(out)["errors"]
+    assert code == 2 and error["code"] == "INVALID_PARAMS"
+    assert "--format csv" in error["hint"] and "orders.parquet" in error["hint"]
+    assert cli(*words, "--to-name", "orders.csv", "--format", "csv")[0] == 0
+    assert cli(*words, "--to-name", "orders.parquet")[0] == 0
+
+
 @pytest.mark.parametrize("op", ["fetch-one", "fetch-many", "fetch-all", "download"])
 def test_the_help_of_a_query_names_its_binds_and_a_cursor_value(cli, capsys, op):
     with pytest.raises(SystemExit) as done:
