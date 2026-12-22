@@ -42,6 +42,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import LONG_PATHS_HINT, path_too_long
 from toft.core.scoped_paths import HeldFolders, ScopedPath
 from toft.core.sizes import human_size
+from toft.dispatch.files import disk_full
 from toft_files import reading
 from toft_files.listing import (
     FROM_ELSEWHERE,
@@ -57,7 +58,6 @@ from toft_files.listing import (
 )
 from toft_files.reading import unreadable
 from toft_files.sources import Input
-from toft_files.writing import disk_full
 
 MAX_COUNTED = 100_000  # the members show counts; an archive of more is not listed
 CHUNK = 2**20  # bytes copied at a time, and the most a tar's header may ask for

@@ -28,15 +28,17 @@ from __future__ import annotations
 
 import codecs
 import dataclasses
+import errno
 import re
 import string
 import sys
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
+from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, get_args
 
 from toft.core.classification import Classification
 from toft.core.config import Config, field_default
@@ -1012,6 +1014,29 @@ def staging_file(request: Request, name: str) -> ScopedPath:
     place: `name` made safe (`safe_name`), writable, in the call's temp scope. Give each
     file of a call a name of its own. NOT_PLANNED outside a planned call."""
     return temp_scope(_temp_of(request), writable=True) / safe_name(name)
+
+
+@contextmanager
+def onto_disk(staged: ScopedPath, name: str | None = None) -> Iterator[IO[bytes]]:
+    """`staged`, a file in the call's temp scope, open to write; a full disk is DISK_FULL,
+    naming the file (`name`: what the caller calls it, when that is not its own)."""
+    try:
+        with staged.open("wb") as sink:
+            yield sink
+    except OSError as exc:
+        if exc.errno != errno.ENOSPC:
+            raise
+        raise disk_full(staged.name if name is None else name) from None
+
+
+def disk_full(name: str) -> HandlerError:
+    """DISK_FULL: the disk filled up while a call made `name` in its temp scope."""
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "DISK_FULL",
+        f"the disk filled up while writing {name}, which was not kept",
+        "Free space on the disk that holds TOFT_HOME, then try again.",
+    )
 
 
 def _temp_of(request: Request) -> str:

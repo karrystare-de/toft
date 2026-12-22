@@ -25,6 +25,7 @@ place, to fail a move or to make what came meanwhile.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -40,6 +41,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import validate_tenant_name
 from toft.core.params import Params
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import read_tenants, toft_home
 from toft.dispatch import (
     Delivery,
@@ -265,6 +267,36 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
             _real(source, target, *args, **kwargs)
 
         monkeypatch.setattr(os, call, move)
+
+
+def fill_disk(monkeypatch: Any, ends: str = "") -> None:
+    """From now on every write to a file toft opened to write, and whose name ends in `ends`,
+    fails as on a full disk (ENOSPC)."""
+
+    class Full:
+        def __init__(self, real: Any) -> None:
+            self.real = real
+
+        def write(self, data: Any) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self.real, name)
+
+        def __enter__(self) -> Any:
+            self.real.__enter__()
+            return self
+
+        def __exit__(self, *exc: Any) -> Any:
+            return self.real.__exit__(*exc)
+
+    real_open = ScopedPath.open
+
+    def full(self: ScopedPath, mode: str = "r", **more: Any) -> Any:
+        file = real_open(self, mode, **more)
+        return Full(file) if "w" in mode and self.name.endswith(ends) else file
+
+    monkeypatch.setattr(ScopedPath, "open", full)
 
 
 def held_open() -> PermissionError:
@@ -500,9 +532,6 @@ class _BoxFetch(FetchHandler):
     module = "remote"
     source_cls = BoxFetchParams
     box: ClassVar[RemoteBox]
-
-    def batches(self, params: BoxFetchParams, context: HandlerContext) -> Iterator[Any]:
-        raise AssertionError("a shortcut's file is read by files.fetch_*")
 
     @classmethod
     def remote_file(cls, params: BoxFetchParams) -> RemoteFile:
