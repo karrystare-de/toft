@@ -19,6 +19,7 @@ from toft.core.config import (
     Config,
     as_declared,
     field_choices,
+    field_default,
     field_types,
     fix_hint,
     is_choice,
@@ -138,9 +139,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
         if f.metadata.get("internal"):
             continue
         ann = hints[f.name]
-        default = None if f.default is dataclasses.MISSING else f.default
-        if f.default_factory is not dataclasses.MISSING:
-            default = f.default_factory()
+        default = None if required(f) else field_default(f)
         out.append(
             FieldInfo(
                 name=f.name,

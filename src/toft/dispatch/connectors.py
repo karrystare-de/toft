@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from toft.core.config import ConnectorConfig, field_types, required, type_text
+from toft.core.config import ConnectorConfig, field_default, field_types, required, type_text
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, Outcome, Request
@@ -75,14 +75,11 @@ def describe_config(cls: type[ConnectorConfig]) -> list[dict[str, Any]]:
     hints = field_types(cls)
     out = []
     for f in dataclasses.fields(cls):
-        default = f.default
-        if f.default_factory is not dataclasses.MISSING:
-            default = f.default_factory()
         out.append(
             {
                 "name": f.name,
                 "type": type_text(hints[f.name]),
-                "default": None if default is dataclasses.MISSING else default,
+                "default": None if required(f) else field_default(f),
                 "help": f.metadata.get("help", ""),
             }
         )

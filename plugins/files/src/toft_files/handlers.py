@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from toft.contracts import Issue
 from toft.core.checkout import feature_text
 from toft.core.classification import Classification
-from toft.core.config import Config
+from toft.core.config import Config, field_default
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, HandlerContext
 from toft.dispatch.fetch import Ask, Asking
@@ -174,16 +174,8 @@ def _changed(options: Config | None) -> dict[str, Any]:
     return {
         f.name: to_json(getattr(options, f.name), f"the option {f.name}")
         for f in dataclasses.fields(options)
-        if getattr(options, f.name) != _default(f)
+        if getattr(options, f.name) != field_default(f)
     }
-
-
-def _default(f: dataclasses.Field[Any]) -> Any:
-    if f.default is not dataclasses.MISSING:
-        return f.default
-    if f.default_factory is not dataclasses.MISSING:
-        return f.default_factory()
-    return dataclasses.MISSING  # required: never equal to a value given
 
 
 HANDLERS = Read.verbs()
