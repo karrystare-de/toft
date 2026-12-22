@@ -14,8 +14,7 @@ import pytest
 
 from toft.artifacts.owners import Register
 from toft.core import catalog as core_catalog
-from toft.dispatch import Outcome, Request
-from toft.testing import SlowDisk, inline_session
+from toft.testing import SlowDisk, act_before, inline_session
 from toft_pipeline.catalog import PipelineCatalog
 
 from .conftest import ok, refused, save
@@ -25,23 +24,19 @@ from .test_saved_processes import SESSION, finish, start
 PROCESSES = 4
 FLUSH = 0.2  # seconds: four saves that hold the lock for 18 flushes each wait past its 5 s
 
-# Its disk is slow from the start; its session opens, and once every process has one it saves.
+# Its session opens on a disk that is still quick; once every process has one, each saves.
 SLOW_SAVER = (
     SESSION
     + """
-from toft.testing import SlowDisk
+from toft.testing import SlowDisk, wait_for_all
 
-folder, me, count = Path(sys.argv[2]), sys.argv[3], int(sys.argv[4])
+folder, me, count, seconds = Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]), float(sys.argv[5])
+disk = SlowDisk()
 with inline_session() as s:
-    disk = SlowDisk(float(sys.argv[5]))
-    (folder / me).touch()
-    deadline = time.monotonic() + 120
-    while len(list(folder.iterdir())) < count:
-        if time.monotonic() > deadline:
-            sys.exit("waited 120 s for the other processes")
-        time.sleep(0.001)
+    wait_for_all(folder, me, count)
+    disk.seconds, before = seconds, disk.flushes
     result = s.dispatch("pipeline.save", document=document(f"p{me}"))
-print(json.dumps([[e.code for e in result.errors], disk.flushes]))
+    print(json.dumps([[e.code for e in result.errors], disk.flushes - before]))
 """
 )
 
@@ -73,41 +68,18 @@ def test_a_save_holds_its_lock_for_its_own_flushes_only(s, monkeypatch):
 # -- another call between two steps ---------------------------------------------------------------
 
 
-def before_registering(monkeypatch: pytest.MonkeyPatch, act: Callable[[], Any]) -> None:
-    """Run `act` once, when a save found no pipeline of its name and is about to make one."""
-    real, waiting = Register.on_handle, [act]
-
-    def on_handle(self: Register, request: Request) -> Outcome:
-        if waiting:
-            waiting.pop()()
-        return real(self, request)
-
-    monkeypatch.setattr(Register, "on_handle", on_handle)
-
-
-def around_the_lock(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    before: Callable[[], Any] | None = None,
-    failed: Callable[[], Any] | None = None,
-) -> None:
-    """Run `before` once, when a save has its artifact and no lock yet; and `failed` once, when
-    a change to the catalog failed and its lock was just let go."""
-    real = PipelineCatalog.transaction
-    todo = {"before": before, "failed": failed}
-
-    def act(when: str) -> None:
-        if (one := todo.pop(when, None)) is not None:
-            one()
+def after_a_failure(monkeypatch: pytest.MonkeyPatch, act: Callable[[], Any]) -> None:
+    """Run `act` once, when a change to the catalog has failed and its lock was just let go."""
+    real, waiting = PipelineCatalog.transaction, [act]
 
     @contextmanager
     def transaction(self: PipelineCatalog) -> Iterator[None]:
-        act("before")
         try:
             with real(self):
                 yield
         except BaseException:
-            act("failed")
+            if waiting:
+                waiting.pop()()
             raise
 
     monkeypatch.setattr(PipelineCatalog, "transaction", transaction)
@@ -134,7 +106,10 @@ def pipelines(s: Any) -> list[tuple[str, str]]:
 def test_a_first_save_that_finds_the_name_taken_uses_the_pipeline_that_is_there(s, monkeypatch):
     theirs: list[dict[str, Any]] = []
     with inline_session() as other:
-        before_registering(monkeypatch, lambda: theirs.append(save(other, expr="amount > 2")))
+        act_before(
+            monkeypatch, Register, "on_handle",
+            lambda: theirs.append(save(other, expr="amount > 2")),
+        )  # fmt: skip
         mine = save(s, expr="amount > 1")
     assert (theirs[0]["rev"], mine["rev"]) == (1, 2) and mine["id"] == theirs[0]["id"]
     assert pipelines(s) == [("orders", "active")]
@@ -144,8 +119,10 @@ def test_a_first_save_that_finds_the_name_taken_uses_the_pipeline_that_is_there(
 def test_a_save_finds_the_pipeline_that_took_the_name_by_a_rename(s, monkeypatch):
     made = save(s, "sales")
     with inline_session() as other:
-        renamed = lambda: ok(other.dispatch("pipeline.rename", name="sales", to="orders"))  # noqa: E731
-        before_registering(monkeypatch, renamed)
+        act_before(
+            monkeypatch, Register, "on_handle",
+            lambda: ok(other.dispatch("pipeline.rename", name="sales", to="orders")),
+        )  # fmt: skip
         kept = save(s, "orders", expr="amount > 2")
     assert (kept["id"], kept["rev"]) == (made["id"], 2)
     assert pipelines(s) == [("orders", "active")]
@@ -158,7 +135,7 @@ def test_another_save_completes_the_pipeline_a_first_save_failed_to_keep(s, monk
     theirs: list[dict[str, Any]] = []
     stop_the_next_keep(monkeypatch, stopped)
     with inline_session() as other:
-        around_the_lock(monkeypatch, failed=lambda: theirs.append(save(other, expr="amount > 2")))
+        after_a_failure(monkeypatch, lambda: theirs.append(save(other, expr="amount > 2")))
         if isinstance(stopped, KeyboardInterrupt):
             with pytest.raises(KeyboardInterrupt):
                 s.dispatch("pipeline.save", document=document())
@@ -175,8 +152,10 @@ def test_a_failed_save_leaves_the_name_it_was_given_meanwhile(s, monkeypatch):
     new name completes it."""
     stop_the_next_keep(monkeypatch, KeyboardInterrupt())
     with inline_session() as other:
-        renamed = lambda: ok(other.dispatch("pipeline.rename", name="orders", to="sales"))  # noqa: E731
-        around_the_lock(monkeypatch, before=renamed)
+        act_before(
+            monkeypatch, PipelineCatalog, "transaction",
+            lambda: ok(other.dispatch("pipeline.rename", name="orders", to="sales")),
+        )  # fmt: skip
         with pytest.raises(KeyboardInterrupt):
             s.dispatch("pipeline.save", document=document())
     assert pipelines(s) == [("sales", "active")]
@@ -197,7 +176,7 @@ def test_a_pipeline_renamed_or_archived_while_it_is_saved_keeps_the_revision(s, 
             id_ = ok(other.dispatch("pipeline.rename", name="orders", to="sales"))["id"]
             ok(other.dispatch("artifacts.set_status", id=id_, status="archived"))
 
-        around_the_lock(monkeypatch, before=renamed_then_archived)
+        act_before(monkeypatch, PipelineCatalog, "transaction", renamed_then_archived)
         kept = save(s)
     assert pipelines(s) == [("sales", "archived")]
     refused(s.dispatch("pipeline.load", name="orders"), "PIPELINE_NOT_FOUND")

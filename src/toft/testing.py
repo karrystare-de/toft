@@ -19,12 +19,13 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 `RemoteBox` is a plugin with files somewhere else, for tests of a download and a shortcut, and
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
-place, to fail a move or to make what came meanwhile. `ArrowHeld` says how much Arrow held
+place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
+called, as another process may. `ArrowHeld` says how much Arrow held
 while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C while
 one runs. `SlowDisk` makes each flush of a catalog take long, and counts those one lock is held
-for. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
-`http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
-certificate from `server_certificate`.
+for; `wait_for_all` lets a test's processes start at once. `FakeServer` answers a plugin's HTTP
+requests (`toft.dispatch.http`) with `http_answer`s, and keeps what was sent; a server a test
+really runs on 127.0.0.1 takes its certificate from `server_certificate`.
 """
 
 from __future__ import annotations
@@ -289,6 +290,30 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
             _real(source, target, *args, **kwargs)
 
         monkeypatch.setattr(os, call, move)
+
+
+def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any]) -> None:
+    """Run `act` once, right before the next call of `cls`'s `method`: what another process may
+    do between two steps of the call under test."""
+    real, waiting = getattr(cls, method), [act]
+
+    def acting(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if waiting:
+            waiting.pop()()  # taken off first: `act` may call the method itself
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(cls, method, acting)
+
+
+def wait_for_all(folder: Path, me: str, count: int) -> None:
+    """Wait in process `me` until each of `count` processes of a test is here: a file of each
+    one's name is in `folder`."""
+    (folder / me).touch()
+    deadline = time.monotonic() + 120  # seconds: a loaded machine starts Python slowly
+    while len(list(folder.iterdir())) < count:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"waited 120 s for the {count} processes of the test")
+        time.sleep(0.001)
 
 
 class Stopped:

@@ -4,6 +4,7 @@ taken, and how status and stage move together)."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any, ClassVar
 
 from toft.artifacts.catalog import OWNER, ArtifactCatalog, ArtifactRow, Journal, LinkRow, now
@@ -63,7 +64,8 @@ class ArtifactsHandler(Handler):
         levels = Levels(tenant, own)
         try:
             if self.undoable:
-                report = self.kept(levels, request)
+                params = self.looked_up(levels, request.params)  # before the catalog is locked
+                report = self.kept(levels, dataclasses.replace(request, params=params))
             else:
                 report = self.run(levels, request.params, request)
         finally:
@@ -75,6 +77,11 @@ class ArtifactsHandler(Handler):
         touched = (report["id"],) if self.touches and "id" in report else ()
         status = Status.PARTIAL if errors else Status.SUCCESS
         return Outcome(status, report, warnings, errors, artifacts=touched)
+
+    def looked_up(self, levels: Levels, params: Any) -> Any:
+        """`params` with what `run` needs of another module looked up. `kept` holds the catalog's
+        lock over `run`, so an undoable operation's `run` dispatches nothing."""
+        return params
 
     def kept(self, levels: Levels, r: Request) -> Report:
         """`run` in one transaction, with what it replaced: its report's `undo` is the run id
