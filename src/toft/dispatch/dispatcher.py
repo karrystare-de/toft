@@ -81,6 +81,7 @@ from typing import Any, Literal, Protocol, get_args
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.contracts.result import failed_without_error
+from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
@@ -240,7 +241,8 @@ class _Frame:
     unrecorded call that no recorded one holds). `owns_log`: this run keeps the log.
     `quiet`: a read with recording off (`Dispatcher.read`), whose reads are not recorded
     either. `started`: when the last recorded run started. `applied`: the runs whose runtime result
-    was applied in this call (`record_imported`), so none is applied twice."""
+    was applied in this call (`record_imported`), so none is applied twice. `operation`: the last
+    run's; "" for a finished job, whose result main applies."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
@@ -249,6 +251,7 @@ class _Frame:
     quiet: bool = False
     started: datetime | None = None
     applied: set[str] = field(default_factory=set, compare=False)
+    operation: str = ""
 
     def log(self) -> RunLog | None:
         """The call's log, for the run that keeps it."""
@@ -673,7 +676,10 @@ class Dispatcher:
         quiet = (quiet or (outer is not None and outer.quiet)) and cls.reads_only
         if not cls.recorded or ticket_call or quiet:
             started = outer.started if outer else None
-            frame = _Frame((*runs, run_id), recorded, capture, quiet=quiet, started=started)
+            frame = _Frame(
+                (*runs, run_id), recorded, capture, quiet=quiet, started=started,
+                operation=operation,
+            )  # fmt: skip
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
@@ -686,8 +692,9 @@ class Dispatcher:
         call.add_secrets(secret_values(params))
         started = _now()
         frame = _Frame(
-            (*runs, run_id), (*recorded, run_id), call, owns_log=capture is None, started=started
-        )
+            (*runs, run_id), (*recorded, run_id), call, owns_log=capture is None, started=started,
+            operation=operation,
+        )  # fmt: skip
         start = RunStart(
             run_id=run_id,
             operation=operation,
@@ -840,7 +847,7 @@ class Dispatcher:
         """Run `operation` as a child of the run in progress, with `caller` set to the module
         of `context`: what `HandlerContext.dispatch` calls. Only a context this Dispatcher
         gave a handler or its executor is taken, so no caller can be forged; any other is
-        NOT_A_HANDLER_CONTEXT. Never raises a HandlerError."""
+        NOT_A_HANDLER_CONTEXT. Raises no HandlerError but DISPATCH_IN_TRANSACTION."""
         return self._child(context, context.module, operation, value, params)
 
     def dispatch_for(
@@ -855,7 +862,7 @@ class Dispatcher:
         """Run `operation` as a child of the run in progress, with `caller` set to `module`:
         the executor's module acting for a plugin (applying the writes its job asked for).
         What `HandlerContext.dispatch_for` calls. Only the module that provides the executor
-        may; any other is NOT_EXECUTOR. Never raises a HandlerError."""
+        may; any other is NOT_EXECUTOR. Raises as `dispatch_child` does."""
         holder = self.executor_module()
         if context.module != holder:
             return _failed(new_id(), operation, _not_executor(context.module, module, holder))
@@ -869,9 +876,20 @@ class Dispatcher:
         value: Any,
         params: dict[str, Any],
     ) -> ExecutionResult:
-        """Run a child call as `caller`, if `context` is one this Dispatcher gave out."""
+        """Run a child call as `caller`, if `context` is one this Dispatcher gave out.
+        DISPATCH_IN_TRANSACTION, raised so that no caller takes it for a failed child, while its
+        thread holds a catalog's lock."""
         if not self._gave(context):
             return _failed(new_id(), operation, _not_a_handler_context(context.module))
+        held = held_catalog()
+        if held is not None:
+            frame = self._frame_of(context)
+            by = frame.operation if frame is not None else ""
+            raise _in_transaction(
+                by or f"the {context.module} module",
+                operation if operation in self._ops else "another operation",  # any text at all
+                held,
+            )
         own = self._frame.get()
         # a thread the handler started has no call of its own: it acts in its module's
         frame = own if own is not None else self._frame_of(context)
@@ -1868,6 +1886,16 @@ def _record_invalid(why: str) -> HandlerError:
         "RUN_RECORD_INVALID",
         f"a run the runtime sent back was not recorded: {why}",
         f"The runtime is not running toft's worker as it should; fix it: {doctor_hint(None)}.",
+    )
+
+
+def _in_transaction(by: str, operation: str, catalog: str) -> HandlerError:
+    return _internal(
+        "DISPATCH_IN_TRANSACTION",
+        f"{by} called {operation} inside a transaction of {catalog}",
+        "A bug in toft or a plugin: report it. An operation writes to catalogs of its own, and "
+        "every process that writes to this one waits meanwhile, so call it before the "
+        "transaction, or after it.",
     )
 
 
