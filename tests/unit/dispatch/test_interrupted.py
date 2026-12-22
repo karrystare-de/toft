@@ -1,0 +1,240 @@
+"""Ctrl-C at every step of a call: each run it started ends in history, `cancelled` when it was
+stopped, however often it is pressed; and the call ends in KeyboardInterrupt."""
+
+from __future__ import annotations
+
+import itertools
+import signal
+from collections.abc import Callable, Iterator
+
+import pyarrow as pa
+import pytest
+
+from toft.core.config import ModuleConfig
+from toft.dispatch import (
+    Dispatcher,
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    ModuleSpec,
+    Outcome,
+    cancelled_run,
+)
+from toft.runs.catalog import RunHistory
+from toft.testing import Steps, ctrl_c_at, inline_session
+
+STOPPED: list[str] = []  # the calls that Ctrl-C has stopped
+
+
+class Fine(Handler):
+    """Does its work."""
+
+    name = "p.fine"
+    module = "p"
+    safety_tier = "S0"
+
+    def on_handle(self, request):
+        return Outcome()
+
+
+class Stop(Fine):
+    """Is stopped half way."""
+
+    name = "p.stop"
+
+    def on_handle(self, request):
+        STOPPED.append(request.run_id)
+        signal.raise_signal(signal.SIGINT)
+        raise AssertionError("Ctrl-C did not stop it")
+
+
+class Parent(Fine):
+    """Its second child is stopped, or none."""
+
+    name = "p.parent"
+
+    def on_handle(self, request):
+        self.context.dispatch("p.fine")
+        return Outcome()
+
+
+class StoppedParent(Fine):
+    """Its second child is stopped."""
+
+    name = "p.stopped_parent"
+
+    def on_handle(self, request):
+        self.context.dispatch("p.fine")
+        self.context.dispatch("p.stop")
+        raise AssertionError("Ctrl-C did not stop it")
+
+
+OPEN: list[int] = []  # the sources that are read and not closed
+
+
+class Rows(FetchHandler):
+    """Three rows, read in main."""
+
+    module = "rows"
+    runs_in = "main"
+
+    def batches(self, params, context):
+        OPEN.append(1)
+        try:
+            for i in range(3):
+                yield pa.record_batch({"id": pa.array([i])})
+        finally:
+            del OPEN[-1:]
+
+
+@pytest.fixture
+def d(tenant, store) -> Dispatcher:
+    made = Dispatcher(tenant, {}, store)
+    made.register(ModuleSpec("p", ModuleConfig, (Fine, Stop, Parent, StoppedParent)))
+    made.register(ModuleSpec("rows", FetchConfig, Rows.verbs()))
+    for operation in ("p.fine", "p.parent"):  # their handlers are started
+        made.dispatch(operation)
+    return made
+
+
+def each_step(call: Callable[[], object], *, once: bool, after: bool) -> Iterator[Steps]:
+    """Run `call` for each of its steps, with Ctrl-C pressed at it (`once`), or at it and at all
+    that come after. `after`: only the steps since Ctrl-C stopped it are counted."""
+    for step in itertools.count():
+        STOPPED.clear()
+        steps = itertools.count()
+
+        def at(steps=steps, step=step) -> bool:
+            if after and not STOPPED:
+                return False
+            taken = next(steps)
+            return taken == step if once else taken >= step
+
+        with ctrl_c_at(at) as got:
+            call()
+        if not got.pressed:
+            assert step > 10  # it has that many, so they were tried
+            return
+        assert got.stopped, got.pressed
+        yield got
+
+
+def ends(store) -> list[tuple[str, str]]:
+    """How each run started since the last look ended, the outermost first."""
+    ended = {event[1]: event[0] for event in store.events if event[0] != "started"}
+    found = [(e[2], ended.get(e[1], "running")) for e in store.events if e[0] == "started"]
+    store.events.clear()
+    return found
+
+
+@pytest.mark.parametrize("once", [True, False])
+def test_a_press_at_any_step_leaves_no_run_running(d, store, once):
+    ends(store)
+    for got in each_step(lambda: d.dispatch("p.parent"), once=once, after=False):
+        assert all(end in ("finished", "cancelled") for _, end in ends(store)), got.pressed
+        d.dispatch("p.fine")
+        assert store.started_runs[-1]["parent_run_id"] is None  # nothing of the call is left
+        ends(store)
+
+
+@pytest.mark.parametrize("once", [True, False])
+@pytest.mark.parametrize("operation", ["p.stop", "p.stopped_parent"])
+def test_more_presses_at_any_step_leave_it_cancelled(d, store, operation, once):
+    """The run and the child that Ctrl-C stopped; the child that was done is finished."""
+    expected = {
+        "p.stop": [("p.stop", "cancelled")],
+        "p.stopped_parent": [
+            ("p.stopped_parent", "cancelled"),
+            ("p.fine", "finished"),
+            ("p.stop", "cancelled"),
+        ],
+    }[operation]
+    ends(store)
+    for got in each_step(lambda: d.dispatch(operation), once=once, after=True):
+        assert ends(store) == expected, got.pressed
+        d.dispatch("p.fine")
+        assert store.started_runs[-1]["parent_run_id"] is None
+        ends(store)
+
+
+@pytest.mark.parametrize("once", [True, False])
+@pytest.mark.parametrize("step", ["next_batch", "close_cursor"])
+def test_a_press_at_any_step_of_a_cursor_leaves_it_open_or_ended(d, store, step, once):
+    """A batch's cursor stays when the press came after it; a close always ends it."""
+    opened: list[str] = []
+
+    def call() -> None:
+        getattr(d, step)(opened[-1])
+
+    OPEN.clear()
+    opened.append(d.dispatch("rows.fetch_many", size=1).run_id)
+    for got in each_step(call, once=once, after=False):
+        (run,) = [end for name, end in ends(store) if name == "rows.fetch_many"]
+        still = d.has_cursor(opened[-1])
+        assert (run == "running") == still, got.pressed
+        if once:  # its source is closed with it; closing one can be stopped, by more presses
+            assert len(OPEN) == still, got.pressed
+        if still:
+            d.close_cursor(opened[-1])
+        ends(store)
+        OPEN.clear()
+        opened.append(d.dispatch("rows.fetch_many", size=1).run_id)
+
+
+class Far(Fine):
+    """Runs in a runtime, with a child there."""
+
+    name = "far.parent"
+    module = "far"
+    runs_in = "runtime"
+
+    @classmethod
+    def plan(cls, params, planner):
+        planner.child("far.child")
+
+    def on_handle(self, request):
+        self.context.dispatch("far.child")
+        return Outcome()
+
+
+class FarChild(Fine):
+    """What it runs there."""
+
+    name = "far.child"
+    module = "far"
+    runs_in = "runtime"
+
+
+def test_a_press_as_main_records_a_runtime_s_runs_leaves_none_running(monkeypatch):
+    """They came with its result: each is started and ended in main's history at once."""
+    real = RunHistory.started
+
+    def started(self, run) -> None:
+        real(self, run)
+        if run.operation == "far.child":
+            signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(RunHistory, "started", started)
+    far = ModuleSpec("far", ModuleConfig, (Far, FarChild))
+    with inline_session(modules=(far,)) as s:
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("far.parent")
+        runs = s.dispatch("runs.list", all=True, module="far").raise_for_error().report["runs"]
+    assert {(r["operation"], r["status"]) for r in runs} == {
+        ("far.parent", "cancelled"),
+        ("far.child", "success"),
+    }
+
+
+def test_it_names_the_run_however_often_it_is_pressed(d, store):
+    """The CLI says which run it stopped."""
+
+    def pressed_again(self, run_id, reason, **_kept):
+        signal.raise_signal(signal.SIGINT)
+        type(store).cancelled(self, run_id, reason)
+
+    store.cancelled = pressed_again.__get__(store)
+    with pytest.raises(KeyboardInterrupt) as stopped:
+        d.dispatch("p.stopped_parent")
+    outermost = next(r for r in store.started_runs if r["operation"] == "p.stopped_parent")
+    assert cancelled_run(stopped.value) == outermost["run_id"]
