@@ -33,7 +33,6 @@ from toft_dataset import handlers
 from toft_dataset.configs import DatasetConfig
 
 from .conftest import (
-    LOCK,
     UNIQUE,
     as_json,
     contract,
@@ -110,6 +109,7 @@ class FeedParams(Params):
 
 
 BEFORE_WRITE: list[Callable[[], None]] = []
+MID_WRITE: list[Callable[[], None]] = []  # and between the first batch and the second
 
 
 class Feed(Handler):
@@ -133,6 +133,8 @@ class Feed(Handler):
 
         def batches() -> Iterator[pa.RecordBatch]:
             for start in (0, 3):
+                for step in MID_WRITE if start else ():
+                    step()
                 rows = [r | {"id": start + r["id"]} for r in orders(3).to_pylist()]
                 yield pa.RecordBatch.from_pylist(rows, schema=schema)
 
@@ -441,7 +443,7 @@ def test_a_job_s_write_keeps_the_table_s_contract(kept, in_runtime):
     assert e.message == "1 contract rule failed on sales.orders: rule 1 (unique): 2 violations"
     assert res.report["written"]["verdicts"][0]["violations"] == 2
     assert (res.metrics["rows"], res.metrics["failed"]) == (6, 1)
-    assert shown(kept)["version"] == 0 and not (lake_folder(kept) / "orders" / LOCK).exists()
+    assert shown(kept)["version"] == 0
     res = ok(kept.dispatch("feeder.fetch_all", to="sales.orders", mode="overwrite"))
     assert res.report["written"]["verdicts"][0]["passed"] is True
     assert (res.metrics["rows"], res.metrics["rules"], res.metrics["failed"]) == (6, 1, 0)

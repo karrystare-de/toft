@@ -278,6 +278,10 @@ class ContractParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class ContractRulesParams(Params):
     table: str = field(metadata={"help": f"{_TABLE}, without a version."})
+    lake_id: str = field(metadata={"help": "Its lake's scope id."})
+    stamp: str | None = field(
+        default=None, metadata={"help": "The contract's stamp, as a write found it."}
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

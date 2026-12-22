@@ -15,17 +15,15 @@ import pytest
 
 from toft.contracts import Status
 from toft.core import locks
-from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.scoped_paths import ScopedPath
+from toft.core.errors import ErrorCategory
 from toft.core.tenant import TenantContext, toft_home
 from toft.testing import folder_link
-from toft_dataset import handlers
+from toft_dataset import handlers, locking
 from toft_dataset.types.delta import tables as delta_tables
 from toft_dataset.types.duckdb import engine
 
 from .conftest import (
     LINK_KINDS,
-    LOCK,
     NOT_NULL,
     UNIQUE,
     annotate,
@@ -40,6 +38,7 @@ from .conftest import (
     own,
     read,
     shown,
+    table_locks,
     with_ids,
     write,
 )
@@ -49,7 +48,8 @@ HINT_SET = "toft dataset contract sales.orders --rules-scope SCOPE --rules-file 
 
 
 def lock_file(s: Any, table: str = "orders") -> Any:
-    return lake_folder(s) / table / LOCK
+    """The table's write lock: one write under a contract at a time."""
+    return table_locks(s, table) / "write.lock"
 
 
 def temp_left(s: Any) -> list[str]:
@@ -153,13 +153,13 @@ def test_a_real_session_checks_a_write_in_main_without_a_runtime(main):
     assert res.report["version"] == 1 and res.report["verdicts"][0]["passed"] is True
 
 
-def test_a_write_to_a_table_with_no_contract_opens_no_duckdb_and_takes_no_lock(t, monkeypatch):
+def test_a_write_with_no_contract_opens_no_duckdb_and_takes_no_write_lock(t, monkeypatch):
     def forbidden(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("a write without a contract reached this")
 
     ok(annotate(t))  # a note alone is no contract
     monkeypatch.setattr(handlers, "duckdb_engine", forbidden)
-    monkeypatch.setattr(delta_tables, "write_lock", forbidden)
+    monkeypatch.setattr(locking, "one_write", forbidden)
     monkeypatch.setattr(delta_tables, "staged", forbidden)
     res = ok(write(t, "sales.orders", orders(2)))
     assert own(res.report) == {
@@ -459,17 +459,17 @@ def test_check_without_rules_or_a_contract_is_rules_required(t):
 
 def test_a_second_write_waits_for_the_first_then_is_table_busy(t, monkeypatch):
     ok(contract(t, rules=UNIQUE))
-    assert delta_tables.LOCK_WAIT_S == 60  # up to a minute
-    monkeypatch.setattr(delta_tables, "LOCK_WAIT_S", 0.2)
+    assert locking.WRITE_WAIT_S == 60  # up to a minute
+    monkeypatch.setattr(locking, "WRITE_WAIT_S", 0.2)
     held = locks.try_lock(lock_file(t))  # another handle: another write, on its way
     try:
         e = error(write(t, "sales.orders", with_ids(5)))
         assert (e.code, e.category) == ("TABLE_BUSY", ErrorCategory.CONFLICT)
-        assert "sales.orders" in e.message
+        assert "sales.orders is being written by another call" in e.message
     finally:
         locks.unlock(held)
     assert shown(t)["version"] == 0 and temp_left(t) == []
-    monkeypatch.setattr(delta_tables, "LOCK_WAIT_S", 60.0)
+    monkeypatch.setattr(locking, "WRITE_WAIT_S", 60.0)
     held = locks.try_lock(lock_file(t))
     waited = threading.Event()
     real = locks.wait_for
@@ -487,33 +487,16 @@ def test_a_second_write_waits_for_the_first_then_is_table_busy(t, monkeypatch):
     assert waited.is_set() and res.report["version"] == 1 and not lock_file(t).exists()
 
 
-def test_a_lock_file_another_write_is_removing_is_waited_for(t, monkeypatch):
-    """Windows gives a file that is being removed a real path outside the lake, so its
-    ScopedPath is refused as one that leads out. It is no link: the next try finds it gone."""
-    ok(contract(t, rules=UNIQUE))
-    refused = [True]
-    real = ScopedPath.os_path_to_write
-
-    def once(self):
-        if self.name == LOCK and refused:
-            refused.pop()
-            raise HandlerError(ErrorCategory.PERMISSION, "PATH_OUTSIDE_SCOPE", "led out", "")
-        return real(self)
-
-    monkeypatch.setattr(ScopedPath, "os_path_to_write", once)
-    assert ok(write(t, "sales.orders", with_ids(5))).report["version"] == 1 and not refused
-
-
 def after_staging(monkeypatch: Any, change: Any) -> None:
     """Make `change()` between the staging of a checked write's rows and its lock: what
     another process does while a slow source is read."""
-    real = delta_tables.write_lock
+    real = locking.one_write
 
-    def changed(found: Any, **kwargs: Any) -> Any:
+    def changed(found: Any) -> Any:
         change()
-        return real(found, **kwargs)
+        return real(found)
 
-    monkeypatch.setattr(delta_tables, "write_lock", changed)
+    monkeypatch.setattr(locking, "one_write", changed)
 
 
 def test_a_table_another_writer_changed_meanwhile_has_its_schema_compared_again(t, monkeypatch):
@@ -539,32 +522,8 @@ def test_a_table_another_writer_changed_meanwhile_has_its_schema_compared_again(
     assert not lock_file(t).exists()
 
 
-def test_a_contract_set_while_a_checked_write_waits_is_the_one_it_keeps(t, monkeypatch):
-    """In main the contract is read again under the lock."""
-    ok(contract(t, rules=[{"type": "row_count", "min": 1}]))
-    after_staging(monkeypatch, lambda: ok(contract(t, rules=UNIQUE)))
-    res = write(t, "sales.orders", with_ids(1))
-    assert error(res).code == "CONTRACT_FAILED" and res.report["verdicts"][0]["type"] == "unique"
-
-
-def test_a_contract_cleared_while_a_checked_write_waits_still_holds_for_it(t, monkeypatch):
-    ok(contract(t, rules=UNIQUE))
-    after_staging(monkeypatch, lambda: ok(contract(t, clear=True)))
-    assert error(write(t, "sales.orders", with_ids(1))).code == "CONTRACT_FAILED"
-
-
-def test_a_table_dropped_while_its_checked_write_runs_is_table_gone(t, monkeypatch):
-    """Writing on would make a new table in its place, without the dropped one's contract."""
-    ok(contract(t, rules=UNIQUE))
-    after_staging(monkeypatch, lambda: ok(t.dispatch("dataset.drop", table="sales.orders")))
-    e = error(write(t, "sales.orders", with_ids(5)))
-    assert (e.code, e.category) == ("TABLE_GONE", ErrorCategory.CONFLICT)
-    assert "nothing was written" in e.message and "toft dataset restore" in e.hint
-    assert not (lake_folder(t) / "orders").exists() and temp_left(t) == []
-
-
 def test_a_table_removed_while_its_contract_is_checked_is_table_gone(t, monkeypatch):
-    """toft's own drop waits for the lock; a folder removed by hand does not."""
+    """toft's own drop waits for the write; a folder removed by hand does not."""
     ok(contract(t, rules=UNIQUE))
     folder, real = lake_folder(t) / "orders", engine.contract
 
@@ -594,10 +553,10 @@ def test_a_file_where_the_table_was_refuses_a_checked_write_by_its_type(t):
     ok(contract(t, rules=UNIQUE))
     folder = lake_folder(t) / "orders"
     folder.rename(lake_folder(t).parent / "moved")
-    folder.write_text("mine", encoding="utf-8")  # no folder for the table, or its lock
+    folder.write_text("mine", encoding="utf-8")  # no folder for the table
     e = error(write(t, "sales.orders", with_ids(5)))
-    assert (e.code, e.category) == ("TABLE_LOCK_FAILED", ErrorCategory.RESOURCE)
-    assert "FileExistsError" in e.message and str(folder.parent) not in e.message
+    assert (e.code, e.category) == ("TABLE_NOT_WRITTEN", ErrorCategory.EXTERNAL)
+    assert str(folder.parent) not in e.message
     assert folder.read_text(encoding="utf-8") == "mine"
 
 
@@ -611,7 +570,7 @@ def test_a_link_at_the_lock_s_name_is_refused_not_followed(t, tmp_path):
     except OSError:
         pytest.skip("this system lets no test make a file symlink")
     e = error(write(t, "sales.orders", with_ids(5)))
-    assert e.code == "PATH_OUTSIDE_SCOPE" and not outside.exists()
+    assert e.code == "TABLE_LOCK_FAILED" and not outside.exists()
     assert shown(t)["version"] == 0
 
 

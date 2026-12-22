@@ -112,6 +112,11 @@ def lake_folder(s: Session, scope: str = "work/sales") -> Path:
     return Path(s.dispatch("storage.path", scope=scope).raise_for_error().report["path"])
 
 
+def table_locks(s: Session, table: str = "orders") -> Path:
+    """The folder of the table's locks, beside it in the lake."""
+    return lake_folder(s) / "toft.locks" / table
+
+
 def tables(s: Session, **params: Any) -> list[dict[str, Any]]:
     return [dict(row) for row in ok(s.dispatch("dataset.tables", **params)).report["tables"]]
 
@@ -123,7 +128,6 @@ def artifact_ids(s: Session, status: str = "active") -> dict[str, str]:
 
 # Windows has junctions as well as symlinks; a planted link of either kind must be caught
 LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
-LOCK = "_toft_write.lock"  # a table's write lock, in its folder
 UNIQUE = [{"type": "unique", "columns": ["id"]}]
 NOT_NULL = {"type": "not_null", "column": "id"}
 

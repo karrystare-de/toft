@@ -24,7 +24,7 @@ from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import FetchHandler, Handler, HandlerContext, Outcome, Request
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import temp_scope
-from toft_dataset import refs
+from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, contract_unreadable, key_of
 from toft_dataset.params import (
     HistoryParams,
@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 # A value's level is its producer's: an operation that writes its rows says so (fetch_all's
 # to= passes `classification`); a value from the top level is internal.
 VALUE_LEVEL = Classification.INTERNAL
+NOT_GRANTED = "NOT_GRANTED"  # a job's answer to an ask its plan did not make (toft.dispatch)
 
 
 def delta_engine() -> Any:
@@ -114,7 +115,9 @@ class Write(DatasetHandler):
     writes nothing and fails the call with CONTRACT_FAILED, the verdicts in its report
     (`report["verdicts"]`, with sample rows); a failed warn-level rule writes, with a
     CONTRACT_WARNING. A dry run checks the contract too. Such a table takes one write at a
-    time: another waits for the first (TABLE_BUSY after a minute).
+    time: another waits for the first (TABLE_BUSY after a minute). The contract, and the
+    table's place, stay as they are until a write has committed; a job whose contract changed
+    after it was planned is CONTRACT_CHANGED.
 
     The report's `version` is the version the write made (in a dry run, would make); on
     CONTRACT_FAILED it is the table's current version, as nothing was written. Its `created`
@@ -143,7 +146,9 @@ class Write(DatasetHandler):
         ask = Planning(planner)
         found = refs.locate(ask, ref, write=not (planner.dry_run or params.dry_run))
         _allowed_level(params, found)  # before a runtime starts or a row is read
-        contract_of(ask, ref)  # the rules, and their targets' read paths, for the job
+        # the rules and their targets' read paths, for the job, as they are at one moment
+        with locking.unchanged(found) as stamp:
+            contract_of(ask, ref, found.lake_id, stamp=stamp)
         # a write that is a dry run itself registers nothing, so it plans no register
         if refs.artifact_id(ask, ref) is None and not params.dry_run:
             planner.defer("artifacts.register", **_registration(found))
@@ -151,139 +156,203 @@ class Write(DatasetHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: WriteParams = request.params
         ref = _target(p)
-        ask = Locating(self.context)
-        found = refs.locate(ask, ref, write=not p.dry_run)
-        artifact = refs.artifact_id(ask, ref)
+        found = refs.locate(Locating(self.context), ref, write=not p.dry_run)
         delta = delta_engine()
         data = delta.arrow_value(request.value)
         _validate_columns(ref, data)
         override = _allowed_level(p, found)
-        contract = contract_of(ask, ref)  # after the level: a refused write learns no more
-        if contract.rules:
-            return self._checked(request, found, data, contract, artifact, override)
-        batch_rows = self.context.config.write_batch_rows
-        left: tuple[Issue, ...] = ()
-        if p.dry_run:
-            with _scratch(self.context, request, purpose="dry run") as scratch:
-                done = delta.dry_run(
-                    found, data, mode=p.mode, batch_rows=batch_rows, scratch=scratch.folder
-                )
-            left = scratch.left
-        else:
-            done = delta.write(
-                found, data, mode=p.mode, run_id=request.run_id, batch_rows=batch_rows
-            )
-        outcome = self._written(p, found, done, artifact, override)
-        return dataclasses.replace(outcome, warnings=(*outcome.warnings, *left))
+        there = delta.exists(found)
+        with _held(found, request) as stamp:
+            if there and not delta.exists(found):  # a drop moved it before this write's hold
+                raise delta.table_gone(found)
+            write = self._begin(request, found, data, override, stamp)
+            return self._checked(write) if write.contract.rules else self._unchecked(write)
 
-    def _checked(
+    def _begin(
         self,
         request: Request,
         found: refs.Located,
         data: pa.Table | pa.RecordBatchReader,
-        contract: Kept,
-        artifact: str | None,
         override: dict[str, str] | None,
-    ) -> Outcome:
-        """A write to a table with a contract, in this order: the rows' columns compared with
-        the table's (a quick refusal, before a reader's source is read or a lock waited for);
-        the rows staged once, cast to the types the table keeps, so the contract reads the
-        values the table will hold; the table's write lock, held until the commit (a dry run
-        takes none), and the contract read again under it; the columns again, only if the
-        table changed meanwhile; the contract, over the table as the write would leave it;
-        then the write, if the table is still there (TABLE_GONE: a drop moved it meanwhile)."""
-        p: WriteParams = request.params
-        delta = delta_engine()
-        batch_rows = self.context.config.write_batch_rows
-        with _scratch(self.context, request, purpose="contract") as scratch:
-            first = delta.fit_for_write(found, data.schema, p.mode, scratch.folder)
-            there = first.version > 0
-            # in a job: the plan found the table's artifact, and a drop took it since
-            if not there and request.planned is not None and artifact and not p.dry_run:
-                raise delta.table_gone(found)
-            with contextlib.ExitStack() as held:
-                # staging reads only the producer, so a slow source holds no lock meanwhile
-                rows = held.enter_context(delta.staged(data, scratch.folder, batch_rows, first.fit))
-                if not p.dry_run:
-                    held.enter_context(delta.write_lock(found, there=there))
-                    # one set while the rows were staged is kept; one cleared still holds
-                    now = contract_of(Locating(self.context), found.ref)
-                    contract = now if now.rules else contract
-                fits = (
-                    first
-                    if delta.unchanged(found, first)
-                    else delta.fit_for_write(found, rows.schema, p.mode, scratch.folder)
+        stamp: str | None,
+    ) -> _Writing:
+        """The write under its hold, with the table's artifact and contract, which nothing
+        changes now. The contract comes after the level: a refused write learns no more. In a
+        job both are the plan's answers, for the contract's stamp then: CONTRACT_CHANGED for
+        another one, and TABLE_GONE when the table the plan found is not there."""
+        ask, ref = Locating(self.context), found.ref
+        artifact = refs.artifact_id(ask, ref)
+        planned = request.planned is not None
+        gone = planned and artifact is not None and not delta_engine().exists(found)
+        try:
+            contract = contract_of(ask, ref, found.lake_id, stamp=stamp)
+        except HandlerError as exc:
+            if not planned or exc.code != NOT_GRANTED:
+                raise
+            raise (delta_engine().table_gone(found) if gone else _contract_changed(ref)) from None
+        if gone and contract.rules and not request.params.dry_run:
+            raise delta_engine().table_gone(found)
+        return _Writing(request, found, data, contract, artifact, override)
+
+    def _unchecked(self, write: _Writing) -> Outcome:
+        """A write to a table with no contract: straight from its rows to the commit."""
+        p, delta, batch_rows = write.params, delta_engine(), self.context.config.write_batch_rows
+        if p.dry_run:
+            with _scratch(self.context, write.request, purpose="dry run") as scratch:
+                done = delta.dry_run(
+                    write.found,
+                    write.data,
+                    mode=p.mode,
+                    batch_rows=batch_rows,
+                    scratch=scratch.folder,
                 )
-                version, verdicts = duckdb_engine().contract(
-                    found,
-                    rows.source,
-                    contract.rules,
-                    contract.targets,
-                    append=p.mode == "append",
-                    spill=_own_folder(scratch.folder),
-                    now=datetime.now(UTC),
-                    sample=self.context.config.sample_rows,
-                )
-                if failed_rules(verdicts):
-                    outcome = _contract_failed(p, found.ref, version, verdicts)
-                else:
-                    if p.dry_run:
-                        counted = delta.count(rows.rows(), batch_rows, fits.fit)
-                        done = delta.Written(fits.version, *counted)
-                    elif there and not delta.exists(found):  # a new one would lack its contract
-                        raise delta.table_gone(found)
-                    else:
-                        done = delta.write(
-                            found,
-                            rows.rows(),
-                            mode=p.mode,
-                            run_id=request.run_id,
-                            batch_rows=batch_rows,
-                        )
-                    done = dataclasses.replace(done, truncated=rows.truncated)  # cut by staging
-                    outcome = _with_verdicts(
-                        self._written(p, found, done, artifact, override), found.ref, verdicts
-                    )
-        # the verdicts' samples hold the table's rows, the new ones and the targets'
-        targets = (target.level for target in contract.targets.values())
-        level = strictest(found.level, p.classification or VALUE_LEVEL, *targets)
+            outcome = self._written(write, done)
+            return dataclasses.replace(outcome, warnings=(*outcome.warnings, *scratch.left))
+        done = delta.write(
+            write.found,
+            write.data,
+            mode=p.mode,
+            run_id=write.request.run_id,
+            batch_rows=batch_rows,
+        )
+        return self._written(write, done)
+
+    def _checked(self, write: _Writing) -> Outcome:
+        """A write to a table with a contract; the outcome is as strict as what its verdicts'
+        samples hold: the table's rows, the new ones and the targets'."""
+        with _scratch(self.context, write.request, purpose="contract") as scratch:
+            outcome = self._under_contract(write, scratch.folder)
+        targets = (target.level for target in write.contract.targets.values())
+        level = strictest(write.found.level, write.params.classification or VALUE_LEVEL, *targets)
         return dataclasses.replace(
             outcome, warnings=(*outcome.warnings, *scratch.left), classification=level
         )
 
-    def _written(
-        self,
-        p: WriteParams,
-        found: refs.Located,
-        done: Any,
-        artifact: str | None,
-        override: dict[str, str] | None,
-    ) -> Outcome:
+    def _under_contract(self, write: _Writing, scratch: ScopedPath) -> Outcome:
+        """In this order: the rows' columns compared with the table's (a quick refusal, before
+        a reader's source is read or a lock waited for); the rows staged once, cast to the
+        types the table keeps, so the contract reads the values the table will hold (staging
+        reads only the producer: a slow source holds no write lock meanwhile); the write
+        lock, held until the commit (a dry run takes none); the columns again, only if the
+        table changed meanwhile; the contract, over the table as the write would leave it;
+        then the commit."""
+        p, found, delta = write.params, write.found, delta_engine()
+        batch_rows = self.context.config.write_batch_rows
+        first = delta.fit_for_write(found, write.data.schema, p.mode, scratch)
+        with contextlib.ExitStack() as held:
+            rows = held.enter_context(delta.staged(write.data, scratch, batch_rows, first.fit))
+            if not p.dry_run:
+                held.enter_context(locking.one_write(found))
+            fits = first
+            if not delta.unchanged(found, first):
+                fits = delta.fit_for_write(found, rows.schema, p.mode, scratch)
+            version, verdicts = duckdb_engine().contract(
+                found,
+                rows.source,
+                write.contract.rules,
+                write.contract.targets,
+                append=p.mode == "append",
+                spill=_own_folder(scratch),
+                now=datetime.now(UTC),
+                sample=self.context.config.sample_rows,
+            )
+            if failed_rules(verdicts):
+                return _contract_failed(p, found.ref, version, verdicts)
+            done = self._commit(write, rows, fits, there=first.version > 0)
+        outcome = self._written(write, done)
+        return _with_verdicts(outcome, found.ref, verdicts)
+
+    def _commit(self, write: _Writing, rows: Any, fits: Any, *, there: bool) -> Any:
+        """Write the staged rows, or count them (a dry run). TABLE_GONE when the table that was
+        there is not: toft's own drop waits for this write, a folder removed by hand does
+        not, and a new table would lack what the contract tested."""
+        p, found, delta = write.params, write.found, delta_engine()
+        batch_rows = self.context.config.write_batch_rows
+        if p.dry_run:
+            done = delta.Written(fits.version, *delta.count(rows.rows(), batch_rows, fits.fit))
+        elif there and not delta.exists(found):
+            raise delta.table_gone(found)
+        else:
+            done = delta.write(
+                found,
+                rows.rows(),
+                mode=p.mode,
+                run_id=write.request.run_id,
+                batch_rows=batch_rows,
+            )
+        return dataclasses.replace(done, truncated=rows.truncated)  # cut by the staging
+
+    def _written(self, write: _Writing, done: Any) -> Outcome:
         """A write that went through (or a dry run): a new table is registered, unless it
         was a dry run (in a job, by the register main applies once it is done)."""
+        p, artifact = write.params, write.artifact
         created = artifact is None
         touched = (artifact,) if artifact is not None and not p.dry_run else ()
         if created and not p.dry_run:
-            made = self.context.dispatch("artifacts.register", **_registration(found)).report
+            made = self.context.dispatch("artifacts.register", **_registration(write.found)).report
             if "id" in made:  # in main; a job's register is applied, and listed, by main
                 touched = (str(made["id"]),)
         report: dict[str, Any] = {
-            "table": found.ref.name,
+            "table": write.found.ref.name,
             "version": done.version,
             "rows": done.rows,
             "mode": p.mode,
             "created": created,
             "dry_run": p.dry_run,
         }
-        if override is not None:
-            report["classification_override"] = override
+        if write.override is not None:
+            report["classification_override"] = write.override
         cut = done.truncated
         return Outcome(
             report=report,
-            warnings=(_truncated_warning(found.ref, cut),) if cut else (),
+            warnings=(_truncated_warning(write.found.ref, cut),) if cut else (),
             metrics={"rows": done.rows, "batches": done.batches},
             artifacts=touched,  # what `@last` finds
         )
+
+
+@dataclasses.dataclass(frozen=True)
+class _Writing:
+    """One write, as its steps need it: the call, its table, its rows, the contract they must
+    keep, the table's artifact (None: a new table) and the level override it uses."""
+
+    request: Request
+    found: refs.Located
+    data: pa.Table | pa.RecordBatchReader
+    contract: Kept
+    artifact: str | None
+    override: dict[str, str] | None
+
+    @property
+    def params(self) -> WriteParams:
+        return self.request.params
+
+
+@contextlib.contextmanager
+def _held(found: refs.Located, request: Request) -> Iterator[str | None]:
+    """The write's hold on its table (`locking.writing`), which gives the contract's stamp,
+    named by the run a user finds in history first: the fetch's or the job's this write is a
+    step of. A dry run commits nothing, so it holds nothing."""
+    if request.params.dry_run:
+        yield locking.stamp_of(found)
+        return
+    run = request.run_id
+    named = run if request.parent_run_id is None else f"{request.parent_run_id}-{run}"
+    with locking.writing(found, named) as stamp:
+        yield stamp
+
+
+def _contract_changed(ref: refs.TableRef) -> HandlerError:
+    """CONTRACT_CHANGED: the contract is not the one the job was planned with, or the table
+    was dropped or restored since: its rules are main's to say, so the job can't go on."""
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CONTRACT_CHANGED",
+        f"{ref.name}'s contract (or the table) was changed after this job was planned and "
+        "before it began to write: nothing was written",
+        f"Run it again: it is then planned with the contract as it is now (toft dataset show "
+        f"{ref.name}).",
+    )
 
 
 def _contract_failed(
@@ -697,9 +766,10 @@ class Rows(FetchHandler):
         target = WriteParams(**write)
         ref = _target(target)
         ask = Locating(self.context)
-        _allowed_level(target, refs.lake_of(ask, ref))
+        lake = refs.lake_of(ask, ref)
+        _allowed_level(target, lake)
         if self.request.planned is None:  # in a job the write's own plan read the contract
-            contract_of(ask, ref)
+            contract_of(ask, ref, lake.id)
 
     @classmethod
     def planned_classification(cls, params: RowsParams, ask: Ask) -> Classification:

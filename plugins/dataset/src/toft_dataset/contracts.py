@@ -7,8 +7,8 @@ write to it must keep; `dataset.show` says both. They live in the tenant's datas
 a scope rename keeps them. The rules are validated when they are set, and each relationship
 rule's other table must be there then. Setting them opens no table, so a column the table
 does not have is found by a trial `dataset.check(table, rules=...)`, or by the next write. A
-write asks `dataset.contract_rules` for the rules, in a job while it is planned, and keeps them
-where it runs.
+write asks `dataset.contract_rules` for the rules, in a job while it is planned, and tests them
+where it runs; `locking.py` keeps them the live ones until it has committed.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import holds_unmistakable_credential
 from toft.dispatch import Handler, Outcome, Request
-from toft_dataset import refs
+from toft_dataset import locking, refs
 from toft_dataset.catalog import Change, DatasetCatalog, Key, contract_unreadable, key_of
 from toft_dataset.handlers import DatasetHandler, Locating
 from toft_dataset.params import AnnotateParams, ContractParams, ContractRulesParams
@@ -70,9 +70,11 @@ class Contract(DatasetHandler):
     The rules (inline, or a TOML file of [[rules]] tables in a scope, as dataset check takes
     them) replace the whole contract; `clear=True` removes it. Every write then checks the
     table as it would be after the write, and writes nothing when an error-level rule fails
-    (CONTRACT_FAILED); a failed warn-level rule is a CONTRACT_WARNING. The rules are validated
-    now, and a relationship rule's other table must be there. A column the table does not have
-    is not looked for: try the rules first, with `toft dataset check TABLE --rules ...`."""
+    (CONTRACT_FAILED); a failed warn-level rule is a CONTRACT_WARNING. A write under way keeps
+    the contract it began with, so a change waits for it, then is refused (TABLE_BUSY, naming
+    the write's run). The rules are validated now, and a relationship rule's other table must
+    be there. A column the table does not have is not looked for: try the rules first, with
+    `toft dataset check TABLE --rules ...`."""
 
     name = "dataset.contract"
     params_cls = ContractParams
@@ -82,12 +84,14 @@ class Contract(DatasetHandler):
     def on_handle(self, request: Request) -> Outcome:
         p: ContractParams = request.params
         ask = Locating(self.context)
-        found, artifact = _table(ask, p.table, "a contract is every version's")
+        found, artifact = _table(ask, p.table, "a contract is every version's", write=True)
         rules = _cleared(p) if p.clear else self._rules(ask, p, found.ref.name)
         if rules is not None:  # a missing other table is refused now, not at every write
             relationship_targets(ask, rules, own=found.ref.name)
-        with DatasetCatalog.for_tenant(self.context.tenant) as cat:
-            change = cat.set_rules(key_of(found), rules, _now())
+        with locking.changing(found):  # no write goes on under the rules it replaces
+            refs.require_table(found)  # a drop may have ended since
+            with DatasetCatalog.for_tenant(self.context.tenant) as cat:
+                change = cat.set_rules(key_of(found), rules, _now())
         return Outcome(
             report={
                 "table": found.ref.name,
@@ -152,25 +156,27 @@ class ContractRules(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         ref = refs.parse_table(request.params.table)
-        # the table need not be there (a new table's first write): its lake keys it
-        lake = refs.lake_of(Locating(self.context), ref)
         catalog = DatasetCatalog.existing(self.context.tenant)
         entry = None
         if catalog is not None:
             with catalog:
-                entry = catalog.entry(Key(lake.id, ref.table))
+                entry = catalog.entry(Key(request.params.lake_id, ref.table))
         if entry is not None and entry.unreadable is not None:  # no write goes on unchecked
             raise contract_unreadable(ref.name)
         rules = [] if entry is None or entry.rules is None else entry.rules
         return Outcome(report={"rules": rules}, metrics={"rules": len(rules)})
 
 
-def _table(ask: refs.Locator, text: str, why: str) -> tuple[refs.Located, str | None]:
-    """The table named `text`, which must be there, and its artifact, which the call touches
-    (`@last`)."""
+def _table(
+    ask: refs.Locator, text: str, why: str, *, write: bool = False
+) -> tuple[refs.Located, str | None]:
+    """The table named `text`, which must be there (`write`: its path to write), and its
+    artifact, which the call touches (`@last`)."""
     ref = refs.parse_table(text)
     refs.no_version(ref, why)
-    return refs.find_table(ask, ref), refs.artifact_id(ask, ref)
+    found = refs.locate(ask, ref, write=write)
+    refs.require_table(found)
+    return found, refs.artifact_id(ask, ref)
 
 
 def _replaced(ask: refs.Locator, found: refs.Located, change: Change) -> tuple[Issue, ...]:

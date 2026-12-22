@@ -257,7 +257,7 @@ def _setup(
     )
     if rules is not None:
         return found, rules, relationship_targets(ask, rules), False
-    contract = contract_of(ask, found.ref)
+    contract = contract_of(ask, found.ref, found.lake_id)
     if not contract.rules:
         name = found.ref.name
         raise HandlerError(

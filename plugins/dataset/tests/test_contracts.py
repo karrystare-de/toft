@@ -14,11 +14,10 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.session import operations
-from toft_dataset import contracts, locking, manage
+from toft_dataset import contracts
 from toft_dataset.catalog import DatasetCatalog
 
 from .conftest import (
-    LOCK,
     NOT_NULL,
     UNIQUE,
     annotate,
@@ -421,23 +420,6 @@ def test_a_replaced_dropped_entry_whose_trash_item_is_gone_names_no_restore(t):
     assert "toft dataset restore" not in w.hint and w.hint
 
 
-def test_drop_waits_for_a_write_and_then_is_table_busy(t, monkeypatch):
-    """A drop moves no table a checked write is about to commit to. A dry run asks for no
-    lock."""
-    monkeypatch.setattr(manage, "DROP_LOCK_WAIT_S", 0.2)
-    lock = lake_folder(t) / "orders" / LOCK
-    held = locks.try_lock(lock)
-    try:
-        e = error(t.dispatch("dataset.drop", table="sales.orders"))
-        assert (e.code, e.category) == ("TABLE_BUSY", ErrorCategory.CONFLICT)
-        assert "sales.orders" in e.message and "drop the table again" in e.hint
-        ok(t.dispatch("dataset.drop", table="sales.orders", dry_run=True))
-    finally:
-        locks.drop(held, lock)
-    assert shown(t)["version"] == 0
-    drop(t)
-
-
 def test_a_lock_that_cannot_be_taken_is_table_lock_failed(t, monkeypatch):
     ok(contract(t, rules=UNIQUE))
 
@@ -445,13 +427,12 @@ def test_a_lock_that_cannot_be_taken_is_table_lock_failed(t, monkeypatch):
         raise PermissionError(f"{path} is not yours")
 
     monkeypatch.setattr(locks, "try_lock", refused)
-    monkeypatch.setattr(locking, "DENIED_S", 0.1)
     for res in (
         write(t, "sales.orders", with_ids(5)),
         t.dispatch("dataset.drop", table="sales.orders"),
     ):
         e = error(res)
         assert (e.code, e.category) == ("TABLE_LOCK_FAILED", ErrorCategory.RESOURCE)
-        assert e.message == "the write lock of sales.orders could not be taken (PermissionError)"
+        assert e.message == "the locks of sales.orders could not be taken (PermissionError)"
         assert "toft storage show work/sales" in e.hint  # the lake's own scope
     assert shown(t)["version"] == 0

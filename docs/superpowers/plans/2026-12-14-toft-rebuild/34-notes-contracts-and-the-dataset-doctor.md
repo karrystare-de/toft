@@ -33,13 +33,16 @@ catalog and the `lake_table` artifacts, offline in main, and repairs what it can
   (CONFLICT) with the verdicts in the report and the version unchanged, and a duplicate already
   in the existing rows fails a `unique` rule on append; a warn-level failure is a
   `CONTRACT_WARNING`.
-- [x] A write to a table with no contract opens no DuckDB and takes no lock, and keeps its
-  report and metrics; a checked write adds `verdicts` and the `rules`, `failed` and `warned`
+- [x] A write to a table with no contract opens no DuckDB and waits for no other write, and
+  keeps its report and metrics; a checked write adds `verdicts` and the `rules`, `failed` and `warned`
   metrics.
-- [x] A checked write holds the table's `_toft_write.lock`, and a second writer waits up to a
-  minute, then gets `TABLE_BUSY`; a table dropped while its checked write runs is `TABLE_GONE`,
-  with nothing written. The rows are read once, and the schema compared before any row is
-  staged.
+- [x] No write, in main or in a job, commits against rules other than the ones it tested:
+  setting or clearing a contract, a drop and a restore wait for the table's writes, then are
+  `TABLE_BUSY`, naming the runs; a job whose contract changed between its plan and its write is
+  `CONTRACT_CHANGED`; a table dropped as its write begins is `TABLE_GONE`, with nothing
+  written. A writer that was killed blocks nothing. *(review)*
+- [x] A second checked write waits up to a minute for the first, then gets `TABLE_BUSY`. The
+  rows are read once, and the schema compared before any row is staged.
 - [x] `toft dataset check TABLE` with no rules checks its contract (`RULES_REQUIRED` only when it
   has none). A dry-run parent's real child write is `DRY_RUN_CHILD_WRITES` before any runtime
   starts. A stored contract that can't be read is `CONTRACT_UNREADABLE`, so writes stay refused

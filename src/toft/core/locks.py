@@ -67,12 +67,12 @@ def _opened(path: Path) -> IO[bytes]:
             return open(path, "a+b")
         except PermissionError:
             since = since or time.monotonic()
-            if os.name != "nt" or time.monotonic() - since >= DENIED_S or _refused(path):
+            if os.name != "nt" or time.monotonic() - since >= DENIED_S or refused(path):
                 raise
         time.sleep(DENIED_POLL_S)
 
 
-def _refused(path: Path) -> bool:
+def refused(path: Path) -> bool:
     """Whether what is at `path` can never be opened to write: a folder, a read-only file. A
     file being removed can't be looked at, or is gone."""
     try:

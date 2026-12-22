@@ -146,11 +146,15 @@ class Kept:
     targets: dict[str, refs.Located]
 
 
-def contract_of(ask: refs.Locator, ref: refs.TableRef) -> Kept:
+def contract_of(
+    ask: refs.Locator, ref: refs.TableRef, lake_id: str, *, stamp: str | None = None
+) -> Kept:
     """The table's contract (`dataset.contract_rules`, answered in main) and its targets:
-    `plan()` and the handler ask the same things. CONTRACT_UNREADABLE when what is stored is
-    damaged, so no write goes on unchecked."""
-    rules = list(ask("dataset.contract_rules", table=ref.name)["rules"])
+    `plan()` and the handler ask the same things. A write asks by the contract's `stamp`
+    (`locking.py`), so a job whose plan saw another one gets no answer (NOT_GRANTED).
+    CONTRACT_UNREADABLE when what is stored is damaged, so no write goes on unchecked."""
+    asked = ask("dataset.contract_rules", table=ref.name, lake_id=lake_id, stamp=stamp)
+    rules = list(asked["rules"])
     return Kept(rules, relationship_targets(ask, rules, own=ref.name, contract_of=ref.name))
 
 

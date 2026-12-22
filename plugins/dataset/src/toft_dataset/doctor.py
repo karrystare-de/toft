@@ -7,7 +7,7 @@ with no params, stays offline and starts nothing:
   table whose name is no table name (BAD_TABLE_NAME), a lake whose folder is missing
   (LAKE_FOLDER_MISSING) or can't be read, whole or in part (LAKE_UNREADABLE); until either is
   put right, nothing of that lake is repaired. `lake.toml` (storage's, which tests it), what
-  file browsers leave, and a table's write lock are known. Folders are never repaired.
+  file browsers leave, and `toft.locks` (`locking.py`) are known. Folders are never repaired.
 - the dataset catalog: a note or contract whose table is gone (CONTRACT_ORPHAN), a dropped
   table's whose trash item is gone (ENTRY_TRASH_GONE), a contract whose relationship rule
   names a table that is not there (CONTRACT_TARGET_GONE), a contract that can't be read
@@ -26,8 +26,9 @@ says what it did.
 
 from __future__ import annotations
 
-import os
+import contextlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from functools import partial
@@ -52,9 +53,9 @@ if TYPE_CHECKING:
 REPAIR = "toft dataset doctor --repair"
 DEEP = "toft dataset doctor --deep"
 SHOWN = 20  # how many entries of one lake's folder a code lists; the rest are a count
+_LEFT = "left as it is"  # what a repair says of what came back, or changed, meanwhile
 _GONE_FOR_GOOD = "Its lake is gone for good (not in the trash):"
-_KNOWN = frozenset({LAKE_TOML, *OS_LITTER})
-_LOCK_LEFT = frozenset({locking.WRITE_LOCK, *OS_LITTER})
+_KNOWN = frozenset({LAKE_TOML, locking.LOCKS, *OS_LITTER})
 _LINKED = frozenset({"PATH_OUTSIDE_SCOPE", "TABLE_IS_LINK"})  # what a link in a lake raises
 # a lake's folder findings that hold back its repairs, and what their hints say to do first
 _FOLDER_HELD = {
@@ -388,10 +389,18 @@ class Doctor(DatasetHandler):
     def _remove(self, row: Stored, lake: _Lake | None) -> str:
         """Remove a row as it was listed: one that changed since stays, and an orphan (`lake`)
         whose table came back meanwhile."""
-        if lake is not None and lake.look_now(row.key.folder) is not _Seen.NONE:
-            return "left as it is"
-        with DatasetCatalog.for_tenant(self.context.tenant) as cat:
-            return "removed" if cat.remove(row) else "left as it is"
+        held: AbstractContextManager[None] = contextlib.nullcontext()
+        if lake is not None:
+            if lake.look_now(row.key.folder) is not _Seen.NONE:
+                return _LEFT
+            # its first write would keep the contract: a repair waits for one under way
+            ref = refs.TableRef(lake.alias, row.key.folder)
+            held = locking.changing(refs.locate(Locating(self.context), ref, write=True))
+        with held:
+            if lake is not None and lake.look_now(row.key.folder) is not _Seen.NONE:
+                return _LEFT
+            with DatasetCatalog.for_tenant(self.context.tenant) as cat:
+                return "removed" if cat.remove(row) else _LEFT
 
     # -- artifacts ---------------------------------------------------------------------
 
@@ -611,7 +620,7 @@ def _folder(lake: _Lake) -> tuple[int, list[_Finding]]:
                 tables += 1
             elif entry.table:
                 misnamed.append(_bad_name(where))
-            elif not (entry.folder and _lock_left(lake.root / entry.name)):
+            else:
                 stray.append(_stray(where, lake.scope))
         except HandlerError as exc:
             seen = _Seen.UNCLEAR
@@ -632,19 +641,6 @@ def _few(issues: Sequence[Issue], more: Callable[[int], Issue]) -> list[Issue]:
     files that are no tables is one mistake, not as many findings."""
     left = len(issues) - SHOWN
     return [*issues] if left <= 0 else [*issues[:SHOWN], more(left)]
-
-
-def _lock_left(folder: ScopedPath) -> bool:
-    """A folder that holds only a table's write lock (and litter): what a write to a table
-    removed by hand leaves when Windows kept the lock file open. Known, never stray. It
-    stops at the first name that is neither."""
-    lock = False
-    with os.scandir(folder.os_path_to_read()) as children:
-        for child in children:
-            if child.name not in _LOCK_LEFT:
-                return False
-            lock = lock or child.name == locking.WRITE_LOCK
-    return lock
 
 
 # -- a contract --------------------------------------------------------------------------

@@ -8,7 +8,8 @@ restored."""
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from enum import StrEnum
 from typing import Any, NamedTuple
 
@@ -25,7 +26,6 @@ TRASH_LIST = "toft storage trash-list"
 # the active lake_table artifacts `tables` reads in one ask; past it, it asks the tables the
 # list missed one by one, so a cut list never makes a table look unregistered
 FIND_LIMIT = 10_000
-DROP_LOCK_WAIT_S = 5.0  # how long a drop waits for a checked write to end: then TABLE_BUSY
 
 
 class Restored(StrEnum):
@@ -132,8 +132,9 @@ class Drop(DatasetHandler):
     """Drop a lake table: move its folder, every version, to the trash and archive its artifact.
 
     Its note and contract are hidden with it. `toft dataset restore TRASH_ID` brings all of
-    it back, until the trash is emptied (`toft storage gc`). `dry_run=True` shows what would
-    go and changes nothing."""
+    it back, until the trash is emptied (`toft storage gc`). A write to the table goes first:
+    a drop waits a moment for it, then is TABLE_BUSY, naming its run. `dry_run=True` shows
+    what would go and changes nothing."""
 
     name = "dataset.drop"
     params_cls = DropParams
@@ -147,12 +148,19 @@ class Drop(DatasetHandler):
         ask = Locating(self.context)
         found = refs.locate(ask, ref, write=not p.dry_run)
         refs.require_table(found)
+        # no write is under way and none starts until the note, the contract and the artifact
+        # have followed the folder: a new table of the name has none of them
+        with contextlib.nullcontext() if p.dry_run else locking.changing(found):
+            return self._dropped(p, found, ask)
+
+    def _dropped(self, p: DropParams, found: refs.Located, ask: Ask) -> Outcome:
+        ref = found.ref
+        refs.require_table(found)  # another drop may have taken it since
         artifact = refs.artifact_id(ask, ref)
         # the folder first: a failed move (a file held open) leaves the rest as it was
-        with contextlib.nullcontext() if p.dry_run else _no_write_running(found):
-            trashed = self.context.dispatch(
-                "storage.trash", scope=found.scope, path=ref.table, dry_run=p.dry_run
-            ).report
+        trashed = self.context.dispatch(
+            "storage.trash", scope=found.scope, path=ref.table, dry_run=p.dry_run
+        ).report
         report: dict[str, Any] = {
             "table": ref.name,
             "scope": found.scope,
@@ -220,23 +228,6 @@ class Drop(DatasetHandler):
         return ()
 
 
-@contextlib.contextmanager
-def _no_write_running(found: refs.Located) -> Iterator[None]:
-    """The table's write lock while its folder moves (`locking.moving`): TABLE_BUSY while a
-    write holds it, after a short wait, as moving the folder from under that write would let
-    it make a new table without the contract. A write that waited for the lock meanwhile
-    finds the table gone (TABLE_GONE). One that takes none (no contract) is not waited for."""
-    busy = (
-        f"A write is running (this drop waited {DROP_LOCK_WAIT_S:g} s): drop the table again "
-        "when it ends."
-    )
-    try:
-        with locking.moving(found, wait_s=DROP_LOCK_WAIT_S, busy=busy):
-            yield
-    except FileNotFoundError:  # another drop took it since it was found
-        raise refs.table_not_found(found.ref, found.lake_root) from None
-
-
 class Restore(DatasetHandler):
     """Put a dropped lake table back from the trash, every version, and its artifact with it.
 
@@ -254,9 +245,24 @@ class Restore(DatasetHandler):
         ask = Locating(self.context)
         lakes = refs.lakes(ask)
         item = dropped(ask("storage.trash_list")["trash"], p.trash_id)
+        lake = next((row for row in lakes if row["name"] == item["scope"]), None)
+        held: AbstractContextManager[None] = contextlib.nullcontext()
+        if lake is not None:  # else its lake is gone, and storage refuses the restore
+            ref = refs.TableRef(str(lake["alias"]), str(item["path"]))
+            held = locking.changing(refs.locate(ask, ref, write=True))
+        with held:
+            return self._restored(p, ask, item, lakes)
+
+    def _restored(
+        self,
+        p: RestoreParams,
+        ask: refs.Locator,
+        item: Mapping[str, Any],
+        lakes: Sequence[Mapping[str, Any]],
+    ) -> Outcome:
         aliases = {row["name"]: str(row["alias"]) for row in lakes}
         ids = {row["name"]: str(row["id"]) for row in lakes}
-        # its contract first, then the table: no write ever finds it back and unchecked
+        # its contract first, then the table: a restore cut short leaves no table unchecked
         hidden = self._unmark(item["trash_id"])
         res = self.context.dispatch(
             "storage.restore",

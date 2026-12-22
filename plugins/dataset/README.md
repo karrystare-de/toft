@@ -263,7 +263,7 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   large table with a contract costs a scan. A failed `error` rule refuses the write
   (`CONTRACT_FAILED`), and nothing is committed; a failed `warn` rule is a
   `CONTRACT_WARNING`. A dry run checks too. A table with no contract is written as before:
-  no scan, no DuckDB, no lock.
+  no scan, no DuckDB, no wait for another write.
 - **Every write is checked**, wherever it runs (main or a job): `write`, and any module's
   `fetch-all --to`. The rows' level is refused first (`CLASSIFICATION_BLOCKED`), then their
   columns (`SCHEMA_MISMATCH`), then the contract.
@@ -271,9 +271,15 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   are not found, nor is a column that is not there, until the next write or check. Try
   the rules first: `toft dataset check sales.orders --rules ...`. A `relationship` rule's
   other table must be there (`TABLE_NOT_FOUND`).
-- **One write at a time.** A checked write holds the table's `_toft_write.lock`. A second one
-  waits up to a minute, then is `TABLE_BUSY`; a drop waits 5 seconds. The lock ends with its
-  process, however that ends. A table dropped while a checked write runs is `TABLE_GONE`.
+- **A write keeps the contract it began with**, and no other comes before it has committed.
+  So `contract`, `drop` and `restore` wait 5 seconds for the writes under way, then are
+  `TABLE_BUSY`, naming the run to wait for or to stop (`toft runs cancel RUN_ID`). A job
+  whose table got another contract after it was planned is `CONTRACT_CHANGED`, before it
+  writes a row: run it again. A table dropped just as a write began is `TABLE_GONE`, never
+  made again.
+- **One checked write at a time.** A second one waits up to a minute, then is `TABLE_BUSY`.
+- **The locks** are files in the lake's folder, in `toft.locks/`. They end with their process,
+  however that ends, so nothing is left to clean up. Leave that folder there.
 - **They follow the table.** A new alias or a renamed scope keeps them; `drop` hides them and
   `restore` brings them back. A new table under a dropped one's name starts with none; giving
   it one replaces the dropped table's (`DROPPED_ENTRY_REPLACED`).
@@ -285,11 +291,8 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   Only what is a credential beyond doubt is refused: a password written as a plain word is not
   seen, so keep it in the vault.
 
-What a contract does not stop:
-
-- a program that writes the lake's folder without toft (deltalake, Spark, a file copy);
-- a write that was already running when the table's first contract was set;
-- a job's write whose contract changed after the job was planned: it keeps the plan's rules.
+What a contract does not stop: a program that writes the lake's folder without toft
+(deltalake, Spark, a file copy).
 
 A refused first write can leave an empty folder behind when another program holds it open;
 the doctor lists it (`STRAY_ENTRY`).

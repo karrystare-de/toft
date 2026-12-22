@@ -27,7 +27,6 @@ from toft_dataset.catalog import DatasetCatalog
 
 from .conftest import (
     LINK_KINDS,
-    LOCK,
     UNIQUE,
     annotate,
     artifact_ids,
@@ -191,12 +190,11 @@ def test_a_link_in_a_lake_is_its_own_finding_and_the_doctor_goes_on(s, hr, tmp_p
 
 def test_doctor_lists_no_table_folder_s_contents(s, monkeypatch):
     """A table folder holds every Parquet file of every version: the folder check asks only
-    whether it has a Delta log, and looks into a folder only to tell a lock left behind from
-    a stray folder."""
+    whether it has a Delta log, a stray folder's like a table's."""
     ok(write(s, "sales.orders", orders()))
     lake = lake_folder(s)
-    (lake / "half").mkdir()  # a lock and something else: a stray folder
-    for name in (LOCK, "a.parquet", "b.parquet"):
+    (lake / "half").mkdir()
+    for name in ("a.parquet", "b.parquet"):
         (lake / "half" / name).write_bytes(b"")
     listed: list[str] = []
 
@@ -212,7 +210,7 @@ def test_doctor_lists_no_table_folder_s_contents(s, monkeypatch):
     (w,) = doctor(s).warnings
     assert w.code == "STRAY_ENTRY" and "half" in w.message
     seen = {name: os.path.normcase(os.path.realpath(lake / name)) for name in ("orders", "half")}
-    assert seen["orders"] not in listed and seen["half"] in listed
+    assert not {*seen.values()} & {*listed}
 
 
 def test_many_stray_entries_are_listed_as_a_few_and_a_count(s):
@@ -254,9 +252,7 @@ def test_doctor_ignores_os_litter_and_refuses_unknown_lake(s):
     lake = lake_folder(s)
     for name in (".DS_Store", "Thumbs.db", "desktop.ini"):
         (lake / name).write_bytes(b"x")
-    (lake / "orders" / LOCK).write_bytes(b"")  # inside a table: Delta skips it
-    (lake / "gone").mkdir()  # a table removed by hand whose lock Windows kept open
-    (lake / "gone" / LOCK).write_bytes(b"")
+    assert (lake / "toft.locks" / "orders").is_dir()  # the table's locks, toft's own
     assert doctor(s).warnings == ()
     e = error(s.dispatch("dataset.doctor", lake="sale"))
     assert (e.code, e.category) == ("LAKE_NOT_FOUND", ErrorCategory.NOT_FOUND)

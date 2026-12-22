@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.scoped_paths import ScopedPath
-from toft_dataset import locking
 from toft_dataset.refs import DELTA_LOG, Located, table_not_found
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, needs
 from toft_dataset.types.delta.columns import Fit, fits
@@ -30,7 +29,6 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 RUN_ID_KEY = "toft.run_id"  # the commit's custom metadata: which toft run wrote it
-LOCK_WAIT_S = 60.0  # how long a write waits for another one's lock: then TABLE_BUSY
 
 
 @dataclass(frozen=True)
@@ -360,41 +358,9 @@ def write(
     return Written(written.version(), pieces.rows, pieces.batches, dict(pieces.fit.truncated))
 
 
-@contextlib.contextmanager
-def write_lock(found: Located, *, there: bool) -> Iterator[None]:
-    """Hold the table's write lock (`locking.py`) until the block ends, waiting up to
-    `LOCK_WAIT_S` for another write's: TABLE_BUSY after that. `there`: the table was there
-    when the write began, so TABLE_GONE if it no longer is. Otherwise its folder is made for
-    the lock, and removed again when nothing was written to it."""
-    made = not there and not found.path.exists()
-    if not there:
-        try:
-            found.path.mkdir(exist_ok=True)
-        except OSError as exc:  # a file in its place, or a lake folder toft can't write to
-            raise locking.lock_failed(found, exc) from None
-    try:
-        held = locking.take(
-            found,
-            wait_s=LOCK_WAIT_S,
-            busy=f"A table with a contract takes one write at a time, and this one waited "
-            f"{LOCK_WAIT_S:g} s. Run it again when the other write is done.",
-        )
-    except FileNotFoundError:
-        raise table_gone(found) from None
-    except HandlerError as exc:
-        raise _and_left(exc, _remove_made(found, made)) from None
-    try:
-        if there and not exists(found):
-            raise table_gone(found)
-        yield
-    finally:
-        held.drop()
-        _remove_made(found, made)
-
-
 def table_gone(found: Located) -> HandlerError:
-    """TABLE_GONE: a table with a contract was there when its write began, and no longer is.
-    Writing on would make a new table in its place, without the dropped one's contract."""
+    """TABLE_GONE: the table was there when its write began, and no longer is. Writing on would
+    make a new table in its place, without the dropped one's contract."""
     name = found.ref.name
     return HandlerError(
         ErrorCategory.CONFLICT,

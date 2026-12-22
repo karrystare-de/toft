@@ -1493,7 +1493,7 @@ plugin's light part, and goes through the normal gates.
     engine feature (from the plugin's `connector_configs`), and keeps both answers;
   - `planner.ask(operation, **params)`: runs a main-side read now, as the plugin's module (so
     owner checks still apply), and keeps the answer. Examples: `storage.path(lake, table,
-    write=True)` as dataset, or `dataset.contract_rules(table)`. It runs the operation while
+    write=True)` as dataset, or `dataset.contract_rules(...)`. It runs the operation while
     planning, in a dry run and explain too, so it takes read-only (S0) operations only; a
     write is planned with `defer`. The answer is a JSON value: it crosses to the runtime as
     JSON;
@@ -3523,11 +3523,13 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 - `read_rules(scope, path)`: S0, hidden, child-only. It reads a TOML rules file (at most 1 MiB:
   `RULES_TOO_LARGE`; `RULES_UNREADABLE` when it is missing or not UTF-8 text) through
   `storage.path` and parses it with `core.rules`, and `check` plans it. *(Task 20b)*
-- `contract_rules(table)`: S0, hidden, child-only. A write and a `check` without rules ask
-  it, in a job while planning; it runs in main.
+- `contract_rules(table, lake_id, stamp=None)`: S0, hidden, child-only. A write and a
+  `check` without rules ask it, in a job while planning; it runs in main. A write asks by the
+  contract's `stamp` (see "Contracts") *(ticket 34's review)*.
 - `show` reads the note and the contract from the catalog itself, as it runs in main
   *(ticket 34: debox planned a hidden `entry` operation, which nothing needs here)*.
-- `drop(table, dry_run=False)`: takes the table's write lock, then `storage.trash` as owner,
+- `drop(table, dry_run=False)`: waits for the table's writes and holds off new ones (see
+  "Contracts"), then `storage.trash` as owner,
   then tags the
   `lake_table` artifact `trash-<trash_id>` and archives it (Task 18b: not `artifacts.remove`,
   so `restore` brings that one back), and
@@ -3554,7 +3556,7 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
 | Operation | Plans as well | Was |
 |---|---|---|
 | `fetch_*(table=None, sql=None)` | exactly one of `table` or `sql` (`TABLE_OR_SQL`); `table="alias.table@N"` reads version N. `sql` plans a read path for every active lake of the tenant (views over every table, as on main). | `read`, `sql` |
-| `write(table, value, mode="append", keys=(), dry_run=False, allow_classification=None)` | the lake's classification (`ask storage.show`); `ask storage.path(..., write=True)` unless `dry_run`; `ask dataset.contract_rules(table)` and each relationship target's read path; refused with `DRY_RUN_CHILD_WRITES` when its parent is a dry run and it is not; for a new table, `defer artifacts.register(type=lake_table, name=table)` | |
+| `write(table, value, mode="append", keys=(), dry_run=False, allow_classification=None)` | the lake's classification (`ask storage.show`); `ask storage.path(..., write=True)` unless `dry_run`; `ask dataset.contract_rules(table, lake_id, stamp)` and each relationship target's read path; refused with `DRY_RUN_CHILD_WRITES` when its parent is a dry run and it is not; for a new table, `defer artifacts.register(type=lake_table, name=table)` | |
 | `stats(table)` | | |
 | `check(table, rules=None, rules_scope=None, rules_file=None)` | the rules (inline, or `ask dataset.read_rules`), and each relationship target's read path; `table="alias.table@N"` reads version N | |
 | `reconcile(left, right, keys, group_by=(), measures=(), exclude=(), float_tolerance=1e-9)` | both tables' read paths | |
@@ -3605,11 +3607,12 @@ copied. Each rule gives one `Verdict`.
   `dataset.write`). There is no bypass flag. A link in a lake is no table for any operation
   (`TABLE_IS_LINK`), as writing through one would change the table it leads to under a name
   that has no contract *(ticket 34)*. A write to a table with no contract opens no
-  DuckDB and takes no lock: it is as it was before contracts.
+  DuckDB and waits for no other write: it is as it was before contracts.
 - **The key.** A note and a contract are one catalog entry, keyed by the lake's scope id and
   the table's folder name, never by `alias.table`: `storage mark --alias` and
-  `storage rename` keep them, and a new lake given an old alias inherits nothing. `show` and
-  `contract_rules` find the lake by alias through `storage.list` when they run.
+  `storage rename` keep them, and a new lake given an old alias inherits nothing. `show`
+  finds the lake by alias through `storage.list` when it runs; `contract_rules` is given the
+  lake's scope id by the write or check that found it.
   The exception is a `relationship` rule, whose `to` names its other table by alias: after
   that lake's alias changes, the target is not found, so every write to the table (and a
   `check` of its contract) is refused, naming the rule and how to update the contract
@@ -3637,16 +3640,32 @@ copied. Each rule gives one `Verdict`.
   meaning for every rule; checking a large table costs a scan per write, which is
   acceptable)*. A `relationship` rule checks against the other table's current version; one
   whose `to` is the table itself reads the table as the write would leave it.
-- **One write at a time.** A write to a table with a contract holds the table's
-  `_toft_write.lock` (an OS lock, `toft.core.locks`) from the schema check, after its rows
-  are staged, to after the commit, so two writers cannot both pass a `unique` rule with the
-  same rows. The second waits up to a minute, then gets `TABLE_BUSY`. The OS frees the lock
-  when its process ends, so a writer that was killed blocks nobody. A dry run takes no
-  lock.
+- **No write commits under other rules than those it tested** *(ticket 34's review)*, in main
+  or in a job, and there is no flag around it. The table's locks (OS locks,
+  `toft.core.locks`) are files in the lake, in `toft.locks/<table>/` beside the table:
+  - *A write* holds a lock of its own from before it reads the contract until it has
+    committed. Many are held at once: a table with no contract takes many writes.
+  - *What changes a table's contract or its place* (`contract`, `drop`, `restore`, the
+    doctor's repair) holds the change lock. It waits up to 5 seconds for the writes under way,
+    then gets `TABLE_BUSY`, which names their runs and `toft runs cancel`; a write that starts
+    meanwhile waits for it (up to a minute). So a contract is refused, never hours of work at
+    their end, and a table that is dropped is never made again by a write that was going on:
+    one that found the table and finds it gone is `TABLE_GONE`.
+  - *A job* reads the contract while it is planned, and may start to write much later (a
+    runtime to install, a slow source). Each change gives the contract a new stamp
+    (`contract-<id>.stamp` beside the locks) before it changes the catalog. The job asks for
+    the rules by the stamp it finds once it holds its own lock, so only the contract it was
+    planned with has an answer: another one is `CONTRACT_CHANGED`, before the write takes a
+    row. Main would have to be asked otherwise, and a worker asks main nothing.
+  - *The OS frees a lock* when its process ends, so a writer that was killed, or lost, blocks
+    nobody, and no run history is read to tell who is writing.
+  - *A dry run* commits nothing, so it holds nothing.
+- **One checked write at a time.** A write to a table with a contract also holds the table's
+  write lock from the schema check, after its rows are staged, to after the commit, so two
+  writers cannot both pass a `unique` rule with the same rows. The second waits up to a
+  minute, then gets `TABLE_BUSY`.
 - **What a contract does not stop.** It is a check, not a permission: anyone who can write
-  the lake's folder can change a table without toft. A write that began before a table had
-  a contract ends unchecked, and a job's write keeps the rules its plan read (a write in main
-  reads them again under the lock).
+  the lake's folder can change a table without toft.
 - **The rows are read once.** A `RecordBatchReader` value is spooled to Parquet in the call's
   temp folder; the contract's view and the write both read that file as an Arrow dataset
   (DuckDB reads no file: only Arrow data is registered). *(Final fix:)* The rows are staged
@@ -3657,8 +3676,9 @@ copied. Each rule gives one `Verdict`.
 - **Codes.** `CONTRACT_FAILED` (`CONFLICT`), `CONTRACT_WARNING`, `TABLE_BUSY` (`CONFLICT`),
   `TABLE_LOCK_FAILED` (`RESOURCE`), `DROPPED_ENTRY_REPLACED` and `ENTRY_NOT_MARKED`
   (warnings), and `DRY_RUN_CHILD_WRITES` (`INVALID_INPUT`) for a child write that is not a
-  dry run under a call that is one. *(Final review:)* `TABLE_GONE` (`CONFLICT`) for a table
-  dropped while its checked write ran, and `CONTRACT_UNREADABLE` (`CONFLICT`) for a stored
+  dry run under a call that is one. `CONTRACT_CHANGED` (`CONFLICT`) for a job whose contract
+  changed after it was planned. *(Final review:)* `TABLE_GONE` (`CONFLICT`) for a table
+  dropped as its write began (or removed by hand while a checked one ran), and `CONTRACT_UNREADABLE` (`CONFLICT`) for a stored
   contract that cannot be read (see "Settled when it was built (Task 21a)").
 - `dataset.doctor` reports `CONTRACT_ORPHAN` for an entry whose table is gone, and
   `ENTRY_TRASH_GONE` for an entry `drop` marked whose trash entry is gone (as it does the
@@ -4092,8 +4112,8 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   `contracts.py` holds `annotate`, `contract` and `contract_rules`, all in main;
   `rulesets.py` holds what a contract and a `check` share (rules inline or from a file,
   their targets, how a message names them); `handlers.py`'s `Write` checks the contract;
-  `locking.py` holds the write lock; `types/delta/tables.py` gains `write_lock`,
-  `staged`, `fit_for_write` and `count`; `types/duckdb/engine.py` gains `contract`, which
+  `locking.py` holds the table's locks; `types/delta/tables.py` gains `staged`,
+  `fit_for_write` and `count`; `types/duckdb/engine.py` gains `contract`, which
   runs on `connected(spill)`, the one sandboxed connection every DuckDB of the plugin is.
 - **The key** is the lake's scope id (`refs.Located.lake_id`, from `storage.list`) and the
   table's folder name. An alias change or a scope rename keeps a table's entry. A
@@ -4110,22 +4130,25 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   not an error, and the drop's report (its `trash_id`, `restore`) stays; the entry stays live
   (fail-closed: a new table of the name is checked against it), and the doctor finds it.
   `restore` unmarks it, then runs `storage.restore`, then marks it again when that refused
-  (`RESTORE_CONFLICT`). A catalog transaction around `storage.restore` would show the
-  entry to writers only after the folder is back, so a write in between would find a table
-  and no contract *(ticket 34)*. A restore changes no row, so it runs no check.
-- **The order of a checked write.** The rows staged once, cast to the table's types
-  (staging reads only the producer, so a slow source holds no lock), the table's lock (not for a dry run), the schema check
+  (`RESTORE_CONFLICT`). Both hold the table's change lock from first to last, so no new table
+  of the name comes between the trash and the mark, and no write finds a table and not yet
+  its contract *(ticket 34)*. A restore changes no row, so it runs no check.
+- **The order of a checked write.** The write's own lock and the contract; the rows staged
+  once, cast to the table's types (staging reads only the producer, so a slow source keeps no
+  other write waiting); the table's write lock (neither lock for a dry run); the schema check
   (`SCHEMA_MISMATCH` comes before the contract), the contract, then the write. Every handle (the DuckDB connection, each Parquet reader) is closed and the
   staged file removed before the call's temp folder goes.
 - **The view by mode.** Append: the current version's Arrow dataset `UNION ALL BY NAME` the
   new rows; overwrite, or a new table: the new rows. Relationship targets are views `__to_N`
   at their current version and are planned (`TABLE_NOT_FOUND` before a runtime starts).
-- **The lock.** `_toft_write.lock` in the table's folder, taken with `core.locks`: a second
-  writer waits `LOCK_WAIT_S` (60 s), then `TABLE_BUSY`. Delta reads only the files its log
-  names, and vacuum (deltalake's and Spark's) skips names that start with `_`, so the file is
-  never taken for data. A folder the lock had to make is removed when nothing was written.
-  In main two sessions can write at once, so the rules are read again once the lock is
-  held: a contract set while the rows were staged is kept *(ticket 34)*.
+- **The locks** are a `toft.core.locks.LockFolder` in the lake, `toft.locks/<table>/`: the
+  change lock `change.lock`, a `use-<runs>.lock` for each write under way (named by the run
+  that started it, then the write's own), `write.lock`, and the contract's stamp. In the
+  lake, as a worker reaches the lake and never the tenant's temp folder; beside the table and
+  not in it, so a drop holds them while the table's folder moves (Windows moves no folder
+  with an open file in it), and a refused first write leaves no folder. No table's name holds
+  a dot, so none is taken for one. The folder stays when its table is dropped *(ticket 34's
+  review; a `_toft_write.lock` in the table's folder before)*.
 - **A link is no table** *(ticket 34)*. A link or junction in a lake (`TABLE_IS_LINK`, or
   `PATH_OUTSIDE_SCOPE` when it leads out) is refused by every operation that names a table,
   left out of `tables` and of the SQL views with a `TABLE_SKIPPED` warning, and a finding of
@@ -4162,14 +4185,13 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
     words when they repeat the rule, and the hint says how to set the contract
     again and how to try rules with `check --rules`. A `check` with rules given keeps the
     engine's message.
-  - *A table dropped during its write.* The write remembers, under the lock, whether the
-    table was there; if it was and is not when the contract has passed, it is `TABLE_GONE`
-    and nothing is written (a write would make a new table with no contract). `drop` waits
-    up to `DROP_LOCK_WAIT_S` (5 s) for the table's write lock and holds it while the folder
-    moves (Windows moves no folder with an open file in it, so there it lets go just
-    before; a write that takes the lock then makes the move fail): a write that holds it
-    makes the drop `TABLE_BUSY`, and a lock it cannot take is `TABLE_LOCK_FAILED`. A dry-run
-    drop takes no lock.
+  - *A table that goes during its write.* A drop waits for the write (`TABLE_BUSY`), so only
+    one that ends before the write holds the table comes in between: the write looks whether
+    the table is there before and after it takes its lock, and one that went is `TABLE_GONE`.
+    So is a table removed by hand while its checked write ran: a write would make a new
+    table, without what the contract tested. A folder removed by hand before a write begins
+    keeps its live entry, and the new table its contract. A lock file that cannot be made or
+    opened is `TABLE_LOCK_FAILED`. A dry-run drop takes no lock.
   - *A contract that cannot be read.* `DatasetCatalog` reads stored rules once, in `_read`:
     rules that are not JSON, JSON `null`, or rules `core.rules.load_rules` refuses are
     unreadable. `entry()` (the write's and `check`'s lookup) raises `CONTRACT_UNREADABLE`
@@ -4201,9 +4223,8 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
 - **The checks.** A lake's folder: `STRAY_ENTRY`, `BAD_TABLE_NAME` (`refs.is_table_name`),
   each naming the path quoted (`!r`: a name is whatever its maker typed), 20 of each a lake
   and then a count *(ticket 34)*. A link or a junction is a `STRAY_ENTRY` that says so;
-  `lake.toml`, `OS_LITTER` and a folder that holds only `_toft_write.lock` (and litter) are
-  known. A folder with a Delta log is a table and is never listed; another folder is listed
-  only up to its first name that is neither the lock nor litter. `LAKE_FOLDER_MISSING`: the
+  `lake.toml`, `OS_LITTER` and `toft.locks` are known. A folder with a Delta log is a table;
+  what is in a folder is never listed. `LAKE_FOLDER_MISSING`: the
   lake's folder is gone (never repaired; the hint says put it back or trash the lake), and
   while it is, every finding of that lake is listed without its repair: a folder moved away
   may come back with its tables. *(Final review:)* `LAKE_UNREADABLE`: listing the lake's
@@ -4251,7 +4272,7 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
 - **Repair.** `repair=False` lists; each finding's hint says what the repair would do.
   `repair=True` (`TENANT_ARCHIVED` on an archived tenant) removes orphaned and trash-gone
   entries (`DatasetCatalog.remove`, only if the row is still as it was read, and, for an
-  orphan, if there is still no table), removes
+  orphan, if there is still no table, with the table's change lock held), removes
   trash-gone artifacts and renames or archives alias orphans, through the artifacts
   operations as their owner. A trash-gone entry is removed even when a table of its name is
   there *(fix round 1 ruling, reversing the scope's unmark)*: after a purge that is a new
