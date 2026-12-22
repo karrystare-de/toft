@@ -6,7 +6,7 @@ runs to its end, and then its files are refused and swept away.
 
 **Blocked by:** 30 Jobs outlive their kernel
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Sessions" (Jobs outlive the kernel that started them), "Temp scopes"
 
@@ -14,23 +14,23 @@ runs to its end, and then its files are refused and swept away.
 
 ## Acceptance criteria
 
-- [ ] A test with a real worker first shows the fault: a session starts a job that defers a
+- [x] A test with a real worker first shows the fault: a session starts a job that defers a
       `storage.write_file` of a file it staged, its process is killed while the job runs, and
       the next session's collect gives the run `partial`, `NOT_STAGED`, and no file.
-- [ ] The session that takes a job's end (`take_end`, once) also takes over the job's temp
+- [x] The session that takes a job's end (`take_end`, once) also takes over the job's temp
       scope, through storage and only for the runtimes module: the file lands where the call
       said, the run is `success`, and its report lists the file as a live job's does.
-- [ ] A scope is taken over only from a session that is gone, and only for a job that ended:
+- [x] A scope is taken over only from a session that is gone, and only for a job that ended:
       a live session's scope, a scope made for another module, and a second session that
       collects at the same time are refused, each with a test.
-- [ ] It holds for every operation that stages files in a job (`db.download`,
+- [x] It holds for every operation that stages files in a job (`db.download`,
       `httpapi.download`, `transfer.download`, `files.*`), for `storage.write_files` (a staged
       folder), and for a job of personal's.
-- [ ] `if_exists` still decides at that moment: a file made in the meantime is refused, kept
+- [x] `if_exists` still decides at that moment: a file made in the meantime is refused, kept
       or replaced as the call said.
-- [ ] After the collect the job's temp scope is gone, with nothing left for a sweep; a collect
+- [x] After the collect the job's temp scope is gone, with nothing left for a sweep; a collect
       that dies half way leaves what the next session can finish or sweep, and no file twice.
-- [ ] The design ("Temp scopes" says a session uses its own scopes only), the storage and
+- [x] The design ("Temp scopes" says a session uses its own scopes only), the storage and
       runtimes READMEs, and this ticket's status are updated (`Status: done`, criteria ticked).
 
 ## Comments
@@ -74,3 +74,6 @@ runs to its end, and then its files are refused and swept away.
   No operation defers `storage.write_files` from a job yet: `echo.stage` with `folder` stands
   in for one. Run history keeps no `files` of any run, so the report that lists them is
   `runtimes.collect`'s own (`collected[].files`).
+- 2026-12-23, the scripts that showed the fault, run again on a real runtime (`db.download` of a
+  slow SQLite query, its kernel killed after 4 s): both runs are `success`, `alive.csv` and
+  `killed.csv` are in the scope, and `temp/scopes/` and `temp/sessions/` are empty after.
