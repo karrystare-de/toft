@@ -65,7 +65,9 @@ class Show(Read):
         status = status_of(row)
         job = running_job(self.context, row) if row.status == RUNNING else None
         runtimes = runtime_operations(self.context.dispatcher)
-        told = wide(row, runtimes)
+        by = cat.one("SELECT * FROM runs WHERE id = ?", (row.handed_by,), row=RunRow)
+        to = cat.one("SELECT id FROM runs WHERE handed_by = ?", (row.id,))
+        told = wide(row, runtimes, by.params_json if by is not None else None)
         kids = cat.query(
             "WITH RECURSIVE t(id, depth, path) AS ("
             " SELECT id, 1, id FROM runs WHERE parent_run_id = ?"
@@ -89,6 +91,8 @@ class Show(Read):
             "module": row.module,
             "caller": row.caller,
             "parent_run_id": row.parent_run_id,
+            "handed_by": row.handed_by,  # neither is the other's child
+            "handed_to": to["id"] if to is not None else None,
             "tenant": row.tenant,
             "level": row.level,
             "environment": row.environment,

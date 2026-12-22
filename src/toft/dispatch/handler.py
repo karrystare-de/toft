@@ -14,6 +14,7 @@ must tolerate a partial init.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -203,6 +204,21 @@ def child_result(result: ExecutionResult, check: bool = True) -> ExecutionResult
     except HandlerError as exc:
         exc.hint = with_child_run(exc.hint, result.run_id)
         raise
+
+
+def child_errors(result: ExecutionResult) -> tuple[Issue, ...]:
+    """The errors of a child call, as its parent's own: each hint names the child run."""
+    return tuple(
+        dataclasses.replace(e, hint=with_child_run(e.hint, result.run_id)) for e in result.errors
+    )
+
+
+def raised_or_errors(result: ExecutionResult) -> tuple[Issue, ...]:
+    """`child_errors` of a child call made with `check=False` for what it gives all the same (a
+    partial write's rows): one that only raised gave nothing to keep, so its error is raised."""
+    if not result.ok and not result.report:
+        child_result(result)
+    return child_errors(result)
 
 
 def with_child_run(hint: str | None, run_id: str) -> str:

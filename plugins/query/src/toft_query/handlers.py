@@ -22,8 +22,8 @@ from toft.core.personal import LevelName, from_tenant
 from toft.core.search import INDEX_STALE, check_limit, search_words
 from toft.core.sql_text import bind_names
 from toft.dispatch import Handler, HandOff, Outcome, Request, Returns
-from toft.dispatch.fetch import TRUNCATED, FetchAll, FetchMany, FetchOne
-from toft.dispatch.handler import child_result, with_child_run
+from toft.dispatch.fetch import FetchAll, FetchMany, FetchOne
+from toft.dispatch.handler import raised_or_errors
 from toft.dispatch.named import ranges
 from toft_query.binds import matched
 from toft_query.catalog import INDEX, RevisionRow
@@ -313,30 +313,20 @@ class ChildFetch(QueryFetch):
     def on_handle(self, request: Request) -> Outcome:
         at, params = self.call(request)
         done = self.context.dispatch(self.operation, check=False, **params)
-        if not done.ok and not done.report:  # it raised: nothing to keep but the error
-            child_result(done)
+        done = dataclasses.replace(
+            done,
+            warnings=tuple(map(own, done.warnings)),
+            errors=tuple(map(own, done.errors)),
+        )
         return Outcome(
             status=done.status,
             report={**done.report, **self.source(at)},
             value=done.value,
-            errors=tuple(
-                dataclasses.replace(e, hint=with_child_run(e.hint, done.run_id))
-                for e in done.errors
-            ),
-            warnings=tuple(self.own(w) for w in done.warnings),
+            errors=raised_or_errors(done),
+            warnings=done.warnings,
             metrics=done.metrics,
             classification=done.classification,
         )
-
-    def own(self, warning: Issue) -> Issue:
-        """Db's warning at `max_rows` names its verbs: here it names this module's."""
-        if warning.code != TRUNCATED:
-            return warning
-        message, hint = (
-            text.replace("db.fetch_", f"{self.module}.fetch_")
-            for text in (warning.message, warning.hint or "")
-        )
-        return dataclasses.replace(warning, message=message, hint=hint)
 
 
 class QueryFetchOne(ChildFetch):
@@ -371,8 +361,16 @@ class QueryFetchMany(QueryFetch):
 
     def on_handle(self, request: Request) -> Outcome:
         at, params = self.call(request)
-        call = HandOff(self.operation, params)
+        call = HandOff(self.operation, params, own)
         return Outcome(report=self.source(at), value=call)
+
+
+def own(issue: Issue) -> Issue:
+    """What db's call says, in this module's words: it names db's verbs (`read it in batches
+    with db.fetch_many`), and the caller ran this module's, which take the same params."""
+    said = (issue.message, issue.hint)
+    message, hint = (text and text.replace("db.fetch_", "query.fetch_") for text in said)
+    return dataclasses.replace(issue, message=message, hint=hint)
 
 
 def told_of_diff(diff: TextDiff, a: int, b: int) -> Iterator[Issue]:

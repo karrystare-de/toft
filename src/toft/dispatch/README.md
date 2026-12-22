@@ -833,19 +833,25 @@ own: a shortcut, below. Main steps and closes that one as it does any other.
 
 **A cursor handed off.** A `fetch_many` that runs in main and only finds out what to fetch (a
 saved query's) can't open the cursor as its child. It gives the call that opens it as its
-outcome's value, and its own run ends:
+outcome's value:
 
 ```python
 params = {"profile": "erp", "sql": sql, "binds": binds}
-return Outcome(report={"query": "orders"}, value=HandOff("db.fetch_many", params))
+return Outcome(report={"query": "orders"}, value=HandOff("db.fetch_many", params, own))
 ```
 
 The Dispatcher then makes that call as a top-level one. Its result is what the caller gets,
 with the first call's warnings and what its report adds, so the cursor's id is the opened
-call's run, stepped and closed as any other. Run history has two runs: the first with its own
-params and `history_keys`, never the params it handed over, and the cursor's. Only a
-`fetch_many` hands off, only to one that opens its cursor (`INVALID_HAND_OFF`), and a child
-call of one is still `CURSOR_IN_CHILD`.
+call's run, stepped and closed as any other. When the opened call fails, so does the first
+one: the caller gets the first call's failed result, each hint naming the opened call's run.
+`own` puts an issue of the opened call in the first module's words (`query.fetch_all` for
+`db.fetch_all`).
+
+Run history has two runs: the first with its own params and `history_keys`, never the params it
+handed over, and the cursor's, which keeps the first one's id (`RunStart.handed_by`), so two
+cursors open at once, or one left `interrupted`, can be told apart. Only a `fetch_many` that
+runs in main hands off, only to one that opens its cursor (`INVALID_HAND_OFF`), and a child call
+of one is still `CURSOR_IN_CHILD`.
 
 Where the cursor lives is the executor's business (`Executor.next_batch`, `Executor.close_cursor`): the inline executor keeps its `TicketRun`
 in this process, and a runtime's worker keeps it there. Inside the runtime each step runs in

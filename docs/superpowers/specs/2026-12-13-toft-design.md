@@ -2071,11 +2071,14 @@ for a source that runs in main (see "A cursor main holds" below):
   file it downloaded. Main steps and closes that cursor as the call's, so nothing stays open.
 - **A `fetch_many` in main may hand its cursor off** *(ticket 72)*. One that only finds out what
   to fetch (`query.fetch_many`: a saved query's SQL, its profile, its binds) gives a `HandOff`
-  as its value: an operation and its params. Its own run ends there, and the Dispatcher makes
-  that call as a top-level one, whose run is the cursor. The caller gets the opened call's
-  result, with the first call's warnings and what its report adds. The params handed over are
-  not recorded with the first run. One step only, from a fetch_many to a fetch_many
-  (`INVALID_HAND_OFF`), and a child that would hand off is `CURSOR_IN_CHILD` still.
+  as its value: an operation and its params. The Dispatcher makes that call as a top-level
+  one, whose run is the cursor. The caller gets the opened call's result, with the first
+  call's warnings and what its report adds; when the opened call fails, the first one failed
+  too, and its failure is what the caller gets, naming the opened run. The params handed over
+  are not recorded with the first run; the opened run keeps the first one's id (`handed_by`),
+  and `runs.show` and a wide `runs.list` say what it is about by the first one's params. One
+  step only, from a fetch_many in main to a fetch_many (`INVALID_HAND_OFF`), and a child that
+  would hand off is `CURSOR_IN_CHILD` still.
 - **One thread per cursor.** A `Cursor` takes no lock. Two threads using one cursor race: a
   `close()` in one can run while the other's batch is being read, and the cursor's
   `to_arrow()`, rows and batches can mix steps from both. Use each cursor from one thread, or

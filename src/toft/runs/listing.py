@@ -237,7 +237,8 @@ class ListRuns(Read):
         where, values = where_text(clauses)
         sql = (
             "SELECT *, (SELECT count(*) FROM runs c WHERE c.parent_run_id = runs.id) AS children,"
-            " (SELECT operation FROM runs u WHERE u.id = runs.parent_run_id) AS parent_operation"
+            " (SELECT operation FROM runs u WHERE u.id = runs.parent_run_id) AS parent_operation,"
+            " (SELECT params_json FROM runs h WHERE h.id = runs.handed_by) AS handing_params_json"
             f" FROM runs{where} ORDER BY id DESC"  # ids are time-ordered
         )
         if status not in LIVE:  # live rows are told apart below, so fetch them all
@@ -250,7 +251,12 @@ class ListRuns(Read):
         return self.found(
             [
                 {**shown, "children": r.children, "parent": r.parent_run_id}
-                | (wide(r, in_runtime) | {"parent_operation": r.parent_operation} if p.wide else {})
+                | (
+                    wide(r, in_runtime, r.handing_params_json)
+                    | {"parent_operation": r.parent_operation}
+                    if p.wide
+                    else {}
+                )
                 for r, shown in rows[: p.limit]
             ]
         )
@@ -265,10 +271,11 @@ def _run_id(text: str) -> str:
     return text.strip().upper()
 
 
-def wide(row: RunRow, in_runtime: frozenset[str]) -> Report:
-    """What a wide list adds to a run's line (`in_runtime`: the operations of a runtime)."""
+def wide(row: RunRow, in_runtime: frozenset[str], handing: str | None = None) -> Report:
+    """What a wide list adds to a run's line (`in_runtime`: the operations of a runtime;
+    `handing`: the params of the run that handed it over, which say what it is about)."""
     return {
-        "about": about(json.loads(row.params_json)),
+        "about": about(json.loads(handing or row.params_json)),
         "module": row.module,
         "runs_in": runs_in(row, row.operation in in_runtime),
         "environment": row.environment,

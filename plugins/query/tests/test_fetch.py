@@ -79,6 +79,46 @@ def test_fetch_many_gives_a_cursor_the_caller_steps_and_closes(s, local):
     assert ("query.fetch_many", None) in ran and ("db.fetch_many", None) in ran
 
 
+def test_two_queries_read_at_once_are_told_apart_in_the_history(s, local):
+    """Their db runs have the same profile, and history keeps no SQL."""
+    save(s)
+    save(s, name="by-day")
+    cursors = [
+        s.dispatch("query.fetch_many", name=name, profile=local, binds={"region": "EU"}, size=1)
+        for name in ("orders", "by-day")
+    ]
+    listed = ok(s.dispatch("runs.list", operation="db.fetch_many", wide=True))["runs"]
+    assert {r["run_id"]: (r["about"], r["status"]) for r in listed} == {
+        cursors[0].run_id: ("orders", "running"),
+        cursors[1].run_id: ("by-day", "running"),
+    }
+    shown = ok(s.dispatch("runs.show", run_id=cursors[0].run_id))
+    handing = ok(s.dispatch("runs.show", run_id=shown["handed_by"]))
+    assert (handing["operation"], handing["handed_to"]) == ("query.fetch_many", cursors[0].run_id)
+    for cur in cursors:
+        assert s.close_cursor(cur.run_id).ok
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "fetch_all", "fetch_many"])
+def test_a_run_db_refuses_is_a_failed_run_of_the_query(s, local, verb):
+    save(s, sql="DELETE FROM orders")
+    res = s.dispatch(f"query.{verb}", name="orders", profile=local)
+    e = refused(res, "READ_ONLY_SQL")
+    assert res.operation == f"query.{verb}"
+    told = {r["operation"]: r for r in ok(s.dispatch("runs.list", all=True))["runs"]}
+    assert told[f"query.{verb}"]["status"] == told[f"db.{verb}"]["status"] == "failed"
+    assert f"(child run {told[f'db.{verb}']['run_id']})" in e.hint
+    assert "db.fetch" not in e.message + e.hint
+
+
+def test_an_error_of_db_s_names_the_operation_the_owner_ran(s, local):
+    """fetch_all's own refusals say which verb to use instead."""
+    save(s)
+    call = {"name": "orders", "profile": local, "binds": {"region": "EU"}}
+    e = refused(s.dispatch("query.fetch_all", **call, to="lk.eu", max_rows=2), "INVALID_PARAMS")
+    assert "query.fetch_many" in e.hint and "db.fetch" not in e.message + e.hint
+
+
 def test_a_notebook_reads_a_saved_query_s_cursor_in_batches(s, local):
     save(s)
     with s.query.fetch_many(name="orders", profile=local, binds={"region": "EU"}, size=2) as cur:

@@ -108,7 +108,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   classification. A profile on another platform than the query's engine is `ENGINE_MISMATCH`.
   `fetch_one` and `fetch_all` run db's call as their child. `fetch_many` is two runs: its own,
   which finds the SQL and matches the binds, and the `db.fetch_many` it opens, whose id is the
-  cursor.
+  cursor. Each names the other in `toft runs show` (`handed_to`, `handed_by`), and `toft runs
+  list --wide` says of both which query they are about. When db refuses, both failed.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's: `list`, `search`, `show` and
   `diff` read it, and saving or renaming it is `PERSONAL_READ_ONLY`. Running it is
   `PERSONAL_NOT_COPIED`, by hand and from a job: take a copy first, `toft query show
