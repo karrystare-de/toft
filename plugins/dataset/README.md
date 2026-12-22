@@ -313,6 +313,7 @@ toft dataset doctor --repair
 | --- | --- | --- |
 | `STRAY_ENTRY` | something in a lake's folder is no Delta table (a file, a folder, a link) | none: move it by hand |
 | `BAD_TABLE_NAME` | a Delta table whose folder's name is no table name | none: rename the folder |
+| `LOCKS_BLOCKED` | something in a lake's `toft.locks` is in the way of a table's locks (a folder, a link, a read-only file): writes are refused | none: delete it by hand |
 | `LAKE_FOLDER_MISSING`, `LAKE_UNREADABLE` | a lake's folder is gone, or toft can't read it whole | none, and nothing else of that lake is repaired |
 | `CONTRACT_ORPHAN` | a note or contract whose table is gone | removes it |
 | `ENTRY_TRASH_GONE` | a dropped table's note or contract, and its trash item is gone | removes it |

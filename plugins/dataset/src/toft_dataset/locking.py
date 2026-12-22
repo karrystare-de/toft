@@ -32,7 +32,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id, new_id
 from toft.core.locks import LockFolder
 from toft.core.scoped_paths import ScopedPath
-from toft_dataset.refs import Located
+from toft_dataset.refs import Located, is_table_name
 
 LOCKS = "toft.locks"  # in the lake's folder: a folder for each table that was written
 STAMP = "contract-{}.stamp"  # its id is in its name: a look at it opens no file
@@ -127,17 +127,33 @@ def _restamp(place: ScopedPath) -> None:
             (place / STAMP.format(one)).unlink()
 
 
-def blocked(folder: ScopedPath) -> str | None:
-    """The name of what stands in a table's lock folder where toft needs a file it can write:
-    a folder, a link or a read-only file at a lock's name. None: nothing."""
-    return next((name for name in _LOCK_FILES if _unusable(folder / name)), None)
+def in_the_way(lake: ScopedPath) -> list[str]:
+    """What stands in the lake's folder where toft keeps its tables' locks and can't be one, by
+    its path there: a file or a link where a folder goes, a folder, a link or a read-only file
+    where a lock's file goes. An OSError when the locks can't be listed."""
+    top = lake / LOCKS
+    if not top.lexists():
+        return []
+    if not _is_folder(top):
+        return [LOCKS]
+    odd: list[str] = []
+    for place in top.iterdir():
+        if not is_table_name(place.name):
+            continue  # nobody looks for a lock there
+        where = f"{LOCKS}/{place.name}"
+        if _is_folder(place):
+            odd += [f"{where}/{name}" for name in _LOCK_FILES if _no_lock(place / name)]
+        else:
+            odd.append(where)
+    return odd
 
 
-def _unusable(path: ScopedPath) -> bool:
-    try:
-        return path.is_link() or (path.lexists() and locks.refused(path.os_path_itself()))
-    except (OSError, HandlerError):
-        return True
+def _is_folder(path: ScopedPath) -> bool:
+    return not path.is_link() and path.is_dir()
+
+
+def _no_lock(path: ScopedPath) -> bool:
+    return path.is_link() or (path.lexists() and locks.refused(path.os_path_itself()))
 
 
 def _place(found: Located) -> ScopedPath:
@@ -145,17 +161,17 @@ def _place(found: Located) -> ScopedPath:
 
 
 def _folder(found: Located) -> LockFolder:
-    """The table's lock folder (each lock makes it when it is missing), reached through its
-    scope, so a link on the way out of the lake is refused (PATH_OUTSIDE_SCOPE); one at a
-    lock's own name is no lock (TABLE_LOCK_FAILED)."""
-    place = _place(found)
+    """The table's lock folder (each lock makes it when it is missing). A link on the way that
+    leads out of the lake is PATH_OUTSIDE_SCOPE, any other one TABLE_LOCK_FAILED: a lock is
+    only one where every other call looks for it."""
+    lake, place = found.lake_root, _place(found)
     with _failing(found):
-        if not found.lake_root.is_dir():
+        if not lake.is_dir():
             raise FileNotFoundError  # the lake's folder is not a lock's to make
-        real = place.os_path_to_write()
-        if any((place / name).is_link() for name in _LOCK_FILES):
+        place.os_path_to_write()
+        if any(one.is_link() for one in (lake / LOCKS, place, *map(place.joinpath, _LOCK_FILES))):
             raise PermissionError
-    return LockFolder(real.parent.parent, LOCKS, found.ref.table)
+        return LockFolder(lake.os_path_to_write(), LOCKS, found.ref.table)
 
 
 @contextlib.contextmanager
@@ -188,8 +204,8 @@ def _failing(found: Located) -> Iterator[None]:
             f"the locks of {found.ref.name} could not be taken ({type(exc).__name__})",
             f"They are files in {where} in the lake's folder (toft storage show {found.scope} "
             "gives its path). Make sure the disk has space and toft can write there. If "
-            f"something in {where} is in the way (toft dataset doctor names it), delete that "
-            "folder while nothing writes the table: toft makes it again.",
+            "something is in the way there (toft dataset doctor names it), delete it while "
+            "nothing writes the table: toft makes its own again.",
         ) from None
 
 

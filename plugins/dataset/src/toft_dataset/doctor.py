@@ -7,7 +7,8 @@ with no params, stays offline and starts nothing:
   table whose name is no table name (BAD_TABLE_NAME), a lake whose folder is missing
   (LAKE_FOLDER_MISSING) or can't be read, whole or in part (LAKE_UNREADABLE); until either is
   put right, nothing of that lake is repaired. `lake.toml` (storage's, which tests it), what
-  file browsers leave, and `toft.locks` (`locking.py`) are known. Folders are never repaired.
+  file browsers leave, and `toft.locks` (`locking.py`) are known; what stands in there where
+  toft can make no lock is LOCKS_BLOCKED. Folders are never repaired.
 - the dataset catalog: a note or contract whose table is gone (CONTRACT_ORPHAN), a dropped
   table's whose trash item is gone (ENTRY_TRASH_GONE), a contract whose relationship rule
   names a table that is not there (CONTRACT_TARGET_GONE), a contract that can't be read
@@ -589,8 +590,9 @@ def _lake_root(ask: refs.Locator, alias: str) -> tuple[Mapping[str, Any], Scoped
 
 def _folder(lake: _Lake) -> tuple[int, list[_Finding]]:
     """How many tables the lake holds (well-named folders with a Delta log), and what else is
-    in its folder, each entry judged on its own: STRAY_ENTRY, BAD_TABLE_NAME, and one
-    LAKE_UNREADABLE for those toft can't look into. A folder that is missing or can't be
+    in its folder, each entry judged on its own: STRAY_ENTRY, BAD_TABLE_NAME, one
+    LOCKS_BLOCKED for what stands in its tables' locks' way, and one LAKE_UNREADABLE for those
+    toft can't look into. A folder that is missing or can't be
     listed holds nothing the doctor can tell: LAKE_FOLDER_MISSING, LAKE_UNREADABLE (by the
     error's code or type only). It fills in `lake.listed`."""
     mine = frozenset({lake.lake_id})
@@ -631,6 +633,12 @@ def _folder(lake: _Lake) -> tuple[int, list[_Finding]]:
         lake.listed[entry.name] = seen
     found = [*_few(stray, partial(_more_stray, lake.scope))]
     found += _few(misnamed, partial(_more_misnamed, lake.scope))
+    try:
+        blocked = locking.in_the_way(lake.root)
+    except OSError as exc:
+        unread.append((repr(f"{lake.scope}/{locking.LOCKS}"), type(exc).__name__))
+    else:
+        found += [_locks_blocked(lake, blocked)] if blocked else []
     if unread:
         found.append(_folder_unreadable(lake, unread[0][1], unread[0][0], len(unread) - 1))
     return tables, [_Finding(issue, mine) for issue in found]
@@ -808,6 +816,16 @@ def _folder_unreadable(lake: _Lake, why: str, entry: str | None = None, more: in
         f"Check that toft can list the lake's folder and what is in it (toft storage show "
         f"{lake.scope} shows where): its permissions, a link in its place, or a disk that is "
         "not there. Until then the doctor repairs none of its notes, contracts or artifacts.",
+    )
+
+
+def _locks_blocked(lake: _Lake, odd: Sequence[str]) -> Issue:
+    where = repr(f"{lake.scope}/{odd[0]}") + (f" and {len(odd) - 1} more" if odd[1:] else "")
+    return Issue(
+        "LOCKS_BLOCKED",
+        f"{where} stands where lake {lake.alias} keeps its tables' locks, so writes are refused",
+        f"While nothing writes the lake, delete it by hand (toft storage show {lake.scope} shows "
+        "where the folder is): toft makes its own again.",
     )
 
 

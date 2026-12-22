@@ -4,10 +4,12 @@ dropped table again. `test_write_lock.py` tests the same between real processes.
 
 from __future__ import annotations
 
+import os
+import shutil
 import stat
-import sys
 import threading
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -348,31 +350,68 @@ def test_a_dry_run_and_an_explain_of_a_job_make_no_locks(j):
 # -- what is in the locks' way -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("what", ["a folder at change.lock", "a read-only write.lock", "a file"])
-def test_what_stands_in_the_locks_way_is_table_lock_failed_and_says_where(t, what):
+def folder_at_change_lock(place: Path) -> str:
+    (place / "change.lock").mkdir()
+    return "toft.locks/orders/change.lock"
+
+
+def read_only_write_lock(place: Path) -> str:
+    odd = place / "write.lock"
+    odd.write_bytes(b"")
+    odd.chmod(stat.S_IREAD)
+    return "toft.locks/orders/write.lock"
+
+
+def file_for_the_folder(place: Path) -> str:
+    shutil.rmtree(place)
+    place.write_bytes(b"")
+    return "toft.locks/orders"
+
+
+def file_for_all_folders(place: Path) -> str:
+    shutil.rmtree(place.parent)
+    place.parent.write_bytes(b"")
+    return "toft.locks"
+
+
+@pytest.mark.parametrize(
+    "put", [folder_at_change_lock, read_only_write_lock, file_for_the_folder, file_for_all_folders]
+)
+def test_what_is_in_the_locks_way_is_named_by_the_write_and_the_doctor(t, put):
+    if put is read_only_write_lock and getattr(os, "geteuid", lambda: 1)() == 0:
+        pytest.skip("nothing is read-only to root")
     ok(contract(t, rules=UNIQUE))
-    place, odd = table_locks(t), None
-    if what == "a file":  # where the table's folder of locks goes
-        for file in place.iterdir():
-            file.unlink()
-        place.rmdir()
-        place.write_bytes(b"")
-    elif what == "a folder at change.lock":
-        (place / "change.lock").mkdir()
-    else:
-        odd = place / "write.lock"
-        odd.write_bytes(b"")
-        odd.chmod(stat.S_IREAD)
-        if sys.platform != "win32":
-            pytest.skip("only its owner's lock is taken on POSIX")
+    assert ok(t.dispatch("dataset.doctor")).warnings == ()
+    what = put(table_locks(t))
     e = error(write(t, "sales.orders", with_ids(5)))
     assert (e.code, e.category) == ("TABLE_LOCK_FAILED", ErrorCategory.RESOURCE)
     assert e.message.startswith("the locks of sales.orders could not be taken (")
     assert "toft.locks/orders" in e.hint and "toft storage show work/sales" in e.hint
+    assert "toft dataset doctor" in e.hint
     assert str(lake_folder(t)) not in e.message + e.hint
-    assert shown(t)["version"] == 0
-    if odd is not None:
-        odd.chmod(stat.S_IREAD | stat.S_IWRITE)
+    for repair in (False, True):  # it is no file of toft's: never repaired
+        (w,) = ok(t.dispatch("dataset.doctor", repair=repair)).warnings
+        assert (w.code, f"'work/sales/{what}'" in w.message) == ("LOCKS_BLOCKED", True)
+        assert "delete it" in w.hint and "toft storage show work/sales" in w.hint
+    locks_folder = lake_folder(t) / "toft.locks"  # what the hints say to do
+    if locks_folder.is_dir():
+        for one in locks_folder.rglob("*"):
+            if one.is_file():
+                one.chmod(stat.S_IREAD | stat.S_IWRITE)
+        shutil.rmtree(locks_folder)
+    else:
+        locks_folder.unlink()
+    assert ok(write(t, "sales.orders", with_ids(5))).report["version"] == 1
+    assert ok(t.dispatch("dataset.doctor")).warnings == ()
+
+
+def test_the_doctor_counts_the_tables_whose_locks_are_blocked(t):
+    for name in ("a", "b", "c"):
+        ok(write(t, f"sales.{name}", with_ids(1)))
+        (table_locks(t, name) / "change.lock").mkdir()
+    (lake_folder(t) / "toft.locks" / ".DS_Store").write_bytes(b"")
+    (w,) = ok(t.dispatch("dataset.doctor")).warnings
+    assert "'work/sales/toft.locks/a/change.lock' and 2 more" in w.message
 
 
 @pytest.mark.parametrize("kind", LINK_KINDS)
@@ -382,3 +421,5 @@ def test_a_link_where_the_locks_go_makes_nothing_outside_the_lake(t, tmp_path, k
     folder_link(lake_folder(t) / "toft.locks" / "other", outside, kind)
     e = error(write(t, "sales.other", with_ids(5)))
     assert e.code == "PATH_OUTSIDE_SCOPE" and list(outside.iterdir()) == []
+    (w,) = ok(t.dispatch("dataset.doctor")).warnings
+    assert w.code == "LOCKS_BLOCKED" and "'work/sales/toft.locks/other'" in w.message

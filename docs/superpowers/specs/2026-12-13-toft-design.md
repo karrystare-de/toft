@@ -4224,7 +4224,10 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
   each naming the path quoted (`!r`: a name is whatever its maker typed), 20 of each a lake
   and then a count *(ticket 34)*. A link or a junction is a `STRAY_ENTRY` that says so;
   `lake.toml`, `OS_LITTER` and `toft.locks` are known. A folder with a Delta log is a table;
-  what is in a folder is never listed. `LAKE_FOLDER_MISSING`: the
+  what is in a folder is never listed. `LOCKS_BLOCKED`: what stands in `toft.locks` where a
+  table's locks go and can be none (a file for a folder; a folder, a link or a read-only file
+  for a lock), as every write of the table is then `TABLE_LOCK_FAILED`; never repaired.
+  `LAKE_FOLDER_MISSING`: the
   lake's folder is gone (never repaired; the hint says put it back or trash the lake), and
   while it is, every finding of that lake is listed without its repair: a folder moved away
   may come back with its tables. *(Final review:)* `LAKE_UNREADABLE`: listing the lake's

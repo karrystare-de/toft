@@ -52,9 +52,10 @@ catalog and the `lake_table` artifacts, offline in main, and repairs what it can
   dropped one's name that gets a note or contract warns `DROPPED_ENTRY_REPLACED`, naming
   `toft dataset restore <trash_id>` while that trash item exists.
 - [x] `toft dataset doctor [--lake ALIAS]` reports, in main and offline, `STRAY_ENTRY`,
-  `BAD_TABLE_NAME`, `LAKE_FOLDER_MISSING`, `LAKE_UNREADABLE`, `CONTRACT_ORPHAN`,
-  `ENTRY_TRASH_GONE`, `CONTRACT_TARGET_GONE`, `CONTRACT_UNREADABLE`, `ARTIFACT_TRASH_GONE`,
-  `ALIAS_ORPHAN` and `ALIAS_ORPHAN_AMBIGUOUS`, each with a hint saying what the repair would do;
+  `BAD_TABLE_NAME`, `LOCKS_BLOCKED`, `LAKE_FOLDER_MISSING`, `LAKE_UNREADABLE`,
+  `CONTRACT_ORPHAN`, `ENTRY_TRASH_GONE`, `CONTRACT_TARGET_GONE`, `CONTRACT_UNREADABLE`,
+  `ARTIFACT_TRASH_GONE`, `ALIAS_ORPHAN` and `ALIAS_ORPHAN_AMBIGUOUS`, each with a hint saying
+  what the repair would do;
   a finding of a lake in the trash is listed without a repair.
 - [x] `--repair` removes orphaned and trash-gone entries and trash-gone artifacts, and renames or
   archives alias orphans (a repair that fails is a `REPAIR_FAILED` warning); folders and
