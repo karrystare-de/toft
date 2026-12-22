@@ -318,7 +318,7 @@ def test_a_change_cut_short_refuses_the_jobs_planned_before_it_only(j, monkeypat
     """The stamp changes before the contract, so a change that stops half way leaves no job
     unchecked."""
 
-    def broken(*args: Any) -> Any:
+    def broken(*args: Any, **kwargs: Any) -> Any:
         raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "in use", "Retry.")
 
     def cut_short() -> None:
