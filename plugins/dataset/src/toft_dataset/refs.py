@@ -8,6 +8,7 @@ looks: in main (its own child dispatch), while planning (`planner.ask`) and in a
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -219,14 +220,48 @@ def entry_names(lake_root: ScopedPath) -> list[str]:
 
 
 def is_table(path: ScopedPath) -> bool:
-    """Whether `path` is a lake table: a folder that holds a Delta log. PATH_OUTSIDE_SCOPE
-    for a link out of the lake's scope."""
-    return (path / DELTA_LOG).is_dir()
+    """Whether `path` is a lake table: a folder that holds a Delta log. A link is none:
+    PATH_OUTSIDE_SCOPE for one out of the lake's scope, TABLE_IS_LINK for one inside it."""
+    if not (path / DELTA_LOG).is_dir():
+        return False
+    refuse_link(path, repr(path.name))
+    return True
+
+
+def refuse_link(path: ScopedPath, name: str) -> None:
+    """TABLE_IS_LINK when the table folder `path`, or its Delta log, is a link to another
+    place in the lake (PATH_OUTSIDE_SCOPE when it leads out of it). A table's contract, lock
+    and artifact are kept by its own folder's name, so a write through a link would change
+    the table it leads to with none of them."""
+    for part in (path, path / DELTA_LOG):
+        if os.path.normcase(part.os_path_to_read()) != os.path.normcase(part.os_path_itself()):
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "TABLE_IS_LINK",
+                f"{name} is a link (or its {DELTA_LOG} is), and a link is no lake table",
+                "Name the table it leads to: its contract and artifact are kept by its own "
+                "name, and a change through a link would go around them. Remove the link by "
+                "hand, or see it with: toft dataset doctor",
+            )
+
+
+def scan(lake_root: ScopedPath) -> tuple[list[str], dict[str, HandlerError]]:
+    """The lake's tables, and the entries that can't be tested (a link, a name toft can't
+    serve), each with why: one of them hides no table."""
+    found: list[str] = []
+    skipped: dict[str, HandlerError] = {}
+    for name in entry_names(lake_root):
+        try:
+            if is_table(lake_root / name):
+                found.append(name)
+        except HandlerError as exc:
+            skipped[name] = exc
+    return found, skipped
 
 
 def table_names(lake_root: ScopedPath) -> list[str]:
     """The lake's tables: its folders that hold a Delta log."""
-    return [name for name in entry_names(lake_root) if is_table(lake_root / name)]
+    return scan(lake_root)[0]
 
 
 def listed(names: Sequence[str], most: int = 10) -> str:
@@ -267,9 +302,10 @@ def _lake(row: Mapping[str, Any]) -> Lake:
 
 def locate(ask: Locator, ref: TableRef, *, write: bool = False) -> Located:
     """Find the table's lake (`lake_of`) and its folder (`storage.path`; `write`: the
-    owner's write path)."""
+    owner's write path), which must be its own: a link is refused (`refuse_link`)."""
     scope, lake_id, level = lake_of(ask, ref)
     path = ask.path(scope, ref.table, write=write)
+    refuse_link(path, ref.name)
     return Located(ref, scope, level, path, lake_id)
 
 

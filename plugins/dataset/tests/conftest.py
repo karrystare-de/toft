@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -120,6 +121,8 @@ def artifact_ids(s: Session, status: str = "active") -> dict[str, str]:
     return {a["name"]: a["id"] for a in found.report["artifacts"]}
 
 
+# Windows has junctions as well as symlinks; a planted link of either kind must be caught
+LINK_KINDS = ("symlink", "junction") if sys.platform == "win32" else ("symlink",)
 LOCK = "_toft_write.lock"  # a table's write lock, in its folder
 UNIQUE = [{"type": "unique", "columns": ["id"]}]
 NOT_NULL = {"type": "not_null", "column": "id"}

@@ -71,9 +71,13 @@ class Tables(DatasetHandler):
             lakes = [refs.find_lake(lakes, p.lake)]
         artifacts = _active_artifacts(ask)
         rows = []
+        warnings: list[Issue] = []
         for lake in sorted(lakes, key=lambda row: str(row["alias"])):
-            root = ask.path(str(lake["name"]))
-            for name in refs.table_names(root):
+            names, skipped = refs.scan(ask.path(str(lake["name"])))
+            warnings += [
+                _not_listed(f"{lake['name']}/{name}", exc) for name, exc in skipped.items()
+            ]
+            for name in names:
                 ref = refs.TableRef(str(lake["alias"]), name)
                 artifact = artifacts(ref)
                 rows.append(
@@ -85,7 +89,19 @@ class Tables(DatasetHandler):
                         "registered": artifact is not None,
                     }
                 )
-        return Outcome(report={"tables": rows}, metrics={"tables": len(rows)})
+        return Outcome(
+            report={"tables": rows}, warnings=tuple(warnings), metrics={"tables": len(rows)}
+        )
+
+
+def _not_listed(where: str, exc: HandlerError) -> Issue:
+    """TABLE_SKIPPED: an entry of a lake `tables` can't test (a link), by the error's code. It
+    is named as its maker typed it, quoted."""
+    return Issue(
+        "TABLE_SKIPPED",
+        f"{where!r} is not listed: toft can't read it ({exc.code})",
+        "See what is wrong with: toft dataset doctor",
+    )
 
 
 def _active_artifacts(ask: Ask) -> Callable[[refs.TableRef], str | None]:

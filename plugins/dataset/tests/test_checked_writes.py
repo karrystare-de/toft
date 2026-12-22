@@ -18,11 +18,13 @@ from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext, toft_home
+from toft.testing import folder_link
 from toft_dataset import handlers
 from toft_dataset.types.delta import tables as delta_tables
 from toft_dataset.types.duckdb import engine
 
 from .conftest import (
+    LINK_KINDS,
     LOCK,
     NOT_NULL,
     UNIQUE,
@@ -600,6 +602,35 @@ def test_a_link_at_the_lock_s_name_is_refused_not_followed(t, tmp_path):
     e = error(write(t, "sales.orders", with_ids(5)))
     assert e.code == "PATH_OUTSIDE_SCOPE" and not outside.exists()
     assert shown(t)["version"] == 0
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+@pytest.mark.parametrize("linked", ["the table's folder", "its Delta log"])
+def test_a_link_to_a_table_is_no_way_around_its_contract(t, kind, linked):
+    """A link in the lake to another table of it is no table: a write by the link's name
+    would change the other table with no contract, as a contract is kept by folder."""
+    ok(contract(t, rules=UNIQUE))
+    lake = lake_folder(t)
+    if linked == "the table's folder":
+        folder_link(lake / "copy", lake / "orders", kind)
+    else:
+        (lake / "copy").mkdir()
+        folder_link(lake / "copy" / "_delta_log", lake / "orders" / "_delta_log", kind)
+    for operation, params in (
+        ("dataset.write", {}),
+        ("dataset.write", {"mode": "overwrite"}),
+        ("dataset.write", {"dry_run": True}),
+        ("dataset.fetch_all", {}),
+        ("dataset.contract", {"rules": UNIQUE}),
+        ("dataset.drop", {}),
+    ):
+        value = with_ids(0) if operation == "dataset.write" else None
+        e = error(t.dispatch(operation, value, table="sales.copy", **params))
+        assert (e.code, e.category) == ("TABLE_IS_LINK", ErrorCategory.PERMISSION), operation
+        assert e.message.startswith("sales.copy is a link") and "sales.copy" not in e.hint
+    ok(t.dispatch("dataset.fetch_all", table="sales.orders", to="sales.lines"))
+    assert read(t, "sales.lines").value.num_rows == 2  # the rest of the lake works
+    assert shown(t)["version"] == 0 and (lake / "orders" / "_delta_log").is_dir()
 
 
 def test_the_checks_of_a_write_leave_nothing_in_the_tenant(t):

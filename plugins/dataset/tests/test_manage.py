@@ -11,9 +11,21 @@ import toft_dataset
 from toft.artifacts import changes
 from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.testing import folder_link
 from toft_dataset import manage
 
-from .conftest import artifact_ids, error, lake_folder, ok, orders, read, tables, write
+from .conftest import (
+    LINK_KINDS,
+    artifact_ids,
+    as_json,
+    error,
+    lake_folder,
+    ok,
+    orders,
+    read,
+    tables,
+    write,
+)
 
 
 def test_tables_lists_each_lakes_delta_tables_with_their_artifacts(s):
@@ -49,6 +61,27 @@ def test_tables_lists_each_lakes_delta_tables_with_their_artifacts(s):
     ok(s.dispatch("artifacts.set_status", id=ids["sales.orders"], status="archived"))
     (row,) = tables(s, lake="sales")
     assert (row["table"], row["artifact_id"], row["registered"]) == ("sales.orders", None, False)
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_tables_leaves_out_a_link_and_lists_the_rest(s, tmp_path, kind):
+    """A link in a lake is no table, wherever it leads: `tables` says so and lists the others,
+    and the close names of a missing table still come."""
+    ok(write(s, "sales.orders", orders()))
+    (tmp_path / "elsewhere" / "_delta_log").mkdir(parents=True)
+    folder_link(lake_folder(s) / "away", tmp_path / "elsewhere", kind)
+    folder_link(lake_folder(s) / "copy", lake_folder(s) / "orders", kind)
+    res = ok(s.dispatch("dataset.tables"))
+    assert [t["table"] for t in res.report["tables"]] == ["sales.orders"]
+    assert [(w.code, w.message) for w in res.warnings] == [
+        ("TABLE_SKIPPED", "'work/sales/away' is not listed: toft can't read it "
+         "(PATH_OUTSIDE_SCOPE)"),
+        ("TABLE_SKIPPED", "'work/sales/copy' is not listed: toft can't read it (TABLE_IS_LINK)"),
+    ]  # fmt: skip
+    assert all(w.hint == "See what is wrong with: toft dataset doctor" for w in res.warnings)
+    assert str(tmp_path) not in as_json(res)
+    e = error(s.dispatch("dataset.show", table="sales.order"))
+    assert e.code == "TABLE_NOT_FOUND" and "Did you mean `sales.orders`?" in e.hint
 
 
 def test_drop_and_restore(s):
