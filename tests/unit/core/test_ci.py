@@ -177,6 +177,13 @@ def test_every_part_runs_with_the_same_steps(system):
     assert _jobs(CI)[f"{system}-parts"] == _jobs(CI)["ubuntu-parts"]
 
 
+def test_the_integration_tests_run_in_one_of_linuxs_parts():
+    """In its last: part 1 has the checks that are not tests."""
+    (step,) = [s for s in _jobs(CI)["ubuntu-parts"] if "integration tests\n" in s]
+    last = _matrix("ubuntu-parts")["parts"].strip("[]")
+    assert f"{SKIP} && matrix.os == 'ubuntu-latest' && matrix.part == {last}\n" in step
+
+
 def test_each_part_runs_its_own_tests_and_checks_its_own_state():
     tests = _step("test", "Unit tests")
     assert "PART: ${{ matrix.part }}/${{ matrix.parts }}" in tests
@@ -194,13 +201,6 @@ def test_linux_runs_the_sftp_tests_through_the_driver():
     assert " ".join(_run_lines(step)) == (
         'uv run pytest plugins/transfer -m "integration and sftp" -n logical --dist worksteal'
     )
-
-
-def test_the_integration_tests_run_in_one_of_linuxs_parts():
-    """In its last: part 1 has the checks that are not tests."""
-    (step,) = [s for s in _jobs(CI)["ubuntu-parts"] if "integration tests\n" in s]
-    last = _matrix("ubuntu-parts")["parts"].strip("[]")
-    assert f"{SKIP} && matrix.os == 'ubuntu-latest' && matrix.part == {last}\n" in step
 
 
 @pytest.mark.parametrize("name", ["Lint", "Import boundary and plugin READMEs", "CLI smoke test"])
