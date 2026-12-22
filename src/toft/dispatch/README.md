@@ -201,7 +201,6 @@ says how to fix it:
 | Code | When |
 |---|---|
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
-| `INVALID_HAND_OFF` | An outcome's value is a `HandOff`, and its operation or the one it names returns no cursor, or hands off too. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
@@ -836,7 +835,8 @@ saved query's) can't open the cursor as its child. It gives the call that opens 
 outcome's value, and its own run ends:
 
 ```python
-return Outcome(report={"query": "orders"}, value=HandOff("db.fetch_many", {"profile": "erp", ...}))
+params = {"profile": "erp", "sql": sql, "binds": binds}
+return Outcome(report={"query": "orders"}, value=HandOff("db.fetch_many", params))
 ```
 
 The Dispatcher then makes that call as a top-level one. Its result is what the caller gets,
