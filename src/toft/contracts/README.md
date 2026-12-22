@@ -208,6 +208,7 @@ start:
 | `answers` | `Answer`s: what main already got for a read while planning (a `Call` and its report, secrets included), and whether the report is a secret (`secret`: a profile's, which the runtime redacts from every result it sends back; read as false when missing). `path`: for a read whose value is a `ScopedPath` (`storage.path`), that path as data, an `AnsweredPath` (`scope`, `folder`, `root`: the folder's real path when storage placed it, `relative`, `writable`, `read_only`); the runtime makes the same path from it, never from the report. Read as null when missing. |
 | `children` | `Call`s: the runtime operations the job may run inside the runtime. |
 | `deferred` | `DeferredGrant`s: the main-side writes the job may ask for, each a `Call`, a `path_under` folder for a `storage.write_file`, and the `ids` main allocated for it. |
+| `outside` | `PlannedOutside`s: each outside path main bound and checked for the call and its planned children (`given`, as the call gave it; `folder`, made absolute; `root`, its real path; `device` and `inode`, what it named, null when nothing was there; `home_device`, TOFT_HOME's volume). The runtime binds the path from it, and refuses another file than main checked. Read as none when missing. |
 | `temp` | The path of the job's temp scope. |
 | `value_in` | The path of the input value's Arrow file in `temp`, or None. |
 | `planned_at` | When main planned the call: a `datetime` with main's own UTC offset, never converted to UTC. |

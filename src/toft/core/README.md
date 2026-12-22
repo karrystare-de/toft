@@ -577,10 +577,16 @@ makes or removes a file any other way.
   write by its path. The architecture checker closes that side: in a call that may write
   (`open` in a write mode, `os.remove`, `shutil.*`, `sqlite3.connect`, ...) only the write
   form counts as a scoped path (see "What the architecture checker finds" below).
+  `sqlite3.connect` has a read form of its own: `read_only_uri(form)`, taken as a URI
+  (`uri=True`), opens the file read-only (`mode=ro`), so it takes the read form.
+  `read_only_uri(form, immutable=True)` also makes nothing beside the file (no -wal or
+  -shm) and takes no lock, for a file that is someone else's (db's SQLite profiles):
+  SQLite then reads the file alone, and the caller checks it did not change meanwhile.
 - **`OutsidePath`**: a path outside `TOFT_HOME`, taken only by the operations that bring
   files in or send them out (`storage.copy_in`'s `source`, `files.fetch_*`'s `outside`,
-  `vault.export`, `vault.import`, a backup's `dir`): a params field typed `OutsidePath`, which
-  the architecture checker allows only on the params classes it lists. The field declares
+  `vault.export`, `vault.import`, a backup's `dir`, an SQLite profile's database file:
+  `db.sqlite`'s `database`): a params field typed `OutsidePath`, which the architecture
+  checker allows only on the params classes it lists. The field declares
   what it reaches in its metadata, an `Outside`:
 
   ```python
@@ -599,13 +605,17 @@ makes or removes a file any other way.
   It reaches exactly what was given: the file, or the folder and what is inside it. `parent`
   never climbs above it, `/` below a file and a link inside that leads out are
   `PATH_OUTSIDE_GIVEN`, and a write (or a removal) without `write=True` is `PATH_READ_ONLY`.
-  The Dispatcher binds it to the call's tenant before the handler runs, and each use checks
-  it again, links followed: one in another tenant's folder is `OTHER_TENANT_PATH`, one
+  The Dispatcher binds it to the call's tenant before the handler runs (and the planner a
+  planned child's, while planning), and each use checks it again, links followed: one in another tenant's folder is `OTHER_TENANT_PATH`, one
   anywhere else in `TOFT_HOME` (personal's folder included, which a session reads as
   `s.personal`) or a folder holding it `INSIDE_TOFT_HOME`. A hard-linked file is
   `HARD_LINKED_FILE` only on `TOFT_HOME`'s volume: a hard link can't cross volumes, and files
-  uv installs or `git clone --local` makes elsewhere have several names. Errors name the
-  param, never the path; run history keeps the path as it was given. `absolute` is the
+  uv installs or `git clone --local` makes elsewhere have several names. A runtime has no
+  `TOFT_HOME` to check against, and never guesses one: main sends what it found binding each
+  path (`placement()`: its folder, real path, the identity of what it named, `TOFT_HOME`'s
+  volume) in the ticket's `outside`, the runtime binds the path from that (`placed()`), and a
+  use there refuses another file than main checked (`PATH_OUTSIDE_GIVEN`). A path main did
+  not bind is `OUTSIDE_PATH_NOT_PLANNED` in a runtime. Errors name the param, never the path; run history keeps the path as it was given. `absolute` is the
   path as it was bound (absolute, `~` expanded, links not followed), for a call that takes
   an outside path as text and checks it itself (`planner.stage` hands it to
   `storage.copy_in`). Two questions look
@@ -672,8 +682,11 @@ path` or `outside path`, with the line and the fix. It finds:
   `io.FileIO`, `gzip`/`bz2`/`lzma`/`tarfile`/`zipfile`, `os.listdir`, `os.remove`,
   `os.rename`, `os.utime`, `os.chmod`, `shutil.*` (archives too), `sqlite3.connect`, by
   position or by keyword. Where the call may write (a write mode, a mode that isn't a
-  constant, a removal, a copy's target), only the write form; elsewhere either form. A file
-  a scoped path opened (`with p.open("rb") as fh`) is no path, and goes anywhere;
+  constant, a removal, a copy's target), only the write form; elsewhere either form.
+  `sqlite3.connect` may write, so it takes the write form, or the read form through
+  `read_only_uri(form)` with `uri=True` (`READ_ONLY_URIS`); without `uri=True` the URI is
+  taken for a file's name, and the read form is refused there. A file a scoped path opened
+  (`with p.open("rb") as fh`) is no path, and goes anywhere;
 - a path derived from a form (`form / "x"`, `form.parent`): a form is given as it is;
 - a program run (`subprocess.*`, `os.system`, `os.exec*`, `os.spawn*`) with any value but a
   constant or a write form;
