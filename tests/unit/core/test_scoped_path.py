@@ -381,7 +381,6 @@ def test_a_file_opened_with_x_is_written_only_where_nothing_is(work, monkeypatch
     assert listing(work) == ["raw", "raw/a.csv", "raw/b.csv", "raw/c.csv"]
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
 def test_a_file_opened_shared_can_be_removed_and_its_reader_reads_on(work):
     """As on POSIX: another process may discard a temp scope while its log is read."""
     (work / "logs").mkdir()
@@ -402,6 +401,7 @@ def test_what_can_t_be_opened_to_read_is_named(work, shared):
     assert Path(str(gone.value.filename)).name == "gone.csv" and gone.value.errno == errno.ENOENT
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
 def test_unlink_read_only_too_deletes_a_read_only_file_as_it_is(work, outside):
     """Windows refuses to delete a read-only file, and its read-only mark is one for every
     name of a hard-linked file: `read_only_too` deletes it as it is, so the file's other
