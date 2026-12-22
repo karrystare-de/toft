@@ -12,10 +12,10 @@ start. The result is classified as strictly as the strictest lake the query can 
 
 **Design:** "SQL", "Settled when it was built (Task 19)", "`toft.core`" (`toft.core.sql`)
 
-**Port from:** debox plan Task 19; debox `src/debox/core/sql.py`,
-`plugins/dataset/src/debox_dataset/types/duckdb/engine.py`, `plugins/dataset/tests/test_sql.py`
-and `tests/unit/core/test_sql.py` at 1291f13, changed so the statement test runs in main for a
-read from main.
+**Port from:** debox plan Task 19; debox
+`plugins/dataset/src/debox_dataset/types/duckdb/engine.py` and
+`plugins/dataset/tests/test_sql.py` at 1291f13, changed so the statement test runs in main for
+a read from main. (`toft.core.sql` and its tests landed with ticket 33: see Comments.)
 
 ## Acceptance criteria
 
@@ -44,3 +44,17 @@ read from main.
 - [ ] Main's extra and the plugin's feature need DuckDB 2 or later.
 - [ ] The plugin's README and help text describe SQL fetches and the sandbox, and the plan's
   ticket status is updated.
+
+## Comments
+
+- 2026-12-22, from ticket 33: `toft.core.sql` (`single_select`, `sql_error`,
+  `sandbox_statements`) landed with ticket 33, which needed it for the `sql` rule. It imports no
+  driver, and `tests/unit/core/test_sql.py` tests it on a fake connection (the stand-ins are in
+  `tests/unit/core/conftest.py`), so the criterion "`toft.core.sql` ... imports no driver, and
+  its unit tests use a fake connection" is done. Build on it rather than porting it again.
+- 2026-12-22, from ticket 33's review: `single_select` also refuses a SELECT whose WITH changes
+  data (`WITH t AS (INSERT INTO tt VALUES (7) RETURNING *) SELECT * FROM t` parses as one
+  SELECT, and the INSERT would run), at any depth, and a query DuckDB cannot serialize. This
+  ticket runs SQL unwrapped, so that refusal matters most here. The sandbox also points
+  `secret_directory` and `home_directory` into the call's temp folder, so no setting shows the
+  user's own folders.

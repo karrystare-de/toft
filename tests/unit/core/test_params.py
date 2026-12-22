@@ -383,6 +383,38 @@ def test_sanitize_drops_bind_values():
 
 
 @dataclass(frozen=True, kw_only=True)
+class Checked(Params):
+    rules: tuple[dict[str, Any], ...] | None = field(
+        default=None, metadata={"bound_keys": ("values", "min", "expr")}
+    )
+
+
+def test_sanitize_counts_what_bound_keys_hold_at_any_depth():
+    """A rule's values, bounds and expression are bound into SQL: run history keeps how many,
+    and every other key as given (its kind, column and level)."""
+    p = parse(
+        Checked,
+        {
+            "rules": [
+                {"type": "accepted_values", "column": "c", "values": ["s3cret", "b", "c"]},
+                {"type": "range", "column": "c", "min": 7, "level": "warn"},
+                {"type": "group", "nested": {"expr": "c == 's3cret'", "values": []}},
+            ]
+        },
+    )
+    assert sanitize(p) == {
+        "rules": (
+            {"type": "accepted_values", "column": "c", "values": "<3 values>"},
+            {"type": "range", "column": "c", "min": "<1 value>", "level": "warn"},
+            {"type": "group", "nested": {"expr": "<1 value>", "values": "<0 values>"}},
+        )
+    }
+    assert "s3cret" not in repr(p)
+    assert secret_values(p) == set()  # not secrets: a job holding them keeps its record
+    assert sanitize(parse(Checked, {})) == {"rules": None}
+
+
+@dataclass(frozen=True, kw_only=True)
 class Batch(Params):
     names: tuple[str, ...] | list[str] = field(metadata={"help": "Paths.", "unrecorded": True})
     scope: str = "work"

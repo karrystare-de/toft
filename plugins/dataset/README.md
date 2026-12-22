@@ -14,13 +14,17 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `dataset.check` | runtime | S0 | Check a lake table against quality rules: one verdict per rule, with sample rows. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
 | `dataset.history` | main | S0 | List a lake table's versions, newest first: when, the operation, rows added, the run. |
+| `dataset.read_rules` | main | S0 | Read a TOML rules file in a scope and validate its rules, for `dataset.check` to plan. |
+| `dataset.reconcile` | runtime | S0 | Reconcile two lake tables, or two versions of one, and report what differs. |
 | `dataset.restore` | main | S1 | Put a dropped lake table back from the trash, every version, and its artifact with it. |
 | `dataset.show` | main | S0 | Show a lake table: its version, rows, files, bytes, columns, level and artifact. |
+| `dataset.stats` | runtime | S0 | Summarize a lake table: each column's type, minimum, maximum, distinct and null counts. |
 | `dataset.tables` | main | S0 | List the lakes' tables: each folder that holds a Delta log, its level and artifact. |
 | `dataset.write` | main | S1 | Write rows to a lake table: append them, or overwrite the table; the first write makes it. |
 
@@ -85,4 +89,90 @@ toft dataset restore TRASH_ID
   `TABLE_NOT_WRITTEN`, naming the exception's type only.
 - **Not installed.** Main gets the plugin with its `main` extra (`uv sync --extra main`); a
   runtime gets its drivers with the `dataset` feature (`toft runtimes install RUNTIME dataset`).
+
+### Stats, check and reconcile
+
+`stats` summarizes a table; `check` tests it against quality rules; `reconcile` compares two
+tables, or two versions of one. stats is DuckDB's SUMMARIZE over every row, with each column's
+nulls counted exactly (`null_count`); `approx_distinct` is SUMMARIZE's estimate of the
+distinct values, not an exact count. Each reads every row of one table version on a DuckDB
+connection of the call's own, in a runtime: in main, dataset only reads and writes lake
+tables. The runtime gets duckdb with the `dataset` feature, so main needs none.
+
+```sh
+toft dataset stats sales.orders@3     # per column: type, min, max, approx_distinct, null_count
+toft dataset check sales.orders --rules '[{"type":"not_null","column":"id"}]'
+toft dataset check sales.orders --rules-scope work/rules --rules-file orders.toml
+toft dataset reconcile sales.orders@3 sales.orders --keys id
+toft dataset reconcile sales.a sales.b --keys id --group-by branch --measures balance
+```
+
+**Rules** come inline as a JSON list, or from a TOML file of `[[rules]]` tables in a scope
+(up to 1 MiB). Each rule has a `type`, an optional `name` and a `level`: `error` (the default)
+fails the check, `warn` only warns.
+
+```toml
+[[rules]]
+type = "not_null"
+column = "id"
+
+[[rules]]
+type = "freshness"
+column = "loaded_at"
+max_age = "1d"   # an age: 90s, 15m, 6h, 30d
+level = "warn"
+```
+
+| Type | Fields | A row violates it when |
+| --- | --- | --- |
+| `not_null` | `column` | the column is null |
+| `unique` | `columns` | its values repeat on another row (one violation per repeated key; nulls skip) |
+| `accepted_values` | `column`, `values` | its value is not in the list (a null passes) |
+| `range` | `column`, `min` and/or `max` | its value is outside the bounds |
+| `relationship` | `column`, `to` (a lake table), `to_column` | the value is missing from the other table |
+| `freshness` | `column`, `max_age` | (the table) its newest value is older than `max_age`, or it has none |
+| `sql` | `sql` | the one SELECT returns it, reading view `data` |
+| `row_count` | `min` and/or `max` | (the table) has too few or too many rows |
+| `columns` | `expect` (`{"id": "integer"}`) | (the table) lacks a column or its type differs |
+| `expect` | `expr` (`amount >= 0 and status != None`) | the expression is false or null |
+
+A `sql` rule sees only the checked table, as `data`, and the relationship targets of the same
+check, as `__to_0`, `__to_1`, ... in the order the rules name them. It is one SELECT, in a
+sandbox: no file, no extension, no other table.
+
+An `expect` expression is comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, one per pair of
+operands) joined by `and`, `or` and `not`; a boolean column or call alone works too. An
+operand is a column, text, a number (`-` only before one), `None` (`x == None` is SQL's
+`IS NULL`) or a call to `trim`, `upper`, `lower`, `substr`, `concat`, `coalesce`,
+`cast(x, 'decimal(12,2)')`, `parse_date(x, '%Y%m%d')`, `nullif` or `round`. There is no
+arithmetic (`id + 1` is refused). A bad expression is `EXPRESSION_INVALID`, naming the
+functions or the close column names.
+
+**Verdicts.** A check returns one verdict per rule: `passed`, `violations` and up to
+`DatasetConfig.sample_rows` (20; 0 to 1000) violating rows in `sample`. Samples are JSON-safe:
+decimals are text, dates and times ISO text, bytes hex. A failed error-level rule fails the
+call with `RULE_FAILED` (exit 1), but the report keeps every verdict; the message names the
+rules and their counts only, never a value. A failed warn-level rule is a `RULE_WARNING`, and
+the call succeeds. The result is as strict as the strictest of the table's lake and its
+relationship targets' lakes.
+
+```python
+s.dataset.stats(table="sales.orders")  # Rows, one per column
+try:
+    s.dataset.check(table="sales.orders", rules=[{"type": "unique", "columns": ["id"]}])
+except toft.OperationError as e:
+    verdicts = e.result.report["verdicts"]
+```
+
+**Reconcile** matches rows by `keys` and compares the other columns in a canonical form:
+NULL is not `''`, decimals compare at the wider scale, timestamps as UTC, text in NFC, floats
+within `float_tolerance` (1e-9). `--group-by` with `--measures` also compares each measure's
+exact sum per group. `--exclude` skips columns that differ by design; a name that is no column
+is an `EXCLUDE_NOT_FOUND` warning. The report holds `matched`, `summary` (exact counts),
+`duplicate_keys`, `mismatches` and `groups`, each list capped at `sample_rows`; from Python,
+`mismatches` and `groups` are typed `Rows` (`same.mismatches.to_arrow()`, where `key` and
+`group` are JSON text). Any difference, duplicate keys included, is `TABLES_DIFFER` (exit 1),
+whose message holds numbers only. A comparison DuckDB cannot make is `SQL_ERROR`, naming the
+error's type: a value that does not fit (say, a decimal too wide for the common scale; exclude
+that column), or data it cannot read (a damaged data file), which its hint tells apart.
 <!-- notes: end -->

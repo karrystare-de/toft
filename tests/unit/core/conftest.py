@@ -1,9 +1,12 @@
-"""What the core tests share: tenants seeded straight into the tenant list."""
+"""What the core tests share: tenants seeded straight into the tenant list, and stand-ins for
+the DuckDB pieces `toft.core.sql` and `toft.core.rules` meet (core imports no driver)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -28,3 +31,54 @@ def seed() -> Callable[..., Path]:
     with their folders, as `tenant.create` leaves them, without the tenants module. Gives
     TOFT_HOME."""
     return _seed
+
+
+# -- DuckDB stand-ins ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FakeType:
+    name: str
+
+
+@dataclass(frozen=True)
+class FakeStatement:
+    type: FakeType
+
+
+def statements(*types: str) -> list[FakeStatement]:
+    """What `extract_statements` gives for SQL holding statements of these types."""
+    return [FakeStatement(FakeType(t)) for t in types]
+
+
+class FakeCursor:
+    def __init__(self, rows: Sequence[Sequence[Any]], names: Sequence[str]) -> None:
+        self._rows = rows
+        self.description = [(n, None) for n in names]
+
+    def fetchall(self) -> Sequence[Sequence[Any]]:
+        return self._rows
+
+    def fetchone(self) -> Sequence[Any] | None:
+        return self._rows[0] if self._rows else None
+
+
+# named like DuckDB's own exceptions, which core never imports: it judges them by class name
+class ParserException(Exception):
+    pass
+
+
+class BinderException(Exception):
+    pass
+
+
+class CatalogException(Exception):
+    pass
+
+
+class PermissionException(Exception):
+    pass
+
+
+class ConversionException(Exception):
+    pass
