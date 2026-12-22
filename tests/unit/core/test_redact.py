@@ -16,6 +16,8 @@ from toft.core.redact import (
     REDACTED,
     Scrubber,
     StreamScrubber,
+    holds_credential,
+    holds_unmistakable_credential,
     is_secret_name,
     redact,
 )
@@ -192,6 +194,146 @@ def test_a_token_known_by_its_shape_is_redacted_anywhere(token):
 )
 def test_what_only_starts_like_a_token_is_kept(text):
     assert redact(text) == text
+
+
+# -- a private key's block --------------------------------------------------------------------
+
+KEY_BODY = "\n".join(["MIIEvQIBADANBgkqhkiG9w0BAQEFAASC" * 2] * 3 + ["Zm9vYmFy=="])
+
+
+def key_block(kind: str = "", newline: str = "\n") -> str:
+    text = f"-----BEGIN {kind}PRIVATE KEY-----\n{KEY_BODY}\n-----END {kind}PRIVATE KEY-----"
+    return text.replace("\n", newline)
+
+
+@pytest.mark.parametrize("kind", ["", "RSA ", "OPENSSH ", "ENCRYPTED "])
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\\n", " "])
+def test_a_private_keys_block_is_redacted_whole(kind, newline):
+    assert redact(f"key {key_block(kind, newline)} used") == f"key {REDACTED} used"
+
+
+def test_a_private_keys_block_goes_with_its_headers_and_without_its_end():
+    encrypted = key_block("RSA ").replace(
+        "MII", "Proc-Type: 4,ENCRYPTED\nDEK-Info: AES,AB\n\nMII", 1
+    )
+    assert redact(f"key {encrypted} used") == f"key {REDACTED} used"
+    cut = key_block().split("-----END")[0][:120]
+    assert redact(f"key {cut}") == f"key {REDACTED}"
+
+
+def test_a_public_key_and_a_certificate_are_kept():
+    for kind in ("PUBLIC KEY", "CERTIFICATE"):
+        text = f"-----BEGIN {kind}-----\n{KEY_BODY}\n-----END {kind}-----"
+        assert redact(text) == text
+
+
+def test_many_begun_blocks_are_read_in_time_that_grows_with_their_length():
+    text = "-----BEGIN PRIVATE KEY-----\n" * 30_000
+    started = time.perf_counter()
+    assert "BEGIN" not in redact(text)
+    assert time.perf_counter() - started < 5
+
+
+# -- what is a credential beyond doubt ----------------------------------------------------------
+
+RANDOM_40 = "q7Zt" + "K2mV9xRb4LwP8sNc6HfJ3dGy5TaE1uQo0iXz"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://user:hunter2@host/x",
+        "see https://a.example/b,postgresql://scott:hunter2@db1/erp",
+        "redis://:hunter2@cache:6379/0",
+        "postgres://u:p@ss/w:rd@db/prod",
+        "postgres://scott:hun/ter2@db/prod",
+        "Server=db;User Id=sa;Password=hunter2",
+        "server = db ; pwd = {hunter;2}",
+        "Endpoint=db;PASSWORD='hunter 2';",
+        "host=db1 user=scott password=hunter2",
+        key_block(),
+        "gh" + "p_" + "a1B2" * 9,
+        "xo" + "xb-" + "1234567890-" + "AbCdEfGhIjKl",
+        "AK" + "IA" + "IOSFODNN7" + "EXAMPLE",
+        JWT,
+        "s" + "k-" + "Ab1" * 12,
+        "s" + "k-ant-api03-" + "x9Y" * 10,
+        "s" + "k-" + "abcdefghijklmnopqrstuvwxyz" + "123456",
+        f"Authorization: Bearer {RANDOM_40}",
+        f"bearer {RANDOM_40.lower()}",
+        "Bearer 550e8400-e29b-41d4-a716-446655440000",
+        "Basic " + "dXNlcjpwYXNz" + "d29yZA==",
+        f"Bearer {JWT}",
+    ],
+)
+def test_what_is_a_credential_beyond_doubt(text):
+    for around in (text, f"note: {text} (old)", f"a == '{text}'" if "'" not in text else text):
+        assert holds_unmistakable_credential(around)
+        assert holds_credential(around)  # so run history never keeps what was refused
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        # SQL and expressions that name a column after a secret
+        "join d b on a.account_key = b.account_key",
+        "where account_key = :k",
+        "where token = :t",
+        "where pass = 1",
+        "where user = 'x' and password = 'y'",
+        "/* second pass: dedupe */",
+        "token != ''",
+        "account_key == '1001'",
+        "secretary == 'Anna'",
+        "plan == 'Basic Subscription'",
+        # plain words
+        "Basic cleaning of orders",
+        "First pass: trims the names",
+        "Basic Subscription",
+        "Basic Subscription2026",
+        "basic InternationalSubscription-2026-B2B",
+        "Bearer responsibilities",
+        "password: ask the owner",
+        "sk-orders-daily-by-region-2026",
+        # paths and URLs with an @ or a colon
+        "raw/orders@2026-03.csv",
+        "scott/orders@db1:1521/erp",
+        "https://api.example.com/users/@me/orders",
+        "https://api.example.com:8080/users/@me/orders",
+        "https://{host}:{port}/users/@me",
+        "https://scott@db1/erp",
+        "https://scott:@db1/erp",
+        "http://[::1]:8080/@me",
+        "https://x.org/a:b@c",
+        # a connection string with no password written in it
+        "Server=db;User Id=sa",
+        "Server=db;User Id=sa;Password=",
+        "Server=db;User Id=sa;Password=:pw",
+        "Server=db;User Id=sa;Password=${DB_PASSWORD}",
+        "Server=db;User Id=sa;Password=<redacted>",
+        "a=1;b=2",
+        "-----BEGIN PUBLIC KEY-----",
+    ],
+)
+def test_what_may_be_no_credential_is_not_one_beyond_doubt(text):
+    assert not holds_unmistakable_credential(text)
+
+
+@pytest.mark.parametrize("text", ["a=1;userPwd=x", "a=1;password=<x>y", "a=1;password=&y"])
+def test_what_redact_would_keep_is_never_one_beyond_doubt(text):
+    """What is refused is in the call's params, so run history must hide it."""
+    assert redact(text) == text and not holds_unmistakable_credential(text)
+
+
+@pytest.mark.parametrize(
+    "piece", ["://a:", "://a:b", "a=1;", "Bearer aB1", "sk-aB1", "-----BEGIN PRIVATE KEY"]
+)
+def test_a_credential_is_looked_for_in_time_that_grows_with_the_text(piece):
+    text = piece * (100_000 // len(piece))
+    started = time.perf_counter()
+    holds_unmistakable_credential(text)
+    assert time.perf_counter() - started < 5
 
 
 # -- values the call was given ----------------------------------------------------------------

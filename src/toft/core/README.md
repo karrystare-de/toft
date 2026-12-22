@@ -9,7 +9,7 @@ tenant a call runs in:
 |---|---|
 | `errors.py` | `HandlerError`, `ErrorCategory`, `did_you_mean` and `with_names`. |
 | `params.py` | `Params`, `parse`, `describe`, `sanitize`, `secret_values`, `global_flag_clashes`, and how the CLI reads words (`cli_value`, `cli_mismatch`, `list_type`, `pairs_type`). |
-| `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out; `holds_credential`: whether text holds what `redact` hides, for what refuses it. |
+| `redact.py` | `redact`, `Scrubber` and `is_secret_name`: text with every secret, bound value and connection string taken out; `holds_credential`: whether text holds what `redact` hides, for what refuses it; `holds_unmistakable_credential`: whether it holds a credential beyond doubt, for text that may be SQL or a sentence. |
 | `config.py` | `Config`, `ModuleConfig` and `ConnectorConfig`. |
 | `ids.py` | `new_id()`: a 26-character ULID that sorts in the order it was made. |
 | `names.py` | The name rules: `validate_segment` (scopes), `validate_tenant_name` (tenants, environments), `validate_row_name` (a catalog row's name, such as a lookup's: the segment's pattern alone, as it is no file), `is_reserved`, `slug`. |
@@ -264,6 +264,7 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   `?sig=x`, `Authorization: Bearer x`, and a bearer or basic credential anywhere;
 - a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), Slack's
   (`xoxb-...`), an AWS access key id (`AKIA...`), a JWT (`eyJ...`) and an `sk-...` API key;
+- a private key's block, from its `-----BEGIN` line to its `-----END` line;
 - a connection string, whole, by `<connection string>`: a URL with user info (to the last `@`
   before the host, so a password holding `@`, `/` or `:` goes too), Oracle's
   `user/password@host`, and `key=value` pairs naming two or more of a connection string's keys
@@ -279,6 +280,24 @@ params = parse(FetchParams, {"table": "orders", "password": "hunter2-pw"})
 line = "connect postgres://scott:pw2@db/prod as hunter2-pw; api_key=k123"
 print(redact(line, secret_values(params)))
 # connect <connection string> as <redacted>; api_key=<redacted>
+```
+
+What keeps text for good refuses a credential in it instead. There are two rules for that:
+
+- `holds_credential(text)`: anything `redact` would hide, for text that has no reason to look
+  like one (a profile's settings, a lookup). It takes `pass = 1` for a password.
+- `holds_unmistakable_credential(text)`: a URL with a password in its login, a connection
+  string with a password written in it, a token known by its shape, a bearer or basic token
+  that is no word, or a private key. For text that may be SQL, an expression or a sentence:
+  `where token = :t`, `Basic plan` and `raw/orders@2026.csv` are none.
+
+```python
+from toft.core.redact import holds_credential, holds_unmistakable_credential
+
+for text in ("where pass = 1", "Server=db;User Id=sa;Password=hunter2"):
+    print(holds_credential(text), holds_unmistakable_credential(text))
+# True False
+# True True
 ```
 
 ## Configs
