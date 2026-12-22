@@ -580,14 +580,17 @@ def _name_only(key: Any) -> str:
 def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str]) -> Any:
     """`value` as history keeps it: '<redacted>' when `hide` (each text or number in it added
     to `hidden`), else with each value under a secret's name hidden the same way, and each
-    text kept through `scrub`. A config is walked as a mapping of its fields."""
+    text kept, a mapping's keys too, through `scrub`. A config is walked as a mapping of its
+    fields."""
     if isinstance(value, OutsidePath):  # as the caller gave it, the user's name left out
         value = home_hidden(value.given)
     if isinstance(value, Config):
         value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, Mapping):
         walked: Any = {
-            k: _walk(v, hide or (isinstance(k, str) and is_secret_name(k)), hidden, scrub)
+            scrub(k) if isinstance(k, str) else k: _walk(
+                v, hide or (isinstance(k, str) and is_secret_name(k)), hidden, scrub
+            )
             for k, v in value.items()
         }
     elif isinstance(value, tuple):  # a plain tuple: a NamedTuple's own class takes no iterable

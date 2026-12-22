@@ -1020,6 +1020,18 @@ def test_sanitize_passes_each_text_it_keeps_through_scrub():
     assert kept["anything"] == {"note": "uses <redacted>", "n": 3}
 
 
+def test_sanitize_scrubs_the_keys_of_a_mapping_too():
+    """A secret typed where a name goes (a column of a rule) is a text it keeps as well."""
+
+    @dataclass(frozen=True, kw_only=True)
+    class Ruled(Params):
+        rules: tuple[dict[str, Any], ...]
+
+    params = Ruled(rules=({"expect": {"tok-1111": "integer", 3: "id"}},))
+    kept = sanitize(params, scrub=lambda text: text.replace("tok-1111", "<redacted>"))
+    assert kept == {"rules": ({"expect": {"<redacted>": "integer", 3: "id"}},)}
+
+
 def test_secret_values_are_the_values_sanitize_drops_at_any_depth():
     """Every text and number a run's history leaves out: a secret field, each bind value,
     each value under a secret's name in a mapping or a nested config. Never another value."""

@@ -4101,7 +4101,10 @@ Notes and contracts, and the contract every write checks. `dataset.doctor` came 
   planning a write, or a check of the contract, keeps its code (`LAKE_NOT_FOUND`,
   `TABLE_NOT_FOUND`) and says which rule of which contract to update.
 - **A note** is stripped; an empty one clears it; more than 4000 characters, or a lone
-  surrogate, is `INVALID_PARAMS`. An entry with neither a note nor rules is deleted.
+  surrogate, is `INVALID_PARAMS`. An entry with neither a note nor rules is deleted. A note,
+  or a text in a contract's rule, that holds a credential beyond doubt
+  (`toft.core.redact.holds_unmistakable_credential`) is `SECRET_IN_TEXT`, naming the rule by
+  its place and kind: both are kept and shown as given *(ticket 34)*.
 - **Drop and restore** (ruling C4). `drop` marks the entry after the trash. The table is in
   the trash by then, which is the drop, so a mark that fails is an `ENTRY_NOT_MARKED` warning,
   not an error, and the drop's report (its `trash_id`, `restore`) stays; the entry stays live

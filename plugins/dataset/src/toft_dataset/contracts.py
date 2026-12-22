@@ -14,11 +14,13 @@ where it runs.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.redact import holds_unmistakable_credential
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import refs
 from toft_dataset.catalog import Change, DatasetCatalog, Key, contract_unreadable, key_of
@@ -122,6 +124,9 @@ class Contract(DatasetHandler):
                 "Keep a long list of accepted values in a lake table of its own, and name it "
                 "in a relationship rule.",
             )
+        for place, rule in enumerate(rules, 1):
+            if any(map(holds_unmistakable_credential, _texts(rule))):
+                raise _holds_credential(f"rule {place} ({rule['type']})", "contract")
         return rules
 
 
@@ -208,7 +213,35 @@ def _note(text: str) -> str | None:
             "the note holds characters that are not text (a lone surrogate)",
             "Pass the note as plain text.",
         ) from None
+    if holds_unmistakable_credential(note):
+        raise _holds_credential("`note`", "note")
     return note or None
+
+
+def _texts(value: Any) -> Iterator[str]:
+    """Every text in a rule (one value, a list or a table of them), a table's keys too."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        yield from value
+        for item in value.values():
+            yield from _texts(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _texts(item)
+
+
+def _holds_credential(where: str, kept: str) -> HandlerError:
+    """SECRET_IN_TEXT: what is kept and shown as given may hold no credential. Only text that
+    is one beyond doubt is refused, as a note is a sentence and a rule may be SQL."""
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "SECRET_IN_TEXT",
+        f"{where} holds a credential (a login, a token, a private key or a connection string), "
+        f"and a table's {kept} is kept and shown as it is given",
+        "Leave the credential out: keep it in the vault (toft vault add), and name its "
+        "profile here if the text needs it.",
+    )
 
 
 def _now() -> str:

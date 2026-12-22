@@ -244,6 +244,45 @@ def test_history_keeps_no_note_and_no_value_of_a_rule(t):
     assert SENTINEL not in history(t)
 
 
+LOGIN = "postgresql://etl:hunter2-Fj48x@db.example/sales"  # a made-up one
+
+
+def test_a_note_or_a_rule_with_a_credential_in_it_is_refused(t):
+    """Both are kept and shown as they are given, so a credential belongs in the vault. The
+    refusal says where it is, and nothing repeats it."""
+    ok(annotate(t, note="kept"))
+    ok(contract(t, rules=UNIQUE))
+    ok(t.dispatch("storage.create", scope="work/rules"))
+    text = f"[[rules]]\ntype = 'expect'\nexpr = \"note != '{LOGIN}'\"\n"
+    params = {"scope": "work/rules", "path": "login.toml"}
+    ok(t.dispatch("storage.write_file", text.encode("utf-8"), **params))
+    refused = [
+        ("`note`", annotate(t, note=f"loaded from {LOGIN}")),
+        ("rule 1 (expect)", contract(t, rules_scope="work/rules", rules_file="login.toml")),
+    ]
+    for rule in (
+        {"type": "sql", "sql": f"SELECT * FROM data WHERE note = '{LOGIN}'"},
+        {"type": "accepted_values", "column": "note", "values": ["a", LOGIN]},
+        {"type": "columns", "expect": {LOGIN: "integer"}},
+        {"type": "not_null", "column": "id", "name": LOGIN},
+    ):
+        refused.append((f"rule 2 ({rule['type']})", contract(t, rules=[*UNIQUE, rule])))
+    for where, res in refused:
+        e = error(res)
+        assert (e.code, e.category) == ("SECRET_IN_TEXT", ErrorCategory.INVALID_INPUT), where
+        assert e.message.startswith(where) and "toft vault" in e.hint
+        assert "hunter2" not in as_json(res)
+    assert "hunter2" not in history(t)
+    assert (shown(t)["note"], contract_rules(t)[0]["type"]) == ("kept", "unique")
+
+
+def test_words_and_sql_that_only_look_like_a_credential_are_kept(t):
+    ok(annotate(t, note="Each account's access token: refreshed daily; pass = 1 when it is."))
+    sql = "SELECT * FROM data WHERE id = 0 AND 'pass = 1' <> 'account_key = 1'"
+    ok(contract(t, rules=[{"type": "sql", "sql": sql}]))
+    assert contract_rules(t)[0]["sql"] == sql
+
+
 # -- where a note and a contract stay ------------------------------------------------------
 
 

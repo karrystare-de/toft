@@ -279,8 +279,11 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   it one replaces the dropped table's (`DROPPED_ENTRY_REPLACED`).
 - **Messages name no value.** Results and run history name a rule by its place and kind
   (`rule 2 (unique): 3 violations`). The report's `verdicts` hold the rules' names and up to
-  `sample_rows` violating rows; history does not keep them. A contract is stored as given:
-  do not put a secret in a rule.
+  `sample_rows` violating rows; history does not keep them.
+- **No credentials.** A note and a contract are kept and shown as given, so one that holds a
+  login, a token, a private key or a connection string with a password is `SECRET_IN_TEXT`.
+  Only what is a credential beyond doubt is refused: a password written as a plain word is not
+  seen, so keep it in the vault.
 
 What a contract does not stop:
 
