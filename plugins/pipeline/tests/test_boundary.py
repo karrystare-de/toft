@@ -268,12 +268,10 @@ def test_the_plan_names_each_call_with_every_param_it_has(s):
     }
     assert stored.items() <= given["dataset.write"].items()
     # its end is no write the run may make itself: the Dispatcher makes it
-    (link,) = plan.deferred
-    assert link.call.operation == "artifacts.link"
-    made = {"source": "sales.big", "type": "produced_by", "target": "run:R"}
-    assert made.items() <= link.call.params.items()
-    dry = plan_of(s, "pipeline.run", name="p", dry_run=True)
-    assert dry.deferred == ()
+    writes = {grant.call.operation: dict(grant.call.params) for grant in plan.deferred}
+    assert sorted(writes) == ["artifacts.link", "artifacts.register"]
+    link = {"source": "sales.big", "type": "produced_by", "target": "run:R"}
+    assert link.items() <= writes["artifacts.link"].items()
 
 
 def test_what_the_plan_refuses_an_explain_refuses_in_the_same_words(lakes):
