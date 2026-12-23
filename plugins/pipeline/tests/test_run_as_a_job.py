@@ -6,6 +6,7 @@ path in this process (`inline_session`)."""
 from __future__ import annotations
 
 import datetime as dt
+import signal
 from decimal import Decimal
 from typing import Any
 
@@ -18,6 +19,7 @@ from toft.testing import ctrl_c, plan_of
 from .conftest import ok, refused
 from .running import DAY, Look, Numbers, chain, ids, lake_files, run, temp_scopes
 from .test_run_values import everywhere
+from .test_saved import edit
 
 FAR = ("far", {"n": 25})
 LAKE = ("lake", {"table": "sales.orders"})
@@ -127,6 +129,66 @@ def test_ctrl_c_in_the_middle_of_a_source_ends_it_as_cancelled_with_its_steps(jo
     assert kept["status"] == "cancelled" and kept["finished_at"]
     assert [line["id"] for line in kept["steps"]] == ["s1"]
     assert lake_files(jobs) == before and temp_scopes(jobs) == []
+
+
+def test_ctrl_c_between_a_source_s_rows_and_its_end_ends_the_run_there_too(jobs, monkeypatch):
+    """What the run itself does with a source's rows stops as the source does: nothing waits for the
+    rest of the step, which would then be told of as done."""
+    from toft_pipeline.types.duckdb import engine
+
+    real, went_on = engine.StepFiles.show, []
+
+    def show(self: Any, step: str, *args: Any) -> Any:
+        if step == "s9":
+            signal.raise_signal(signal.SIGINT)
+            went_on.append(step)
+        return real(self, step, *args)
+
+    monkeypatch.setattr(engine.StepFiles, "show", show)
+    late = {"op": "far", "args": {"n": 5}, "inputs": [], "id": "s9"}
+    ok(jobs.dispatch("pipeline.save", document=chain(FAR, write("sales.a"), late)))
+    with pytest.raises(KeyboardInterrupt):
+        jobs.dispatch("pipeline.run", name="p")
+    (kept,) = past(jobs)
+    assert went_on == [] and kept["status"] == "cancelled"
+    assert [line["id"] for line in kept["steps"]] == ["s1", "s2"]
+
+
+def test_progress_that_can_t_be_written_is_a_warning_and_stops_no_step(jobs, monkeypatch):
+    def full(*_: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("toft_pipeline.handlers.write_progress", full)
+    res = run(jobs, FAR, write("sales.a"), ("filter", {"expr": "id < 3"}), write("sales.b"))
+    assert res.status == "success"
+    assert [w.code for w in res.warnings] == ["STEPS_NOT_KEPT"]  # once, not once a step
+    assert "(OSError)" in res.warnings[0].message
+    (kept,) = past(jobs)  # its result says it all
+    assert len(kept["steps"]) == 4 and len(kept["writes"]) == 2
+
+
+def test_the_links_of_a_job_are_not_in_what_it_may_ask_for(jobs, tickets):
+    """Whoever is told of its end makes them: from its result, and also when it left none."""
+    ok(run(jobs, FAR, write("sales.a")))
+    asked = [grant.call.operation for grant in tickets[0].deferred]
+    assert asked == ["artifacts.ensure"] and linked(jobs, "sales.a")
+
+
+def test_a_revision_changed_meanwhile_names_no_table_to_link(jobs, monkeypatch):
+    """Its sha256 is not that of the document the run had, so its tables may be any."""
+    real = write_progress
+
+    def changed(request: Any, said: Any) -> None:
+        edit("UPDATE revisions SET document = replace(document, 'sales.a', 'sales.orders')")
+        real(request, said)
+
+    monkeypatch.setattr("toft_pipeline.handlers.write_progress", changed)
+    res = run(jobs, FAR, write("sales.a"))
+    assert res.status == "success" and ids(jobs, "sales.a")
+    assert [w.code for w in res.warnings] == ["RUN_NOT_LINKED"]
+    assert "sales.a" in res.warnings[0].message and "history" in res.warnings[0].hint
+    assert linked(jobs, "sales.orders") == linked(jobs, "sales.a") == []
+    assert past(jobs)[0]["writes"][0]["table"] == "sales.a"
 
 
 @pytest.mark.parametrize(

@@ -22,6 +22,7 @@ from toft.core.tenant import toft_home
 from toft.dispatch.jobs import STOP_WAIT_S
 from toft.dispatch.progress import read_progress
 from toft.runs.handlers import Cancel
+from toft.runtimes.process import Worker
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok
 
@@ -332,6 +333,21 @@ def test_ctrl_c_in_a_query_that_can_t_be_stopped_ends_its_worker(
         assert run["status"] == "cancelled"
         half_kept(s, run["run_id"])
         assert left_in_temp() == NOTHING and jobs() == []
+
+
+def test_a_stop_that_fails_leaves_no_worker(saved, process_watch, monkeypatch):
+    """Whatever breaks the wait for it: a job nobody waits for would go on writing."""
+    workers = []
+
+    def broken(self: Worker, seconds: float) -> None:
+        workers.append(process_watch(self.process.pid))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Worker, "wait_for_its_end", broken)
+    with session() as s:
+        with ctrl_c(lambda: saved.asked.is_set() and bool(in_the_api())):
+            s.dispatch(RUN, **GIVEN)
+        assert len(workers) == 1 and workers[0].gone_within(WAIT_S)
 
 
 @pytest.mark.parametrize("kernel_lives", [True, False], ids=["kernel lives", "kernel gone"])

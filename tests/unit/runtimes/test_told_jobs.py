@@ -8,11 +8,13 @@ from __future__ import annotations
 import json
 import signal
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from toft.core.processes import Liveness, liveness
+from toft.dispatch.jobs import RESULT_FILE
 from toft.dispatch.progress import read_progress
 from toft.sessions.jobs import JobEnded
 from toft.testing import ctrl_c, failed, finish_dead_sessions, ok
@@ -137,6 +139,22 @@ def test_one_that_ends_after_its_kernel_is_told_of_by_the_session_that_finishes_
         assert run_of(s, job)["status"] == "success"
         assert told(s) == {**BEGAN, "success": {"at": "done", "errors": []}}
         assert left_in_temp() == NOTHING
+
+
+def test_what_is_told_of_a_job_left_is_scrubbed_by_who_tells_it(create, process_watch):
+    """The worker scrubs what it keeps. Main trusts no file of it."""
+    create("acme")
+    kernel = Kernel(process_watch, TRIP, name="t", seconds=3.0)
+    _, job = half_way(process_watch)
+    kernel.kill()
+    until(lambda: liveness(job.worker) is Liveness.GONE, "the worker never ended")
+    kept = Path(job.temp_folder) / RESULT_FILE
+    said = kept.read_text(encoding="utf-8")
+    assert '"done"' in said
+    kept.write_text(said.replace('"done"', '"postgres://a:hunter2-x9@db/p"'), encoding="utf-8")
+    with session() as s:
+        assert run_of(s, job)["status"] == "success"
+        assert told(s)["success"] == {"at": "<connection string>", "errors": []}
 
 
 def test_one_whose_worker_is_killed_after_its_kernel_is_told_of_as_lost(create, process_watch):
