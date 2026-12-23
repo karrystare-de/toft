@@ -41,8 +41,11 @@ export function withQuery(address: string, query: Record<string, unknown>): stri
 
 export const labelOf = (level: string): string => (level === 'personal' ? 'Personal' : level)
 
-/** Why nothing in a level can be changed: it is archived, say; null while it can. */
+/** Why nothing in a level can be changed, and the command that ends it: it is archived, say; null
+ * while it can. */
 export function notActive(level: string): string | null {
   const status = start.value?.levels.find((one) => one.name === level)?.status
-  return status && status !== 'active' ? `${visible(labelOf(level))} is ${status}: nothing in it can be changed` : null
+  if (!status || status === 'active') return null
+  const until = status === 'archived' ? ` until you run ${start.value?.toft ?? 'toft'} tenant unarchive ${level}` : ''
+  return visible(`${labelOf(level)} is ${status}: nothing in it can be changed${until}`)
 }

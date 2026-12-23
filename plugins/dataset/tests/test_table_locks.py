@@ -107,13 +107,13 @@ def test_a_change_names_the_run_a_user_started(t, monkeypatch):
     real = delta_tables.read_batches
 
     def slow(*args: Any) -> Any:
-        version, batches = real(*args)
+        batches = real(*args)
 
         def read() -> Iterator[pa.RecordBatch]:
             yield from batches  # the fetch reads the first one itself, for its columns
             refused.append(contract(t, rules=UNIQUE))
 
-        return version, read()
+        return read()
 
     monkeypatch.setattr(delta_tables, "read_batches", slow)
     res = ok(t.dispatch("dataset.fetch_all", table="sales.raw", to="sales.orders"))

@@ -3,9 +3,12 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { failureOf, get, inLevel, warningsOf } from './api'
 import { start } from './levels'
 
+/** What to ask of a level, for a line about it. It may `say` what it knows while the rest comes. */
+export type CountLevel = (level: string, signal: AbortSignal, say: (text: string) => void) => Promise<string>
+
 /** What each level says to `ask`, asked anew when `asked` changes (null: not at all). All at once,
  * so a busy level holds up no other; a level that can't say it all says why. */
-export function useAcross(ask: (level: string, signal: AbortSignal) => Promise<string>, asked: () => string | null, pause = 0) {
+export function useAcross(ask: CountLevel, asked: () => string | null, pause = 0) {
   const said = ref<Record<string, string>>({})
   let mine: AbortController[] = []
   let timer: number | undefined
@@ -20,12 +23,13 @@ export function useAcross(ask: (level: string, signal: AbortSignal) => Promise<s
     const one = new AbortController()
     mine.push(one)
     let text: string
+    const say = (now: string) => { if (!one.signal.aborted) said.value[level] = now }
     try {
-      text = [await ask(level, one.signal), ...warningsOf(one.signal).map(({ message }) => message)].join(' · ')
+      text = [await ask(level, one.signal, say), ...warningsOf(one.signal).map(({ message }) => message)].join(' · ')
     } catch (error) {
       text = failureOf(error).message
     }
-    if (!one.signal.aborted) said.value[level] = text
+    say(text)
   }
   watch(asked, (now) => {
     stop()

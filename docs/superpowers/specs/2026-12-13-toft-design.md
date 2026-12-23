@@ -2648,7 +2648,9 @@ Maintenance operations, list size, recent runs, completion.
     again re-arms it. A wheel with no recorded time counts as fetched now, so the first gc
     after the upgrade keeps it, and records now for it.
   - `storage.show --size` reports a scope's bytes (`fsutil.tree_size`: links and junctions
-    counted as themselves, never followed; the trash uses it too). `runs.list --where
+    counted as themselves, never followed; the trash uses it too). *(Ticket 49:)* it counts with
+    no catalog open, and warns `SIZE_INCOMPLETE` when a folder can't be read, or
+    `SCOPE_FOLDER_MISSING` when the scope's is gone. `runs.list --where
     KEY=VALUE` filters on a key run history keeps, compared as text; `true` or `false` (any
     case) match a yes/no value, which SQLite would otherwise read as 1 or 0.
 - **How store users are dropped.** Storage does it, inside the trash of the runtime's scope:
@@ -3183,6 +3185,9 @@ below.
 `storage.copy_in(scope, source, path=None, allow_classification=None, if_exists="fail",
 mode="copy", confirm=False, dry_run=False)`.
 
+- **Where it goes** *(Ticket 49:)* `path` is the target itself. One that ends in `/` is the folder to
+  put it in, under the source's own name: a file or a folder, a copy, a move or a dry run. The gate
+  and the names are tested on the whole path, as before.
 - **Names.** `if_exists` (`fail`, `overwrite`, `skip`) replaces `overwrite`, the vocabulary of
   every storage write; `--overwrite` on the CLI points at `--if-exists overwrite`. A folder with
   `overwrite` is merged (put back as it was if the merge fails); with `skip` its existing files
@@ -3951,6 +3956,40 @@ docs.
   be dropped (`RESOURCE_BUSY`), so its files are read deltalake's way. Arrow follows a `..`,
   which deltalake does not, so a log that names a file outside the table's folder is
   `TABLE_UNREADABLE`, on every system.
+- **A table's files are looked at, not the driver's error** (ticket 109). deltalake, Arrow and
+  DuckDB give a missing, a locked and a damaged file the same few exception types, other ones on
+  Windows than on Linux, and their text holds paths and values. So each reader (a fetch by name,
+  a query's view, `stats`, `check`, `reconcile`, a contract, a merge) looks for the files its
+  version names before it reads one: the name and the size of each, and that none is outside the
+  table's folder, by its path in the log or behind a link (45 ms for 1,000 files). A path's place
+  is worked out as deltalake does it: a table that deltalake reads whole is never refused for its
+  names (it keeps the `:` of a partition column's name in the log, and escapes it on Windows'
+  disk). Its merge can't take such a path, so that is `TABLE_NOT_WRITTEN`. A read that fails all
+  the same opens the files to see why. Each cause is `TABLE_UNREADABLE` with a message, a category and a hint of its own: missing,
+  another size than the log says, unreadable (`EXTERNAL`), held open by another program
+  (`RESOURCE`), not to be read by you (`PERMISSION`). The error counts files and names none, as a
+  partition's folder holds its value. What no look explains is told by the exception's type, and
+  its hint is to run it again first.
+  DuckDB's failed scan has the type of a query's own fault (`InvalidInputException`). For toft's
+  own queries the tables' rows are then read once more, to tell which it is; a user's query may
+  read any number of tables, so there DuckDB's text says which, by the name toft registered its
+  view with, and with any other text the error stays `SQL_ERROR`.
+  Whether a table is there is toft's own look too, on every system the same one: a folder that
+  may not be looked into is `TABLE_UNREADABLE`, never `TABLE_NOT_FOUND`, and so is a write where
+  a file has the name of the table's folder or of its log's.
+  A read keeps the table it opened to its end. When files are missing and the table is no longer
+  there, or another one is (its Delta id tells), it is `TABLE_GONE`, and its files are in the
+  trash; missing files of a version that is not the newest may have gone with a vacuum, and the
+  hint says so.
+  deltalake takes a log entry of no bytes for a version that changed nothing, and gives fewer
+  rows. So the sizes of the entries a version is made of are looked at as it is opened, in one
+  listing (20 to 30 ms for 5,000), and an empty one is `TABLE_UNREADABLE`. One that a checkpoint
+  took in is needed by `history` only.
+  A log that names no version is what a killed first write leaves: the next write makes the
+  table, and a contract it has is tested on the new rows alone.
+  A log's file that can't be opened is told in the same way. Of an older version, `@N`, whose log
+  entries are there, a damaged one is `TABLE_UNREADABLE`, and only one that is gone is
+  `TABLE_VERSION_NOT_FOUND`.
 - **`dataset.write`** (S1):
   - `merge` without `keys` is refused while planning with `INVALID_PARAMS`, and `keys` with
     another mode with `KEYS_NEED_MERGE`. How it merges is under "Settled when it was built
@@ -4029,7 +4068,8 @@ docs.
   - deltalake's messages can hold row values, so a failed write names the exception's type
     only: `VALUE_STREAM_FAILED` when the value's producer failed (a producer's own `HandlerError`
     passes through), `TABLE_NOT_WRITTEN` for deltalake's own failures (a `DeltaError`, an
-    Arrow error, or the bare `Exception` deltalake 1.7 raises). Anything else is a bug: the
+    Arrow error, the file system's `OSError`, or the bare `Exception` deltalake 1.7 raises).
+    Anything else is a bug: the
     Dispatcher's `UNEXPECTED_ERROR`, which names its type. A value that does not cast never
     reaches deltalake: the write's own cast refuses it first (`VALUE_DOES_NOT_FIT`).
     *(Ticket 87:)* the message says when the table refused it: a CHECK of its own, or
@@ -4326,7 +4366,8 @@ The expression language and the rule engine in `toft.core`.
   or decimal column. A DuckDB failure while comparing keeps only its type (`sql_error`), as it
   can hold values; its hint says a value did not fit (a ConversionException or
   OutOfRangeException: a decimal too wide for the common scale, an overflowing sum) or the
-  data could not be read (anything else: a damaged data file, or no memory or disk left).
+  data could not be read (anything else: no memory or disk left). A data file that can't be
+  read is `TABLE_UNREADABLE`, naming its table (ticket 109).
 - **`exclude`.** It skips a column's value comparison only. Excluding a key, group or measure
   column is accepted: a key still matches rows, and a group or measure column still builds the
   group sums (nothing refuses it, as a key such as a load id may be excluded by design in the
@@ -4529,8 +4570,10 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
 - **Report and history.** `{lakes: [{lake, scope, tables, opened, issues}], repaired,
   not_opened, notes?}`; findings are warnings; metrics `lakes`, `tables`, `issues` (and
   `repaired`). The doctor keeps no history keys (its report names tables);
-  `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` names the table and the
-  exception's type, never deltalake's message (it can hold paths and values).
+  `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` has the message
+  and the hint of a read of the table (`TABLE_UNREADABLE`, or `TABLE_NOT_FOUND` for a log with no
+  version), never deltalake's (it can hold paths and values); each data file is looked for, and
+  none opened.
 - **A narrowed run.** `lake=ALIAS` (`LAKE_NOT_FOUND` with did-you-mean otherwise) checks that
   lake's folder and keeps the catalog and artifact findings of its scope id; a finding of a
   lake that is gone shows only in a run of every lake.
@@ -5124,6 +5167,12 @@ did about a scope or a lake inside a folder is gone.
     for in the folders below it too (`deep`). `NameSource` passes the word (`typed`), and
     `dir` when one is typed (`maybe`). The PATH of storage's `path`, `write_file`, `mkdir`,
     `trash` and `copy_in` completes the same way.
+  - *(Ticket 49:)* `storage.browse(scope, dir, name, limit)` (S0) is what the owner looks through a
+    scope with, in the console and as `toft storage browse`: one folder's entries with their size (of
+    a folder: how many entries it has, 1,000 at most) and time, folders first, 200 at a time (1,000 at most). It lists any scope but a temp one, and
+    says on its own row why an entry can't be opened. A link is listed as one, followed only to a
+    place inside the scope, and never counted. The size of a file is asked of the file itself: on
+    Windows the folder's entry is behind while a program writes it.
   - `names` are entries of `dir`: a name holding `/` or `\`, `.`, `..`, an empty one or
     none is `INVALID_PARAMS`. A pattern takes the files and folders it matches, leaving out
     dotfiles and `*.part` (a name given whole is taken whatever it is); a folder is packed
@@ -6534,7 +6583,8 @@ viewer and a data grid.
 - **Safety and admin:** 30 Vault, 31 Promote, 32 Tenants and settings (each tenant's promote
   word list, which can be read only in that tenant; the global schedule always shows tenants as
   busy-only), 33 Storage, Doctor and
-  backups (browse scopes and their files, storage usage, Doctor's findings, backups).
+  backups (browse scopes and their files, storage usage, Doctor's findings, backups; until
+  ticket 79 adds the backups, the console calls it "Storage and Doctor").
 - **Global:** 34 Global schedule and metrics.
 
 The clickable mockups of each batch are linked from the PR that adds this design. They are
@@ -6758,7 +6808,10 @@ terminal, `--json` everywhere, shell completion, `@last` / `@last-run`, notebook
 ## Doctor
 
 `toft doctor` runs the doctors and lists each finding with the command that fixes it. It
-exits 5 when it finds anything. The console's Doctor screen shows the same findings.
+exits 5 when it finds anything. The console's Doctor screen shows the same findings: both gather
+them with one function (`cli/doctor.examine`). *(Ticket 49:)* there it runs when the owner asks, never
+at a poll, in workers beside the page. A doctor that is not done in 15 s shows as running with its
+time, and the others go on without it.
 - **`storage.doctor`:** temp scopes that could not be removed, each with the fix for its
   problem (see "Temp scopes"); what no row owns that the sweep could not remove
   (`TEMP_LEFTOVER`); a sweep that ran out of time (`TEMP_BACKLOG`); a folder of `temp/`
