@@ -66,3 +66,6 @@ view", "Screens", "Console QoL"
   back, and archiving says how many runs go on and how many jobs wait (`RUNS_GO_ON`, `JOBS_WAIT`).
   **A read erases nothing:** what Undo kept is in no answer after its hour, and the next change of
   the tenant list erases it from the disk.
+- 2026-12-24, with the document page (ticket 111): the console looks up a level's status at each
+  request, so a session from before an archive is asked nothing more. Text typed and not saved as the
+  tenant is archived waits on its page, or in the console when the page was closed.

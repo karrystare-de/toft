@@ -1068,7 +1068,9 @@ to one tenant, an environment, and the jobs it started.
   the console opens its own again. What still runs goes to its end. A job that has ended with its
   session gone **waits**: its run and its temp scope stay as they are, and the first session after
   the tenant is brought back finishes it, so an archive never loses what a job made. Archiving says
-  how many runs go on and how many jobs wait. The tenant's secrets stay in the OS keyring.
+  how many runs go on and how many jobs wait. A document's text that was typed and not saved yet
+  waits too: on its page, or in the console when the page was closed, for as long as that runs. The
+  tenant's secrets stay in the OS keyring.
 - `promote` and the global view's operations belong to `tenants` (see "Levels").
 
 ### The CLI

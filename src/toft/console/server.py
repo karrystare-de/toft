@@ -479,7 +479,11 @@ class _Handler(RequestHandler):
         try:
             return await self._level(level, route, named)
         except (Exception, asyncio.CancelledError) as exc:
-            if level and route.insists and await self._insisted(level, route, named, exc):
+            if (
+                level is not None
+                and route.insists
+                and await self._insisted(level, route, named, exc)
+            ):
                 return {"kept": "later", "warnings": []}
             raise
 
