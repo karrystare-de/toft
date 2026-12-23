@@ -21,6 +21,7 @@ from toft.console.levels import LevelSession, OpenSession, Worker, bug, stopping
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.sizes import watched
 
 AT_ONCE = 20  # sessions open at once: each call holds one, and a thread, until it is closed
 ENDED_KEPT = 50  # calls that ended whose answer is kept for the page to ask
@@ -39,6 +40,7 @@ class Started:
     alone: bool = False  # it has the level to itself
     id: str = dataclasses.field(default_factory=new_id)
     token: str | None = None
+    progress: tuple[int, int] | None = None  # bytes copied, and of how many, while it copies
     result: ExecutionResult | None = None
     failure: Issue | None = None
 
@@ -86,10 +88,14 @@ class Starts:
             if own is None:
                 self._workers.append(worker)
 
+        def copied(done: int, total: int) -> None:
+            started.progress = done, total
+
         def call(session: LevelSession) -> ExecutionResult:
             if own is None:
                 started.token = session.token
-            return session.dispatch(operation, from_cli=True, **params)
+            with watched(copied):
+                return session.dispatch(operation, from_cli=True, **params)
 
         def ended(future: Future[ExecutionResult]) -> None:
             exc = future.exception()

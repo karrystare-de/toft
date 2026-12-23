@@ -75,4 +75,21 @@ export interface Doctor {
   /** Findings that are not among `issues`. */
   more: number
 }
+/** A backup, as `toft backup list` shows it. */
+export interface Backup {
+  name: string
+  made_at: string
+  bytes: number
+  catalogs: number
+  files: number
+  secrets: number
+  /** Nothing of the level is missing in it. */
+  whole: boolean
+  left_out: number
+  /** The level as it was before a restore. */
+  replaced: boolean
+  /** Made in another TOFT_HOME, or on another machine. */
+  elsewhere: boolean
+}
+export interface Backups { backups: Backup[]; dir: string; keep_last: number }
 export interface Look { at: string; going: boolean; doctors: Doctor[] }

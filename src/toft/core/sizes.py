@@ -1,10 +1,12 @@
 """Sizes as people read them (`3.4 GiB`), for reports, hints and prompts of every module, and
-a long copy's progress on a terminal."""
+a long copy's progress, on a terminal or for whoever watches the call (`watched`)."""
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from time import monotonic
 from typing import TextIO
 
@@ -19,11 +21,29 @@ def human_size(count: int) -> str:
     return f"{count} B" if unit == 0 else f"{size:.1f} {UNITS[unit]}"
 
 
+type Tell = Callable[[int, int], None]
+"""Told how many bytes are done, and of how many."""
+
+_watching: ContextVar[Tell | None] = ContextVar("watching", default=None)
+
+
+@contextmanager
+def watched(tell: Tell) -> Iterator[None]:
+    """In this block (and thread) every `Progress` also tells `tell`: the console shows it on the
+    page that started the call."""
+    token = _watching.set(tell)
+    try:
+        yield
+    finally:
+        _watching.reset(token)
+
+
 class Progress:
     """`copying 1.2 GiB of 3.4 GiB (35%)` on stderr at most once every `every` seconds, then
     `copied 3.4 GiB`. Silent unless stderr is a terminal: a pipe or a notebook never gets
     these lines. A terminal's also land in the running call's log (`toft runs log`), redacted
-    like the rest of it; no report holds them."""
+    like the rest of it; no report holds them. Whoever watches the call (`watched`) is told
+    each time."""
 
     def __init__(
         self,
@@ -37,11 +57,14 @@ class Progress:
         self._stream = sys.stderr if stream is None else stream
         self._clock = monotonic if clock is None else clock
         self._on = self._stream.isatty()
+        self._tell = _watching.get()
         self._last = self._clock() if self._on else 0.0
 
     def add(self, count: int) -> None:
         """`count` more bytes are done; say so when a line is due."""
         self.done += count
+        if self._tell is not None:
+            self._tell(self.done, self.total)
         if self._on and (now := self._clock()) - self._last >= self.every:
             self._last = now
             share = self.done * 100 // self.total if self.total else 100

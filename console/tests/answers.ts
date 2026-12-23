@@ -7,7 +7,7 @@ import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
-import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
+import type { Backups, Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -45,6 +45,8 @@ interface Real {
     scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>
     files: { top: Folder & Warned; empty: Folder & Warned; gone: { error: Issue } }
     used: Used & Warned
+    backups: Backups & Warned
+    plans: Record<keyof typeof answers.storage.plans, Started>
     doctor: { look: object } & Warned
     no_look: { look: null } & Warned
   }

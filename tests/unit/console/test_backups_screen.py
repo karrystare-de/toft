@@ -16,6 +16,7 @@ import pytest
 
 from toft.console.server import Limits
 from toft.core.ids import new_id
+from toft.core.sizes import Progress
 from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import MemorySecrets
@@ -157,6 +158,7 @@ def test_while_a_level_is_restored_its_pages_hear_so_soon_and_other_levels_answe
     began, go = threading.Event(), threading.Event()
 
     def restoring(session: Any, **params: Any) -> Any:
+        Progress(300).add(100)
         began.set()
         assert go.wait(START_S)
         return result("backup.restore", {"name": params["name"]})
@@ -173,12 +175,13 @@ def test_while_a_level_is_restored_its_pages_hear_so_soon_and_other_levels_answe
         assert "backup.restore" in busy.error["message"]
         going = got(up.browser, f"started/{started}")
         assert (going["ended"], going["run_id"]) == (False, None)
+        assert going["progress"] == {"done": 100, "total": 300}
         assert got(up.browser, "runs", "beta")["runs"] == []
         assert time.monotonic() - since < 10  # none of them waited for its turn
     finally:
         go.set()
     done = ended(up.browser, started)
-    assert done["report"] == {"name": "acme-1"} and done["run_id"]
+    assert done["report"] == {"name": "acme-1"} and done["run_id"] and not done["progress"]
     assert [s.level for s in up.opened].count("acme") == 1  # in the level's own session
 
 

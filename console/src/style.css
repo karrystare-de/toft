@@ -195,6 +195,18 @@ td { color: var(--ink-2); overflow-wrap: anywhere; }
 .scopes th:nth-child(4) { width: 13%; }
 .scopes th:nth-child(5) { width: 17%; }
 .scopes th:nth-child(6) { width: 13%; }
+.backups { min-width: 680px; table-layout: fixed; }
+.backups th:nth-child(1) { width: 32%; }
+.backups th:nth-child(2) { width: 13%; }
+.backups th:nth-child(3) { width: 11%; }
+.backups th:nth-child(5) { width: 20%; }
+.backups td { overflow-wrap: anywhere; }
+.backups .under { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.plan { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid #c9d5f5; border-radius: 8px; background: #fafbff; }
+.plan-sides { display: flex; flex-wrap: wrap; gap: 8px 16px; width: 100%; }
+.plan-sides > div { flex: 1 1 240px; min-width: 0; }
+.plan-sides h3 { margin: 0; font-size: 12.5px; }
+.plan-sides ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .files { min-width: 520px; table-layout: fixed; }
 .files th:nth-child(1) { width: 52%; }
 .files th:nth-child(2) { width: 16%; }

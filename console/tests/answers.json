@@ -1590,6 +1590,135 @@
         }
       ],
       "warnings": []
+    },
+    "backup.create": {
+      "name": "backup.create",
+      "usage": "toft backup create",
+      "help": "Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.",
+      "about": "What toft or a project's own tools make again is skipped: runtimes (but for their\nruntime.toml), the package store, temp scopes, .venv, node_modules and __pycache__.",
+      "tier": "S1",
+      "does": "changes",
+      "in": "main",
+      "dry_run": true,
+      "fields": [
+        {
+          "name": "passphrase",
+          "flag": "--passphrase",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "Encrypts the vault's secrets in the backup; restoring asks for it, and toft keeps it nowhere. Needed unless --dry-run.",
+          "choices": [],
+          "secret": true,
+          "confirm": true,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "dry_run",
+          "flag": "--dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "Only say what it would copy, and its size; nothing is written.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "backup.restore": {
+      "name": "backup.restore",
+      "usage": "toft backup restore NAME",
+      "help": "Put the level back as a backup has it: its catalogs, its files and its secrets.",
+      "about": "The level as it is now is kept: toft backup list shows it as `replaced`, and restoring that\none undoes this. Runtimes are built again from their runtime.toml when they are next used.\nNobody else may have the level open: another session, a job, JupyterLab.",
+      "tier": "S2",
+      "does": "loses",
+      "in": "main",
+      "dry_run": true,
+      "fields": [
+        {
+          "name": "name",
+          "flag": "NAME",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "help": "The backup's name (toft backup list).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": true,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "passphrase",
+          "flag": "--passphrase",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The passphrase the backup was made with. Needed unless --dry-run, which tries it when it is given.",
+          "choices": [],
+          "secret": true,
+          "confirm": false,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "dry_run",
+          "flag": "--dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "Only say what it would restore; nothing is written.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "backup.prune": {
+      "name": "backup.prune",
+      "usage": "toft backup prune",
+      "help": "Delete the level's oldest backups, and keep the newest ones (`keep_last`, 10).",
+      "about": "When none of those is whole, the newest whole one is kept too. The levels that restores\nreplaced are never pruned, nor are backups made in another TOFT_HOME or on another\nmachine: toft backup delete NAME deletes one.",
+      "tier": "S2",
+      "does": "loses",
+      "in": "main",
+      "dry_run": true,
+      "fields": [
+        {
+          "name": "dry_run",
+          "flag": "--dry-run",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "Only say what it would delete; nothing is written.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
     }
   },
   "begun": {
@@ -1619,6 +1748,7 @@
       "operation": "storage.list",
       "ended": true,
       "run_id": "01K00000000000000000000032",
+      "progress": null,
       "status": "success",
       "report": {
         "scopes": [
@@ -1680,6 +1810,7 @@
       "operation": "storage.show",
       "ended": true,
       "run_id": "01K00000000000000000000033",
+      "progress": null,
       "status": "failed",
       "report": {},
       "cut": {},
@@ -2173,7 +2304,7 @@
     "files": {
       "top": {
         "scope": "sales",
-        "dir": "",
+        "dir": "/home/me/.toft-backups",
         "entries": [
           {
             "name": "2026",
@@ -2206,7 +2337,7 @@
       },
       "empty": {
         "scope": "sales",
-        "dir": "2026/q3",
+        "dir": "/home/me/.toft-backups",
         "entries": [],
         "total": 0,
         "more": false,
@@ -2345,6 +2476,170 @@
     "no_look": {
       "look": null,
       "warnings": []
+    },
+    "backups": {
+      "backups": [
+        {
+          "name": "personal-2026-12-22T1400",
+          "level": "personal",
+          "made_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 262144,
+          "size": "256.0 KiB",
+          "catalogs": 5,
+          "files": 0,
+          "secrets": 0,
+          "whole": true,
+          "left_out": 0,
+          "replaced": false,
+          "elsewhere": false
+        }
+      ],
+      "dir": "/home/me/.toft-backups",
+      "keep_last": 10,
+      "warnings": []
+    },
+    "plans": {
+      "create": {
+        "operation": "backup.create",
+        "ended": true,
+        "run_id": "01K00000000000000000000043",
+        "progress": null,
+        "status": "success",
+        "report": {
+          "name": null,
+          "level": "personal",
+          "dry_run": true,
+          "dir": "/home/me/.toft-backups",
+          "catalogs": 4,
+          "files": 0,
+          "bytes": 262144,
+          "size": "256.0 KiB",
+          "holds": {
+            "catalogs": [
+              "artifacts",
+              "runs",
+              "sessions",
+              "storage"
+            ],
+            "scopes": [
+              "snippets"
+            ],
+            "secrets": []
+          },
+          "skips": {
+            "runtimes": [],
+            "package_stores": [],
+            "rebuilt": []
+          },
+          "secrets": 0,
+          "whole": true
+        },
+        "cut": {},
+        "errors": [],
+        "warnings": []
+      },
+      "restore": {
+        "operation": "backup.restore",
+        "ended": true,
+        "run_id": "01K00000000000000000000045",
+        "progress": null,
+        "status": "success",
+        "report": {
+          "dry_run": true,
+          "name": "personal-2026-12-22T1400",
+          "level": "personal",
+          "made_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 262144,
+          "size": "256.0 KiB",
+          "catalogs": 5,
+          "files": 0,
+          "secrets": 0,
+          "whole": true,
+          "left_out": 0,
+          "replaced": false,
+          "elsewhere": false,
+          "holds": {
+            "catalogs": [
+              "artifacts",
+              "runs",
+              "sessions",
+              "storage",
+              "vault"
+            ],
+            "secrets": [],
+            "needs_secret": []
+          },
+          "rebuilt": {
+            "runtimes": [],
+            "package_stores": []
+          }
+        },
+        "cut": {},
+        "errors": [],
+        "warnings": []
+      },
+      "prune": {
+        "operation": "backup.prune",
+        "ended": true,
+        "run_id": "01K00000000000000000000046",
+        "progress": null,
+        "status": "success",
+        "report": {
+          "dry_run": true,
+          "keep_last": 10,
+          "kept": [
+            "personal-2026-12-22T1400"
+          ],
+          "deleted": 0,
+          "backups": [],
+          "bytes": 262144,
+          "size": "256.0 KiB",
+          "leftovers": []
+        },
+        "cut": {},
+        "errors": [],
+        "warnings": []
+      },
+      "made": {
+        "operation": "backup.create",
+        "ended": true,
+        "run_id": "01K00000000000000000000044",
+        "progress": null,
+        "status": "success",
+        "report": {
+          "name": "personal-2026-12-22T1400",
+          "level": "personal",
+          "dry_run": false,
+          "dir": "/home/me/.toft-backups",
+          "catalogs": 5,
+          "files": 0,
+          "bytes": 262144,
+          "size": "256.0 KiB",
+          "holds": {
+            "catalogs": [
+              "artifacts",
+              "runs",
+              "sessions",
+              "storage",
+              "vault"
+            ],
+            "scopes": [
+              "snippets"
+            ],
+            "secrets": []
+          },
+          "skips": {
+            "runtimes": [],
+            "package_stores": [],
+            "rebuilt": []
+          },
+          "secrets": 0,
+          "whole": true
+        },
+        "cut": {},
+        "errors": [],
+        "warnings": []
+      }
     }
   }
 }

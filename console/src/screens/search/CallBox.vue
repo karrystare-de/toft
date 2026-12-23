@@ -2,19 +2,39 @@
 // An operation's own form over a page, with what the page knows filled in: a page never has a
 // second form of what an operation takes. The call goes on without the box: a notice says how it
 // ended, with Undo when it can be taken back, and `then` shows what there is now, wherever the
-// reader is by then: after the call, with how it ended, and after an Undo.
-import { onMounted, shallowRef } from 'vue'
+// reader is by then: after the call, with how it ended, and after an Undo. What a page shows
+// above the form, such as what the call would do, is in the slot; `waits` holds the form back until
+// that is there.
+import { nextTick, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Failure, failureOf, get, inLevel, post } from '../../api'
+import { failureOf, get, inLevel, post } from '../../api'
 import FormBox from '../../components/FormBox.vue'
+import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
-import type { Begun, Form, Started, Values } from './form'
+import type { Form, Started, Values } from './form'
 import RunForm from './RunForm.vue'
-import { follow } from './started'
+import { follow, make } from './started'
 
-const props = defineProps<{ level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown }>()
+const props = defineProps<{
+  level: string
+  operation: string
+  filled: Values
+  then?: (ended?: Started) => unknown
+  title?: string
+  waits?: boolean
+  /** What its button says, for `Run`. */
+  act?: string
+  /** What is filled in is what the slot is about: it does not show, and can't be changed. */
+  fixed?: boolean
+  /** What the notice says of a call that ended well, and what takes it back, when the page knows
+   * better than its report. */
+  says?: (now: Started) => string | null
+  undo?: (now: Started) => (() => Promise<unknown>) | null
+  /** Told how the call goes, from its start until it has ended (null). */
+  see?: (now: Started | null) => void
+}>()
 /** `begun`: a call was started. `done`: the box can go, whether one was or not. */
 const emit = defineEmits<{ begun: []; done: [] }>()
 const router = useRouter()
@@ -27,50 +47,58 @@ onMounted(async () => {
     emit('done')
   }
 })
+const box = useTemplateRef('box')
+watch(() => props.waits, async () => { // the form came: its first field has the keyboard
+  await nextTick()
+  const all = box.value?.querySelector<HTMLElement>('.run-form :is(input, textarea, select):not([disabled])')
+  ;(all ?? box.value?.querySelector<HTMLElement>('.run-form button'))?.focus()
+})
 
 const ended = ({ ended: over }: Started) => over
 async function started(id: string): Promise<void> {
-  const { level, operation, then } = props // the box is gone when it ends
+  const { level, operation, then, says, undo, see } = props // the box is gone when it ends
   emit('begun')
   emit('done')
   tell(`Started ${operation}.`)
   let now: Started | undefined
+  see?.({ operation, ended: false, run_id: null, warnings: [] })
   try {
-    now = await follow(level, id, ended)
-    say(now, level, operation, then)
+    now = await follow(level, id, ended, see)
+    say(now, { level, operation, then, says, undo })
   } catch (error) {
     tellFailure(failureOf(error))
   }
+  see?.(null)
   await then?.(now)
 }
-function say(now: Started, level: string, operation: string, then?: () => unknown): void {
+type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'says' | 'undo'>
+function say(now: Started, { level, operation, then, says, undo: takeBack }: Of): void {
   const { run_id: run } = now
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const [error] = now.errors ?? []
   if (error) return tellFailure({ ...error, message: `${operation} failed: ${error.message}` }, act)
-  const undo = undoOf(now, level)
-  if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : `${operation} ended well.`, () => undo().finally(() => { void then?.() }), act, now.warnings)
+  const undo = takeBack?.(now) ?? undoOf(now, level)
+  const well = says?.(now) ?? `${operation} ended well.`
+  if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, () => undo().finally(() => { void then?.() }), act, now.warnings)
   const [warning] = now.warnings
   if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}` }, act)
-  tell(`${operation} ended well.`, { act })
+  tell(well, { act })
 }
 /** What takes the call back, when it can be: its report says which run is undone, as every change
  * of the console does, or what waits in the trash. */
 function undoOf({ operation, report }: Started, level: string): (() => Promise<unknown>) | null {
   if (report?.undo) return () => post(inLevel(level, 'changes', String(report.undo), 'undo'))
-  return operation === 'storage.trash' && report?.trash_id ? () => restore(level, String(report.trash_id)) : null
-}
-async function restore(level: string, trashId: string): Promise<void> {
-  const body = { params: { trash_id: trashId }, once: crypto.randomUUID() }
-  const { started: id } = await post<Begun>(inLevel(level, 'commands', 'storage.restore', 'start'), body)
-  const [error] = id ? (await follow(level, id, ended)).errors ?? [] : []
-  if (error) throw new Failure(error)
+  return operation === 'storage.trash' && report?.trash_id ? () => make(level, 'storage.restore', { trash_id: String(report.trash_id) }) : null
 }
 </script>
 
 <template>
-  <FormBox v-if="form" :title="visible(form.name)" @cancel="emit('done')">
+  <FormBox v-if="form" :title="title ?? visible(form.name)" @cancel="emit('done')">
     <p>{{ visible(form.help) }}</p>
-    <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" in-box @started="started" @cancel="emit('done')" />
+    <slot />
+    <div v-if="waits" class="row ends"><KeyButton keys="Escape" @press="emit('done')">Cancel</KeyButton></div>
+    <div v-else ref="box">
+      <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :act="act" :fixed="fixed" in-box @started="started" @cancel="emit('done')" />
+    </div>
   </FormBox>
 </template>

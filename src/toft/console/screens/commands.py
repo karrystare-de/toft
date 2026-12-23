@@ -227,7 +227,14 @@ def going(place: Place, path: Mapping[str, str]) -> Report | None:
 
 
 def _said(call: Started) -> Report:
-    return {"operation": call.operation, "ended": call.ended, "run_id": None}
+    done, total = call.progress or (0, 0)
+    progress = {"done": done, "total": total} if total and not call.ended else None
+    return {
+        "operation": call.operation,
+        "ended": call.ended,
+        "run_id": None,
+        "progress": progress,
+    }
 
 
 def started(asked: Asked) -> Report:
