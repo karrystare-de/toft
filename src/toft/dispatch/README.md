@@ -13,7 +13,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
-| `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (a saved query) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one, and registers a new one. `ranges` says revision numbers in a few words. |
+| `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (a saved query) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one. `for_save` gives the one a save keeps a revision under, registered when there is none, and `describe` says what it is for once the save is kept. `rename` gives one another name: of two renames of it at once, the second finds no such name. `ranges` says revision numbers in a few words. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
@@ -342,6 +342,10 @@ calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
 **params)`, the Dispatcher's entry point for child calls. It takes only a context the
 Dispatcher gave a handler or its executor, so no caller can be forged; any other is
 `NOT_A_HANDLER_CONTEXT`. Call `context.dispatch`, not `dispatch_child`.
+
+A child call made inside a catalog's `transaction()` is `DISPATCH_IN_TRANSACTION`, a bug in the
+handler: it names both operations and the catalog. It is raised with `check=False` too, so the
+handler can't take it for a failed child. Call the operation before the transaction or after it.
 
 A thread a handler starts has none of its call's context, so the Dispatcher keeps each
 module's calls in progress: a child dispatched from such a thread hangs under its module's

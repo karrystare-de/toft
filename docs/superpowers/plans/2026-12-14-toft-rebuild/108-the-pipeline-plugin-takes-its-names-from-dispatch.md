@@ -18,8 +18,8 @@ twice.
 
 ## Acceptance criteria
 
-- [ ] `SavedPipelines` finds, registers, describes and takes back its artifacts through
-      `NamedArtifacts`, and `toft_pipeline.saved` holds none of the rules above.
+- [ ] `SavedPipelines` finds its artifacts through `NamedArtifacts`, as it registers and renames
+      them there since ticket 107, and `toft_pipeline.saved` holds none of the rules above.
 - [ ] No message, hint or code of a pipeline operation changes, but where the two differ today:
       each such difference is named in this ticket's comments, with the one that was kept and why.
       `plugins/pipeline/tests/` passes as it is otherwise.
@@ -33,7 +33,7 @@ twice.
 
 - 2026-12-23, from ticket 72's review: a trial that moved `saved.py` to `NamedArtifacts` took it
   from 636 lines to about 515.
-- Ticket 107 changes `SavedPipelines.save` and `_unregister` in the same file: do one after the
-  other. `query.save` (`plugins/query/src/toft_query/saving.py`) registers its artifact under its
-  catalog's lock too, as `pipeline.save` does, and `query.rename` renames it there, so 107
-  changes them all, and what they then share may belong beside `NamedArtifacts`.
+- Since ticket 107 `SavedPipelines.save` and `rename` go through `NamedArtifacts` (`for_save`,
+  `rename`), as the saved queries' do: no artifact is registered or renamed under a plugin's
+  catalog's lock, and none is taken back. `describe` is there too, for a save that is given a
+  description. What is left is how a pipeline is found, listed and refused, and the numbers.

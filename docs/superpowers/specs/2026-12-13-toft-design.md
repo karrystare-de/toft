@@ -508,6 +508,9 @@ toft code a module or plugin may import.
     yet.
   - **Methods:** `transaction()` (a context manager) and `query`/`execute` helpers returning
     typed rows.
+  - **No operation inside a transaction** *(ticket 107)*. A child call made while its thread
+    holds a catalog's lock is `DISPATCH_IN_TRANSACTION`: it writes to catalogs of its own, and
+    each write is flushed to disk while other processes wait for the lock.
   - Subclasses add their tables as migrations. The base has no domain tables.
 - **`toft.core.config`:**
   - `Config` is a frozen `kw_only` dataclass base, validated in `__post_init__`; field types
@@ -1189,7 +1192,10 @@ runtime's environment). It never reads, converts or reshapes data *(owner)*.
   - if the second step fails, the handler undoes the first when that is a single local undo
     (delete the new row and folder);
   - otherwise the run records the gap as a warning `ARTIFACT_MISSING`, and `artifacts.doctor`
-    re-registers it.
+    re-registers it;
+  - what is kept under its artifact's id (a saved query, a pipeline) registers the artifact
+    first, and never takes it back: another save may have just found it *(ticket 107)*. A failed
+    first save leaves it with no revision, and the next save of the name completes it.
 
 ### `storage.write_file`
 
@@ -1468,8 +1474,9 @@ after it.
   it. Sorting files the item at once, with Undo, and asks nothing *(owner)*. The Inbox screen
   is the current level's unsorted artifacts.
 - **Operations:**
-  - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`,
-    `remove`, `set_classification`;
+  - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`
+    (with `expected`, only when it still has that name: `ARTIFACT_RENAMED`), `remove`,
+    `set_classification`;
   - **open:** `get`, `find` (type, part of a name or with `exact` the whole name, tags,
     text; search's filters, both levels and sorted *(ticket 47)*), `counts` (how many each
     filter of `find` would leave *(ticket 47)*), `search`, `recent`, `related` (both
@@ -5272,12 +5279,17 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   with the search index of each query's latest SQL. The SQL files live in the `query` scope
   (owner), one for each revision, `<id>/<rev>.sql`: named by the id, so no name has to be one
   a file system takes.
-  - A save holds the catalog's write lock over all of it: the artifact (a first save), the
-    file, then the row that makes it count. A rename waits for the same lock. A process that
-    dies on the way leaves an artifact with no revision, listed as such, or a file no row
-    names. The next save of that name completes the one, and never writes over the other: it
-    takes the file as it is when it holds the same text, and else the number after it, with a
-    `REVISION_NOT_LISTED` warning.
+  - A save finds or registers the artifact first, and then holds the catalog's write lock over
+    its file and the row that makes it count. A rename changes the artifact alone, and takes no
+    lock of this catalog: it passes `artifacts.rename` the name it found (`expected`), so the
+    second of two renames of one query at once is `QUERY_NOT_FOUND`. A save that fails takes its
+    file back. One that fails, or whose process dies, leaves an artifact with no revision, listed
+    as such, and a dead one can leave a file no row names. The next save of that name completes
+    the one, and never writes over the other: it takes the file as it is when it holds the same
+    text, and else the number after it, with a `REVISION_NOT_LISTED` warning.
+  - The description of a query that was there changes last, compared with what it is then. So of
+    two saves at once the last description given wins, whichever text is the latest. When that
+    change fails the text is kept, and the save warns `DESCRIPTION_NOT_KEPT`.
   - The row keeps the file's size and sha256. A file changed or removed by hand is
     `QUERY_CORRUPT` when it is read, and never runs; saving its text again puts it back. An
     earlier revision's put back that way does not become the latest (`LATEST_KEPT`), so mending
@@ -6037,10 +6049,11 @@ recorded run.
   - **A number is never used twice.** The next is one more than the highest of the latest,
     the revisions and the run index, so a recorded run never comes to mean another document.
   - **A pipeline is kept under its artifact's id,** and its name is only the artifact's, so a
-    rename changes one catalog. A document is given back under the pipeline's name now.
-  - **The artifact first, then the revision,** under the pipeline catalog's write lock. A
-    first save that fails takes its artifact back. One whose process dies between them leaves
-    an artifact with no revision: listed as such, and completed by the next save of that name.
+    rename changes one catalog. A document is given back under the pipeline's name now. The
+    second of two renames of one pipeline at once is `PIPELINE_NOT_FOUND`, as a query's is.
+  - **The artifact first, then the revision,** which alone is under the pipeline catalog's
+    write lock. A first save that fails, or whose process dies, between them leaves an artifact
+    with no revision: listed as such, and completed by the next save of that name.
   - **The stored text is hashed before it is read.** Another text is `PIPELINE_CORRUPT`. The
     hash does not cover the row's other columns, nor a text and a sha256 changed to match.
   - **A listing reads no document:** the schema version, the ops and the start of the

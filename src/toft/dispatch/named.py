@@ -5,23 +5,41 @@ an archive or a tag changes one catalog, and the plugin's own never disagrees wi
 `NamedArtifacts` finds those of one artifact type at the call's level and, from a tenant, at
 personal's (`personal:NAME`, read-only), by child dispatch of `artifacts.find`; a name that is
 none is refused with the plugin's own code, saying what became of an archived one, or with the
-closest name. `ranges` says revision numbers in a few words."""
+closest name. `ranges` says revision numbers in a few words.
+
+**A save is two steps, and never goes back.** `for_save` gives the artifact, registered when
+there is none of its name, and then the plugin keeps the revision under its id, in its own
+catalog's transaction. The first step is operations, which write to catalogs of their own, so it
+comes before the transaction, never in it (`toft.core.catalog`). Between the two another save may
+find the artifact, so no save removes one: a save that fails, or whose process dies, leaves it
+with no revision. A listing says so, and the next save of the name completes it."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from toft.contracts import Issue
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.personal import OUTDATED, PERSONAL, PREFIX, LevelName, from_tenant, personal_part
+from toft.core.descriptions import description
+from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
+from toft.core.personal import (
+    OUTDATED,
+    PERSONAL,
+    PREFIX,
+    LevelName,
+    from_tenant,
+    personal_part,
+    refuse_change,
+)
 from toft.core.tenant import TenantContext
 
 if TYPE_CHECKING:
     from toft.dispatch.handler import HandlerContext
 
 _EVERY_ARTIFACT = 1_000_000  # artifacts.find's limit: more than a level has
+_TRIES = 5  # of a step that fails only when another call gave the name, or took it, meanwhile
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -111,21 +129,87 @@ class NamedArtifacts:
     def not_found(self, message: str, hint: str) -> HandlerError:
         return HandlerError(ErrorCategory.NOT_FOUND, self.code, message, hint)
 
-    def register(self, name: str, description: str | None) -> str:
-        """Register a new one; its id."""
-        made = self.context.dispatch(
-            "artifacts.register", type=self.type, name=name, description=description
-        )
-        return str(made.report["id"])
+    @contextmanager
+    def for_save(self, name: LevelName, text: str | None = None) -> Iterator[NamedArtifact]:
+        """The active one called `name`, for the block to keep a revision under: when there is
+        none, one is registered with the description `text`. A text no artifact takes is refused
+        before that, and so is one of personal's names from a tenant, which only reads them.
 
-    def describe(self, one: NamedArtifact, text: str) -> None:
-        """Say what it is for ('' clears it), unless it says so already."""
-        if text != (one.description or ""):
-            self.context.dispatch("artifacts.describe", id=one.id, text=text)
+        Open the plugin's own catalog first, so that one that can't open registers no name, and
+        take its lock in the block. A refusal from the block then says that the name stays
+        registered, and that saving again completes it: raise one for which that is false, as
+        another save has completed it, after the block. Call `describe` after it too: only a
+        save that kept something may change what is said of one that was there."""
+        refuse_change(name.personal, f"{self.context.module}.save")
+        found, made = self._find_or_register(name, description(text))
+        try:
+            yield found
+        except HandlerError as exc:
+            if made:
+                add_hint(
+                    exc,
+                    f"The {self.type} `{name.name}` is registered all the same, as artifact "
+                    f"{found.id}: saving it again completes it.",
+                )
+            raise
 
-    def take_back(self, made: str) -> None:
-        """Remove the artifact a first save `made` and then failed."""
-        self.context.dispatch("artifacts.remove", id=made)
+    def _find_or_register(self, name: LevelName, text: str | None) -> tuple[NamedArtifact, bool]:
+        """The active one called `name`, and whether this call registered it. When another call
+        takes the name between the two steps (a save, a rename), that one is it."""
+        for left in reversed(range(_TRIES)):
+            found = self.active(name)
+            if found is not None:
+                return found, False
+            try:
+                made = self.context.dispatch(
+                    "artifacts.register", type=self.type, name=name.name, description=text
+                )
+                break
+            except HandlerError as exc:
+                if exc.code != "ARTIFACT_EXISTS" or not left:
+                    raise
+        id_ = str(made.report["id"])
+        return NamedArtifact(id=id_, name=name, status="active", description=text, tags=()), True
+
+    def rename(self, name: LevelName, to: LevelName) -> NamedArtifact:
+        """Give the active one called `name` the name `to`; what it was. One another call
+        renames meanwhile is no longer called `name`: that is the same refusal as for a name
+        that is none, unless another one got the name. ARTIFACT_EXISTS when `to` is taken."""
+        refuse_change(name.personal or to.personal, f"{self.context.module}.rename")
+        for left in reversed(range(_TRIES)):
+            found = self.found(name)
+            try:
+                self.context.dispatch(
+                    "artifacts.rename", id=found.id, name=to.name, expected=found.name.name
+                )
+                break
+            except HandlerError as exc:
+                if exc.code != "ARTIFACT_RENAMED" or not left:
+                    raise
+        return found
+
+    def describe(self, one: NamedArtifact, text: str | None) -> tuple[Issue, ...]:
+        """Say what `one`, just saved, is for ('' clears it, None leaves it), unless it says so
+        already: as it is now, since another save may have changed it. So of two saves at once
+        the last description given wins, whichever revision is the latest. What was saved stays
+        when that fails: the failure is a warning."""
+        if text is None:
+            return ()
+        wanted = description(text)
+        try:
+            now = self.context.dispatch("artifacts.get", id=one.id).report["description"]
+            if now != wanted:
+                self.context.dispatch("artifacts.describe", id=one.id, text=text)
+        except HandlerError as exc:
+            return (
+                Issue(
+                    "DESCRIPTION_NOT_KEPT",
+                    f"the {self.type} `{one.name.shown}` is saved, but its description is not "
+                    f"changed: {exc.message}",
+                    f"Give it once more: {one.artifacts} describe {one.id} TEXT",
+                ),
+            )
+        return ()
 
     def _find(self, **options: Any) -> Found:
         found = self.context.dispatch(

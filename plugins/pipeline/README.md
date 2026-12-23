@@ -146,9 +146,11 @@ folder and no file.
   after. A step nobody named is called by its place, so putting one in front of it changes
   its id, and the diff shows both. The changes hold what the args do: an operation that
   gives them keeps them out of run history (`history_keys`).
-- **A first save that fails** leaves nothing: its artifact is taken back. One whose process
-  dies halfway can leave an artifact with no revision. A listing says so, and saving that
-  name again completes it.
+- **A first save that fails,** or whose process dies halfway, can leave the pipeline's name with
+  no revision. A listing always says so, and saving that name again completes it. The error says
+  so too, but only when that save made the name and was refused: not after an unexpected error or
+  Ctrl-C, and not when a second save fails as well. To drop the name instead, archive it:
+  `toft artifacts set_status ID archived`.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant reads personal's catalog
   read-only, so an older one is left out of a listing with a `CATALOG_OUTDATED` warning.
