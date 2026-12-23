@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -27,6 +29,7 @@ from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
 from toft.storage.catalog import StorageCatalog
 from toft.storage.temp_problems import BAD_NAME
+from toft.testing import add_profile, inline_session
 
 from ..storage.test_temp import insert_temp_row
 from .conftest import Browser, make_tenants, over_own_sessions
@@ -43,6 +46,7 @@ SAME = {
     "last_call_at": "2026-12-22T14:00:00+00:00",
     "expires_at": "2026-12-23T02:00:00+00:00",
     "duration": "12ms",
+    "sha256": "0" * 64,
     "pid": 1234,
     "version": "1.2.3",
     "at": "2026-12-22T14:00:00.000+00:00",
@@ -202,6 +206,81 @@ def storage_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def queries_of(folder: Path) -> dict[str, Any]:
+    """What is said of saved queries and of the rows they give: over sessions whose runtime calls
+    run in this process, in a tenant of its own."""
+    at = "/api/levels/shop"
+    path = folder / "orders.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE orders (id INTEGER, region TEXT, note TEXT, amount REAL)")
+        rows = [(2**53 + i, "EU", None if i % 2 else "", i / 4) for i in range(60)]
+        db.executemany("INSERT INTO orders VALUES (?, ?, ?, ?)", rows)
+        db.execute("UPDATE orders SET note = ? WHERE id = ?", ("<b>x</b> " * 60, 2**53 + 1))
+
+    def session(level: str, environment: str | None = None) -> Session:
+        return inline_session(level, environment=environment)
+
+    def save(name: str, sql: str, after: int, **more: Any) -> Any:
+        body = {"sql": sql, "engine": "sqlite", "after": after, **more}
+        return browser.post(f"{at}/query/{name}/save", body).json()
+
+    first = "SELECT id, region, note\nFROM orders\nWHERE region = :region\nORDER BY id\n"
+    second = first.replace("note\n", "note, amount\n")
+    with session("personal") as mine:
+        mine.dispatch("query.save", name="days", sql="SELECT 1 AS day", engine="sqlite")
+    with session("shop") as s:
+        add_profile(s, "app", "sqlite", settings={"path": str(path)})
+        add_profile(s, "app-prod", "sqlite", settings={"path": str(path)}, environment="prod")
+    with over_own_sessions(session, open_in=session) as browser:
+
+        def get(path: str) -> Any:
+            return browser.get(f"{at}/{path}").json()
+
+        def rows(**given: Any) -> Any:
+            bind = {"name": "region", "kind": "text", "value": "EU"}
+            body = {"profile": "app", "size": 50, "binds": [bind], **given}
+            return browser.post(f"{at}/query/orders/rows", body).json()
+
+        def read(cursor: str, *states: str, have: int = 0) -> Any:
+            def now() -> Any:
+                return get(f"cursors/{cursor}?have={have}")
+
+            said = until(lambda: found if (found := now())["state"] in states else None)
+            if said["batch"] is not None:
+                said["batch"]["rows"] = said["batch"]["rows"][:3]
+            return said
+
+        saved = save("orders", first, 0, description="Orders of one region.")
+        with session("shop") as s:
+            s.dispatch("artifacts.tag", id=saved["id"], tags=["orders", "sales"]).raise_for_error()
+            s.dispatch("query.save", name="other", sql="SELECT 1 AS one", engine="postgres")
+        again = save("orders", second, 1)
+        begun = rows(once="1")
+        opened = read(begun["started"], "open")
+        browser.post(f"{at}/cursors/{begun['started']}/next", {"after": 1})
+        return {
+            "library": get("queries"),
+            "searched": get("queries?text=amount"),
+            "query": {name: get(f"query/{name}") for name in ("orders", "other", "personal:days")},
+            "earlier": get("query/orders?rev=1"),
+            "diff": get("query/orders/diff?a=1&b=2"),
+            "compared": browser.post(
+                f"{at}/query/orders/compare", {"rev": 2, "sql": second + "LIMIT 5\n"}
+            ).json(),
+            "saved": again,
+            "conflict": save("orders", "SELECT 3 AS three", 1),
+            "begun": begun,
+            "asks": rows(once="2", profile="app-prod"),
+            "wrong": rows(once="3", binds=[{"name": "region", "kind": "number", "value": "x"}]),
+            "rows": {
+                "opened": opened,
+                "done": read(begun["started"], "ended", have=1),
+                "failed": read(rows(once="4", sql="DELETE FROM orders")["started"], "ended"),
+            },
+            "cell": get(f"cursors/{begun['started']}/cell?batch=1&row=1&column=2"),
+        }
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -256,6 +335,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 **artifacts_of(browser, s),
                 **made_again(browser),
                 "storage": storage_of(browser),
+                "queries": queries_of(tmp_path),
             }
         )
 

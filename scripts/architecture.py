@@ -103,9 +103,10 @@ KIT_PACKAGE = "kit"  # toft_kit, the package behind the `kit` command: no plugin
 DISPATCHER_READS = frozenset({"modules", "session_id"})
 # what one file may read besides, by its path from the checkout's root: the runtimes module's
 # executor keeps `release_cursor` (Task 15c, "How the executor reaches the release queue"),
-# which only queues an idle cursor's id for main's next safe point; no other file, no plugin
+# which only queues an idle cursor's id for main's next safe point, and looks at `interrupted`,
+# which `Dispatcher.interrupt` sets, while it waits for a worker; no other file, no plugin
 FILE_READS: dict[str, frozenset[str]] = {
-    f"src/{TOP}/runtimes/executor.py": frozenset({"release_cursor"}),
+    f"src/{TOP}/runtimes/executor.py": frozenset({"release_cursor", "interrupted"}),
 }
 # what runs a ticket in this process, its handlers unrecorded: the worker's and toft.testing's
 # only (toft.dispatch keeps them in private parts, `_ticketrun` and `_inline`)

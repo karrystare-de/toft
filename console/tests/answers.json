@@ -2346,5 +2346,519 @@
       "look": null,
       "warnings": []
     }
+  },
+  "queries": {
+    "library": {
+      "queries": [
+        {
+          "name": "orders",
+          "engine": "sqlite",
+          "rev": 2,
+          "description": "Orders of one region.",
+          "tags": [
+            "orders",
+            "sales"
+          ],
+          "updated": "2026-12-22 14:00:00",
+          "id": "01K00000000000000000000044",
+          "added": 1,
+          "removed": 1,
+          "changed": "SELECT id, region, note, amount",
+          "last": {
+            "run_id": "01K00000000000000000000046",
+            "operation": "query.fetch_many",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script",
+            "parent_operation": null
+          }
+        },
+        {
+          "name": "other",
+          "engine": "postgres",
+          "rev": 1,
+          "description": null,
+          "tags": [],
+          "updated": "2026-12-22 14:00:00",
+          "id": "01K00000000000000000000045",
+          "added": null,
+          "removed": null,
+          "changed": null,
+          "last": null
+        },
+        {
+          "name": "personal:days",
+          "engine": "sqlite",
+          "rev": 1,
+          "description": null,
+          "tags": [],
+          "updated": "2026-12-22 14:00:00",
+          "id": "personal:01K00000000000000000000043",
+          "added": null,
+          "removed": null,
+          "changed": null,
+          "last": null
+        }
+      ],
+      "found": 3,
+      "own": 2,
+      "personal": 1,
+      "tags": [
+        {
+          "tag": "orders",
+          "queries": 1
+        },
+        {
+          "tag": "sales",
+          "queries": 1
+        }
+      ],
+      "warnings": []
+    },
+    "searched": {
+      "queries": [
+        {
+          "name": "orders",
+          "engine": "sqlite",
+          "rev": 2,
+          "description": "Orders of one region.",
+          "tags": [
+            "orders",
+            "sales"
+          ],
+          "updated": "2026-12-22 14:00:00",
+          "id": "01K00000000000000000000044",
+          "added": 1,
+          "removed": 1,
+          "changed": "SELECT id, region, note, amount",
+          "snippet": "SELECT id, region, note, **amount** FROM orders WHERE region = :region ORDER BY id ",
+          "last": {
+            "run_id": "01K00000000000000000000046",
+            "operation": "query.fetch_many",
+            "status": "success",
+            "started_at": "2026-12-22T14:00:00.000+00:00",
+            "opened_by": "script",
+            "parent_operation": null
+          }
+        }
+      ],
+      "found": 1,
+      "own": 2,
+      "personal": 1,
+      "tags": [
+        {
+          "tag": "orders",
+          "queries": 1
+        },
+        {
+          "tag": "sales",
+          "queries": 1
+        }
+      ],
+      "warnings": []
+    },
+    "query": {
+      "orders": {
+        "query": {
+          "name": "orders",
+          "id": "01K00000000000000000000044",
+          "engine": "sqlite",
+          "rev": 2,
+          "latest": 2,
+          "description": "Orders of one region.",
+          "tags": [
+            "orders",
+            "sales"
+          ],
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "bytes": 79,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "binds": [
+            "region"
+          ],
+          "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
+          "revisions": [
+            {
+              "rev": 2,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 79,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": 1,
+              "removed": 1,
+              "changed": "SELECT id, region, note, amount"
+            },
+            {
+              "rev": 1,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 71,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": null,
+              "removed": null,
+              "changed": null
+            }
+          ],
+          "count": 2
+        },
+        "links": [],
+        "last": {
+          "run_id": "01K00000000000000000000046",
+          "operation": "query.fetch_many",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null
+        },
+        "profiles": [
+          {
+            "name": "app",
+            "environment": null,
+            "classification": "internal",
+            "has_secret": false,
+            "production": false
+          },
+          {
+            "name": "app-prod",
+            "environment": "prod",
+            "classification": "confidential",
+            "has_secret": false,
+            "production": true
+          }
+        ],
+        "warnings": []
+      },
+      "other": {
+        "query": {
+          "name": "other",
+          "id": "01K00000000000000000000045",
+          "engine": "postgres",
+          "rev": 1,
+          "latest": 1,
+          "description": null,
+          "tags": [],
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "bytes": 15,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "binds": [],
+          "sql": "SELECT 1 AS one",
+          "revisions": [
+            {
+              "rev": 1,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 15,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": null,
+              "removed": null,
+              "changed": null
+            }
+          ],
+          "count": 1
+        },
+        "links": [],
+        "last": null,
+        "profiles": [],
+        "warnings": []
+      },
+      "personal:days": {
+        "query": {
+          "name": "personal:days",
+          "id": "personal:01K00000000000000000000043",
+          "engine": "sqlite",
+          "rev": 1,
+          "latest": 1,
+          "description": null,
+          "tags": [],
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "bytes": 15,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "binds": [],
+          "sql": "SELECT 1 AS day",
+          "revisions": [
+            {
+              "rev": 1,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 15,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": null,
+              "removed": null,
+              "changed": null
+            }
+          ],
+          "count": 1
+        },
+        "links": [],
+        "last": null,
+        "profiles": [],
+        "warnings": []
+      }
+    },
+    "earlier": {
+      "query": {
+        "name": "orders",
+        "id": "01K00000000000000000000044",
+        "engine": "sqlite",
+        "rev": 1,
+        "latest": 2,
+        "description": "Orders of one region.",
+        "tags": [
+          "orders",
+          "sales"
+        ],
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "bytes": 71,
+        "saved_at": "2026-12-22T14:00:00.000+00:00",
+        "binds": [
+          "region"
+        ],
+        "sql": "SELECT id, region, note\nFROM orders\nWHERE region = :region\nORDER BY id\n",
+        "revisions": [
+          {
+            "rev": 2,
+            "saved_at": "2026-12-22T14:00:00.000+00:00",
+            "bytes": 79,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "added": 1,
+            "removed": 1,
+            "changed": "SELECT id, region, note, amount"
+          },
+          {
+            "rev": 1,
+            "saved_at": "2026-12-22T14:00:00.000+00:00",
+            "bytes": 71,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "added": null,
+            "removed": null,
+            "changed": null
+          }
+        ],
+        "count": 2
+      },
+      "links": [],
+      "last": {
+        "run_id": "01K00000000000000000000046",
+        "operation": "query.fetch_many",
+        "status": "success",
+        "started_at": "2026-12-22T14:00:00.000+00:00",
+        "opened_by": "script",
+        "parent_operation": null
+      },
+      "profiles": [
+        {
+          "name": "app",
+          "environment": null,
+          "classification": "internal",
+          "has_secret": false,
+          "production": false
+        },
+        {
+          "name": "app-prod",
+          "environment": "prod",
+          "classification": "confidential",
+          "has_secret": false,
+          "production": true
+        }
+      ],
+      "warnings": []
+    },
+    "diff": {
+      "name": "orders",
+      "id": "01K00000000000000000000044",
+      "engine": "sqlite",
+      "a": 1,
+      "b": 2,
+      "added": 1,
+      "removed": 1,
+      "coarse": false,
+      "diff": "--- orders revision 1\n+++ orders revision 2\n@@ -1,4 +1,4 @@\n-SELECT id, region, note\n+SELECT id, region, note, amount\n FROM orders\n WHERE region = :region\n ORDER BY id\n",
+      "warnings": []
+    },
+    "compared": {
+      "a": 2,
+      "b": null,
+      "added": 1,
+      "removed": 0,
+      "coarse": false,
+      "diff": "--- orders revision 2\n+++ edited\n@@ -2,3 +2,4 @@\n FROM orders\n WHERE region = :region\n ORDER BY id\n+LIMIT 5\n",
+      "warnings": []
+    },
+    "saved": {
+      "name": "orders",
+      "id": "01K00000000000000000000044",
+      "engine": "sqlite",
+      "rev": 2,
+      "latest": 2,
+      "new": true,
+      "restored": false,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bytes": 79,
+      "binds": [
+        "region"
+      ],
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "warnings": []
+    },
+    "conflict": {
+      "error": {
+        "code": "QUERY_CHANGED",
+        "message": "revision 2 of the query `orders` was saved meanwhile, and this text was made from revision 1: nothing was saved",
+        "hint": "See what changed: toft query diff orders 1 2. Then save this text over it, from revision 2, or take over what changed first."
+      }
+    },
+    "begun": {
+      "problems": [],
+      "asks": [],
+      "started": "2026-12-22 14:00:00",
+      "warnings": []
+    },
+    "asks": {
+      "problems": [],
+      "asks": [
+        "This reads production: `app-prod` is a profile of prod."
+      ],
+      "started": null,
+      "warnings": []
+    },
+    "wrong": {
+      "problems": [
+        {
+          "field": "region",
+          "message": "This is not a number",
+          "hint": "Type one, such as 42 or 0.5, or give it as text."
+        }
+      ],
+      "asks": [],
+      "started": null,
+      "warnings": []
+    },
+    "rows": {
+      "opened": {
+        "state": "open",
+        "how": null,
+        "error": null,
+        "run_id": "01K00000000000000000000047",
+        "batches": 1,
+        "rows": 50,
+        "batch": {
+          "number": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": "int64",
+              "kind": "number"
+            },
+            {
+              "name": "region",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "note",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "amount",
+              "type": "double",
+              "kind": "number"
+            }
+          ],
+          "rows": [
+            [
+              "9007199254740992",
+              "EU",
+              "",
+              "0"
+            ],
+            [
+              "9007199254740993",
+              "EU",
+              {
+                "cut": "<b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>",
+                "size": 540
+              },
+              "0.25"
+            ],
+            [
+              "9007199254740994",
+              "EU",
+              "",
+              "0.5"
+            ]
+          ]
+        },
+        "warnings": []
+      },
+      "done": {
+        "state": "ended",
+        "how": "done",
+        "error": null,
+        "run_id": "01K00000000000000000000047",
+        "batches": 2,
+        "rows": 60,
+        "batch": {
+          "number": 2,
+          "columns": [
+            {
+              "name": "id",
+              "type": "int64",
+              "kind": "number"
+            },
+            {
+              "name": "region",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "note",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "amount",
+              "type": "double",
+              "kind": "number"
+            }
+          ],
+          "rows": [
+            [
+              "9007199254741042",
+              "EU",
+              "",
+              "12.5"
+            ],
+            [
+              "9007199254741043",
+              "EU",
+              null,
+              "12.75"
+            ],
+            [
+              "9007199254741044",
+              "EU",
+              "",
+              "13"
+            ]
+          ]
+        },
+        "warnings": []
+      },
+      "failed": {
+        "state": "ended",
+        "how": "failed",
+        "error": {
+          "code": "READ_ONLY_SQL",
+          "message": "the SQL starts with DELETE: only a query (SELECT or WITH or VALUES ...) may run",
+          "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools."
+        },
+        "run_id": "01K00000000000000000000048",
+        "batches": 0,
+        "rows": 0,
+        "batch": null,
+        "warnings": []
+      }
+    },
+    "cell": {
+      "text": "<b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> ",
+      "warnings": []
+    }
   }
 }
