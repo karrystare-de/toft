@@ -6395,7 +6395,7 @@ package's contents.
   closes the document, and the owner can save a named version. Any two versions can be diffed.
 - **Two writers** *(ticket 51)*. Each text that is written says which `edit` of the document it was
   made from, and a page also which of its own texts it is (`writer`, `number`). A text that comes
-  after a later one of its writer's is dropped, and one made from an older edit than the document's
+  after a later one of its writer's is dropped, with a warning, and one made from an older edit than the document's
   is refused (`DRAFT_STALE`), so nothing is replaced in silence.
 - **Your own editor** *(ticket 51)*. `docs.edit` gives the editor a copy in a temp scope and keeps
   each save as the draft. What it saved and no document can take (another encoding, too many bytes,
@@ -6403,7 +6403,8 @@ package's contents.
   `docs.doctor` lists.
 - **Two catalogs** *(ticket 51)*. A document's title, kind, stage, tags and status are its
   artifact's; its text, versions, draft and trash date are the `docs` catalog's. An operation
-  changes one, then the other, in an order whose half `docs.doctor` finds and mends.
+  changes one, then the other, in an order whose half `docs.doctor` finds and mends, or the same
+  call made again finishes (a new kind, a field).
 - **Trash and archive.** Deleting moves a document to a trash it can be restored from for 30
   days; archiving hides it without deleting.
 - **Full-text search.** An FTS5 index over document text, with highlighted matches and

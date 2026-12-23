@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
+from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
@@ -249,6 +250,16 @@ def _cut(
 
 def version_line(row: VersionRow) -> dict[str, Any]:
     return {key: getattr(row, key) for key in VERSION}
+
+
+def not_kept(row: DocumentRow) -> Issue:
+    """The warning for a text that came late (`Text.late`)."""
+    return Issue(
+        "TEXT_NOT_KEPT",
+        "the text was not kept: its writer sent a later one of its texts before it",
+        f"See what the document holds: toft docs show {row.id}. To write over it, send the text "
+        f"with a number above {row.number}, or as a new writer.",
+    )
 
 
 def saved(found: Document, done: Cut) -> dict[str, Any]:

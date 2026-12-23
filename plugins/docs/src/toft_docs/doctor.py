@@ -12,13 +12,19 @@ from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
 from toft_docs.base import DocsHandler
 from toft_docs.catalog import DocsCatalog
-from toft_docs.documents import REPAIR, TRASH_DAYS, UPGRADE, Documents, left_halfway, past_restoring
+from toft_docs.documents import (
+    EVERY,
+    REPAIR,
+    TRASH_DAYS,
+    UPGRADE,
+    Documents,
+    left_halfway,
+    past_restoring,
+)
 from toft_docs.kinds import KINDS, NOTE, kind_of
 from toft_docs.making import NewDocument, add_text, register
 from toft_docs.params import DOCUMENT, DoctorParams
 from toft_docs.unsaved import unsaved_texts
-
-EVERY = 2**31  # as a limit of artifacts: all there are
 
 
 class Doctor(DocsHandler):

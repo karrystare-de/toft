@@ -64,7 +64,7 @@ def test_a_title_is_one_active_documents_in_any_case(s):
     assert new(s, "Orders load") != first  # an archived one frees its title
 
 
-@pytest.mark.parametrize("title", ["", " \t ", "two\nlines", "x" * 201, "personal:mine", "@last"])
+@pytest.mark.parametrize("title", ["", " \t ", "two\nlines", "x" * 201, "@last"])
 def test_a_title_no_document_can_have_is_refused_before_anything_is_made(s, title):
     refused(s.dispatch("docs.new", title=title), "INVALID_PARAMS")
     assert not [op for op, _ in runs() if op == "artifacts.register"]

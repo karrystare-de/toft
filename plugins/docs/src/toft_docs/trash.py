@@ -19,10 +19,10 @@ from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
 from toft_docs.documents import (
+    RENAME,
     TRASH_DAYS,
     Document,
     Documents,
-    checked_title,
     not_trashed,
     past_restoring,
     rename,
@@ -31,7 +31,6 @@ from toft_docs.documents import (
 )
 from toft_docs.params import DocParams, GcParams, RestoreParams
 
-RENAME = "Give this one another title first: toft docs rename {id} NEW-TITLE"
 RESTORE_AS = "Bring it back under another title: toft docs restore {id} --as NEW-TITLE"
 
 
@@ -69,7 +68,7 @@ class Restore(DocsChange):
 
     def on_handle(self, request: Request[RestoreParams]) -> Outcome:
         p, documents = request.params, self.documents
-        title = checked_title(p.as_, "as_") if p.as_ is not None else None
+        title = documents.new_title(p.as_, self.name, "as_") if p.as_ is not None else None
         found = documents.to_change(p.doc, self.name, trashed=True)
         row = found.whole
         if row.trashed_at is None:
@@ -160,6 +159,9 @@ class Unarchive(DocsChange):
             if exc.code != "ARTIFACT_EXISTS":
                 raise
             raise taken(documents, found.title, RENAME.format(id=found.id)) from None
+        now = documents.by_id(found.id)
+        assert now is not None  # it was just changed
+        documents.first_stage(now)
         report = {"id": found.id, "title": found.title, "status": "active"}
         return Outcome(report=report, artifacts=(found.id,))
 

@@ -32,15 +32,16 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft_docs import clock
 from toft_docs.catalog import DocsCatalog, DocumentRow
-from toft_docs.kinds import Kind, kind_of
+from toft_docs.kinds import STAGE, Kind, kind_of
 from toft_docs.params import DOCUMENT, invalid
 
 UPGRADE = "toft --tenant personal docs list"
 REPAIR = "toft docs doctor --repair"
 TITLE_MAX = 200  # an artifact's name is no longer
 TRASH_DAYS = 30  # how long a deleted document can be restored (the design)
+RENAME = "Give this one another title first: toft docs rename {id} NEW-TITLE"
 MAKING_S = 60  # far more than making a document takes
-MOST_WITH_A_TITLE = 100  # archived documents of one title a name is looked for in
+EVERY = 2**31  # as a limit of artifacts, all there are: a limit never changes what a name means
 
 
 def restore_by(trashed_at: str) -> datetime:
@@ -175,6 +176,12 @@ class Documents:
             raise trashed_error(found.id)
         return found
 
+    def new_title(self, title: str, operation: str, field: str = "title") -> str:
+        """`checked_title` of what `operation` was given: from a tenant, `personal:TITLE` is
+        PERSONAL_READ_ONLY, as it is where a document is named."""
+        refuse_change(self.is_personal(title.strip()), operation)
+        return checked_title(title, field)
+
     def is_personal(self, doc: str) -> bool:
         return personal_part(doc) is not None and from_tenant(self.tenant)
 
@@ -263,7 +270,7 @@ class Documents:
             name=PREFIX + title if personal else title,
             exact=True,
             status="all",
-            limit=MOST_WITH_A_TITLE,
+            limit=EVERY,
         )
         rows = found.report["artifacts"]
         self.unsaid(*(own_id(r["name"]) for r in rows))
@@ -274,11 +281,10 @@ class Documents:
         or a letter away from it."""
         listed = self.context.dispatch("artifacts.names", check=False).report.get("artifacts", ())
         titles = [r["name"] for r in listed if r["type"] == DOCUMENT]
-        wanted = PREFIX + title if personal else title
         level = [t for t in titles if t.startswith(PREFIX) == personal]
-        holding = [t for t in level if title and title.casefold() in own_id(t).casefold()]
-        holding.sort(key=len)
-        near = did_you_mean(holding[0], holding) if holding else did_you_mean(wanted, titles)
+        other = [t for t in titles if t not in level] if not personal else []
+        same = [t for t in other if own_id(t).casefold() == title.casefold()]
+        near = next(filter(None, (closest(title, among) for among in (same, level, other))), "")
         self.unsaid(*(own_id(t) for t in titles if near and f"`{t}`" in near))
         return HandlerError(
             ErrorCategory.NOT_FOUND,
@@ -295,6 +301,24 @@ class Documents:
         and free its title."""
         params = {"id": id_, "status": "archived", "because": "gone"}
         self.context.dispatch("artifacts.set_status", **params)
+
+    def set_stage(self, found: Document, stage: str) -> None:
+        """Set the document's stage, which makes an archived one active: DOCUMENT_EXISTS when
+        another active one has its title."""
+        self.with_title(found.title)  # a refusal would name the one that has it
+        try:
+            self.context.dispatch("artifacts.set_stage", id=found.id, stage=stage)
+        except HandlerError as exc:
+            if exc.code != "ARTIFACT_EXISTS":
+                raise
+            raise taken(self, found.title, RENAME.format(id=found.id)) from None
+
+    def first_stage(self, found: Document) -> None:
+        """Give a document whose kind has a stage and that has none yet the first one. An
+        archived one gets it when it is active again: a stage would make it so."""
+        stage, about = found.kind.field(STAGE), found.about
+        if stage is not None and about["stage"] is None and about["status"] == "active":
+            self.set_stage(found, stage.default)
 
     def tell(self, id_: str) -> tuple[Issue, ...]:
         """Say that the document's text changed, so it is the first of its list. The text is
@@ -322,6 +346,19 @@ def rename(documents: Documents, id_: str, title: str) -> None:
 def taken(documents: Documents, title: str, otherwise: str) -> HandlerError:
     active = [r["id"] for r in documents.with_title(title) if r["status"] == "active"]
     return exists_error(active[0] if active else None, otherwise)
+
+
+def closest(title: str, titles: list[str]) -> str:
+    """Which of `titles`, all of one level, may be meant: one that holds what was typed, else
+    one a letter away from it; "" for none."""
+    typed = title.casefold()
+    if not typed:
+        return ""
+    holding = sorted((t for t in titles if typed in own_id(t).casefold()), key=len)
+    if holding:
+        return did_you_mean(holding[0], holding)
+    start = PREFIX if titles and titles[0].startswith(PREFIX) else ""
+    return did_you_mean(start + title, titles)
 
 
 def not_trashed() -> HandlerError:

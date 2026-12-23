@@ -48,6 +48,14 @@ def ok(result: ExecutionResult) -> dict[str, Any]:
     return dict(result.report)
 
 
+def not_kept(result: ExecutionResult) -> dict[str, Any]:
+    """The report of a call whose text came late, which a warning says, not only the report."""
+    assert result.status is Status.SUCCESS, result.errors
+    assert [w.code for w in result.warnings] == ["TEXT_NOT_KEPT"] and result.warnings[0].hint
+    assert result.report["kept"] is False
+    return dict(result.report)
+
+
 def refused(result: ExecutionResult, code: str) -> Issue:
     """The one error of a call that failed with `code`, which says how to fix it."""
     assert result.status is Status.FAILED, result.report

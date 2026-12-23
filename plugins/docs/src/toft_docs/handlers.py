@@ -2,8 +2,9 @@
 
 **Two catalogs.** A document's title, kind, stage, tags and status are its artifact's; its text,
 its versions and its draft are in the docs catalog. An operation that changes both changes one,
-then the other, in an order whose half `docs.doctor` finds and mends, and never calls the other
-module while it holds its own catalog's lock.
+then the other, in an order whose half `docs.doctor` finds and mends, or the same call made again
+finishes (a new kind, a field), and never calls the other module while it holds its own catalog's
+lock.
 
 **What run history keeps** of a call is ids, version numbers and counts. A title, a text, a diff, a
 tag and a file's name are the owner's words: no run, log or error message holds one.
@@ -50,6 +51,7 @@ from toft_docs.writing import (
     checked_text,
     cut,
     draft,
+    not_kept,
     saved,
     version_line,
 )
@@ -72,7 +74,7 @@ class New(DocsChange):
         kind = kind_named(p.kind)
         text = kind.template if p.text is None else p.text
         new = NewDocument(
-            title=checked_title(p.title),
+            title=documents.new_title(p.title, self.name),
             kind=kind,
             text=checked_text(text, self.settings.max_text_bytes),
             tags=p.tags,
@@ -94,7 +96,11 @@ class Add(DocsChange):
         most = self.settings.max_text_bytes
         kind = kind_named(p.kind)
         documents.unsaid(p.file.name, stem(p.file.name))
-        title = checked_title(p.title if p.title is not None else stem(p.file.name))
+        title = (
+            checked_title(stem(p.file.name))
+            if p.title is None
+            else documents.new_title(p.title, self.name)
+        )
         if p.mode == "move":
             outside.refuse_link(p.file)
         file = outside.read(p.file, most)
@@ -354,7 +360,7 @@ class Draft(DocsChange):
             "draft_at": done.row.draft_at,
             "latest": done.row.latest,
         }
-        return Outcome(report=report)
+        return Outcome(report=report, warnings=() if done.kept else (not_kept(done.row),))
 
 
 class Save(DocsChange):
@@ -383,6 +389,8 @@ class Save(DocsChange):
             new = None if text is None else written(p, text, most)
             done = cut(catalog, found.id, new, name)
         warnings = documents.tell(found.id) if done.new else ()
+        if done.kept is False:
+            warnings += (not_kept(done.row),)
         return Outcome(report=saved(found, done), warnings=warnings, artifacts=(found.id,))
 
 
@@ -398,7 +406,7 @@ class Rename(DocsChange):
 
     def on_handle(self, request: Request[RenameParams]) -> Outcome:
         p, documents = request.params, self.documents
-        title = checked_title(p.to, "to")
+        title = documents.new_title(p.to, self.name, "to")
         found = documents.to_change(p.doc, self.name)
         rename(documents, found.id, title)
         report = {"id": found.id, "title": title, "was": found.title}
@@ -425,13 +433,10 @@ class SetKind(DocsChange):
                 except HandlerError as exc:
                     if exc.code != "DRAFT_STALE":  # else someone wrote in it just now: it stays
                         raise
-        dispatch = documents.context.dispatch
-        dispatch("artifacts.update", id=found.id, kind=kind.name)
-        stage = kind.field(STAGE)
-        if stage is not None and found.about["stage"] is None:
-            dispatch("artifacts.set_stage", id=found.id, stage=stage.default)
+        self.context.dispatch("artifacts.update", id=found.id, kind=kind.name)
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed
+        documents.first_stage(now)
         report = {
             "id": found.id,
             "title": found.title,
@@ -467,7 +472,7 @@ class SetFields(DocsChange):
                 assert row is not None  # it was there, and only gc deletes one
                 catalog.set_fields(found.id, {**row.fields, **kept})
         if STAGE in given:  # which says that it changed too
-            documents.context.dispatch("artifacts.set_stage", id=found.id, stage=given[STAGE])
+            documents.set_stage(found, given[STAGE])
         warnings = documents.tell(found.id) if STAGE not in given else ()
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed

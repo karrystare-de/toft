@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from .conftest import catalog_file, new, ok, refused, rows, titles
+import sqlite3
+from contextlib import closing
+
+import pytest
+
+from toft.core.ids import new_id
+
+from .conftest import catalog_file, new, ok, refused, rows, show, titles
 
 
 def test_a_line_says_what_a_list_shows(s):
@@ -92,3 +99,44 @@ def test_no_text_of_a_document_is_read_for_a_list(s):
     new(s)
     for table in ("versions", "drafts"):
         assert rows(f"SELECT name FROM pragma_table_info('{table}')")[-1] == ("text",)
+
+
+def copies(id_: str, count: int) -> list[str]:
+    """`count` more documents as `id_` is, each changed a moment after it: what years of a daily
+    title leave. Written into the catalogs, as making each takes too long here."""
+    ids = [new_id() for _ in range(count)]
+    for module, table, key in (
+        ("artifacts", "artifacts", "id"),
+        ("docs", "documents", "id"),
+        ("docs", "versions", "document_id"),
+    ):
+        with closing(sqlite3.connect(catalog_file(module=module))) as con:
+            names = [c[1] for c in con.execute(f"PRAGMA table_info({table})") if c[1] != key]
+            columns = ", ".join(names)
+            for one in ids:
+                con.execute(
+                    f"INSERT INTO {table} ({key}, {columns}) "
+                    f"SELECT ?, {columns} FROM {table} WHERE {key} = ?", (one, id_),
+                )  # fmt: skip
+            con.commit()
+    return ids
+
+
+@pytest.mark.parametrize("status", ["archived", "trashed"])
+def test_a_title_is_the_active_documents_however_many_others_have_it(s, status):
+    active = new(s, "Standup", "the active one")
+    other = new(s, "tmp", "an old one")
+    ok(s.dispatch("docs.archive", doc=other))
+    ok(s.dispatch("docs.rename", doc=other, to="Standup"))
+    if status == "trashed":
+        ok(s.dispatch("docs.delete", doc=other))
+    copies(other, 250)
+    assert show(s, "standup")["id"] == active
+    assert ok(s.dispatch("docs.save", doc="Standup", text="more"))["id"] == active
+    assert active in refused(s.dispatch("docs.new", title="Standup"), "DOCUMENT_EXISTS").hint
+    ok(s.dispatch("docs.archive", doc=active))
+    result = s.dispatch("docs.save", doc="Standup", text="x")
+    if status == "archived":
+        assert "252 documents archived" in refused(result, "DOCUMENT_AMBIGUOUS").message
+    else:  # the only one that is not in the trash
+        assert ok(result)["id"] == active

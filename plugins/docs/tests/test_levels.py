@@ -43,7 +43,36 @@ def test_a_tenant_reads_personals_documents_beside_its_own(s, personal):
         assert ok(s.dispatch("docs.diff", doc=doc))["b"] == 2
     e = refused(s.dispatch("docs.show", doc="personal:Mne"), "DOCUMENT_NOT_FOUND")
     assert "Did you mean `personal:Mine`?" in e.hint
-    refused(s.dispatch("docs.show", doc="Mine"), "DOCUMENT_NOT_FOUND")  # it is not the tenant's
+
+
+@pytest.mark.parametrize(
+    ("typed", "meant"),
+    [("mine", "personal:Mine"), ("Min", "personal:Mine"), ("Mnie", "personal:Mine"),
+     ("plan", "personal:Plan"), ("pla", "Plan B")],
+)  # fmt: skip
+def test_a_title_only_personal_has_is_named_with_its_level(s, personal, typed, meant):
+    new(personal, "Mine")
+    new(personal, "Plan")
+    new(s, "Plan B")
+    e = refused(s.dispatch("docs.show", doc=typed), "DOCUMENT_NOT_FOUND")
+    assert f"Did you mean `{meant}`?" in e.hint
+
+
+@pytest.mark.parametrize("title", ["personal:New", " personal:New"])
+def test_a_title_that_names_personal_is_no_way_to_write_there(s, personal, tmp_path, title):
+    file = tmp_path / "a.md"
+    file.write_text("x", encoding="utf-8")
+    id_ = new(s, "Ours")
+    for operation, params in [
+        ("docs.new", {"title": title}),
+        ("docs.add", {"file": str(file), "title": title}),
+        ("docs.rename", {"doc": id_, "to": title}),
+    ]:
+        refused(s.dispatch(operation, **params), "PERSONAL_READ_ONLY")
+    ok(s.dispatch("docs.delete", doc=id_))
+    refused(s.dispatch("docs.restore", doc=id_, as_=title), "PERSONAL_READ_ONLY")
+    # in personal itself no title starts so: every tenant would take it for another's
+    refused(personal.dispatch("docs.new", title=title), "INVALID_PARAMS")
 
 
 @pytest.mark.parametrize(("operation", "params"), WRITES)

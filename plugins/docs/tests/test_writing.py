@@ -3,12 +3,15 @@ one replaces nothing; a cut keeps exactly what was typed, and makes no version o
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 import toft_docs
 from toft.testing import inline_session
+from toft_docs.params import DraftParams
 
-from .conftest import TEXT, new, ok, refused, rows, runs, show
+from .conftest import TEXT, new, not_kept, ok, refused, rows, runs, show
 
 
 def draft(s, id_, text, base, **params):
@@ -43,8 +46,10 @@ def test_a_late_draft_of_the_same_writer_never_replaces_a_newer_one(s):
     id_ = new(s)
     draft(s, id_, "first", 1, writer="page", number=1)
     draft(s, id_, "third", 1, writer="page", number=3)  # it need not wait for an answer
-    late = draft(s, id_, "second", 1, writer="page", number=2)
-    assert late["kept"] is False and show(s, id_)["text"] == "third"
+    late = not_kept(
+        s.dispatch("docs.draft", id=id_, text="second", base=1, writer="page", number=2)
+    )
+    assert show(s, id_)["text"] == "third"
     again = draft(s, id_, "third", 1, writer="page", number=3)  # sent twice: the network failed
     assert again["kept"] is True and again["edit"] == late["edit"]
 
@@ -53,7 +58,7 @@ def test_a_text_typed_back_still_makes_an_older_one_late(s):
     id_ = new(s)
     draft(s, id_, "a", 1, writer="page", number=1)
     draft(s, id_, "a", 1, writer="page", number=3)  # typed b, and took it back
-    assert draft(s, id_, "ab", 1, writer="page", number=2)["kept"] is False
+    not_kept(s.dispatch("docs.draft", id=id_, text="ab", base=1, writer="page", number=2))
     assert show(s, id_)["text"] == "a"
 
 
@@ -94,7 +99,13 @@ def test_a_draft_back_at_the_last_versions_text_is_no_draft(s):
 def test_a_draft_needs_what_it_was_made_from(s):
     id_ = new(s)
     e = refused(s.dispatch("docs.draft", id=id_, text="x"), "INVALID_PARAMS")
-    assert "docs show" in e.hint
+    assert "missing required parameter `base`" in e.message
+    (base,) = [f for f in dataclasses.fields(DraftParams) if f.name == "base"]
+    assert base.default is dataclasses.MISSING  # so --help and a form say it too
+    for number in (-1, 2**63):  # SQLite's numbers end there
+        for operation, doc in (("docs.draft", "id"), ("docs.save", "doc")):
+            given = {doc: id_, "text": "x", "base": 1, "writer": "page", "number": number}
+            refused(s.dispatch(operation, **given), "INVALID_PARAMS")
     refused(s.dispatch("docs.draft", id=id_, text="x", base=1, writer="page"), "INVALID_PARAMS")
     refused(s.dispatch("docs.draft", id=id_, text="x", base=1, writer="", number=1),
             "INVALID_PARAMS")  # fmt: skip
@@ -206,9 +217,9 @@ def test_a_page_saves_its_last_text_and_the_version_in_one_call(s):
     assert texts() == [TEXT, "typed on"]
     # one that comes late cuts what is there now, and says that its own text was not it
     draft(s, id_, "typed on and on", 1, writer="page", number=4)
-    late = ok(s.dispatch("docs.save", doc=id_, text="typed on and", base=1, writer="page",
-                         number=3))  # fmt: skip
-    assert (late["version"], late["kept"]) == (3, False)
+    late = not_kept(s.dispatch("docs.save", doc=id_, text="typed on and", base=1, writer="page",
+                               number=3))  # fmt: skip
+    assert late["version"] == 3
     assert texts()[-1] == "typed on and on"
     # another page's, made from an older text, is refused and changes nothing
     refused(s.dispatch("docs.save", doc=id_, text="other", base=1, writer="other", number=1),

@@ -52,6 +52,29 @@ def test_a_template_someone_writes_in_meanwhile_keeps_what_they_wrote(s, monkeyp
     assert show(s, id_)["text"] == "typed just now"
 
 
+def test_an_archived_document_given_a_kind_with_a_stage_stays_archived(s):
+    """A stage makes an artifact active, so it waits until the document is."""
+    id_ = new(s)
+    ok(s.dispatch("docs.archive", doc=id_))
+    other = new(s)  # the title is another's now
+    done = ok(s.dispatch("docs.set_kind", doc=id_, kind="design"))
+    assert (done["kind"], done["fields"]) == ("design", {"stage": "captured"})
+    assert show(s, id_)["status"] == "archived"
+    ok(s.dispatch("docs.rename", doc=other, to="Another"))
+    ok(s.dispatch("docs.unarchive", doc=id_))
+    about = ok(s.dispatch("artifacts.get", id=id_))
+    assert (about["status"], about["stage"]) == ("active", "captured")
+
+
+def test_a_stage_that_would_make_a_second_document_of_a_title_active_is_refused(s):
+    id_ = new(s, kind="idea")
+    ok(s.dispatch("docs.archive", doc=id_))
+    other = new(s)
+    stage = {"stage": "building"}
+    e = refused(s.dispatch("docs.set_fields", doc=id_, fields=stage), "DOCUMENT_EXISTS")
+    assert other in e.hint and f"docs rename {id_}" in e.hint
+
+
 def test_a_kinds_fields_are_set_by_name_and_value(s):
     id_ = new(s, kind="decision")
     done = ok(s.dispatch("docs.set_fields", doc=id_, fields={"status": "Accepted"}))

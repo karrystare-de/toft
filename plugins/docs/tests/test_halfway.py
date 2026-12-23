@@ -11,6 +11,7 @@ import pytest
 
 from toft.dispatch.handler import HandlerContext
 from toft_docs.catalog import DocsCatalog
+from toft_docs.kinds import KINDS
 
 from .conftest import new, ok, rows, show
 
@@ -103,6 +104,33 @@ def test_a_call_that_dies_at_any_step_leaves_the_document_whole(s, dies_at, case
         again = s.dispatch(operation, doc=id_, **given)
         assert again.ok or done(show(s, id_)), (n, again.errors)  # it was done but for a word
         assert done(show(s, id_)), n
+    raise AssertionError("the call never ends")
+
+
+def test_a_new_kind_for_an_untouched_template_that_dies_at_any_step_is_finished_by_the_next(
+    s, dies_at
+):
+    """The template goes with the kind. One that stopped between the two has the new template
+    under its old kind, which the doctor can't tell from a text of the owner's: the same call
+    made again finishes it."""
+    finished = False
+    for n in range(100):
+        id_ = new(s, f"Doc {n}", None, kind="decision")
+        dies_at(n)
+        try:
+            ok(s.dispatch("docs.set_kind", doc=id_, kind="idea"))
+            finished = True
+        except Died:
+            assert show(s, id_)["text"] in (KINDS["decision"].template, KINDS["idea"].template)
+            assert ok(s.dispatch("docs.doctor"))["found"] == 0
+            ok(s.dispatch("docs.set_kind", doc=id_, kind="idea"))
+        dies_at(None)
+        shown = show(s, id_)
+        assert (shown["kind"], shown["text"]) == ("idea", KINDS["idea"].template), n
+        assert ok(s.dispatch("artifacts.get", id=id_))["stage"] == "captured", n
+        if finished:
+            assert n > 6  # each step before was tried
+            return
     raise AssertionError("the call never ends")
 
 
