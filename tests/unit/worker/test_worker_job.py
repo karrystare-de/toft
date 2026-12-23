@@ -10,7 +10,10 @@ import os
 import time
 from pathlib import Path
 
-from toft.contracts import BatchMessage, Call, DeferredGrant, RuntimeResult, Status
+import pytest
+
+from toft.contracts import BatchMessage, Call, DeferredGrant, RuntimeResult, Status, Ticket
+from toft.core import paths
 from toft.dispatch.channel import read_frame, write_frame
 from toft.dispatch.jobs import (
     LOG_FILE,
@@ -25,6 +28,7 @@ from toft.dispatch.jobs import (
 )
 from toft.dispatch.runlog import Capture
 from toft.dispatch.values import ticket_temp
+from toft.testing import held_open
 from toft.worker.__main__ import EXIT_NO_TICKET, EXIT_OK, STDIN_GRACE_S, serve
 
 from ..conftest import start_main
@@ -76,24 +80,58 @@ def test_a_job_begins_only_once_its_ticket_is_whole(start_worker, make_ticket):
     assert worker.exit_code() == 0
 
 
+def served(ticket: Ticket) -> RuntimeResult:
+    """The result of `ticket`, run by a worker in this process."""
+    sent, got = io.BytesIO(), Kept()
+    write_frame(sent, "ticket", ticket.to_bytes())
+    sent.seek(0)
+    assert serve(sent, got) == EXIT_OK
+    return RuntimeResult.from_bytes(read_frame(io.BytesIO(got.getvalue()))[1])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="POSIX deletes a file that is held open")
+def test_a_job_begins_though_a_scanner_reads_its_new_file_just_then(
+    probe_here, make_ticket, monkeypatch
+):
+    """A virus scanner opens each new file for a moment, and may let nobody delete it."""
+    import _winapi
+
+    ticket = make_ticket("probe.job", {"wait": False}, deferred=(DeferredGrant(KEEP),))
+    mark_unsent(ticket_temp(ticket))
+    file = str(Path(ticket.temp) / UNSENT_FILE)
+    share = 1 | 2  # to read and to write, not to delete
+    scanner = _winapi.CreateFile(file, _winapi.GENERIC_READ, share, 0, _winapi.OPEN_EXISTING, 0, 0)
+    unlink, refused = os.unlink, []
+
+    def until_let_go(path, *args, **kwargs) -> None:
+        try:
+            unlink(path, *args, **kwargs)
+        except PermissionError as exc:  # Windows' own: the scanner lets go after it
+            refused.append(exc.winerror)
+            _winapi.CloseHandle(scanner)
+            raise
+
+    monkeypatch.setattr(os, "unlink", until_let_go)
+    result = served(ticket)
+    assert result.outcome.errors == () and refused == [32]
+    assert not never_began(ticket.temp)
+
+
 def test_a_job_whose_begin_can_not_be_said_is_not_run(probe_here, make_ticket, monkeypatch):
-    """Another program holds `unsent` (a virus scanner): the job would look as if it had never
-    begun, whatever it did, so it isn't run, and says what to do."""
+    """Another program holds `unsent` and doesn't let go: the job would look as if it had
+    never begun, whatever it did, so it isn't run, and says what to do."""
     ticket = make_ticket("probe.job", {"wait": False}, deferred=(DeferredGrant(KEEP),))
     mark_unsent(ticket_temp(ticket))
     unlink = os.unlink
 
     def held(path, *args, **kwargs) -> None:
         if os.path.basename(path) == UNSENT_FILE:
-            raise PermissionError(13, "in use")
+            raise held_open()
         unlink(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "unlink", held)
-    sent, got = io.BytesIO(), Kept()
-    write_frame(sent, "ticket", ticket.to_bytes())
-    sent.seek(0)
-    assert serve(sent, got) == EXIT_OK
-    result = RuntimeResult.from_bytes(read_frame(io.BytesIO(got.getvalue()))[1])
+    monkeypatch.setattr(paths, "DENIED_S", 0.05)  # how long it is tried again
+    result = served(ticket)
     (error,) = result.outcome.errors
     assert error.code == "JOB_NOT_BEGUN" and "Run the call again" in (error.hint or "")
     assert result.effects == () and never_began(ticket.temp)

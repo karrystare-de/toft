@@ -2,8 +2,8 @@
 on-disk names, never by spelling: on a case-insensitive volume `TENANTS/Acme` is the same
 folder as `tenants/acme`, and a link is followed to where it leads (`locate`,
 `refuse_other_tenant`). Also `TOFT_HOME`'s layout names, `make_private_folder`,
-`write_atomic`, `path_too_long` / `held_open` for Windows' errors, and `shown_home` for a
-path in a message. The kinds of path a handler holds are in `toft.core.scoped_paths`."""
+`write_atomic`, `path_too_long` / `held_open` for Windows' errors, `while_held` to try again
+what one of them refuses for a moment, and `shown_home` for a path in a message. The kinds of path a handler holds are in `toft.core.scoped_paths`."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ import errno
 import os
 import re
 import sys
+import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -54,6 +56,8 @@ _OWN_STREAMS = ("::$DATA", ":Zone.Identifier:$DATA")  # a file's data, a downloa
 WIN_HELD_OPEN = (32, 33)  # Windows' sharing and lock violations; access denied (5) is not one
 # what Windows gives for moving a folder that holds a file another program has open
 WIN_ACCESS_DENIED = 5
+DENIED_S = 2.0  # how long what Windows refuses for a moment is tried again (`while_held`)
+DENIED_POLL_S = 0.005
 PRIVATE = 0o700  # a folder toft makes: only its owner reads it
 
 
@@ -102,6 +106,28 @@ def held_open(exc: BaseException) -> bool:
     if winerror is None and sys.platform == "win32" and isinstance(exc.filename, str):
         winerror = _open_error(exc.filename)
     return winerror in WIN_HELD_OPEN
+
+
+def while_held[T](
+    do: Callable[[], T],
+    *,
+    passing: Callable[[PermissionError], bool] = held_open,
+    for_s: float | None = None,
+) -> T:
+    """`do()`, tried again while Windows refuses it for a moment only: `passing` says whether a
+    refusal may pass (by default: another program holds the file, as a virus scanner holds
+    each new one while it reads it). For up to `for_s` seconds from the first refusal
+    (DENIED_S; 0 tries once), then the refusal is raised, as any other is at once."""
+    limit = DENIED_S if for_s is None else for_s
+    since: float | None = None
+    while True:
+        try:
+            return do()
+        except PermissionError as exc:
+            since = since or time.monotonic()
+            if time.monotonic() - since >= limit or not passing(exc):
+                raise
+        time.sleep(DENIED_POLL_S)
 
 
 def _open_error(path: str) -> int | None:

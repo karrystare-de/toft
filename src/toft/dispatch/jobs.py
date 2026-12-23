@@ -44,6 +44,7 @@ from toft.contracts import Call, DeferredGrant, ExecutionResult, RuntimeResult, 
 from toft.contracts.schema import refuse_other_version
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, parse, secret_values
+from toft.core.paths import while_held
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.apply import Progress, apply_result
@@ -93,8 +94,9 @@ def begin(temp: ScopedPath) -> None:
     """The worker has its whole ticket: from here on the job may have done something.
     JOB_NOT_BEGUN when that can't be said, so that no job runs that later looks as if it
     never had."""
+    file = temp / UNSENT_FILE
     try:
-        (temp / UNSENT_FILE).unlink(missing_ok=True)
+        while_held(lambda: file.unlink(missing_ok=True))
     except FileNotFoundError:  # the scope itself is gone, and what it said with it
         return
     except OSError as exc:
