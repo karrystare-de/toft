@@ -9,14 +9,14 @@ import { labelOf, pageIn, withQuery } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
-import { DOES, type Form } from '../search/form'
+import type { Form } from '../search/form'
 import RunForm from '../search/RunForm.vue'
+import SafetyPill from '../search/SafetyPill.vue'
 import FormCommand from './FormCommand.vue'
 import { groupOf, labelOfGroup } from './groups'
 import LastRuns from './LastRuns.vue'
 import NoForm from './NoForm.vue'
 import PresetsOf from './PresetsOf.vue'
-import SafetyPill from './SafetyPill.vue'
 import SaveForm from './SaveForm.vue'
 import { isAlone, isKit, shortOf, useTools } from './tools'
 
@@ -51,7 +51,7 @@ useTitle(() => props.operation)
       <h1 class="mono">{{ visible(operation) }}</h1>
       <template v-if="about">
         <span class="pill is-quiet">{{ tool && isKit(tool) ? 'kit' : 'operation' }}</span>
-        <SafetyPill v-if="!tool || !isAlone(tool)" :of="{ tier: about.tier, asks: tool?.asks ?? form?.does === 'loses' }" />
+        <SafetyPill v-if="!tool || !isAlone(tool)" :of="about" />
         <span class="pill is-quiet">{{ tool && isAlone(tool) ? 'runs with uv' : about.in === 'main' ? 'runs in main' : 'a job in a runtime' }}</span>
       </template>
     </div>
@@ -59,7 +59,7 @@ useTitle(() => props.operation)
     <p v-if="about">{{ visible(about.help) }}</p>
     <NoForm v-if="tool && noForm" :level="level" :tool="tool" :tools="tools ?? []" />
     <template v-else-if="form">
-      <p v-if="form.does === 'loses' && form.tier !== 'S2'" class="small">It {{ DOES.loses }}.</p>
+      <p v-if="form.does === 'loses' && form.tier !== 'S2'" class="small">It may lose something: it asks first.</p>
       <details v-if="form.about" class="about"><summary>More about it</summary><p class="described">{{ visible(form.about) }}</p></details>
     </template>
     <p v-else-if="!failure" class="muted">Asking for its params…</p>

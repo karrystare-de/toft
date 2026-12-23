@@ -5950,8 +5950,11 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     own (`tenant.create`), which run at no level. An operation no form can call (rows for code, the
     owner's editor) is listed all the same, and its page says where it starts. A kit that is not
     ready has its standalone command there.
-  - The list says of each whether it only reads, changes things, or asks twice. An operation that
-    changes nothing toft keeps but loses something (`notebook.stop`) is marked with those that change.
+  - The list says of each whether it only reads, keeps the owner's data as it is, changes things, asks
+    first, or asks twice: one rule of the server's, which every page uses. An operation that
+    changes nothing toft keeps but loses something (`notebook.stop`) is marked with those that change,
+    and so is an S0 one that changes something when a param asks it to (`Handler.changes_with`),
+    which says so: "reads; --repair changes".
   - Loading the screen reads, and records no run. What a form holds becomes a preset or a command
     without a run too, and both ask for what history never keeps, such as a secret.
   - A preset runs from its own page, filled in, and not from the operation's form: that page runs it only

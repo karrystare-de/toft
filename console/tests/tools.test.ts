@@ -15,7 +15,7 @@ type Page = Awaited<ReturnType<typeof open>>
 const ALL: Answers = { [`${LEVEL}/tools`]: REAL.tools.list, [`${LEVEL}/presets`]: REAL.tools.presets }
 const list = (more: Answers = {}, address = '/l/acme/tools') => open(address, { ...ALL, ...more })
 const tool = (name: string, more: Partial<Tool> = {}): Tool =>
-  ({ name, help: 'Does it.', tier: 'S0', asks: false, in: 'main', kit: null, no_form: null, ...more })
+  ({ name, help: 'Does it.', tier: 'S0', does: 'reads', changes_with: [], in: 'main', kit: null, no_form: null, ...more })
 const only = (...tools: Tool[]): Answers => ({ [`${LEVEL}/tools`]: { operations: tools } })
 const notice = (page: Page) => page.all('.notice')[0]?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 const shown = (page: Page) => page.all('table.tools tbody tr').map((tr) => tr.querySelector('a')?.textContent)
@@ -55,6 +55,15 @@ describe('the list', () => {
     expect(mark('notebook.stop')).toBe('asks first') // S0, and what the kernels hold is gone
     expect(mark('toolkit.kafka')).toBeNull() // toft can't run it
   })
+  it('says of one that changes something when it is asked to what asks it, and counts it with those that change', async () => {
+    const page = await list(only(tool('work.doctor', { does: 'keeps', changes_with: ['--repair'] }), tool('db.list', { does: 'keeps' }), tool('storage.list')))
+    const marks = page.all('.tool-groups li').map((li) => li.querySelector('.safety')?.textContent ?? '')
+    expect(marks.sort()).toEqual(['', '', 'reads; --repair changes'])
+    await page.click(page.the('[aria-label=Safety] label', 'Keep your data').querySelector('input') as HTMLElement)
+    expect(page.all('.tool-groups li a').map((a) => a.textContent)).toEqual(['list', 'list'])
+    await page.click(page.the('.tool-groups section[aria-label=db] a.strong', ''))
+    expect(page.the('table.tools tbody tr', 'db.list').textContent).toContain('S0 · keeps your data')
+  })
   it('asks for nothing but what it shows, so that no run is recorded', async () => {
     const page = await list({ [`${LEVEL}/runs`]: { runs: [row('A', { operation: 'storage.list' })], more: false } })
     await page.click(page.the('.lately a', 'storage.list'))
@@ -76,7 +85,7 @@ describe('the list', () => {
     const choice = (name: string) => page.the('[aria-label=Safety] label', name)
     const without = TOOLS.filter((one) => groupOf(one) === 'alone').length
     const count = (name: string) => Number(/\d+$/.exec(choice(name).textContent?.trim() ?? '')?.[0])
-    expect(count('Only read') + count('Change things')).toBe(TOOLS.length - without)
+    expect(count('Keep your data') + count('Change things')).toBe(TOOLS.length - without)
     await page.click(choice('Change things').querySelector('input') as HTMLElement)
     expect(location.search).toBe('?does=changes')
     expect(page.all('.tool-groups a[href$="/storage.list"], .tool-groups a[href$="/toolkit.kafka"]')).toEqual([])
@@ -137,7 +146,7 @@ describe('finding one', () => {
     await find(page, 'list')
     await later(1000)
     // the same page at another address: what does not depend on it is there for who comes back too
-    await page.click(page.the('[aria-label=Safety] label', 'Only read').querySelector('input') as HTMLElement)
+    await page.click(page.the('[aria-label=Safety] label', 'Keep your data').querySelector('input') as HTMLElement)
     const link = page.link('storage.list')
     link.focus()
     page.answers[`${LEVEL}/tools`] = () => new Promise<object>(() => undefined) // no answer comes in time
@@ -159,7 +168,7 @@ describe('finding one', () => {
     expect(location.search).toBe('?of=storage')
     expect(shown(page)).toEqual(TOOLS.filter(({ name }) => name.startsWith('storage.')).map(({ name }) => name))
     expect(page.link('Open Storage and Doctor').getAttribute('href')).toBe('/l/acme/storage')
-    expect(page.the('tbody tr', 'storage.trash').textContent).toContain('S1 · changes things')
+    expect(page.the('tbody tr', 'storage.trash').textContent).toContain('S1 · asks first')
     await page.press('Alt+X')
     expect(location.search).toBe('')
     expect(page.all('.tool-groups')).toHaveLength(1)

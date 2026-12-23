@@ -22,15 +22,29 @@ export interface Field {
   names_need: string[]
   names_typed: boolean
 }
-export interface Form {
+/** What an operation does to what is there, as the server says it of every one. */
+export interface Does {
+  /** Its safety tier: S0 reads, S1 changes things, S2 asks twice. */
+  tier: string
+  /** It only `reads`, `keeps` what is there, `changes` something, or `loses` something and so asks first. */
+  does: string
+  /** The params that make one that reads change something, as the command line has them. */
+  changes_with: string[]
+}
+/** The same in words, and how a list marks it: not at all, when it changes nothing. */
+export function safetyOf({ tier, does, changes_with: asked }: Does): { mark: '' | 'changes' | 'twice'; said: string } {
+  if (tier === 'S2') return { mark: 'twice', said: 'asks twice' }
+  if (does === 'loses') return { mark: 'changes', said: 'asks first' }
+  if (does === 'changes') return { mark: 'changes', said: 'changes things' }
+  const said = does === 'reads' ? 'reads' : 'keeps your data'
+  return asked.length ? { mark: 'changes', said: `reads; ${asked.join(', ')} changes` } : { mark: '', said }
+}
+export interface Form extends Does {
   name: string
   /** The command it is: `toft storage show SCOPE`. */
   usage: string
   help: string
   about: string
-  tier: string
-  /** What it does to what is there: `reads`, `keeps`, `changes` or `loses`. */
-  does: string
   in: string
   dry_run: boolean
   fields: Field[]
@@ -71,10 +85,6 @@ export const DRY_RUN = 'dry_run'
 export type Value = string | string[]
 export type Values = Record<string, Value>
 
-/** What an operation does to what is there (`Form.does`), in words. */
-export const DOES: Record<string, string> = {
-  reads: 'only reads', keeps: 'changes none of your data', changes: 'changes something', loses: 'may lose something: it asks first',
-}
 export const isMany = ({ kind }: Field): boolean => kind === 'list' || kind === 'pairs'
 export const nothing = (field: Field): Value => (isMany(field) ? [''] : '')
 export const emptyValues = (fields: readonly Field[]): Values =>

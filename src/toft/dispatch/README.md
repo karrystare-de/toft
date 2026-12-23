@@ -320,6 +320,10 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   whose values does so says it for that value (`asks_first` in its metadata). Every
   operation but a `reads_only` one says it, S0 too, or is listed in
   `tests/unit/test_asks_first.py` with why it needn't.
+- **`changes_with`** names the params that make an S0 operation change something, as the command
+  line has them (`("--repair",)`): its tier says that it reads, so a screen says this too. A test
+  (`tests/unit/console/test_tools_screen.py`) finds one that repairs, writes or asks first by a
+  param and does not say so.
 - **Session calls.** `session_call(operation, **params)` runs a `child_only` operation for
   the session itself (the `sessions` module's bookkeeping), with the caller `session`.
   Anything else is `NOT_CHILD_ONLY`; a child-only operation whose handler does not set

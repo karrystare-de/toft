@@ -1346,6 +1346,7 @@
       "about": "A project gets the connected project template and a first git commit.",
       "tier": "S1",
       "does": "changes",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1461,6 +1462,7 @@
       "about": "",
       "tier": "S1",
       "does": "loses",
+      "changes_with": [],
       "in": "main",
       "dry_run": true,
       "fields": [
@@ -1522,6 +1524,7 @@
       "about": "",
       "tier": "S1",
       "does": "changes",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1565,6 +1568,7 @@
       "about": "Names the features, the runtime it would use, what it would install, and the profiles,\nscopes and operations it would be granted. Never values; nothing is made or fetched.",
       "tier": "S0",
       "does": "reads",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1712,6 +1716,7 @@
       "about": "",
       "tier": "S0",
       "does": "reads",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1788,6 +1793,7 @@
       "about": "",
       "tier": "S1",
       "does": "changes",
+      "changes_with": [],
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -2485,7 +2491,8 @@
           "name": "artifacts.counts",
           "help": "Count the artifacts each filter of artifacts find would leave, by its values.",
           "tier": "S0",
-          "asks": false,
+          "does": "reads",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2494,7 +2501,8 @@
           "name": "dataset.annotate",
           "help": "Keep a note with a lake table, which dataset show says; an empty note clears it.",
           "tier": "S1",
-          "asks": true,
+          "does": "loses",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2503,7 +2511,8 @@
           "name": "dataset.write",
           "help": "Write rows to a lake table: append, overwrite or merge by key; the first write makes it.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": {
@@ -2516,7 +2525,8 @@
           "name": "db.download",
           "help": "Write the rows of a query, or the DDL of objects, as files into a scope.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "runtime",
           "kit": null,
           "no_form": null
@@ -2525,7 +2535,8 @@
           "name": "docs.add",
           "help": "Make a document of a text file from outside toft: a copy of it, or the file moved in.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2534,7 +2545,8 @@
           "name": "docs.edit",
           "help": "Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": {
@@ -2547,7 +2559,10 @@
           "name": "files.fetch_all",
           "help": "Fetch every row as one table, up to `max_rows`.",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [
+            "--to"
+          ],
           "in": "runtime",
           "kit": null,
           "no_form": {
@@ -2560,7 +2575,8 @@
           "name": "httpapi.download",
           "help": "Write the file an API answers with into a scope.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "runtime",
           "kit": null,
           "no_form": null
@@ -2569,7 +2585,8 @@
           "name": "lookups.copy",
           "help": "Copy one of personal's lookups into this tenant, for its runs and jobs to use.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2578,7 +2595,8 @@
           "name": "lookups.remove",
           "help": "Remove a lookup; its report is what it held.",
           "tier": "S1",
-          "asks": true,
+          "does": "loses",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2587,7 +2605,8 @@
           "name": "mail.download",
           "help": "Download messages' attachments into a scope.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "runtime",
           "kit": null,
           "no_form": null
@@ -2596,7 +2615,8 @@
           "name": "notebook.list",
           "help": "List this tenant's running JupyterLab servers (pid, port, URL without its token).",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2605,7 +2625,8 @@
           "name": "notebook.stop",
           "help": "Stop this tenant's JupyterLab.",
           "tier": "S0",
-          "asks": true,
+          "does": "loses",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2614,7 +2635,8 @@
           "name": "pipeline.diff",
           "help": "Compare two revisions of a pipeline: what changed in its document from A to B.",
           "tier": "S0",
-          "asks": false,
+          "does": "reads",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2623,7 +2645,8 @@
           "name": "query.diff",
           "help": "Compare two revisions of a query: what changed in its SQL from revision A to B.",
           "tier": "S0",
-          "asks": false,
+          "does": "reads",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2632,7 +2655,8 @@
           "name": "runs.cancel",
           "help": "Cancel a running job: runtime calls outlive their kernel, so closing it stops none.",
           "tier": "S1",
-          "asks": true,
+          "does": "loses",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2641,7 +2665,8 @@
           "name": "runs.rerun",
           "help": "Make a run's call again, as a new run: the params history kept, and yours for the rest.",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": {
@@ -2654,7 +2679,8 @@
           "name": "runtimes.create",
           "help": "Make a runtime by hand, with the features it should run.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2663,7 +2689,8 @@
           "name": "runtimes.remove",
           "help": "Remove a runtime into the tenant's trash, from where toft storage gc deletes it.",
           "tier": "S2",
-          "asks": true,
+          "does": "loses",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2672,7 +2699,8 @@
           "name": "sessions.doctor",
           "help": "Finish every expired session whose process is gone, and list each one.",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2681,7 +2709,8 @@
           "name": "storage.add",
           "help": "Add packages from the index to the project (uv add), then sync its venv.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2690,7 +2719,8 @@
           "name": "storage.create",
           "help": "Create a scope: a folder (the default), a project or a lake, under the tenant's files.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2699,7 +2729,8 @@
           "name": "storage.list",
           "help": "List the scopes, by kind, status or group, with when each last changed.",
           "tier": "S0",
-          "asks": false,
+          "does": "reads",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2708,7 +2739,8 @@
           "name": "storage.trash",
           "help": "Move a scope, or a file or folder in one, to the trash.",
           "tier": "S1",
-          "asks": true,
+          "does": "loses",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2717,7 +2749,8 @@
           "name": "toolkit.activemq",
           "help": "STOMP login (TLS optional) to ActiveMQ Classic, Artemis or Amazon MQ, broker facts. Optional send and receive test.",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [],
           "in": "runtime",
           "kit": {
             "title": "ActiveMQ connection probe",
@@ -2739,7 +2772,8 @@
           "name": "toolkit.avrodecode",
           "help": "Decode Confluent-framed Avro or Protobuf bytes, or an Avro container file, to JSON with a schema file or the registry.",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [],
           "in": "runtime",
           "kit": {
             "title": "Avro decode",
@@ -2760,7 +2794,8 @@
           "name": "toolkit.csvdoctor",
           "help": "Detect a CSV's encoding, BOM, delimiter and quoting, list broken rows, and write a repaired UTF-8 copy.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": {
             "title": "CSV doctor",
@@ -2777,7 +2812,8 @@
           "name": "toolkit.duckdb",
           "help": "Open a DuckDB file read-only (or MotherDuck), select 1, print database facts.",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [],
           "in": "main",
           "kit": {
             "title": "DuckDB / MotherDuck check",
@@ -2798,7 +2834,8 @@
           "name": "toolkit.jsonflatten",
           "help": "Flatten nested JSON or JSON Lines into a CSV table, with arrays exploded into rows.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": {
             "title": "JSON flatten",
@@ -2814,7 +2851,8 @@
           "name": "toolkit.kafka",
           "help": "Plain, TLS or SASL (PLAIN, SCRAM, OAuth, Kerberos) login, metadata, reachability of every advertised broker, topic offsets, allowed operations and ACLs. Optional write test.",
           "tier": "S0",
-          "asks": false,
+          "does": "keeps",
+          "changes_with": [],
           "in": "runtime",
           "kit": {
             "title": "Kafka connection probe",
@@ -2836,7 +2874,8 @@
           "name": "toolkit.list",
           "help": "List the kits: what each does, where it runs, and whether toft can run it yet.",
           "tier": "S0",
-          "asks": false,
+          "does": "reads",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2845,7 +2884,8 @@
           "name": "toolkit.xmltable",
           "help": "Turn repeating XML elements into CSV rows with simple path rules, streaming so large files fit.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": {
             "title": "XML table",
@@ -2861,7 +2901,8 @@
           "name": "transfer.download",
           "help": "Download the files `name` is or matches into a scope.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "runtime",
           "kit": null,
           "no_form": null
@@ -2870,7 +2911,8 @@
           "name": "vault.add",
           "help": "Add a profile: its platform, settings, connector values and secret.",
           "tier": "S1",
-          "asks": false,
+          "does": "changes",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null
@@ -2879,7 +2921,8 @@
           "name": "work.counts",
           "help": "Count the level's tasks by status, and those late or due today.",
           "tier": "S0",
-          "asks": false,
+          "does": "reads",
+          "changes_with": [],
           "in": "main",
           "kit": null,
           "no_form": null

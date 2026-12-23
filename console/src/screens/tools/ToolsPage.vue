@@ -16,10 +16,11 @@ import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { marked, wordsOf } from '../../marks'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
+import { safetyOf } from '../search/form'
+import SafetyPill from '../search/SafetyPill.vue'
 import { ABOUT, ALONE, grouped, groupOf, labelOfGroup, screenFor } from './groups'
 import PresetCards from './PresetCards.vue'
-import SafetyPill from './SafetyPill.vue'
-import { DOES_IT, isAlone, isKit, matching, safetyOf, shortOf, type Tool, useTools } from './tools'
+import { DOES_IT, isAlone, isKit, matching, shortOf, type Tool, useTools } from './tools'
 import UsedLately from './UsedLately.vue'
 
 const props = defineProps<{ level: string }>()
@@ -45,7 +46,7 @@ const kits = computed(() => all.value.filter(isKit).length)
 const allowed = computed(() => all.value.filter(DOES_IT[filters.value.does] ?? (() => true)))
 const SAFETY = computed((): Choice[] => [
   { value: '', label: 'All', count: all.value.length },
-  { value: 'reads', label: 'Only read', count: all.value.filter((tool) => DOES_IT.reads?.(tool)).length },
+  { value: 'reads', label: 'Keep your data', count: all.value.filter((tool) => DOES_IT.reads?.(tool)).length },
   { value: 'changes', label: 'Change things', count: all.value.filter((tool) => DOES_IT.changes?.(tool)).length },
 ])
 const FEW = 36 // kits without a form that the list names; the rest are a press away
@@ -113,7 +114,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
       <template v-if="tools">
         <div class="row">
           <h2>Everything toft can do</h2>
-          <span class="muted small"><span class="safety changes" /> changes things, <span class="safety twice" /> asks twice, no dot: only reads</span>
+          <span class="muted small"><span class="safety changes" /> changes things, <span class="safety twice" /> asks twice, no dot: keeps your data as it is</span>
         </div>
         <div class="card tool-groups">
           <section v-for="group in groups" :key="group.id" :aria-label="visible(group.label)">

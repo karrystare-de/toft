@@ -11,8 +11,9 @@ import { labelOf, notActive, pageIn } from '../../levels'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { useTitle } from '../../title'
-import { DOES, type Made } from '../search/form'
+import type { Made } from '../search/form'
 import RunForm from '../search/RunForm.vue'
+import SafetyPill from '../search/SafetyPill.vue'
 import { saidSaved } from './again'
 import SavePreset from './SavePreset.vue'
 import type { Preset, Saved } from './shapes'
@@ -63,7 +64,7 @@ function copied(saved: Saved): void {
     <ErrorBox v-if="failure" :issue="failure" />
     <template v-if="preset">
       <div class="row">
-        <span v-if="form" class="pill" :class="form.does === 'loses' ? 'is-failed' : 'is-quiet'">{{ DOES[form.does] ?? '' }}</span>
+        <SafetyPill v-if="form" :of="form" />
         <span class="muted">It calls <code>{{ visible(preset.operation ?? '') }}</code><template v-if="!isPersonals"> in {{ visible(labelOf(level)) }}</template>.</span>
         <RouterLink :to="pageIn(level, 'artifacts', preset.id)">Its tags, status and links</RouterLink>
       </div>

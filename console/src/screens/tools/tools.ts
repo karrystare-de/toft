@@ -4,18 +4,15 @@ import { shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
+import { type Does, safetyOf } from '../search/form'
 import { ALONE, groupOf, KITS, wordsFor } from './groups'
 
 /** Why an operation has no form here, where it starts instead (`alone`: by hand, without toft; in
  * `python`, in a `terminal`, or from the `runs` screen), and the words that start it. */
 export interface NoForm { why: string; where: string; how: string | null }
-export interface Tool {
+export interface Tool extends Does {
   name: string
   help: string
-  /** Its safety tier: S0 reads, S1 changes things, S2 asks twice. */
-  tier: string
-  /** Whether each call asks first: it deletes, replaces or stops something. */
-  asks: boolean
   /** Where it runs: `main`, or `runtime` for a job. */
   in: string
   /** What a kit is about; null for an operation of toft's own. */
@@ -38,13 +35,6 @@ export function useTools(level: () => string) {
 export const isAlone = (tool: Tool): boolean => groupOf(tool) === ALONE
 export const shortOf = ({ name }: Pick<Tool, 'name'>): string => name.slice(name.indexOf('.') + 1)
 export const isKit = (tool: Tool): boolean => [KITS, ALONE].includes(groupOf(tool))
-
-/** What an operation does to what is there: how a list marks it, and in words. */
-export function safetyOf({ tier, asks }: Pick<Tool, 'tier' | 'asks'>): { mark: '' | 'changes' | 'twice'; said: string } {
-  if (tier === 'S2') return { mark: 'twice', said: 'asks twice' }
-  if (tier === 'S0') return asks ? { mark: 'changes', said: 'asks first' } : { mark: '', said: 'reads' }
-  return { mark: 'changes', said: 'changes things' }
-}
 
 /** What the list may be narrowed to (`does`). */
 export const DOES_IT: Record<string, (tool: Tool) => boolean> = {

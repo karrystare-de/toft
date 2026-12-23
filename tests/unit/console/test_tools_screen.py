@@ -10,13 +10,16 @@ from typing import Any
 import pytest
 
 from toft import modules
+from toft.cli.flags import flag
 from toft.console.screens import tools
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory
+from toft.core.params import describe
 from toft.dispatch import OperationInfo
 from toft.session import Session, TenantCommands, operations
 from toft.testing import make_tenants, run_cli
 
+from ..conftest import opens
 from ..runs.shop import SEEN, SHOP
 from .conftest import Browser, failed, over_own_sessions, result
 from .test_commands import begin, ended
@@ -70,12 +73,43 @@ def test_what_has_no_form_says_where_it_starts(start, operation, where, how):
     assert (found["where"], found["how"]) == (where, how) and found["why"]
 
 
-def test_the_list_says_what_asks_first(start):
-    found = listed(start({"toolkit.list": KITS}).browser)
-    said = {name: (found[name]["tier"], found[name]["asks"]) for name in found}
-    assert said["storage.list"] == ("S0", False) and said["storage.create"] == ("S1", False)
-    assert said["storage.trash"] == ("S1", True) and said["runtimes.remove"] == ("S2", True)
-    assert said["notebook.stop"] == ("S0", True)  # what its kernels hold is gone
+@pytest.mark.parametrize(
+    ("operation", "tier", "does", "changes_with"),
+    [
+        ("storage.list", "S0", "reads", []),
+        ("db.list", "S0", "keeps", []),
+        ("storage.create", "S1", "changes", []),
+        ("storage.trash", "S1", "loses", []),
+        ("runtimes.remove", "S2", "loses", []),
+        ("notebook.stop", "S0", "loses", []),  # what its kernels hold is gone
+        ("dataset.doctor", "S0", "keeps", ["--repair"]),
+        ("artifacts.views", "S0", "keeps", ["ACTION other than list"]),
+        ("db.fetch_all", "S0", "keeps", ["--to"]),
+    ],
+)
+def test_what_an_operation_does_is_said_by_one_rule(start, operation, tier, does, changes_with):
+    up = start({"toolkit.list": KITS})
+    found = listed(up.browser)[operation]
+    assert (found["tier"], found["does"], found["changes_with"]) == (tier, does, changes_with)
+    form = up.browser.get(f"/api/levels/acme/commands/{operation}")
+    if form.status == 200:  # its page and a preset's say the same
+        assert {k: form.json()[k] for k in ("tier", "does", "changes_with")} == {
+            "tier": tier, "does": does, "changes_with": changes_with,
+        }  # fmt: skip
+
+
+def test_an_operation_that_only_changes_when_asked_says_by_which_param():
+    """Its tier says that it reads. Each param that saves, deletes, repairs or writes is named."""
+    changing = {"repair", "write", "to"}
+    for info in operations():
+        if not opens(info.handler):
+            continue
+        said = [text.split()[0] for text in info.handler.changes_with]
+        if info.safety_tier != "S0" or info.handler.reads_only:
+            assert said == [], info.name  # its tier says it, or nothing does
+            continue
+        fields = describe(info.params_cls)
+        assert said == [flag(f) for f in fields if f.name in changing or f.asks_first], info.name
 
 
 def test_a_kit_is_an_operation_with_what_it_is_about(start):

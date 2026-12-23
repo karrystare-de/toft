@@ -115,8 +115,7 @@ def form_of(info: OperationInfo) -> Report:
         "usage": usage(info, fields),
         "help": info.help,
         "about": _about(info.name),
-        "tier": info.safety_tier,
-        "does": _does(info),
+        **does(info),
         "in": info.runs_in,
         "dry_run": info.dry_run,
         "fields": [field_of(f) for f in fields],
@@ -127,14 +126,21 @@ def _handler(operation: str) -> type[Handler]:
     return next(h for m in modules.MODULES for h in m.handlers if h.name == operation)
 
 
-def _does(info: OperationInfo) -> str:
-    """What the operation does to what is there, for a person to know before they fill it in. Its
-    tier alone doesn't say: `notebook.stop` is S0, and what the kernels hold is gone."""
+def does(info: OperationInfo) -> Report:
+    """What the operation does to what is there, for a person to know before they open it or fill
+    it in: the one rule of every page. Its `tier` alone doesn't say: `notebook.stop` is S0, and what
+    the kernels hold is gone. `does`: it `loses` something, so it asks before each call; `changes`
+    something; only `reads`; or `keeps` what is there, though it may do more than read (a program
+    it starts). `changes_with`: the params that make one of the last two change something. No
+    params are read here: a kit's are in its script, and the list has a hundred."""
     if info.asks_first:
-        return "loses"  # it asks before each call
-    if info.safety_tier != "S0" or any(f.asks_first for f in describe(info.params_cls)):
-        return "changes"
-    return "reads" if _handler(info.name).reads_only else "keeps"
+        what = "loses"
+    elif info.safety_tier != "S0":
+        what = "changes"
+    else:
+        what = "reads" if info.handler.reads_only else "keeps"
+    said = {"tier": info.safety_tier, "does": what}
+    return {**said, "changes_with": list(info.handler.changes_with)}
 
 
 def _about(operation: str) -> str:

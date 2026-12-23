@@ -397,6 +397,7 @@ class QueryFetchAll(ChildFetch):
 
     name = "query.fetch_all"
     params_cls = FetchAllParams
+    changes_with = ("--to",)
     operation = "db.fetch_all"
     verb = FetchAll
 

@@ -494,6 +494,7 @@ class ResolvePath(StorageHandler):
     name = "storage.path"
     params_cls = PathParams
     safety_tier = "S0"  # a read; a path to write is refused below where the tenant is
+    changes_with = ("--write",)
 
     def on_handle(self, request: Request) -> Outcome:
         p: PathParams | ReadPathParams = request.params
@@ -564,6 +565,7 @@ class ResolveReadPath(ResolvePath):
     either."""
 
     name = "storage.read_path"
+    changes_with = ()
     params_cls = ReadPathParams
     reads_only = True
     hidden = True

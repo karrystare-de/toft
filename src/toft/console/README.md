@@ -55,7 +55,8 @@ as open until they expire, or until **Finish now**.
   is kept with the page's step in the browser's history, so back, forward and a reload find it
   again, and a bookmark opens the page without it. The filters you pick are in the address.
 - **Tools** (screen 26) lists every operation by module, and every kit, with a mark on what changes
-  things or asks twice. `Alt`+`Q` finds one by its name, a kit's subject, what its module is about, or
+  things or asks twice; one that changes something only when a param asks it to says which ("reads;
+  --repair changes"). `Alt`+`Q` finds one by its name, a kit's subject, what its module is about, or
   its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
   with what each asks for and how it went, and the operations that were used lately.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
@@ -75,7 +76,8 @@ as open until they expire, or until **Finish now**.
   after a run of it.
 - **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`S`; neither runs
   anything. What you typed and did not run is there when you come to the form again, until you reload
-  the page, and `Alt`+`E` empties it. What is typed hidden goes to the call and nowhere else: a preset
+  the page, and `Alt`+`E` empties it. **Options** are open when something is filled in under them; closed,
+  they say what they hold. What is typed hidden goes to the call and nowhere else: a preset
   or a command asks for it each time.
 - **An operation without a form** says where it starts instead: one that takes rows or gives them
   (`dataset.fetch_all`) in a notebook, one that opens your editor in a terminal. So does a kit that
