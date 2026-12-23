@@ -133,6 +133,31 @@ def test_a_wide_line_says_its_level_its_links_and_whether_one_is_broken(s):
     assert run["link_id"] and "kind" not in ok(s.read("artifacts.find"))["artifacts"][0]
 
 
+def test_a_wide_list_counts_the_links_and_reads_none(s, monkeypatch):
+    """One document may have thousands, and a list of documents is shown each time a page opens."""
+    ids = [reg(s, f"n{i}") for i in range(30)]
+    read = [0]
+    real = ArtifactCatalog.query
+
+    def query(self, sql: str, args: Any = (), **kwargs: Any) -> list[Any]:
+        found = real(self, sql, args, **kwargs)
+        read[0] += len(found)
+        return found
+
+    monkeypatch.setattr(ArtifactCatalog, "query", query)
+
+    def rows_read(links: int) -> int:
+        read[0] = 0
+        (one,) = ok(s.read("artifacts.find", name="n0", exact=True, wide=True))["artifacts"]
+        assert one["links"] == links
+        return read[0]
+
+    before = rows_read(0)
+    for other in ids[1:]:
+        ok(s.dispatch("artifacts.link", source=ids[0], type="mentions", target=other))
+    assert rows_read(len(ids) - 1) == before
+
+
 def test_counts_say_what_another_value_would_show(s):
     every = counts(s, level="all", status="all")
     assert every["total"] == {None: 5}

@@ -38,6 +38,8 @@ EDITORS = {
     "removes it": "f.unlink()",
     "saves, then removes it": "f.write_bytes(b'typed'); wait_kept(); f.unlink()",
     "adds a word": "f.write_bytes(f.read_bytes() + b'typed')",
+    "links": "f.write_bytes(b'see [[Orders]]')",
+    "links, then fails": "f.write_bytes(b'see [[Orders]]'); wait_kept(); sys.exit(3)",
     "saves twice": "f.write_bytes(b'one'); wait_kept(); f.write_bytes(b'two')",
 }
 PROGRAM = """
@@ -422,6 +424,23 @@ def test_a_document_changed_meanwhile_keeps_both_texts_and_says_so(s, editor, me
     assert result.ok and warning.code == "CHANGED_MEANWHILE" and "docs diff" in warning.hint
     texts = [show(s, id_, from_version=n)["text"] for n in (1, 2, 3)]
     assert texts == [TEXT, "another writer's", TEXT + "Đà Nẵng 😀\r\nno end"]
+
+
+@pytest.mark.parametrize("changed_meanwhile", [False, True])
+@pytest.mark.parametrize("what", ["links", "links, then fails"])
+def test_what_was_written_in_the_editor_is_linked(s, editor, meanwhile, what, changed_meanwhile):
+    orders, stock = new(s, "Orders"), new(s, "Stock")
+    id_ = new(s, "A", "text")
+    editor(what)
+    if changed_meanwhile:
+        meanwhile(lambda: ok(s.dispatch("docs.save", doc=id_, text="see [[Stock]]")))
+    s.dispatch("docs.edit", doc=id_)
+    found = ok(s.dispatch("artifacts.related", id=id_, direction="out"))["links"]
+    last = show(s, id_, from_version=show(s, id_)["latest"])["text"]
+    named = {name for name in ("Orders", "Stock") if f"[[{name}]]" in last}
+    assert {row["id"] for row in found} == {{"Orders": orders, "Stock": stock}[n] for n in named}
+    assert bool(named) == (what == "links" or changed_meanwhile)
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
 def test_what_can_not_be_edited_is_refused_before_an_editor_opens(s, personal, editor, monkeypatch):

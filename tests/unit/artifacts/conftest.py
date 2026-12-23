@@ -2,7 +2,7 @@
 with two stand-ins registered beside them, and a session in acme.
 
 - `maker` declares the artifact types `report`, `note` and `entry` (whose names may be shared),
-  `other` declares `report`;
+  `other` declares `report`, and `writer` declares `document`, as docs does;
   `<module>.call` child-dispatches any operation (`op`, `args`), so its caller is real.
 - `maker.touch` reports the artifacts it is given as touched (`ids`), as an operation that
   reads or writes them does: an S0 read, so it also runs at personal from a tenant session.
@@ -72,11 +72,14 @@ def stand_in(name: str, types: tuple[str, ...], shared: tuple[str, ...] = ()) ->
 
 MAKER = stand_in("maker", ("report", "note", "entry"), shared=("entry",))
 OTHER = stand_in("other", ("report",))
+WRITER = stand_in("writer", ("document",))
 
 
 @pytest.fixture(autouse=True)
 def stand_ins(monkeypatch) -> None:
-    monkeypatch.setattr(modules, "MODULES", (*modules.MANAGING, MAKER, OTHER), raising=False)
+    monkeypatch.setattr(
+        modules, "MODULES", (*modules.MANAGING, MAKER, OTHER, WRITER), raising=False
+    )
 
 
 @pytest.fixture

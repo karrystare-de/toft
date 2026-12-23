@@ -6,17 +6,18 @@ import KeyHint from '../../components/KeyHint.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
 import { useFilters } from '../../filters'
 import { useKey } from '../../keys'
-import { pageIn, withQuery } from '../../levels'
+import { pageIn } from '../../levels'
+import { lookingFor } from '../../looking'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
 
-const { filters, typing } = useFilters(['text'])
+const { filters, typing } = useFilters([], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 const looked = computed(() => filters.value.text.trim())
 const count = async (level: string, signal: AbortSignal) =>
   looked.value ? countMatches(level, looked.value, signal) : 'Search there'
-const to = (level: string) => withQuery(pageIn(level, 'search'), looked.value ? { text: looked.value } : {})
+const to = (level: string) => lookingFor(pageIn(level, 'search'), looked.value)
 </script>
 
 <template>

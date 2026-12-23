@@ -1,7 +1,7 @@
 // Screen 29: the list of a level's artifacts, its filters, its saved views, and Global's counts.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
+import { addressesSeen, type Answers, type Asked, close, focused, later, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -10,7 +10,7 @@ const ANSWERS: Answers = {
   [`${LEVEL}/artifacts/words`]: REAL.words, [`${LEVEL}/views`]: REAL.views,
 }
 type Page = Awaited<ReturnType<typeof open>>
-const list = (query = '', more: Answers = {}) => open(`/l/acme/artifacts${query}`, { ...ANSWERS, ...more })
+const list = (query = '', more: Answers = {}, text = '') => open(`/l/acme/artifacts${query}`, { ...ANSWERS, ...more }, text ? { text } : {})
 const names = (page: Page) => page.all('.artifacts tbody a').map((e) => e.textContent)
 const asked = (page: Page) => page.of('/artifacts').at(-1)?.query
 const line = (name: string, more = {}) => ({ ...REAL.artifacts.artifacts[0], id: name, name, broken: false, ...more })
@@ -50,7 +50,7 @@ describe('the list', () => {
     await later(500)
     expect(page.the('main h1 + .muted', '').textContent).toBe(said)
     close()
-    const again = await list('?text=zzzz', { [`${LEVEL}/artifacts/counts`]: page.answers[`${LEVEL}/artifacts/counts`] ?? {} })
+    const again = await list('', { [`${LEVEL}/artifacts/counts`]: page.answers[`${LEVEL}/artifacts/counts`] ?? {} }, 'zzzz')
     expect(again.the('main h1 + .muted', '').textContent).toBe(said)
   })
   it('says how many All is of a filter that not every artifact has, or nothing', async () => {
@@ -145,7 +145,7 @@ describe('with nothing to show', () => {
     expect(page.link('Create a scope').getAttribute('href')).toBe('/l/acme/commands/storage.create')
   })
   it('says that the filters left none', async () => {
-    const page = await list('?text=zzz', none)
+    const page = await list('', none, 'zzz')
     expect(page.the('.empty', '').textContent).toContain('No artifacts match these filters')
   })
   it('says a failure with its fix, and not that there are none', async () => {
@@ -198,10 +198,31 @@ describe('saved views', () => {
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ type: 'scope', tags: 'orders,q3', sort: '-name', columns: 'kind,tags' })
     expect(chip(page, 'mine').getAttribute('aria-current')).toBe('true')
     expect(chip(page, 'mine').getAttribute('aria-pressed')).toBeNull() // pressing it again takes nothing back
+    const steps = window.history.length
+    await page.click(chip(page, 'mine'))
+    expect(window.history.length).toBe(steps) // and is no step
+  })
+  it('one with words of its own opens with them, and puts them in no address', async () => {
+    const words = view('found', { filter: { text: 'zebra', name: 'cross*', type: 'scope', level: 'all' }, pinned: true })
+    const page = await list('?type=scope', keeping(words).answers) // the view's own address
+    const seen = addressesSeen()
+    for (const openIt of [
+      () => page.click(chip(page, 'found')),
+      async () => { await page.press('Ctrl+K'); await settled(); await page.click(page.the('[role=option]', 'found')) },
+    ]) {
+      await openIt()
+      expect([location.search, window.history.state.typed]).toEqual(['?type=scope', { text: 'zebra', name: 'cross*' }])
+      expect(page.of('/artifacts').at(-1)?.query).toMatchObject({ text: 'zebra', name: 'cross*', type: 'scope' })
+      expect(chip(page, 'found').getAttribute('aria-current')).toBe('true')
+      await page.click(page.link('Artifacts')) // in the navigation: the list as it starts
+      expect([location.search, window.history.state.typed]).toEqual(['', undefined])
+    }
+    expect(seen()).not.toMatch(/zebra|cross/)
+    vi.restoreAllMocks()
   })
   it('one that is open is pinned and deleted by its keys, each with an Undo', async () => {
     const { kept, answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
-    const page = await list('?text=q3', answers)
+    const page = await list('', answers, 'q3')
     await page.press('Alt+I')
     expect(kept.get('q3')).toMatchObject({ pinned: true })
     await page.press('Alt+Z')
@@ -214,7 +235,7 @@ describe('saved views', () => {
     expect(chips(page)).toEqual(['q3'])
   })
   it('deleting one leaves the focus beside where it was', async () => {
-    const page = await list('?text=q3', keeping(view('q3', { filter: { text: 'q3', level: 'all' } })).answers)
+    const page = await list('', keeping(view('q3', { filter: { text: 'q3', level: 'all' } })).answers, 'q3')
     page.button('Delete it').focus()
     await page.click(page.button('Delete it'))
     expect(chips(page)).toEqual([])
@@ -222,7 +243,7 @@ describe('saved views', () => {
   })
   it.each([['Alt+I', 'pin'], ['Alt+R', 'delete']])('changes once for two quick presses, and keeps its Undo (%s)', async (keys, what) => {
     const { answers } = keeping(view('q3', { filter: { text: 'q3', level: 'all' } }))
-    const page = await list('?text=q3', answers)
+    const page = await list('', answers, 'q3')
     void page.press(keys)
     await page.press(keys)
     await later(60)
@@ -270,7 +291,7 @@ describe('the ready-made views', () => {
     ['Building', '?stage=building'], ['Lake tables', '?type=lake_table'], ['Changed this week', '?since=7d'], ['Broken links', '?broken=true'],
     ['All', ''],
   ])('%s narrows the list, and says that it is the one shown', async (name, address) => {
-    const page = await list('?text=q3', { [`${LEVEL}/artifacts/counts`]: counts })
+    const page = await list('', { [`${LEVEL}/artifacts/counts`]: counts }, 'q3')
     await page.click(page.the('[aria-label="Views"] .ready', name))
     expect(location.search).toBe(address)
     expect(page.all('[aria-label="Views"] [aria-current=true]').map((e) => e.textContent)).toHaveLength(1)

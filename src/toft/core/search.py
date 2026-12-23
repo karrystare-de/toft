@@ -76,11 +76,12 @@ def bounded_snippet(text: str) -> str:
     return _bounded(parts)
 
 
-def snippet_of(text: str, words: Iterable[str]) -> str | None:
+def snippet_of(text: str, words: Iterable[str], *, starts: bool = False) -> str | None:
     """`text` around those of `words` it holds, each marked, cut as `bounded_snippet` cuts: from
     the first match that has the most other words near it. None when it holds none. A word is
     read as FTS5's unicode61 tokenizer reads it, in any case and with any accent, and matches
-    whole words only (`orders_daily` is two in a row).
+    whole words only (`orders_daily` is two in a row); with `starts`, also a word that starts
+    so. A mark the text has itself (`**bold**`) is left out: it would read as a match.
 
     For a text of any length: FTS5's own `snippet()` takes a time that grows with the square of
     the matches in one row (40,000 of them: 7 s)."""
@@ -88,10 +89,16 @@ def snippet_of(text: str, words: Iterable[str]) -> str | None:
     terms = [r"[\W_]++".join(word) for word in wanted if word]  # words hold no syntax
     if not terms:
         return None
-    pattern = re.compile(rf"(?<![^\W_])(?:{'|'.join(f'({term})' for term in terms)})(?![^\W_])")
+    end = r"[^\W_]*+" if starts else r"(?![^\W_])"
+    pattern = re.compile(rf"(?<![^\W_])(?:{'|'.join(f'({term}{end})' for term in terms)})")
+    folded = _folded(text)
+    # a long text is looked through for the first of them as text, ten times as fast
+    first = min((at for word in wanted if word and (at := folded.find(word[0])) >= 0), default=-1)
+    if first < 0:
+        return None
     found = [
         (m.start(), m.end(), m.lastindex)
-        for m in itertools.islice(pattern.finditer(_folded(text)), _MOST_MATCHES)
+        for m in itertools.islice(pattern.finditer(folded, first), _MOST_MATCHES)
     ]
     if not found:
         return None
@@ -120,7 +127,7 @@ def without_accents(text: str) -> str:
 
 def _folded(text: str) -> str:
     """`text` in lower case with no accents, each character still in its own place."""
-    return text.translate(_Folded())
+    return text.lower() if text.isascii() else text.translate(_Folded())
 
 
 class _Folded(dict[int, int]):
@@ -134,7 +141,7 @@ class _Folded(dict[int, int]):
 
 def _one_line(part: str) -> str:
     """Its white space as single spaces, those at its ends too: they part it from a match."""
-    return _SPACES.sub(" ", part)
+    return _SPACES.sub(" ", part).replace(HIGHLIGHT, "")
 
 
 def _bounded(parts: Sequence[str]) -> str:
@@ -190,7 +197,8 @@ class SearchIndex:
 
     One of text that is in no row (a saved query's SQL is a file) has no `rows`, `columns`,
     `values` or `triggers`: its catalog says what it should hold (`index_in_step`) and fills it
-    (`rebuild_index`)."""
+    (`rebuild_index`). One that is not `copied` is FTS5's external content: it keeps the words
+    alone, and reads the text where the catalog has it (a document's version)."""
 
     name: str
     what: str
@@ -201,11 +209,13 @@ class SearchIndex:
     columns: tuple[str, ...] = ()
     values: Callable[[str], str] = str
     triggers: tuple[str, ...] = ()
+    copied: bool = True
 
     @property
     def tables(self) -> frozenset[str]:
         """The search index's table and those FTS5 keeps it in."""
-        return frozenset({self.name, *(f"{self.name}_{part}" for part in _FTS5_PARTS)})
+        parts = [part for part in _FTS5_PARTS if self.copied or part != "content"]
+        return frozenset({self.name, *(f"{self.name}_{part}" for part in parts)})
 
 
 class IndexedCatalog(Catalog):

@@ -47,16 +47,7 @@ def listed(documents: Documents, p: ListParams) -> Listing:
     """The documents `p` asks for, over the levels the call reads."""
     kind = kind_named(p.kind).name if p.kind is not None else None
     found = Listing([], [])
-    tenant = from_tenant(documents.tenant)
-    if p.level == "tenant" and not tenant:
-        raise invalid(
-            "a personal session has no tenant level: it reads only personal's documents",
-            "Leave out `level`; a tenant's documents are read in its own session "
-            "(toft --tenant NAME docs list).",
-        )
-    for personal in (False, True) if tenant else (False,):
-        if p.level is not None and (p.level == "personal") != (personal or not tenant):
-            continue
+    for personal in levels_read(from_tenant(documents.tenant), p.level):
         try:
             found.lines += level_lines(documents, p, kind, personal, found.warnings)
         except HandlerError as exc:
@@ -70,6 +61,22 @@ def listed(documents: Documents, p: ListParams) -> Listing:
         found.lines.sort(key=lambda one: (one["updated"], one["id"]), reverse=True)
     del found.lines[p.limit :]
     return found
+
+
+def levels_read(tenant: bool, level: str | None) -> list[bool]:
+    """The levels a call reads, of `level` alone when one is asked for: for each whether it is
+    personal's, read from a tenant (`tenant`: the call runs in one)."""
+    if level == "tenant" and not tenant:
+        raise invalid(
+            "a personal session has no tenant level: it reads only personal's documents",
+            "Leave out `level`; a tenant's documents are read in its own session "
+            "(toft --tenant NAME docs list).",
+        )
+    return [
+        personal
+        for personal in ((False, True) if tenant else (False,))
+        if level is None or (level == "personal") == (personal or not tenant)
+    ]
 
 
 def level_lines(
