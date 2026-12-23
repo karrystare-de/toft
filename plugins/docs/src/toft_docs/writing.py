@@ -86,11 +86,17 @@ class Text:
 @dataclass(frozen=True)
 class Written:
     """What a write did: whether the document has the text now, its row after it, and the text
-    when it is another than the one given (toft changed something in it: `changes_since`)."""
+    when it is another than the one given (toft changed something in it: `changes_since`), with
+    whether that is only the name of what was `renamed`."""
 
     kept: bool
     row: DocumentRow
     text: str | None = None
+    renamed: bool = False
+
+    def report(self) -> dict[str, str | bool]:
+        """What a page or a program that sent a text is told of it."""
+        return {} if self.text is None else {"text": self.text, "renamed": self.renamed}
 
 
 @dataclass(frozen=True)
@@ -98,8 +104,8 @@ class Cut:
     """What a cut did: the version it kept, the document's last one after it (but for one kept
     aside, which is before that), whether it is a new one, the
     document's row, whether the text given was kept (None: none was given), the version an
-    unseen draft was kept as first, the name the version had before, and the text when it is
-    another than the one given (`Written.text`)."""
+    unseen draft was kept as first, the name the version had before, and what became of the text
+    given (`Written.report`)."""
 
     version: VersionRow
     new: bool
@@ -107,7 +113,7 @@ class Cut:
     kept: bool | None = None
     draft_kept_as: int | None = None
     was_named: str | None = None
-    text: str | None = None
+    wrote: Written | None = None
 
 
 @dataclass(frozen=True)
@@ -192,7 +198,7 @@ def to_write(row: DocumentRow | None, id_: str) -> DocumentRow:
 def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
     """Make `new` the document's current text, by the rules above. Run it in a transaction."""
     now = holding(cat, id_)
-    row, given = now.row, new.text
+    row, given, only_names = now.row, new.text, True
     mine = new.follows(row)
     if new.late(row):
         return Written(new.text == now.text, row)
@@ -200,7 +206,9 @@ def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
         since = changes_since(cat, id_, new.base)
         if mine or new.base + len(since) == row.edit:  # nothing else happened to it since
             for change in since:
-                new = replace(new, text=change(new.text), base=row.edit)
+                changed = change.to(new.text)
+                only_names = only_names and (change.renames or changed == new.text)
+                new = replace(new, text=changed, base=row.edit)
     same = new.text == now.text
     if not (mine or same or new.unconditional or new.base == row.edit):
         raise HandlerError(
@@ -219,7 +227,8 @@ def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
         else:
             cat.put_draft(id_, new.text, stamp(clock.now()))
         cat.written(id_, row.edit + 1, new.writer, new.number)
-    return Written(True, found(cat, id_), new.text if new.text != given else None)
+    text = new.text if new.text != given else None
+    return Written(True, found(cat, id_), text, text is not None and only_names)
 
 
 def draft(cat: DocsCatalog, id_: str, new: Text) -> Written:
@@ -386,7 +395,7 @@ def _cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None, looked:
         assert version is not None
     if wrote is None:
         return Cut(version, made, row, None, draft_kept_as, was)
-    return Cut(version, made, row, wrote.kept, draft_kept_as, was, wrote.text)
+    return Cut(version, made, row, wrote.kept, draft_kept_as, was, wrote)
 
 
 # -- what a report says of it ------------------------------------------------------------------
@@ -422,6 +431,4 @@ def saved(found: Document, done: Cut) -> dict[str, Any]:
         report["draft_kept_as"] = done.draft_kept_as
     if done.was_named is not None:
         report["was_named"] = done.was_named
-    if done.text is not None:
-        report["text"] = done.text
-    return report
+    return report if done.wrote is None else report | done.wrote.report()

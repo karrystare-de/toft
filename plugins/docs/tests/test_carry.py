@@ -281,6 +281,7 @@ def test_a_text_typed_before_the_lines_came_gets_them_too(s, logs):
     sent = draft(s, monday, "## Plan\n\n## Log\n\nOne two\n", number=2, **page)
     merged = f"## Plan\n\n{TWO}\n## Log\n\nOne two\n"
     assert sent["kept"] and sent["text"] == merged == show(s, monday)["text"]
+    assert sent["renamed"] is False
     # a line that the page takes away after it has seen it stays away
     draft(s, monday, "## Plan\n\nMine\n", number=3, writer="page", base=sent["edit"])
     assert show(s, monday)["text"] == "## Plan\n\nMine\n"
@@ -312,7 +313,7 @@ def test_a_rename_and_a_carry_over_are_both_done_to_a_text_typed_before_them(s, 
     typed = "## Plan\n\n## Log\n\n[[Orders]] typed\n"
     sent = draft(s, monday, typed, base=base)
     after = "## Plan\n\n- [ ] Ask Ana for the key\n\n## Log\n\n[[Sales]] typed\n"
-    assert sent["text"] == after
+    assert sent["text"] == after and sent["renamed"] is False
 
 
 def test_a_strangers_text_is_still_refused(s, logs):

@@ -385,8 +385,7 @@ class Draft(DocsChange):
             "draft_at": done.row.draft_at,
             "latest": done.row.latest,
         }
-        if done.text is not None:
-            report["text"] = done.text
+        report |= done.report()
         return Outcome(report=report, warnings=() if done.kept else (not_kept(done.row),))
 
 

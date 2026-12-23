@@ -171,6 +171,7 @@ def test_a_page_that_was_writing_goes_on_with_the_new_title_in_its_text(s, writt
     said = ok(s.dispatch("docs.draft", id=written, text=typed, base=base, writer="w", number=2))
     # exactly the links that were changed: one typed just now is not known by its new title
     assert said["kept"] and said["text"] == "see [[Sales]] and [[orders#Set up]]"
+    assert said["renamed"] is True
     assert text(s, written) == said["text"]
     more = f"{said['text']} more"
     said = ok(s.dispatch("docs.save", doc=written, text=more, base=said["edit"], writer="w",
