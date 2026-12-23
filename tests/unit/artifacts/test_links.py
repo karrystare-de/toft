@@ -106,6 +106,7 @@ def everything() -> list[list[dict[str, Any]]]:
         return [cat.query(f"SELECT * FROM {table}") for table in ("artifacts", "links", "changes")]
 
 
+@pytest.mark.usefixtures("ids_apart")
 def test_a_run_that_goes_while_it_is_linked_is_a_broken_link_and_undo_takes_it_back(s, monkeypatch):
     """As one to a run that went later: it says so, and is no error."""
     a = reg(s, "a")

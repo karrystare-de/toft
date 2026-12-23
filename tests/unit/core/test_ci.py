@@ -187,6 +187,19 @@ def test_the_docs_say_how_many_parts_each_system_has(doc):
     assert said in " ".join((ROOT / doc).read_text(encoding="utf-8").split())
 
 
+def test_windows_keeps_the_tests_temporary_files_on_the_runners_quick_disk():
+    """Its other disk, where TEMP is, takes the tests nearly twice as long. The step comes before
+    the tests, and Python reads TEMP and TMP."""
+    step = _step("test", "Temporary files on the quick disk")
+    assert f"{SKIP} && matrix.os == 'windows-latest'\n" in step
+    assert _run_lines(step) == [
+        'echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"',
+        'echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"',
+    ]
+    steps = _jobs(CI)["windows-parts"]
+    assert steps.index(step) < steps.index(_step("test", "Unit tests"))
+
+
 def test_the_integration_tests_run_in_one_of_linuxs_parts():
     """In its last: part 1 has the checks that are not tests."""
     (step,) = [s for s in _jobs(CI)["ubuntu-parts"] if "integration tests\n" in s]

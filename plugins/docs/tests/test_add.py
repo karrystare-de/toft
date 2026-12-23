@@ -6,6 +6,7 @@ from __future__ import annotations
 import codecs
 import os
 import sys
+import tracemalloc
 
 import pytest
 
@@ -140,13 +141,20 @@ def test_a_file_in_another_encoding_is_refused_not_guessed(s, tmp_path, data):
     assert show(s, "Kept")["text"] == TEXT
 
 
-def test_a_huge_file_is_refused_without_reading_it_whole(tmp_path, monkeypatch):
-    path = tmp_path / "huge.md"
+def test_a_file_that_is_too_large_is_refused_without_reading_it_whole(tmp_path):
+    size = 64 * 1024**2  # no more: Windows gives a hole its whole size on the disk
+    path = tmp_path / "large.md"
     with path.open("wb") as f:
-        f.truncate(3 * 1024**3)  # a hole: it takes no room
+        f.truncate(size)
     config = toft_docs.DocsConfig(max_text_bytes=1000)
     with inline_session("small", modules=(toft_docs.MODULE,), docs=config) as s:
-        refused(s.dispatch("docs.add", file=str(path)), "TEXT_TOO_LARGE")
+        tracemalloc.start()
+        try:
+            refused(s.dispatch("docs.add", file=str(path)), "TEXT_TOO_LARGE")
+            _, most = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    assert most < size / 4
 
 
 def test_what_is_no_file_is_refused(s, tmp_path):

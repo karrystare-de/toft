@@ -180,6 +180,7 @@ def test_each_filter_leaves_the_runs_it_names(mixed, reader, filters, left):
     assert ids(reader, **filters) == [mixed[name] for name in left]
 
 
+@pytest.mark.usefixtures("ids_apart")
 def test_find_takes_the_first_part_of_a_run_id_and_an_artifacts_id(s):
     said = s.dispatch("probe.ok")  # it touched the artifact A1
     s.dispatch("probe.partial")

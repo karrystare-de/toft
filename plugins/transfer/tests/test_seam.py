@@ -138,6 +138,138 @@ def test_nothing_after_the_connection_is_closed(connect):
 # -- the driver alone -------------------------------------------------------------------------
 
 
+def _asked_for_sftp(*answers: Callable[[Any], None]) -> ServerFailed:
+    """How `sftp` fails when the server gives each message of paramiko's one of `answers`: the
+    channel asked for, `sftp` on it, and SFTP's first packet.
+
+    The channel is paramiko's own; its transport has no thread and no server. As a connection
+    ends, paramiko closes its channels and only then says that it is not active: the transport
+    stays active here, so that moment lasts."""
+    pytest.importorskip("paramiko")
+    import paramiko
+
+    from toft_transfer.server import HostKey
+    from toft_transfer.types.sftp import _Connection, _Steps
+
+    given = iter(answers)
+
+    class Told(paramiko.Transport):
+        def _send_user_message(self, message: Any) -> None:
+            next(given, _nothing)(self)
+
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        transport = Told(ours)
+        transport.active = True
+        connection = _Connection(_Steps(5), transport, HostKey("ssh-ed25519", b""))
+        try:
+            with pytest.raises(ServerFailed) as caught:
+                connection.sftp()
+        finally:
+            connection.close()
+    return caught.value
+
+
+def _nothing(transport: Any) -> None:
+    """No answer: paramiko's own last words on a channel that is closed."""
+
+
+def _opens(transport: Any) -> None:
+    (channel,) = transport._channels.values()
+    transport._parse_channel_open_success(_numbers(channel.chanid, 0, 2**21, 2**15))
+
+
+def _opens_none(transport: Any) -> None:
+    (channel,) = transport._channels.values()
+    transport._parse_channel_open_failure(_numbers(channel.chanid, 1, 0, 0))
+
+
+def _numbers(*numbers: int) -> Any:
+    import paramiko
+
+    message = paramiko.Message()
+    for number in numbers:
+        message.add_int(number)
+    message.rewind()
+    return message
+
+
+def _takes(transport: Any) -> None:
+    (channel,) = transport._channels.values()
+    channel._request_success(None)
+
+
+def _refuses(transport: Any) -> None:
+    (channel,) = transport._channels.values()
+    channel._request_failed(None)
+
+
+def _closes(transport: Any) -> None:
+    (channel,) = transport._channels.values()
+    channel._handle_close(None)
+
+
+def _drops(transport: Any) -> None:
+    """The connection is gone, with no word of it."""
+    transport.saved_exception = EOFError()
+    _disconnects(transport)
+
+
+def _disconnects(transport: Any) -> None:
+    """The server says that it ends the connection: no error to paramiko."""
+    for channel in transport._channels.values():
+        channel._unlink()
+
+
+def _ended(transport: Any) -> None:
+    _drops(transport)
+    transport.active = False
+
+
+def _both(*answers: Callable[[Any], None]) -> Callable[[Any], None]:
+    """One after the other, before paramiko's caller sees the first."""
+
+    def answer(transport: Any) -> None:
+        for each in answers:
+            each(transport)
+
+    return answer
+
+
+@pytest.mark.integration
+@pytest.mark.sftp
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([_both(_opens, _drops)], id="once the channel is open"),
+        pytest.param([_opens, _drops], id="asked for sftp"),
+        pytest.param([_opens, _disconnects], id="asked for sftp, and says so"),
+        pytest.param([_opens, _both(_takes, _drops)], id="once sftp is taken"),
+        pytest.param([_opens, _takes, _drops], id="at the first packet"),
+    ],
+)
+def test_a_server_that_hangs_up_as_sftp_begins_has_not_refused_it(answers):
+    """Before paramiko says that the connection is gone, too."""
+    assert _asked_for_sftp(*answers).trouble is Trouble.BROKEN
+
+
+@pytest.mark.integration
+@pytest.mark.sftp
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([_opens_none], id="no channel"),
+        pytest.param([_opens, _refuses], id="no sftp"),
+        pytest.param([_opens, _closes], id="closes the channel for an answer"),
+        pytest.param([_opens, _both(_takes, _closes)], id="takes it, and closes the channel"),
+        pytest.param([_opens, _takes, _closes], id="closes it at the first packet"),
+        pytest.param([_opens, _both(_refuses, _ended)], id="no sftp, and hangs up"),
+    ],
+)
+def test_a_server_that_says_no_to_sftp_has_refused_it(answers):
+    assert _asked_for_sftp(*answers).trouble is Trouble.NO_SFTP
+
+
 @pytest.mark.integration
 @pytest.mark.sftp
 def test_a_step_that_is_late_ends_the_connection():

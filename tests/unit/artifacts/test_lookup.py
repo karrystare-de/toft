@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from toft.session import Session
 
 from .conftest import as_, err, ok, reg
@@ -12,6 +14,7 @@ def ids(s, **kw) -> list[str]:
     return [r["id"] for r in ok(s.dispatch("artifacts.find", **kw))["artifacts"]]
 
 
+@pytest.mark.usefixtures("ids_apart")
 def test_get_takes_an_id_a_unique_first_part_or_a_type_and_name(s):
     a = reg(s, "Sales Report")
     b = reg(s, "notes 1", "note")
