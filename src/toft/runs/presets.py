@@ -24,7 +24,7 @@ import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from toft.contracts import Issue
 from toft.core.ages import stamp
@@ -42,7 +42,7 @@ from toft.core.personal import (
 )
 from toft.core.redact import Scrubber
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler, HandlerContext, IfExists, OperationInfo, Outcome, Request
+from toft.dispatch import Handler, HandlerContext, OperationInfo, Outcome, Request
 from toft.dispatch.named import NamedArtifact, NamedArtifacts
 from toft.runs.again import (
     KEPT,
@@ -115,7 +115,7 @@ class PresetSaveParams(NameParams):
             "unrecorded": True,
         },
     )
-    if_exists: IfExists = field(
+    if_exists: Literal["fail", "overwrite"] = field(
         default="fail",
         metadata={
             "help": "When the name is taken: fail, or overwrite the call the preset makes.",

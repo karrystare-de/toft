@@ -1516,15 +1516,25 @@ after it.
   then ended) and records it as `cancelled`, as Ctrl-C does. What its worker wrote is kept as
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
-  params. Anything the record dropped (secret fields, bind values, unrecorded items) is asked
-  for again: prompted in a terminal, a form in the console, `MISSING_PARAMS` with the names
-  elsewhere.
+  params, as a new run of that operation: `runs.rerun` leaves none itself, and the new run's
+  `rerun_of` names the first. Anything the record dropped or changed (secret fields, bind
+  values, unrecorded items, a text a secret was taken out of, a relative path) is asked for
+  again: prompted in a terminal, a form in the console, `MISSING_PARAMS` with the names
+  elsewhere. What would not be the same call is refused with what to do instead: a child run, a
+  cursor, a run of another level or environment, a param the operation lost. A call that
+  deletes, stops or replaces something asks first (`asks_first`), whoever makes it again, and a
+  yes is for one call *(ticket 68)*.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value). `runs.preset_run(name, **overrides)` runs it. Presets are artifacts (`preset`).
+  Personal's are listed in a tenant and run there only as the tenant's own copy (see "Personal,
+  tenant and global") *(ticket 68)*.
+- **Copy as command.** The console gives a run's call as a `toft` command that bash and
+  PowerShell read alike, with a placeholder for what the record dropped. A value some shell
+  would change is written with escapes, behind `toft --escaped` *(ticket 68)*.
 - **Operations:** `runs.list`, `runs.counts` (how many runs each filter of the list would
-  leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun` and the preset
-  operations. `runs.list --where KEY=VALUE` filters on a key run
+  leave), `runs.show`, `runs.recent`, `runs.log`, `runs.cancel`, `runs.rerun`,
+  `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`. `runs.list --where KEY=VALUE` filters on a key run
   history keeps, compared as text; `true` or `false` (any case) match a yes/no value, which
   SQLite would otherwise read as 1 or 0.
 - A call stopped with Ctrl-C is recorded as `cancelled`, however often it is pressed. Ctrl-C
@@ -6366,7 +6376,8 @@ criteria come from this text and its mockup.
   states that say what to do next. The tabs are the page's own, by level, and in its memory
   only: a reload leaves the page the owner is on *(call, ticket 47)*.
 - Every run form is built from the operation's typed params (`params.describe`,
-  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A
+  `Dispatcher.operations`), with the same defaults, prompts and validation as the CLI. A run
+  again and a preset use that form too, filled in *(ticket 68)*. A
   call that deletes, stops or replaces something says so and asks first (the operation's
   `asks_first`), and each call runs in a session of its own, so a long one holds up nothing
   *(call, ticket 47)*.

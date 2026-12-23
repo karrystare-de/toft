@@ -302,7 +302,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `sessions.finish` and `storage.open` are S0 too. To say it of an operation, add a case to
   `tests/unit/test_reads_only.py`, which runs each one and compares the whole home.
 - **`asks_first`** says in a sentence what a call deletes, stops or replaces that no other call
-  simply puts back (`toft storage gc`). The console asks with it before it runs one. A field one of
+  simply puts back (`toft storage gc`). The console asks with it before it runs one, and so do
+  `runs.rerun` and `runs.preset_run`, whoever calls them: `asked_first(operation, params)` gives
+  the sentences of one call, none for a dry run. A field one of
   whose values does so says it for that value (`asks_first` in its metadata). Every
   operation but a `reads_only` one says it, S0 too, or is listed in
   `tests/unit/test_asks_first.py` with why it needn't.
@@ -337,6 +339,11 @@ child's run: `(child run 01J...)`. From further down, the note says how many lev
 call failed and in which run, `(child run 01J...; failed 3 levels down, in run 01K...)`, so it
 stays one short note. Pass `check=False` to get the failed result instead. A chain of child
 calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
+
+An operation that is no run itself (`recorded = False`) reads another module's with
+`self.context.read(operation, **params)`: the child, which must be `reads_only`, leaves no run
+either. With `dispatch` it would stand in run history as a call of the owner's, and `@last-run`
+would name it.
 
 `context.dispatch` goes through `dispatcher.dispatch_child(context, operation, value=None,
 **params)`, the Dispatcher's entry point for child calls. It takes only a context the

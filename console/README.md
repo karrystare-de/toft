@@ -38,7 +38,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
 | `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime`. |
-| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo. Its notice shows the answer's warnings too. |
+| `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
+| `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
 | `tests/` | The whole page, with a server made up for the test (`tests/page.ts`). `tests/answers.json` is what the real server answers. |
 
@@ -148,13 +149,19 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   one view is an error the page shows, and `tests/everykey.test.ts` opens every address to find
   one, and any other letter alone. A form's keys, such as its Enter and
   Esc, are its own (`useOwnKeys()`), and a dialog over the page takes them all
-  (`useOwnKeys(true)`). What opens over the page or in it gives the focus back to what opened it
+  (`useOwnKeys(true)`; `FormBox` is one with fields). What opens over the page or in it gives the focus back to what opened it
   when it closes, as `ConfirmBox` does; `focused()` in a test says which button has it. The focus
   is never nowhere: a page that a link opened has it, Back puts it on that link again
   (`followFocus`), and a button that goes with what it removed gives it to what is beside it.
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.
+- **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
+  and over the page (`in-box`) for a run again. There is no second one. What a call is made again
+  with comes from the server beside the form (`values`, `again`), and only what was changed or given
+  again goes back.
+- **What is typed in a run form is not for the browser to remember**: its fields have
+  `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's
   body. Bind it with `v-model`: Vue writes a bound `:value` into the page's HTML too. It is never
   given to `useKept`, an address or a `GET`, and is dropped once the call has started.

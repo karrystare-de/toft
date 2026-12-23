@@ -14,6 +14,7 @@ toft [--tenant T] [--environment E] [--json] <module> <operation> [--field value
 | `prompts.py` | What a terminal asks for, a secret given as `-`, and whether stdin is a terminal at all. |
 | `render.py` | What is printed: a short table or `key: value` lines, the result contract with `--json`, each warning and error with its hint, and the exit code. |
 | `commands.py` | toft's own commands beside the command groups (`completion`, `doctor`, `console`): one table the parser, completion and the unknown-flag hint read. No module may take their names (`MODULE_NAME_RESERVED`). |
+| `escaped.py`, `spell.py` | A command written for a person to paste: `spell.command` spells a call as its words, `escaped.command_line` quotes them for any shell, and `unescaped` reads an `--escaped` one back. |
 | `complete.py` | The hidden `toft _complete WORDS...`: what Tab offers. |
 | `runners.py` | What runs an operation: a session on the chosen tenant, or the tenant commands' runner for one that needs no tenant. Running an operation and `toft doctor` both choose it here. |
 | `scripts.py` | The scripts `toft completion SHELL` prints. |
@@ -65,6 +66,15 @@ toft --help                    # every command group and its operations
   before `--` go to the tool too (`toft storage git SCOPE status`); an option there is
   toft's, and one toft lacks is `INVALID_ARGS`, whose hint says to put it after `--`. For
   any other command, `--` means what it means to argparse.
+- **A call that is kept** (`runs rerun RUN_ID`, `runs preset_run NAME`, `runs preset_save NAME
+  OPERATION`) takes its operation's own flags after that word, and Tab completes them. A word of
+  that operation has a flag here too, by its field's name, so that one can be given alone:
+  `toft runs rerun @last-run --scope raw`. Flags of `runs rerun` itself (`--confirm`) go anywhere.
+- **`--escaped`**, as the first word, says that the rest is written with escapes: `\n` a line end,
+  `\t` a tab, `\\` a backslash, `\u0027` a character by its number, `\z` nothing. A command copied
+  from the console begins with it when a value holds what some shell would change, so that bash,
+  PowerShell 5.1 and 7, and `run.bat` give toft the same words. A second `--escaped` ends it: what
+  you type in a placeholder's place, after it, is read as you typed it.
 - **`TOFT_TENANT`** holds the tenant commands to its tenant and personal: `toft tenant list`
   shows those two, and naming another is `TENANT_LOCKED` (unset `TOFT_TENANT` for the rest).
 - **One short session per command.** Each command runs in a session of its own that records
@@ -192,6 +202,9 @@ On Windows a terminal is a console: `< NUL` is none, though Python calls it a tt
   `FORMAT_REQUIRED`, as the file's name
   says no format, so its message is shown and `format` asked for (its choices numbered), and
   the call runs again with the answer. Enter leaves the refusal as it was;
+- each param that `runs rerun` and `runs preset_run` have to be given again, with why and what is
+  left of it (`src/toft/runs/README.md`, "Run it again"), and whether to run a call that deletes,
+  stops or replaces something;
 - whether to show a cursor's next batch (`fetch-many`, above).
 
 A secret field is typed hidden and never shown back. A field marked `confirm`
@@ -216,7 +229,7 @@ command line stays in the shell's history.
 A field marked `complete` takes `@last` (and a run field `@last-run`): the newest name of its
 type, found at the call's own level. The artifacts module fills `@last` in an artifact field
 (the last artifact the tenant's runs touched: `toft artifacts get @last`) and a scope field
-(the last scope: `toft storage show @last`); runs fills `@last-run`, the tenant's latest
+(the last scope: `toft storage show @last`), and a preset's name (`toft runs preset_run @last`); runs fills `@last-run`, the tenant's latest
 top-level run (`toft runs show @last-run`), through `ModuleSpec.shortcuts`. Where no module
 fills a word for a field's type it is `NOT_AVAILABLE`, whose hint says to pass the name
 itself. The same words work in Python (`s.<module>.<operation>(name="@last")`).

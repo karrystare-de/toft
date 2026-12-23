@@ -215,6 +215,8 @@ def test_a_name_that_is_taken_is_refused_until_it_may_be_replaced(s):
     assert (e.code, e.category) == ("PRESET_EXISTS", ErrorCategory.CONFLICT)
     assert "--if-exists overwrite" in e.hint
     second = ok(save(s, given={"name": "ink"}, if_exists="overwrite"))
+    # it saves or it says why not: leaving the old call there in silence is no answer
+    assert save(s, given={"name": "wax"}, if_exists="skip").errors[0].code == "INVALID_PARAMS"
     assert second["id"] == first["id"]
     (line,) = listed(s)
     assert (line["about"], line["description"]) == ("ink", "Pens")
