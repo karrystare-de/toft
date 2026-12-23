@@ -16,7 +16,7 @@ from toft.console.levels import problem_shown
 from toft.console.screens.base import MOST, Action, Asked, Report, Route, limit_of
 from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.fields import invalid
-from toft.console.screens.production import PRODUCTION, environment_of, said_first
+from toft.console.screens.production import PRODUCTION, weighed
 from toft.core.personal import PREFIX
 
 REVISIONS = 200  # revisions a query's page lists
@@ -160,11 +160,6 @@ def rows(asked: Action) -> Report:
     values, problems = _values(given.get("binds"))
     if problems:
         return begun(problems=problems)
-    environment = environment_of(asked, profile)
-    if environment == PRODUCTION:
-        asks = [said_first(profile, "reads")]
-        if given.get("confirmed") != asks:
-            return begun(asks=asks)
     params: Report = {"profile": profile, "binds": values, "size": size}
     if "sql" in given:
         operation = "db.fetch_many"
@@ -172,7 +167,11 @@ def rows(asked: Action) -> Report:
     else:
         operation = "query.fetch_many"
         params |= {"name": name, "rev": given.get("rev")}
-    return begun(started=asked.open(operation, params, once, environment))
+    info = next(info for info in asked.operations() if info.name == operation)
+    call = weighed(asked, info, params, "reads")
+    if (asks := call.asks([])) and given.get("confirmed") != asks:
+        return begun(asks=asks)
+    return begun(started=asked.open(operation, call.params, once, call.environment))
 
 
 def _values(given: Any) -> tuple[dict[str, Any], list[Report]]:

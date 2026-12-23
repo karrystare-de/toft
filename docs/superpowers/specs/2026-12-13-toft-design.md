@@ -6703,7 +6703,10 @@ CLI stays for small lookups, record changes and triggers.
   runs in a session of its own opened in production: the rest of the console stays where it is
   *(owner, ticket 93)*. It is so wherever a page uses one, a saved query, a run form or a preset:
   the call runs in a session of its profile's environment, and one of `prod` asks first, each time
-  *(call, ticket 101)*. A run is made again only in its own environment, as in a terminal.
+  *(call, ticket 101)*. A run is made again only in its own environment, as in a terminal, and asks
+  in the same way. A word that stands for a name (`@last`) is looked up before the question, which
+  says what it is; the call gets that name, and is asked about again when the word names another by
+  the time of the yes.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
   exclusion formats; the closest each other OS offers), clears it after 30 seconds unless it

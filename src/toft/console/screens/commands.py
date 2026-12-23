@@ -22,7 +22,7 @@ from toft.console.screens.fields import (
     read,
     usage,
 )
-from toft.console.screens.production import used_by
+from toft.console.screens.production import weighed
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.kept import given_again
@@ -194,11 +194,11 @@ def start(asked: Action) -> Report:
     if problems := problems_in(info.params_cls, params, from_cli=True):
         found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return begun(problems=found)
-    environment, production = used_by(asked, info, params)
-    asks = [*asked_first(info, parse(info.params_cls, params, from_cli=True)), *production]
+    call = weighed(asked, info, params)
+    asks = call.asks(asked_first(info, parse(info.params_cls, call.params, from_cli=True)))
     if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
-    return begun(started=asked.start(info.name, params, once, environment).id)
+    return begun(started=asked.start(info.name, call.params, once, call.environment).id)
 
 
 def still_asked(info: OperationInfo, asks: list[str], confirmed: Any) -> list[str]:

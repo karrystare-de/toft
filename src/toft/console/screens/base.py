@@ -23,6 +23,7 @@ from toft.console.starts import Started, Starts
 from toft.contracts import ExecutionResult, Issue
 from toft.core.params import FieldInfo
 from toft.dispatch import OperationInfo
+from toft.session import resolve_shortcuts, shortcuts_of
 
 type Report = dict[str, Any]
 
@@ -65,6 +66,11 @@ class Asked:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
         page to show. Text is read as the CLI reads it."""
         return self._report(self._session.read(operation, from_cli=True, **params))
+
+    def meant(self, info: OperationInfo, params: Mapping[str, Any]) -> dict[str, Any]:
+        """The params of a call of `info`, each shortcut word (`@last`) as the name it stands for
+        now, as the session itself would find it."""
+        return resolve_shortcuts(info, params, self._session.read, shortcuts_of(modules.MODULES))
 
     def personal(self, operation: str, /, **params: Any) -> Report:
         """The report of a read of personal, as the level reaches it."""
