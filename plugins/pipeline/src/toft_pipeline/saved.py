@@ -31,7 +31,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, cast
 
-from toft.contracts import Issue
+from toft.contracts import Issue, json_value
 from toft.contracts.schema import refuse_other_version
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.personal import (
@@ -51,7 +51,7 @@ from toft.core.tenant import TenantContext
 from toft.dispatch import HandlerContext
 from toft.dispatch.named import NamedArtifacts
 from toft_pipeline._common import WHERE, is_name, refused
-from toft_pipeline.catalog import PipelineCatalog, RevisionRow
+from toft_pipeline.catalog import RUNNING, LastRun, PipelineCatalog, RevisionRow, RunRow
 from toft_pipeline.diff import Change, changes
 from toft_pipeline.document import (
     PIPELINE_SCHEMA_VERSION,
@@ -70,6 +70,8 @@ FIND = "toft artifacts find --type pipeline"
 UPGRADE = f"toft --tenant {PERSONAL} pipeline list"
 _RESTORE = "restore the catalog from a backup (toft backup restore NAME)"
 _EVERY_ARTIFACT = 1_000_000  # artifacts.find's limit: more than a level has
+_EVERY_RUN = 1_000_000  # more than a pipeline has
+INTERRUPTED = "interrupted"  # the status of a run whose process was killed
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -104,7 +106,7 @@ class LoadedPipeline:
 class PipelineLine:
     """A pipeline as a listing shows it: its latest revision, or why it can't be loaded
     (`problem`, with the code loading it gives and a hint), as far as that is known without
-    reading its document."""
+    reading its document; and its last real run, None when it never ran."""
 
     id: str
     name: str
@@ -112,6 +114,9 @@ class PipelineLine:
     description: str | None
     saved_at: str | None
     problem: Issue | None
+    last_run: str | None = None
+    last_status: str | None = None
+    last_started: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -145,15 +150,42 @@ class RevisionLine:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ShownStep(StepLine):
+    """A step with what its op is given: its args, without the SQL it is known by the sha256
+    of; None for an op this toft does not have, which can't say which arg that is."""
+
+    args: Mapping[str, Any] | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class VariableLine:
+    """A variable, with its value in the document; `required`: it has none, so each run gives
+    it one."""
+
+    name: str
+    kind: str
+    value: Any
+    required: bool
+
+
+@dataclass(frozen=True, kw_only=True)
 class ShownPipeline:
-    """A pipeline with its revisions, the newest first: `count` there are, and `revisions`
-    holds as many as were asked for, and then the latest when it is none of them. `latest` is
-    the one loading its name gives; `problem` says why there is none, when it was lost."""
+    """A pipeline: revision `rev` of it, as its steps and variables say it, with `graph`, a line
+    for each step and what it takes; then its revisions, the newest first. `count` there are,
+    and `revisions` holds as many as were asked for, with the latest and `rev` among them.
+    `latest` is the one loading its name gives; `problem` says why there is none, when it was
+    lost. A revision that can't be read has no steps here, and its own `problem` says why."""
 
     id: str
     name: str
+    rev: int | None
     latest: int | None
     count: int
+    description: str | None
+    runtime: str | None
+    graph: str
+    steps: tuple[ShownStep, ...]
+    variables: tuple[VariableLine, ...]
     revisions: tuple[RevisionLine, ...]
     problem: Issue | None
 
@@ -206,12 +238,27 @@ class SavedPipelines:
             new=new,
         )
 
-    def rename(self, name: str, to: str) -> str:
-        """Give a pipeline another name, in the artifacts catalog; its id. Its revisions are
-        not touched. A name another active pipeline has is ARTIFACT_EXISTS."""
-        return self.named.rename(self._name(name), self._name(to)).id
+    def rename(self, name: str, to: str) -> tuple[str, str]:
+        """Give a pipeline another name, in the artifacts catalog; its id, and that name. Its
+        revisions are not touched. A name another active pipeline has is ARTIFACT_EXISTS."""
+        new = self._name(to)
+        return self.named.rename(self._name(name), new).id, new.name
 
     # -- reads -------------------------------------------------------------------------------
+
+    def refuse_personal(self, name: str) -> None:
+        """PERSONAL_NOT_COPIED for the name of one of personal's, to run it in a tenant: a
+        tenant's runs use only its own, so changing personal's changes none of them."""
+        named = self._name(name)
+        if named.personal:
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "PERSONAL_NOT_COPIED",
+                f"a tenant runs only its own pipelines, and `{named.shown}` is personal's",
+                f"Take a copy into this tenant and run that, in a notebook: p = "
+                f"toft.pipeline.load({named.shown!r}); p.name = {named.name!r}; p.save(); "
+                "p.run().",
+            )
 
     def load(self, name: str, rev: int | None = None) -> LoadedPipeline:
         """The pipeline's latest revision, or revision `rev`, fit to run. A stored text that is
@@ -245,15 +292,53 @@ class SavedPipelines:
                 continue
             pipelines, left_out = self._every(personal=level.personal)
             warnings.extend(left_out)
-            rows = level.catalog.every_latest() if level.catalog is not None else {}
+            catalog = level.catalog
+            rows = catalog.every_latest() if catalog is not None else {}
+            runs = catalog.every_last_run() if catalog is not None else {}
             for pipeline in sorted(pipelines, key=lambda p: p.name.name):
-                lines.append(_line(level.catalog, pipeline, *rows.get(pipeline.id, (None, None))))
+                line = _line(catalog, pipeline, *rows.get(pipeline.id, (None, None)))
+                lines.append(self._with_last_run(line, runs.get(pipeline.id), level.personal))
         return Listing(pipelines=tuple(lines), warnings=tuple(warnings))
 
-    def show(self, name: str, limit: int = SHOWN_REVISIONS) -> ShownPipeline:
-        """The pipeline's newest revisions, up to `limit`, and its latest when that is an
-        older one, each with its steps' ops and inputs. One that can't be read or loaded is
-        shown with why."""
+    def _with_last_run(
+        self, line: PipelineLine, run: LastRun | None, personal: bool
+    ) -> PipelineLine:
+        if run is None:
+            return line
+        status = self._status(run.run_id, run.status, personal)
+        return dataclasses.replace(
+            line, last_run=run.run_id, last_status=status, last_started=run.started_at
+        )
+
+    def _status(self, run_id: str, status: str, personal: bool) -> str:
+        """How a run stands. The index says `running` of one whose process was killed too, until
+        a session finishes what that one left; run history tells them apart. It keeps no run of
+        personal's for a tenant."""
+        if status != RUNNING or personal:
+            return status
+        try:
+            return str(self.context.read("runs.show", run_id=run_id).report["status"])
+        except HandlerError as exc:
+            return INTERRUPTED if exc.code == "RUN_NOT_FOUND" else status
+
+    def runs(self, name: str, limit: int) -> tuple[str, str, list[RunRow]]:
+        """The pipeline's id and name, and its real runs, the newest first, up to `limit`."""
+        pipeline = self._found(self._name(name))
+        with self._catalog(pipeline) as catalog:
+            rows = catalog.runs(pipeline.id, min(limit, _EVERY_RUN))
+        personal = pipeline.name.personal
+        runs = [
+            dataclasses.replace(row, status=self._status(row.run_id, row.status, personal))
+            for row in rows
+        ]
+        return pipeline.shown_id, pipeline.name.shown, runs
+
+    def show(
+        self, name: str, rev: int | None = None, limit: int = SHOWN_REVISIONS
+    ) -> ShownPipeline:
+        """Revision `rev` of the pipeline (its latest), and its newest revisions, up to `limit`,
+        each with its steps' ops and inputs. One that can't be read or loaded is shown with
+        why."""
         check_limit(limit)
         pipeline = self._found(self._name(name))
         with self._catalog(pipeline) as catalog:
@@ -263,13 +348,21 @@ class SavedPipelines:
             rows = catalog.revisions(pipeline.id, min(limit, len(numbers)))
             latest = catalog.latest(pipeline.id)
             loaded = None if latest is None else catalog.revision(pipeline.id, latest)
-            if loaded is not None and loaded not in rows:
-                rows.append(loaded)
+            row = loaded if rev is None else self._revision(catalog, pipeline, rev)
+            rows += [one for one in dict.fromkeys((row, loaded)) if one and one not in rows]
+            rows.sort(key=lambda one: one.rev, reverse=True)
+            document = None if row is None else _readable(catalog, row, pipeline)
             return ShownPipeline(
                 id=pipeline.shown_id,
                 name=pipeline.name.shown,
+                rev=None if row is None else row.rev,
                 latest=latest,
                 count=len(numbers),
+                description=None if document is None else document.description,
+                runtime=None if document is None else document.runtime,
+                graph="" if document is None else "\n".join(document.graph()),
+                steps=() if document is None else tuple(map(_shown_step, document.steps)),
+                variables=() if document is None else _variables(document),
                 revisions=tuple(_revision_line(catalog, row, pipeline) for row in rows),
                 problem=None if loaded else Issue.from_error(_no_latest(catalog, pipeline)),
             )
@@ -554,6 +647,35 @@ def _step_line(step: Step) -> StepLine:
     sql = step.args.get(op.sql) if op is not None and op.sql is not None else None
     sha256 = digest(sql.encode("utf-8")) if isinstance(sql, str) else None
     return StepLine(id=str(step.id), op=step.op, inputs=step.inputs, sql_sha256=sha256)
+
+
+def _shown_step(step: Step) -> ShownStep:
+    op, args = OPS.get(step.op), None
+    if op is not None:
+        args = {name: value for name, value in json_value(step.args).items() if name != op.sql}
+    return ShownStep(**vars(_step_line(step)), args=args)
+
+
+def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:
+    return tuple(
+        VariableLine(
+            name=name,
+            kind="list" if isinstance(value, list) else "scalar",
+            value=value,
+            required=value is None,
+        )
+        for name, value in json_value(document.vars).items()
+    )
+
+
+def _readable(
+    catalog: PipelineCatalog, row: RevisionRow, pipeline: _Pipeline
+) -> PipelineDocument | None:
+    """The document of `row`, or None when it can't be read: its line says why."""
+    try:
+        return _read(catalog, row, pipeline)[1]
+    except HandlerError:
+        return None
 
 
 # -- refusals ----------------------------------------------------------------------------------

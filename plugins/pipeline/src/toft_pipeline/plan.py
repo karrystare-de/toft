@@ -88,6 +88,14 @@ class Runnable:
     def name(self) -> str:
         return f"step `{self.id}` ({self.op.name})"
 
+    @property
+    def lake_table(self) -> str | None:
+        """The lake table the step writes, or None when it writes none."""
+        if self.op.kind is not OpKind.WRITE or self.op.call is None:
+            return None
+        call = self.op.call(self.args)
+        return str(call.params["table"]) if call.operation == LAKE_WRITE else None
+
     def call(self, asked: Asked, rows: StepFile | None = None) -> Call:
         """What the step runs, for a source or a write (`child_call`)."""
         return child_call(self.id, self.op, self.args, rows=rows, cap=asked.cap, allow=asked.allow)
@@ -347,8 +355,8 @@ def plan_steps(run: Ready, planner: Planner) -> None:
             except HandlerError as exc:
                 if not run.asked.dry_run:
                     raise _step_refused(step, exc, rows, call, tables) from None
-            if call.operation == LAKE_WRITE:
-                tables.setdefault(call.params["table"], step)
+        if step.lake_table is not None:
+            tables.setdefault(step.lake_table, step)
         made[step.id] = step.rows(inputs, level)
     for table in tables:
         planner.defer("artifacts.link", **produced_by(table, planner.run_id))

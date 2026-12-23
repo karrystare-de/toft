@@ -59,10 +59,19 @@ def chain(*steps: Any, vars: Mapping[str, Any] | None = None, name: str = "p") -
     return {"schema_version": 1, "name": name, "vars": dict(vars or {}), "steps": made}
 
 
-def run(s: Session, *steps: Any, dry_run: bool = False, **more: Any) -> ExecutionResult:
-    """Run `chain(*steps)`: `vars` go in the document, `rows` to the run."""
-    rows = {"rows": more.pop("rows")} if "rows" in more else {}
-    return s.dispatch("pipeline.run", document=chain(*steps, **more), dry_run=dry_run, **rows)
+def run(
+    s: Session, *steps: Any, dry_run: bool = False, vars: Mapping[str, Any] = {}, **more: Any
+) -> ExecutionResult:
+    """Run `chain(*steps)`, a dry run as it is and a real one once it is saved, by its name. The
+    run is given `vars`, which the document only names, but for a list, and all of `more`."""
+    lists = {name: value for name, value in vars.items() if isinstance(value, list)}
+    document = chain(*steps, vars={**dict.fromkeys(vars), **lists})
+    if dry_run:
+        return s.dispatch("pipeline.run", document=document, dry_run=True, vars=vars, **more)
+    saved = s.dispatch("pipeline.save", document=document)
+    if not saved.ok:
+        return saved
+    return s.dispatch("pipeline.run", name=document["name"], vars=vars, **more)
 
 
 def run_over(s: Session, table: pa.Table, *steps: Any) -> pa.Table:
@@ -113,6 +122,7 @@ class Numbers(FetchHandler):
     given: ClassVar[list[int]] = []  # the rows of each batch
     closed: ClassVar[list[bool]] = []
     table: ClassVar[pa.Table | None] = None
+    turned_out: ClassVar[Classification | None] = None  # their level, when no plan knew it
 
     def batches(self, params: NumberParams, context: HandlerContext) -> Iterator[pa.RecordBatch]:
         if self.table is not None:
@@ -133,6 +143,10 @@ class Numbers(FetchHandler):
             self.closed.append(True)
 
     def source_classification(self, params: NumberParams) -> Classification | None:
+        return self.turned_out or params.level
+
+    @classmethod
+    def planned_classification(cls, params: NumberParams, ask: Any) -> Classification | None:
         return params.level
 
 
@@ -217,7 +231,7 @@ def forget_probes() -> None:
     for kept in (Numbers.given, Numbers.closed, Look.seen):
         kept.clear()
     Look.act = None
-    Numbers.table = None
+    Numbers.table = Numbers.turned_out = None
 
 
 # -- the ops -----------------------------------------------------------------------------------

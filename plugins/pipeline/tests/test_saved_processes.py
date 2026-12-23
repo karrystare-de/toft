@@ -25,13 +25,11 @@ import json, os, sys, time
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-import fakes, operations
+import fakes
 from operations import document
-from toft import modules
 from toft.testing import inline_session
 from toft_pipeline.ops import register
 
-modules.MODULES = operations.specs()
 for op in fakes.FAKES:
     register(op)
 """

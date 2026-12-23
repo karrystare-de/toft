@@ -329,11 +329,7 @@ class Pipeline:
 
     def __repr__(self) -> str:
         """Its steps by id, with what each takes. No arg is shown: it may hold a value."""
-        lines = [self._title()]
-        for step in self._document.steps:
-            taken = f" <- {', '.join(step.inputs)}" if step.inputs else ""
-            lines.append(f"  {step.id}: {step.op}{taken}")
-        return "\n".join(lines)
+        return "\n".join([self._title(), *(f"  {line}" for line in self._document.graph())])
 
     def _repr_html_(self) -> str:
         """In a notebook: what its text says, as a table."""
