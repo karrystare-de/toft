@@ -151,13 +151,21 @@ Every test runs in exactly one part. To run one part as CI does:
 uv run pytest -m "not integration and not e2e" -n logical --dist worksteal --part 2/6
 ```
 
-The estimates are rough, and tests get slower, so in time the parts drift apart: when one part
-is the slowest run after run, refresh the times. (Now and then a slow runner takes twice as
-long as a usual one over any part: that is not drift.) To refresh them, run the whole
-suite once with `--store-durations`, with four workers as a CI runner has, and commit
-`tests/durations.json`. The committed times were measured on CI's Windows runners, part by
-part; times from your own machine balance the parts less well, but every test still runs
-exactly once.
+When parts get slow, look for the cause before you refresh the times or add a part:
+
+- A slow runner takes up to twice as long as a usual one over any part: Linux runners alone come
+  with processors that differ that much. That is no cause; run it again.
+- One test can take a third of a part. The slowest part is then the one that holds it, and that
+  is another number on each branch, as a new file deals the others anew. Run the slow part with
+  `--durations=20` on its own system: a test may cost ten times more there than on Windows.
+- The estimates are rough, and tests get slower, so in time the parts drift apart: refresh the
+  times when the same part is the slowest run after run.
+
+To refresh them, run the whole suite once with `--store-durations`, with four workers as a CI
+runner has, and commit `tests/durations.json`. The committed times are the mean of CI's Linux,
+macOS and Windows runners, each system's times first scaled to the same total: the times of one
+system balance the parts of another less well. So do times from your own machine, but every
+test still runs exactly once.
 
 ```sh
 uv run pytest -m "not integration and not e2e" -n 4 --dist worksteal --store-durations
