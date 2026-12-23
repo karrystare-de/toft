@@ -107,8 +107,8 @@ as open until they expire, or until **Finish now**.
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
   after its own. A temp scope that toft could not remove says why, with the fix.
-- **A scope's page** browses its folders and files, 200 at a time, with their size and time; to find
-  one among more, type part of its name. **Mark**, **Copy in**, **New folder** and **Trash** open the
+- **A scope's page** browses its folders and files with their size and time: 50 of a folder at first,
+  and up to 1,000 with **More of this folder**. To find one among more, type part of its name. **Mark**, **Copy in**, **New folder** and **Trash** open the
   operation's form, filled in; what went to the trash comes back with **Undo**. What is in a temp
   scope does not show: it is its call's own.
 - **Usage** says what the level takes: by kind, the biggest scopes, and the trash, which **Empty

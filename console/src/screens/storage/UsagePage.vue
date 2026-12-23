@@ -49,7 +49,7 @@ const gc = computed(() => `${start.value?.toft ?? 'toft'} --tenant ${props.level
     <div v-if="found" class="cards">
       <section class="card double" aria-label="Storage used, by kind">
         <div class="row"><b class="total">{{ humanSize(used ?? 0) }}</b><span class="muted">used by {{ name }}{{ found.left ? ' so far' : '' }}, by scope kind</span></div>
-        <table class="bars">
+        <table class="bars" aria-label="Storage used, by kind">
           <thead class="hidden"><tr><th scope="col">Kind</th><th scope="col">Share</th><th scope="col">Size</th></tr></thead>
           <tbody>
             <tr v-for="bar in bars" :key="bar.name">

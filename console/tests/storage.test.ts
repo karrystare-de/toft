@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { humanSize } from '../src/size'
 import { formOf, LOOK, REAL } from './answers'
-import { type Answers, close, later, open, refused, settled, type ShownPage } from './page'
+import { type Answers, close, later, open, refused, settled, type ShownPage, START } from './page'
 
 afterEach(close)
 const AT = '/api/levels/acme/storage'
@@ -54,6 +54,29 @@ describe('the scopes of a level', () => {
     const page = await open('/l/acme/storage')
     expect(page.text).toContain('No scopes in acme yet')
     expect(page.text).toContain('toft --tenant acme storage create NAME')
+  })
+  it('says it in a tenant that has only personal’s to read too, and not in one where nothing can be made', async () => {
+    const theirs = { scopes: [], personal: [line('snippets')] }
+    const page = await open('/l/acme/storage', { [`${AT}/scopes`]: storageOf([], theirs) })
+    expect(names(page)).toEqual(['snippets'])
+    expect(page.text).toContain('toft --tenant acme storage create NAME')
+    await page.type('Filter scopes', 'snip')
+    expect(page.text).not.toContain('storage create NAME') // the reader looks for one there is
+    close()
+    const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
+    const archived = await open('/l/acme/storage', { '/api/start': { ...START, levels }, [`${AT}/scopes`]: storageOf([]) })
+    expect(archived.text).toContain('acme is archived: nothing in it can be changed')
+    expect(archived.text).not.toContain('storage create NAME')
+  })
+  it('gives each of its tables a name', async () => {
+    const page = await open('/l/acme/storage', { [`${AT}/scopes`]: LISTED })
+    expect(page.the('table', 'Scopes of acme')).toBeTruthy()
+    close()
+    const usage = await open('/l/acme/storage/usage', { [`${AT}/scopes`]: LISTED })
+    expect(usage.the('table', 'Storage used, by kind')).toBeTruthy()
+    close()
+    const scope = await open('/l/acme/storage/scopes/sales', sales())
+    expect(scope.the('table', 'In sales')).toBeTruthy()
   })
   it('shows a name as the text it is', async () => {
     const long = `a${'b'.repeat(249)}`
@@ -232,6 +255,31 @@ describe('one scope', () => {
     await page.click(page.the('.folders a', 'sales'))
     expect(page.all('table.files tbody tr')).toHaveLength(rows.length)
     expect(page.text).not.toMatch(/\bnull\b|undefined|NaN/)
+  })
+  it('shows no row of the folder that was left while the next one is read, and never loses the focus', async () => {
+    let arrive: (folder: object) => void = () => {}
+    const page = await open('/l/acme/storage/scopes/sales', sales({
+      [`${AT}/scopes/sales/files`]: ({ query }: { query: Record<string, string> }) => (query.dir ? new Promise((ok) => { arrive = ok }) : FILES.top),
+    }))
+    page.link('2026').focus()
+    await page.click(page.link('2026'))
+    expect(page.all('table.files tbody tr')).toHaveLength(0) // its Trash would name a file of the new folder
+    expect(page.text).toContain('Reading the folder…')
+    arrive({ ...FILES.top, dir: '2026' })
+    await settled()
+    expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
+    expect(document.activeElement).not.toBe(document.body)
+    window.history.back()
+    await later(50)
+    expect(page.all('table.files tbody tr')).toHaveLength(FILES.top.entries.length)
+    expect(document.activeElement?.textContent).toBe('2026') // the link it was left by
+  })
+  it('names the file that a row’s Trash is for by the folder the row is in', async () => {
+    const page = await open('/l/acme/storage/scopes/sales?dir=2026', sales({
+      [`${AT}/scopes/sales/files`]: { ...FILES.top, dir: '2026' }, '/api/levels/acme/commands/storage.trash': formOf('storage.trash'),
+    }))
+    await page.click(page.the('table.files button', 'orders.csv'))
+    expect(page.all<HTMLInputElement>('.form-box input[type=text]').map(({ value }) => value)).toEqual(['sales', '2026/orders.csv'])
   })
   it('has the changes of the owner’s own folder scope, each in its operation’s form', async () => {
     const page = await open('/l/acme/storage/scopes/sales?dir=2026', sales({ '/api/levels/acme/commands/storage.trash': formOf('storage.trash') }))

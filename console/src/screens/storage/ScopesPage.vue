@@ -46,6 +46,8 @@ const rows = computed(() => matching.value.slice(0, shown.value).map((scope) => 
   const theirs = personal.value.has(scope.id)
   return { scope, theirs, fixed: whyFixed(scope, props.level, theirs ? 'personal' : props.level) }
 }))
+/** Nothing of the level's own is there, and the reader looks for no scope by a filter. */
+const none = computed(() => !!found.value && !found.value.scopes.length && !(filtered.value && all.value.length))
 const making = ref(false)
 </script>
 
@@ -64,8 +66,13 @@ const making = ref(false)
       <ChoiceRow v-for="[filter, called, keys] in FACETS" :key="filter" v-model="chosen[filter]!.value" :name="called" :keys="keys" :choices="choicesOf(filter, all, filters)" chips named />
       <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear filters</KeyButton>
     </div>
+    <EmptyState v-if="none" :title="`No scopes in ${name} yet`">
+      <span v-if="notActive(level)">{{ notActive(level) }}.</span>
+      <span v-else>A scope is a folder toft keeps for you: files, a project or a lake. Make one with New scope, or
+        <TypedCommand :command="`--tenant ${level} storage create NAME`" />.</span>
+    </EmptyState>
     <div v-if="rows.length" class="scroll">
-      <table class="scopes">
+      <table class="scopes" :aria-label="`Scopes of ${name}`">
         <thead>
           <tr><th v-for="head in ['Scope', 'Kind', 'Status', 'Classification', 'Owner', 'Size', 'Updated']" :key="head" scope="col">{{ head }}</th></tr>
         </thead>
@@ -90,12 +97,8 @@ const making = ref(false)
         </tbody>
       </table>
     </div>
-    <EmptyState v-else-if="found && all.length" title="No scopes match these filters"><span>Clear them to see all {{ all.length }}.</span></EmptyState>
-    <EmptyState v-else-if="found" :title="`No scopes in ${name} yet`">
-      <span>A scope is a folder toft keeps for you: files, a project or a lake. Make one with New scope, or
-        <TypedCommand :command="`--tenant ${level} storage create NAME`" />.</span>
-    </EmptyState>
-    <p v-else-if="!failure" class="muted">Asking for the scopes of {{ name }}…</p>
+    <EmptyState v-else-if="all.length" title="No scopes match these filters"><span>Clear them to see all {{ all.length }}.</span></EmptyState>
+    <p v-else-if="!found && !failure" class="muted">Asking for the scopes of {{ name }}…</p>
     <div v-if="matching.length > rows.length" class="row">
       <KeyButton keys="Alt+M" @press="shown += PAGE">More scopes</KeyButton><span class="muted small">{{ rows.length }} of {{ matching.length }} shown</span>
     </div>

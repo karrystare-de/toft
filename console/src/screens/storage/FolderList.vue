@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A folder of a scope: its folders and files, a part at a time. storage lists them, and refuses
 // whatever leads out of the scope; a link in it shows, and goes nowhere.
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
@@ -16,6 +16,7 @@ import { MOST, useSortedList } from '../../list'
 import { humanSize } from '../../size'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
+import { useKept } from '../../visits'
 import type { Entry, Folder } from './shapes'
 
 const props = defineProps<{ level: string; scope: string; name: string; fixed: boolean }>()
@@ -25,20 +26,25 @@ const { filters, typing } = useFilters(['dir', 'name'] as const)
 const text = typing('name')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
-const total = ref(0)
-const { rows, more, failure, loading, loadingMore, full, loadMore, now } = useSortedList<Entry, { dir: string; name: string }>({
+const total = shallowRef(0)
+useKept('total', total)
+/** An entry, with the folder it is in: what is pressed in its row is about that one. */
+type Row = Entry & { dir: string }
+const { rows: found, more, failure, loading, loadingMore, full, loadMore, now } = useSortedList<Row, { dir: string; name: string }>({
   question: () => filters.value,
   ask: async ({ dir, name }, limit, signal) => {
-    const found = await get<Folder>(inLevel(props.level, 'storage', 'scopes', props.scope, 'files'), { dir, name, limit }, signal)
-    total.value = found.total
-    return { rows: found.entries, more: found.more }
+    const folder = await get<Folder>(inLevel(props.level, 'storage', 'scopes', props.scope, 'files'), { dir, name, limit }, signal)
+    total.value = folder.total
+    return { rows: folder.entries.map((entry) => ({ ...entry, dir })), more: folder.more }
   },
   every: () => 15_000,
   own: 'failure',
 })
 defineExpose({ now })
 const here = computed(() => pageIn(props.level, 'storage', 'scopes', props.scope))
-const inside = (name: string) => (filters.value.dir ? `${filters.value.dir}/${name}` : name)
+const pathOf = ({ dir, name }: Row) => (dir ? `${dir}/${name}` : name)
+/** None of the folder that was left, while the one that shows is still read. */
+const rows = computed(() => found.value.filter(({ dir }) => dir === filters.value.dir))
 /** Each folder from the scope down to the one that shows. */
 const crumbs = computed(() => {
   const parts = filters.value.dir.split('/').filter(Boolean)
@@ -59,21 +65,21 @@ const crumbs = computed(() => {
   </div>
   <ErrorBox v-if="failure" :issue="failure" />
   <div v-else-if="rows.length" class="scroll">
-    <table class="files">
+    <table class="files" :aria-label="`In ${[name, ...crumbs.map(({ part }) => part)].map(visible).join('/')}`">
       <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Modified</th><th v-if="!fixed" scope="col">Action</th></tr></thead>
       <tbody>
         <tr v-for="entry in rows" :key="entry.name">
           <td>
             <div class="named mono">
               <ShapeIcon :shape="entry.kind === 'folder' ? 'folder' : entry.kind === 'file' ? 'file' : 'link'" />
-              <RouterLink v-if="entry.kind === 'folder' && !entry.why" :to="withQuery(here, { dir: inside(entry.name) })">{{ visible(entry.name) }}</RouterLink>
+              <RouterLink v-if="entry.kind === 'folder' && !entry.why" :to="withQuery(here, { dir: pathOf(entry) })">{{ visible(entry.name) }}</RouterLink>
               <span v-else>{{ visible(entry.name) }}</span>
               <span v-if="entry.why || entry.kind === 'link'" class="pill is-quiet" :title="visible(entry.why ?? '')">{{ entry.kind === 'link' ? 'link: not followed' : 'toft can’t open it' }}</span>
             </div>
           </td>
           <td>{{ entry.bytes === null ? '–' : humanSize(entry.bytes) }}</td>
           <td class="muted" :title="wholeMoment(entry.modified)">{{ ago(entry.modified) }}</td>
-          <td v-if="!fixed"><KeyButton v-if="!entry.why" alike small look="danger" @press="emit('trash', inside(entry.name))">Trash…<span class="hidden"> {{ visible(entry.name) }}</span></KeyButton></td>
+          <td v-if="!fixed"><KeyButton v-if="!entry.why" alike small look="danger" @press="emit('trash', pathOf(entry))">Trash…<span class="hidden"> {{ visible(entry.name) }}</span></KeyButton></td>
         </tr>
       </tbody>
     </table>
