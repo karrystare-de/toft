@@ -194,3 +194,16 @@ def test_unlinking_a_supersedes_link_makes_the_target_active_again(s):
     ok(s.dispatch("artifacts.unlink", link_id=link))
     got = ok(s.dispatch("artifacts.get", id=old))
     assert (got["status"], got["superseded_by"]) == ("active", None)
+
+
+def test_a_source_two_types_name_alike_is_told_by_its_type(s):
+    """A lake table and a saved query may both be `sales.orders`: whoever links one knows which
+    it is, and may not know its id yet."""
+    note, report = reg(s, "sales.orders", "note"), reg(s, "sales.orders")
+    other = reg(s, "q4")
+    link = {"source": "sales.orders", "type": "derived_from", "target": other}
+    e = err(s.dispatch("artifacts.link", **link), "ARTIFACT_ID_AMBIGUOUS")
+    assert "--source-type" in e.hint
+    assert ok(s.dispatch("artifacts.link", **link, source_type="note"))["id"] == note
+    assert ok(s.dispatch("artifacts.link", **link, source_type="report"))["id"] == report
+    err(s.dispatch("artifacts.link", **link, source_type="idea"), "ARTIFACT_NOT_FOUND")

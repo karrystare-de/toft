@@ -16,6 +16,8 @@ _toft() {
     local words=("${COMP_WORDS[@]:1:COMP_CWORD}")
     local IFS=$'\\n'
     COMPREPLY=($(toft _complete "${words[@]}" 2>/dev/null))
+    # a value comes right after `since=`: no space (bash 3.2 has no compopt)
+    [[ ${COMPREPLY[0]} != *= ]] || compopt -o nospace 2>/dev/null || :
 }
 complete -o default -F _toft toft
 """,
@@ -27,6 +29,8 @@ _toft() {
     c=("${(@f)$(toft _complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
     c=(${c:#})  # no line is no name
     # none (an outside path): the shell completes a path, as bash's -o default does
+    # a value comes right after `since=`: no space
+    [[ ${c[1]} == *= ]] && compadd -S '' -a c && return
     (( ${#c} )) && compadd -a c || _files
 }
 compdef _toft toft

@@ -6133,6 +6133,10 @@ recorded run.
   - **lists:** contains (`list_contains`), length (`len`), distinct (`list_distinct`), slice.
 - The language has no arithmetic operators (`+ - * /`); ticket 86 asks the owner whether its
   `map` and `add` steps need them.
+- **A lookup** is `lookup('vat_rate')`: the one value kept under that name, bound like a
+  variable's. The name is a text literal, so a run's plan knows every lookup it reads. Only a
+  pipeline's step may name one; a mapping's values are the `lookup` step's (ticket 86)
+  *(ticket 85, call)*.
 - **Variables** are referenced as `:name`. Scalars are bound as DuckDB parameters. Lists and
   slice tables are Parquet files used as subqueries (see "Execution"). Values are never pasted
   into SQL. A run's report gives each variable's name and kind, not its value: no bound value

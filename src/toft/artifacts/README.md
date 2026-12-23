@@ -206,7 +206,8 @@ snippet.
 `link SOURCE TYPE TARGET` says how one artifact relates to another, to a run
 (`run:RUN_ID`), or, from a tenant, to a personal artifact (`personal:NAME`). A link keeps its
 target's id, so a rename breaks nothing. Linking twice changes nothing; an artifact can't link
-to itself (`SELF_LINK`).
+to itself (`SELF_LINK`). When two types have an artifact of the source's name (a saved query and a
+lake table called `sales.orders`), `--source-type lake_table` says which.
 
 | Type | Source ... target |
 |---|---|
