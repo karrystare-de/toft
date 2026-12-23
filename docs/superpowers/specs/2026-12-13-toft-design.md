@@ -716,6 +716,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
+- `catalog`: the class of the module's catalog, when it keeps one: a restore migrates and
+  settles the backup's copy with it (see "Backup") *(ticket 79)*;
 - `executor`: set by the one module that runs runtime operations (`runtimes`). A second module
   that sets it is refused with `EXECUTOR_EXISTS`;
 - `facade`: optional, a class the session wraps the module's generic group facade in, once
@@ -6417,18 +6419,122 @@ can, otherwise in their own runtime.
 ## Backup (`toft-backup`)
 
 - **Everything runs in main.**
-- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10)`.
-- **Operations:** `create(dry_run=False)`, `list`, `restore(name, dry_run=False)`, and
-  `prune`, which keeps `keep_last`.
-- **What a backup holds.** One tenant folder:
+- **Config.** `BackupConfig(dir="~/.toft-backups", keep_last=10)`. `dir` is an `OutsidePath`;
+  one in a git worktree is `PATH_IN_SOURCE_TREE`. The CLI has no settings file, so the
+  variable `TOFT_BACKUP_DIR`, when it is set, is `dir`'s default *(call, ticket 79)*.
+- **Operations:** `create(passphrase, dry_run=False)` (S1), `list` (S0),
+  `restore(name, passphrase, dry_run=False)` (S2), `prune(dry_run=False)` (S2), which keeps
+  `keep_last`, `delete(name, dry_run=False)` (S2), which deletes the one named, and `doctor`.
+- **What a backup holds.** One level's folder:
   - catalogs are copied with SQLite's backup API, which is safe while they are open;
   - keyring entries are exported encrypted through `vault.export` (child); restore copies
     the catalogs back, then puts each secret back under its profile's id (see "Settled when
     it was built (Task 17b)", the restore path);
   - runtime scopes, the package store, temp scopes and `temp/` are skipped. They are
-    rebuildable or throwaway, and each `runtime.toml` is kept *(call)*.
+    rebuildable or throwaway, and each `runtime.toml` is kept *(call)*. In a project,
+    `.venv`, `node_modules` and `__pycache__` are skipped for the same reason;
+  - `tenants.sqlite` is no part of a level. A tenant that is not in the tenant list has no
+    backups to list or restore until `toft tenant create NAME` adds it again. A backup goes
+    back only into the level it was made of (`BACKUP_OF_ANOTHER_LEVEL`): levels are sealed.
 - The old backup operations are the reference for the rest
   (`git show dc3289409f21:<path>`).
+
+### Settled when it was built (ticket 79): what a backup is
+
+- **A folder of its own:** `<dir>/<level>-<date>T<time>/`, e.g. `personal-2026-12-20T0805`
+  (local time; a second one in the same minute ends in `-2`). It holds `catalogs/`, `files/`,
+  `secrets.tftvault` (the export's bytes), `files.jsonl` (each file's path, size, time and
+  SHA-256) and `backup.json`, the manifest.
+- **Whole or not there.** `create` works in `<dir>/.making-<name>/` and holds a lock beside
+  it. The manifest is written last, and then the folder is renamed to its name. So a backup
+  cut short is never listed; the next `create` or `prune` of the level removes what a dead
+  one left, and the doctor names it.
+- **The order.** The secrets, then the catalogs, then the files: a file made meanwhile is one
+  too many, never a row without its file. In a lake each table's `_delta_log` is copied before
+  the table's folder is even listed (and `_last_checkpoint` before the rest of the log), so
+  each file the copied log names was there when the copy came to it. Each copied catalog
+  passes `PRAGMA integrity_check`; a damaged one stops the backup (`CATALOG_CORRUPT`), because
+  a backup of it would only push out the good ones.
+- **What can't be copied is named, and the backup says so.** A link or a junction (never
+  followed), a file another program locks, one that changes on each of three tries: each is
+  a `BACKUP_LEFT_OUT` warning, the call is `partial`, and the manifest keeps the list, so
+  `list` and `restore` say the backup is not whole. A file that is gone by the time the copy
+  comes to it was deleted, and is no loss. A full disk stops the backup before it starts,
+  when the sizes say so, or half way (`DISK_FULL`), and its folder is removed.
+- **`prune`** deletes only this level's backups as `list` shows them: a folder whose manifest
+  can't be read, another level's, and anything else that lies there stay. When none of the
+  newest `keep_last` is whole, the newest whole one is kept too.
+
+### Settled when it was built (ticket 79): the restore
+
+A restore replaces a level, so it must leave the level as it was or as the backup has it,
+whatever ends it.
+
+- **Options.** A: copy each catalog and file over today's, one after the other. B: stage the
+  whole level beside today's, then swap two folders by renaming. A is short, but each kill
+  leaves a mix that nothing can tell from a good level, and today's data is gone. B needs the
+  room for both and a journal. **B**, as it alone can be undone or finished.
+- **Where.** All in the level's own folder, so that each move is a rename on one volume:
+
+  ```
+  tenants/<level>/
+    catalogs/  files/  temp/
+    restore/lock             # held by the process that restores
+    restore/journal.json     # there while the level is closed (see below)
+    restore/new/             # the stage: catalogs/ and files/ as they will be
+    restore/unfinished.json  # a restore that ended before its secrets were back
+    replaced/<name>/         # the level as it was: catalogs/, files/, secrets.tftvault
+  ```
+
+  `temp/` is not swapped: it holds the locks of what runs, and the trash.
+- **The steps.**
+
+  | Step | What it does | A kill here leaves |
+  |---|---|---|
+  | 1. look | the backup's manifest; the passphrase opens its secrets; the keyring works; nobody has the level open | the level untouched |
+  | 2. stage | copies the backup into `restore/new/`, each file's SHA-256 checked; each catalog passes `integrity_check` and is migrated to this toft by its module's own class | the level untouched; the next restore clears the stage |
+  | 3. close | `journal.json` (`closed`); then looks again who has the level open; takes over from today's catalogs what describes `temp/`; exports today's secrets into `replaced/<name>/` under the same passphrase | the old level: the next call removes the journal |
+  | 4. move | `journal.json` (`moving`, with every rename to come), then the renames: today's `catalogs/` and `files/` to `replaced/<name>/`, the new ones to their places, then the package store back to its place | the new level: the next call makes the renames that are left |
+  | 5. secrets | `journal.json` (`moved`); each secret back under its profile's id | the new level: the next call says its secrets are not back |
+  | 6. open | removes the journal | the new level |
+
+- **The next call settles it.** `TenantContext.catalog_path` and `files_root`, which every
+  access to a level passes, look for `journal.json` (one `stat`). While its restorer lives
+  (it holds `restore/lock`) a call waits up to ten seconds, then is `LEVEL_BEING_RESTORED`.
+  When the restorer is gone, the call takes the lock, undoes or finishes the restore by the
+  journal, says so on stderr, and goes on. Each rename is made only when its source is there
+  and its target is not, so a settle that is killed is settled again.
+- **A rename that is refused** (Windows: a program has a file of the level open) is tried
+  for a few seconds, then every rename made so far is undone and the call is `LEVEL_IN_USE`:
+  the old level, whole. When a settle can't rename either way, the journal stays and each call
+  is `LEVEL_HALF_RESTORED`, which says what to close; nothing opens a half level, or makes an
+  empty catalog in one.
+- **Who may have the level open:** the restoring session alone. Another session (its lock in
+  `temp/sessions/` is held), a job whose worker runs, a call that runs in any process, and a
+  JupyterLab server are `LEVEL_IN_USE`, each named with what ends it. The look comes after
+  the level is closed, so nothing slips in behind it. The console restores with its own
+  session for the level; its other calls there wait.
+- **What describes `temp/` stays today's.** `temp/` is left alone, so the rows about it must
+  match it: the trash and the temp scopes (storage), the sessions and their running jobs
+  (sessions). Each catalog class says so itself (`Catalog.carry_over(today)`), and gives up
+  what a backup can't know: a run that was `running` when the backup was made is one that
+  was cut short (runs). `ModuleSpec.catalog` names each module's class; a catalog no installed
+  module has is put back as it is, with a warning.
+- **The restore's own run** began in the history it replaces. A run whose row is gone when it
+  ends is written whole (`RunHistory`), so it is in the new one too.
+- **Nothing is deleted.** The level as it was is a backup like another: `toft backup list`
+  shows it (`replaced`), `toft backup restore NAME` brings it back, and only `toft backup
+  delete NAME` removes it; `prune` never counts or deletes it. So what was made since the
+  backup is there, not lost. It takes no more room than it did, and its runtimes go with it.
+- **Secrets.** `vault.restore_secrets`, for the backup module only, takes the export's bytes
+  as its value. With `dry_run` it only opens them (`EXPORT_NOT_DECRYPTED` for another
+  passphrase). It puts a secret back under its id when an active profile has that id, and
+  reports the entries with no such profile and the profiles left without a secret. A keyring
+  entry no restored profile has stays: the replaced level's profile still finds it.
+- **On another machine** nothing differs: the profiles come back with their ids, and the
+  secrets under them. Runtimes are rebuilt from `runtime.toml` when they are next used.
+- **A power cut** is not a kill: catalogs, manifests and journals are flushed to disk, other
+  files only by the system. A file it cost is found by its SHA-256 when it is restored.
 
 ## Notebooks *(owner)*
 
