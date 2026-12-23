@@ -28,7 +28,7 @@ from toft_pipeline.steps.shared import (
     sql_op,
     text_columns,
 )
-from toft_pipeline.steps.types import ONLY_NULLS, is_a, own_type, read, stripped, written
+from toft_pipeline.steps.types import ONLY_NULLS, is_a, own_type, read, said, stripped, written
 
 _ALL_TEXT = "All columns of text when left out."
 
@@ -158,13 +158,13 @@ def _fill_null(args: FillNullArgs, inputs: tuple[Input, ...]) -> Compiled:
             type_ = own_type(value)
         if not is_a(value, type_):
             raise bad_args(
-                f"{where}: {_word(value)} is no value of a {type_} column",
+                f"{where}: {_word(value)} is no value of a {said(type_)} column",
                 "Give a number for a column of numbers, true or false for a BOOLEAN one, and "
                 'text for any other: a date is "2026-03-01". Or `cast` the column first.',
             )
         error = parts.error(
             "VALUE_NOT_TAKEN",
-            f"{where}: the value is none a {type_} column can hold",
+            f"{where}: the value is none a {said(type_)} column can hold",
             "Give one of the column's type, with no more digits than it keeps, or `cast` the "
             "column first.",
         )

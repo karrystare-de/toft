@@ -17,7 +17,7 @@ import json
 import math
 import re
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -200,11 +200,12 @@ def parse_rules_toml(text: str, *, source: str) -> list[dict[str, Any]]:
     return json_safe(rules)
 
 
-def load_rules(rules: object) -> list[dict[str, Any]]:
+def load_rules(rules: object, *, stored: bool = False) -> list[dict[str, Any]]:
     """Validate `rules` (a non-empty list of rule tables) and return plain dicts with
     `level` filled in. No I/O. Every refusal is INVALID_RULES with a hint, naming the rule,
     but a bad `expect` expression's, which is EXPRESSION_INVALID (the allowed functions in
-    its hint)."""
+    its hint). `stored`: they were let through before, and mean what they meant
+    (`dsl.parse`)."""
     if not isinstance(rules, list) or not rules or not all(isinstance(r, Mapping) for r in rules):
         raise _invalid(
             "rules must be a non-empty list of rule tables",
@@ -213,12 +214,12 @@ def load_rules(rules: object) -> list[dict[str, Any]]:
         )
     valid = []
     for n, rule in enumerate(rules, 1):
-        _validate_rule(n, rule)
+        _validate_rule(n, rule, stored)
         valid.append({**rule, "level": str(RuleLevel(rule.get("level", RuleLevel.ERROR)))})
     return valid
 
 
-def _validate_rule(n: int, rule: Mapping[str, Any]) -> None:
+def _validate_rule(n: int, rule: Mapping[str, Any], stored: bool) -> None:
     kind = rule.get("type")
     if not isinstance(kind, str) or kind not in RULES:
         # the type given is not repeated: only the close type names are
@@ -257,7 +258,10 @@ def _validate_rule(n: int, rule: Mapping[str, Any]) -> None:
             "Use level = 'warn' for a rule "
             "that reports without failing, or leave level out for error.",
         )
-    _VALIDATE_FIELDS[kind](who, rule)
+    if kind is RuleType.EXPECT:
+        _validate_expect(who, rule, stored)
+    else:
+        _VALIDATE_FIELDS[kind](who, rule)
 
 
 def _text(who: str, rule: Mapping[str, Any], *fields: str) -> None:
@@ -358,10 +362,10 @@ def _validate_columns(who: str, rule: Mapping[str, Any]) -> None:
         )
 
 
-def _validate_expect(who: str, rule: Mapping[str, Any]) -> None:
+def _validate_expect(who: str, rule: Mapping[str, Any], stored: bool) -> None:
     _text(who, rule, "expr")
     try:  # syntax only: column names are matched to the table's when the rule compiles
-        variables = dsl.parse(rule["expr"]).variables
+        variables = dsl.parse(rule["expr"], stored=stored).variables
     except dsl.ExpressionError as exc:
         raise dsl.ExpressionError(f"{who}: {exc.message}", exc.hint or "") from None
     if variables:
@@ -381,7 +385,6 @@ _VALIDATE_FIELDS = {
     RuleType.SQL: _validate_sql,
     RuleType.ROW_COUNT: _validate_row_count,
     RuleType.COLUMNS: _validate_columns,
-    RuleType.EXPECT: _validate_expect,
 }
 
 
@@ -443,12 +446,16 @@ def compile_rule(
     if kind is RuleType.SQL:
         return _rows(without_end(rule["sql"]))
     if kind is RuleType.EXPECT:
-        # a rule has no variables (`_validate_expect`): the condition binds nothing
-        test = dsl.to_sql(rule["expr"], list(columns)).sql
+        test = _condition(rule, columns).sql
         return _rows(f"SELECT * FROM {src} WHERE NOT COALESCE({test}, false)")
     if kind is RuleType.ROW_COUNT:
         return Query(f"SELECT count(*) FROM {src}", (), QueryKind.COUNT)
     return Query("", (), QueryKind.SCHEMA)  # columns
+
+
+def _condition(rule: Mapping[str, Any], columns: Collection[str]) -> dsl.Compiled:
+    """An `expect` rule's: `load_rules` let it through, and a rule has no variables to bind."""
+    return dsl.to_sql(dsl.parse(rule["expr"], stored=True), columns)
 
 
 def _rows(sql: str, *binds: Any) -> Query:
@@ -700,7 +707,7 @@ def _driver_error(
     kind, sql = rule["type"], rule.get("sql", "")
     raises: tuple[RaisedError, ...] = ()
     if kind == "expect":
-        compiled = dsl.to_sql(rule["expr"], columns)
+        compiled = _condition(rule, columns)
         sql, raises = compiled.sql, compiled.raises
     name = type(exc).__name__
     if name in SQL_TEXT_ERRORS:

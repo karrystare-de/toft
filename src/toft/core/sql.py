@@ -69,7 +69,7 @@ _ONE_SELECT = (
 # DuckDB parses a PIVOT whose values it must find first as several statements (MULTI)
 _LIST_THE_VALUES = (
     "A PIVOT without IN (...) runs as more than one statement: list its values, as in "
-    "PIVOT sales.orders ON status IN ('open', 'paid') USING count(*). "
+    "PIVOT sales.orders ON status IN ('open' AS open, 'paid' AS paid) USING count(*). "
 )
 
 
@@ -167,17 +167,28 @@ def names_written(con: Statements, sql: str) -> frozenset[str]:
 
 
 def _names(tree: Any) -> Iterator[str]:
-    if isinstance(tree, dict):
-        if tree.get("class") == "CONSTANT":
-            yield from _names(tree.get("alias"))
-            return
-        for value in tree.values():
-            yield from _names(value)
-    elif isinstance(tree, list):
-        for value in tree:
-            yield from _names(value)
-    elif isinstance(tree, str):
-        yield tree
+    for part in _each(tree, into=_names_in):
+        if isinstance(part, str):
+            yield part
+
+
+def _names_in(part: dict[str, Any]) -> Iterable[Any]:
+    return [part.get("alias")] if part.get("class") == "CONSTANT" else part.values()
+
+
+def _each(
+    tree: Any, into: Callable[[dict[str, Any]], Iterable[Any]] = dict.values
+) -> Iterator[Any]:
+    """Every part of a serialized query, in no set order; of a mapping, those that `into` gives. No
+    recursion: a sum of 300 terms is as many deep."""
+    left = [tree]
+    while left:
+        part = left.pop()
+        yield part
+        if isinstance(part, dict):
+            left += into(part)
+        elif isinstance(part, list):
+            left += part
 
 
 def _serialized(con: Statements, sql: str) -> dict[str, Any]:
@@ -190,7 +201,15 @@ def _serialized(con: Statements, sql: str) -> dict[str, Any]:
         raise
     except Exception as exc:  # the driver's boundary: core cannot name its classes
         raise sql_error(exc, sql) from None
-    return json.loads(rows[0][0]) if rows else {"error": True}
+    try:
+        return json.loads(rows[0][0]) if rows else {"error": True}
+    except RecursionError:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            SQL_ERROR,
+            "the query is nested too deeply to read",
+            "Write it with fewer nested calls, brackets and terms, such as in two queries.",
+        ) from None
 
 
 def _refuse_changes(con: Statements, sql: str, code: str) -> None:
@@ -220,15 +239,10 @@ def _refuse_changes(con: Statements, sql: str, code: str) -> None:
 def _parts(tree: Any) -> Iterator[str]:
     """Every query part's kind (`SELECT_NODE`, `INSERT_QUERY_NODE`, ...) anywhere in the
     serialized query: a subquery's and a CTE's too."""
-    if isinstance(tree, dict):
-        kind = tree.get("type")
+    for part in _each(tree):
+        kind = part.get("type") if isinstance(part, dict) else None
         if isinstance(kind, str) and kind.endswith("_NODE"):
             yield kind
-        for value in tree.values():
-            yield from _parts(value)
-    elif isinstance(tree, list):
-        for value in tree:
-            yield from _parts(value)
 
 
 @dataclass(frozen=True)

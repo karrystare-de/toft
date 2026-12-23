@@ -29,7 +29,7 @@ from toft_pipeline.steps.shared import (
     same_columns,
     sql_op,
 )
-from toft_pipeline.steps.types import cast_to, goes
+from toft_pipeline.steps.types import cast_to, goes, said
 
 _ONE = 'columns=["id"]'
 _FREE_IT = "Give it another name, or drop or rename the other column first."
@@ -253,7 +253,7 @@ def _cast(args: CastArgs, inputs: tuple[Input, ...]) -> Compiled:
         assert made_ is not None  # as `CastArgs` says
         if not goes(held, made_):
             raise bad_args(
-                f"{where}: {held} can't be made {made_}",
+                f"{where}: {said(held)} can't be made {made_}",
                 "No value of the one is one of the other. Leave the column out, or make the "
                 "value with an expression in an `add` step.",
             )

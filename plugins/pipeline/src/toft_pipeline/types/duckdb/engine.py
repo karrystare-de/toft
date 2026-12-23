@@ -36,6 +36,7 @@ from toft.core.sql import (
     single_select,
     sql_error,
 )
+from toft_pipeline._common import views
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -121,7 +122,7 @@ class StepFiles:
             for step, source in sources.items():
                 ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
             for view, step in by_place.items():
-                if view not in sources:  # a step called so is itself
+                if view not in sources:  # a step called so is that input (`validation`)
                     ran(con, f"CREATE VIEW {ident(view)} AS SELECT * FROM {ident(step)}")
             columns_of(con, query, bound)
             _, copied = ran(con, copy, bound, query.raises)
@@ -148,12 +149,6 @@ class StepFiles:
         return (self._folder / self._files[step]).os_path_to_read()
 
 
-def views(count: int) -> list[str]:
-    """What the `count` inputs of a step are called in its SQL by their place, wherever they are:
-    `input` when there is one, else `input_1`, `input_2` and so on."""
-    return ["input"] if count == 1 else [f"input_{n}" for n in range(1, count + 1)]
-
-
 def _read(file: Path) -> str:
     return f"read_parquet({literal(str(file))})"
 
@@ -177,7 +172,8 @@ def columns_of(
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "COLUMN_NOT_WRITTEN",
-                f"it makes the column `{name}` ({made[name]}), which a step's file can't keep",
+                # the kind alone: the whole type may have texts of the query's in it, an ENUM's
+                f"it makes the column `{name}` ({kind.id.upper()}), which a step's file can't keep",
                 "Make it text in the step, such as a::VARCHAR, or a number, such as epoch(a) of "
                 "an INTERVAL.",
             )

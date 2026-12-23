@@ -56,6 +56,13 @@ def alike(types: Iterable[str]) -> bool:
     return len(kinds) < 2 or kinds <= NUMBERS
 
 
+def said(type_: str) -> str:
+    """`type_` as a message says it: with no names of a struct's fields, which a person wrote."""
+    outer = type_.partition("(")[0]
+    inner = "" if outer == "DECIMAL" else "[]" if type_.endswith("]") and "(" in type_ else ""
+    return type_ if outer == "DECIMAL" else outer + inner
+
+
 def comparable(one: str, other: str) -> bool:
     """Whether a value of the one can equal one of the other as they are: '01' is no 1, and a
     DOUBLE holds only some 15 digits of a whole number."""

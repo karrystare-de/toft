@@ -32,6 +32,28 @@ def too_big() -> HandlerError:
     )
 
 
+def views(count: int) -> list[str]:
+    """What the `count` inputs of a step are called in its SQL by their place, wherever they are:
+    `input` when there is one, else `input_1`, `input_2` and so on."""
+    return ["input"] if count == 1 else [f"input_{n}" for n in range(1, count + 1)]
+
+
+NOT_UNICODE = "holds text that is not Unicode (a lone surrogate)"
+WRITE_AGAIN = (
+    "Write the text again: a character in it was cut in half, or a file's name was read as the "
+    "wrong encoding."
+)
+
+
+def is_text(text: str) -> bool:
+    """Whether every character of it is one: half of a pair is in no file and no DuckDB."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def is_name(text: str) -> bool:
     """Whether `text` may be said in a message: a name by the rule, and no token's shape."""
     return NAME.fullmatch(text) is not None and not holds_unmistakable_credential(text)
@@ -55,6 +77,12 @@ def expression_at(place: str) -> Iterator[None]:
 def entries(value: Any) -> Iterable[tuple[str | None, Any]]:
     """A mapping's keys with their items, or a list's items, each with None."""
     return value.items() if isinstance(value, Mapping) else ((None, item) for item in value)
+
+
+def all_unicode(value: Any) -> bool:
+    """Whether every text that `value`, a list or a mapping, holds at any depth is one (`is_text`),
+    keys too."""
+    return all(is_text(t) for pair in inside(value) for t in pair if isinstance(t, str))
 
 
 def inside(value: Any) -> Iterator[tuple[str | None, Any]]:

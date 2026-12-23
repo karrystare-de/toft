@@ -17,8 +17,9 @@ from toft.core.dsl import Compiled, VariableKind, to_sql
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.core.sql import RaisedError, ident
-from toft_pipeline._common import expression_at, place_of
+from toft_pipeline._common import expression_at, is_text, place_of
 from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
+from toft_pipeline.steps.types import said
 
 _SHOWN = 20  # the most columns a hint lists
 ITS_INPUT = "its input"
@@ -141,16 +142,7 @@ def refuse_odd_number(where: str, value: object) -> None:
 
 def is_column_name(name: str) -> bool:
     """Whether a column can be called `name`: it shows, and a file can hold it."""
-    return bool(name.strip()) and "\0" not in name and _is_text(name)
-
-
-def _is_text(name: str) -> bool:
-    """Whether every character of it is one: half of a pair is in no file."""
-    try:
-        name.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
+    return bool(name.strip()) and "\0" not in name and is_text(name)
 
 
 # the hint of a new column that has another's name, but for its case
@@ -177,7 +169,8 @@ def text_columns(arg: str, names: Sequence[str] | None, rows: Input) -> list[str
     for n, name in enumerate(names, 1):
         if rows.columns[name] != "VARCHAR":
             raise bad_args(
-                f"column {n} of `{arg}` holds {rows.columns[name]}, and this step works on text",
+                f"column {n} of `{arg}` holds {said(rows.columns[name])}, and this step works on "
+                "text",
                 "Leave it out, or make it text in a `cast` step before this one.",
             )
     return list(names)

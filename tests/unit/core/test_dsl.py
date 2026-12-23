@@ -393,7 +393,8 @@ def test_what_a_calculation_may_raise_comes_with_it_naming_its_place():
     assert all(f"error('{r.message}')" in made.sql and r.hint for r in made.raises)
     assert "safe_divide(a, b)" in made.raises[0].hint
     assert [r.message for r in to_sql("AMT + 1", COLUMNS).raises] == [
-        "a result is too large for its type"
+        "a calculation adds lists",
+        "a result is too large for its type",
     ]
     assert to_sql("round(AMT) > 1", COLUMNS).raises == ()
 
@@ -404,16 +405,15 @@ def test_what_a_calculation_may_raise_comes_with_it_naming_its_place():
         ("0.1", "0.1"),
         ("2.50", "2.5"),
         ("1e6", "1000000.0"),
-        ("1e16", "10000000000000000.0"),  # Python writes 1e+16, which is a DOUBLE to DuckDB
-        ("0.00001", "0.00001"),  # and this as 1e-05
-        ("-1e-05", "-0.00001"),
-        ("1e300", "1e+300"),  # no decimal has so many digits
-        ("1e-300", "1e-300"),
+        ("1e16", "1e+16"),  # a DOUBLE to DuckDB, as is any number with an e
+        ("0.0001", "0.0001"),
+        ("0.00001", "1e-05"),
+        ("-1e-20", "-1e-20"),
         ("7", "7"),
         ("1_000", "1000"),
     ],
 )
-def test_a_number_with_a_point_is_a_decimal_as_long_as_one_holds_it(written, want):
+def test_a_number_is_written_as_python_writes_it(written, want):
     assert sql(written) == want
 
 

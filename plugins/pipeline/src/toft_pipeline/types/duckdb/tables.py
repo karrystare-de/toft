@@ -23,6 +23,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
 from toft.core.rules import Verdict, evaluate
 from toft.core.sql import Stoppable, ident, sandboxed, sql_error
+from toft_pipeline._common import views
 from toft_pipeline.ops import Check, Input
 from toft_pipeline.types.duckdb import engine
 
@@ -51,7 +52,7 @@ _MORE_MEMORY = (
 
 @contextmanager
 def opened(tables: Sequence[pa.Table], *, memory_bytes: int, threads: int) -> Iterator[Tables]:
-    """`tables` as the views a step's SELECT reads, called as `engine.views` says. DuckDB is
+    """`tables` as the views a step's SELECT reads, called as `views` says. DuckDB is
     closed when the block ends."""
     with needs("duckdb", "a direct function cannot run", engine.IN_MAIN_OR_A_RUNTIME):
         import duckdb
@@ -59,7 +60,7 @@ def opened(tables: Sequence[pa.Table], *, memory_bytes: int, threads: int) -> It
         **engine.limited(memory_bytes, threads),
         "arrow_lossless_conversion": "true",  # else a UUID and JSON come out as plain text
     }
-    names = engine.views(len(tables))
+    names = views(len(tables))
     with closing(sandboxed(lambda: duckdb.connect(config=limits), None)) as con:
         yield Tables(con, dict(zip(names, map(read_back, tables), strict=True)))
 

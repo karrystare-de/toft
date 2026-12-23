@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from toft.core.tenant import toft_home
+from toft_pipeline.document import PipelineDocument
 
 from .conftest import ok, refused
 from .running import Look, Numbers, chain, orders, run, run_over
@@ -52,7 +53,8 @@ def test_sql_reads_several_inputs_by_their_place(lakes):
 
 
 def test_sql_reads_each_input_by_its_step_s_id(lakes):
-    """And a step that is called `input`, or `input_1`, is that step."""
+    """And a step that is called `input` is that step, but none may be called what the SQL calls
+    another input by its place: it would read other rows in a run than in a direct function."""
     steps = [
         {"id": "orders", "op": "lake", "args": {"table": "sales.orders"}, "inputs": []},
         {"id": "input_1", "op": "limit", "args": {"n": 1}, "inputs": ["orders"]},
@@ -69,8 +71,13 @@ def test_sql_reads_each_input_by_its_step_s_id(lakes):
     assert rows("select * from input", "input_1") == 1
     assert rows("select * from input", "input") == 2
     assert rows("select * from input", "orders", "input") == 2
-    assert rows("select * from input_1", "orders", "input_1") == 1
-    assert rows("select * from input_2", "orders", "input_1") == 1
+    assert rows("select * from input_1", "input_1", "orders") == 1
+    assert rows("select * from input_2", "input_1", "orders") == everything
+    query = {"query": "select * from input_1"}
+    step = {"id": "q", "op": "sql", "args": query, "inputs": ["orders", "input_1"]}
+    error = refusal(PipelineDocument.from_dict(chain(*steps, step)).validate)
+    assert "its input 2 is the step `input_1`, and that is what its SQL calls" in error.message
+    assert "Give the step `input_1` another id." in error.hint
 
 
 # -- what is no SELECT over the inputs ---------------------------------------------------------
@@ -192,6 +199,22 @@ def test_a_literal_of_the_query_is_in_no_error_and_no_record(lakes):
         log = lakes.dispatch("runs.log", run_id=res.run_id)
         kept = [res.to_dict(), json.loads(json.dumps(dict(shown))), log.to_dict()]
         assert SECRET not in json.dumps(kept), query
+
+
+def test_a_column_no_file_keeps_is_told_without_the_texts_of_its_type(lakes):
+    query = f"select {{'{SECRET}': region::enum('n', 's', '{SECRET}'), 'i': interval 1 day}} as a"
+    for error in both_refuse(lakes, ORDERS, "sql", query=query + " from input"):
+        assert error.code == "COLUMN_NOT_WRITTEN" and "`a` (STRUCT)" in error.message
+
+
+def test_a_type_is_told_without_the_names_in_it(lakes):
+    struct = pa.table({"a": [{SECRET: 1}], "b": ["x"]})
+    calls = [
+        *both_refuse(lakes, struct, "fill_null", columns={"a": "x"}),
+        *both_refuse(lakes, struct, "trim", columns=["a"]),
+        *both_refuse(lakes, [struct, pa.table({"b": ["x"], "a": ["x"]})], "union"),
+    ]
+    assert all("STRUCT" in error.message for error in calls)
 
 
 # -- names -------------------------------------------------------------------------------------

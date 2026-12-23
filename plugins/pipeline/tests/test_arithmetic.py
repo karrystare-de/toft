@@ -84,8 +84,12 @@ def worked(con: Any, expr: str, variables: dict[str, Any] | None = None) -> tupl
         # a DOUBLE beside anything
         ("d * 2", 3.0, "DOUBLE"),
         ("d + 0.1", 1.6, "DOUBLE"),
+        ("price * 0.00001", 0.0001, "DOUBLE"),  # which Python writes with an e
         ("d * price", 15.0, "DOUBLE"),
         ("f * 2", 3.0, "FLOAT"),
+        ("f / 2", 0.75, "FLOAT"),
+        ("f * price", 15.0, "FLOAT"),
+        ("f * d", 2.25, "DOUBLE"),
         # signed and unsigned: a type that holds both
         ("u32 - n", 2, "BIGINT"),
         ("u32 - 5", 0, "UINTEGER"),
@@ -129,7 +133,7 @@ def test_the_value_and_the_type(con, expr, value, kind):
     ("expr", "want"),
     [
         ("nan + 1", nan), ("inf + 1", inf), ("inf - inf", nan), ("-inf", -inf), ("inf / 2", inf),
-        ("seven / inf", 0.0), ("inf * 10 + big", inf),
+        ("seven / inf", 0.0), ("inf * 10 + big", inf), ("big * 10 + nan", nan),
     ],
 )  # fmt: skip
 def test_what_was_infinite_or_nan_before_stays_so(con, expr, want):
@@ -186,6 +190,10 @@ def test_a_division_by_zero_is_an_error_that_names_its_place(con, expr):
         ("bigf * 10", "3e"),
         ("day + 2147483647", "2026"),
         ("round(big) * 10", "1e"),
+        # beside NaN and infinity too: a whole number or a decimal has no such value to be
+        ("i64 + 1 + nan", "9223372036854775807"),
+        ("i64 + 1 + inf", "9223372036854775807"),
+        ("dear * dear * dear - inf", "999999999999"),
     ],
 )
 def test_an_overflow_is_an_error_with_no_value_in_it(con, expr, held):
@@ -237,6 +245,16 @@ def test_other_types_are_refused_by_their_names_with_the_way_out(con, expr, type
         assert way in e.value.hint
 
 
+@pytest.mark.parametrize("expr", ["listed + listed", "listed + None", "1 + len(listed + listed)"])
+def test_lists_are_not_added(con, expr):
+    """DuckDB's `+` joins them."""
+    with pytest.raises(HandlerError) as e:
+        worked(con, expr)
+    assert e.value.code == "EXPRESSION_INVALID" and "`columns`, `x`: " in e.value.message
+    assert "concat(a, b)" in e.value.hint
+    assert worked(con, "len(concat(listed, listed))") == (2, "BIGINT")
+
+
 @pytest.mark.parametrize(("value", "want"), [(2, 14), (0.5, 3.5), (None, None)])
 def test_a_variable_is_a_number_of_its_value_s_kind(con, value, want):
     assert worked(con, "seven * :rate", {"rate": value})[0] == want
@@ -258,6 +276,22 @@ def test_one_row_that_fails_fails_the_rest_and_no_row_does_not(con):
 
     with pytest.raises(duckdb.InvalidInputException):
         con.execute(f"SELECT {made.sql} FROM many").fetchall()
+
+
+@pytest.mark.parametrize("terms", [330, 480, 900, 5000])
+def test_a_sum_of_any_length_is_worked_out_or_refused(con, terms):
+    try:
+        assert worked(con, " + ".join(["seven"] * terms)) == (7 * terms, "BIGINT")
+    except HandlerError as e:
+        assert terms > 330 and e.code in ("EXPRESSION_INVALID", "SQL_ERROR") and "deep" in e.message
+
+
+@pytest.mark.parametrize("deep", [60, 100, 150, 400])
+def test_nested_divisions_are_worked_out_or_refused(con, deep):
+    try:
+        assert worked(con, "seven / (" * deep + "seven" + ")" * deep)[0] in (1.0, 7.0)
+    except HandlerError as e:
+        assert deep > 60 and "nested" in e.message and e.hint
 
 
 def test_long_and_nested_calculations_run_in_time(con):

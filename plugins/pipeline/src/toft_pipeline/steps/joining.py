@@ -39,6 +39,7 @@ from toft_pipeline.steps.types import (
     fitted,
     own_type,
     read,
+    said,
     written,
 )
 
@@ -49,7 +50,7 @@ def _refuse_other_kinds(where: str, one: str, other: str) -> None:
     """Refuse two columns whose values DuckDB would compare only by casting one side."""
     if not comparable(one, other):
         raise bad_args(
-            f"{where} compares {one} with {other}",
+            f"{where} compares {said(one)} with {said(other)}",
             "Make both one type in a `cast` step before this one.",
         )
 
@@ -256,7 +257,7 @@ def _refuse_other_types(name: str, types: Sequence[str]) -> None:
     held = [type_ for type_ in types if type_ != ONLY_NULLS]
     other = next(type_ for type_ in held if not alike([held[0], type_]))
     raise bad_args(
-        f"a column is {held[0]} in one input and {other} in another",
+        f"a column is {said(held[0])} in one input and {said(other)} in another",
         f"The column is `{name}`. Make it one type in a `cast` step before this one.",
     )
 
@@ -378,7 +379,8 @@ def _lookup(args: LookupArgs, inputs: tuple[Input, ...]) -> Compiled:
         "toft pipeline: a lookup has more than one entry for a source key",
         "Leave one row of each key in the table, with a `dedupe` step before this one."
         if args.mapping is None
-        else f"Two keys of `mapping` are one as {type_}, such as 1 and 01: leave one of them out.",
+        else f"Two keys of `mapping` are one as {said(type_)}, such as 1 and 01: leave one of "
+        "them out.",
     )
     looked = f"{a}.{ident(args.column)}"
     equal = " = ".join(as_keys([looked, f"{b}.k"], [type_, held]))
@@ -411,14 +413,14 @@ def _table_of(mapping: _Mapping, type_: str, parts: Parts) -> str:
     keys = [written(key, type_) for key in mapping]
     if None in keys:
         n = keys.index(None) + 1
-        raise bad_args(f"`mapping`, entry {n}: {_NO_KEY.format(type_)}", _WRITE_KEYS)
+        raise bad_args(f"`mapping`, entry {n}: {_NO_KEY.format(said(type_))}", _WRITE_KEYS)
     entries = (
         f"SELECT unnest([{_listed(keys)}]) AS key, "
         f"unnest(CAST([{_listed(mapping.values())}] AS {_value_type(mapping)}[])) AS value"
     )
     if type_ in ("VARCHAR", ONLY_NULLS):
         return f"({entries})"
-    error = parts.error("KEY_NOT_TAKEN", f"`mapping`: {_NO_KEY.format(type_)}", _WRITE_KEYS)
+    error = parts.error("KEY_NOT_TAKEN", f"`mapping`: {_NO_KEY.format(said(type_))}", _WRITE_KEYS)
     key = f"coalesce({read('key', type_)}, {error})"
     return f"(SELECT {key} AS key, value FROM ({entries}))"
 

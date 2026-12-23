@@ -171,9 +171,9 @@ refused, and nothing is overwritten that you didn't name.
 | Step | Args | What it does |
 |---|---|---|
 | `filter` | `expr` | Keeps the rows for which the expression is true. A comparison with a null, or with a variable that is null, is not true: `amount > :least` keeps no row when `least` is null. Write `:least == None or amount > :least` to keep them all then. |
-| `sort` | `by`, `descending` | Puts the rows in order; `descending` is one for all, or a list with one for each column. A null comes last either way, and rows that tie stay as they stood. |
+| `sort` | `by`, `descending` | Puts the rows in order; `descending` is one for all, or a list with one for each column. A null comes last either way, NaN is higher than any other number, and rows that tie stay as they stood. |
 | `limit` | `n` | Keeps the first rows, in the order they come in. |
-| `top_n` | `n`, `by`, `per` | Keeps the rows with the highest values, highest first, of all rows or of each group of `per`. A null is lower than any value, and of rows that tie the one that came in first is kept. |
+| `top_n` | `n`, `by`, `per` | Keeps the rows with the highest values, highest first, of all rows or of each group of `per`. A null is lower than any value and NaN higher than any other number, and of rows that tie the one that came in first is kept. |
 | `sample` | `n` or `fraction`, `seed` | Keeps some rows at random, in the order they came in: `n` exactly, or about that `fraction`. The same input and `seed` give the same rows, with one version of DuckDB. |
 
 ```pycon
@@ -230,13 +230,14 @@ refused, and nothing is overwritten that you didn't name.
 - **A lookup fails on a key it has no entry for:** `LOOKUP_MISSING`, "toft pipeline: a lookup has
   no entry for a source key". The key is never said. `on_missing="null"` gives such a row null, and
   a `filter` then shows which they are. A key that is in the second input twice fails too
-  (`LOOKUP_KEY_TWICE`), once a row looks it up.
+  (`LOOKUP_KEY_TWICE`), once a row looks it up. So do two keys of a `mapping` that are one in the
+  column's type, as `"1"` and `"01"` are for a whole number.
 
 *Your own SQL.*
 
 | Step | Args | What it does |
 |---|---|---|
-| `sql` | `query` | Runs one `SELECT` in DuckDB's SQL. It reads its input as `input`; several as `input_1`, `input_2`. In a pipeline each has the name of its step too. |
+| `sql` | `query` | Runs one `SELECT` in DuckDB's SQL. It reads its input as `input`; several as `input_1`, `input_2`. In a pipeline each has the name of its step too; a step called `input_2` can't be its first input. |
 
 ```pycon
 >>> pl.sql(
@@ -249,11 +250,11 @@ refused, and nothing is overwritten that you didn't name.
   `SELECT` is `READ_ONLY_SQL`. DuckDB reads the query when the step runs, not when the pipeline is
   saved.
 - **Give each column that is calculated a name:** `count(*) AS orders`. One without is
-  `COLUMN_NOT_NAMED`: DuckDB would call it by its text, with the values written in it, and a
+  `COLUMN_NOT_NAMED`, `select count(*) from input` too: DuckDB would call it by its text, with the values written in it, and a
   column's name goes to run history and to the lake.
 - **It takes no variable yet.** End it with `ORDER BY` when the order of the rows matters.
 
-*Tests of the rows.*
+*Checks.*
 
 | Step | Args | What it does |
 |---|---|---|

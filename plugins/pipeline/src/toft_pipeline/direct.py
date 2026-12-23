@@ -21,7 +21,7 @@ from toft.core.dsl import parse
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
 from toft.core.rules import VERDICT_COLUMNS
-from toft_pipeline._common import expression_at
+from toft_pipeline._common import NOT_UNICODE, WRITE_AGAIN, all_unicode, expression_at
 from toft_pipeline.builder import Handle, Operations, Pipeline, is_input
 from toft_pipeline.calls import (
     Holds,
@@ -114,6 +114,9 @@ def _run(op: Op, asked: OpCall, config: PipelineConfig, operations: Operations) 
     tables = [_table(op, n, given) for n, given in enumerate(asked.inputs, 1)]
     refuse_count(op, len(tables), _ON_TABLES)
     args = read_args(op, asked.args)
+    for name, value in asked.args.items():
+        if not all_unicode([value]):  # as no pipeline holds one
+            raise bad_call(f"`{name}` {NOT_UNICODE}", WRITE_AGAIN)
     _refuse_variables(op, asked.args)
     from toft_pipeline.types.duckdb import tables as memory
 

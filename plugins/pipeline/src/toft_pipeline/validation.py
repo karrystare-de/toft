@@ -37,6 +37,7 @@ from toft_pipeline._common import (
     place_of,
     refused,
     too_big,
+    views,
 )
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 
@@ -186,6 +187,7 @@ class _StepValidator:
         """The columns of the step's output, from its inputs' columns, once nothing in the
         step is refused."""
         self._refuse_input_count(len(inputs))
+        self._refuse_hidden_input()
         self._refuse_banned()
         args = self._read_args()
         self._refuse_credentials()
@@ -220,6 +222,18 @@ class _StepValidator:
             f"it takes {takes(self.op)}, and has {count:,}",
             "`inputs` lists the ids of the steps whose rows it takes.",
         )
+
+    def _refuse_hidden_input(self) -> None:
+        """Refuse an input whose id is what a person's SQL calls another one by its place: the
+        same SQL would read other rows here than in a direct function."""
+        by_place = [] if self.op.sql is None else views(len(self.step.inputs))
+        for n, step in enumerate(self.step.inputs):
+            if step in by_place and by_place.index(step) != n:
+                raise self._refused(
+                    f"its input {n + 1} is the step `{step}`, and that is what its SQL calls "
+                    f"input {by_place.index(step) + 1}",
+                    f"Give the step `{step}` another id.",
+                )
 
     def _read_args(self) -> Params:
         """The step's args as its op declares them; what is wrong with them all at once."""

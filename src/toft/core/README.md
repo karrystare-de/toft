@@ -831,7 +831,8 @@ print(paid.sql)  # ((upper(trim("status")) IN ('OPEN', 'PAID')) AND ("amount" >=
 - text (`'paid'`), a number (`12`, `-2.5`, `1e6`) or `None`, which is SQL's NULL. There is no
   `True` or `False`: a boolean column alone, or a comparison, is a condition. A number with
   more digits than it would keep is refused: `cast('0.12345678901234567890', 'decimal(38,20)')`
-  keeps them all;
+  keeps them all. In a contract that is stored already it is read as it always was, as Python's
+  nearest number (`stored=True`);
 - a variable, `:since` (see "Variables" below);
 - a call to one of the functions below, with positional arguments only (`round(amount, 2)`);
 - a calculation with `+`, `-`, `*` and `/`, or `-` before a value (`price * qty - discount`), in
@@ -867,22 +868,26 @@ a date gives a timestamp, for one.
 
 `+ - * /` *(owner, 2026-12-23)* bind as they do in Python and in school: `a - (b - c)` and
 `a - b - c` are two calculations. The types are DuckDB's, and what goes wrong is an error, never
-another number:
+another number. A call gives what DuckDB gives, so `cast('2026-03-01 11:30 PM', 'timestamp')`
+drops the `PM`, and an offset too: use a pipeline's `cast` step for text like it.
 
 | Calculation | What it gives |
 |---|---|
 | whole number `+ - *` whole number | exact, in the wider of the two types: `id + 1` stays a BIGINT. Two literals are INTEGERs. |
 | anything `/` anything | a DOUBLE: `7 / 2` is 3.5, never 3. It keeps some 15 digits, of a decimal and a long whole number too: round what you compare. |
 | decimal `+ - *` decimal or whole number | an exact decimal: `price * qty` has the digits after the point of both. |
-| a number written with a point, `0.1` | a decimal, exactly one tenth. Beside a DOUBLE it is one: `d + 0.1`. One that takes over 38 digits (`1e300`) is a DOUBLE. |
-| DOUBLE with anything | a DOUBLE. NaN and infinity that are in the data stay what they are. |
+| a number written with a point, `0.1` | a decimal, exactly one tenth. Beside a DOUBLE it is one: `d + 0.1`. |
+| a number under 0.0001, or of 10^16 and up with a point or an `e` (`1e-20`, `0.00001`, `1e16`) | a DOUBLE, some 15 digits. |
+| DOUBLE with anything | a DOUBLE. NaN and infinity that are in the data stay what they are: `nan + 1` is NaN, and a DOUBLE too large beside one is no error. |
+| FLOAT with anything but a DOUBLE | a FLOAT, some 7 digits: `f + 0.1`, `f / 3` and a FLOAT with a decimal too. `cast(f, 'double')` first keeps 15. |
 | unsigned with signed | a type that holds both; for a UBIGINT that is a HUGEINT, which a file of a pipeline's step holds as a DOUBLE. Cast one side to keep every digit. |
-| date `+` or `-` a whole number | the date so many days later or earlier. The number is an INTEGER: `day + cast(n, 'integer')` for a BIGINT. |
+| date `+` or `-` a whole number | the date so many days later or earlier. The number is an INTEGER: `day + cast(n, 'integer')` for a BIGINT. A date `+` a time is the timestamp. |
 | date `-` date | the days between them, a BIGINT. |
 | timestamp `-` timestamp | an interval, which no table keeps: `extract('epoch', b - a)`, or `date_diff`. |
-| null on either side | null, whatever the other side is: `None / 0` too. |
-| text, a boolean, a list, date `+` date | refused, by the types' names: `concat(a, b)` joins text, `case(paid, 1, 0)` counts a condition, and `date_add` moves a timestamp. |
-| `/` by zero | the error `DIVISION_BY_ZERO`. `x / 0` as it is written is refused before that. `safe_divide(a, b)` gives null there. |
+| null on either side | null, whatever the other side is: `a / b` too, with `a` null and `b` 0. |
+| text, a boolean, date `+` date | refused, by the types' names: `concat(a, b)` joins text, `case(paid, 1, 0)` counts a condition, and `date_add` moves a timestamp. |
+| a list | refused. DuckDB's `+` joins two: `concat(a, b)` does. |
+| `/` by zero | the error `DIVISION_BY_ZERO`. `x / 0` as it is written is refused before that (`EXPRESSION_INVALID`), `None / 0` too. `safe_divide(a, b)` gives null there. A divisor that is a calculation is worked out first, so its own error comes even when `a` is null: `a / (b / c)` with `c` 0. |
 | too large for its type | the error `NUMBER_OVERFLOW`, for a whole number, a decimal, a date and a DOUBLE alike: `100 + 100` of two TINYINTs, `5 - 6` of two unsigned ones. Cast a side first: `cast(a, 'bigint') * b`. |
 
 Both errors say where the expression stands (a step's arg, a rule's place) and never a value. One

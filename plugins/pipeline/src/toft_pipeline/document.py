@@ -22,7 +22,6 @@ import hashlib
 import heapq
 import json
 import math
-import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -34,13 +33,22 @@ from toft.core.config import fix_hint, matches_type, mismatch
 from toft.core.errors import HandlerError, did_you_mean
 from toft.core.names import is_reserved
 from toft.core.params import MAX_NESTING, nested_too_deep
-from toft_pipeline._common import MAX_DOCUMENT_BYTES, WHERE, inside, is_name, refused, too_big
+from toft_pipeline._common import (
+    MAX_DOCUMENT_BYTES,
+    NOT_UNICODE,
+    WHERE,
+    WRITE_AGAIN,
+    all_unicode,
+    inside,
+    is_name,
+    refused,
+    too_big,
+)
 from toft_pipeline.ops import NAME_RULE
 from toft_pipeline.validation import validate
 
 PIPELINE_SCHEMA_VERSION = 1
 MAX_DIGITS = 38  # a whole number's: DuckDB's widest decimal, so no column holds more
-_LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 _SHOWN_STEPS = 5  # of a cycle, in a message
 _SHAPE = (
     f"A pipeline document is an object with schema_version ({PIPELINE_SCHEMA_VERSION}), name "
@@ -342,13 +350,9 @@ def _refuse_unkept(value: Any, what: str, around: int = 0) -> None:
         refuse_not_json(value, what)
     except HandlerError as exc:
         raise refused(exc.message, exc.hint or _SHAPE) from None
-    for key, item in inside([value]):
-        if any(isinstance(text, str) and _LONE_SURROGATE.search(text) for text in (key, item)):
-            raise refused(
-                f"{what} holds text that is not Unicode (a lone surrogate)",
-                "Write the text again: a character in it was cut in half, or a file's name was "
-                "read as the wrong encoding.",
-            )
+    if not all_unicode([value]):
+        raise refused(f"{what} {NOT_UNICODE}", WRITE_AGAIN)
+    for _, item in inside([value]):
         if isinstance(item, int) and abs(item) >= 10**MAX_DIGITS:
             raise _too_many_digits(what)
 

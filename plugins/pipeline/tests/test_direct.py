@@ -52,6 +52,28 @@ def test_it_takes_a_record_batch_and_an_arg_by_its_name(lakes):
     assert lakes.pipeline.filter(batch, expr="a > 1").to_pydict() == {"a": [2]}
 
 
+HALF = "\ud800"  # one of the two characters an emoji is in UTF-16
+
+
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("fill_null", {"columns": {"b": HALF}}),
+        ("fill_null", {"columns": {HALF: "x"}}),
+        ("lookup", {"column": "b", "mapping": {HALF: "x"}}),
+        ("lookup", {"column": "b", "mapping": {"x": HALF}}),
+        ("sql", {"query": f"select '{HALF}' as a from input"}),
+        ("map", {"columns": {"b": f"concat(b, '{HALF}')"}}),
+        ("trim", {"columns": [HALF]}),
+    ],
+)
+def test_text_that_is_not_unicode_is_refused_as_a_pipeline_refuses_it(lakes, op, args):
+    direct, ran = both_refuse(lakes, pa.table({"b": ["x"]}), op, **args)
+    assert (direct.code, ran.code) == ("INVALID_PARAMS", "INVALID_PIPELINE")
+    for error in (direct, ran):
+        assert "not Unicode (a lone surrogate)" in error.message and "cut in half" in error.hint
+
+
 # -- the same rows as a run -----------------------------------------------------------------------
 
 AT = [0, 1, -1, 1_700_000_000_123_456_789, None]

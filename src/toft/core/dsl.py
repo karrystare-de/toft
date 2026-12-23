@@ -357,10 +357,12 @@ def _too_deep() -> ExpressionError:
 
 
 @_not_too_deep
-def parse(expr: str) -> Expression:
+def parse(expr: str, *, stored: bool = False) -> Expression:
     """`expr` read, refused unless its syntax is the language's. Column and variable names
-    are matched later (`to_sql`)."""
-    expression = _read(expr)
+    are matched later (`to_sql`). `stored`: it was let through before, by this toft or an older
+    one, and means what it meant then: a number with more digits than Python keeps of it, which
+    is refused in new text, is read as it always was."""
+    expression = _read(expr, stored)
     _Reader(expression).accept(expression.tree)
     return expression
 
@@ -382,7 +384,7 @@ def to_sql(
     return _Compiler(expression, frozenset(columns), kinds, place).compiled()
 
 
-def _read(expr: object) -> Expression:
+def _read(expr: object, stored: bool) -> Expression:
     if not isinstance(expr, str) or not expr.strip():
         raise ExpressionError("the expression must be non-empty text", _SHAPE_HINT)
     # Python reads \r\n and \r as \n in source; the marks count lines as it does
@@ -390,7 +392,8 @@ def _read(expr: object) -> Expression:
     tokens = _tokens(text)
     source, marks = _mark_variables(text, tokens)
     _refuse_look_alikes(tokens)
-    _refuse_lost_digits(tokens)
+    if not stored:
+        _refuse_lost_digits(tokens)
     try:
         tree = ast.parse(source, mode="eval").body
     except SyntaxError as exc:
@@ -701,25 +704,6 @@ _WIDER = (
 )
 
 
-def literal_of(value: str | int | float | bool | None) -> str:
-    """A value a person gave as DuckDB reads it: a text, a number with every digit it is written
-    with (`_number`), TRUE or FALSE, or NULL. The number is finite."""
-    if value is None or isinstance(value, bool):
-        return "NULL" if value is None else str(value).upper()
-    return literal(value) if isinstance(value, str) else _number(value)
-
-
-def _number(value: int | float) -> str:
-    """A number as DuckDB reads it: a whole one, or a DECIMAL with every digit as it is written.
-    Only one that no DECIMAL holds is written with an exponent, which makes it a DOUBLE."""
-    if isinstance(value, int):
-        return str(value)
-    digits = format(Decimal(repr(value)), "f")
-    if "." not in digits:
-        digits += ".0"
-    return digits if len(digits) <= _WIDEST_DECIMAL + 1 else repr(value)
-
-
 class _Compiler:
     """Writes one accepted expression as SQL, noting each variable it uses and each error it may
     raise."""
@@ -739,6 +723,11 @@ class _Compiler:
         self.overflow = RaisedError(
             NUMBER_OVERFLOW, f"{at}a result is too large for its type", _WIDER
         )
+        self.of_lists = RaisedError(
+            EXPRESSION_INVALID,
+            f"{at}a calculation adds lists",
+            "Write concat(a, b) to join two lists.",
+        )
         # what a calculation holds is under a name no column has: DuckDB would read the column's
         self.held = "_held"
         lower = {column.lower() for column in columns}
@@ -757,7 +746,10 @@ class _Compiler:
 
     def sql(self, node: ast.expr) -> str:
         if isinstance(node, ast.Constant):
-            return literal_of(node.value)
+            if node.value is None:
+                return "NULL"
+            # a number as Python writes it: DuckDB takes 0.1 as a DECIMAL and 1e-05 as a DOUBLE
+            return literal(node.value) if isinstance(node.value, str) else repr(node.value)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return f"(NOT {self.sql(node.operand)})"
         if _is_number(node):
@@ -853,8 +845,8 @@ class _Calculation:
     infinite number or NaN there, and so does a DOUBLE that overflows, while a whole number, a
     decimal or a date that does fails with the values in DuckDB's words. Here each is an error
     of toft's (`Compiled.raises`), and a null operand gives null whatever the others are. What
-    was infinite or NaN before stays so: only a result that is one, of operands that are none,
-    has overflowed.
+    was infinite or NaN before stays so: a DOUBLE that is one has overflowed only when all
+    operands are none. `+` joins two lists there, and is refused.
 
     The tests stand round the whole calculation, not round each operator, as an overflow inside
     shows in the result: all but in a divisor, since a number divided by infinity is 0. So a
@@ -867,20 +859,23 @@ class _Calculation:
         self.operands: dict[str, None] = {}  # but the numbers, in the order written
         self.divisors: dict[str, None] = {}
         self.held: list[str] = []
+        self.adds = False
 
     def sql(self, node: ast.BinOp | ast.UnaryOp) -> str:
         made = f"TRY({self.write(node)})"  # null, where DuckDB would fail
         whens = []
+        if self.adds:
+            joined = self.compiler.error(self.compiler.of_lists)
+            whens.append(f"WHEN typeof({made}) LIKE '%]' THEN {joined}")
         if self.operands:
             empty = " OR ".join(f"{operand} IS NULL" for operand in self.operands)
             whens.append(f"WHEN {made} IS NULL AND ({empty}) THEN NULL")
         if self.divisors:
             zero = " OR ".join(f"{divisor} = 0" for divisor in self.divisors)
             whens.append(f"WHEN {zero} THEN {self.compiler.error(self.compiler.by_zero)}")
-        too_large = [f"({made} IS NULL OR NOT {_finite_sql(made)})"]
-        too_large += map(_finite_sql, self.operands)
+        finite = "".join(f" AND {_finite_sql(operand)}" for operand in self.operands)
         overflow = self.compiler.error(self.compiler.overflow)
-        whens.append(f"WHEN {' AND '.join(too_large)} THEN {overflow}")
+        whens.append(f"WHEN {made} IS NULL OR (NOT {_finite_sql(made)}{finite}) THEN {overflow}")
         case = f"(CASE {' '.join(whens)} ELSE {made} END)"
         if not self.held:
             return case
@@ -893,6 +888,7 @@ class _Calculation:
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             return f"(- {self.write(node.operand)})"  # the space: `--` begins a comment
         if isinstance(node, ast.BinOp):
+            self.adds |= isinstance(node.op, ast.Add)
             left = self.write(node.left)
             over = isinstance(node.op, ast.Div)
             right = self.divisor(node.right) if over else self.write(node.right)

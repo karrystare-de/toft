@@ -6131,7 +6131,10 @@ recorded run.
 - **Arithmetic: `+ - * /` and `-x`** *(owner, 2026-12-23: "Add arithmetic", asked by ticket 86)*,
   and not `%`, `//` or `**`: the question named only these four. An `expect` rule has them too.
   - **The types are DuckDB's:** `/` always gives a DOUBLE, `0.1` is an exact decimal, a date takes
-    a whole number of days, and text and booleans are refused.
+    a whole number of days, and text, booleans and lists are refused.
+  - **A stored contract keeps its meaning.** New text with a number of more digits than Python
+    keeps is refused; in a contract that was stored before, it is read as it was then, or every
+    write of its table would stop. For the same reason the calls stay DuckDB's own.
   - **Nothing is another number in silence** *(calls, ticket 86)*. A division by zero is
     `DIVISION_BY_ZERO`, whose hint is `safe_divide`, where DuckDB gives an infinite number or NaN.
     An overflow is `NUMBER_OVERFLOW`, of a DOUBLE as of a whole number, a decimal or a date.
@@ -6173,6 +6176,14 @@ example.
   hash of that number, as DuckDB's own samples differ from run to run on several threads.
 - **What DuckDB would settle by a cast is refused:** a join, a lookup or a union of a text with a
   number, and a join of a whole number with a DOUBLE.
+- **A step gives the right value or an error, never another value.** Where columns of two types make
+  one, its type keeps the most places of any, and a number that does not fit fails the step:
+  DuckDB's own type for a DECIMAL(38,0) with a DECIMAL(10,2) rounds 19.99 to 20. A value given to
+  `fill_null` or to a lookup's mapping is one the column holds with all its digits. The `cast`
+  step reads the whole of a text: an offset is taken in UTC, and a text with more than a moment
+  in it, such as `PM`, is none. `steps/types.py` has these rules once.
+- **An input's id never hides another's place:** a step called `input_2` is refused as the first
+  input of a `sql` step, as the same query would read other rows there than in a direct function.
 - **A name is never made twice or made up.** A step that would make two columns of one name, in any
   case, is refused as the pipeline is saved where its columns are known. A column that is
   calculated has a name somebody wrote (`COLUMN_NOT_NAMED`): DuckDB calls `status || 'x'` by its
