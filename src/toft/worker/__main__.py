@@ -742,10 +742,22 @@ def _imports_here() -> tuple[dict[str, str], dict[str, str]]:
             failed[name] = failure
         for needed, have in _installed_requirements(dist, name):
             packages[needed] = have
-            for top in imports.get(needed, [needed.replace("-", "_")]):
-                if (failure := _import_failure(top)) is not None:
-                    failed[needed] = failure
+            tops = imports.get(needed, [needed.replace("-", "_")])
+            for top in tops:
+                if (failure := _import_failure(top)) is None or _never_installed(needed, top, tops):
+                    continue
+                failed[needed] = failure
     return packages, failed
+
+
+def _never_installed(dist: str, top: str, tops: list[str]) -> bool:
+    """Whether `dist` only says it has `top`: it recorded no file of it as it was installed, but
+    did of another of its `tops`. azure-identity 1.27.1 names `images` in its `top_level.txt` and
+    has no such package, so a runtime with it is whole."""
+    # its own record, as `metadata.files` leaves out the files that are gone
+    record = metadata.distribution(dist).read_text("RECORD") or ""
+    recorded = {line.partition("/")[0].partition(".")[0] for line in record.splitlines()}
+    return top not in recorded and not recorded.isdisjoint(tops)
 
 
 def _installed_requirements(dist: metadata.Distribution, name: str) -> Iterator[tuple[str, str]]:
