@@ -136,6 +136,9 @@ def test_a_call_in_a_transaction_is_refused_and_the_transaction_undone(s, act):
     assert "before the transaction, or after it" in (e.hint or "")
     assert Other.ran == [] and MARKER not in str(result)
     assert kept() == []
+    # history has the run that failed, ended, and none of the call that was refused
+    (run,) = ok(s.dispatch("runs.list")).report["runs"]
+    assert (run["run_id"], run["operation"], run["status"]) == (result.run_id, "box.do", "failed")
 
 
 def kept() -> list[str]:

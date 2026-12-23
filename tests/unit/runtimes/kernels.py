@@ -12,6 +12,7 @@ import dataclasses
 import functools
 import json
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
@@ -156,6 +157,21 @@ def stopped(at: int) -> Iterator[list[str]]:
         done = change()
         if len(steps) == at:
             raise KeyboardInterrupt
+        return done
+
+    with _each_step(after) as steps:
+        yield steps
+
+
+@contextmanager
+def pressed(at: int, times: int = 3) -> Iterator[list[str]]:
+    """As `stopped`, but with the signal itself, so that it waits where toft has it wait; and
+    pressed again after each of the next steps, `times` in all: those of the clean-up."""
+
+    def after(steps: list[str], change: Callable[[], Any]) -> Any:
+        done = change()
+        if at <= len(steps) < at + times:
+            signal.raise_signal(signal.SIGINT)
         return done
 
     with _each_step(after) as steps:

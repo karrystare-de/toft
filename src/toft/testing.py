@@ -23,10 +23,11 @@ place, to fail a move or to make what came meanwhile, and `act_before` just befo
 called, as another process may. `killed_mid_job` and `finish_left_jobs` are the two halves of a
 job that outlives its kernel, for a call whose job writes files. `ArrowHeld` says how much Arrow
 held while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C
-while one runs. `SlowDisk` makes each flush of a catalog take long, and counts those one lock is
-held for; `wait_for_all` lets a test's processes start at once. `FakeServer` answers a plugin's
-HTTP requests (`toft.dispatch.http`) with `http_answer`s, and keeps what was sent; a server a test
-really runs on 127.0.0.1 takes its certificate from `server_certificate`.
+while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
+flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
+processes start at once. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
+`http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
+certificate from `server_certificate`.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import sqlite3
 import ssl
 import sys
@@ -50,6 +52,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
+from types import CodeType
 from typing import Any, ClassVar, Literal, Protocol, Self
 from urllib.parse import parse_qsl
 
@@ -360,6 +363,71 @@ def ctrl_c(when: Callable[[], bool], presses: int = 1, apart: float = 0.02) -> I
             with contextlib.suppress(KeyboardInterrupt):
                 over.wait(0.05)
     assert stopped, "Ctrl-C did not stop the block"
+
+
+class Steps:
+    """What `ctrl_c_at` gives: where it pressed (a file, a line and a function, for a failing
+    test to show), and whether the block ended in KeyboardInterrupt."""
+
+    def __init__(self) -> None:
+        self.pressed: list[str] = []
+        self.stopped = False
+
+
+@contextlib.contextmanager
+def ctrl_c_at(at: Callable[[], bool]) -> Iterator[Steps]:
+    """Press Ctrl-C at each step of the block for which `at()` is true: it is asked at every
+    one, in order. A step is a place in toft's own code, run on the main thread, where Python
+    answers a signal: as a function begins, as a generator goes on, and after a call of a
+    function in C. So a test tries each such moment, and needs no luck:
+
+        for step in itertools.count():
+            left = itertools.count()
+            with ctrl_c_at(lambda: next(left) == step) as got:
+                ...
+            if not got.pressed:
+                break  # it has no more steps
+
+    Python answers one at a loop's jump back too, which is left out: what `sys.monitoring`
+    raises there stays `sys.exception()` for good (3.12), and changes the tests after it.
+    """
+    got, on, main = Steps(), sys.monitoring, threading.main_thread()
+    events, tool = on.events, next(n for n in (3, 4) if on.get_tool(n) is None)
+    here = str(Path(__file__).parent)
+
+    def of_toft(code: CodeType) -> bool:
+        return code.co_filename.startswith(here) and code.co_filename != __file__
+
+    def step(code: CodeType, offset: int) -> None:
+        if threading.current_thread() is main and at():
+            line = next((n for start, end, n in code.co_lines() if start <= offset < end), 0)
+            got.pressed.append(f"{Path(code.co_filename).name}:{line} in {code.co_name}")
+            signal.raise_signal(signal.SIGINT)
+
+    def begins(code: CodeType, offset: int) -> Any:
+        return step(code, offset) if of_toft(code) else on.DISABLE
+
+    def calls(code: CodeType, _offset: int, _called: Any, _first: Any) -> Any:
+        return None if of_toft(code) else on.DISABLE  # it is asked for with what C returns
+
+    def returned(code: CodeType, offset: int, _called: Any, _first: Any) -> None:
+        if of_toft(code):
+            step(code, offset)
+
+    on.use_tool_id(tool, "toft.testing.ctrl_c_at")
+    try:
+        on.register_callback(tool, events.PY_START, begins)
+        on.register_callback(tool, events.PY_RESUME, begins)
+        on.register_callback(tool, events.CALL, calls)
+        on.register_callback(tool, events.C_RETURN, returned)
+        on.set_events(tool, events.PY_START | events.PY_RESUME | events.CALL)
+        yield got
+    except KeyboardInterrupt:
+        got.stopped = True
+    finally:
+        on.set_events(tool, 0)
+        on.free_tool_id(tool)
+        on.restart_events()
 
 
 class ArrowHeld:
