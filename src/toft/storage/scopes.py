@@ -829,7 +829,7 @@ def create(
             folder = folder_to_change(tenant, name, who, "making a scope")
             if kind == "lake":
                 alias = validate_alias(cat, alias or default_alias(name), name)
-                if _holds_anything(folder):
+                if holds_anything(folder):
                     raise HandlerError(
                         ErrorCategory.CONFLICT,
                         "LAKE_FOLDER_NOT_EMPTY",
@@ -879,7 +879,8 @@ def undo_create(cat: StorageCatalog, tenant: TenantContext, row: ScopeRow, made:
     undo_folders(made.folders)
 
 
-def _holds_anything(folder: Path) -> bool:
+def holds_anything(folder: Path) -> bool:
+    """Whether a file or folder is in `folder`, which may not be there."""
     if not folder.is_dir():
         return False
     with os.scandir(folder) as entries:

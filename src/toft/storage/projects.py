@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tomllib
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
@@ -70,7 +70,9 @@ FIRST_COMMIT_SETTINGS = (
     "-c", "core.autocrlf=false", "-c", "core.safecrlf=false",
 )  # fmt: skip
 FIRST_COMMIT = "New project from toft's template"
+FIRST_OF_SOURCE = "First commit"  # of a project made of given files: nothing says whose
 GIT_TIMEOUT = 60
+COMMAND_MAX = 20_000  # characters of names in one command line: Windows takes 32,767 in all
 # what `storage.git` adds to the clean variables, so push and pull use the owner's own SSH
 # agent: a socket's path, no secret
 GIT_PASS = ("SSH_AUTH_SOCK",)
@@ -576,13 +578,23 @@ def scaffold(
     config: ProjectConfig,
     found: Tools,
     cat: StorageCatalog,
+    source: dict[str, str] | None = None,
 ) -> scopes.Filled:
     """Choose the project's debug port, then write the template's files that are not there
     yet, then `git init` and one first commit of them: `scopes.create`'s setup for a project,
     in its transaction on `cat` (so a create that fails keeps no port). Returns what it did
     and an undo that removes what it made; when it fails, it undoes itself before it raises.
-    A folder that already holds a git repository keeps it, and gets no commit."""
+    A folder that already holds a git repository keeps it, and gets no commit. With `source`
+    the project is made of those files instead of the template's, in a folder that holds
+    nothing yet."""
     root = scopes.checked_folder(tenant, row.name)
+    if source is not None and scopes.holds_anything(root):
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "PROJECT_FOLDER_NOT_EMPTY",
+            f"{row.name}'s folder already holds files, and this project is made of given ones",
+            "Give the project another name, or move what the folder holds.",
+        )
     port = new_debug_port(cat)
     cat.keep_debug_port(row.id, port)
     made = buttons_template(tenant, row, config, port)
@@ -607,7 +619,8 @@ def scaffold(
 
     try:
         kept = []
-        for rel, text in template.project_files(made).items():
+        files = template.project_files(made) if source is None else template.files_of(made, source)
+        for rel, text in files.items():
             path = scopes.scoped(tenant, row, rel, writable=True)
             if path.exists():
                 kept.append(rel)
@@ -618,8 +631,8 @@ def scaffold(
             path.write_text(text)
             written.append(path)
         report: dict[str, Any] = {
-            "project_kind": config.kind.value,
-            "package": template.package_name(row.name),
+            "project_kind": config.kind.value if source is None else None,
+            "package": template.package_name(row.name) if source is None else None,
             "files": [p.relative for p in written],
             "kept": kept,
             "first_commit": None,
@@ -634,8 +647,10 @@ def scaffold(
         else:
             made_repo = True
             env = git_variables(tenant, row, root)
-            kept_by_git = [p for p in report["files"] if p not in template.local_files(made)]
-            report["first_commit"] = first_commit(found.git, root, env, kept_by_git)
+            local = template.local_files(made) - set(source or ())
+            kept_by_git = [p for p in report["files"] if p not in local]
+            message = FIRST_COMMIT if source is None else FIRST_OF_SOURCE
+            report["first_commit"] = first_commit(found.git, root, env, kept_by_git, message)
     except BaseException:
         undo()
         raise
@@ -652,14 +667,17 @@ def _missing_folders(path: ScopedPath) -> list[ScopedPath]:
     return missing
 
 
-def first_commit(git: str, root: Path, env: Mapping[str, str], files: Sequence[str]) -> str:
+def first_commit(
+    git: str, root: Path, env: Mapping[str, str], files: Sequence[str], message: str
+) -> str:
     """`git init` in `root`, without git's template (so no hook sample, nor the owner's
     template's hooks), then one commit of `files` (added even when the owner's own
     gitignore would leave one out); its id. GIT_FAILED when a step fails."""
+    add = ("--literal-pathspecs", *FIRST_COMMIT_SETTINGS, "add", "--force", "--")
     steps: list[tuple[str, ...]] = [
         ("init", "-q", "--template="),
-        (*FIRST_COMMIT_SETTINGS, "add", "--force", "--", *files),
-        (*FIRST_COMMIT_SETTINGS, "commit", "-q", "--no-verify", "-m", FIRST_COMMIT),
+        *((*add, *some) for some in _that_fit(files)),
+        (*FIRST_COMMIT_SETTINGS, "commit", "-q", "--no-verify", "-m", message),
     ]
     for step in steps:
         if git_output(git, root, env, *step) is None:
@@ -671,6 +689,19 @@ def first_commit(git: str, root: Path, env: Mapping[str, str], files: Sequence[s
                 "then retry: nothing was kept.",
             )
     return (git_output(git, root, env, "rev-parse", "HEAD") or "").strip()
+
+
+def _that_fit(names: Sequence[str]) -> Iterator[list[str]]:
+    """`names` in groups that each fit in one command line."""
+    group: list[str] = []
+    length = 0
+    for name in names:
+        if group and length + len(name) > COMMAND_MAX:
+            yield group
+            group, length = [], 0
+        group.append(name)
+        length += len(name) + 3  # its quotes, and the space before it
+    yield group
 
 
 def discard_temp(tenant: TenantContext, row: ScopeRow) -> Issue | None:

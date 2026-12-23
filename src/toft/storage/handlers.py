@@ -52,6 +52,7 @@ from toft.storage import (
 from toft.storage.base import SCOPE_FIELD, StorageHandler
 from toft.storage.catalog import Kind, Status, StorageCatalog, TempRow, read_catalog
 from toft.storage.configs import ProjectConfig
+from toft.storage.source import checked_source
 from toft.storage.temp_folders import check_session
 from toft.storage.temp_problems import hint_for, not_removed
 from toft.storage.trash import gc, restore, trash, trash_list
@@ -222,12 +223,16 @@ class Create(StorageHandler):
     """Create a scope: a folder (the default), a project or a lake, under the tenant's files.
     A project gets the connected project template and a first git commit."""
 
+    # as its value, from a program: the files a project is made of, each path to its text, in
+    # place of the template's (promote's copy of one). History keeps none of them
+
     name = "storage.create"
     params_cls = CreateParams
 
     def on_handle(self, request: Request) -> Outcome:
         p: CreateParams = request.params
         purpose, classification, config = p.purpose, p.classification, None
+        source = self._source(p, request.value)
         if p.kind == "project":
             config = projects.project_config(p.project)
             purpose = purpose if purpose is not None else config.purpose
@@ -245,8 +250,9 @@ class Create(StorageHandler):
             setup = None
             if config is not None:
                 setup = partial(
-                    projects.scaffold, tenant=self.tenant, config=config, found=found, cat=cat
-                )
+                    projects.scaffold, tenant=self.tenant, config=config, found=found, cat=cat,
+                    source=source,
+                )  # fmt: skip
             report = scopes.create(
                 cat, self.tenant, p.scope, p.kind, alias=p.alias,
                 classification=classification, purpose=purpose, who=self.requester(request),
@@ -256,6 +262,20 @@ class Create(StorageHandler):
             warnings = registration.created(self.context, cat, self.tenant, row, made)
         made_one = row.artifact_type is not None and not warnings
         return Outcome(report=report, warnings=warnings, artifacts=(row.id,) if made_one else ())
+
+    @staticmethod
+    def _source(p: CreateParams, value: Any) -> dict[str, str] | None:
+        """The files a project is made of, when the call gives them (`toft.storage.source`)."""
+        if value is None:
+            return None
+        if p.kind != "project" or p.project is not None:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "only a project is made of given files, and they hold its settings",
+                "Leave the value out, or pass kind='project' without `project`.",
+            )
+        return checked_source(value)
 
 
 class Show(StorageHandler):

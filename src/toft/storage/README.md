@@ -773,6 +773,23 @@ holds a git repository keeps it, and gets no commit. git and uv must be installe
 (`NOT_INSTALLED`, with where to get them). A create that fails part-way leaves no scope row,
 no folder and no `.git`.
 
+### A copy of its source
+
+Promote takes a project to personal as text, without its git history. Two parts do that:
+
+- the hidden, child-only `storage.source SCOPE` gives the text of each file the project's **last
+  commit** holds, as its value (`{path: text}`): read out of git's own objects, so nothing that is
+  not committed is in it (`uncommitted` counts those files), and no hook and no filter runs. It
+  leaves out, each with why (`left_out`): what is in `inputs/` and `outputs/` (data), a `.env` file
+  (not `.env.example`), a link, a submodule, a pointer of Git LFS, a file over 5 MB, one that is no
+  UTF-8 text, and a name Windows can't hold or that differs from another only in case. A project
+  with no commit is `NO_COMMIT`, and one of over 5,000 such files or 20 MB `SOURCE_TOO_LARGE`;
+- `storage.create`, given such a value with `kind="project"`, makes a project of exactly those
+  files instead of the template's, with one commit of toft's own ("First commit"). Its
+  `launch.json` gets the new project's debug port, and VS Code's buttons are written for this
+  machine when the files' `.gitignore` leaves them out. The folder must hold nothing yet
+  (`PROJECT_FOLDER_NOT_EMPTY`), and run history keeps no word of what was given.
+
 ### Running things in a project
 
 `toft storage run SCOPE TASK [ARGS...]` runs a `[tool.toft.tasks]` entry in the project's
@@ -1171,6 +1188,8 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `TEMP_LEFTOVER` | A doctor finding: something no row owns is still in `temp/scopes/` or `temp/projects/` (or `temp/inline/` is). |
 | `LAKE_TOML_DRIFT` | A doctor finding: a lake's `lake.toml` is missing or out of step. |
 | `LAKE_TOML_LINKED` | A doctor finding: a lake's `lake.toml` leads out of the lake through a link. |
+| `NO_COMMIT`, `SOURCE_TOO_LARGE` | `source` of a project that has no commit, or of more files than can be looked through. |
+| `PROJECT_FOLDER_NOT_EMPTY` | `create` of a project from given files, at a folder that holds some already. |
 | `NOT_A_PROJECT` | A project operation on a scope of another kind, a runtime's included. |
 | `NOT_INSTALLED` | git, uv or (for `open`) VS Code's `code` is not on PATH; the hint says where to get it. |
 | `INVALID_CONFIG` | A `ProjectConfig` breaks a rule: a reserved `env` or `secrets` name, a bad task. |
