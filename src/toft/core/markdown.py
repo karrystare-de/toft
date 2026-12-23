@@ -79,7 +79,7 @@ _CLOSES = {"'": re.compile(r"(?:[^'\\]|\\.)*'", re.S), '"': re.compile(r'(?:[^"\
 # what may take the backtick after it, so that no code span starts there: a tag that is not a plain
 # one, a link's destination or title, and a reference's label
 _MAY_TAKE_TICK = re.compile(
-    r"<(?![A-Za-z/][^<>`\"']*>)(?=\S)|\]\((?![^()`]*\))|\]\[(?:[^\[\]`\\]|\\.)*`", re.S
+    r"<(?![^!?<>`\"'\s][^<>`\"']*>)(?=\S)|\]\((?![^()`]*\))|\]\[(?:[^\[\]`\\]|\\.)*`", re.S
 )
 
 type Span = tuple[int, int]

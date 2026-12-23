@@ -95,6 +95,7 @@ def test_what_is_in_code_is_no_mention(text, found):
     [
         ("[a](u) `x` [[Orders]] <b>`y`</b> www.a.b `z`", True),
         ("[[Orders]] ` [[The `x` table]]", True),  # a code span of its own
+        ("[[Orders]] \\g<0> if 1 <2 or 3> 2 `x`", True),  # no tag, or none with a backtick in it
         ("[[k`l]] `", False),  # it ends in code that starts in it
         ("<a href='`'>[[Orders]]` `", False),  # the tag may hold the first backtick, or not
         ("<`a@b.c> ` [[Orders]] `x`", False),
@@ -122,7 +123,7 @@ STARTS += ["===", "````", "- \t", "-     ", "> \t", ">\t", "+ 1. ", "- # "]
 ODD = ["<b>", "<a href='`'>", "<!--", "-->", "<?", "?>", "<!X", "<div>", "<pre>", "</pre>"]
 ODD += ["<x y=`", "<a@b.c>", "<http://`>", "<`a@b.c>", "www.a.b`c ", "https://x.y/`) ", "[a]: /u"]
 ODD += ["(x `y)", "](", "][", '"', "'t'", "&amp;", "|---|", "---|---", ":-:|", "<![CDATA[", "]]>"]
-ODD += ["[`]", "[x](/u '`')"]
+ODD += ["[`]", "[x](/u '`')", "<0>", " <2 ", "<é", ">"]
 ODD_STARTS = ["<div>", "<!-- ", "|a|b|", "|-|-|", "[a]: /u", "[a]:", '  "t"', "'t`' ", "<pre>"]
 ODD_STARTS += ["- [ ] "]
 TEXTS = Path(__file__).parents[3] / "console" / "tests" / "mentions.json"
