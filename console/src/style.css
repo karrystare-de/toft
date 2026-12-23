@@ -396,3 +396,10 @@ aside.commands { width: 280px; gap: 4px; }
   .with-aside:has(> .activity) { flex-wrap: wrap; }
   aside.activity { width: 100%; }
 }
+@container (min-width: 761px) and (max-width: 860px) {
+  .with-aside:has(> .activity) > aside:first-child { width: 160px; }
+  .documents { min-width: 540px; }
+  .documents :is(th, td) { padding-inline: 7px; }
+  .documents .col-title { width: 32%; }
+  .documents .col-state { width: 17%; }
+}
