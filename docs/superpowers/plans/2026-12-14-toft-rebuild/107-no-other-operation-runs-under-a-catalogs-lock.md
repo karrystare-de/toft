@@ -110,8 +110,9 @@ in `plugins/pipeline/src/toft_pipeline/saved.py`).
   same catalog object (`NESTED_TRANSACTION`, as before); in one of another catalog it does.
 - **Looked through again**, by reading every `transaction()` block, and by the whole suite with a
   refusal that also wrote itself to a file, so that none a handler caught could be missed:
-  10,867 tests passed, and it recorded the refusal's own five cases and no other. Ticket 104's kill
-  tests are among them; the integration and end-to-end tests are not.
+  of 11,316 tests it recorded the refusal's own five cases and no other. Ticket 104's kill tests
+  and the toolkit plugin's (ticket 78) are among them; the integration and end-to-end tests are
+  not.
   Reading had found one more, new with ticket 47: `artifacts.link` to a run asked run history
   (`runs.show`) inside the transaction that `undo` needs. It asks before it now.
 - **First saves at once**, 3 processes, 0.3 s added to each flush, 3 rounds, on a busy machine;
