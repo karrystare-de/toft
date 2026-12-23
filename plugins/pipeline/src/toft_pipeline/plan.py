@@ -254,7 +254,7 @@ def _null(name: str) -> Issue:
         "NULL_VARIABLE",
         f"the variable `{name}` is null in this run",
         f"A comparison with null is never true, so a filter on it keeps no rows. Test for it in "
-        f"the expression (:{name} is None or ...), or give it a value.",
+        f"the expression (is_null(:{name}) or ...), or give it a value.",
     )
 
 
