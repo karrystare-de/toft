@@ -9,11 +9,12 @@ import itertools
 import signal
 import sys
 import threading
+import time
 
 import pytest
 
 from toft.core.interrupts import finishes, interruptible, pressed_again, unbroken
-from toft.testing import ctrl_c_at
+from toft.testing import ctrl_c, ctrl_c_at
 
 
 def press(times: int = 1, signum: int = signal.SIGINT) -> None:
@@ -115,6 +116,21 @@ def test_what_a_press_stopped_cleans_up_before_the_next_one_is_answered():
     with pytest.raises(KeyboardInterrupt):
         finishes(work)()
     assert done == ["one", "two"]
+
+
+def never() -> bool:
+    return False
+
+
+def broken() -> bool:
+    raise OSError("the catalog is locked")
+
+
+@pytest.mark.parametrize(("when", "why"), [(never, "never came in 0.2 s"), (broken, "is locked")])
+def test_a_test_that_waits_for_what_never_comes_fails_and_does_not_hang(when, why):
+    with pytest.raises(AssertionError, match=why), ctrl_c(when, for_s=0.2):
+        for _ in range(3000):
+            time.sleep(0.01)
 
 
 def test_a_clean_up_that_waits_can_ask_whether_one_pressed_again():

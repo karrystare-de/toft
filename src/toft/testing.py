@@ -349,26 +349,36 @@ class Stopped:
 
 
 @contextlib.contextmanager
-def ctrl_c(when: Callable[[], bool], presses: int = 1, apart: float = 0.02) -> Iterator[Stopped]:
+def ctrl_c(
+    when: Callable[[], bool], presses: int = 1, apart: float = 0.02, *, for_s: float = 60
+) -> Iterator[Stopped]:
     """Press Ctrl-C once `when()` is true while the block runs on the main thread: `presses`
     times, `apart` seconds from one to the next, as a person who is not answered does. The
-    block must end in KeyboardInterrupt; a press that comes after its end is taken here."""
+    block must end in KeyboardInterrupt; a press that comes after its end is taken here. When
+    `when()` is not true within `for_s` seconds, or fails, the block is stopped all the same and
+    the test fails: a block that nothing else ends would hang it."""
     got, first, over = Stopped(), [], threading.Event()
-    ended = threading.Event()
+    begun, ended, wrong = threading.Event(), threading.Event(), []
 
     def press() -> None:
         try:
-            while not when() and not ended.wait(0.01):
-                pass
-            first.append(time.monotonic())
-            for _ in range(presses):
-                _thread.interrupt_main()
-                time.sleep(apart)
-        finally:  # `when` failed: the block's end waits for no press
-            over.set()
+            begun.wait()
+            began = time.monotonic()
+            while not ended.wait(0.01) and not when():  # so that the block has begun, too
+                if time.monotonic() - began > for_s:
+                    wrong.append(f"what Ctrl-C was to come after never came in {for_s} s")
+                    break
+        except Exception as exc:
+            wrong.append(f"what Ctrl-C was to come after failed: {type(exc).__name__}: {exc}")
+        first.append(time.monotonic())
+        for _ in range(presses):
+            _thread.interrupt_main()
+            time.sleep(apart)
+        over.set()
 
     threading.Thread(target=press, daemon=True).start()
     stopped = False
+    begun.set()
     try:
         yield got
     except KeyboardInterrupt:
@@ -378,6 +388,7 @@ def ctrl_c(when: Callable[[], bool], presses: int = 1, apart: float = 0.02) -> I
         while not over.is_set():
             with contextlib.suppress(KeyboardInterrupt):
                 over.wait(0.05)
+    assert not wrong, wrong[0]
     assert stopped, "Ctrl-C did not stop the block"
 
 

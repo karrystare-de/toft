@@ -16,6 +16,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -43,7 +44,7 @@ from toft_pipeline.handlers import RecordRun
 
 from ..conftest import started_by
 from .conftest import Defined, FakeStorage
-from .executor_helpers import Spawns, executor_storage
+from .executor_helpers import WAIT_S, Spawns, executor_storage
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -206,18 +207,41 @@ class Kernel:
         """The processes it started, watched, once it halts (`halts`): on Windows a venv's
         Python is two, a launcher and the real one, the kernel's own too."""
         assert self._process.stdout is not None
-        said = self._process.stdout.readline()
-        assert said == "halted\n", said + "".join(self._process.communicate())
+        with _ended_late(self._process) as late:
+            said = self._process.stdout.readline()
+        assert said == "halted\n", "".join((*late, said, *self._rest()))
         return [self._watch(pid) for pid in started_by(self._process.pid)]
 
     @property
     def said(self) -> str | None:
         """What it said of its call, or its error, once it is gone; None while it runs."""
-        return None if self._process.poll() is None else "".join(self._process.communicate())
+        return None if self._process.poll() is None else "".join(self._rest())
 
     def kill(self) -> None:
         self._process.kill()
-        self._process.communicate()
+        self._rest()
+
+    def _rest(self) -> tuple[str, str]:
+        """What it said that was not read yet, once it is gone."""
+        return self._process.communicate(timeout=WAIT_S)
+
+
+@contextmanager
+def _ended_late(process: subprocess.Popen[str]) -> Iterator[list[str]]:
+    """End `process` when the block still waits for what it says after `WAIT_S`, so that no test
+    waits for ever. Gives what to say of that: nothing while it is in time."""
+    said: list[str] = []
+
+    def end() -> None:
+        said.append(f"it was ended after {WAIT_S} s: ")
+        process.kill()
+
+    late = threading.Timer(WAIT_S, end)
+    late.start()
+    try:
+        yield said
+    finally:
+        late.cancel()
 
 
 _COLLECTOR = """
@@ -237,8 +261,9 @@ def collector_killed_before(name: str, watch: Callable[[int], Any]) -> None:
     argv = [sys.executable, "-c", _COLLECTOR, str(REPO), name]
     collector = subprocess.Popen(argv, stderr=subprocess.PIPE, text=True)
     watch(collector.pid)
-    _, said = collector.communicate()
-    assert collector.returncode == 9, said
+    with _ended_late(collector) as late:
+        _, said = collector.communicate()
+    assert collector.returncode == 9, "".join((*late, said))
 
 
 class Died(BaseException):
