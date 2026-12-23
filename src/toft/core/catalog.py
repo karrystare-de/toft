@@ -472,7 +472,8 @@ class Catalog:
             raise
         finally:
             self._in_transaction = False
-            _held.catalogs.remove(self)
+            if self in _held.catalogs:  # not when an interrupt came before it was added
+                _held.catalogs.remove(self)
 
     @overload
     def query(self, sql: str, args: Sequence[Any] = (), *, row: None = None) -> list[Row]: ...
