@@ -8,7 +8,7 @@ a source step runs as one job; one without still runs in main.
 **Blocked by:** 36 Showing, writing and packing files, 71 db: `fetch_*` and `download`, 72 The query
 plugin, 74 The httpapi plugin, 85 Pipeline: handlers, run plan and CLI
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Step catalogue", "The pipeline document", "Locality (decided by the owner)",
 "Classification, sources and limits", "Running a pipeline: `pipeline.run`"
