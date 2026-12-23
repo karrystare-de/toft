@@ -141,7 +141,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     or in the trash. A bracket in one needs a backslash (`[[Notes \[old\]]]`). `![[Name]]` links too.
   - None is one in a code block or a code span, over two lines, or longer than 1,000 characters.
   - Of several artifacts with the name, it is an active one before one put away, a document before
-    any other type, and then the one made first.
+    any other type, and then the one made first: a link to a task that repeats stays with the one
+    it led to, however many have its title since.
   - A plain name is one of the document's own level. A tenant's text names one of personal's with
     `personal:`, and one of personal's names no tenant's.
   - A name nothing has writes no link, and is no error. It is a link as soon as a document of that

@@ -16,11 +16,11 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
-from toft.core.personal import PREFIX, from_tenant
+from toft.core.personal import PREFIX, from_tenant, own_part
 from toft.core.search import INDEX_STALE, check_limit, fts_query, phrase, search_words, snippet_of
 from toft.dispatch import Outcome, Request
 from toft_docs.base import DocsHandler
-from toft_docs.documents import Documents, own_id
+from toft_docs.documents import Documents
 from toft_docs.kinds import kind_named, kind_of
 from toft_docs.listing import levels_read
 from toft_docs.params import DOCUMENT, SearchParams
@@ -145,7 +145,7 @@ def kept(
         wide=True,
         ids=ids,
     )
-    return {own_id(str(one["id"])): one for one in found.report["artifacts"]}, found.warnings
+    return {own_part(str(one["id"])): one for one in found.report["artifacts"]}, found.warnings
 
 
 def hit(one: dict[str, Any], snippet: str | None) -> Hit:

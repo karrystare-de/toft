@@ -13,7 +13,16 @@ from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report, lister
 from toft.artifacts.catalog import SHOWN, ArtifactStatus, Filter, LinkRow, Sort
 from toft.artifacts.filters import TYPE, FilterParams, Narrow, known_types
-from toft.artifacts.levels import RUN, UNREAD, Found, Levels, Where, as_seen, is_run
+from toft.artifacts.levels import (
+    RUN,
+    UNREAD,
+    Found,
+    Levels,
+    Where,
+    ambiguous,
+    as_seen,
+    is_run,
+)
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft.core.personal import PREFIX
@@ -191,6 +200,9 @@ class Get(Read):
                 f"no {type_ or 'artifact'} named {fields.shown(name)}",
                 "Find them: toft artifacts find --name PART",
             )
+        active = [r for r in rows if r.status == "active"]
+        if len(active) > 1 and any(r.shared_name for r in active):  # the newest is a guess
+            raise ambiguous(active, name, level=PREFIX if at.personal else "")
         return Found(rows[0], personal=at.personal)
 
 
@@ -538,7 +550,8 @@ class Names(Read):
             for at in levels.readable()
             for row in at.catalog.active()
         ]
-        return {"artifacts": [{"name": f.name, "type": f.row.type} for f in found]}
+        once = dict.fromkeys((f.name, f.row.type) for f in found)  # some types share names
+        return {"artifacts": [{"name": name, "type": type_} for name, type_ in once]}
 
 
 class Named(Read):

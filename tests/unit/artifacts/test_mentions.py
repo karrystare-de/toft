@@ -138,6 +138,19 @@ def test_a_longer_name_is_what_is_named_wherever_its_artifact_is(s, a, away):
     assert named(s, a, "C# note") == named(s, a, "C") == c
 
 
+def test_of_several_that_share_a_name_the_first_made_is_named_after_any_document(s, a):
+    """A task that repeats has one title each time: a link stays with the one it led to."""
+    first, second = reg(s, "Orders", "entry"), reg(s, "Orders", "entry")
+    assert named(s, a, "Orders") == named(s, a, "entry:orders") == first
+    ok(as_(s, "writer", "artifacts.mention", texts={a: ["Orders"]}))
+    reg(s, "Orders", "entry")
+    assert named(s, a, "Orders") == first
+    ok(s.dispatch("artifacts.set_status", id=first, status="archived"))
+    assert named(s, a, "Orders") == second  # an active one goes before one put away
+    orders = doc(s, "Orders")
+    assert named(s, a, "Orders") == orders and named(s, a, "entry:Orders") == second
+
+
 def test_an_accent_and_a_case_written_two_ways_are_one_name(s, a):
     cafe = doc(s, "Café Straße")
     assert named(s, a, "cafe\u0301 STRASSE") == cafe
@@ -301,13 +314,13 @@ def test_many_names_and_many_texts_are_quick(s):
     assert time.perf_counter() - began < 10  # 0.7 s
 
 
-class Before(ArtifactCatalog):
-    """The artifacts catalog as it was before it kept the names an artifact had."""
+@pytest.mark.parametrize("version", [3, 4])
+def test_a_catalog_made_before_takes_its_links_and_names_along(home, version):
+    """3: before artifacts could share a name; 4: before the names they had were kept."""
 
-    MIGRATIONS = MIGRATIONS[:-1]
+    class Before(ArtifactCatalog):
+        MIGRATIONS = MIGRATIONS[:version]
 
-
-def test_a_catalog_made_before_takes_its_links_and_names_along(home):
     with Before(home / "tenants" / "acme" / "catalogs" / "artifacts.sqlite") as old:
         for id_, name in (("01A", "Source"), ("01B", "Orders")):
             old.execute(
@@ -319,3 +332,7 @@ def test_a_catalog_made_before_takes_its_links_and_names_along(home):
         assert mention(s, "01A", "Orders") == {"added": 1, "removed": 0}
         ok(as_(s, "writer", "artifacts.rename", id="01B", name="Sales"))
         assert named(s, "01A", "Orders") == "01B"
+        err(
+            as_(s, "writer", "artifacts.register", type="document", name="sales"), "ARTIFACT_EXISTS"
+        )
+    assert len(MIGRATIONS) == 5

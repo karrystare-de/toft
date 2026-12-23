@@ -84,7 +84,7 @@ describe('what links to a document', () => {
       'name T|task|explains', 'personal:Mine|note', 'Away|note|archived', 'docs.new|run|produced_by|succeeded', 'personal:Q|its level could not be read',
     ])
     expect(page.all('.backlinks a').map((one) => one.getAttribute('href'))).toEqual([
-      '/l/acme/artifacts/T', '/l/acme/documents/personal%3AP', '/l/acme/documents/B', '/l/acme/runs/R',
+      '/l/acme/tasks/T', '/l/acme/documents/personal%3AP', '/l/acme/documents/B', '/l/acme/runs/R',
     ])
     expect(page.the('.segment', 'Backlinks').textContent).toContain('5')
   })

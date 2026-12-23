@@ -256,11 +256,16 @@ def test_an_optional_literal_has_its_choices_in_describe():
         when: Literal["skip", "rename"] | None = None
         level: typing.Optional[Literal["low", "high"]] = None  # noqa: UP045 (the old spelling)
         mixed: Literal["x"] | int | None = None
+        wider: Literal["skip", "rename"] | Literal["all"] | None = None
 
     info = {f.name: f for f in describe(Optional)}
     assert info["when"].choices == ("skip", "rename")
     assert info["level"].choices == ("low", "high")
     assert info["mixed"].choices is None
+    assert info["wider"].choices == ("skip", "rename", "all")
+    with pytest.raises(HandlerError) as e:
+        parse(Optional, {"wider": "al"})
+    assert "Set `wider` to one of: skip, rename, all. Did you mean `all`?" in e.value.hint
 
 
 def test_a_field_says_which_flags_it_replaced():

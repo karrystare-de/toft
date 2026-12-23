@@ -1,8 +1,8 @@
 """What the artifacts tests share: the tenants acme and beta (and personal), toft's modules
 with two stand-ins registered beside them, and a session in acme.
 
-- `maker` declares the artifact types `report` and `note`, `other` declares `report`, and
-  `writer` declares `document`, as docs does;
+- `maker` declares the artifact types `report`, `note` and `entry` (whose names may be shared),
+  `other` declares `report`, and `writer` declares `document`, as docs does;
   `<module>.call` child-dispatches any operation (`op`, `args`), so its caller is real.
 - `maker.touch` reports the artifacts it is given as touched (`ids`), as an operation that
   reads or writes them does: an S0 read, so it also runs at personal from a tenant session.
@@ -45,7 +45,7 @@ class TouchParams(Params):
     ids: list[str] = field(default_factory=list, metadata={"help": "What it touched."})
 
 
-def stand_in(name: str, types: tuple[str, ...]) -> ModuleSpec:
+def stand_in(name: str, types: tuple[str, ...], shared: tuple[str, ...] = ()) -> ModuleSpec:
     """A module whose `<name>.call` child-dispatches an operation, so `caller` is real."""
 
     class Call(Handler):
@@ -67,10 +67,10 @@ def stand_in(name: str, types: tuple[str, ...]) -> ModuleSpec:
             return Outcome(artifacts=tuple(request.params.ids))
 
     Call.name, Touch.name = f"{name}.call", f"{name}.touch"
-    return ModuleSpec(name, ModuleConfig, (Call, Touch), artifact_types=types)
+    return ModuleSpec(name, ModuleConfig, (Call, Touch), artifact_types=types, shared_names=shared)
 
 
-MAKER = stand_in("maker", ("report", "note"))
+MAKER = stand_in("maker", ("report", "note", "entry"), shared=("entry",))
 OTHER = stand_in("other", ("report",))
 WRITER = stand_in("writer", ("document",))
 

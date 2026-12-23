@@ -7,6 +7,7 @@ be taken back."""
 from __future__ import annotations
 
 from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
+from toft.core.errors import HandlerError
 from toft.core.params import describe as params_of
 
 RUNS = 10  # runs an artifact's page shows
@@ -93,7 +94,17 @@ def unlink(asked: Action) -> Report:
 
 
 def undo(asked: Action) -> Report:
-    return asked.do("artifacts.undo", run_id=asked.path["run_id"])
+    """Take back a change of any module that can (`work.undo`): the run says whose it was."""
+    run_id = asked.path["run_id"]
+    try:
+        made_by = str(asked.read("runs.show", run_id=run_id)["operation"])
+    except HandlerError as exc:
+        if exc.code != "RUN_NOT_FOUND":
+            raise
+        made_by = "artifacts"  # no run of this level: `artifacts.undo` says so of the change
+    own = f"{made_by.partition('.')[0]}.undo"
+    known = any(info.name == own for info in asked.operations())
+    return asked.do(own if known else "artifacts.undo", run_id=run_id)
 
 
 # -- saved views, pins and recent artifacts --------------------------------------------------------

@@ -12,9 +12,9 @@ from typing import Any
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.personal import PREFIX, from_tenant
+from toft.core.personal import PREFIX, from_tenant, own_part
 from toft_docs.catalog import DocumentRow
-from toft_docs.documents import REPAIR, Documents, left_halfway, own_id, restore_by
+from toft_docs.documents import REPAIR, Documents, left_halfway, restore_by
 from toft_docs.kinds import kind_named, kind_of
 from toft_docs.params import DOCUMENT, ListParams, invalid
 
@@ -101,19 +101,19 @@ def level_lines(
         found = find(p.limit, "all", ids=list(gone))
     else:
         found = find(p.limit, p.status)
-        here = [one for one in found if own_id(one["id"]) not in gone]
+        here = [one for one in found if own_part(one["id"]) not in gone]
         if len(here) < len(found) == p.limit:  # those in the trash took the place of others
             found = find(p.limit + len(gone), p.status)
-            here = [one for one in found if own_id(one["id"]) not in gone]
+            here = [one for one in found if own_part(one["id"]) not in gone]
         found = here[: p.limit]
     warnings += told  # an older artifacts catalog of personal's: its documents are left out
     rows = {}
     if catalog is not None:
         with catalog:
-            rows = catalog.documents([own_id(one["id"]) for one in found])
-    lines = [line(one, rows.get(own_id(one["id"]))) for one in found]
+            rows = catalog.documents([own_part(one["id"]) for one in found])
+    lines = [line(one, rows.get(own_part(one["id"]))) for one in found]
     unfinished = sum(
-        own_id(one["id"]) not in rows and left_halfway(one["created_at"]) for one in found
+        own_part(one["id"]) not in rows and left_halfway(one["created_at"]) for one in found
     )
     if unfinished:
         warnings.append(unfinished_issue(unfinished, personal))
@@ -136,7 +136,7 @@ def artifacts(
         "artifacts.find",
         type=DOCUMENT,
         kind=kind,
-        name=(PREFIX if personal else "") + own_id(p.title) if p.title else None,
+        name=(PREFIX if personal else "") + own_part(p.title) if p.title else None,
         tags=p.tags or [],
         stage=p.stage,
         status=status,

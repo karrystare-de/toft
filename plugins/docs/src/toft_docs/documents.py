@@ -11,7 +11,6 @@ operation, a hint) is marked first, so run history keeps none (`Documents.unsaid
 from __future__ import annotations
 
 import dataclasses
-import unicodedata
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -19,25 +18,27 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.ages import stamp
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import is_id
 from toft.core.personal import (
     PREFIX,
     from_tenant,
     level_catalog,
+    own_part,
     personal_part,
     refuse_change,
 )
 from toft.core.tenant import TenantContext
+from toft.core.titles import checked_title, closest, of_title
 from toft.dispatch import HandlerContext
 from toft_docs import clock
 from toft_docs.catalog import DocsCatalog, DocumentRow, Left
 from toft_docs.kinds import STAGE, Kind, kind_of
-from toft_docs.params import DOCUMENT, invalid
+from toft_docs.params import DOCUMENT
 
 UPGRADE = "toft --tenant personal docs list"
 REPAIR = "toft docs doctor --repair"
-TITLE_MAX = 200  # an artifact's name is no longer
+EXAMPLE = 'toft docs new "Kafka naming"'
 TRASH_DAYS = 30  # how long a deleted document can be restored (the design)
 RENAME = "Give this one another title first: toft docs rename {id} NEW-TITLE"
 RESTORING_S = 3600  # far more than restoring one takes
@@ -84,7 +85,7 @@ class Document:
     @property
     def id(self) -> str:
         """Its id at its own level."""
-        return own_id(self.ref)
+        return own_part(self.ref)
 
     @property
     def title(self) -> str:
@@ -112,11 +113,6 @@ class Document:
                 "toft docs new TITLE.",
             )
         return self.row
-
-
-def own_id(ref: str) -> str:
-    part = personal_part(ref)
-    return ref if part is None else part
 
 
 def trashed_error(id_: str) -> HandlerError:
@@ -199,7 +195,7 @@ class Documents:
         """`checked_title` of what `operation` was given: from a tenant, `personal:TITLE` is
         PERSONAL_READ_ONLY, as it is where a document is named."""
         refuse_change(self.is_personal(title.strip()), operation)
-        return checked_title(title, field)
+        return checked_title(title, field, EXAMPLE)
 
     def is_personal(self, doc: str) -> bool:
         return personal_part(doc) is not None and from_tenant(self.tenant)
@@ -207,7 +203,7 @@ class Documents:
     def named(self, doc: str, *, trashed: bool = False) -> Document:
         """The document `doc` names. A title names one in the trash only when that is what the
         call looks for (`trashed`); an id names it always, so it can still be read."""
-        personal, key = self.is_personal(doc), own_id(doc)
+        personal, key = self.is_personal(doc), own_part(doc)
         if is_id(key) and (found := self.by_id(key, personal=personal)) is not None:
             return found
         self.unsaid(doc, key)
@@ -233,7 +229,7 @@ class Documents:
                 )
             return None
         about = got.report
-        if own_id(str(about["id"])) != id_:
+        if own_part(str(about["id"])) != id_:
             return None  # it named another one, by the first part of its name
         if about["type"] != DOCUMENT:
             raise HandlerError(
@@ -292,8 +288,8 @@ class Documents:
             limit=EVERY,
         )
         rows = found.report["artifacts"]
-        self.unsaid(*(own_id(r["name"]) for r in rows))
-        return [{"id": own_id(r["id"]), "status": r["status"]} for r in rows]
+        self.unsaid(*(own_part(r["name"]) for r in rows))
+        return [{"id": own_part(r["id"]), "status": r["status"]} for r in rows]
 
     def titles(self, ids: Collection[str]) -> dict[str, str]:
         """The titles of the level's own documents with these ids."""
@@ -313,9 +309,9 @@ class Documents:
         titles = [r["name"] for r in listed if r["type"] == DOCUMENT]
         level = [t for t in titles if t.startswith(PREFIX) == personal]
         other = [t for t in titles if t not in level] if not personal else []
-        same = [t for t in other if own_id(t).casefold() == title.casefold()]
+        same = [t for t in other if own_part(t).casefold() == title.casefold()]
         near = next(filter(None, (closest(title, among) for among in (same, level, other))), "")
-        self.unsaid(*(own_id(t) for t in titles if near and f"`{t}`" in near))
+        self.unsaid(*(own_part(t) for t in titles if near and f"`{t}`" in near))
         return HandlerError(
             ErrorCategory.NOT_FOUND,
             "DOCUMENT_NOT_FOUND",
@@ -382,30 +378,9 @@ def rename(documents: Documents, id_: str, title: str, was: str) -> None:
         raise taken(documents, title, "Pick another title.") from None
 
 
-def of_title(error: HandlerError) -> HandlerError:
-    """What artifacts refused, for the owner, who gave a title: it calls it a `name`."""
-    if error.code != "SECRET_IN_TEXT":
-        return error
-    message = error.message.replace("`name`", "the title", 1)
-    return HandlerError(error.category, error.code, message, error.hint)
-
-
 def taken(documents: Documents, title: str, otherwise: str) -> HandlerError:
     active = [r["id"] for r in documents.with_title(title) if r["status"] == "active"]
     return exists_error(active[0] if active else None, otherwise)
-
-
-def closest(title: str, titles: list[str]) -> str:
-    """Which of `titles`, all of one level, may be meant: one that holds what was typed, else
-    one a letter away from it; "" for none."""
-    typed = title.casefold()
-    if not typed:
-        return ""
-    holding = sorted((t for t in titles if typed in own_id(t).casefold()), key=len)
-    if holding:
-        return did_you_mean(holding[0], holding)
-    start = PREFIX if titles and titles[0].startswith(PREFIX) else ""
-    return did_you_mean(start + title, titles)
 
 
 def not_trashed() -> HandlerError:
@@ -416,22 +391,3 @@ def not_trashed() -> HandlerError:
         "List what is: toft docs list --status trashed. An archived one comes back with: "
         "toft docs unarchive DOC",
     )
-
-
-def checked_title(title: str, field: str = "title") -> str:
-    """The title without the blanks around it, in NFC. Refused when it is not one line of
-    1-200 characters that show, or starts as what names a document otherwise does: personal's,
-    or a shortcut."""
-    title = unicodedata.normalize("NFC", title).strip()
-    if not 0 < len(title) <= TITLE_MAX or not title.isprintable():
-        raise invalid(
-            f"`{field}` must be 1-{TITLE_MAX} characters on one line, each one that shows",
-            'Pass a short one: toft docs new "Kafka naming"',
-        )
-    if title.startswith((PREFIX, "@")):
-        start = PREFIX if title.startswith(PREFIX) else "@"
-        raise invalid(
-            f"`{field}` starts with {start}, which means something else where a document is named",
-            "Start the title with another character.",
-        )
-    return title

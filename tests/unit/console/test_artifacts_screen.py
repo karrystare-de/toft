@@ -63,7 +63,6 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         (f"artifacts/{A}/link", {"type": "explains", "target": "B"}, "artifacts.link",
          {"source": A, "type": "explains", "target": "B"}),
         ("links/L1/unlink", {}, "artifacts.unlink", {"link_id": "L1"}),
-        (f"changes/{RUN}/undo", {}, "artifacts.undo", {"run_id": RUN}),
         ("views/save",
          {"name": "v", "filter": {"type": "scope"}, "columns": ["name"], "sort": None},
          "artifacts.views", {"action": "save", "name": "v", "filter": {"type": "scope"},

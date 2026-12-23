@@ -1,0 +1,217 @@
+"""A change that stops between its two catalogs, killed or by Ctrl-C: it is made or it is not, and
+what a kill leaves, `work.doctor --repair` ends or takes back. So the tasks are always as they are
+with no kill: as before the change, or as after it."""
+
+from __future__ import annotations
+
+import itertools
+import shutil
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import toft_work
+from toft.core.tenant import toft_home
+from toft.dispatch import HandlerContext
+from toft.session import Session
+from toft.testing import act_before, inline_session
+from toft_work.catalog import WorkCatalog
+from toft_work.tasks import Tasks
+
+from .conftest import listed, new, ok, refused, titles
+
+
+def state(s: Session) -> tuple[Any, ...]:
+    """The tasks there are, with all that a person sees of each, and their artifacts."""
+    tasks = [
+        (one["title"], one["status"], one["due"], one["part_of"], one["tags"], one["repeats"])
+        for one in listed(s, status="all", subtasks=True)
+    ]
+    found = ok(s.dispatch("artifacts.find", type="task", status="all", wide=True))["artifacts"]
+    return sorted(tasks, key=str), sorted((one["name"], one["tags"], one["links"]) for one in found)
+
+
+@contextmanager
+def at_each_step(monkeypatch: pytest.MonkeyPatch, act: Callable[[], None]) -> Iterator[None]:
+    """Run `act` after each step of a call: one is what may have changed one of the level's two
+    catalogs, a call of another module or a transaction of this one."""
+
+    def stepping(real: Callable[..., Any]) -> Callable[..., Any]:
+        def step(*args: Any, **kwargs: Any) -> Any:
+            result = real(*args, **kwargs)
+            act()
+            return result
+
+        return step
+
+    real = WorkCatalog.transaction
+
+    @contextmanager
+    def transaction(catalog: WorkCatalog) -> Iterator[None]:
+        with real(catalog):
+            yield
+        act()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkCatalog, "transaction", transaction)
+        patch.setattr(HandlerContext, "dispatch", stepping(HandlerContext.dispatch))
+        yield
+
+
+class Homes:
+    """Copies of the home, as a kill leaves it."""
+
+    def __init__(self, to: Path) -> None:
+        self.to, self.kept, self.seen = to, list[Path](), set[bytes]()
+
+    def keep(self) -> None:
+        """Another one, when what the level's two catalogs hold is no longer as in the last."""
+        folder = toft_home() / "tenants" / "t" / "catalogs"
+        files = [folder / f"{name}.sqlite{end}" for name in ("work", "artifacts")
+                 for end in ("", "-wal")]  # fmt: skip
+        held = b"|".join(file.read_bytes() if file.exists() else b"" for file in files)
+        if held not in self.seen:
+            self.seen.add(held)
+            self.kept.append(self.to / str(len(self.kept)))
+            shutil.copytree(toft_home(), self.kept[-1], ignore=shutil.ignore_patterns("*-shm"))
+
+
+@contextmanager
+def session_in(monkeypatch: pytest.MonkeyPatch, home: Path) -> Iterator[Session]:
+    monkeypatch.setenv("TOFT_HOME", str(home))
+    with inline_session(modules=(toft_work.MODULE,)) as s:
+        yield s
+
+
+def repaired(s: Session, clock: Any) -> tuple[Any, ...]:
+    """The state, once repair has run two minutes later and finds nothing any more."""
+    was, clock.at = clock.at, datetime.now(UTC).astimezone() + timedelta(minutes=2)
+    ok(s.dispatch("work.doctor", repair=True))
+    assert ok(s.dispatch("work.doctor"))["findings"] == []
+    clock.at = was
+    return state(s)
+
+
+def weekly(s: Session) -> str:
+    """A task that comes back each week, with a tag, a link and a subtask."""
+    task = new(s, "Weekly", due="2026-12-21", repeat="weekly", description="Words")
+    new(s, "Kid", parent=task, due="2026-12-22")
+    ok(s.dispatch("artifacts.tag", id=task, tags=["ops"]))
+    ok(s.dispatch("artifacts.link", source=task, type="references", target=new(s, "Its page")))
+    return task
+
+
+def a_create(s: Session) -> tuple[str, dict[str, Any]]:
+    new(s, "Weekly")  # one of the same title is there already
+    return "work.create", {"title": "Weekly", "due": "2026-12-30", "description": "Words"}
+
+
+def a_done(s: Session) -> tuple[str, dict[str, Any]]:
+    return "work.set_status", {"status": "done", "tasks": [weekly(s)]}
+
+
+def a_renaming(s: Session) -> tuple[str, dict[str, Any]]:
+    return "work.update", {"task": weekly(s), "title": "Renamed", "due": "2027-01-01"}
+
+
+CHANGES = {"create": a_create, "done": a_done, "a new title and date": a_renaming}
+UNDONE = [(name, undone) for name in CHANGES for undone in (False, True)]
+
+
+@pytest.fixture
+def change(s, request) -> tuple[str, dict[str, Any]]:
+    """An operation and its params, for `CHANGES`' name; or the undo of it."""
+    name, undone = request.param
+    operation, params = CHANGES[name](s)
+    if undone:
+        return "work.undo", {"run_id": ok(s.dispatch(operation, **params))["undo"]}
+    return operation, params
+
+
+NAMES = [f"{'the undo of ' if undone else ''}{name}" for name, undone in UNDONE]
+
+
+@pytest.mark.parametrize("change", UNDONE, indirect=True, ids=NAMES)
+def test_after_a_kill_at_any_step_repair_ends_the_change_or_takes_it_back(
+    s, monkeypatch, tmp_path, clock, change
+):
+    operation, params = change
+    homes, before = Homes(tmp_path / "kills"), state(s)
+    homes.keep()
+    with at_each_step(monkeypatch, homes.keep):
+        ok(s.dispatch(operation, **params))
+    homes.keep()
+    after = state(s)
+    s.close()
+    assert before != after and len(homes.kept) >= 4
+    ends = []
+    for home in homes.kept:
+        with session_in(monkeypatch, home) as killed:
+            ends.append(repaired(killed, clock))
+    assert [end in (before, after) for end in ends] == [True] * len(ends)
+    assert (ends[0], ends[-1]) == (before, after)
+
+
+@pytest.mark.parametrize("change", UNDONE, indirect=True, ids=NAMES)
+def test_ctrl_c_at_any_step_leaves_the_change_made_or_not(s, monkeypatch, tmp_path, clock, change):
+    """Also just after it was written: then it is made, and no title or task of it is taken away.
+    What no press is needed for is done by the call itself, without repair."""
+    operation, params = change
+    homes, before = Homes(tmp_path / "presses"), state(s)
+    homes.keep()
+    s.close()
+    ends, whole = [], []
+    for at in itertools.count(1):
+        home = tmp_path / str(at)
+        shutil.copytree(homes.kept[0], home)
+        steps = itertools.count(1)
+
+        def press(steps=steps, at=at) -> None:
+            if next(steps) == at:
+                raise KeyboardInterrupt
+
+        with session_in(monkeypatch, home) as pressed:
+            try:
+                with at_each_step(monkeypatch, press):
+                    ok(pressed.dispatch(operation, **params))
+            except KeyboardInterrupt:
+                if operation != "work.undo":
+                    whole.append(sorted(titles(pressed, status="all", subtasks=True)))
+                ends.append(repaired(pressed, clock))
+                continue
+            after = state(pressed)
+            break
+    assert before != after and len(ends) >= 4
+    assert [end in (before, after) for end in ends] == [True] * len(ends)
+    assert ends[0] == before and ends[-1] == after
+    named = [sorted(one[0] for one in each[0]) for each in (before, after)]
+    assert all(each in named for each in whole)
+
+
+@pytest.mark.parametrize("whole", [True, False], ids=["at its end", "still at it"])
+def test_a_call_that_repair_took_for_a_killed_one_changes_nothing(s, monkeypatch, clock, whole):
+    """It took minutes, and repair ran in another window meanwhile, or runs still: what the call
+    makes would have no title any more."""
+    task = weekly(s)
+    before = state(s)
+
+    def pressed() -> None:
+        raise KeyboardInterrupt
+
+    def meanwhile() -> None:
+        with inline_session(modules=(toft_work.MODULE,)) as other:
+            if whole:
+                repaired(other, clock)
+                return
+            act_before(monkeypatch, Tasks, "unregister", pressed)
+            with pytest.raises(KeyboardInterrupt):
+                repaired(other, clock)
+        clock.set(2026, 12, 21, 9, 0)
+
+    act_before(monkeypatch, Tasks, "marks", meanwhile)
+    refused(s.dispatch("work.set_status", status="done", tasks=[task]), "TASK_BUSY")
+    assert state(s) == before == repaired(s, clock)

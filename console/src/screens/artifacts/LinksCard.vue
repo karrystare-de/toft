@@ -11,7 +11,7 @@ import type { Artifact, Link } from './shapes'
 import type { Change } from '../../changes'
 
 const props = defineProps<{
-  level: string; artifact: Artifact; links: Link[]; types: string[]; fixed: string | null
+  level: string; artifact: Pick<Artifact, 'id' | 'name'>; links: Link[]; types: string[]; fixed: string | null
   change: Change
 }>()
 const out = computed(() => props.links.filter((link) => link.direction === '->'))

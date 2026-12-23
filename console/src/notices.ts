@@ -45,15 +45,17 @@ export function changed(text: string, undo?: () => Promise<unknown>, act?: Notic
 }
 
 /** Do a change, and say how it went: true when it was done. Its answer's warnings are shown by
- * the notice that says what was done. */
-export async function attempt(change: () => Promise<unknown>): Promise<boolean> {
+ * the notice that says what was done. `refused` shows why not where the reader is, in place of
+ * the notice: beside the field that was typed in, say. */
+export async function attempt(change: () => Promise<unknown>, refused?: (failure: Failure) => void): Promise<boolean> {
   besides = []
   try {
     besides = warningsIn(await change())
     return true
   } catch (error) {
     const failure: Failure = failureOf(error)
-    show(failedWith(failure))
+    if (refused) refused(failure)
+    else show(failedWith(failure))
     return false
   }
 }

@@ -1,0 +1,54 @@
+<script setup lang="ts">
+// One value that is typed and kept at once: Enter keeps it, and so does leaving the field; Esc puts
+// back what it was. What was refused stays in the field, with why.
+import { onBeforeUnmount, ref, shallowRef, useId } from 'vue'
+import type { Failure } from '../../api'
+import { tellFailure } from '../../notices'
+import { visible } from '../../text'
+
+const props = defineProps<{
+  label: string; value: string; placeholder: string; fixed: string | null; short?: boolean; maxlength?: number
+  /** Keep it: whether it was done. Why not goes to `refused`. */
+  keep: (text: string, refused: (failure: Failure) => void) => Promise<boolean>
+}>()
+const typed = ref<string | null>(null) // null: it shows what there is
+const why = shallowRef<Failure | null>(null)
+const id = useId()
+let asked: string | null = null // it is being kept, or was refused: not to be asked for again
+let left = false
+
+function type(event: Event): void {
+  typed.value = (event.target as HTMLInputElement).value
+  why.value = null
+  asked = null
+}
+function putBack(): void {
+  typed.value = why.value = asked = null
+}
+async function send(): Promise<void> {
+  const text = typed.value
+  if (text === null || text === asked || props.fixed) return
+  if (text.trim() === props.value) return putBack()
+  asked = text
+  const done = await props.keep(text.trim(), (failure) => {
+    if (left) tellFailure(failure) // nobody sees the field any more
+    else if (typed.value === text) why.value = failure
+  })
+  if (done && typed.value === text) putBack()
+}
+onBeforeUnmount(() => {
+  void send()
+  left = true
+})
+</script>
+
+<template>
+  <div class="stack quick" :class="{ wrong: why }">
+    <input
+      type="text" class="line" :class="{ short }" :aria-label="label" :value="typed ?? value" :placeholder="placeholder" :readonly="!!fixed" :title="fixed ?? undefined"
+      autocomplete="off" :maxlength="maxlength ?? 200" :aria-invalid="!!why" :aria-describedby="why ? id : undefined"
+      @input="type" @keydown.enter.prevent="send" @keydown.esc.stop.prevent="putBack" @blur="send"
+    >
+    <div v-if="why" :id="id" class="problem" role="alert">{{ visible([why.message, why.hint].filter(Boolean).join('. ')) }}</div>
+  </div>
+</template>
