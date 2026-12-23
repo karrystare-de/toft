@@ -143,6 +143,7 @@ def open_table(found: Located) -> Any:
         raise _no_version(found) if exists(found) else table_not_found(ref, found.lake_root)
     newest = table.version()
     if ref.version is None or ref.version == newest:
+        damage.refuse_emptied(found, newest)
         return table
     history = f"See its versions with: toft dataset history {ref.name}"
     if ref.version > newest:
@@ -167,6 +168,7 @@ def open_table(found: Located) -> Any:
             ),
             f"A cleaned-up log keeps only the newer versions. {history}",
         ) from None
+    damage.refuse_emptied(found, ref.version)
     return table
 
 
@@ -407,6 +409,8 @@ def history(found: Located, limit: int) -> list[dict[str, Any]]:
     was given) and the toft run. Never the operation's parameters: a delete's or a merge's
     predicate can hold values."""
     table = open_table(found)
+    # it counts the versions back from the newest, by the entries that say something
+    damage.refuse_emptied(found, table.version(), since=table.version() - limit)
     try:
         said = list(table.history(limit))
     except (deltalake().exceptions.DeltaError, OSError) as exc:
@@ -996,6 +1000,8 @@ def _existing(found: Located, path: str) -> Any | None:
                     f"storage show {found.scope} gives the folder), and if the table had rows, "
                     "put it back from a backup. Then run it again.",
                 )
+        return None
+    damage.refuse_emptied(found, table.version())
     return table
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import time
 import unicodedata
@@ -53,9 +54,28 @@ def gone(folder: ScopedPath, version: int) -> int | None:
     its own and those before it, back to a checkpoint. None when they are all there."""
     names = [path.name for path in (folder / DELTA_LOG).iterdir()]
     entries = {int(name[1]) for name in map(_COMMIT.fullmatch, names) if name}
-    whole = {int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name}
-    since = max((v for v in whole if v <= version), default=-1)
+    since = _checkpoint(names, version)
     return next((v for v in range(version, since, -1) if v not in entries), None)
+
+
+def emptied(folder: ScopedPath, version: int, since: int | None = None) -> int | None:
+    """The newest log entry of no bytes, of those `version` is made of, or of those later than
+    `since`; None when there is none. deltalake takes one for a version that changed nothing."""
+    log = (folder / DELTA_LOG).os_path_to_read()
+    with os.scandir(log) as listing:
+        entries = {entry.name: entry for entry in listing}
+    first = _checkpoint(entries, version) if since is None else since
+    found = {int(name[1]): name[0] for name in map(_COMMIT.fullmatch, entries) if name}
+    empty = (v for v in found if first < v <= version and not entries[found[v]].stat().st_size)
+    # a listing may tell the size a file had before it was closed: the file itself has the word
+    sure = (v for v in empty if not (log / found[v]).stat().st_size)
+    return max(sure, default=None)
+
+
+def _checkpoint(names: Iterable[str], version: int) -> int:
+    """The newest checkpoint at or before `version`, which needs no entry up to it; -1: none."""
+    whole = (int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name)
+    return max((v for v in whole if v <= version), default=-1)
 
 
 def made_by(folder: ScopedPath, run_id: str, *, after: int) -> int | None:

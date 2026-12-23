@@ -25,6 +25,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import held_open
 from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft_dataset.refs import DELTA_LOG, MAKE_READABLE, Located, is_there, log_denied
+from toft_dataset.types.delta import commits
 
 UNREADABLE = "TABLE_UNREADABLE"
 _OLDER = (
@@ -178,6 +179,27 @@ def why_unread(found: Located, table: Any, exc: BaseException) -> HandlerError:
         f"a data file of {version} can't be read ({kind})",
         "Run it again. If it fails again, the file was changed outside toft, or its disk fails: "
         "put the table's files back from a backup. " + _OLDER.format(name=name),
+    )
+
+
+def refuse_emptied(found: Located, version: int, since: int | None = None) -> None:
+    """TABLE_UNREADABLE when an entry of the log has no bytes, of those `version` is made of (or
+    of those later than `since`). deltalake passes it over, and with it the rows it wrote."""
+    try:
+        empty = commits.emptied(found.path, version, since)
+    except OSError as exc:
+        raise why_unopened(found, exc) from None
+    if empty is None:
+        return
+    name = found.ref.name
+    raise HandlerError(
+        ErrorCategory.EXTERNAL,
+        UNREADABLE,
+        f"the Delta log of {name} has an entry of no bytes ({empty:020}.json): what version "
+        f"{empty} wrote is lost with it",
+        "It was cut short outside toft, or its disk fails: put that file, or the whole table, "
+        "back from a backup."
+        + (f" The versions below {empty} may still be read: {name}@{empty - 1}." if empty else ""),
     )
 
 
