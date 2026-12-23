@@ -982,15 +982,15 @@ def _schema(table: Any) -> pa.Schema:
 
 def _existing(found: Located, path: str) -> Any | None:
     """The table a write goes to, or None when it has none yet (the write makes it): in that
-    case TABLE_NOT_WRITTEN if a file is in its place."""
+    case TABLE_UNREADABLE if a file is in its place."""
     table = _opened(found, path)
     if table is None:
         for place, what in ((found.path, "folder"), (found.path / DELTA_LOG, "Delta log")):
             if place.is_file():
                 raise HandlerError(
                     ErrorCategory.EXTERNAL,
-                    "TABLE_NOT_WRITTEN",
-                    f"{found.ref.name} was not written: a file has the name of its {what}",
+                    damage.UNREADABLE,
+                    f"{found.ref.name} can't be opened: a file has the name of its {what}",
                     "The lake's folder was changed outside toft. Move that file out of it (toft "
                     f"storage show {found.scope} gives the folder), and if the table had rows, "
                     "put it back from a backup. Then run it again.",

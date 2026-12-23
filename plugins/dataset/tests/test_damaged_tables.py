@@ -517,9 +517,9 @@ def test_a_file_in_the_place_of_a_table_is_no_table_and_none_is_made(s, log):
         res = read(s)
         e = error(res)
         if name in WRITES:
-            assert (e.code, e.category) == ("TABLE_NOT_WRITTEN", ErrorCategory.EXTERNAL), name
+            assert (e.code, e.category) == ("TABLE_UNREADABLE", ErrorCategory.EXTERNAL), name
             place = "Delta log" if log else "folder"
-            assert e.message == f"sales.t was not written: a file has the name of its {place}"
+            assert e.message == f"sales.t can't be opened: a file has the name of its {place}"
             assert "toft storage show work/sales" in e.hint
         else:
             assert (e.code, e.category) == ("TABLE_NOT_FOUND", ErrorCategory.NOT_FOUND), name
