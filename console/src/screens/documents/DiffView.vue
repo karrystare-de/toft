@@ -5,8 +5,8 @@ import { get, inLevel, warningsIn } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import TypedCommand from '../../components/TypedCommand.vue'
 import WarningList from '../../components/WarningList.vue'
+import { diffLines, MOST_LINES } from '../../diff'
 import { usePoll } from '../../poll'
-import { diffLines, MOST_LINES } from './diff'
 import type { Diff } from './shapes'
 
 const props = defineProps<{ level: string; id: string; a: number; b: number }>()
@@ -37,7 +37,7 @@ const SAID = { '+': 'added', '-': 'removed' }
     <div v-else class="diff" role="region" aria-label="The lines that changed" tabindex="0">
       <template v-for="(line, at) in shown.lines" :key="at">
         <div v-if="line.sign === '@'" class="diff-at">{{ line.text }}</div>
-        <div v-else class="diff-line" :class="line.sign === '+' ? 'is-added' : 'is-removed'">
+        <div v-else-if="line.sign !== ' '" class="diff-line" :class="line.sign === '+' ? 'is-added' : 'is-removed'">
           <span aria-hidden="true">{{ line.sign === '+' ? '+' : '−' }}</span>
           <span><span class="hidden">{{ SAID[line.sign] }}: </span>{{ line.text }}<span v-if="line.end === 'no newline' || (line.end && isEndings)" class="diff-end">{{ line.end }}</span></span>
         </div>

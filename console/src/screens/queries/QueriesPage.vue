@@ -21,6 +21,7 @@ import { piecesOf } from '../../marks'
 import { visible } from '../../text'
 import { ago, startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import TagsCell from '../artifacts/TagsCell.vue'
 import { draftOf } from './drafts'
 import NewQuery from './NewQuery.vue'
 import type { LastRun, Library, Line } from './shapes'
@@ -114,8 +115,7 @@ function made(query: string): void {
                 <LevelDot :personal="isPersonals(line) || !inTenant" :read-only="isPersonals(line)" />
                 <RouterLink class="mono strong" :to="pageIn(level, 'queries', line.name)">{{ visible(line.name) }}</RouterLink>
                 <span v-if="edited(line)" class="pill is-partial">edited, not saved</span>
-                <span v-for="one in line.tags.slice(0, 3)" :key="one" class="tag">#{{ visible(one) }}</span>
-                <span v-if="line.tags.length > 3" class="muted small" :title="visible(line.tags.join(', '))">+{{ line.tags.length - 3 }}</span>
+                <TagsCell v-if="line.tags.length" :tags="line.tags" />
               </div>
               <div v-if="line.description" class="muted small clamped">{{ visible(line.description) }}</div>
               <code v-if="line.snippet" class="snippet"><MarkedText :pieces="piecesOf(line.snippet)" /></code>

@@ -7,9 +7,8 @@ export interface Draft {
   sql: string
   /** The query's latest revision when the edit began: a save says that it is made from it. */
   after: number
-  /** The revision whose text it began as, and that text as the server has it. */
+  /** The revision whose text it began as. */
   from: number
-  base: string
 }
 /** A new query that is not saved yet, as its form has it. */
 export interface NewText {

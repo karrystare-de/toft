@@ -1,5 +1,5 @@
-// The editor of a document's text: CodeMirror 6, asked for only when a document is opened, as it is
-// larger than all the rest of the page.
+// The editor of a text, a document's or a query's: CodeMirror 6, asked for only when one is opened
+// (`load.ts`), as it is larger than all the rest of the page.
 //
 // It is a shadow tree of its own. There its styles are sheets made by script, which the page's
 // Content-Security-Policy allows; in the page itself they would be <style> elements, which it
@@ -15,6 +15,7 @@ import {
 } from '@codemirror/view'
 import { exact, opening, showing, textOf } from './exact'
 import { look, marked } from './look'
+import { sql } from './sql'
 
 /** Where the reader was in a text: the cursor, and the first line in sight. */
 export interface Place {
@@ -33,12 +34,14 @@ export interface Editor {
   place: () => Place
   close: () => void
 }
-interface Opening {
+export interface Opening {
   /** The element it fills. */
   box: HTMLElement
   text: string
   /** Its name, for a screen reader. */
   name: string
+  /** What it is written in: Markdown when nothing is said. */
+  language?: 'markdown' | 'sql'
   readOnly: boolean
   place?: Place
   /** Called after each change the reader makes. */
@@ -87,7 +90,7 @@ const keys = keymap.of([
   ...standardKeymap,
 ])
 
-export function openEditor({ box, text, name, readOnly, place, typed }: Opening): Editor {
+export function openEditor({ box, text, name, language = 'markdown', readOnly, place, typed }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
   // a command may forget to ask whether the text is read-only (`insertNewline` does), so none can change it
@@ -102,9 +105,9 @@ export function openEditor({ box, text, name, readOnly, place, typed }: Opening)
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), keys, look, colours(doc),
+        exact(ends), history(), keys, language === 'sql' ? sql : [colours(doc), EditorView.lineWrapping], look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
-        highlightSelectionMatches(), search({ top: true }), EditorView.lineWrapping,
+        highlightSelectionMatches(), search({ top: true }),
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
         EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
         fixed.of(fixedBy(readOnly)),
@@ -124,7 +127,7 @@ export function openEditor({ box, text, name, readOnly, place, typed }: Opening)
     },
     fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
     focus: () => { view.focus() },
-    leftOut: () => view.state.field(leftOut),
+    leftOut: () => view.state.field(leftOut, false) ?? null,
     place: () => ({
       cursor: view.state.selection.main.head,
       top: view.lineBlockAtHeight(view.scrollDOM.getBoundingClientRect().top - view.documentTop).from,

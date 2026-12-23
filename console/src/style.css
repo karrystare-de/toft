@@ -368,20 +368,10 @@ aside.commands { width: 280px; gap: 4px; }
 .about summary { padding: 0; text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 400; color: var(--accent); }
 
 /* SQL, a diff, and rows of data */
-.sql { display: grid; grid-template-columns: auto minmax(0, 1fr); max-height: 420px; overflow: auto; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--white); font: 12.5px/20px var(--mono); }
+.sql { --sql-most: 420px; --sql-ground: var(--white); overflow: hidden; border: 1px solid var(--line-strong); border-radius: 6px; }
 .sql:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.sql.is-fixed { background: var(--soft); }
-.sql-numbers { position: sticky; left: 0; z-index: 1; padding: 8px 8px 8px 12px; border-right: 1px solid var(--line-soft); background: var(--soft); color: #6a6c72; text-align: right; user-select: none; }
-.sql-lines { position: relative; min-width: max-content; min-height: 116px; }
-.sql pre, .sql textarea { margin: 0; padding: 8px 12px; border: 0; font: inherit; letter-spacing: 0; tab-size: 4; white-space: pre; }
-.sql textarea { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; outline: none; resize: none; overflow: hidden; background: none; color: transparent; caret-color: var(--ink); }
-.sql textarea::selection { background: rgb(44 91 216 / .22); }
-.sql-word { color: #234cb8; }
-.sql-text { color: #1b6e3d; }
-.sql-number { color: #8a4b00; }
-.sql-bind { color: #5338b0; font-weight: 600; }
-.sql-comment { color: #6a6c72; }
-.form-box .sql { max-height: 260px; }
+.sql.is-fixed { --sql-ground: var(--soft); }
+.form-box .sql { --sql-most: 260px; }
 .diff-box { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .changes { font: 12px/1.6 var(--mono); }
 .changes td { padding: 0 8px; border: 0; }

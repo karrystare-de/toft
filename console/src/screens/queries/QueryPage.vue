@@ -17,11 +17,11 @@ import { useFilters } from '../../filters'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, changed, notice, tell } from '../../notices'
 import { usePoll } from '../../poll'
-import { inField, withEndsOf } from '../../sql'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { openIn } from '../artifacts/address'
 import { draftOf, keepDraft } from './drafts'
 import RenameQuery from './RenameQuery.vue'
 import ResultCard from './ResultCard.vue'
@@ -77,7 +77,7 @@ const isLatest = computed(() => query.value?.rev === query.value?.latest)
 const readOnly = computed(() =>
   !!fixed.value || waiting.value || query.value?.sql == null || (!!draft.value && !editing.value))
 const text = computed({
-  get: () => (editing.value ? draft.value?.sql ?? '' : inField(query.value?.sql ?? '')),
+  get: () => (editing.value ? draft.value?.sql ?? '' : query.value?.sql ?? ''),
   set: (sql) => edit(sql),
 })
 function edit(sql: string): void {
@@ -85,18 +85,17 @@ function edit(sql: string): void {
   if (!of || of.sql === null || readOnly.value) return
   const was = draft.value
   if (!was) {
-    keepDraft(props.level, of.id, { sql, after: of.latest, from: of.rev, base: of.sql })
+    keepDraft(props.level, of.id, { sql, after: of.latest, from: of.rev })
     if (!filters.value.rev) return
     moving.value = true
     void pick({ rev: '' }, 'replace')
     return
   }
   // typed back to what is saved: nothing is edited any more
-  const same = isLatest.value && was.after === of.latest && sql === inField(of.sql)
+  const same = isLatest.value && was.after === of.latest && sql === of.sql
   keepDraft(props.level, of.id, same ? null : { ...was, sql })
 }
-/** The text that a save or a run takes: with the line ends of the text it was made from. */
-const edited = computed(() => (draft.value ? withEndsOf(draft.value.base, draft.value.sql) : undefined))
+const edited = computed(() => draft.value?.sql)
 /** A revision that was saved after the edit began: a save would leave out what it changed. */
 const meanwhile = computed(() =>
   (draft.value && query.value && query.value.latest > draft.value.after ? query.value.latest : null))
@@ -135,7 +134,7 @@ const saveOver = (over?: number) => alone(async () => {
     )
     // what was typed while it was saved is an edit of the text that was
     const typed = was && draftOf(level, of.id)
-    if (typed) keepDraft(level, of.id, typed.sql === was.sql ? null : { ...typed, after: saved.latest, from: saved.rev, base: sql })
+    if (typed) keepDraft(level, of.id, typed.sql === was.sql ? null : { ...typed, after: saved.latest, from: saved.rev })
     tell(saved.new ? `Saved ${of.name} as rev ${saved.rev}` : `Rev ${saved.rev} of ${of.name} has this text already`, {
       hint: saved.new && of.latest < saved.rev ? `Rev ${of.latest} is kept, and what used it still has it.` : null, warnings: saved.warnings,
     })
@@ -273,7 +272,7 @@ async function copyEdited(): Promise<void> {
           <p v-if="query.description" class="muted">{{ visible(query.description) }}</p>
           <p class="small">
             <span v-for="tag in query.tags" :key="tag" class="tag">#{{ visible(tag) }}</span>
-            <template v-if="page?.links.length">Used by <template v-for="(link, at) in page.links" :key="link.id">{{ at ? ', ' : '' }}<RouterLink :to="pageIn(level, 'artifacts', link.id)">{{ visible(link.name) }}</RouterLink></template>. </template>
+            <template v-if="page?.links.length">Used by <template v-for="(link, at) in page.links" :key="link.id">{{ at ? ', ' : '' }}<RouterLink :to="openIn(level, { id: link.id, type: link.end_type })">{{ visible(link.name) }}</RouterLink></template>. </template>
             <RouterLink :to="pageIn(level, 'artifacts', query.id)">Its artifact page</RouterLink> <span class="muted">has its tags and links, and archives it.</span>
           </p>
         </div>
@@ -302,7 +301,7 @@ async function copyEdited(): Promise<void> {
                   <option v-for="{ rev } in query.revisions" :key="rev" :value="String(rev)">rev {{ rev }}{{ rev === query.latest ? ', the latest' : '' }}</option>
                 </select>
               </label>
-              <span id="query-text" class="muted small grow">
+              <span class="muted small grow">
                 <template v-if="waiting">Asking for rev {{ visible(filters.rev) }}…</template>
                 <template v-else-if="query.sql === null">Its text can’t be read.</template>
                 <template v-else-if="editing">Edited from rev {{ draft?.from }}, not saved. It is kept in this page only: a reload would lose it.</template>
@@ -315,7 +314,7 @@ async function copyEdited(): Promise<void> {
               <KeyButton v-if="editing" keys="Alt+S" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
               <KeyButton v-if="editing || !isLatest" keys="Ctrl+S" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${query.latest + 1}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
-            <SqlEditor v-model="text" :label="`The SQL of ${visible(query.name)}`" described-by="query-text" :read-only="readOnly" />
+            <SqlEditor v-model="text" :label="`The SQL of ${visible(query.name)}`" :read-only="readOnly" />
             <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>

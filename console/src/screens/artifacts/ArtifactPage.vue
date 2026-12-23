@@ -113,6 +113,7 @@ const facts = computed(() => {
           <StatusPill :status="artifact.status" />
         </div>
         <RouterLink v-if="page && artifact.type === 'document'" class="button" :to="openIn(level, artifact)">Open the document</RouterLink>
+        <RouterLink v-if="page && active && artifact.type === 'query'" class="button" :to="pageIn(level, 'queries', artifact.name)">Open the query</RouterLink>
         <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" look="main" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
         <KeyButton v-if="!superseding" ref="supersedeButton" keys="Alt+S" :unavailable="fixed ?? (active ? null : `It is ${artifact.status}`)" @press="superseding = true">Supersede…</KeyButton>
         <KeyButton keys="E" :unavailable="fixed ?? making" @press="toggleArchive">{{ active ? 'Archive' : artifact.status === 'archived' ? 'Unarchive' : 'Make active' }}</KeyButton>

@@ -59,6 +59,7 @@ watch(() => [pair.value.from, pair.value.to, pair.value.to === EDITED ? props.ed
 
 onBeforeUnmount(() => asked?.abort())
 
+const endingsOnly = computed(() => !!diff.value?.warnings?.some(({ code }) => code === 'LINE_ENDINGS_ONLY'))
 const said = (which: string) => (which === EDITED ? 'the edited text' : `rev ${which}`)
 </script>
 
@@ -102,7 +103,7 @@ const said = (which: string) => (which === EDITED ? 'the edited text' : `rev ${w
       <template v-else-if="diff && !same">
         <WarningList v-if="diff.warnings?.length" :warnings="diff.warnings" />
         <p v-if="diff.coarse && !diff.warnings?.length" class="muted small">The texts have too many equal lines to compare every pair: some that did not change show as changed.</p>
-        <DiffTable v-if="diff.diff" :diff="diff.diff" :label="`What changed from ${said(pair.from)} to ${said(pair.to)}`" />
+        <DiffTable v-if="diff.diff" :diff="diff.diff" :endings="endingsOnly" :label="`What changed from ${said(pair.from)} to ${said(pair.to)}`" />
       </template>
     </section>
   </div>

@@ -1,49 +1,49 @@
-// The parts a screen of data is made of: SQL in colours, a diff as lines.
-import { expect, it } from 'vitest'
-import { changeSaid, hunksOf } from '../src/diff'
-import { COLOURED_MAX, inField, linesOf, withEndsOf } from '../src/sql'
-import { REAL } from './answers'
+// SQL in the editor: in colours by what each piece is, and kept to the letter.
+import { EditorView } from '@codemirror/view'
+import { afterEach, expect, it } from 'vitest'
+import { type Editor, openEditor } from '../src/editor/editor'
+import { COLOURED_MAX, piecesOf } from '../src/editor/sql'
 
-const kinds = (sql: string) => linesOf(sql).flat().filter(({ kind }) => kind).map(({ text, kind }) => [text, kind])
+const kinds = (sql: string) => piecesOf(sql).map(({ from, to, kind }) => [sql.slice(from, to), kind])
 
-it('SQL is coloured by what each piece is, and nothing of it is lost', () => {
-  const sql = "SELECT a, 'it''s :no' -- :no\nFROM \"from :x\" /* two\nlines */ WHERE b = :day AND c::text = %(who)s LIMIT 1.5e3"
-  expect(kinds(sql)).toEqual([
-    ['SELECT', 'word'], ["'it''s :no'", 'text'], ['-- :no', 'comment'], ['FROM', 'word'], ['/* two', 'comment'], ['lines */', 'comment'],
+let editor: Editor | undefined
+let typed = 0
+function opened(text: string, readOnly = false): EditorView {
+  typed = 0
+  const box = document.body.appendChild(document.createElement('div'))
+  editor = openEditor({ box, text, name: 'The SQL of orders', language: 'sql', readOnly, typed: () => { typed += 1 } })
+  return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
+}
+afterEach(() => { editor?.close(); document.body.replaceChildren() })
+const coloured = (view: EditorView) => [...view.contentDOM.querySelectorAll('[class^=sql-]')].map((piece) => [piece.textContent, piece.className])
+
+it('SQL is coloured by what each piece is', () => {
+  expect(kinds("SELECT a, 'it''s :no' -- :no\nFROM \"from :x\" /* two\nlines */ WHERE b = :day AND c::text = %(who)s LIMIT 1.5e3")).toEqual([
+    ['SELECT', 'word'], ["'it''s :no'", 'text'], ['-- :no', 'comment'], ['FROM', 'word'], ['/* two\nlines */', 'comment'],
     ['WHERE', 'word'], [':day', 'bind'], ['AND', 'word'], ['%(who)s', 'bind'], ['LIMIT', 'word'], ['1.5e3', 'number'],
   ])
-  expect(linesOf(sql).map((line) => line.map(({ text }) => text).join('')).join('\n')).toBe(sql)
+  expect(kinds("SELECT 'open\nFROM x")).toEqual([['SELECT', 'word'], ["'open\nFROM x", 'text']])
+  expect(kinds('/* open')).toEqual([['/* open', 'comment']])
 })
-it('a text that never ends, and a very long one, are shown whole', () => {
-  for (const sql of ["SELECT 'open\nFROM x", '/* open', `SELECT ${'x, '.repeat(COLOURED_MAX)}`, '', '\n\n']) {
-    expect(linesOf(sql).map((line) => line.map(({ text }) => text).join('')).join('\n')).toBe(sql)
-  }
+it('the editor shows the colours, also of what is typed', () => {
+  const view = opened('SELECT 1')
+  expect(coloured(view)).toEqual([['SELECT', 'sql-word'], ['1', 'sql-number']])
+  view.dispatch({ changes: { from: 8, insert: ' FROM t' }, userEvent: 'input.type' })
+  expect(coloured(view)).toEqual([['SELECT', 'sql-word'], ['1', 'sql-number'], ['FROM', 'sql-word']])
+  expect(typed).toBe(1)
 })
-it('an edit keeps the line ends of the text it was made from', () => {
-  expect(inField('a\r\nb\rc\n')).toBe('a\nb\nc\n')
-  expect(withEndsOf('a\r\nb\r\n', 'a\nc\n')).toBe('a\r\nc\r\n')
-  expect(withEndsOf('a\nb', 'a\r\nc')).toBe('a\nc')
-  expect(withEndsOf('a\r\nb\n', 'a\nb\n')).toBe('a\nb\n') // it had both: one is as good as the other
+it('a very long text is shown whole and in one colour, so that no key is a wait', () => {
+  const long = `SELECT ${'x, '.repeat(COLOURED_MAX)}`
+  const view = opened(long)
+  expect([coloured(view), editor?.text()]).toEqual([[], long])
 })
-
-it('a diff is its lines, each with its number before and after', () => {
-  const diff = '--- a\n+++ b\n@@ -1,3 +1,3 @@\n one\n-two\n+2\n+@@ -9 +9 @@\n three\n@@ -20 +21,0 @@\n---- x\n\\ No newline at end of file\n'
-  expect(hunksOf(diff)).toEqual([
-    [
-      { sign: ' ', was: 1, now: 1, text: 'one' }, { sign: '-', was: 2, now: null, text: 'two' }, { sign: '+', was: null, now: 2, text: '2' },
-      { sign: '+', was: null, now: 3, text: '@@ -9 +9 @@' }, { sign: ' ', was: 3, now: 4, text: 'three' },
-    ],
-    [{ sign: '-', was: 20, now: null, text: '--- x' }],
-  ])
-  expect(hunksOf('')).toEqual([])
+it('an edit keeps how each line ends', () => {
+  const view = opened('SELECT 1\r\nFROM a\nWHERE b\r\n')
+  view.dispatch({ changes: { from: 0, to: 6, insert: 'select' }, userEvent: 'input.type' })
+  expect(editor?.text()).toBe('select 1\r\nFROM a\nWHERE b\r\n')
 })
-it('the server’s own diff has as many lines as it says', () => {
-  const { diff, added, removed } = REAL.queries.diff
-  const lines = hunksOf(diff).flat()
-  expect([lines.filter(({ sign }) => sign === '+').length, lines.filter(({ sign }) => sign === '-').length]).toEqual([added, removed])
-})
-it('a change is said in words', () => {
-  expect([[1, 0], [3, 1], [0, 2], [0, 0], [null, null]].map(([a, b]) => changeSaid(a ?? null, b ?? null))).toEqual([
-    '1 line added', '3 lines added, 1 removed', '2 lines removed', '', '',
-  ])
+it('and one that is read-only is not changed by a key', () => {
+  const view = opened('SELECT 1', true)
+  view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' })
+  expect([editor?.text(), typed]).toEqual(['SELECT 1', 0])
 })
