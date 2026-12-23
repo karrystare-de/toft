@@ -46,7 +46,7 @@ onBeforeUnmount(() => {
   <div class="stack quick" :class="{ wrong: why }">
     <input
       type="text" class="line" :class="{ short }" :aria-label="label" :value="typed ?? value" :placeholder="placeholder" :readonly="!!fixed" :title="fixed ?? undefined"
-      autocomplete="off" :maxlength="maxlength ?? 200" :aria-invalid="!!why" :aria-describedby="why ? id : undefined"
+      autocomplete="one-time-code" form="nowhere" :maxlength="maxlength ?? 200" :aria-invalid="!!why" :aria-describedby="why ? id : undefined"
       @input="type" @keydown.enter.prevent="send" @keydown.esc.stop.prevent="putBack" @blur="send"
     >
     <div v-if="why" :id="id" class="problem" role="alert">{{ visible([why.message, why.hint].filter(Boolean).join('. ')) }}</div>

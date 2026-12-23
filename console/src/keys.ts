@@ -86,6 +86,13 @@ export function useOwnKeys(modal = false, here: () => boolean = () => true): voi
 export const usePageKeys = (here: () => boolean, page: boolean): void =>
   provide(VIEW, { above: 1, here, page })
 
+/** What is in this component has its keys only while `here` says so too: a part of a page that is
+ * kept and does not show now, such as the tab beside the one that does. */
+export function useKeysWhile(here: () => boolean): void {
+  const view = inject(VIEW, SHELL)
+  provide(VIEW, { ...view, here: () => here() && (view.here?.() ?? true) })
+}
+
 /** `onKey` for as long as a component is on the page; it does something while `enabled` says so. */
 export function useKey(
   keys: () => string | undefined, run: Run, enabled: () => boolean = () => true,

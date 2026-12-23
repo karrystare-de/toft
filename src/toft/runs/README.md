@@ -55,7 +55,7 @@ The caller always gets the whole result; only history keeps less. An operation t
 a secret (`vault.secret`) names no history key, so its secret is never stored.
 
 Reading run history is not itself a run: `runs.list`, `counts`, `show`, `recent`, `log`,
-`presets` and `preset_show` are not recorded, and neither is the session's bookkeeping. Nor are
+`latest`, `presets` and `preset_show` are not recorded, and neither is the session's bookkeeping. Nor are
 `rerun` and `preset_run`: the call each makes is the run. So `@last-run` names your own last call.
 
 ## Run it again
@@ -237,6 +237,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
+| `runs.latest(operations, key, param=None)` | S0, hidden | For each value that the runs of these operations kept under `key`, the newest of those runs, and the operation it is a child of: when each saved query last ran, in one read. With `param`, also the newest run of each value of that param among those that kept nothing under `key` (cancelled as they began, failed, or made by an older toft), apart in `by_param`. It looks at the newest 3,000 runs of each operation, so it takes under 0.1 s over 200,000; `since` says from when on that was, and is null when it was all of them. |
 | `runs.kept` | S0, hidden | What is kept of a run's or a preset's call, for a terminal or a form that asks for the rest; it holds what `runs show` does. With `operation` and `params`: what would be kept of a call that was not made. |
 | `runs.job_running` | S0, hidden | Makes a job's run its worker's (its pid and when it started), so it shows `running` while the worker runs, though the kernel that started it is gone. Child-only, run by the runtimes module as a job starts (`NOT_FOR_CALLER` for any other); not a run itself. |
 | `runs.job_unbegun` | S0, hidden | Ends the run of a job that never began, as its kernel was killed before the worker had the call, so it shows as `interrupted`; its result's error is `INTERRUPTED` and says that nothing ran. An operation that keeps how its runs end is told of it, as with `runs.session_finished`. Child-only, run by the runtimes module (`NOT_FOR_CALLER` for any other); not a run itself. |

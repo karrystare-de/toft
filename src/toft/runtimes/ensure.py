@@ -33,7 +33,8 @@ was built (Task 15a)"). `ensure_runtime` is what the executor calls before it ru
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import dataclasses
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -156,9 +157,9 @@ def foresee(
     made_for: str | None = None,
 ) -> Foreseen:
     """What `ensure_runtime` would do with the same arguments, by the same rules, doing none
-    of it: nothing is made, changed, marked (not an expiry, not a lost build) or locked. It
-    reads the catalog, and the chosen runtime's `storage.env_status` when it would check it
-    for drift."""
+    of it: nothing is made (not the catalog either), changed, marked (not an expiry, not a lost
+    build) or locked. It reads the catalog, and the chosen runtime's `storage.env_status` when it
+    would check it for drift. An archived tenant refuses whatever would be done."""
     return _Ensure(context, features).foresee(runtime, made_for)
 
 
@@ -190,7 +191,7 @@ class _Ensure(RuntimeChanges):
             for row in cat.all():  # past its expiry: never chosen again until rebuilt
                 if row.status == "ready" and row.expires_at and expired(row, now):
                     cat.mark_expired(row.name, row.expires_at)
-            target = self.first(cat, runtime, made_for, now)
+            target = self.first(cat.all(), runtime, made_for, now)
             while True:  # a chosen runtime that changed meanwhile, then a conflict: twice at most
                 got = self.attempt(cat, target, now)
                 if isinstance(got, Ready):
@@ -199,25 +200,52 @@ class _Ensure(RuntimeChanges):
 
     def foresee(self, runtime: str | None, made_for: str | None) -> Foreseen:
         now = datetime.now(UTC)
-        with RuntimeCatalog.for_tenant(self.context.tenant) as cat:  # type: ignore[arg-type]
-            target: _Target | None = None
-            try:
-                target = self.first(cat, runtime, made_for, now)
-                return self.foreseen(cat, target, cat.get(target.name), now)
-            except HandlerError as exc:
-                name = target.name if target is not None else runtime or self.config.default
-                return Foreseen(name, refused=exc)
+        there = RuntimeCatalog.existing(self.context.tenant)  # type: ignore[arg-type]
+        rows: list[RuntimeRow] = []
+        if there is not None:
+            with there as cat:
+                rows = cat.all()
+        target: _Target | None = None
+        try:
+            target = self.first(rows, runtime, made_for, now)
+            seen = self.foreseen(rows, target, now)
+        except HandlerError as exc:
+            name = target.name if target is not None else runtime or self.config.default
+            return Foreseen(name, refused=exc)
+        return dataclasses.replace(seen, refused=self.refused_in_archived(seen))
 
-    def foreseen(
-        self, cat: RuntimeCatalog, target: _Target, row: RuntimeRow | None, now: datetime
-    ) -> Foreseen:
+    def refused_in_archived(self, seen: Foreseen) -> HandlerError | None:
+        """Why an archived tenant stops the call: it has no runtime that is ready for it."""
+        tenant = self.context.tenant
+        if tenant is None or not tenant.archived:
+            return None
+        if seen.create:
+            what, so = "there is no runtime for it yet", "none can be made"
+        elif seen.first is not None:
+            verb = {"rebuild": "rebuilt", "sync": "synced", "build": "built"}[seen.first[0]]
+            what = f"runtime {seen.runtime} has to be {verb} first"
+            so = "nothing in it can be changed"
+        elif seen.install:
+            what = f"runtime {seen.runtime} lacks {', '.join(seen.install)}"
+            so = "nothing can be installed"
+        else:
+            return None
+        return HandlerError(
+            ErrorCategory.PERMISSION,
+            "TENANT_ARCHIVED",
+            f"{what}, and tenant {tenant.name!r} is archived: {so}",
+            f"toft tenant unarchive {tenant.name}",
+        )
+
+    def foreseen(self, rows: Sequence[RuntimeRow], target: _Target, now: datetime) -> Foreseen:
         """`attempt` and `prepare` for `target`, as far as a call would get, read only; an
         error the call would stop with is raised."""
         conflict = auto_name(self.needed) if target.rules.gives_way else None
+        row = next((row for row in rows if row.name == target.name), None)
         if row is None:
             rules = target.rules
             if rules.create == "never":
-                raise not_found(cat, target.name)
+                raise not_found([row.name for row in rows], target.name)
             if rules.create == "auto_create" and not self.config.auto_create:
                 raise _missing(target, self.needed, exists=False, flag="auto_create")
             made_with = () if rules.toft_only else self.needed
@@ -243,7 +271,7 @@ class _Ensure(RuntimeChanges):
         return Foreseen(target.name, first=step, install=todo, conflict=conflict if todo else None)
 
     def first(
-        self, cat: RuntimeCatalog, runtime: str | None, made_for: str | None, now: datetime
+        self, rows: Sequence[RuntimeRow], runtime: str | None, made_for: str | None, now: datetime
     ) -> _Target:
         if runtime is not None:
             check_name(runtime)
@@ -251,7 +279,7 @@ class _Ensure(RuntimeChanges):
                 return _Target(runtime, "named")
             return _Target(runtime, "dedicated", made_for, f"for {made_for}")
         default = self.config.default
-        chosen = select(frozenset(self.needed), cat.all(), default=default, now=now)
+        chosen = select(frozenset(self.needed), rows, default=default, now=now)
         return self.default() if chosen == default else _Target(chosen, "selected")
 
     def default(self) -> _Target:
@@ -270,7 +298,8 @@ class _Ensure(RuntimeChanges):
         remove (or gc) finishes it."""
         before = cat.get(target.name)
         if target.rules.create == "never" and before is None:
-            raise not_found(cat, target.name)  # before its lock: a typo leaves no lock folder
+            # before its lock: a typo leaves no lock folder
+            raise not_found(cat.names(), target.name)
         if before is not None and not target.rules.recheck:
             not_being_removed(before)  # before its lock, which a running remove holds
         self.look(cat, target.name, now)
@@ -315,7 +344,7 @@ class _Ensure(RuntimeChanges):
         if row is None:
             rules = target.rules
             if rules.create == "never":
-                raise not_found(cat, target.name)
+                raise not_found(cat.names(), target.name)
             if rules.create == "auto_create" and not self.config.auto_create:
                 raise _missing(target, self.needed, exists=False, flag="auto_create")
             progress(target.name, f"creating it {target.why}")

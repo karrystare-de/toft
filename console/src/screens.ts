@@ -9,6 +9,9 @@ import DocumentPage from './screens/documents/DocumentPage.vue'
 import KnowledgeAcross from './screens/documents/KnowledgeAcross.vue'
 import KnowledgePage from './screens/documents/KnowledgePage.vue'
 import LastDocument from './screens/documents/LastDocument.vue'
+import QueriesAcross from './screens/queries/QueriesAcross.vue'
+import QueriesPage from './screens/queries/QueriesPage.vue'
+import QueryPage from './screens/queries/QueryPage.vue'
 import PresetPage from './screens/runs/PresetPage.vue'
 import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
@@ -122,6 +125,18 @@ const ARTIFACTS: Screen = {
   across: ArtifactsAcross,
 }
 
+const QUERIES: Screen = {
+  number: 21,
+  label: 'Queries',
+  path: 'queries',
+  about: 'Saved queries, an editor and the results.',
+  pages: [
+    { path: 'queries', view: QueriesPage, title: 'Queries' },
+    { path: 'queries/:name', view: QueryPage, title: 'Query' },
+  ],
+  across: QueriesAcross,
+}
+
 const TENANTS: Screen = {
   number: 32,
   label: 'Tenants and settings',
@@ -222,7 +237,7 @@ export const GROUPS: Group[] = [
     screens: [
       later(19, 'Lakes', 'lakes', 'Lakes, their tables, and each table’s page.'),
       later(20, 'Sources', 'sources', 'Where data comes from.'),
-      later(21, 'Queries', 'queries', 'Saved queries, an editor and the results.'),
+      QUERIES,
       later(22, 'Pipelines', 'pipelines', 'Pipelines, their steps, and the runs of each step.'),
       later(23, 'Dictionaries', 'dictionaries', 'What tables and columns mean.'),
     ],

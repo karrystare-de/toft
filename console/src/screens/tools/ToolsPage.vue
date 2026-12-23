@@ -100,7 +100,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
       <label class="field tool-search">
         <ShapeIcon shape="search" />
         <input
-          ref="textBox" v-model="text" type="search" aria-label="Find an operation or a kit" maxlength="200" autocomplete="one-time-code" spellcheck="false" placeholder="Find: csv, duplicates, kafka…"
+          ref="textBox" v-model="text" type="search" aria-label="Find an operation or a kit" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Find: csv, duplicates, kafka…"
           @keydown.enter="openFirst"
         >
         <KeyHint keys="Alt+Q" />

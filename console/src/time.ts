@@ -43,6 +43,12 @@ export function wholeMoment(iso: string | null | undefined): string {
   return `${dayOf(at)} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
 }
 
+/** A time in words: `8 minutes`, `50 seconds`. */
+export function lasting(seconds: number): string {
+  const [n, unit] = seconds < 60 ? [Math.round(seconds), 'second'] : [Math.round(seconds / 60), 'minute']
+  return `${n} ${unit}${n === 1 ? '' : 's'}`
+}
+
 /** How long until `iso`. */
 export function until(iso: string | null | undefined, now = new Date()): string {
   const at = read(iso)

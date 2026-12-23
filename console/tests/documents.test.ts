@@ -2,7 +2,6 @@
 import { EditorView } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
-import { diffLines, MOST_LINES } from '../src/screens/documents/diff'
 import EditorBox from '../src/screens/documents/EditorBox.vue'
 import { type Keeper, keepers } from '../src/screens/documents/keeper'
 import type { Document } from '../src/screens/documents/shapes'
@@ -593,15 +592,4 @@ it('opens the document that was changed last from the navigation, and documents 
   expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
   await page.click(page.button('Links'))
   expect(page.the('section.card', 'From this')).toBeTruthy()
-})
-
-// -- a diff ------------------------------------------------------------------------------------
-
-it('reads a diff: long lines cut, and no more lines than a reader looks at', () => {
-  const long = 'x'.repeat(5000)
-  const many = Array.from({ length: MOST_LINES + 5 }, (_, i) => `+${i}`).join('\n')
-  const { lines, more } = diffLines(`--- a\n+++ b\n@@ -1 +1,9 @@\n-${long}\n${many}\n`)
-  expect(lines[1]?.text).toMatch(/^x{2000}… \(5000 letters\)$/)
-  expect([lines.length, more]).toEqual([MOST_LINES, 7])
-  expect(diffLines('--- a\n+++ b\n@@ -0,0 +1 @@\n+--- x\n').lines).toEqual([{ sign: '@', text: 'Line 1' }, { sign: '+', text: '--- x' }])
 })

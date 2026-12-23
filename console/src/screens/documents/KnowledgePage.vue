@@ -134,7 +134,7 @@ const restore = (line: Line) => change(line.id, ['restore'], () => ({ text: `“
         <div class="row">
           <label class="field grow">
             <ShapeIcon shape="search" />
-            <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" placeholder="Filter by title">
+            <input ref="textBox" v-model="text" type="search" aria-label="Filter documents" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter by title">
             <KeyHint keys="Alt+Q" />
           </label>
           <span v-if="!loading" class="muted small">{{ rows.length }}{{ total === null ? '' : ` of ${total}` }} shown</span>

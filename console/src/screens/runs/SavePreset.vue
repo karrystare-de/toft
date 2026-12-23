@@ -64,14 +64,14 @@ const cannot = computed(() => (saving.value ? 'It is being saved' : name.value.t
     <div class="param">
       <div class="param-name"><label :for="id"><b>Name</b></label></div>
       <div class="param-value">
-        <input :id="id" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" spellcheck="false" :aria-describedby="`${id}-help`" @focus="($event.target as HTMLInputElement).select()">
+        <input :id="id" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-describedby="`${id}-help`" @focus="($event.target as HTMLInputElement).select()">
         <div :id="`${id}-help`" class="muted small">Lower-case letters, digits, _, . and -.</div>
       </div>
     </div>
     <div class="param">
       <div class="param-name"><label :for="`${id}-for`"><b>Description</b></label><span class="muted small">optional</span></div>
       <div class="param-value">
-        <input :id="`${id}-for`" v-model="description" type="text" maxlength="2000" autocomplete="one-time-code" :aria-describedby="`${id}-for-help`">
+        <input :id="`${id}-for`" v-model="description" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere" :aria-describedby="`${id}-for-help`">
         <div :id="`${id}-for-help`" class="muted small">What it is for, in a sentence.</div>
       </div>
     </div>

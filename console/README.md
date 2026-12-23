@@ -26,10 +26,12 @@ CI builds the page again and fails when it is not what is committed.
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
-| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `exact.ts`: a text in, and the same one out. `more` takes a CodeMirror extension: suggestions, a preview, dropped files. |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
-| `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
-| `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
+| `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
+| `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
+| `src/screens/queries/rows.ts` | `useRows`: the rows of a cursor that the console holds, and that it is closed when their reader goes. |
+| `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `sayLast`: what a page says as it goes. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them. |
@@ -183,8 +185,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **What was typed in a run form and not run is there for who comes back to it** by any way
   (`screens/search/left.ts`): by level and form, in the page's memory only, and never what is typed
   hidden. A run that ended well drops it. A form over the page keeps nothing.
-- **What is typed in a run form is not for the browser to remember**: its fields have
-  `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
+- **What is typed in a field is not for the browser to remember**: each has
+  `autocomplete="one-time-code" form="nowhere"`, and `tests/fields.test.ts` finds one that has not.
+  It says why: with `autocomplete="off"`, or without the form (`App.vue`), Edge writes the text to
+  its profile.
 - **What a level alone may show is in the memory of the component that shows it**: a tenant's promote
   words are not given to `useKept`, which would hold them for Back in another level.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's

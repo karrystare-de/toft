@@ -8,6 +8,7 @@ import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept,
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
+import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
@@ -90,6 +91,22 @@ interface Real {
     used: Used & Warned
     doctor: { look: object } & Warned
     no_look: { look: null } & Warned
+  }
+  queries: {
+    library: Library & Warned
+    searched: Library & Warned
+    last: LastRuns & Warned
+    query: Record<keyof typeof answers.queries.query, QueryAnswer & Warned>
+    earlier: QueryAnswer & Warned
+    diff: SqlDiff & Warned
+    compared: SqlDiff & Warned
+    saved: { rev: number; latest: number } & Warned
+    conflict: { error: Issue }
+    begun: BegunRows & Warned
+    asks: BegunRows & Warned
+    wrong: BegunRows & Warned
+    rows: Record<keyof typeof answers.queries.rows, RowsTold & Warned>
+    cell: { text: string } & Warned
   }
   tasks: {
     found: Told<Tasks> & Warned

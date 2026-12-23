@@ -2857,7 +2857,8 @@ Maintenance operations, list size, recent runs, completion.
   (a child planned for it is the same).
 - **The runtime is foreseen, not ensured.** `ensure.foresee` runs `ensure_runtime`'s rules
   (choice, `default`, `auto_create`, `auto_install`, a named or pipeline runtime, `REMOVING`,
-  rebuild and sync) without taking a step: it reads the catalog and the chosen runtime's
+  rebuild and sync) without taking a step, and refuses what an archived tenant would
+  (`TENANT_ARCHIVED`): it reads the catalog and the chosen runtime's
   `env_status`, marks nothing (not an expiry, not a lost build) and takes no lock. `would` is
   one sentence: `create runtime default with toft only (first runtime call); then install
   echo into it`, `sync runtime default first, as plugins/echo/pyproject.toml changed; then
@@ -3052,7 +3053,7 @@ to select which package to install")*.
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
 | dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
-| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
+| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
@@ -5474,7 +5475,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     `index_in_step` and `rebuild_index(fill)`). A broken one stops no save: the transaction is
     made again without it, and the save warns (`SEARCH_INDEX_STALE`). *(Call: making it again
     within the save would keep the write lock for as long as reading every file takes.)*
-  - From a tenant, `query.show` and `query.diff` read personal's files through
+  - From a tenant, `query.show`, `query.diff` and `query.compare` read personal's files through
     `storage.path("personal:query")`: a module may read its own scope of personal's from a
     tenant, in main, and no other. A job's plan is refused every one (`PERSONAL_NOT_COPIED`).
 - **What a save refuses:** a name that breaks the row name rule (`BAD_QUERY_NAME`), too long a
@@ -6759,6 +6760,86 @@ criteria come from this text and its mockup.
   *(call, ticket 47)*. An operation of tier S2 asks twice *(owner, ticket 67)*, wherever the console
   starts it: from its form, a preset or a run. The second yes is on another key than the first
   *(call, ticket 101)*.
+
+### The Queries screen's cursor *(ticket 100)*
+
+Rows come to the page from a live cursor, so something has to hold it, and nothing may stay open
+once the owner has turned to something else.
+
+- **Who holds it.** The console's server (`toft.console.cursors`), never the page and never the
+  level's own session: each cursor has a session and a thread of its own, as a started call has.
+  So a slow batch, or a cursor left open, holds back no other request of its level, and two pages
+  with the same query open have two cursors that know nothing of each other. A page holds its
+  cursor's id only. Eight are open at once at most (`TOO_MANY_CURSORS`).
+- **The next batch over HTTP.** A POST asks for the batch after the last one the page has, by its
+  number, and is answered at once; the page then asks how it goes until the batch is there. A
+  second press, or a request sent twice, names the same number and asks for nothing more. The
+  server keeps a batch until the page says that it has it, and no batch before it.
+- **Who closes it.** Whichever comes first:
+  - the rows run out;
+  - the owner presses Close, or runs the query again (the page closes the cursor it had);
+  - the page is left: another screen, query or level, a closed tab or browser, a
+    reload. The page says so as it goes (`keepalive`, so that the request outlives it), at
+    `beforeunload` already when nothing makes the browser ask first: Edge ends a page that goes to
+    another site without a `pagehide` now and then;
+  - its page asks nothing any more, after a browser that crashed or lost the last word. An open
+    page asks how its cursor goes every 15 seconds, and once a minute at least in a tab that is
+    not looked at, so 150 seconds of silence close a cursor that waits. One that has a batch on
+    its way gets ten minutes, as a browser may let the hidden tab of a long query sleep. Silence
+    is counted while the console runs: the time a computer slept is none *(call)*. *(Known: the
+    last word of a page that goes while a batch is on its way is lost now and then, in 3 of 200
+    measured exits from Edge, and that cursor stays open for those ten minutes. A shorter time
+    would end the long query of a tab that only sleeps.)*
+  - its query is renamed or put in the trash elsewhere. The rows that came stay on the page, which
+    says what happened;
+  - eight minutes pass without a request for rows. Asking how it goes is no such
+    request, so a page left open does not keep its cursor. The time is the clock's and not the
+    process's, so a computer that slept through it closes the cursor as it wakes. The page says
+    "closed after 8 minutes without a look; run it again". A runtime closes an idle cursor too
+    (`cursor_idle_s`, ten minutes), and its words are for whoever holds a cursor in a program. So
+    the console asks its session for that time and comes before it, however short it is set;
+  - the console stops: it closes them with its sessions. When it is killed, the cursor's worker
+    ends with it, as any cursor's does ("Cursors").
+- **As its tenant is archived** an open cursor goes on to its end. Its session began while the
+  tenant was active, and the cursor is no job, so nothing of it waits until the tenant is back: its
+  run ends in history as any other, and the rows stay on the page. An archived tenant's queries
+  also run, each to its end, as a fetch only reads *(call)*. They need a runtime with the driver of
+  the profile's database, and an archived tenant makes none. So there the page asks first
+  (`runtimes.explain`, which refuses with `TENANT_ARCHIVED` what such a tenant refuses), and Run
+  says why it can't.
+- **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
+  `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
+  killed, and the run is recorded as cancelled. It is for a session that has no other use, as
+  every later runtime call of it ends too, and its `close()` drops the cursors still open.
+  *(Call.)* Rejected: `runs.cancel`, which ends jobs and a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
+  land in the middle of the record's own writes.
+- **A close has 30 seconds.** A worker that does not answer it (a server that hangs, a process that
+  was suspended) is ended then, as Cancel ends it: no cursor keeps its place for good *(call)*.
+- **What the server keeps of the rows,** in its memory only: the last batch until the page has
+  it, and the whole text of each cell that was cut (at most 32 MB for a cursor; a cell past that
+  says that its whole text is not kept). They go when the page is left, or eight minutes after the
+  last look. Rows are in no run, no log, no address and no storage of the browser. A batch does pass
+  through a file: its worker hands it over in the call's temp scope, as any value ("Cursors"). The
+  console reads it, removes it (`Session.close_released`), and only then tells the page of it, so
+  none is on disk while a cursor waits. One that a killed console had not read goes with its temp
+  scope, as the next session opens in that tenant.
+- **When a query last ran** comes from run history (`runs.latest`), which may be long, so the list
+  asks it as it opens, as it is shown again and after a run of the page beside it, and not each 10
+  seconds with the rest *(call)*. Only the newest 3,000 fetches of each kind are looked at. A query
+  with none among them says "no run since" the oldest of those, and never that it has not run. A
+  fetch keeps the query's id, so a rename loses none. One that kept no id (cancelled as it opened,
+  failed, or made before this screen) counts by the query's name, unless the query is younger than
+  the run. A run that did not succeed says how it ended.
+- **Values are text, made by the server** (`toft.console.rows`): a number to its last digit,
+  whatever its size, a moment with its zone, binary as hex, a list as JSON. A null is a null,
+  which the page shows apart from an empty text. A text longer than the grid shows is cut, never
+  a number, and comes whole when it is asked for.
+- **The page keeps at most 5,000 rows:** the oldest go as more come, and it says which it shows.
+- **A production profile** *(owner, ticket 93)*: a profile of an environment is used in a session
+  of that environment, which is the cursor's own, so the rest of the console stays where it is.
+  One of `prod` asks first, each time.
+- **What history has of a run from this page** is what it has of any fetch: the SQL as typed
+  *(owner, 2026-12-22)*, never a bound value or a row. The page says so where edited SQL is run.
 
 ## Knowledge base *(owner)*
 
