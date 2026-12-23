@@ -181,7 +181,8 @@ QoL as a finding.**
   tests and the shared harness live in `toolkit/tests/`. A plugin's tests live in
   `plugins/<name>/tests/`. The console's front end has its own tests in `console/`.
 - Unit tests need no network, no database and no driver: inject fake adapters or fake
-  drivers. Use `tmp_path`; the root `conftest.py` gives every test a temporary `TOFT_HOME`.
+  drivers. Use `tmp_path`; the root `conftest.py` gives every test a temporary `TOFT_HOME`
+  and backup folder.
 - Test behaviour through the Dispatcher when you test an operation end to end; drive a
   handler directly only for lifecycle and edge cases.
 - Cover the failure paths: invalid input, refused permission, partial init, and that no

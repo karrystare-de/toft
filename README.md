@@ -117,7 +117,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   JupyterLab on 127.0.0.1: `tests/e2e/`), the engine markers `oracle`, `postgres`, `sftp` and `ews`,
   and `uv` (runs the real uv, which needs the package index: a new project's lint, format
   and tests, `tests/integration/test_project_template.py`).
-- Every test gets its own temporary `TOFT_HOME`, and `TOFT_TENANT` and `TOFT_ENVIRONMENT` are
+- Every test gets its own temporary `TOFT_HOME` and backup folder, and `TOFT_TENANT` and `TOFT_ENVIRONMENT` are
   unset, so a test never touches your own `TOFT_HOME` and no test sees another's state.
 - No test starts your VS Code: the real `toft.core.jupyter.launch`, or any process whose
   program is a `code` command, fails the test (the root `conftest.py`). A test that opens VS

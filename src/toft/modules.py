@@ -35,6 +35,7 @@ MANAGING: tuple[ModuleSpec, ...] = (
 )
 # The plugins main installs with its `main` extra, by module name (package `toft_<name>`).
 FIRST_PARTY: tuple[str, ...] = (
+    "backup",
     "dataset",
     "db",
     "docs",
