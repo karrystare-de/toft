@@ -491,15 +491,26 @@ said('done', steps)
 """
 
 
+def _few_variables() -> dict[str, str]:
+    """What a main and its worker need of this process's variables. On POSIX, Python copies each
+    one in a loop, before there is a worker: with the 118 of a CI runner a start had 519 steps,
+    and with these 59, over the same 48 lines."""
+    needed = {"PATH", "HOME", "SYSTEMROOT", "USERPROFILE", "TEMP", "TMP", "TMPDIR"}
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name in needed or name.startswith(("TOFT_", "PYTHON"))
+    }
+
+
 def _killed_at(
     step: int, kind: str, folder: Path, process_watch
 ) -> tuple[list[str], bool, list[int]]:
     """Kill a main that halts at `step` of starting a worker of `kind`: what it said, whether
     it had a worker by then, and the processes it left that didn't end."""
     folder.mkdir()
-    main = subprocess.Popen(
-        [sys.executable, "-c", HALTS, kind, str(step)], stdout=subprocess.PIPE, cwd=folder
-    )
+    argv = [sys.executable, "-c", HALTS, kind, str(step)]
+    main = subprocess.Popen(argv, stdout=subprocess.PIPE, cwd=folder, env=_few_variables())
     try:
         assert main.stdout is not None
         pid, *said = main.stdout.readline().decode().split()
@@ -519,6 +530,7 @@ def test_a_main_killed_at_any_step_of_a_start_leaves_no_process(kind, tmp_path, 
     comes. No later session has a process to look for."""
     (done, steps), worked, left = _killed_at(0, kind, tmp_path / "0", process_watch)
     assert (done, worked, left) == ("done", True, [])
+    assert int(steps) < 100  # a loop is in them again: each step starts a Python, and most two
     with ThreadPoolExecutor(4) as pool:
         killed = list(
             pool.map(

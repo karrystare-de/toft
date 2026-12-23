@@ -259,11 +259,18 @@ def is_option_block(annotation: Any) -> bool:
 def global_flag_clashes(cls: type[Params]) -> list[str]:
     """The public fields the CLI could not tell from a global flag: named like one (`tenant`,
     or `version_`, which is --version too) without being an option block."""
-    return [
+    return list(_global_flag_clashes(cls))
+
+
+@functools.cache
+def _global_flag_clashes(cls: type[Params]) -> tuple[str, ...]:
+    """Kept for each class: every Dispatcher asks it of every operation as it registers it, and
+    working it out each time was most of what opening a session took."""
+    return tuple(
         f.name
         for f in describe(cls)
         if f.name.rstrip("_") in GLOBAL_FLAG_NAMES and not is_option_block(f.type)
-    ]
+    )
 
 
 def _coerce(value: str, annotation: Any) -> Any:
