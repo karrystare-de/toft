@@ -974,6 +974,10 @@
       {
         "type": "query",
         "module": "query"
+      },
+      {
+        "type": "task",
+        "module": "work"
       }
     ],
     "stages": [
@@ -2760,6 +2764,15 @@
           "in": "main",
           "kit": null,
           "no_form": null
+        },
+        {
+          "name": "work.counts",
+          "help": "Count the level's tasks by status, and those late or due today.",
+          "tier": "S0",
+          "asks": false,
+          "in": "main",
+          "kit": null,
+          "no_form": null
         }
       ],
       "warnings": []
@@ -3249,6 +3262,491 @@
       "warnings": []
     }
   },
+  "tasks": {
+    "found": {
+      "tasks": [
+        {
+          "title": "Reply about <b>retention</b>",
+          "status": "waiting",
+          "due": "2026-12-01",
+          "late": true,
+          "priority": "high",
+          "repeats": null,
+          "waiting_for": "the DBA team",
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "tags": [],
+          "closed_at": null,
+          "id": "01K00000000000000000000048",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "Patch the runtimes",
+          "status": "open",
+          "due": "2031-01-13",
+          "late": false,
+          "priority": "normal",
+          "repeats": "every Mon",
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "tags": [],
+          "closed_at": null,
+          "id": "01K00000000000000000000056",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "Compare the engines",
+          "status": "open",
+          "due": "2031-02-03",
+          "late": false,
+          "priority": "low",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 2,
+          "subtasks_done": 1,
+          "part_of": null,
+          "parent_id": null,
+          "tags": [],
+          "closed_at": null,
+          "id": "01K00000000000000000000051",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "personal:Buy a gift",
+          "status": "open",
+          "due": "2031-12-20",
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 1,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "tags": [],
+          "closed_at": null,
+          "id": "personal:01K00000000000000000000057",
+          "level": "personal",
+          "read_only": true
+        },
+        {
+          "title": "Run them",
+          "status": "open",
+          "due": null,
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": "Compare the engines",
+          "parent_id": "01K00000000000000000000051",
+          "tags": [],
+          "closed_at": null,
+          "id": "01K00000000000000000000053",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "personal:Wrap it",
+          "status": "open",
+          "due": null,
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": "personal:Buy a gift",
+          "parent_id": "personal:01K00000000000000000000057",
+          "tags": [],
+          "closed_at": null,
+          "id": "personal:01K00000000000000000000058",
+          "level": "personal",
+          "read_only": true
+        },
+        {
+          "title": "Patch the runtimes",
+          "status": "done",
+          "due": "2031-01-06",
+          "late": false,
+          "priority": "normal",
+          "repeats": "every Mon",
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "tags": [],
+          "closed_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000050",
+          "level": "tenant",
+          "read_only": false
+        },
+        {
+          "title": "Write the queries",
+          "status": "done",
+          "due": "2031-01-20",
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": "Compare the engines",
+          "parent_id": "01K00000000000000000000051",
+          "tags": [],
+          "closed_at": "2026-12-22T14:00:00.000+00:00",
+          "id": "01K00000000000000000000052",
+          "level": "tenant",
+          "read_only": false
+        }
+      ],
+      "total": 8,
+      "counts": {
+        "acme": {
+          "open": 2,
+          "in_progress": 0,
+          "waiting": 1,
+          "done": 1,
+          "dropped": 0,
+          "late": 1,
+          "today": 0
+        },
+        "personal": {
+          "open": 1,
+          "in_progress": 0,
+          "waiting": 0,
+          "done": 0,
+          "dropped": 0,
+          "late": 0,
+          "today": 0
+        }
+      },
+      "warnings": []
+    },
+    "counts": {
+      "open": 2,
+      "in_progress": 0,
+      "waiting": 1,
+      "done": 1,
+      "dropped": 0,
+      "late": 1,
+      "today": 0,
+      "warnings": []
+    },
+    "page": {
+      "waiting": {
+        "id": "01K00000000000000000000048",
+        "title": "Reply about <b>retention</b>",
+        "status": "waiting",
+        "due": "2026-12-01",
+        "late": true,
+        "priority": "high",
+        "repeat": null,
+        "repeats": null,
+        "coming": [],
+        "waiting_for": "the DBA team",
+        "part_of": null,
+        "subtasks": [],
+        "previous": null,
+        "next": null,
+        "links": [],
+        "tags": [],
+        "closed_at": null,
+        "archived": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "description": "",
+        "warnings": []
+      },
+      "repeats_and_is_done": {
+        "id": "01K00000000000000000000050",
+        "title": "Patch the runtimes",
+        "status": "done",
+        "due": "2031-01-06",
+        "late": false,
+        "priority": "normal",
+        "repeat": "FREQ=WEEKLY;BYDAY=MO",
+        "repeats": "every Mon",
+        "coming": [
+          "2031-01-13",
+          "2031-01-20",
+          "2031-01-27"
+        ],
+        "waiting_for": null,
+        "part_of": null,
+        "subtasks": [],
+        "previous": null,
+        "next": {
+          "id": "01K00000000000000000000056",
+          "title": "Patch the runtimes",
+          "due": "2031-01-13",
+          "status": "open"
+        },
+        "links": [],
+        "tags": [],
+        "closed_at": "2026-12-22T14:00:00.000+00:00",
+        "archived": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "description": "All of them.",
+        "warnings": []
+      },
+      "with_subtasks": {
+        "id": "01K00000000000000000000051",
+        "title": "Compare the engines",
+        "status": "open",
+        "due": "2031-02-03",
+        "late": false,
+        "priority": "low",
+        "repeat": null,
+        "repeats": null,
+        "coming": [],
+        "waiting_for": null,
+        "part_of": null,
+        "subtasks": [
+          {
+            "id": "01K00000000000000000000052",
+            "title": "Write the queries",
+            "due": "2031-01-20",
+            "status": "done",
+            "priority": "normal",
+            "repeats": null
+          },
+          {
+            "id": "01K00000000000000000000053",
+            "title": "Run them",
+            "due": null,
+            "status": "open",
+            "priority": "normal",
+            "repeats": null
+          }
+        ],
+        "previous": null,
+        "next": null,
+        "links": [
+          {
+            "link": "-> references",
+            "direction": "->",
+            "type": "references",
+            "id": "01K00000000000000000000020",
+            "end_type": "scope",
+            "name": "sales",
+            "status": "active",
+            "link_id": "01K00000000000000000000054",
+            "written_by": "owner",
+            "created_at": "2026-12-22T14:00:00.000+00:00"
+          }
+        ],
+        "tags": [],
+        "closed_at": null,
+        "archived": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "description": "",
+        "warnings": []
+      },
+      "subtask": {
+        "id": "01K00000000000000000000052",
+        "title": "Write the queries",
+        "status": "done",
+        "due": "2031-01-20",
+        "late": false,
+        "priority": "normal",
+        "repeat": null,
+        "repeats": null,
+        "coming": [],
+        "waiting_for": null,
+        "part_of": {
+          "id": "01K00000000000000000000051",
+          "title": "Compare the engines"
+        },
+        "subtasks": [],
+        "previous": null,
+        "next": null,
+        "links": [],
+        "tags": [],
+        "closed_at": "2026-12-22T14:00:00.000+00:00",
+        "archived": false,
+        "level": "tenant",
+        "read_only": false,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "description": "",
+        "warnings": []
+      },
+      "personal": {
+        "id": "personal:01K00000000000000000000057",
+        "title": "personal:Buy a gift",
+        "status": "open",
+        "due": "2031-12-20",
+        "late": false,
+        "priority": "normal",
+        "repeat": null,
+        "repeats": null,
+        "coming": [],
+        "waiting_for": null,
+        "part_of": null,
+        "subtasks": [
+          {
+            "id": "personal:01K00000000000000000000058",
+            "title": "personal:Wrap it",
+            "due": null,
+            "status": "open",
+            "priority": "normal",
+            "repeats": null
+          }
+        ],
+        "previous": null,
+        "next": null,
+        "links": [],
+        "tags": [],
+        "closed_at": null,
+        "archived": false,
+        "level": "personal",
+        "read_only": true,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "description": "",
+        "warnings": []
+      },
+      "personal_subtask": {
+        "id": "personal:01K00000000000000000000058",
+        "title": "personal:Wrap it",
+        "status": "open",
+        "due": null,
+        "late": false,
+        "priority": "normal",
+        "repeat": null,
+        "repeats": null,
+        "coming": [],
+        "waiting_for": null,
+        "part_of": {
+          "id": "personal:01K00000000000000000000057",
+          "title": "personal:Buy a gift"
+        },
+        "subtasks": [],
+        "previous": null,
+        "next": null,
+        "links": [],
+        "tags": [],
+        "closed_at": null,
+        "archived": false,
+        "level": "personal",
+        "read_only": true,
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "updated_at": "2026-12-22T14:00:00.000+00:00",
+        "description": "",
+        "warnings": []
+      }
+    },
+    "waits": {
+      "status": "waiting",
+      "changed": 1,
+      "unchanged": 0,
+      "made": 0,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000048",
+          "title": "Reply about <b>retention</b>",
+          "was": "open",
+          "status": "waiting",
+          "changes": true,
+          "next_id": null,
+          "next_due": null,
+          "subtasks_open": 0
+        }
+      ],
+      "undo": "01K00000000000000000000049",
+      "warnings": []
+    },
+    "dry": {
+      "status": "done",
+      "changed": 1,
+      "unchanged": 1,
+      "made": 1,
+      "dry_run": true,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000050",
+          "title": "Patch the runtimes",
+          "was": "open",
+          "status": "done",
+          "changes": true,
+          "next_id": null,
+          "next_due": "2031-01-13",
+          "subtasks_open": 0
+        },
+        {
+          "id": "01K00000000000000000000052",
+          "title": "Write the queries",
+          "was": "done",
+          "status": "done",
+          "changes": false,
+          "next_id": null,
+          "next_due": null,
+          "subtasks_open": 0
+        }
+      ],
+      "warnings": []
+    },
+    "done": {
+      "status": "done",
+      "changed": 1,
+      "unchanged": 0,
+      "made": 1,
+      "dry_run": false,
+      "tasks": [
+        {
+          "id": "01K00000000000000000000050",
+          "title": "Patch the runtimes",
+          "was": "open",
+          "status": "done",
+          "changes": true,
+          "next_id": "01K00000000000000000000056",
+          "next_due": "2031-01-13",
+          "subtasks_open": 0
+        }
+      ],
+      "undo": "01K00000000000000000000055",
+      "warnings": []
+    },
+    "renamed": {
+      "id": "01K00000000000000000000051",
+      "title": "Compare both engines",
+      "status": "open",
+      "due": "2031-02-03",
+      "priority": "low",
+      "repeats": null,
+      "waiting_for": null,
+      "changed": true,
+      "undo": "01K00000000000000000000059",
+      "warnings": []
+    },
+    "refused": {
+      "error": {
+        "code": "INVALID_PARAMS",
+        "message": "`due` is no day",
+        "hint": "Write it as 24 Dec, 2026-12-24, fri, tomorrow or next week."
+      }
+    }
+  },
   "tenants": {
     "tenants": [
       {
@@ -3268,6 +3766,15 @@
         "archived_at": null,
         "personal": false,
         "word_count": 3
+      },
+      {
+        "name": "gamma",
+        "display_name": "Gamma Sons",
+        "status": "archived",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": "2026-12-22T14:00:00.000+00:00",
+        "personal": false,
+        "word_count": 0
       },
       {
         "name": "old",
@@ -3307,7 +3814,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000048",
+      "undo": "01K00000000000000000000060",
       "warnings": []
     },
     "personal": {
@@ -3332,7 +3839,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000048",
+    "undo": "01K00000000000000000000060",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -3347,9 +3854,9 @@
     "added": 0,
     "removed": 3,
     "setting": "promote_words",
-    "undone": "01K00000000000000000000048",
+    "undone": "01K00000000000000000000060",
     "edit": 2,
-    "undo": "01K00000000000000000000049",
+    "undo": "01K00000000000000000000065",
     "warnings": []
   },
   "words_refused": {
@@ -3374,7 +3881,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000050",
+    "run_id": "01K00000000000000000000061",
     "warnings": []
   },
   "tenant_refused": {
@@ -3392,8 +3899,147 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000051",
+    "run_id": "01K00000000000000000000064",
     "warnings": []
+  },
+  "archived_tasks": {
+    "found": {
+      "tasks": [
+        {
+          "title": "Hand over the ledger",
+          "status": "open",
+          "due": "2026-12-01",
+          "late": true,
+          "priority": "normal",
+          "repeats": "every Tue",
+          "waiting_for": null,
+          "subtasks": 1,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "tags": [],
+          "closed_at": null,
+          "id": "01K00000000000000000000062",
+          "level": "tenant",
+          "read_only": true
+        },
+        {
+          "title": "personal:Buy a gift",
+          "status": "open",
+          "due": "2031-12-20",
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 1,
+          "subtasks_done": 0,
+          "part_of": null,
+          "parent_id": null,
+          "tags": [],
+          "closed_at": null,
+          "id": "personal:01K00000000000000000000057",
+          "level": "personal",
+          "read_only": true
+        },
+        {
+          "title": "Write the letter",
+          "status": "open",
+          "due": null,
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": "Hand over the ledger",
+          "parent_id": "01K00000000000000000000062",
+          "tags": [],
+          "closed_at": null,
+          "id": "01K00000000000000000000063",
+          "level": "tenant",
+          "read_only": true
+        },
+        {
+          "title": "personal:Wrap it",
+          "status": "open",
+          "due": null,
+          "late": false,
+          "priority": "normal",
+          "repeats": null,
+          "waiting_for": null,
+          "subtasks": 0,
+          "subtasks_done": 0,
+          "part_of": "personal:Buy a gift",
+          "parent_id": "personal:01K00000000000000000000057",
+          "tags": [],
+          "closed_at": null,
+          "id": "personal:01K00000000000000000000058",
+          "level": "personal",
+          "read_only": true
+        }
+      ],
+      "total": 4,
+      "counts": {
+        "gamma": {
+          "open": 1,
+          "in_progress": 0,
+          "waiting": 0,
+          "done": 0,
+          "dropped": 0,
+          "late": 1,
+          "today": 0
+        },
+        "personal": {
+          "open": 1,
+          "in_progress": 0,
+          "waiting": 0,
+          "done": 0,
+          "dropped": 0,
+          "late": 0,
+          "today": 0
+        }
+      },
+      "warnings": []
+    },
+    "page": {
+      "id": "01K00000000000000000000062",
+      "title": "Hand over the ledger",
+      "status": "open",
+      "due": "2026-12-01",
+      "late": true,
+      "priority": "normal",
+      "repeat": "FREQ=WEEKLY;BYDAY=TU",
+      "repeats": "every Tue",
+      "coming": [
+        "2026-12-08",
+        "2026-12-15",
+        "2026-12-22"
+      ],
+      "waiting_for": null,
+      "part_of": null,
+      "subtasks": [
+        {
+          "id": "01K00000000000000000000063",
+          "title": "Write the letter",
+          "due": null,
+          "status": "open",
+          "priority": "normal",
+          "repeats": null
+        }
+      ],
+      "previous": null,
+      "next": null,
+      "links": [],
+      "tags": [],
+      "closed_at": null,
+      "archived": false,
+      "level": "tenant",
+      "read_only": true,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "description": "",
+      "warnings": []
+    }
   },
   "tenant_command": {
     "command": "toft tenant create gamma",

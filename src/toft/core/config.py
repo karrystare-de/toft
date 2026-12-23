@@ -142,11 +142,13 @@ def _type_names(values: Iterable[Any]) -> str:
 
 
 def field_choices(annotation: Any) -> tuple[Any, ...] | None:
-    """A field's choices: its Literal's values or its StrEnum's members, optional or not
-    (`Literal[...] | None` too), so the CLI lists and completes them and a hint names the
-    closest; None for any other type."""
-    kept = [a for a in union_members(annotation) if a is not type(None)]
-    return choices_of(kept[0]) if len(kept) == 1 else None
+    """A field's choices: its Literal's values or its StrEnum's members, of several one after
+    the other (`Status | Literal["all"]`), optional or not (`Literal[...] | None` too), so the CLI
+    lists and completes them and a hint names the closest; None when it takes anything else."""
+    kept = [choices_of(a) for a in union_members(annotation) if a is not type(None)]
+    if not kept or None in kept:
+        return None
+    return tuple(choice for choices in kept if choices is not None for choice in choices)
 
 
 def fix_hint(value: Any, annotation: Any, field: str) -> str:

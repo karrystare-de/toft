@@ -46,6 +46,7 @@ FIRST_PARTY: tuple[str, ...] = (
     "query",
     "toolkit",
     "transfer",
+    "work",
 )
 
 if TYPE_CHECKING:

@@ -149,19 +149,11 @@ def _completions(
     return values(f, finder, known, typed) + filled
 
 
-def _join_equals(words: list[str]) -> list[str]:
-    """bash splits `--mode=lo` into `--mode`, `=`, `lo`: read that as `--mode lo`."""
-    if len(words) >= 2 and words[-1] == "=":
-        words = [*words[:-1], ""]
-    return [w for i, w in enumerate(words) if w != "=" or i == len(words) - 1]
-
-
 def candidates(words: list[str], ops: list[OperationInfo], finder: NameFinder) -> list[str]:
     """What Tab offers for the last of `words`. A name list that cannot run offers no names;
     anything else is a bug, which `toft _complete` reports in one quiet line."""
-    words = _join_equals(words)
     cur = words[-1] if words else ""
-    if cur.startswith("--") and "=" in cur:  # zsh / PowerShell keep `--mode=lo` whole
+    if cur.startswith("--") and "=" in cur:
         name, _, part = cur.partition("=")
         return [f"{name}={c}" for c in candidates([*words[:-1], name, part], ops, finder)]
     return [c for c in _candidates(words, ops, finder) if c.startswith(cur)]

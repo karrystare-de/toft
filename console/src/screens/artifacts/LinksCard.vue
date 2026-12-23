@@ -12,7 +12,7 @@ import type { Artifact, Link } from './shapes'
 import type { Change } from '../../changes'
 
 const props = defineProps<{
-  level: string; artifact: Artifact; links: Link[]; types: string[]; fixed: string | null
+  level: string; artifact: Pick<Artifact, 'id' | 'name'>; links: Link[]; types: string[]; fixed: string | null
   change: Change
 }>()
 const out = computed(() => props.links.filter((link) => link.direction === '->'))
@@ -22,7 +22,7 @@ const sides = computed(() => [
   { name: 'To this', links: into.value, none: 'Nothing links to it yet.' },
 ])
 const nameOf = (link: Link) => link.name || link.id
-/** Where the other end opens: a run on screen 28, a document or another artifact on its page. */
+/** Where the other end opens: a run on screen 28, an artifact on its page. */
 const addressOf = (link: Link) =>
   link.id.startsWith('run:') ? pageIn(props.level, 'runs', link.id.slice(4)) : openIn(props.level, { id: link.id, type: link.end_type })
 const personal = computed(() => props.artifact.id.startsWith('personal:'))

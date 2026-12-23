@@ -28,6 +28,7 @@ export const ABOUT: Record<string, About> = {
   storage: { about: 'Scopes, projects, their files', screen: 'storage' },
   artifacts: { about: 'Everything with a name, and its links', screen: 'artifacts' },
   docs: { about: 'Documents and their versions', words: 'markdown note knowledge', screen: 'knowledge' },
+  work: { about: 'Tasks', words: 'task todo due', screen: 'tasks' },
   runs: { about: 'What ran, and presets', screen: 'runs' },
   notebook: { about: 'JupyterLab', words: 'jupyter', screen: 'notebooks' },
   runtimes: { about: 'Where jobs run', words: 'environment package', screen: 'runtimes' },
