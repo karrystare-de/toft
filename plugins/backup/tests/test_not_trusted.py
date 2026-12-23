@@ -89,6 +89,13 @@ def test_a_scope_called_a_package_store_comes_back_as_the_backup_has_it(filled, 
     assert tree(level() / "files") == {"raw/one.txt": b"one", "raw/deep/two.txt": b"two"}
 
 
+def test_the_first_of_many_left_out_are_named_and_the_others_counted(filled, name):
+    left = [{"path": f"raw/{n:02}.txt", "why": "locked"} for n in range(25)]
+    edit(place() / name, left_out=left, left_out_count=30)
+    error = failed(restore(filled, name), "BACKUP_NOT_WHOLE")
+    assert "raw/19.txt: locked; and 10 more" in error.message and "raw/20" not in error.message
+
+
 # -- a level that a restore replaced -------------------------------------------------------------
 
 

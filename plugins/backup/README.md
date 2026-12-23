@@ -62,8 +62,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   export like `toft vault export` writes.
   Left out is what is made again or thrown away: runtimes (each `runtime.toml` is kept, and the
   runtime is built from it when it is next used), the package store, temp scopes, the storage
-  trash and logs, and `.venv`, `node_modules` and `__pycache__` in a project. So a file that
-  lies in the trash is in no backup.
+  trash and logs, `.venv`, `node_modules` and `__pycache__` in a project, and toft's locks in a
+  lake (`toft.locks`). So a file that lies in the trash is in no backup.
 - **While you work.** A backup can be made while sessions are open and jobs run. toft goes over
   the files again until nothing in them moved, three times at most, so a file you save, rename or
   take out of the trash meanwhile is in it, where it went. A lake's table is copied at one version,

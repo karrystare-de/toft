@@ -77,3 +77,9 @@ setting is there).
   module only). Both take every setting there is, as long as it is a list of words; one of
   another shape needs a change in `toft.tenants.settings`. A job that has ended and waits for a
   session is named in the backup as left out, and stops a restore (`LEVEL_IN_USE`).
+- 2026-12-24, after both reviews: a secret that the level can't account for is kept, not written
+  over (`SECRET_KEPT`), so `backup.take_secret` came with it; a backup that lacks files is
+  restored only with `incomplete` (`BACKUP_NOT_WHOLE`).
+- 2026-12-24, with ticket 100 (Queries): a call that has a level to itself closes the console's
+  cursors that wait there (`Cursors.give_way`). Whatever else opens sessions of its own in the
+  console needs an answer to that call too (`Console._held`).
