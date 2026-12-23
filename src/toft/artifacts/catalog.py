@@ -5,7 +5,8 @@ replaced (`artifacts.undo`), and the search index over the artifacts' names, des
 tags. Every statement on its tables is a method here.
 
 A name is kept in NFC, and compared by `name_key` (its NFC form, casefolded): `Report` and
-`report` are one name, unique per type among active artifacts."""
+`report` are one name, unique per type among active artifacts, but for a type whose module lets
+them share one (`ModuleSpec.shared_names`: a task's title)."""
 
 from __future__ import annotations
 
@@ -194,6 +195,14 @@ MIGRATIONS = (
         what TEXT NOT NULL
     )
     """,
+    # 4: an artifact of a type whose module lets its artifacts share a name
+    """
+    ALTER TABLE artifacts ADD COLUMN shared_name INTEGER NOT NULL DEFAULT 0
+        CHECK (shared_name IN (0, 1));
+    DROP INDEX artifacts_active_name;
+    CREATE UNIQUE INDEX artifacts_active_name ON artifacts (type, name_key)
+        WHERE status = 'active' AND shared_name = 0
+    """,
 )
 
 
@@ -207,7 +216,8 @@ class ArtifactRow:
     """An artifact, as its row holds it: `tags` read from their JSON, `unsorted` as yes/no.
     `kind` is what its module calls it within its type (a document's `design`), if anything;
     `made_in` is `main` or the id of the project it was made in; `prior_stage` is the stage
-    it had before it was archived, where leaving `archived` returns it."""
+    it had before it was archived, where leaving `archived` returns it. `shared_name`: other
+    active ones of its type may have its name."""
 
     id: str
     type: str
@@ -225,16 +235,18 @@ class ArtifactRow:
     stage: Stage | None
     prior_stage: Stage | None
     unsorted: bool
+    shared_name: bool
     created_at: str
     updated_at: str
 
     def __post_init__(self) -> None:
         if isinstance(self.tags, str):
             object.__setattr__(self, "tags", tuple(json.loads(self.tags)))
-        object.__setattr__(self, "unsorted", bool(self.unsorted))
+        for yes_no in ("unsorted", "shared_name"):
+            object.__setattr__(self, yes_no, bool(getattr(self, yes_no)))
 
     def report(self) -> dict[str, Any]:
-        """What a person sees of it: every field but the two kept for toft's own use."""
+        """What a person sees of it: every field but those kept for toft's own use."""
         return {k: list(v) if k == "tags" else v for k, v in self._values().items() if k in SHOWN}
 
     def _values(self) -> dict[str, Any]:
@@ -243,12 +255,13 @@ class ArtifactRow:
     def stored(self) -> dict[str, Any]:
         """Its columns as the row stores them."""
         values = self._values()
-        return values | {"tags": json.dumps(list(self.tags)), "unsorted": int(self.unsorted)}
+        yes_no = {"unsorted": int(self.unsorted), "shared_name": int(self.shared_name)}
+        return values | {"tags": json.dumps(list(self.tags)), **yes_no}
 
 
 COLUMNS = tuple(f.name for f in fields(ArtifactRow))
 # the columns a person sees, and a saved view shows and sorts on
-SHOWN = tuple(c for c in COLUMNS if c not in ("name_key", "prior_stage"))
+SHOWN = tuple(c for c in COLUMNS if c not in ("name_key", "prior_stage", "shared_name"))
 
 
 @dataclass(frozen=True)

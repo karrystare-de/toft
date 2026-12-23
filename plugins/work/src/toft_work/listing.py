@@ -1,0 +1,360 @@
+"""What reads tasks: a list, one task with all there is about it, the counts of a level, and the
+titles shell completion takes. Each reads what there is and makes nothing.
+
+The work catalog filters, sorts and cuts a list, and artifacts gives the titles of what is left, so
+a list costs the same however many tasks were done. Personal's are read apart from the tenant's:
+whatever is wrong with its catalogs is a warning, and the tenant's own list stands."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import date, timedelta
+from itertools import islice
+from typing import Any
+
+from toft.contracts import Issue
+from toft.core.ages import parse_age, stamp
+from toft.core.days import monday, parse_day
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.personal import PREFIX, from_tenant, own_part
+from toft.core.search import check_limit
+from toft.dispatch import Outcome, Request
+from toft_work import clock
+from toft_work.base import WorkRead
+from toft_work.catalog import CLOSED, PRIORITIES, STATUSES, ListedTask, TaskRow, Wanted
+from toft_work.params import TASK, CountsParams, ListParams, NamesParams, TaskParams, invalid
+from toft_work.repeating import rule_of
+from toft_work.tasks import EVERY, REPAIR, Tasks
+
+type Line = dict[str, Any]
+LEFT = tuple(status for status in STATUSES if status not in CLOSED)  # still to do
+RANGE = ".."
+COMING = 3  # of the days a rule falls on, how many a task's page says
+NAMES = 1_000  # the titles shell completion takes
+
+LINE = {
+    "title": str,
+    "status": str,
+    "due": str,
+    "late": bool,
+    "priority": str,
+    "repeats": str,
+    "waiting_for": str,
+    "subtasks": int,
+    "subtasks_done": int,
+    "part_of": str,
+    "parent_id": str,
+    "tags": list,
+    "closed_at": str,
+    "level": str,
+    "read_only": bool,
+    "id": str,
+}
+
+
+def words_of(row: TaskRow, today: date) -> str | None:
+    rule = rule_of(row, today)
+    return None if rule is None else rule.words
+
+
+def is_late(row: TaskRow, today: date) -> bool:
+    """Whether the task was due before today and is still to do."""
+    return row.due is not None and row.due < str(today) and not row.closed
+
+
+def due_days(text: str, today: date) -> dict[str, Any]:
+    """The `Wanted` fields for `--due`: overdue, today, week, none, a day or two days."""
+    word = text.strip().casefold()
+    match word:
+        case "overdue":
+            return {"before": today - timedelta(days=1)}
+        case "week":
+            return {"after": today, "before": monday(today) + timedelta(days=6)}
+        case "none":
+            return {"dated": False}
+    if RANGE not in word:
+        day = parse_day(text, "due", today)
+        return {"after": day, "before": day}
+    first, _, last = word.partition(RANGE)
+    ends = [parse_day(end, "due", today) if end.strip() else None for end in (first, last)]
+    after, before = ends
+    if after is None and before is None or (after and before and after > before):
+        raise invalid(
+            "`due` holds no days",
+            "Give the first day and then the last: 2026-12-01..2026-12-24. Either may be left out.",
+        )
+    return {"after": after, "before": before}
+
+
+def refuse_no_level(tasks: Tasks, level: str | None) -> bool:
+    """Whether the call is a tenant's; INVALID_PARAMS for the tenant level of a personal one."""
+    in_tenant = from_tenant(tasks.tenant)
+    if level == "tenant" and not in_tenant:
+        raise invalid(
+            "a personal session has no tenant level: it reads only personal's tasks",
+            "Leave out `level`; a tenant's tasks are read in its own session "
+            "(toft --tenant NAME work list).",
+        )
+    return in_tenant
+
+
+class List(WorkRead):
+    """List the tasks left to do, the soonest due first; filter by status, due date or priority.
+
+    A subtask shows under its task's page, and here when you look for a date or a title, or with
+    --subtasks."""
+
+    name = "work.list"
+    params_cls = ListParams
+    tables = {"tasks": LINE}
+
+    def on_handle(self, request: Request[ListParams]) -> Outcome:
+        p, tasks, today = request.params, self.tasks, clock.today()
+        check_limit(p.limit)
+        in_tenant = refuse_no_level(tasks, p.level)
+        statuses = LEFT if p.status is None else STATUSES if p.status == "all" else (p.status,)
+        parent = tasks.named(p.parent) if p.parent else None
+        wanted = Wanted(
+            statuses=statuses,
+            priority=p.priority,
+            closed_since=stamp(clock.now() - parse_age(p.closed, "closed")) if p.closed else None,
+            subtasks=p.subtasks or p.due is not None or p.title is not None,
+            parent=parent.id if parent is not None else None,
+            **(due_days(p.due, today) if p.due is not None else {}),
+        )
+        report: dict[str, Any] = {"tasks": [], "total": 0}
+        warnings: list[Issue] = []
+        for personal in (False, True) if in_tenant else (False,):
+            here = "personal" if personal or not in_tenant else "tenant"
+            if p.level not in (None, here) or (parent and parent.personal != personal):
+                continue
+            try:
+                level_tasks(tasks, p, wanted, personal, report, warnings)
+            except HandlerError as exc:
+                if not personal or p.level == "personal":
+                    raise
+                message = f"personal's tasks are left out: {exc.message}"
+                warnings.append(Issue(exc.code, message, exc.hint, exc.category))
+        lines = report["tasks"]
+        lines.sort(key=order)  # stable: each level's are in order already
+        del lines[p.limit :]
+        return Outcome(report=report, warnings=tuple(warnings))
+
+
+def order(line: Line) -> tuple[Any, ...]:
+    """What is left to do first, the soonest due and then the most pressing first; then what was
+    closed, the last one first (`catalog._ORDER`, over two levels)."""
+    if line["closed_at"] is not None:
+        return (1, _newest_first(line["closed_at"]))
+    return (0, line["due"] is None, line["due"] or "", PRIORITIES.index(line["priority"]))
+
+
+def _newest_first(at: str) -> tuple[int, ...]:
+    return tuple(-ord(c) for c in at)
+
+
+def level_tasks(
+    tasks: Tasks,
+    p: ListParams,
+    wanted: Wanted,
+    personal: bool,
+    report: dict[str, Any],
+    warnings: list[Issue],
+) -> None:
+    """Add one level's part of the list to `report`."""
+    catalog = tasks.catalog(personal=personal)
+    if catalog is None:
+        return
+    with catalog:
+        wanted = replace(wanted, but=tasks.put_away(personal=personal))
+        if p.title:
+            named = tasks.find(personal, name=own_part(p.title), status="all")
+            wanted = replace(wanted, among=[own_part(one["id"]) for one in named])
+        found = catalog.listed(wanted, p.limit)
+        report["total"] += sum(catalog.count(wanted).values())
+    ids = {one.row.id for one in found} | {one.row.parent_id for one in found}
+    about = tasks.about([id_ for id_ in ids if id_ is not None], personal=personal)
+    today, here = clock.today(), "personal" if personal or not from_tenant(tasks.tenant) else None
+    read_only = personal or tasks.tenant.read_only or tasks.tenant.archived
+    lost = 0
+    for one in found:
+        if one.row.id not in about:
+            lost += 1
+            continue
+        report["tasks"].append(
+            line(one, about, today) | {"level": here or "tenant", "read_only": read_only}
+        )
+    if lost:
+        warnings.append(
+            Issue(
+                "TASK_UNREGISTERED",
+                f"{lost} task(s) are left out: toft's artifacts lost them, and their titles",
+                f"Bring them back into the lists: {REPAIR}",
+                ErrorCategory.CONFLICT,
+            )
+        )
+
+
+def line(one: ListedTask, about: dict[str, dict[str, Any]], today: date) -> Line:
+    """A task as a list shows it, but for its level."""
+    row, artifact = one.row, about[one.row.id]
+    prefix = PREFIX if artifact["id"].startswith(PREFIX) else ""
+    parent = about.get(row.parent_id or "")
+    return {
+        "title": artifact["name"],
+        "status": row.status,
+        "due": row.due,
+        "late": is_late(row, today),
+        "priority": row.priority,
+        "repeats": words_of(row, today),
+        "waiting_for": row.waiting_for,
+        "subtasks": one.subtasks,
+        "subtasks_done": one.subtasks_done,
+        "part_of": None if parent is None else parent["name"],
+        "parent_id": None if row.parent_id is None else prefix + row.parent_id,
+        "tags": artifact["tags"].split(", ") if artifact["tags"] else [],
+        "closed_at": row.closed_at,
+        "id": artifact["id"],
+    }
+
+
+class Show(WorkRead):
+    """Show a task: what it says, its subtasks, its links both ways, and when it comes back."""
+
+    name = "work.show"
+    params_cls = TaskParams
+    tables = {
+        "subtasks": {"id": str, "title": str, "status": str, "due": str, "priority": str,
+                     "repeats": str},
+        "links": {"direction": str, "type": str, "id": str, "name": str},
+    }  # fmt: skip
+
+    def on_handle(self, request: Request[TaskParams]) -> Outcome:
+        tasks, today = self.tasks, clock.today()
+        found = tasks.named(request.params.task)
+        row = found.whole
+        catalog = tasks.catalog(personal=found.personal)
+        assert catalog is not None  # its row was read from it
+        with catalog:
+            subs = catalog.subtasks(row.id)
+            before = catalog.made_by(row.id)
+            after = catalog.task(row.next_id) if row.next_id else None
+        near = [row.parent_id, *(one.id for one in (before, after, *subs) if one is not None)]
+        about = tasks.about([i for i in near if i], personal=found.personal)
+
+        def other(id_: str | None, one: TaskRow | None = None) -> Line | None:
+            if id_ is None or id_ not in about:
+                return None
+            said = {"id": about[id_]["id"], "title": about[id_]["name"]}
+            return said if one is None else said | {"due": one.due, "status": one.status}
+
+        linked = self.context.dispatch("artifacts.related", id=found.ref)
+        report = {
+            "id": found.ref,
+            "title": found.title,
+            "status": row.status,
+            "due": row.due,
+            "late": is_late(row, today),
+            "priority": row.priority,
+            "repeat": row.repeat,
+            "repeats": words_of(row, today),
+            "coming": [str(day) for day in coming(row, today)],
+            "waiting_for": row.waiting_for,
+            "part_of": other(row.parent_id),
+            "subtasks": [
+                {
+                    **(other(sub.id, sub) or {}),
+                    "priority": sub.priority,
+                    "repeats": words_of(sub, today),
+                }
+                for sub in subs
+                if sub.id in about and about[sub.id]["status"] == "active"
+            ],
+            "previous": other(before.id, before) if before is not None else None,
+            "next": other(after.id, after) if after is not None else None,
+            "links": linked.report["links"],
+            "tags": list(found.about["tags"]),
+            "closed_at": row.closed_at,
+            "archived": found.about["status"] != "active",
+            "level": "personal" if found.personal or not from_tenant(tasks.tenant) else "tenant",
+            "read_only": found.personal or tasks.tenant.read_only or tasks.tenant.archived,
+            "created_at": found.about["created_at"],
+            "updated_at": found.about["updated_at"],
+            "description": row.description,
+        }
+        return Outcome(report=report, warnings=linked.warnings)
+
+
+def coming(row: TaskRow, today: date) -> list[date]:
+    """The next days a repeating task falls on after the day it is due (with no date, today)."""
+    rule = rule_of(row, today)
+    if rule is None:
+        return []
+    first = date.fromisoformat(row.due) if row.due else today
+    return list(islice(rule.dates(first), 1, 1 + COMING))
+
+
+class Counts(WorkRead):
+    """Count the level's tasks by status, and those late or due today.
+
+    A subtask is in no count: it is a part of its task."""
+
+    name = "work.counts"
+    params_cls = CountsParams
+
+    def on_handle(self, request: Request[CountsParams]) -> Outcome:
+        tasks, today, level = self.tasks, clock.today(), request.params.level
+        personal = refuse_no_level(tasks, level) and level == "personal"
+        catalog = tasks.catalog(personal=personal)
+        none = dict.fromkeys((*STATUSES, "late", "today"), 0)
+        if catalog is None:
+            return Outcome(report=none)
+        with catalog:
+            every = Wanted(but=tasks.put_away(personal=personal))
+            left = replace(every, statuses=LEFT)
+
+            def due(**days: Any) -> int:
+                return sum(catalog.count(replace(left, **days)).values())
+
+            report = catalog.count(every) | {
+                "late": due(**due_days("overdue", today)),
+                "today": due(after=today, before=today),
+            }
+        return Outcome(report=report)
+
+
+class Names(WorkRead):
+    """List the titles of the tasks left to do, for completion: each once.
+
+    From a tenant, personal's too, as personal:TITLE."""
+
+    name = "work.names"
+    params_cls = NamesParams
+    hidden = True
+
+    def on_handle(self, request: Request[NamesParams]) -> Outcome:
+        tasks, typed = self.tasks, request.params.typed.casefold()
+        titles: dict[str, None] = {}
+        for personal in (False, True) if from_tenant(tasks.tenant) else (False,):
+            try:
+                catalog = tasks.catalog(personal=personal)
+                if catalog is None:
+                    continue
+                with catalog:
+                    wanted = Wanted(
+                        statuses=LEFT, subtasks=True, but=tasks.put_away(personal=personal)
+                    )
+                    left = catalog.listed(wanted, EVERY)
+                about = tasks.about([one.row.id for one in left], personal=personal)
+            except HandlerError:
+                if not personal:
+                    raise
+                continue  # an older personal: a list says so, completion has no place to
+            for one in left:
+                if (artifact := about.get(one.row.id)) is not None:
+                    titles[artifact["name"]] = None
+        found = [title for title in titles if title.casefold().startswith(typed)]
+        return Outcome(report={"tasks": [{"name": t, "type": TASK} for t in found[:NAMES]]})
+
+
+HANDLERS = (List, Show, Counts, Names)

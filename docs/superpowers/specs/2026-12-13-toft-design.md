@@ -553,6 +553,13 @@ toft code a module or plugin may import.
   - `TenantCatalog` holds the global list.
 - **`toft.core.ids`:** `new_id() -> str`, a 26-character time-ordered ULID from `os.urandom`
   and the clock.
+- **Shared by docs, work and the schedule** *(ticket 57)*:
+  - **`toft.core.titles`:** the rule for what the owner calls a document or a task
+    (`checked_title`), and the title that may be meant (`closest`).
+  - **`toft.core.days`:** a day as a person types it (`parse_day`: `24 Dec`, `fri`, `tomorrow`,
+    `next week`, `2026-12-24`), the same in the CLI and the console. A weekday beside a date must
+    be that date's. Its caller says which day today is: the computer's own.
+  - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules").
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the
   import boundary allows; neither imports the other.
@@ -712,7 +719,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `owns_scope` and `scope` (its scope's top-level name, by default its name; `notebooks` for
   `notebook`). A scope at or under `runtimes` is refused (`MODULE_SCOPE_RESERVED`): that
   folder only groups the runtimes and the store;
-- `artifact_types`: the artifact types it registers;
+- `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
+  active artifacts may share a name *(ticket 57)*;
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
@@ -1477,7 +1485,12 @@ after it.
     while the item waits in the inbox), created_at, updated_at;
   - **Names** are kept in NFC, as scope names are, and are unique per type among active
     artifacts by their `casefold()`: `Report` and `report` are one name, and so are NFC and
-    NFD `café` *(call)*;
+    NFD `café` *(call)*. A module can let the artifacts of a type share names
+    (`ModuleSpec.shared_names`) *(call, ticket 57)*: a task that repeats has one title each
+    week, and two tasks may each have a subtask "Test it". Such an artifact is named by its id;
+    its name does where one active artifact has it, and is `ARTIFACT_ID_AMBIGUOUS` with a list
+    of them where several do. Numbering the names apart was refused: the owner would read
+    "Test it (7)";
   - **`links`:** id, source_id, type, target, created_at, written_by (`owner` or the module
     that wrote it);
   - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
@@ -3074,7 +3087,7 @@ to select which package to install")*.
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later search, library and context | DocsCatalog; `library` | document, library_file |
-| work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
+| work | `work` (none) | none | list, show, counts, create, update, set_status, undo, doctor; later initiatives | WorkCatalog | task; later initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
 
 Six plugins (query, backup, lookups, docs, work and schedule) have no execution part of
@@ -6816,6 +6829,10 @@ criteria come from this text and its mockup.
 - **Ctrl+K** opens search and commands from anywhere: any artifact by part of its name, any
   operation, recent and pinned items. An operation whose params or answer are rows for code
   is not offered *(call, ticket 47)*: a notebook runs it.
+- **A card is moved without a mouse** *(owner, ticket 56)*: Space picks it up, the arrows move it,
+  Space sets it down, Esc puts it back. Nothing changes until it is set down.
+- **What is typed into a field of a page is kept** when the field is left, or the page *(call, ticket
+  57)*: a due date, what a task waits for. A value that is refused stays in its field, with why.
 - **Quick capture** is Ctrl+Shift+Space anywhere in the console *(owner)*.
 - Every change shows a notice with **Undo** where it can be undone.
 - Tabs, two pages side by side, back and forward; keyboard hints on every button; empty
@@ -6952,6 +6969,40 @@ starts that time again *(owner, ticket 56)*.
   date, a priority, a repeat rule, one level of subtasks, links, a level and a description. A
   task for today is a task due today: there is one kind of task. One set to `waiting` is asked
   what it waits for, and keeps the answer *(owner, ticket 56)*.
+- **Settled when tasks were built** *(calls, ticket 57)*:
+  - **Titles may repeat.** A task is named by its id, by `@last`, or by its title where one task
+    has it, or one of those still to do; else `TASK_AMBIGUOUS` lists the ids. Its title, tags and
+    links are its artifact's; the rest is a row of `WorkCatalog`.
+  - **Days** are the owner's: today is the day at the computer, in its time zone. A task is late
+    from the day after it was due. Lists show what is to do first, by due date (none goes last)
+    and then priority; after it what is closed, the last closed first.
+  - **A repeating task that is set `done`** makes the next one in the same write, once however
+    often it is set done. That one is due on the rule's first day after both the day this one was
+    due and today, so what was left for three weeks comes back once. It takes along the title,
+    tags, priority, rule (a `COUNT` one smaller), description, the links the task makes (but
+    `supersedes`), and its subtasks but those dropped or archived, open again and as many days
+    later. What it waited for, and the links to it, stay with the done one. A `dropped` task does
+    not come back: that ends the series.
+  - **A rule with no due date** makes the task due on the rule's next day from today. When the
+    owner takes that date away, the next one counts from the day the task is done.
+  - **Undo** (`work.undo RUN_ID`) takes back one of the last 100 changes, within an hour, as the
+    artifacts' own does. A read never erases what is older, as it writes nothing: the next change
+    does. The undo of a `done` takes the next one away again, and that of a `create` the task.
+    Neither does once anything was done to a task that would go, or to its subtasks, by
+    whichever door: a title, a date, a tag, a link either way, a pin (`CHANGED_SINCE`; the module
+    asks `artifacts.marks`). The console's Undo asks the module that made the change.
+  - **A change in two catalogs.** A title is the artifact's and the rest is the row's, so the work
+    catalog keeps what a change is about to do in artifacts' (`begun`), and the transaction that
+    writes its rows ends that record. One that fails, or that Ctrl-C ends, takes itself back
+    unless its rows are written by then. After a kill `work.doctor --repair` does that, and ends an
+    undo that stopped: the tasks are as before the change or as after it, never both.
+  - **Subtasks** are tasks with a `parent`. A task with open ones may be set done: the answer says
+    how many are left. One can be moved to another task or made a task of its own
+    (`--parent none`); a task that has subtasks can't become one.
+  - **There is no delete.** A task is dropped, or its artifact is archived, which takes it and its
+    subtasks out of every list and count. An archived one takes no change (`TASK_ARCHIVED`) until
+    it is active again.
+  - **Several tasks** get one status at once (500 at most), all of them or none.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake
   tables and runs linked to it. No milestones, timelines or risk registers in v1. "Project"
@@ -7049,7 +7100,8 @@ Modules that keep records also have their own doctor operation: `artifacts.docto
 links, and missing registrations, which it re-registers), `dataset.doctor` (what is in a
 lake's folder besides tables, catalog and artifact drift, `CONTRACT_ORPHAN`), `docs.doctor` (a
 document without its text or its artifact, `mentions` links out of step with the text, library
-files without their file) and `toolkit.doctor`.
+files without their file), `work.doctor` (what a kill left of a new or repeated task, a task
+without its artifact, a value no task can have) and `toolkit.doctor`.
 `toft doctor` finds a module's doctor by its name, `<module>.doctor`, and runs each with no
 params, so every doctor it runs stays in main and offline. Registering refuses a doctor it
 could not run so: not S0, not in main, hidden or child-only, or a param with no default
@@ -7143,7 +7195,12 @@ Writing the tickets raised these questions; the owner accepted each answer.
   chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target
   never breaks it; the text shows the new name the next time the document is opened.
 - **Repeat rules** use the iCalendar `RRULE` subset: daily, weekly on given days, monthly on a
-  day of the month, yearly, each with an optional end. Completing a repeating task creates the
+  day of the month, yearly, each with an optional end. *(ticket 57)* The parts are `FREQ`,
+  `BYDAY`, `BYMONTHDAY` (one day; -1 is the last), `BYMONTH`, `UNTIL` (a day) and `COUNT`; any
+  other is refused, `INTERVAL` with why. As iCalendar has it, a day the month has not got is
+  passed over (the 31st falls seven times a year, 29 February on leap years), and the first date
+  always counts. What a rule leaves open (`FREQ=MONTHLY`) is taken from its first date when it is
+  kept, so moving one date by hand never moves those after it. Completing a repeating task creates the
   next one; the done one stays done.
 - **Statuses.** An initiative is `active`, `paused`, `done` or `dropped`. A decision record is
   `proposed`, `accepted`, `superseded` or `rejected`.

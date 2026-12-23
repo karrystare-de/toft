@@ -1,6 +1,6 @@
 // Each page with what the real server answers of real runs (answers.ts).
 import { afterEach, describe, expect, it } from 'vitest'
-import { artifactOf, formOf, REAL } from './answers'
+import { artifactOf, formOf, REAL, TASKS, taskOf } from './answers'
 import { type Answers, close, open, settled } from './page'
 
 afterEach(close)
@@ -62,6 +62,25 @@ describe('what the server really answers', () => {
     const asked = formOf(name).fields.filter((field) => field.asked && field.name !== 'dry_run')
     expect(page.all('.param').length).toBeGreaterThanOrEqual(asked.length)
     expect(page.text).not.toMatch(/\bnull\b|undefined/)
+  })
+  it('shows as tasks on a board and in a list', async () => {
+    const whole = TASKS.tasks.filter((task) => !task.parent_id)
+    for (const [show, each] of [['', '.task-card'], ['?show=list', 'tbody tr']] as const) {
+      const page = await open(`/l/acme/tasks${show}`, { [`${LEVEL}/tasks`]: TASKS })
+      expect(page.all(each)).toHaveLength(whole.length)
+      for (const { title } of whole) expect(page.text).toContain(title.replace('personal:', ''))
+      expect(page.all('main b b, main .strong b')).toEqual([])
+      expect(page.text).not.toMatch(/\bnull\b|undefined|NaN/)
+      close()
+    }
+  })
+  it.each(Object.keys(REAL.tasks.page) as (keyof typeof REAL.tasks.page)[])('shows as the page of a task: %s', async (name) => {
+    const task = taskOf(name)
+    const page = await open(`/l/acme/tasks/${encodeURIComponent(task.id)}`, { [`${LEVEL}/tasks/${encodeURIComponent(task.id)}`]: task })
+    expect(page.the('h1', '').textContent).toBe(task.title.replace('personal:', ''))
+    expect(page.all('.sub')).toHaveLength(task.subtasks.length)
+    expect(page.all('.link')).toHaveLength(task.links.length)
+    expect(page.text).not.toMatch(/\bnull\b|undefined|NaN/)
   })
   it('shows a refusal with its hint', async () => {
     const page = await open('/l/acme/runs/X', {

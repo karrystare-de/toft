@@ -14,7 +14,13 @@ import type { Begun, Form, Started, Values } from './form'
 import RunForm from './RunForm.vue'
 import { follow } from './started'
 
-const props = defineProps<{ level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown }>()
+const props = defineProps<{
+  level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown
+  /** The optional params that show at once; the others wait under Options. */
+  shown?: string[]
+  /** What was done, in words, made of the call's report. */
+  said?: (report: Record<string, unknown>) => string
+}>()
 /** `begun`: a call was started. `done`: the box can go, whether one was or not. */
 const emit = defineEmits<{ begun: []; done: [] }>()
 const router = useRouter()
@@ -30,29 +36,30 @@ onMounted(async () => {
 
 const ended = ({ ended: over }: Started) => over
 async function started(id: string): Promise<void> {
-  const { level, operation, then } = props // the box is gone when it ends
+  const { level, operation, then, said } = props // the box is gone when it ends
   emit('begun')
   emit('done')
   tell(`Started ${operation}.`)
   let now: Started | undefined
   try {
     now = await follow(level, id, ended)
-    say(now, level, operation, then)
+    say(now, level, operation, then, said)
   } catch (error) {
     tellFailure(failureOf(error))
   }
   await then?.(now)
 }
-function say(now: Started, level: string, operation: string, then?: () => unknown): void {
-  const { run_id: run } = now
+function say(now: Started, level: string, operation: string, then?: () => unknown, said?: typeof props.said): void {
+  const { run_id: run, report } = now
+  const well = report && said ? said(report) : `${operation} ended well.`
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const [error] = now.errors ?? []
   if (error) return tellFailure({ ...error, message: `${operation} failed: ${error.message}` }, act)
   const undo = undoOf(now, level)
-  if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : `${operation} ended well.`, () => undo().finally(() => { void then?.() }), act, now.warnings)
+  if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, () => undo().finally(() => { void then?.() }), act, now.warnings)
   const [warning] = now.warnings
   if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}` }, act)
-  tell(`${operation} ended well.`, { act })
+  tell(well, { act })
 }
 /** What takes the call back, when it can be: its report says which run is undone, as every change
  * of the console does, or what waits in the trash. */
@@ -71,6 +78,6 @@ async function restore(level: string, trashId: string): Promise<void> {
 <template>
   <FormBox v-if="form" :title="visible(form.name)" @cancel="emit('done')">
     <p>{{ visible(form.help) }}</p>
-    <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" in-box @started="started" @cancel="emit('done')" />
+    <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :shown="shown" in-box @started="started" @cancel="emit('done')" />
   </FormBox>
 </template>
