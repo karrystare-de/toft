@@ -7,7 +7,7 @@ with `sql=` is skipped with a warning that names it.
 
 **Blocked by:** 87 Pipeline: merge writes
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Dataset (`toft-dataset`)"
 
@@ -47,6 +47,14 @@ with `sql=` is skipped with a warning that names it.
 
   So a fetch costs about the one look at each file more, and nothing else that shows: the fastest
   `fetch_all` of the last round took 1,000 ms without it and 997 ms with it.
+- 2026-12-23, measured again after the review, which made the look tell links too and added one at
+  the log. On the same computer, medians of two runs: 43 and 47 ms for 1,000 files in one folder,
+  53 and 56 ms for 1,000 files in 1,000 partition folders. For a log of 5,000 entries 25 and 30 ms
+  without checkpoints and 14 and 17 ms with them, where deltalake's own opening takes 4,100 to
+  5,200 ms and 61 to 74 ms. The fetches as a whole were not measured again.
+- 2026-12-23, a limit that stays: deltalake's merge takes a path like `order:id=1/part-0.parquet`
+  for a URL. So a merge into a table partitioned by a column with a `:` in its name is
+  `TABLE_NOT_WRITTEN` and says why. Reading, appending and overwriting work.
 - 2026-12-23, for a later ticket, not fixed here. `dataset.drop` of a table whose `_delta_log` is
   locked or may not be listed is `TABLE_UNREADABLE` now, with the words of a read. The same for a
   partition's folder in it is still `UNEXPECTED_ERROR` (`PermissionError in storage.trash`): the
