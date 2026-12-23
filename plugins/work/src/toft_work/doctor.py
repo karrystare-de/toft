@@ -13,7 +13,8 @@ from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import Finding, of_personal, report_of
 from toft_work import clock
 from toft_work.base import WorkHandler
-from toft_work.catalog import TaskRow, WorkCatalog
+from toft_work.catalog import BegunRow, TaskRow, WorkCatalog
+from toft_work.halfway import stopped
 from toft_work.params import DoctorParams
 from toft_work.tasks import REPAIR, UPGRADE, Tasks, left_halfway
 
@@ -21,10 +22,11 @@ from toft_work.tasks import REPAIR, UPGRADE, Tasks, left_halfway
 class Doctor(WorkHandler):
     """List what is out of step in the level's tasks, each with its fix; --repair fixes it.
 
-    TASK_UNFINISHED: a task has only its title, as making it stopped halfway; repair makes it an
-    open task. TASK_UNREGISTERED: a task's artifact is gone, and its title with it; repair lists it
-    again as "Recovered task ID". TASK_DAMAGED: a task has a repeat rule toft can't read; repair
-    takes the rule away. From a tenant, also why personal's tasks can't be read, such as
+    TASK_UNFINISHED: a change stopped halfway, as a kill does; repair takes back what was not made,
+    and ends what was being undone. Or a task has only its title, as its row was lost; repair makes
+    it an open task. TASK_UNREGISTERED: a task's artifact is gone, and its title with it; repair
+    lists it again as "Recovered task ID". TASK_DAMAGED: a task has a repeat rule toft can't read;
+    repair takes the rule away. From a tenant, also why personal's tasks can't be read, such as
     CATALOG_OUTDATED."""
 
     name = "work.doctor"
@@ -40,16 +42,28 @@ class Doctor(WorkHandler):
 
     def findings(self, tasks: Tasks) -> Iterator[Finding]:
         found = tasks.find(False, status="all", wide=True)
-        artifacts = {one["id"]: one["created_at"] for one in found}
-        catalog, ids, rules = tasks.catalog(), list[str](), dict[str, str]()
+        artifacts = {one["id"] for one in found}
+        catalog, begun = tasks.catalog(), list[BegunRow]()
+        ids, rules = list[str](), dict[str, str]()
         if catalog is not None:
             with catalog:
-                ids, rules = catalog.ids(), catalog.rules()
-        for id_ in sorted(artifacts.keys() - set(ids)):
-            if left_halfway(artifacts[id_]):
+                ids, rules, begun = catalog.ids(), catalog.rules(), catalog.begun()
+        without = [one for one in found if one["id"] not in set(ids)]
+        half = list(stopped(begun, without))
+        for one in half:
+            yield Finding(
+                "TASK_UNFINISHED",
+                f"{'an undo' if one.row.back else 'a change'} of tasks stopped halfway: the run "
+                f"{one.row.run_id}",
+                f"{REPAIR} {'ends it' if one.row.back else 'takes back what it began'}",
+                partial(one.put_right, tasks),
+            )
+        its = {id_ for one in half for id_ in (*one.ids, *one.row.left.gone)}
+        for id_ in sorted(one["id"] for one in without if left_halfway(one["created_at"])):
+            if id_ not in its:
                 yield Finding(
                     "TASK_UNFINISHED",
-                    f"the task {id_} has only its title: making it stopped halfway",
+                    f"the task {id_} has only its title: the rest of it is lost",
                     f"{REPAIR} makes it an open task",
                     partial(finish, tasks, id_),
                 )

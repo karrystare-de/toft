@@ -6888,6 +6888,11 @@ starts that time again *(owner, ticket 56)*.
     task. Neither does once anything was done to a task that would go, or to its subtasks, by
     whichever door: a title, a date, a tag, a link either way, a pin (`CHANGED_SINCE`; the module
     asks `artifacts.marks`). The console's Undo asks the module that made the change.
+  - **A change in two catalogs.** A title is the artifact's and the rest is the row's, so the work
+    catalog keeps what a change is about to do in artifacts' (`begun`), and the transaction that
+    writes its rows ends that record. One that fails, or that Ctrl-C ends, takes itself back
+    unless its rows are written by then. After a kill `work.doctor --repair` does that, and ends an
+    undo that stopped: the tasks are as before the change or as after it, never both.
   - **Subtasks** are tasks with a `parent`. A task with open ones may be set done: the answer says
     how many are left. One can be moved to another task or made a task of its own
     (`--parent none`); a task that has subtasks can't become one.

@@ -4,7 +4,8 @@
 task's artifact is made first, then its row, so a row always has a title. An operation never calls
 another module while it holds the work catalog's lock: it works out the change, makes what it needs
 elsewhere, and then writes every row in one transaction, only while each task is still as it was
-found (`edit`); else it works the change out again.
+found (`edit`); else it works the change out again. One that stops in between is taken back
+(`toft_work.halfway`).
 
 **What run history keeps** of a call is ids, statuses, dates and counts. A title, a description and
 what a task waits for are the owner's words: no run, log or error message holds one."""
@@ -26,8 +27,9 @@ from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
 from toft_work.catalog import CLOSED, TaskRow, WorkCatalog
+from toft_work.halfway import Making, busy
 from toft_work.params import AT_ONCE, NONE, CreateParams, StatusParams, UpdateParams, invalid
-from toft_work.repeating import Made, Making, Next, make_next, next_of
+from toft_work.repeating import Made, Next, again, make_next, next_of
 from toft_work.tasks import Task, Tasks, gone, refuse_parent
 from toft_work.undo import changing, undo_id
 
@@ -108,15 +110,6 @@ def still(catalog: WorkCatalog, rows: Mapping[str, TaskRow]) -> None:
         raise Stale
 
 
-def busy() -> HandlerError:
-    return HandlerError(
-        ErrorCategory.CONFLICT,
-        "TASK_BUSY",
-        "something else keeps changing the same tasks, so nothing was changed",
-        "Try it again in a moment.",
-    )
-
-
 # -- the operations ----------------------------------------------------------------------------
 
 
@@ -134,25 +127,26 @@ class Create(WorkChange):
         due, rule = scheduled(today, due, p.repeat or None)
         description = checked_description(tasks, p.description or "")
         parent = tasks.to_change(p.parent, self.name) if p.parent else None
-        making = Making(tasks)
+        making = Making(tasks, request.run_id)
         try:
-            with tasks.to_write() as catalog:
-                if parent is not None:  # before anything is made
+            if parent is not None:  # before anything is made
+                with tasks.to_write() as catalog:
                     refuse_parent(catalog, parent.id)
-                row = TaskRow(
-                    id=making.one(title),
-                    parent_id=parent.id if parent is not None else None,
-                    due=None if due is None else str(due),
-                    priority=p.priority,
-                    repeat=None if rule is None else rule.text,
-                    description=description,
-                )
-                marks = tasks.marks([row.id])
-                with changing(catalog, request) as journal:
-                    if parent is not None:
-                        refuse_parent(catalog, parent.id)
-                    catalog.add(row)
-                    journal.made = marks
+            making.begin([title])
+            row = TaskRow(
+                id=making.one(title),
+                parent_id=parent.id if parent is not None else None,
+                due=None if due is None else str(due),
+                priority=p.priority,
+                repeat=None if rule is None else rule.text,
+                description=description,
+            )
+            marks = tasks.marks([row.id])
+            with tasks.to_write() as catalog, changing(catalog, request, making) as journal:
+                if parent is not None:
+                    refuse_parent(catalog, parent.id)
+                catalog.add(row)
+                journal.made = marks
         except BaseException:
             making.take_back()
             raise
@@ -264,14 +258,20 @@ class SetStatus(WorkChange):
 
     def made(self, request: Request[StatusParams], moves: list[Move]) -> Outcome:
         """Make the change, with every next task it makes, or nothing."""
-        tasks, making = self.tasks, Making(self.tasks)
+        tasks, making = self.tasks, Making(self.tasks, request.run_id)
+        to_make = {
+            move.task.id: again(tasks, move.task, move.row, move.following)
+            for move in moves
+            if move.following is not None
+        }
         made: dict[str, Made] = {}
         try:
-            for move in moves:
-                if move.following is not None:
-                    made[move.task.id] = make_next(making, move.task, move.row, move.following)
+            if to_make:
+                making.begin(one.title for each in to_make.values() for one in each)
+            for id_, each in to_make.items():
+                made[id_] = make_next(making, id_, each)
             marks = tasks.marks(making.ids)
-            with tasks.to_write() as catalog, changing(catalog, request) as journal:
+            with tasks.to_write() as catalog, changing(catalog, request, making) as journal:
                 still(catalog, {move.task.id: move.row for move in moves})
                 journal.made = marks
                 for move in moves:
@@ -340,16 +340,16 @@ class Update(WorkChange):
             parent = tasks.to_change(p.parent, self.name)
         if title == found.title:
             title = None
-        if title is not None:  # the artifact's; put back if the rest can't be changed
-            tasks.rename(found.id, title, found.title)
+        making = Making(tasks, request.run_id)
         try:
-            row, warnings, report = self.changed(request, found, parent, title)
+            if title is not None:  # the artifact's; put back if the rest can't be changed
+                making.begin(renaming={found.id: [title, found.title]})
+                tasks.rename(found.id, title, found.title)
+            row, report = self.changed(request, making, found, parent, title)
         except BaseException:
-            if title is not None:
-                tasks.rename(found.id, found.title, title)
+            making.take_back()
             raise
-        if report["changed"]:
-            warnings += tasks.tell([found.id])
+        warnings = tasks.tell([found.id]) if report["changed"] else ()
         report = {
             "id": found.id,
             "title": title or found.title,
@@ -365,11 +365,15 @@ class Update(WorkChange):
         return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
 
     def changed(
-        self, request: Request[UpdateParams], found: Task, parent: Task | None, title: str | None
-    ) -> tuple[TaskRow, tuple[Any, ...], Report]:
-        """Change the row; it as it is then."""
-        tasks = self.tasks
-        with tasks.to_write() as catalog, changing(catalog, request) as journal:
+        self,
+        request: Request[UpdateParams],
+        making: Making,
+        found: Task,
+        parent: Task | None,
+        title: str | None,
+    ) -> tuple[TaskRow, Report]:
+        """Change the row; it as it is then, and what is said of the change."""
+        with self.tasks.to_write() as catalog, changing(catalog, request, making) as journal:
             row = catalog.task(found.id)
             if row is None:  # undone just now
                 raise gone()
@@ -384,7 +388,7 @@ class Update(WorkChange):
             now = catalog.task(found.id)
         assert now is not None  # it was just changed
         report = {"changed": changed or title is not None, **undo_id(journal, request)}
-        return now, (), report
+        return now, report
 
     def columns(self, p: UpdateParams, row: TaskRow) -> dict[str, Any]:
         """The task's new columns, but for its parent."""

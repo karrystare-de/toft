@@ -16,21 +16,24 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Outcome, Request
 from toft_work import clock
 from toft_work.base import WorkChange
-from toft_work.catalog import CHANGES_KEPT, ChangeRow, Journal, WorkCatalog
+from toft_work.catalog import CHANGES_KEPT, ChangeRow, Journal, Left, WorkCatalog
+from toft_work.halfway import Making, settle
 from toft_work.params import UndoParams
 from toft_work.tasks import refuse_parent
 
 
 @contextmanager
-def changing(catalog: WorkCatalog, request: Request[Any]) -> Iterator[Journal]:
+def changing(
+    catalog: WorkCatalog, request: Request[Any], making: Making | None = None
+) -> Iterator[Journal]:
     """One transaction of `request`'s, with what it replaces kept for undo when the owner made
-    the call. Dispatch nothing in it: it holds the catalog's lock."""
+    the call; what it was `making` is made with it. Dispatch nothing in it: it holds the catalog's
+    lock."""
     now = clock.now()
     with catalog.transaction():
         catalog.forget_changes()
@@ -39,6 +42,8 @@ def changing(catalog: WorkCatalog, request: Request[Any]) -> Iterator[Journal]:
             yield journal
         finally:
             catalog.journal = None
+        if making is not None:
+            making.end(catalog)
         if journal and request.caller is None:
             catalog.keep_change(request.run_id, request.operation, stamp(now), journal)
 
@@ -72,13 +77,13 @@ class Undo(WorkChange):
                 what = kept.journal
                 take_back(catalog, what, marks)
                 catalog.drop_change(run_id)
-        warnings: tuple[Issue, ...] = ()
-        for id_, (was, now) in titles.items():
-            try:
-                tasks.rename(id_, was, now)
-            except HandlerError as exc:  # someone renamed it just now: theirs stays
-                warnings += (Issue(exc.code, exc.message, exc.hint, exc.category),)
-        tasks.unregister(what.made)
+                left = Left(
+                    gone=list(what.made), titles={i: [now, was] for i, (was, now) in titles.items()}
+                )
+                if left:
+                    catalog.begin(request.run_id, stamp(clock.now()), left, back=True)
+        # someone may have renamed one just now: theirs stays, which is said
+        warnings = settle(tasks, request.run_id, left) if left else ()
         back = list(dict.fromkeys((*what.rows, *what.titles)))
         warnings += tasks.tell(back)
         report = {"undone": kept.operation, "run_id": kept.run_id, "tasks": back,

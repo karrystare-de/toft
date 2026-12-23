@@ -87,8 +87,9 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   back once. It takes along the title, tags, priority, rule, description and the links the task
   makes (but `supersedes`), and its subtasks but those dropped or archived, open again and as many
   days later. What it waited for and the links to it stay with the done one. A `dropped` task does
-  not come back. The change is written whole or not at all; what a kill leaves behind,
-  `toft work doctor --repair` puts right.
+  not come back.
+- **Every change is made whole or not at all**, also when it fails or you press Ctrl-C. After a
+  kill, `toft work doctor --repair` takes back what was not made, and ends an undo.
 - **Subtasks** go one level deep: a subtask of a subtask is `SUBTASK_DEPTH`. `work list` shows them
   with their task (`2` of `5`), and as lines of their own when you ask for a due date, a title or
   `--subtasks`. `work update ID --parent none` makes one a task of its own.

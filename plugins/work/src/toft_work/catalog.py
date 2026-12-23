@@ -7,7 +7,8 @@ part of (`parent_id`, one level deep) and the task that was made when it was don
 
 `edit` counts the changes to a task, so a change that was worked out from what a task held a moment
 ago is made only while it still holds that. `changes` keeps what the last changes replaced, for
-`work.undo` (`toft_work.undo`)."""
+`work.undo` (`toft_work.undo`). `begun` says which changes are half done in artifacts' catalog
+(`toft_work.halfway`)."""
 
 from __future__ import annotations
 
@@ -54,6 +55,12 @@ MIGRATIONS = (
         run_id TEXT NOT NULL PRIMARY KEY,
         operation TEXT NOT NULL,
         made_at TEXT NOT NULL,
+        what TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE begun (
+        run_id TEXT NOT NULL PRIMARY KEY,
+        begun_at TEXT NOT NULL,
+        back INTEGER NOT NULL CHECK (back IN (0, 1)),
         what TEXT NOT NULL
     ) STRICT;
     """,
@@ -171,6 +178,35 @@ class ChangeRow:
         return Journal(**json.loads(self.what))
 
 
+@dataclass(frozen=True)
+class Left:
+    """What there is to do with artifacts for a change whose rows are not written, or are taken
+    back (`toft_work.halfway`): the titles of the tasks it was making, the artifacts that go, and
+    per task the title it may have now and the one it is to have."""
+
+    making: list[str] = field(default_factory=list)
+    gone: list[str] = field(default_factory=list)
+    titles: dict[str, list[str]] = field(default_factory=dict)
+
+    def __bool__(self) -> bool:
+        return bool(self.making or self.gone or self.titles)
+
+
+@dataclass(frozen=True)
+class BegunRow:
+    """A change that is under way in artifacts' catalog, or stopped there. `back`: it is being
+    taken back, so its rows can't be written any more."""
+
+    run_id: str
+    begun_at: str
+    back: int
+    what: str
+
+    @property
+    def left(self) -> Left:
+        return Left(**json.loads(self.what))
+
+
 def _listed(found: Mapping[str, Any]) -> ListedTask:
     counted = {name: found[name] for name in ("subtasks", "subtasks_done")}
     return ListedTask(row=TaskRow(**{c: found[c] for c in COLUMNS}), **counted)
@@ -264,6 +300,31 @@ class WorkCatalog(Catalog):
     def delete(self, ids: Collection[str]) -> None:
         sql = "DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?))"
         self.execute(sql, (json.dumps(list(ids)),))
+
+    # -- what is under way in artifacts' catalog too ---------------------------------------------
+
+    def begin(self, run_id: str, at: str, left: Left, *, back: bool = False) -> None:
+        self.execute(
+            "INSERT OR REPLACE INTO begun (run_id, begun_at, back, what) VALUES (?, ?, ?, ?)",
+            (run_id, at, int(back), json.dumps(asdict(left))),
+        )
+
+    def begun(self) -> list[BegunRow]:
+        return self.query("SELECT * FROM begun ORDER BY run_id", row=BegunRow)
+
+    def end(self, run_id: str) -> bool:
+        """End what `run_id` began, as its rows are written now. False: it was taken back."""
+        sql = "DELETE FROM begun WHERE run_id = ? AND back = 0 RETURNING run_id"
+        return bool(self.execute(sql, (run_id,)))
+
+    def take_back(self, run_id: str) -> BegunRow | None:
+        """What `run_id` began, whose rows can't be written from now on; None once they are."""
+        sql = "UPDATE begun SET back = 1 WHERE run_id = ? RETURNING *"
+        found = self.query(sql, (run_id,), row=BegunRow)
+        return found[0] if found else None
+
+    def forget_begun(self, run_id: str) -> None:
+        self.execute("DELETE FROM begun WHERE run_id = ?", (run_id,))
 
     # -- the last changes, for undo --------------------------------------------------------------
 

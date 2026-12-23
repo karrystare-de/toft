@@ -46,7 +46,7 @@ SHOWN = 10  # of the tasks a title names, how many a hint lists
 @dataclass(frozen=True)
 class Task:
     """A task: what its artifact says of it (`name`, `status`, `tags`), its row in the work
-    catalog (None: it was made only halfway), and whether it is one of personal's, read from a
+    catalog (None: a change to it stopped halfway), and whether it is one of personal's, read from a
     tenant."""
 
     about: Mapping[str, Any]
@@ -69,13 +69,13 @@ class Task:
 
     @property
     def whole(self) -> TaskRow:
-        """Its row; TASK_UNFINISHED when making it stopped before it had one."""
+        """Its row; TASK_UNFINISHED when it has none: a change stopped halfway, or it was lost."""
         if self.row is None:
             raise HandlerError(
                 ErrorCategory.CONFLICT,
                 "TASK_UNFINISHED",
-                "that task has only its title: making it stopped halfway",
-                f"Finish it, as an open task: {REPAIR}. Or make it again: toft work create TITLE.",
+                "that task has only its title: a change to it stopped halfway",
+                f"Put it right: {REPAIR} (toft work doctor says first what it does).",
             )
         return self.row
 
@@ -279,7 +279,7 @@ class Tasks:
 
     def register(self, title: str, tags: str = "") -> str:
         """Make a task's artifact; its id. Its row is written after it, so a task in the work
-        catalog always has its title (`toft_work.doctor` finds one that got no further)."""
+        catalog always has its title (`toft_work.halfway`: one that gets no further)."""
         self.unsaid(title)
         try:
             made = self.context.dispatch(
@@ -305,11 +305,14 @@ class Tasks:
                 f"See the title it has: toft work show {id_}",
             ) from None
 
-    def unregister(self, ids: Iterable[str]) -> None:
-        """Remove the artifacts of tasks that have no row (any more). One that can't be is left
-        for `work.doctor`."""
-        for id_ in ids:
-            self.context.dispatch("artifacts.remove", check=False, id=id_)
+    def unregister(self, ids: Iterable[str]) -> list[Issue]:
+        """Remove the artifacts of tasks that have no row (any more); why one can't be."""
+        gone = [self.context.dispatch("artifacts.remove", check=False, id=id_) for id_ in ids]
+        return [
+            Issue(e.code, f"a task that was taken away still has its title: {e.message}",
+                  f"Take that away too: {REPAIR}", e.category)
+            for one in gone for e in one.errors
+        ]  # fmt: skip
 
     def tell(self, ids: Sequence[str]) -> tuple[Issue, ...]:
         """Say that the tasks changed, so each is the first of a list by its last change. They

@@ -6,6 +6,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from toft.testing import act_before
+from toft_work.tasks import Tasks
+
 from .conftest import done, killed_adding, new, ok, refused, rows, show, titles
 
 
@@ -19,12 +22,18 @@ def found(s, **params) -> list[str]:
     return [one["code"] for one in ok(s.dispatch("work.doctor", **params))["findings"]]
 
 
+def names(s) -> list[str]:
+    """The titles that artifacts has, of the tasks with a row or none."""
+    kept = ok(s.dispatch("artifacts.find", type="task", status="all"))["artifacts"]
+    return sorted(one["name"] for one in kept)
+
+
 def test_tasks_in_step_have_no_finding(s):
     new(s, "sub", parent=new(s, "x", repeat="weekly"))
     assert found(s) == []
 
 
-def test_a_task_made_halfway_is_found_and_finished(s, clock):
+def test_a_task_made_halfway_is_found_and_taken_back(s, clock):
     new(s, "x")
     killed_adding("work.create", title="Half")
     assert titles(s) == ["x"]
@@ -36,7 +45,40 @@ def test_a_task_made_halfway_is_found_and_finished(s, clock):
     assert found(s) == []  # another window may be making it right now
     clock.at += timedelta(minutes=2)
     found(s, repair=True)
-    assert found(s) == [] and sorted(titles(s)) == ["Half", "x"]
+    assert found(s) == [] and titles(s) == ["x"] == names(s)
+
+
+def test_a_task_whose_row_is_lost_becomes_an_open_task(s):
+    """Also beside a change that stopped halfway: that takes back only what it began itself, a task
+    of its title that is made after it began."""
+    older, other = new(s, "Half"), new(s, "Another")
+    killed_adding("work.create", title="Half")
+    later = new(s, "Later")
+    assert len(names(s)) == 4
+    rows("DELETE FROM tasks")
+    assert found(s) == ["TASK_UNFINISHED"] * 4
+    found(s, repair=True)
+    assert found(s) == [] and names(s) == ["Another", "Half", "Later"]
+    assert {show(s, id_)["status"] for id_ in (older, other, later)} == {"open"}
+
+
+def test_what_stopped_is_said_with_what_repair_does_about_it(s, monkeypatch, clock):
+    made = ok(s.dispatch("work.create", title="Undone"))["undo"]
+
+    def pressed():
+        raise KeyboardInterrupt
+
+    act_before(monkeypatch, Tasks, "unregister", pressed)
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("work.undo", run_id=made)
+    killed_adding("work.create", title="Half")
+    clock.at += timedelta(minutes=2)
+    first, second = ok(s.dispatch("work.doctor"))["findings"]
+    assert (first["what"][:7], first["fix"][-7:]) == ("an undo", "ends it")
+    assert (second["what"][:8], second["fix"][-13:]) == ("a change", "what it began")
+    assert "Half" not in str(second)  # the owner's words are in no finding, which is recorded
+    found(s, repair=True)
+    assert found(s) == names(s) == []
 
 
 def test_a_task_whose_artifact_is_gone_is_listed_again_with_all_it_had(s):
