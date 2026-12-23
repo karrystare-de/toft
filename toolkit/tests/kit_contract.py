@@ -62,6 +62,7 @@ def kit_problems(folder: Path, kind: Kind, *, toolkit_readme: str) -> list[str]:
     found += lock_problems(folder)
     found += run_problems(script, kind)
     found += interface_problems(script, folder / ".env")
+    found += interface_mark_problems(script)
     if kind is Kind.UTILITY:
         found += error_table_problems(script)
         found += tried_code_problems(script, folder / "tests")
@@ -396,6 +397,48 @@ def _process_problems(script: Path) -> list[str]:
             used.add(node.attr)
     return [f"process uses {name}: it only does the work, run_standalone does the rest"
             for name in sorted(used)]  # fmt: skip
+
+
+# What [tool.kit.interface] may say, for toft to list a kit's operation without its script.
+MARK_KEYS = ("writes", "platform", "settings")
+
+
+def interface_mark_problems(script: Path) -> list[str]:
+    """A kit with ``process`` has ``[tool.kit.interface]`` in its pyproject.toml, and only
+    such a kit: ``writes`` (true when Params has an output or output_dir field; or the yes/no
+    field of Params it writes with, such as "fix"), ``platform`` (the vault platform whose
+    profiles fill Config, when it has fields) and ``settings`` (Config field -> the profile's
+    setting, where the names differ)."""
+    meta = tomllib.loads(script.with_name("pyproject.toml").read_text(encoding="utf-8"))
+    mark = meta.get("tool", {}).get("kit", {}).get("interface")
+    module = load_path(f"kit_contract_{script.stem}", script)
+    if not callable(getattr(module, "process", None)):
+        return [] if mark is None else ["has [tool.kit.interface] but no process"]
+    if not isinstance(mark, dict):
+        return ["has no [tool.kit.interface], so toft cannot run it (utils/README.md)"]
+    found = [f"[tool.kit.interface] has the unknown key {k}" for k in mark if k not in MARK_KEYS]
+    params = {f.name: f for f in dataclasses.fields(module.Params)}
+    config = {f.name for f in dataclasses.fields(module.Config)}
+    outputs = [n for n, f in params.items() if f.metadata.get("file") in ("output", "output_dir")]
+    writes = mark.get("writes", False)
+    if isinstance(writes, str):
+        if writes not in params or params[writes].default not in (True, False):
+            found.append(f"`writes` names {writes}, which is no yes/no field of Params")
+    elif not isinstance(writes, bool):
+        found.append("`writes` must be true, false or the name of a yes/no field of Params")
+    if bool(writes) != bool(outputs):
+        has = "has an output" if outputs else "has no output"
+        found.append(f"`writes` is {str(bool(writes)).lower()}, and Params {has}")
+    if config and not isinstance(mark.get("platform"), str):
+        found.append("Config has fields, so `platform` names the platform of a profile with them")
+    if not config and "platform" in mark:
+        found.append("Config has no fields, so it takes no `platform`")
+    found += [
+        f"`settings` names {name}, which is no field of Config"
+        for name in mark.get("settings", {})
+        if name not in config
+    ]
+    return found
 
 
 def _frozen_kw_only(cls: object) -> bool:

@@ -15,20 +15,24 @@ toft = "toft.cli:main"
 [project.optional-dependencies]
 # What main itself uses and the first-party plugins; the tickets that need them fill it.
 main = [
-    "cryptography>=44,<47",
+    "cryptography>=44,<52",  # the vault's exports, and the kits that need it
     "deltalake>=1.7,<2",  # dataset reads and writes lake tables in main too (ADR 0004)
+    "defusedxml>=0.7,<0.8",  # the kits that need it run in main too, as with requests
     "duckdb>=2.0,<3",  # and runs one sandboxed SELECT over them (ADR 0004)
     "keyring>=25.6,<26",
     "openpyxl>=3.1,<4",  # files writes Excel workbooks in main (ADR 0006)
+    "requests>=2.32,<3",
     "toft-dataset>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-db>=0.1",
     "toft-docs>=0.1",
     "toft-files>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
     "toft-httpapi>=0.1",  # from the workspace: a lower bound only (plugins/README.md)
+    "toft-kit>=0.1,<0.2",  # the kit command's own code (toolkit/): the catalog operations'
     "toft-lookups>=0.1",
     "toft-mail>=0.1",
     "toft-pipeline>=0.1",
     "toft-query>=0.1",
+    "toft-toolkit>=0.1",
     "toft-transfer>=0.1",
     "tornado>=6.5,<7",  # the console's server (JupyterLab brings it to `notebook` too)
 ]
@@ -37,6 +41,28 @@ notebook = [
     "ipykernel>=6.29,<8",
     "jupyterlab>=4.4,<5",
 ]
+# Everything the checks and the tests need: `uv sync --all-packages --extra all`, never
+# --all-extras, which would install what every kit of the toolkit needs too (the toolkit
+# plugin's extras, one a kit). A plugin's new extra is named here.
+all = [
+    "toft[main,notebook]",
+    "toft-dataset[run]>=0.1",
+    "toft-db[oracle,postgres,run,sqlite]>=0.1",
+    "toft-docs[run]>=0.1",
+    "toft-files[excel,run,xml]>=0.1",
+    "toft-httpapi[http,run]>=0.1",
+    "toft-lookups[run]>=0.1",
+    "toft-mail[ews,owa,run]>=0.1",
+    "toft-pipeline[run]>=0.1",
+    "toft-query[run]>=0.1",
+    "toft-toolkit[run]>=0.1",
+    "toft-transfer[run,sftp]>=0.1",
+]
+
+[tool.uv]
+# kit conflicts: begin (scripts/gen_kit_extras.py writes these; do not edit)
+conflicts = []
+# kit conflicts: end
 
 [tool.uv.sources]
 toft-dataset = { workspace = true }
@@ -44,10 +70,12 @@ toft-db = { workspace = true }
 toft-docs = { workspace = true }
 toft-files = { workspace = true }
 toft-httpapi = { workspace = true }
+toft-kit = { path = "toolkit", editable = true }
 toft-lookups = { workspace = true }
 toft-mail = { workspace = true }
 toft-pipeline = { workspace = true }
 toft-query = { workspace = true }
+toft-toolkit = { workspace = true }
 toft-transfer = { workspace = true }
 
 [tool.uv.workspace]

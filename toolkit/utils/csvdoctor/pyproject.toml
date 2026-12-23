@@ -15,3 +15,7 @@ script = "csvdoctor.py"
 kind = "utility"
 shape = "oneshot"
 tags = ["utility", "data", "files", "csv"]
+
+[tool.kit.interface]
+writes = "fix"
+platform = "csvdoctor"

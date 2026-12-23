@@ -212,17 +212,24 @@ class VaultHandler(Handler):
         environment = profiles.check_environment_name(profile.environment)
         settings = profiles.check_settings(profile.settings)
         check_secret(secret, empty_secret_hint)
-        self.check_connector(profile.name, profile.platform, profile.connector)
+        self.check_connector(profile.name, profile.platform, profile.connector, settings)
         return replace(profile, environment=environment, settings=settings)
 
-    def check_connector(self, name: str, platform: str, values: Mapping[str, Any]) -> None:
-        """Connector values, tested by the module that owns `platform` (its
-        `connector_schema`, which `Dispatcher.register` makes sure it has; child dispatch):
-        its INVALID_CONFIG names a close field. An unowned platform is
-        PROFILE_PLATFORM_UNOWNED (the old `local`: PLATFORM_REMOVED)."""
+    def check_connector(
+        self,
+        name: str,
+        platform: str,
+        values: Mapping[str, Any],
+        settings: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Connector values, and the names of `settings`, tested by the module that owns
+        `platform` (its `connector_schema`, which `Dispatcher.register` makes sure it has;
+        child dispatch): its INVALID_CONFIG and SETTINGS_INVALID name a close one. An unowned
+        platform is PROFILE_PLATFORM_UNOWNED (the old `local`: PLATFORM_REMOVED)."""
         owner = platform_owner(self.context.dispatcher.modules(), platform, name)
         op = f"{owner.name}.connector_schema"
-        self.context.dispatch(op, platform=platform, values=dict(values))
+        given = {} if settings is None else {"settings": dict(settings)}
+        self.context.dispatch(op, platform=platform, values=dict(values), **given)
 
     def secret_of(self, row: ProfileRow) -> str | None:
         """The profile's secret: None when it never had one; SECRET_UNAVAILABLE when its
@@ -468,7 +475,11 @@ class Edit(ProfileHandler):
             changes["settings"] = profiles.check_settings(profiles.merged(row.settings, p.settings))
         if p.connector is not None:
             changes["connector"] = profiles.merged(row.connector, p.connector)
-            self.check_connector(row.name, row.platform, changes["connector"])
+        if p.settings is not None or p.connector is not None:
+            # only what is given: one the platform has no more is no reason to refuse another
+            given = {k: v for k, v in (p.settings or {}).items() if v is not None}
+            values = changes.get("connector", row.connector)
+            self.check_connector(row.name, row.platform, values, given)
         if p.tag is not None:
             changes["environment"] = profiles.check_environment_name(p.tag)
         if p.classification is not None:

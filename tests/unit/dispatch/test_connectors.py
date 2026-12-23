@@ -31,12 +31,25 @@ class FakeOracle(ConnectorConfig):
 class FakePostgres(ConnectorConfig):
     sslmode: str = "prefer"
 
+    @classmethod
+    def profile_settings(cls):
+        return {"host": "The server.", "user": ""}
+
+
+@dataclass(frozen=True, kw_only=True)
+class FakeKey(ConnectorConfig):
+    """A profile on it is only a secret."""
+
+    @classmethod
+    def profile_settings(cls):
+        return {}
+
 
 DB = ModuleSpec(
     "fakedb",
     ModuleConfig,
     (connector_schema_handler("fakedb"),),
-    connector_configs={"oracle": FakeOracle, "postgres": FakePostgres},
+    connector_configs={"key": FakeKey, "oracle": FakeOracle, "postgres": FakePostgres},
 )
 MAIL = ModuleSpec(
     "fakemail",
@@ -101,6 +114,30 @@ def test_bad_values_are_invalid_config_with_the_cores_hint(values, says):
     assert says in f"{e.message} {e.hint}"
 
 
+def test_a_platform_may_say_the_settings_its_profiles_take():
+    res = schema(platform="postgres", settings={"host": "db1"})
+    assert res.status is Status.SUCCESS, res.errors
+    assert res.report["settings"] == [
+        {"name": "host", "help": "The server."},
+        {"name": "user", "help": ""},
+    ]
+    said_nothing = schema(platform="oracle", settings={"anything": 1})
+    assert said_nothing.status is Status.SUCCESS and "settings" not in said_nothing.report
+
+
+@pytest.mark.parametrize(
+    ("platform", "says"),
+    [
+        ("postgres", "Did you mean `host`? Settings: host, user."),
+        ("key", "A profile on key takes no settings, only its secret"),
+    ],
+)
+def test_a_setting_no_profile_of_the_platform_takes_is_refused(platform, says):
+    (e,) = schema(platform=platform, settings={"hots": "hunter2"}).errors
+    assert e.code == "SETTINGS_INVALID" and "`hots`" in e.message and says in e.hint
+    assert "hunter2" not in f"{e.message}{e.hint}"
+
+
 def test_an_unknown_platform_names_the_modules_own_with_a_close_one():
     res = schema(platform="oracel")
     (e,) = res.errors
@@ -141,7 +178,7 @@ def test_an_unowned_platform_names_the_owned_ones():
     assert e.value.code == "PROFILE_PLATFORM_UNOWNED"
     assert "erp" in e.value.message and "oracel" in e.value.message
     assert "Did you mean `oracle`?" in e.value.hint
-    assert "ews, oracle, postgres" in e.value.hint
+    assert "ews, key, oracle, postgres" in e.value.hint
     with pytest.raises(HandlerError) as e:
         platform_owner([], "oracle", "erp")
     assert e.value.code == "PROFILE_PLATFORM_UNOWNED" and "Platforms here" not in e.value.hint

@@ -43,7 +43,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 
 ## Tests
 
-`uv run pytest plugins/docs` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/docs` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

@@ -44,6 +44,7 @@ FIRST_PARTY: tuple[str, ...] = (
     "mail",
     "pipeline",
     "query",
+    "toolkit",
     "transfer",
 )
 
@@ -74,5 +75,5 @@ def _plugin(name: str) -> ModuleSpec:
         "NOT_INSTALLED",
         f"the {name} plugin (toft-{name}) is not installed",
         "Main installs its first-party plugins with the `main` extra: uv sync --extra main "
-        "(in a checkout: uv sync --all-packages --all-extras).",
+        "(in a checkout: uv sync --all-packages --extra all).",
     )

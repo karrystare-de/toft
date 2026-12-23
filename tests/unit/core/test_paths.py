@@ -10,6 +10,7 @@ import pytest
 
 from toft.core.paths import (
     case_insensitive,
+    has_streams,
     home_hidden,
     locate,
     same_name_key,
@@ -146,3 +147,21 @@ def test_home_hidden_leaves_a_folder_that_only_starts_like_the_home_folder(tmp_p
     other = tmp_path / "stare2" / "uv.lock"
     assert home_hidden(f"see {other} and {home}") == f"see {other} and ~"
     assert home_hidden(f"`{home / 'x'}`.") == f"`{Path('~') / 'x'}`."
+
+
+def test_a_file_written_by_a_name_with_a_colon_has_another_stream(tmp_path):
+    """On Windows `a:b` is a stream of the file `a`; elsewhere it is a file of its own."""
+    (tmp_path / "a").write_text("1", encoding="utf-8")
+    (tmp_path / "sub").mkdir()
+    assert not has_streams(tmp_path / "a") and not has_streams(tmp_path / "sub")
+    for name in ("a:b", "sub:b"):  # as text: a Path reads `a:` as a drive
+        Path(f"{tmp_path}/{name}").write_text("2", encoding="utf-8")
+    windows = sys.platform == "win32"
+    assert has_streams(tmp_path / "a") is windows and has_streams(tmp_path / "sub") is windows
+
+
+def test_the_mark_windows_puts_on_a_download_is_no_stream_of_its_maker(tmp_path):
+    (tmp_path / "a").write_text("1", encoding="utf-8")
+    Path(f"{tmp_path}/a:Zone.Identifier").write_text("[ZoneTransfer]", encoding="utf-8")
+    assert not has_streams(tmp_path / "a")
+    assert not has_streams(tmp_path / "gone")

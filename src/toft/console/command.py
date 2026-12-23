@@ -89,7 +89,7 @@ def _console(args: argparse.Namespace) -> Console:
             "CONSOLE_NOT_INSTALLED",
             "the console's server (tornado) is not installed",
             "Install main's packages: uv sync --extra main (in a checkout: uv sync "
-            "--all-packages --all-extras).",
+            "--all-packages --extra all).",
         ) from None
     from toft.console import pages
 

@@ -8,8 +8,12 @@ from __future__ import annotations
 import pytest
 
 from toft.core.params import describe
+from toft.dispatch import Handler
+from toft.dispatch.handler import has_late_params
 from toft.modules import MODULES
 from toft.session import operations
+
+from .conftest import opens
 
 # what a person may call that asks nothing first, by why
 UNDONE = "artifacts.undo takes it back"
@@ -123,9 +127,27 @@ NEEDS_NO_QUESTION |= {
     "storage.path": "it gives a path, and at most makes the folder it is in",
     "storage.test": OWN_TASK,
 }
+NEEDS_NO_QUESTION |= {
+    "toolkit.bundle": MAKES,
+    "toolkit.cache": "only clean deletes something, and that asks",
+    "toolkit.doctor": FINDS,
+    "toolkit.show": FINDS,
+    "toolkit.verify": FINDS,
+}
+# each kit, by one rule: what it writes goes through if_exists, as any file does
+NEEDS_NO_QUESTION |= {
+    o.name: MAKES if o.safety_tier == "S1" else FINDS
+    for o in operations()
+    if o.module == "toolkit" and o.late
+}
+HANDLERS = [h for m in MODULES for h in m.handlers]
 SAYS = {o.name for o in operations() if o.asks_first}
 READ_ONLY = {h.name for m in MODULES for h in m.handlers if h.reads_only}
 CALLED = {o.name for o in operations() if not (o.hidden or o.child_only)}
+
+
+def handler_of(operation: str) -> type[Handler]:
+    return next(h for h in HANDLERS if h.name == operation)
 
 
 def test_each_operation_says_what_is_lost_or_is_here_with_why_nothing_is():
@@ -144,17 +166,32 @@ def test_each_operation_says_what_is_lost_or_is_here_with_why_nothing_is():
     ],
 )
 def test_what_replaces_or_deletes_without_a_copy_says_so(operation, field, value):
-    handler = next(h for m in MODULES for h in m.handlers if h.name == operation)
+    handler = handler_of(operation)
     said = {f.name: dict(f.asks_first) for f in describe(handler.params_cls)}
     text = handler.asks_first if field is None else said[field].get(value)
     assert text is not None and "keeps no copy" in text
+
+
+def test_deleting_the_kits_cache_says_what_it_costs():
+    (clean,) = [f for f in describe(handler_of("toolkit.cache").params_cls) if f.asks_first]
+    assert clean.name == "clean" and {value for value, _ in clean.asks_first} == {*clean.choices}
+    assert all("downloads it again" in text for _, text in clean.asks_first)
 
 
 def test_each_s2_operation_says_it():
     assert {o.name for o in operations() if o.safety_tier == "S2"} <= SAYS
 
 
-@pytest.mark.parametrize("handler", [h for m in MODULES for h in m.handlers], ids=lambda h: h.name)
+def test_a_kit_loses_nothing_unless_its_tier_and_if_exists_say_so():
+    """The rule NEEDS_NO_QUESTION has for the kits: one that writes takes `if_exists`, whose
+    `overwrite` asks (the test below), and one that is S0 has nothing to write to."""
+    for handler in HANDLERS:
+        if handler.module == "toolkit" and has_late_params(handler) and opens(handler):
+            takes = {f.name for f in describe(handler.params_cls)}
+            assert ("if_exists" in takes) == (handler.safety_tier == "S1"), handler.name
+
+
+@pytest.mark.parametrize("handler", [h for h in HANDLERS if opens(h)], ids=lambda h: h.name)
 def test_it_is_a_sentence_and_a_fields_is_said_of_a_value_it_takes(handler):
     fields = describe(handler.params_cls)
     said = {f.name: dict(f.asks_first) for f in fields if f.asks_first}

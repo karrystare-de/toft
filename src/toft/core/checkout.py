@@ -6,6 +6,9 @@ itself, nor import another module: all use these."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
 import tomllib
 from collections.abc import Iterable, Mapping
@@ -66,6 +69,8 @@ def feature_text(plugin: str, extras: Iterable[str]) -> str:
 
 PLUGINS = Path("plugins")  # the checkout's plugins: uv's workspace members (plugins/*)
 KITS = (Path("toolkit", "tools"), Path("toolkit", "utils"))  # its kits: tools, then utilities
+KIT_INDEX = Path("toolkit", "kits.json")  # what toft needs of each kit when it starts
+KIT_INDEX_VERSION = 1
 _PLUGIN_TABLE, _KIT_TABLE = "toft", "kit"
 
 
@@ -77,7 +82,7 @@ def not_a_checkout() -> HandlerError:
         "NOT_A_CHECKOUT",
         "toft does not run from a source checkout, which runtimes install toft and its "
         "plugins from",
-        "Clone the repository, run uv sync --all-packages --all-extras in it, and start "
+        "Clone the repository, run uv sync --all-packages --extra all in it, and start "
         "toft from that checkout: uv run toft.",
     )
 
@@ -88,7 +93,8 @@ class ProjectFile:
     lies in the checkout (`plugins/db/pyproject.toml`), its `[project]` and `[tool.<table>]`
     tables, and why it can't be used (`problem`, None when it can). `stops_uv` is true for a
     plugin uv can't read: uv reads every plugin's file (each is a member of the checkout's
-    workspace), so one it can't read stops every runtime's lock and sync."""
+    workspace), so one it can't read stops every runtime's lock and sync. `sha256` is the
+    file's when the tables came from the index (`indexed_kits`), else None."""
 
     name: str
     file: Path
@@ -96,6 +102,7 @@ class ProjectFile:
     tool: Mapping[str, Any] = field(default_factory=dict)
     problem: str | None = None
     stops_uv: bool = False
+    sha256: str | None = None
 
 
 def plugin_projects(root: Path) -> list[ProjectFile]:
@@ -107,6 +114,80 @@ def kit_projects(root: Path) -> list[ProjectFile]:
     """Each kit folder of checkout `root`, the tools' then the utilities', by name, with its
     `[tool.kit]` table."""
     return [k for where in KITS for k in _projects(root, where, _KIT_TABLE, members=False)]
+
+
+def indexed_kits(root: Path) -> list[ProjectFile]:
+    """`kit_projects` as every command can afford it: from the index
+    `scripts/gen_kit_extras.py` writes (`toolkit/kits.json`), with the tables' keys it keeps,
+    not one file a kit. The folders are still listed: a kit the index does not have is read from
+    its file, and one whose folder is gone is none. An index that is missing or can't be read
+    costs the time it saves. Each from the index has the `sha256` of the file it was made from:
+    ask `as_it_is` before relying on one."""
+    held = _kit_entries(root)
+    found: list[ProjectFile] = []
+    for where in KITS:
+        for name in _folders(root / where):
+            file, entry = Path(where, name, PYPROJECT), held.get(name)  # one join, not two
+            if entry is not None and entry["where"] == where.name:
+                project = {"dependencies": entry["dependencies"]}
+                found.append(ProjectFile(name, file, project, entry["tool"], None, False,
+                                         entry["sha256"]))  # fmt: skip
+            else:
+                found.append(_project(root / where / name, file, _KIT_TABLE, members=False))
+    return found
+
+
+def indexed_plugin_extras(root: Path, but: str) -> frozenset[str]:
+    """The extras of every plugin but `but`, from the index; from their files without one."""
+    named = _index(root).get("plugin_extras")
+    if isinstance(named, list):
+        return frozenset(map(str, named))
+    held: set[str] = set()
+    for plugin in plugin_projects(root):
+        extras = plugin.project.get("optional-dependencies")
+        if plugin.name != but and isinstance(extras, dict):
+            held |= extras.keys()
+    return frozenset(held)
+
+
+def as_it_is(root: Path, kit: ProjectFile) -> ProjectFile:
+    """`kit` when its file is the one the index was made from; else as its file says now."""
+    if kit.sha256 is None or file_sha256(root / kit.file) == kit.sha256:
+        return kit
+    return _project(root / kit.file.parent, kit.file, _KIT_TABLE, members=False)
+
+
+def file_sha256(file: Path) -> str | None:
+    """The hash of a text file, whichever line ends git wrote it with; None without one."""
+    try:
+        return hashlib.sha256(file.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    except OSError:
+        return None
+
+
+def _index(root: Path) -> dict[str, Any]:
+    """The index of checkout `root`; empty when there is none that can be used."""
+    try:
+        data = json.loads((root / KIT_INDEX).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    ours = isinstance(data, dict) and data.get("schema_version") == KIT_INDEX_VERSION
+    return data if ours else {}
+
+
+def _kit_entries(root: Path) -> dict[str, Any]:
+    kits = _index(root).get("kits")
+    return {n: e for n, e in kits.items() if _entry(e)} if isinstance(kits, dict) else {}
+
+
+def _entry(entry: object) -> bool:
+    return (
+        isinstance(entry, dict)
+        and isinstance(entry.get("where"), str)
+        and isinstance(entry.get("sha256"), str)
+        and isinstance(entry.get("dependencies"), list)
+        and isinstance(entry.get("tool"), dict)
+    )
 
 
 def plugin_project(root: Path, name: str) -> ProjectFile | None:
@@ -139,14 +220,20 @@ def bad_project(found: ProjectFile) -> HandlerError:
 
 
 def _projects(root: Path, where: Path, table: str, *, members: bool) -> list[ProjectFile]:
-    """Each folder in `where` of checkout `root` whose name does not start with `.` or `_`."""
-    folder = root / where
-    if not folder.is_dir():
+    """Each folder in `where` of checkout `root`."""
+    return [
+        _project(root / where / n, where / n / PYPROJECT, table, members=members)
+        for n in _folders(root / where)
+    ]
+
+
+def _folders(folder: Path) -> list[str]:
+    """The folders in `folder` whose name does not start with `.` or `_`, by name."""
+    try:
+        with os.scandir(folder) as entries:
+            return sorted(e.name for e in entries if e.name[0] not in "._" and e.is_dir())
+    except (FileNotFoundError, NotADirectoryError):
         return []
-    held = sorted(
-        p.name for p in folder.iterdir() if p.is_dir() and not p.name.startswith((".", "_"))
-    )
-    return [_project(folder / n, where / n / PYPROJECT, table, members=members) for n in held]
 
 
 def _project(folder: Path, file: Path, table: str, *, members: bool) -> ProjectFile:
