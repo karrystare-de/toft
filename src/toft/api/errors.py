@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import warnings
+from types import FrameType
 
 from toft.contracts import ExecutionResult
 from toft.core.errors import ErrorCategory, HandlerError
@@ -46,18 +47,27 @@ def raise_or_warn(result: ExecutionResult, *, stacklevel: int) -> ExecutionResul
     shows a warning once for each line, and that line would be toft's for every call."""
     if not result.ok:
         raise OperationError.from_result(result)
-    if result.warnings:
-        frame = sys._getframe(stacklevel)
-        while frame.f_back is not None and _is_toft(frame.f_globals.get("__name__", "")):
-            frame, stacklevel = frame.f_back, stacklevel + 1
+    level = _caller(stacklevel) if result.warnings else 0
     for w in result.warnings:
         warnings.warn(
             f"{w.code}: {w.message}" + (f" (hint: {w.hint})" if w.hint else ""),
-            stacklevel=stacklevel + 1,
+            stacklevel=level + 1,
         )
     return result
 
 
-def _is_toft(module: str) -> bool:
-    package = module.partition(".")[0]
-    return package == "toft" or package.startswith("toft_")
+def _caller(stacklevel: int) -> int:
+    """How many frames above the function that asks the call was made: `stacklevel`, and past
+    toft's own. It is the outermost one when there are fewer: `atexit` calls with none above."""
+    frame, level = sys._getframe(1), 0
+    while frame.f_back is not None and (level < stacklevel or _is_toft(frame)):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def _is_toft(frame: FrameType) -> bool:
+    """Whether its code is toft's, or a plugin's: a package `toft_...` with a `MODULE`, which a
+    person's own `toft_report` has none of."""
+    package = str(frame.f_globals.get("__name__", "")).partition(".")[0]
+    plugin = package.startswith("toft_") and hasattr(sys.modules.get(package), "MODULE")
+    return package == "toft" or plugin
