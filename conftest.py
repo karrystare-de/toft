@@ -6,7 +6,9 @@ import os
 import sys
 import zlib
 from collections.abc import Iterable, Iterator, Mapping
+from http.server import HTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from typing import Any
 
 import pytest
@@ -25,6 +27,21 @@ def _no_fsync() -> Iterator[None]:
     cut, and the flushes were most of the suite's time. Child processes keep FULL."""
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(catalog, "SYNCHRONOUS", "OFF")
+        yield
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_name_lookup() -> Iterator[None]:
+    """A test's own `http.server` on 127.0.0.1 keeps its address as its name. It looks the name
+    up otherwise, for CGI scripts alone, and that takes 35 seconds on CI's macOS runners, once in
+    each process that starts one."""
+
+    def bind(server: HTTPServer) -> None:
+        TCPServer.server_bind(server)
+        server.server_name, server.server_port = server.server_address[:2]
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(HTTPServer, "server_bind", bind)
         yield
 
 
