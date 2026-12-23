@@ -35,7 +35,8 @@ const props = defineProps<{
   /** The optional params that show at once; the others wait under Options. */
   shown?: string[]
 }>()
-const emit = defineEmits<{ started: [id: string]; cancel: [] }>()
+/** `went`: history has the run of a call, or the call ended. */
+const emit = defineEmits<{ started: [id: string]; cancel: []; went: [] }>()
 /** What else may be done with what is typed: `typed` gives it, with nothing that is hidden or not
  * kept, and `show` says on its field what is wrong with it. */
 type Filled = { typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }
@@ -188,7 +189,9 @@ const { failure: lost } = usePoll<Started | null>({
   ask: (signal) => (call.value ? get<Started>(inLevel(props.level, 'started', call.value), {}, signal) : Promise.resolve(null)),
   got: (answer) => {
     if (!answer) return
+    const before = started.value
     started.value = answer
+    if (answer.run_id !== (before?.run_id ?? null) || answer.ended !== !!before?.ended) emit('went')
     if (answer.ended && !answer.errors?.length && ran === JSON.stringify(kept.value)) left?.drop()
     if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)
   },

@@ -248,6 +248,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | Flag | Keeps |
 |---|---|
 | `OPERATION` | Runs of this operation, or of every operation it starts: `storage` or `storage.read`. |
+| `--exact` | Runs of OPERATION itself only: `storage.read --exact` leaves `storage.read_path` out. |
 | `--level LEVEL` | Runs at this level: `personal` (made through `s.personal`) or `tenant`. |
 | `--status STATUS` | Runs with this status: `running`, `interrupted`, `success`, `partial`, `failed`, `cancelled`. |
 | `--failed` | `--status failed`. |

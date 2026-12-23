@@ -64,7 +64,8 @@ as open until they expire, or until **Finish now**.
   the page: its run, or its job, is in Runs and jobs. What an operation itself refuses is said in
   its own words, which may name a flag: the flag is beside its field. An answer shows up to 200
   rows of each table, and none over 512 KiB. It shows under the form, with the way to its run; beside
-  it are the operation's presets and its last runs.
+  it are the operation's presets and its last runs, asked for as the page opens or is shown again and
+  after a run of it.
 - **What a form holds** is a `toft` command with `Alt`+`G`, and a preset with `Alt`+`S`; neither runs
   anything. What you typed and did not run is there when you come to the form again, until you reload
   the page, and `Alt`+`E` empties it. What is typed hidden goes to the call and nowhere else: a preset

@@ -180,6 +180,22 @@ def test_each_filter_leaves_the_runs_it_names(mixed, reader, filters, left):
     assert ids(reader, **filters) == [mixed[name] for name in left]
 
 
+def test_exact_leaves_out_the_operations_whose_names_only_begin_so(home, reader):
+    one = record(home, "db.fetch")
+    many = record(home, "db.fetch_many")
+    assert ids(reader, operation="db.fetch") == [many, one]
+    assert ids(reader, operation="db.fetch", exact=True) == [one]
+    assert ids(reader, operation="db.fet", exact=True) == []
+    counted = ok(reader.read("runs.counts", operation="db.fetch", exact=True))["counts"]
+    assert counted[0] == {"filter": "total", "value": None, "runs": 1}
+
+
+@pytest.mark.parametrize("read", ["runs.list", "runs.counts"])
+def test_exact_without_an_operation_is_refused_with_what_to_pass(reader, read):
+    error = err(reader.read(read, exact=True))
+    assert error.code == "INVALID_PARAMS" and "--exact" in error.hint
+
+
 @pytest.mark.usefixtures("ids_apart")
 def test_find_takes_the_first_part_of_a_run_id_and_an_artifacts_id(s):
     said = s.dispatch("probe.ok")  # it touched the artifact A1
@@ -289,6 +305,26 @@ def test_counts_of_no_history_are_none_and_it_makes_no_catalog(home, reader):
 @pytest.mark.parametrize("read", ["runs.list", "runs.counts"])
 def test_a_long_history_is_read_quickly(home, reader, read):
     """100,000 runs: a page and its counts come within a poll (the console's is 2 s)."""
+    long_history(home)
+    filters = {"wide": True} if read == "runs.list" else {}
+    best = min(_timed(reader, read, **filters) for _ in range(3))
+    assert best < 1.0, f"{read} took {best:.2f} s"
+
+
+def test_the_runs_of_one_operation_are_found_without_reading_the_others(home, reader):
+    rare = record(home, "vault.add")
+    long_history(home)
+    assert ids(reader, operation="vault.add", exact=True, all=True) == [rare]
+    of_it = {"operation": "vault.add", "all": True}
+    exact, begun_so = (
+        min(_timed(reader, "runs.list", **of_it, **how) for _ in range(3))
+        for how in ({"exact": True}, {})
+    )
+    assert exact < begun_so / 2, f"{exact:.3f} s, and {begun_so:.3f} s for a look at every run"
+
+
+def long_history(home: Path) -> None:
+    """100,000 runs of `etl.load` in acme's history, older than any made here."""
     template = record(home, runtime="spark", params={"scope": "raw/orders.csv", "sql": "x" * 400})
     with RunCatalog.for_tenant(TenantContext.at(home, "acme")) as cat:
         columns = [c for c in rows(home)[0] if c != "id"]
@@ -299,14 +335,11 @@ def test_a_long_history_is_read_quickly(home, reader, read):
             "FROM n JOIN runs ON runs.id = ?",
             (template,),
         )
-    filters = {"wide": True} if read == "runs.list" else {}
-    best = min(_timed(reader, read, **filters) for _ in range(3))
-    assert best < 1.0, f"{read} took {best:.2f} s"
 
 
-def _timed(session: Session, operation: str, **params: Any) -> float:
+def _timed(session: Session, read: str, **params: Any) -> float:
     began = time.perf_counter()
-    assert json.dumps(ok(session.read(operation, **params)))
+    assert json.dumps(ok(session.read(read, **params)))
     return time.perf_counter() - began
 
 

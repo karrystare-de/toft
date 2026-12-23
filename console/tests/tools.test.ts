@@ -283,13 +283,48 @@ describe('an operation’s page', () => {
   it('has its own presets and its own last runs beside the form', async () => {
     const [folders] = REAL.tools.presets.presets
     const presets = [{ ...folders, operation: 'storage.create' }, { ...folders, id: 'x', name: 'other', operation: 'storage.create_all' }]
-    const runs = [row('A', { operation: 'storage.create', about: 'raw' }), row('B', { operation: 'storage.create_all' }), ...Array.from({ length: 6 }, (_, at) => row(`C${at}`, { operation: 'storage.create' }))]
+    const runs = [row('A', { operation: 'storage.create', about: 'raw' }), ...Array.from({ length: 6 }, (_, at) => row(`C${at}`, { operation: 'storage.create' }))]
     const page = await show('storage.create', { [`${LEVEL}/presets`]: { presets }, [`${LEVEL}/runs`]: { runs, more: false } })
     expect(page.the('[aria-label="Presets of it"]', '').querySelectorAll('a.button')).toHaveLength(1)
     const last = page.the('[aria-label="Its last runs"]', '')
     expect([...last.querySelectorAll('li a')].map((a) => a.getAttribute('href'))).toEqual(['A', 'C0', 'C1', 'C2', 'C3'].map((id) => `/l/acme/runs/${id}`))
     expect(last.textContent).toContain('raw')
-    expect(page.of('/acme/runs').at(-1)?.query).toEqual({ operation: 'storage.create', all: 'true' })
+    expect(page.of('/acme/runs').at(-1)?.query).toEqual({ operation: 'storage.create', exact: 'true', all: 'true' })
+  })
+  it('asks for its last runs as it opens and is shown again, and not while it is only open', async () => {
+    const page = await show('storage.create', { [`${LEVEL}/runs`]: { runs: [row('A', { operation: 'storage.create' })], more: false } })
+    await later(60_000)
+    expect(page.of('/acme/runs')).toHaveLength(1)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settled()
+    expect(page.of('/acme/runs')).toHaveLength(2)
+  })
+  it('asks for them again once a run of the page is known, and once it ended', async () => {
+    const [began, ended] = [{ ...REAL.ended.table, ended: false, status: undefined }, REAL.ended.table]
+    const page = await show('storage.create', { [`${LEVEL}/started/S1`]: { ...began, run_id: null } })
+    const times = () => page.of('/acme/runs').length
+    await page.fill('scope', 'raw')
+    await page.press('Ctrl+Enter')
+    expect(times()).toBe(1) // history has no run of it yet
+    page.answers[`${LEVEL}/started/S1`] = began
+    await later(1000)
+    expect(times()).toBe(2)
+    await later(3000)
+    expect(times()).toBe(2)
+    page.answers[`${LEVEL}/started/S1`] = ended
+    await later(1000)
+    expect(times()).toBe(3)
+    await later(60_000)
+    expect(times()).toBe(3)
+  })
+  it('asks for them now and again while one runs, for its end', async () => {
+    const runs = (status: string) => ({ runs: [row('A', { operation: 'storage.create', status })], more: false })
+    const page = await show('storage.create', { [`${LEVEL}/runs`]: runs('running') })
+    page.answers[`${LEVEL}/runs`] = runs('failed')
+    await later(6000)
+    expect(page.the('[aria-label="Its last runs"]', '').textContent).toContain('failed')
+    await later(60_000)
+    expect(page.of('/acme/runs')).toHaveLength(2)
   })
   it('says that it has no preset and has not run', async () => {
     const page = await show('storage.create', { [`${LEVEL}/presets`]: { presets: [] } })

@@ -36,6 +36,7 @@ const noForm = computed(() => tool.value?.no_form ?? null)
 const refused = computed(() => (failure.value && !noForm.value && (tools.value || noList.value) ? failure.value : null))
 const about = computed(() => tool.value ?? form.value)
 const presets = useTemplateRef('presets')
+const last = useTemplateRef('last')
 useTitle(() => props.operation)
 </script>
 
@@ -64,13 +65,13 @@ useTitle(() => props.operation)
     <p v-else-if="!failure" class="muted">Asking for its params…</p>
     <RouterLink v-else-if="refused" :to="pageIn(level, 'tools')">Find another operation</RouterLink>
     <div v-if="form" class="with-aside operation">
-      <RunForm class="grow" :level="level" :form="form" :at="['commands', operation, 'start']">
+      <RunForm class="grow" :level="level" :form="form" :at="['commands', operation, 'start']" @went="last?.now()">
         <template #command="{ typed, show }"><FormCommand :level="level" :operation="operation" :usage="form.usage" :typed="typed" :show="show" /></template>
         <template #acts="{ typed, show }"><SaveForm :level="level" :operation="operation" :fields="form.fields" :typed="typed" :show="show" @saved="presets?.now()" /></template>
       </RunForm>
       <aside class="of-operation" :aria-label="`Of ${visible(operation)} in ${visible(labelOf(level))}`">
         <PresetsOf ref="presets" :level="level" :operation="operation" />
-        <LastRuns :level="level" :operation="operation" />
+        <LastRuns ref="last" :level="level" :operation="operation" />
       </aside>
     </div>
   </section>

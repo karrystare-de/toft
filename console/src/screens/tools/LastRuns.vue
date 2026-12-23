@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// The last runs of one operation, with what each was about.
+// The last runs of one operation, with what each was about. They are rare beside a look at this
+// page: it asks as it opens and is shown again, after a run of the page (`now`), and while one runs.
 import { shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
@@ -16,12 +17,13 @@ const props = defineProps<{ level: string; operation: string }>()
 const SHOWN = 5
 const runs = shallowRef<RunRow[] | null>(null)
 useKept('last runs', runs)
-usePoll<RunPage>({
-  ask: (signal) => get(inLevel(props.level, 'runs'), { operation: props.operation, all: true }, signal),
-  // it finds the operations whose names begin so
-  got: (answer) => { runs.value = answer.runs.filter(({ operation }) => operation === props.operation).slice(0, SHOWN) },
-  every: () => 5000,
+const { now } = usePoll<RunPage>({
+  ask: (signal) => get(inLevel(props.level, 'runs'), { operation: props.operation, exact: true, all: true }, signal),
+  got: (answer) => { runs.value = answer.runs.slice(0, SHOWN) },
+  every: () => (runs.value?.some(({ status }) => status === 'running') ? 5000 : null),
+  whenShown: true,
 })
+defineExpose({ now })
 const box = useTemplateRef('box')
 followLost(runs, () => box.value?.querySelector('a')) // a newer one took its place
 </script>
