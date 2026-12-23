@@ -14,6 +14,13 @@ def test_ids_made_in_a_row_are_all_different_and_sort_in_the_order_they_were_mad
     assert len(set(ids)) == 1000
 
 
+def test_a_test_can_have_ids_that_their_first_20_characters_tell_apart(ids_apart):
+    made = [new_id() for _ in range(100)]
+
+    assert made == sorted(made)
+    assert len({each[:20] for each in made}) == 100
+
+
 def test_an_id_is_26_characters_of_crockford_base32():
     for made in (new_id() for _ in range(100)):
         assert len(made) == 26
