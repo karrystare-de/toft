@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import re
 import sys
 import tomllib
@@ -549,9 +550,16 @@ def _by_name(call: ast.Call, package: tuple[str, ...]) -> Import | None:
     return Import(call.lineno, resolved.target, ()) if resolved else None
 
 
+@functools.cache
+def _nodes(node: ast.AST) -> tuple[ast.AST, ...]:
+    """`ast.walk(node)`, kept: each rule reads the same functions again, and walking them was
+    most of the check's time. `_owner_violations` drops them, and the trees they hold."""
+    return tuple(ast.walk(node))
+
+
 def imports(tree: ast.AST, package: tuple[str, ...]) -> Iterator[Import]:
     """Every import in the tree, relative ones made absolute from `package`."""
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield Import(node.lineno, alias.name, ())
@@ -678,7 +686,7 @@ def _dispatch_bypasses(tree: ast.AST, reads: frozenset[str]) -> Iterator[tuple[i
     """(line, what) for each use of the Dispatcher a module must leave to context.dispatch
     (all but what it `reads`), and each use of what runs a ticket (however it was reached:
     `sys.modules` too)."""
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         named_here = getattr(node, "id", None) or getattr(node, "attr", None)
         if isinstance(node, ast.Name | ast.Attribute) and named_here in TICKET_RUNNERS:
             yield node.lineno, f"runs a ticket itself ({named_here})"
@@ -730,7 +738,7 @@ def _access_changes(tree: ast.AST) -> Iterator[tuple[int, str]]:
     """(line, what) for each change of a path's access (`ACCESS`) after storage made it: an
     assignment or a `del` of the attribute, `setattr` with its name, or `object.__setattr__`
     and `object.__delattr__` on anything but the class's own object."""
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         for target in _targets(node):
             if (
                 isinstance(target, ast.Attribute)
@@ -824,7 +832,7 @@ def path_fields(trees: Sequence[ast.AST]) -> frozenset[str]:
     return frozenset(
         node.target.id
         for tree in trees
-        for cls in ast.walk(tree)
+        for cls in _nodes(tree)
         if isinstance(cls, ast.ClassDef)
         for node in cls.body
         if isinstance(node, ast.AnnAssign)
@@ -844,7 +852,7 @@ class _Paths:
         # each name an import binds: what a library's function is reached through
         self.imported = set(self.aliases) | {
             alias.name.partition(".")[0]
-            for node in ast.walk(tree)
+            for node in _nodes(tree)
             if isinstance(node, ast.Import)
             for alias in node.names
             if not alias.asname
@@ -864,7 +872,7 @@ class _Paths:
                 functions.setdefault(unit.node.name, []).append(unit)
         calls: dict[str, list[tuple[_Unit, ast.Call]]] = {}
         for unit in self.units:
-            for node in ast.walk(unit.node):
+            for node in _nodes(unit.node):
                 if isinstance(node, ast.Call) and (callee := _callee(node)) in functions:
                     calls.setdefault(callee, []).append((unit, node))
         changed = False
@@ -885,7 +893,7 @@ class _Paths:
     def _aliases(tree: ast.AST) -> dict[str, str]:
         """Each imported name, as the dotted name it stands for (`ls` for `os.listdir`)."""
         found: dict[str, str] = {}
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 for alias in node.names:
                     found[alias.asname or alias.name] = f"{node.module}.{alias.name}"
@@ -952,7 +960,7 @@ class _Unit:
         self.forms: dict[str, Role] = {}  # names holding one of a ScopedPath's OS forms
         self.handles: set[str] = set()  # names holding a file a scoped path or a form opened
         self.tenants: set[str] = set()  # names holding a tenant's context
-        for found in ast.walk(node):
+        for found in _nodes(node):
             if isinstance(found, ast.arg) and _annotated(found.annotation):
                 self.scoped.add(found.arg)
             elif isinstance(found, ast.arg) and _names_type(found.annotation, TENANT_TYPES):
@@ -1140,7 +1148,7 @@ class _Unit:
     def collect(self) -> bool:
         """One pass over the unit's assignments; True when it learnt something."""
         changed = False
-        for node in ast.walk(self.node):
+        for node in _nodes(self.node):
             if isinstance(node, ast.Assign):
                 for target in node.targets:
                     changed |= self._bind(target, node.value)
@@ -1210,7 +1218,7 @@ class _Unit:
 
     def _annotations(self) -> Iterator[ast.expr]:
         """Every annotation in the unit: of params, of what a function returns, of names."""
-        for node in ast.walk(self.node):
+        for node in _nodes(self.node):
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 found = node.returns
             elif isinstance(node, ast.arg | ast.AnnAssign):
@@ -1224,9 +1232,9 @@ class _Unit:
         """A file or process call named without being called (`partial(open, ...)`,
         `map(os.remove, ...)`): the checker can't see what it is later given. A type in an
         annotation (`z: zipfile.ZipFile`) is given nothing."""
-        called = {id(n.func) for n in ast.walk(self.node) if isinstance(n, ast.Call)}
-        called |= {id(n) for a in self._annotations() for n in ast.walk(a)}
-        for node in ast.walk(self.node):
+        called = {id(n.func) for n in _nodes(self.node) if isinstance(n, ast.Call)}
+        called |= {id(n) for a in self._annotations() for n in _nodes(a)}
+        for node in _nodes(self.node):
             if (
                 isinstance(node, ast.Name | ast.Attribute)
                 and isinstance(node.ctx, ast.Load)
@@ -1257,7 +1265,7 @@ class _Unit:
 
     def uses(self) -> Iterator[tuple[int, str]]:
         yield from self._passed_as_values()
-        for node in ast.walk(self.node):
+        for node in _nodes(self.node):
             if (
                 isinstance(node, ast.Attribute)
                 and node.attr in TENANT_FOLDERS
@@ -1318,7 +1326,7 @@ def _writes(call: str, node: ast.Call) -> bool:
     if call == "os.open":
         flags = {
             n.attr if isinstance(n, ast.Attribute) else n.id
-            for n in ast.walk(mode)
+            for n in _nodes(mode)
             if isinstance(n, ast.Attribute | ast.Name)
         }
         return not flags or not flags <= READING_FLAGS | {"os"}
@@ -1366,7 +1374,7 @@ def _outside_fields(source: Source, tree: ast.AST) -> Iterator[tuple[int, str]]:
     """(line, `Class.field`) for each class field typed OutsidePath that OUTSIDE_FIELDS does
     not list for the source's module and that class."""
     classes = OUTSIDE_FIELDS.get(source.owner, {})
-    for cls in ast.walk(tree):
+    for cls in _nodes(tree):
         if not isinstance(cls, ast.ClassDef):
             continue
         allowed = classes.get(cls.name, frozenset())
@@ -1443,10 +1451,10 @@ def _scoped_paths_made(source: Source, tree: ast.AST) -> Iterator[int]:
     allowed = {name for file, name in SCOPED_PATH_MAKERS if file == source.file}
     spans = [
         (node.lineno, node.end_lineno or node.lineno)
-        for node in ast.walk(tree)
+        for node in _nodes(tree)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name in allowed
     ]
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         made = isinstance(node, ast.Call) and _last(node.func) == "ScopedPath"
         if made and not any(start <= node.lineno <= end for start, end in spans):
             yield node.lineno
@@ -1475,6 +1483,7 @@ def _owner_violations(
             found.append(tree)
         else:
             found += violations(source, tree, top_level, fields, features, kits)
+    _nodes.cache_clear()
     return found
 
 

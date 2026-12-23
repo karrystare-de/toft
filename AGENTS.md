@@ -70,9 +70,9 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/doma
 ## Core packages and modules
 
 - Core packages: `toft.core` (ages, arrow, catalog, checkout, classification, config,
-  descriptions, diff, dsl, editor, errors, ids, interrupts, jupyter, kept, locks, names,
-  packages, params, paths, personal, private_keys, processes, programs, redact, rules,
-  scoped_paths, search, shell, sizes, sql, sql_text, tenant, terminal),
+  days, descriptions, diff, dsl, editor, errors, ids, interrupts, jupyter, kept, locks, names,
+  packages, params, paths, personal, private_keys, processes, programs, redact, repeats,
+  rules, scoped_paths, search, shell, sizes, sql, sql_text, tenant, terminal, titles),
   `toft.dispatch` (Handler, Dispatcher, `ModuleSpec`) and `toft.contracts`. They are the only
   toft code a module or plugin may import.
 - The repository is a uv workspace (`[tool.uv.workspace] members = ["plugins/*"]`). The
@@ -199,7 +199,7 @@ QoL as a finding.**
 - Larger runs go in parallel with pytest-xdist: `-n logical --dist worksteal`. Each test has
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
-- CI runs the unit tests in parts, each on a runner of its own: six for Windows, four for
+- CI runs the unit tests in parts, each on a runner of its own: six for Windows, five for
   macOS, three for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
   part I of N by their stored times in `tests/durations.json` (a file longer than a part's share
   has its tests dealt one by one), so a test must not rely on another test running in the same

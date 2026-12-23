@@ -52,6 +52,7 @@ SAME = {
     "at": "2026-12-22T14:00:00.000+00:00",
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
+    "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
@@ -171,7 +172,8 @@ def made_again(browser: Browser) -> dict[str, Any]:
 
 
 def tenants_of(browser: Browser) -> dict[str, Any]:
-    """What is said of the tenants, one of them archived, and of a tenant's own settings."""
+    """What is said of the tenants, one of them archived, of a tenant's own settings, and of the
+    tasks of the archived one."""
     at = "/api/levels/acme/settings"
 
     def get(path: str) -> Any:
@@ -183,6 +185,13 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
     never = get(at)
     given = {"words": ["Acme Retail", "ORA7", "ora7", "x1"], "base": 0}
     saved = post(f"{at}/words", given)
+    made = post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"})
+    refused = post("/api/tenants", {"name": "Gamma Sons"})
+    tasks = "/api/levels/gamma/tasks"
+    late = {"title": "Hand over the ledger", "due": "2026-12-01", "repeat": "weekly"}
+    task = post(f"{tasks}/create", late)["id"]
+    post(f"{tasks}/create", {"title": "Write the letter", "parent": task})
+    archived = post("/api/tenants/gamma/archive")
     return {
         "tenants": get("/api/tenants"),
         "settings": {
@@ -194,9 +203,10 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
         "words_undone": post(f"{at}/undo", {"run_id": saved["undo"]}),
         "words_refused": post(f"{at}/words", given),
         "word_refused": post(f"{at}/words", {"words": ["Acme", "or\x00a7"], "base": 2}),
-        "tenant_made": post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"}),
-        "tenant_refused": post("/api/tenants", {"name": "Gamma Sons"}),
-        "tenant_archived": post("/api/tenants/gamma/archive"),
+        "tenant_made": made,
+        "tenant_refused": refused,
+        "tenant_archived": archived,
+        "archived_tasks": {"found": get(tasks), "page": get(f"{tasks}/{task}")},
         "tenant_command": get("/api/tenants/command?name=gamma"),
     }
 
@@ -358,6 +368,55 @@ def queries_of(folder: Path) -> dict[str, Any]:
         }
 
 
+def tasks_of(browser: Browser) -> dict[str, Any]:
+    """What is said of tasks: one that is late and waits, one that repeats and is done, so its
+    next one is there, one with subtasks that is linked, one of personal's, and a dry run. Each
+    date is long over or far ahead, so what is said of it is the same tomorrow."""
+    at = "/api/levels/acme/tasks"
+
+    def get(path: str = "") -> Any:
+        return browser.get(f"{at}{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}{path}", body).json()
+
+    def made(title: str, **more: Any) -> str:
+        return post("/create", title=title, **more)["id"]
+
+    late = made("Reply about <b>retention</b>", due="2026-12-01", priority="high")
+    waits = post("/status", status="waiting", tasks=[late], waiting_for="the DBA team")
+    patch = made(
+        "Patch the runtimes", due="2031-01-06", repeat="weekly", description="All of them."
+    )
+    parent = made("Compare the engines", due="2031-02-03", priority="low")
+    first = made("Write the queries", parent=parent, due="2031-01-20")
+    made("Run them", parent=parent)
+    post("/status", status="done", tasks=[first])
+    with Session("acme", opened_by="script") as s:
+        sales = s.dispatch("artifacts.find", text="sales").report["artifacts"][0]["id"]
+        s.dispatch("artifacts.link", source=parent, type="references", target=sales)
+    dry = post("/status", status="done", tasks=[patch, first], dry_run=True)
+    done = post("/status", status="done", tasks=[patch])
+    with Session("personal", opened_by="script") as mine:
+        gift = mine.dispatch("work.create", title="Buy a gift", due="2031-12-20").report["id"]
+        mine.dispatch("work.create", title="Wrap it", parent=gift).raise_for_error()
+        wrap = mine.dispatch("work.show", task="Wrap it").report["id"]
+    return {
+        "found": get(),
+        "counts": get("/counts"),
+        "page": {name: get(f"/{task}") for name, task in (
+            ("waiting", late), ("repeats_and_is_done", patch), ("with_subtasks", parent),
+            ("subtask", first), ("personal", f"personal:{gift}"),
+            ("personal_subtask", f"personal:{wrap}"),
+        )},
+        "waits": waits,
+        "dry": dry,
+        "done": done,
+        "renamed": post(f"/{parent}/update", title="Compare both engines"),
+        "refused": post(f"/{parent}/update", due="fryday"),
+    }  # fmt: skip
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -414,6 +473,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "documents": documents(browser),
                 "storage": storage_of(browser),
                 "queries": queries_of(tmp_path),
+                "tasks": tasks_of(browser),
                 **tenants_of(browser),
             }
         )

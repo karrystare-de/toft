@@ -344,12 +344,13 @@ def resolve_shortcuts(
     shortcuts: Mapping[str, Shortcut],
     ops: Mapping[str, OperationInfo] | None = None,
 ) -> dict[str, Any]:
-    """`params` with each shortcut word (`@last`, `@last-run`) in a field marked `complete`
-    replaced by the name it stands for (`shortcuts`, through `dispatch`); NOT_AVAILABLE when
-    nothing fills that word for the field's type, or there is no `dispatch` to ask with (a
-    call without a tenant). Other fields keep the words as they are. A `params_of` field
-    (explain's `params`) holds the params of the operation another field names (`ops`): its
-    words resolve as they would in that operation's own call."""
+    """`params` with each shortcut word (`@last`, `@last-run`) in a field marked `complete`,
+    alone or among the names of one that takes several, replaced by the name it stands for
+    (`shortcuts`, through `dispatch`); NOT_AVAILABLE when nothing fills that word for the
+    field's type, or there is no `dispatch` to ask with (a call without a tenant). Other fields
+    keep the words as they are. A `params_of` field (explain's `params`) holds the params of the
+    operation another field names (`ops`): its words resolve as they would in that operation's
+    own call."""
     if info is None:
         return dict(params)
     fields = describe(info.params_cls)
@@ -360,14 +361,20 @@ def resolve_shortcuts(
         target = (ops or {}).get(named) if f.params_of and isinstance(named, str) else None
         if target is not None and isinstance(inner, Mapping):
             out[f.name] = resolve_shortcuts(target, inner, dispatch, shortcuts)
-    for key, value in params.items():
-        if key not in marked or not isinstance(value, str) or value not in SHORTCUT_WORDS:
-            continue
-        complete = str(marked[key])
-        fills = filling(shortcuts, value, complete)
+
+    def meant(word: Any, complete: str) -> Any:
+        if not isinstance(word, str) or word not in SHORTCUT_WORDS:
+            return word
+        fills = filling(shortcuts, word, complete)
         if fills is None or dispatch is None:
-            raise not_available(value, complete, filled=value in shortcuts)
-        out[key] = fills.find(dispatch, complete)
+            raise not_available(word, complete, filled=word in shortcuts)
+        return fills.find(dispatch, complete)
+
+    for key, complete in marked.items():
+        if isinstance(value := params.get(key), list | tuple):
+            out[key] = [meant(one, str(complete)) for one in value]
+        elif key in params:
+            out[key] = meant(value, str(complete))
     return out
 
 

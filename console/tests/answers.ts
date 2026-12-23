@@ -8,14 +8,17 @@ import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept,
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
-import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told } from '../src/screens/queries/shapes'
+import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
+import type { Counts as TaskCounts, Found as Tasks, StatusSet, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
 
 type Warned = { warnings: Issue[] }
+/** `T` as JSON's own type has it: one of a few words is any text. */
+type Told<T> = T extends string ? string : T extends readonly (infer One)[] ? Told<One>[] : T extends object ? { [Key in keyof T]: Told<T[Key]> } : T
 interface Real {
   start: Start
   runs: RunPage & Warned
@@ -52,6 +55,7 @@ interface Real {
   tenant_made: TenantChanged & Warned
   tenant_refused: { error: Issue }
   tenant_archived: TenantChanged & Warned
+  archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
   documents: {
     made: { id: string; title: string }
@@ -92,13 +96,26 @@ interface Real {
     begun: BegunRows & Warned
     asks: BegunRows & Warned
     wrong: BegunRows & Warned
-    rows: Record<keyof typeof answers.queries.rows, Told & Warned>
+    rows: Record<keyof typeof answers.queries.rows, RowsTold & Warned>
     cell: { text: string } & Warned
+  }
+  tasks: {
+    found: Told<Tasks> & Warned
+    counts: TaskCounts & Warned
+    page: Record<keyof typeof answers.tasks.page, Told<Whole> & Warned>
+    waits: Told<StatusSet> & Warned
+    dry: Told<StatusSet> & Warned
+    done: Told<StatusSet> & Warned
+    renamed: Updated & Warned
+    refused: { error: Issue }
   }
 }
 export const REAL: Real = answers
 /** What they hold that JSON can't say the type of: one of a few words. */
 export const formOf = (name: keyof typeof answers.forms): Form => REAL.forms[name] as Form
 export const madeOf = (name: keyof typeof answers.again): Made => REAL.again[name] as Made
+export const TASKS = REAL.tasks.found as Tasks
+export const taskOf = (name: keyof typeof answers.tasks.page): Whole => REAL.tasks.page[name] as Whole
+export const setOf = (name: 'waits' | 'dry' | 'done'): StatusSet => REAL.tasks[name] as StatusSet
 export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage

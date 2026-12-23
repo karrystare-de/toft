@@ -42,6 +42,8 @@ const NOTHING: Record<string, object> = {
   '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 },
   '/storage/doctor': { look: null },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
+  '/tasks': { tasks: [], total: 0, counts: {} },
+  '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0 },
   '/search': { artifacts: [], more: false },
   '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [] },
   '/search/matches': { artifacts: 0, more: false },

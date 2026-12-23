@@ -24,6 +24,7 @@ from typing import Any, NoReturn
 import toft
 from toft import modules
 from toft.api import command_groups
+from toft.cli.bash_line import read_line
 from toft.cli.commands import TOP_COMMANDS, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
 from toft.cli.escaped import ESCAPED, unescaped
@@ -765,13 +766,18 @@ def _with_warning(result: ExecutionResult, warning: Issue) -> ExecutionResult:
 
 
 def _complete(words: list[str]) -> int:
-    """`toft _complete WORDS...`: one candidate a line. A module that breaks a rule offers
-    nothing (the command itself says why); a bug is one line on stderr, which the scripts
-    drop, naming where it happened but never its message (it may hold what was typed)."""
-    unix_lines()
-    words = [w if w != '""' else "" for w in words]  # PowerShell passes '' as ""
+    """`toft _complete WORDS...`: one candidate a line, in UTF-8. bash gives the line instead
+    (`--bash LINE BREAKS`) and gets each as the line takes it, and PowerShell the words after
+    `--escaped`. A module that breaks a rule offers nothing (the command itself says why); a bug
+    is one line on stderr, which the scripts drop, naming where it happened but never its message
+    (it may hold what was typed)."""
+    unix_lines(encoding="utf-8")
     try:
-        offered = complete(words, operations(), modules.MODULES)
+        if words[:1] == [ESCAPED]:
+            words = unescaped(words[1:])
+        typed = read_line(*words[1:]) if words[:1] == ["--bash"] and len(words) == 3 else None
+        offered = complete(typed.words if typed else words, operations(), modules.MODULES)
+        offered = [typed.goes_on(name) for name in offered] if typed else offered
     except HandlerError:
         offered = []
     except Exception as exc:  # the boundary: Tab must never print a traceback

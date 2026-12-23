@@ -10,6 +10,7 @@ import pytest
 
 from toft.cli.main import read_words
 from toft.console.run_script import RUN_SCRIPT
+from toft.console.screens import fixes as screens
 from toft.console.screens.fixes import Fix, fixes_in
 from toft.core.shell import quoted
 from toft.session import operations
@@ -237,6 +238,16 @@ def test_an_environment_the_console_was_given_is_said():
     assert fix.command == "toft --tenant acme --environment prod storage mark erp"
 
 
-def test_a_long_or_hostile_hint_takes_no_time():
+def test_a_long_or_hostile_hint_takes_no_time(monkeypatch):
+    """Each command read is a command line parsed: how many there are is the time it takes."""
+    read = []
+    real = screens.read_words
+    monkeypatch.setattr(screens, "read_words", lambda *args: read.append(args) or real(*args))
     hint = "toft storage mark " * 5000 + '"' * 5000 + "(" * 5000
     assert len(fixes(hint)) <= 10
+    assert 0 < len(read) <= screens.LOOKS
+
+
+def test_the_commands_after_many_that_say_the_same_are_still_named():
+    hint = "toft docs gc. " * (screens.MOST * 2) + "Then: toft runtimes gc"
+    assert lines(hint) == ["toft --tenant acme docs gc", "toft --tenant acme runtimes gc"]
