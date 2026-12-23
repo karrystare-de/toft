@@ -9,7 +9,7 @@ word lists.
 **Blocked by:** 46 The console, with Runs and jobs, 93 Mockups: vault, promote, tenants and
 settings, global
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Tenants", "`TOFT_HOME`", "Promote", "Personal, tenant and global", "The global
 view", "Screens", "Console QoL"
