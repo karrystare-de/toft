@@ -2975,7 +2975,7 @@ to select which package to install")*.
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
 | backup | none | none | create, list, restore, prune | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
-| pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
+| pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later search, library and context | DocsCatalog; `library` | document, library_file |
 | work | none | none | tasks, initiatives | WorkCatalog | task, initiative |
 | schedule | none | none | entries, `.ics` import | ScheduleCatalog | schedule_entry |
@@ -5989,8 +5989,8 @@ project's venv and variables.
   fan-in, fan-out and joins. The names are `toft.pipeline`'s: `toft.pipeline.Pipeline`, and in a
   list `toft.pipeline.trim()`, as a direct function called without a table is a step
   *(ticket 84)*.
-- **`p.dry_run(rows=None)`** reads at most `rows` from each source (by default
-  `PipelineConfig.dry_run_rows`, 1000) and runs every step. It computes variables and
+- **`p.dry_run(rows=None, vars=None)`** reads at most `rows` from each source (by default
+  `PipelineConfig.dry_run_rows`, 1000) and runs every step, with `vars` as `p.run` takes them. It computes variables and
   evaluates checks and contracts, and writes nothing. For each step it reports the row count,
   output columns and types, 5 sample rows, timing, and check or contract findings. It says of
   which sources it read the first rows only, and beside each verdict on such rows that it is
@@ -5999,9 +5999,10 @@ project's venv and variables.
   pipeline: `pipeline.run`").
 - **`p.save()`** stores the pipeline in the catalog as an immutable revision.
   `pipeline.load(name, rev=None)` returns it. `p.run(**vars)` executes it; a draft is refused
-  with the hint `p.save()`. The CLI is `toft pipeline run NAME [--var k=v] [--dry-run
+  with the hint `p.save()`. The CLI is `toft pipeline run NAME [--var k=v] [--rev N] [--dry-run
   [--rows N]]`. `pipeline.list()` and `pipeline.show(name)` list and show pipelines; `show`
-  renders the step graph as text.
+  renders the step graph as text and gives each step's args. `pipeline.runs(name)` lists its
+  real runs *(ticket 85)*.
 - **A saved pipeline is self-contained.** It reruns from any notebook or the CLI with only
   toft, the lakes it names, the vault profiles it names and the saved queries it names, at
   the revisions it pinned (see "The pipeline document").
@@ -6195,8 +6196,10 @@ Every step is also a direct function.
   - **A failed run keeps nothing *(owner)*.** The step files go with the temp scope when the
     run ends, failed or not. The report names the failed step, its error and the rows each
     earlier step produced, and the run's log keeps the rest.
-  - **`pipeline.record_run`** writes the run index in main. Every real run asks for it
-    once as it ends, failed or not, so a run that fails early still records itself.
+  - **`pipeline.record_run`** ends a real run's row in the run index, in main. The run names it
+    as the operation it ends with (`ends_with`), so the Dispatcher runs it once however the run
+    ends: failed at its first step, refused by its plan, or stopped. One whose process was killed
+    is ended as `interrupted` when its session is finished *(ticket 85)*.
   - **A dry run's step files** are in its temp scope too. A dry run defers nothing, so it
     records no run.
   - **Settled when it was built *(ticket 83)*.**
@@ -6262,14 +6265,16 @@ Every step is also a direct function.
 
 ### Running a pipeline: `pipeline.run`
 
-`pipeline.run(name=None, rev=None, vars={}, dry_run=False, document=None, rows=None)` runs
-in main when every step can, and otherwise as one job in the pipeline's own runtime
-*(owner)*.
+`pipeline.run(name=None, rev=None, vars={}, dry_run=False, document=None, rows=None,
+allow_classification=None, id=None)` runs in main when every step can, and otherwise as one job
+in the pipeline's own runtime *(owner)*.
 - **It takes exactly one of `name` and `document`.** `name` (with `rev`) runs a saved
   revision. `document` is an unsaved draft, allowed only with `dry_run=True`; without it the
   call is refused with `INVALID_PARAMS` and the hint to save the pipeline first (`p.save()`).
 - **`rows`** caps the rows read from each source in this dry run, and defaults to
   `PipelineConfig.dry_run_rows`. It too is refused without `dry_run=True`.
+- **`id`** is the pipeline `name` has to be: `p.run()` sends the one `save` or `load` gave, so a
+  name that is another pipeline's by now is `PIPELINE_RENAMED` and is not run *(ticket 85)*.
 - **A dry run stays S1** *(owner)*: it is a flag on `pipeline.run`, not an operation of its
   own, so an archived tenant refuses it like any run.
 
@@ -6285,7 +6290,7 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
 | `write(table, mode)` | `child dataset.write`, without a write answer when `dry_run` |
 | step files | the call's temp scope (a run in main gets one of its own) |
 | lookups in expressions | `ask lookups.get` |
-| bookkeeping | `defer pipeline.record_run(...)`, `defer artifacts.link(type=produced_by, ...)` |
+| bookkeeping | `at_end(pipeline, rev)` for `pipeline.record_run`, `defer artifacts.link(type=produced_by, ...)` for each lake table |
 
 - **Every read and write goes through the `dataset.*` and `storage.*` gates,** as the planned
   children, answers and deferred writes above.
@@ -6294,6 +6299,31 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   profile, table or file that isn't in its document.
 - **A dry run writes nothing by construction:** it is planned without write answers or
   deferred writes.
+- **Settled when it was built *(ticket 85)*.**
+  - **A run in main is held to its plan as a job is** (`planned_in_main`, see "Planning a call").
+    The run goes by the answers its plan heard: the document, the names and the lookups as they
+    were then, whatever is saved, renamed or set meanwhile.
+  - **What main can know refuses a real run before its first step:** a table or a lake that is
+    not there, and rows too strict for their lake. So a step can't read a table that an earlier
+    step of the same run makes, and takes that step's rows instead. A dry run is for finding all
+    that is wrong, so there it is that step's finding.
+  - **A write is planned with the level of its rows,** which each source's plan says
+    (`FetchHandler.planned_classification`). Rows that turn out at another level are not written
+    (`LEVEL_NOT_PLANNED`).
+  - **A variable with no value is refused** (`VARIABLE_NOT_GIVEN`): null in the document and not
+    given, in a real run and a dry run. A comparison with null is never true, so the run would
+    keep no rows and say nothing. A null that is given runs, with a `NULL_VARIABLE` warning.
+  - **A value is kept nowhere,** and an unknown variable is refused by its place, since its name
+    may be a value typed in the wrong place. What the document holds is its owner's saved text,
+    and stays in the pipeline: run history keeps the revision, and not the document.
+  - **The run index has a run from its start,** with what each step did as it ends (without its
+    columns) and what was written, so `pipeline.runs` shows a run while it goes. Run history has
+    the rest. A call refused for its own params (a mistyped name, revision or variable) is no run
+    of the pipeline; one refused for what the document reaches is.
+  - **Each lake table's `produced_by` link is made as the table is written,** so it stands when a
+    later step fails.
+  - **A tenant runs only its own pipelines:** one of personal's is `PERSONAL_NOT_COPIED`, and the
+    hint says how to take a copy.
 
 ### Each pipeline's own runtime *(owner)*
 
@@ -6316,7 +6346,9 @@ Each pipeline that runs as a job has its own runtime, named `pipeline-<name>`.
   features declared in `[tool.uv] conflicts`), so `pipeline.save` refuses it with
   `ENV_CONFLICT`, naming the features, before anything runs.
 - **The document may name another runtime instead** (`runtime = "erp-legacy"`, one made by
-  hand), as long as it has every feature the plan needs *(call)*.
+  hand), as long as it has every feature the plan needs *(call)*. Until a run uses it, a
+  document that names one is refused as it runs (`RUNTIME_NOT_USED`), never run in main
+  *(ticket 85)*.
 - **Expiry and cleanup.** An expired pipeline runtime is rebuilt before the next run, as
   `default` is, because nothing else may run the pipeline. `runtimes gc` removes the runtime
   of a pipeline that no longer exists (an archived pipeline keeps its runtime).
@@ -6366,13 +6398,13 @@ can, otherwise in their own runtime.
 - **In main:**
   - `save`, which validates the document and its DSL expressions (plain Python) and pins the
     saved queries it names (see "The pipeline document");
-  - `load`, `list`, `show` (the step graph as text) and `diff`;
+  - `load`, `list`, `show` (the step graph as text), `runs` and `diff`;
   - `rename(name, to)` (S1), in the artifacts catalog: revisions and runs stay as they are
     *(ticket 82)*;
   - `prepare(name, rev=None, dry_run=False)` (S1): builds or updates the pipeline's own
     runtime for that revision, through `runtimes` (and so through storage), so the first run
     doesn't wait for an install. `dry_run` lists what it would install;
-  - `record_run`: hidden, the deferred target that writes the run index (see "Execution");
+  - `record_run`: hidden, what a run ends with: it writes the run index (see "Execution");
   - the direct functions.
 - **`run`:** in main when every step can, otherwise in the pipeline's runtime; a saved
   revision or, in a dry run, a draft.
