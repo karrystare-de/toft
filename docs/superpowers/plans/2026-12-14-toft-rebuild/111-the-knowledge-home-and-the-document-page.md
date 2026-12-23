@@ -36,10 +36,10 @@ screen, 51 Documents
 - [ ] The editor loads its text from the document's own answer, never as the console's command form
       or a command line shows it: there `password=...` reads `<redacted>`, and saving that would
       change what was typed.
-- [ ] The console runs `docs.gc` when it starts, so the trash of personal and of each tenant that
+- [x] The console runs `docs.gc` when it starts, so the trash of personal and of each tenant that
       is not archived is emptied in time without the owner asking; one that fails stops nothing
       and is told.
-- [ ] Any two versions can be compared in the console's diff viewer, showing only the lines that
+- [x] Any two versions can be compared in the console's diff viewer, showing only the lines that
       changed.
 - [ ] A document can be deleted, restored from the trash, archived and given another kind, and a
       kind's own fields are a small form, never raw YAML.
