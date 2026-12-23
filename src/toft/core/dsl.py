@@ -60,6 +60,16 @@ CAST_TYPE = re.compile(
     r"|decimal\((?P<width>[0-9]{1,2}), ?(?P<scale>[0-9]{1,2})\)"
 )
 _WIDEST_DECIMAL = 38  # DuckDB's, in digits
+CAST_TYPES = (
+    "Types: varchar, integer, bigint, double, boolean, date, timestamp, "
+    f"decimal(p,s) with p from 1 to {_WIDEST_DECIMAL} and s from 0 to p."
+)
+
+
+def cast_type(text: str) -> str | None:
+    """The type `text` names as DuckDB writes it, None when a cast makes no such type."""
+    found = CAST_TYPE.fullmatch(text.lower())
+    return text.upper() if found is not None and _decimal_fits(found) else None
 
 
 def _text(node: ast.expr) -> str | None:
@@ -123,18 +133,15 @@ class _Group:
 
 @dataclass(frozen=True)
 class _CastType:
-    """A type from `CAST_TYPE`, in any case, written in upper case."""
+    """A type a cast makes (`cast_type`)."""
 
     def word(self, function: str, node: ast.expr) -> str:
-        text = _text(node) or ""
-        found = CAST_TYPE.fullmatch(text.lower())
-        if found is None or not _decimal_fits(found):
+        made = cast_type(_text(node) or "")
+        if made is None:
             raise ExpressionError(
-                f"{function}: the type must be a literal such as 'decimal(12,2)'",
-                "Types: varchar, integer, bigint, double, boolean, date, timestamp, "
-                f"decimal(p,s) with p from 1 to {_WIDEST_DECIMAL} and s from 0 to p.",
+                f"{function}: the type must be a literal such as 'decimal(12,2)'", CAST_TYPES
             )
-        return text.upper()
+        return made
 
     def sql(self, word: str) -> str:
         return literal(word)
@@ -694,6 +701,14 @@ _WIDER = (
 )
 
 
+def literal_of(value: str | int | float | bool | None) -> str:
+    """A value a person gave as DuckDB reads it: a text, a number with every digit it is written
+    with (`_number`), TRUE or FALSE, or NULL. The number is finite."""
+    if value is None or isinstance(value, bool):
+        return "NULL" if value is None else str(value).upper()
+    return literal(value) if isinstance(value, str) else _number(value)
+
+
 def _number(value: int | float) -> str:
     """A number as DuckDB reads it: a whole one, or a DECIMAL with every digit as it is written.
     Only one that no DECIMAL holds is written with an exponent, which makes it a DOUBLE."""
@@ -742,11 +757,7 @@ class _Compiler:
 
     def sql(self, node: ast.expr) -> str:
         if isinstance(node, ast.Constant):
-            if node.value is None:
-                return "NULL"
-            if isinstance(node.value, str):
-                return literal(node.value)
-            return _number(node.value)
+            return literal_of(node.value)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return f"(NOT {self.sql(node.operand)})"
         if _is_number(node):

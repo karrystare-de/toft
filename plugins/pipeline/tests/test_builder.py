@@ -406,7 +406,7 @@ def test_a_name_that_is_nothing_gets_the_closest_one(pl, typed, meant):
         said = str(e.value)
         if hasattr(owner, meant):  # a pipeline has no `pipeline`
             assert f"Did you mean `{meant}`?" in said
-        assert said.count("Did you mean") <= 1 and "document, dry_run, filter" in said
+        assert said.count("Did you mean") <= 1 and "document, drop, " in said
 
 
 # -- saved and run -----------------------------------------------------------------------------
@@ -725,20 +725,21 @@ def _renamed(args: RenameArgs, inputs: tuple[Input, ...], kinds: Mapping[str, An
 
 def test_rename_is_the_op_and_with_its_params_the_operation(lakes, pl):
     small(pl).save()
-    register(Op("rename", OpKind.SQL, RenameArgs, select=_renamed))
-    assert pl.rename(orders(2), {"id": "n"}).to_pydict() == {"n": [0, 1]}
+    assert pl.rename(orders(2), {"id": "n"}).column("n").to_pylist() == [0, 1]
     assert pl.rename({"id": "n"}) == Step(op="rename", args={"columns": {"id": "n"}})
     assert pl.rename(name="big", to="bigger")["id"]
     assert pl.load("bigger").name == "bigger"
-    assert "Give columns other names." in pl.rename.__doc__ and "to: " in pl.rename.__doc__
+    assert (
+        "Give columns other names, as {old: new}." in pl.rename.__doc__
+        and "to: " in pl.rename.__doc__
+    )
     named = pl.rename(columns={"id": "n"})  # an arg of the op's alone, and no table
     assert named == Step(op="rename", args={"columns": {"id": "n"}})
-    assert pl.rename(orders(1), columns={"id": "n"}).column_names == ["n"]
+    assert pl.rename(orders(1), columns={"id": "n"}).column_names[0] == "n"
 
 
 def test_a_wrong_call_of_either_rename_leads_to_the_one_that_was_meant(pl):
     small(pl).save()
-    register(Op("rename", OpKind.SQL, RenameArgs, select=_renamed))
     with pytest.raises(OperationError) as e:
         pl.rename(name="big", too="bigger")
     assert "`too`" in e.value.message and "Did you mean `to`?" in e.value.hint

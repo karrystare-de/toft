@@ -4,8 +4,10 @@ repeat, and the walk over what a value holds."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
+from toft.core.dsl import ExpressionError
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.redact import holds_unmistakable_credential
 from toft_pipeline.ops import NAME
@@ -33,6 +35,21 @@ def too_big() -> HandlerError:
 def is_name(text: str) -> bool:
     """Whether `text` may be said in a message: a name by the rule, and no token's shape."""
     return NAME.fullmatch(text) is not None and not holds_unmistakable_credential(text)
+
+
+def place_of(arg: str, n: int, key: str | None) -> str:
+    """Where the `n`th entry of the arg `arg` is, for a message: by its key when that is a name,
+    `` `columns`, `total` ``, else by its place, as a value may have been typed there."""
+    return f"`{arg}`, {f'`{key}`' if key is not None and is_name(key) else f'entry {n}'}"
+
+
+@contextmanager
+def expression_at(place: str) -> Iterator[None]:
+    """The refusal of an expression inside begins with where it stands (`place_of`)."""
+    try:
+        yield
+    except ExpressionError as exc:
+        raise ExpressionError(f"{place}: {exc.message}", exc.hint or "") from None
 
 
 def entries(value: Any) -> Iterable[tuple[str | None, Any]]:

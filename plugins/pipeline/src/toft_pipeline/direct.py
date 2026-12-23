@@ -21,6 +21,7 @@ from toft.core.dsl import parse
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import describe
 from toft.core.rules import VERDICT_COLUMNS, RuleType
+from toft_pipeline._common import expression_at
 from toft_pipeline.builder import Handle, Operations, Pipeline, is_input
 from toft_pipeline.calls import (
     Holds,
@@ -171,7 +172,9 @@ def _refuse_other_tables(rules: Iterable[Mapping[str, Any]]) -> None:
 
 def _refuse_variables(op: Op, args: Mapping[str, Any]) -> None:
     for place, text in expressions(op, args):
-        for name in parse(text).variables:
+        with expression_at(place):
+            variables = parse(text).variables
+        for name in variables:
             raise bad_call(
                 f"{place} names the variable `{name}`, and only a pipeline has variables",
                 f"Write the value itself, or build a Pipeline with vars={{'{name}': ...}}.",

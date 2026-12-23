@@ -32,40 +32,10 @@ from toft_pipeline.facade import PipelineFacade
 from toft_pipeline.ops import OPS, Check, Op, OpKind, register
 
 from .conftest import real_session, tenant_command
-from .running import orders, run_over
+from .running import orders
+from .stepping import SECRET, both_refuse, refusal, same
 
 NAN = math.nan
-SECRET = "SECRET-SENTINEL-84"
-
-
-def shown(table: pa.Table) -> list[tuple[str, pa.DataType, str]]:
-    """Each column with its type and its values as text: NaN, -0.0 and a nanosecond differ from
-    what is near them, which `==` on Python values would not say."""
-    columns = zip(table.schema, table.columns, strict=True)
-    return [
-        (f.name, f.type, c.combine_chunks().to_string(window=10**6, container_window=10**6))
-        for f, c in columns
-    ]
-
-
-def same(s: Any, table: pa.Table, op: str, **args: Any) -> pa.Table:
-    """The rows of the direct function, once they are those of the same step in a run."""
-    direct = getattr(s.pipeline, op)(table, **args)
-    assert shown(direct) == shown(run_over(s, table, (op, args)))
-    return direct
-
-
-def both_refuse(s: Any, table: pa.Table, op: str, **args: Any) -> tuple[HandlerError, HandlerError]:
-    """The refusals of the direct function and of the same step in a run."""
-    direct = refusal(lambda: getattr(s.pipeline, op)(table, **args))
-    return direct, refusal(lambda: run_over(s, table, (op, args)))
-
-
-def refusal(call: Any) -> HandlerError:
-    with pytest.raises(HandlerError) as e:
-        call()
-    assert SECRET not in str(e.value) + (e.value.hint or "")
-    return e.value
 
 
 # -- what it gives -------------------------------------------------------------------------------
@@ -450,7 +420,7 @@ def test_its_errors_hold_no_value_and_no_literal(lakes):
     ):
         assert refusal(lambda sql=sql: lakes.pipeline.raw(table, sql=sql)).code == "SQL_ERROR"
     error = refusal(lambda: lakes.pipeline.filter(table, f"nope == '{SECRET}'"))
-    assert error.code == "EXPRESSION_INVALID" and "pipeline.filter: 'nope'" in error.message
+    assert error.code == "EXPRESSION_INVALID" and "pipeline.filter: `expr`: 'nope'" in error.message
     assert error.__notes__ == [f"hint: {error.hint}"]  # as a notebook's traceback shows it
 
 
@@ -769,7 +739,7 @@ def test_a_name_that_is_nothing_gets_the_closest_one(lakes, typed, meant):
         getattr(lakes.pipeline, typed)
     said = str(e.value)
     assert f"Did you mean `{meant}`?" in said and said.count("Did you mean") == 1
-    assert "Pipeline, diff, filter" in said
+    assert "Pipeline, add, " in said and ", diff, " in said  # each op, and each operation
 
 
 def test_before_there_is_an_operation_a_name_says_what_there_is(tmp_path):
@@ -778,7 +748,7 @@ def test_before_there_is_an_operation_a_name_says_what_there_is(tmp_path):
     for name in ("save", "lod"):
         with pytest.raises(AttributeError) as e:
             getattr(face, name)
-        assert ": ." not in str(e.value) and "Pipeline, filter" in str(e.value)
+        assert ": ." not in str(e.value) and "Pipeline, add, " in str(e.value)
     with pytest.raises(AttributeError) as e:
         face.load("x")
     assert str(e.value) == "pipeline has no operation 'load'."
@@ -790,7 +760,8 @@ def test_its_text_begins_with_pipeline_and_says_what_works_on_a_table(lakes):
     assert shown[1].startswith("  Pipeline(name: ") and shown[2].startswith("  load(name: ")
     names = [re.match(r"  (\w+)\(", line) for line in shown]
     listed = [m[1] for m in names if m]
-    assert sorted(listed) == sorted({*dir(lakes.pipeline)})  # each once
+    # each once, but for the one name that is an operation and a step
+    assert sorted(listed) == sorted([*{*dir(lakes.pipeline)}, "rename"])
     on_a_table = shown.index("on an Arrow table you hold, or without one a step for a pipeline:")
     alone = shown.index("steps for a pipeline alone:")
     place = {name: next(i for i, m in enumerate(names) if m and m[1] == name) for name in listed}

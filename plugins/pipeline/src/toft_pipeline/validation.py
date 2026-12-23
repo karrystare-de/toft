@@ -29,7 +29,15 @@ from toft.core.names import SEGMENT_HINT, is_segment
 from toft.core.params import Params, is_option_block
 from toft.core.params import parse as parse_params
 from toft.core.redact import holds_unmistakable_credential
-from toft_pipeline._common import MAX_DOCUMENT_BYTES, entries, inside, is_name, refused, too_big
+from toft_pipeline._common import (
+    MAX_DOCUMENT_BYTES,
+    entries,
+    inside,
+    is_name,
+    place_of,
+    refused,
+    too_big,
+)
 from toft_pipeline.ops import BANNED_ARGS, OPS, OVERRIDES, Columns, Op, OpKind, names_given
 
 if TYPE_CHECKING:
@@ -83,8 +91,7 @@ def expressions(op: Op, args: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
             yield f"`{name}`", value
         elif value is not None:
             for n, (key, text) in enumerate(entries(value), 1):
-                named = key is not None and is_name(key)
-                yield f"`{name}`, {f'`{key}`' if named else f'entry {n}'}", text
+                yield place_of(name, n, key), text
 
 
 def validate(document: PipelineDocument) -> None:
