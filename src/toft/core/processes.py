@@ -154,6 +154,12 @@ def _linux_started(pid: int) -> str | None:
 
 def _ps_started(pid: int) -> str | None:
     try:
+        os.kill(pid, 0)  # only looks: `ps` is a process each time, and most asked for are gone
+    except (ProcessLookupError, OverflowError):
+        return None
+    except PermissionError:  # another user's
+        pass
+    try:
         done = subprocess.run(
             ["ps", "-o", "stat=", "-o", "lstart=", "-p", str(pid)],
             capture_output=True,

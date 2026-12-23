@@ -75,6 +75,20 @@ def test_this_process_s_start_is_looked_up_once(monkeypatch):
     assert looked_up == [os.getpid()] * 2
 
 
+def test_a_process_that_is_gone_is_told_without_starting_another(monkeypatch):
+    """Run history asks of every process that left a run behind, and macOS' `ps` is a process
+    each time."""
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait(60)
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise AssertionError("started a process to look")
+
+    monkeypatch.setattr(subprocess, "run", refused)
+    assert processes.started_at(gone.pid) is None
+    assert processes.started_at(2**40) is None  # no pid of any process
+
+
 def test_no_process_runs_with_no_pid():
     assert processes.started_at(-1) is None and processes.started_at(0) is None
     assert processes.liveness(ProcessIdentity(-1, "a start")) is Liveness.GONE

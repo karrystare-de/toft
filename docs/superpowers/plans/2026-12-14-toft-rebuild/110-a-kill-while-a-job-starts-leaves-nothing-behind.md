@@ -87,6 +87,9 @@ main died before it resumed it. It runs nothing, ends never, and holds its temp 
   50 took 10 to 13 ms before and 13 to 32 ms now, 1000 with every column 85 to 122 ms and 88 to 115.
   With 2000 runs left `running`, `--status interrupted` took 309 to 327 ms and takes 160 to 193, the
   counts 217 to 236 ms and 96 to 110. The file is 9% larger.
+- On macOS a process's start is read from `ps` in UTC now, not in local time: the end of summer
+  time, or a journey, would make each run and job that still runs look gone. A process that is
+  gone is told without `ps`, so a long history stays quick to list.
 - Also from the review: a job begins though a virus scanner holds its new `unsent` for a moment (it
   was `JOB_NOT_BEGUN` at once; it is tried again for up to 2 s now, as a catalog's move is).
 - A job's run shows `interrupted` for the moment between its worker's end and main's own record of
