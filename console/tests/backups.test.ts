@@ -230,13 +230,25 @@ describe('restoring one', () => {
     held = true
     await page.press('Enter')
     await later(16_000)
-    expect(page.all('[role=alert]').map((said) => said.textContent).join()).toContain('LEVEL_BUSY')
+    expect(page.of('/storage/scopes').length).toBeGreaterThan(1) // asked meanwhile, and not answered
+    expect(page.all('[role=alert]')).toHaveLength(0) // its own restore is what it waits for: no error
+    expect(page.all('.note').map((note) => note.textContent)).toEqual([expect.stringMatching(/Restoring acme….*The pages of acme wait/)])
+    await page.click(page.the('.tabs a', 'Usage'))
+    await later(16_000)
+    expect(page.all('[role=alert]')).toHaveLength(0)
+    expect(page.all('.note').map((note) => note.textContent)).toEqual([expect.stringMatching(/Restoring acme….*The pages of acme wait/)])
+    await page.click(page.the('.tabs a', 'Backups'))
     held = false
     now = { ended: true, status: 'success', report: { name: 'x', replaced_level: 'y' }, errors: [] }
     for (let tries = 0; tries < 60 && !page.shown.includes('Restored acme'); tries += 1) await later(100)
     await later(500)
     expect(page.shown).toContain('Restored acme')
     expect(page.all('[role=alert]').map((said) => said.textContent)).toEqual([])
+  })
+  it('says so when a level it does not restore is busy', async () => {
+    const page = await open(AT, { ...listed(), [`${LEVEL}/storage/backups`]: () => refused(503, 'LEVEL_BUSY', 'another call still runs', 'Wait.') })
+    await later(500)
+    expect(page.all('[role=alert]').map((said) => said.textContent).join()).toContain('LEVEL_BUSY')
   })
   it('shows who is in its way, and a passphrase that is wrong', async () => {
     const issue = { code: 'LEVEL_IN_USE', message: 'job 01X runs', hint: 'Wait for it.' }

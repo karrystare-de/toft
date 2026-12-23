@@ -24,7 +24,7 @@ def edit(folder: Path, **changes) -> None:
 
 
 def skips(**changes) -> dict[str, list]:
-    return {"runtimes": [], "stores": [], "projects": [], **changes}
+    return {"runtimes": [], "stores": [], "projects": [], "lakes": [], **changes}
 
 
 @pytest.fixture

@@ -81,7 +81,7 @@ function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
       <KeyButton keys="Alt+P" :unavailable="cannot" @press="ask('prune', `Prune backups of ${name}`)">Prune…</KeyButton>
       <KeyButton keys="Alt+B" look="main" :unavailable="cannot" @press="ask('create', `Back up ${name} now`)">Back up now</KeyButton>
     </div>
-    <p v-if="going" class="note" role="status">{{ going }}<template v-if="underWay.get(level)?.what === 'backup.restore'"> The pages of {{ name }} wait until it is done; the other levels go on.</template></p>
+    <p v-if="going && underWay.get(level)?.what !== 'backup.restore'" class="note" role="status">{{ going }}</p>
     <div v-if="rows.length" class="scroll">
       <table class="backups" :aria-label="`Backups of ${name}`">
         <thead>

@@ -7,6 +7,7 @@ is set aside, never deleted."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import Issue, Status
@@ -30,6 +31,17 @@ from toft_backup.params import RestoreParams, TakeSecretParams
 SECRETS, SETTINGS = "vault.restore_secrets", "tenant.restore_settings"
 
 
+@dataclass(frozen=True)
+class Checked:
+    """A backup that can be restored: the passphrase that opens its `secrets` (None without a
+    vault), and its settings."""
+
+    backup: Backup
+    passphrase: str
+    secrets: bytes | None
+    settings: bytes
+
+
 class Restore(BackupHandler):
     """Put the level back as a backup has it: its catalogs, files, secrets and settings.
 
@@ -45,7 +57,9 @@ class Restore(BackupHandler):
     params_cls = RestoreParams
     safety_tier = "S2"
     needs_level_alone = True
-    history_keys = ("name", "replaced", "catalogs", "files", "secrets", "size", "dry_run")
+    history_keys = (
+        "name", "replaced", "replaced_level", "catalogs", "files", "secrets", "size", "dry_run",
+    )  # fmt: skip
 
     def on_handle(self, request: Request[RestoreParams]) -> Outcome:
         p = request.params
@@ -72,7 +86,7 @@ class Restore(BackupHandler):
             known = (*self.of_backup(backup), *_unchecked(backup))
             kept = _kept(stay, backup.name, restored=False)
             return Outcome(report=report, warnings=(*busy, *known, *gone, *kept))
-        return self.restore(request, level, backup, passphrase, blob, settings, report)
+        return self.restore(request, level, Checked(backup, passphrase, blob, settings), report)
 
     def report(self, backup: Backup, level: Level, *, dry_run: bool) -> dict[str, Any]:
         m = backup.manifest
@@ -121,15 +135,13 @@ class Restore(BackupHandler):
         self,
         request: Request[RestoreParams],
         level: Level,
-        backup: Backup,
-        passphrase: str,
-        blob: bytes | None,
-        settings: bytes,
+        checked: Checked,
         report: dict[str, Any],
     ) -> Outcome:
         """Stage the backup, close the level, set aside what it is now, swap, put the settings
         and secrets back, and read through what was set aside. An error before the swap leaves
         the level as it was."""
+        backup, passphrase = checked.backup, checked.passphrase
         classes, skips = self.classes(), self.skips()
         size = backup.manifest.bytes + level.measure(skips).bytes
         progress, unchecked = Progress(size), _unchecked(backup)
@@ -146,8 +158,8 @@ class Restore(BackupHandler):
             aside = level.set_aside(swap, holds, now())
             unread = carry_over(swap.catalogs, swap.today, classes)
             swap.swap(holds.skips.stores)
-            gone, refused = self.put_settings_back(settings)
-            secrets, problems = self.put_secrets_back(blob, holds.secrets, passphrase)
+            gone, refused = self.put_settings_back(checked.settings)
+            secrets, problems = self.put_secrets_back(checked.secrets, holds.secrets, passphrase)
             problems = [*refused, *problems]
             if problems:
                 swap.stop()

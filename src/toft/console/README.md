@@ -196,7 +196,7 @@ as open until they expire, or until **Finish now**.
   shows as *replaced by a restore*, and **Delete…** is there when you don't need it any more. How
   far a copy is shows while it runs, also when you left the page and came back. A restore needs the
   level to itself: close its notebooks and wait for its jobs first. The console steps aside by
-  itself, so the level's pages wait until it is done. See
+  itself, so the level's pages wait until it is done, and each says how far it is. See
   [toft-backup](../../../plugins/backup/README.md).
 - **In an archived tenant** nothing can be changed. The pages say so with the command that ends it
   (`toft tenant unarchive NAME`), and offer no command that it would refuse.

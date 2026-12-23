@@ -9,9 +9,7 @@ from dataclasses import dataclass
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import HandlerContext, Request
-from toft_backup.base import waiting_jobs
-
-SHOWN = 5
+from toft_backup.base import shortened, waiting_jobs
 
 
 @dataclass(frozen=True)
@@ -35,13 +33,12 @@ def holders(context: HandlerContext, request: Request) -> list[Holder]:
 
 def in_use(found: list[Holder]) -> HandlerError:
     """LEVEL_IN_USE, naming each holder and what ends it."""
-    what = "; ".join(h.what for h in found[:SHOWN])
-    more = f"; and {len(found) - SHOWN} more" if len(found) > SHOWN else ""
+    what = shortened([h.what for h in found], len(found))
     fixes = " ".join(dict.fromkeys(h.fix for h in found))
     return HandlerError(
         ErrorCategory.CONFLICT,
         "LEVEL_IN_USE",
-        f"a level is restored while nobody else has it open, and it is: {what}{more}",
+        f"a level is restored while nobody else has it open, and it is: {what}",
         f"{fixes} Then restore again.",
     )
 

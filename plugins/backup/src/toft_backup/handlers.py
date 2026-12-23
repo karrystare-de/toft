@@ -18,9 +18,11 @@ from toft_backup.base import (
     line,
     needed,
     now,
+    shortened,
     sized,
     skips_of,
 )
+from toft_backup.configs import BackupConfig
 from toft_backup.params import CreateParams, DeleteParams, PruneParams
 
 LIST = "toft backup list"
@@ -31,7 +33,7 @@ class Create(BackupHandler):
 
     Its settings (the promote word list) are in it too. What toft or a project's own tools make
     again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,
-    .venv, node_modules and __pycache__."""
+    .venv, node_modules and __pycache__. What is in the trash is left out too."""
 
     name = "backup.create"
     params_cls = CreateParams
@@ -58,6 +60,7 @@ class Create(BackupHandler):
                 "runtimes": sorted(skips.runtimes),
                 "package_stores": sorted(skips.stores),
                 "rebuilt": measured.files.skipped[:SHOWN],
+                "trash": self.in_trash(),
             },
         }
         if p.dry_run:
@@ -133,9 +136,24 @@ class List(BackupHandler):
                     for u in unreadable]  # fmt: skip
         return Outcome(
             report=report,
-            warnings=(*warnings, *not_finished(level)),
+            warnings=(*warnings, *not_there(level, self.config), *not_finished(level)),
             metrics={"backups": len(backups)},
         )
+
+
+def not_there(level: Level, config: BackupConfig) -> tuple[Issue, ...]:
+    """BACKUPS_NOT_THERE: the folder that was chosen for the backups is not there, which is no
+    sign that there are none."""
+    if level.is_there() or not config.is_chosen:
+        return ()
+    return (
+        Issue(
+            "BACKUPS_NOT_THERE",
+            "the folder that backups go to is not there, so none in it can be seen",
+            "Connect its drive, or choose another folder with TOFT_BACKUP_DIR. When no backup was "
+            "made in it yet, the first one makes it: toft backup create",
+        ),
+    )
 
 
 def not_finished(level: Level) -> tuple[Issue, ...]:
@@ -143,12 +161,20 @@ def not_finished(level: Level) -> tuple[Issue, ...]:
     name = level.unfinished()
     if name is None:
         return ()
+    if level.has(name):
+        fix = f"Run it again, which puts them back: toft backup restore {name}"
+    else:
+        fix = (
+            "Its backup is gone. toft vault doctor names each profile whose secret is missing, and "
+            "how to set it. A restore of any other backup (toft backup list) that ends well ends "
+            "this too."
+        )
     return (
         Issue(
             "RESTORE_UNFINISHED",
             "the last restore ended before the level's secrets were all back in the keyring, and "
             "its settings in the tenant list",
-            f"Run it again, which puts them back: toft backup restore {name}",
+            fix,
         ),
     )
 
@@ -194,7 +220,7 @@ class Prune(BackupHandler):
         return Outcome(
             status=Status.PARTIAL if errors else Status.SUCCESS,
             report=report,
-            warnings=_spared(pruning.spared),
+            warnings=(*not_there(level, self.config), *_spared(pruning.spared)),
             errors=tuple(errors),
         )
 
@@ -202,12 +228,11 @@ class Prune(BackupHandler):
 def _spared(spared: Sequence[Spared]) -> tuple[Issue, ...]:
     if not spared:
         return ()
-    named = "; ".join(f"{one.name}: {one.why}" for one in spared[:SHOWN])
-    more = f"; and {len(spared) - SHOWN} more" if len(spared) > SHOWN else ""
+    named = shortened([f"{one.name}: {one.why}" for one in spared], len(spared))
     return (
         Issue(
             "BACKUP_SPARED",
-            f"{len(spared)} backup(s) are neither counted nor deleted: {named}{more}",
+            f"{len(spared)} backup(s) are neither counted nor deleted: {named}",
             "Run a restore that has not ended again, and set the computer's clock right. To delete "
             "one that you need no more: toft backup delete NAME",
         ),

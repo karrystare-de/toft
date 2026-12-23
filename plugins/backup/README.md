@@ -112,7 +112,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   stays, for both homes, and `SECRET_KEPT` names its profile and the command that takes the backup's
   instead: `toft backup take-secret NAME PROFILE`. A dry run with the passphrase says so before.
 - **Secrets** go back into the keyring under their profiles' ids. The report names those of no
-  profile (`no_profile`) and the profiles left without one (`needs_secret`; `toft vault edit
+  profile (`no_profile`) and the profiles left without one (`without_secret`; `toft vault edit
   NAME --secret -` gives it again). When the keyring refuses one, the call is `partial`
   (`RESTORE_UNFINISHED` until you run it again). A profile made after the backup leaves its
   keyring entry behind, as the replaced level still needs it. Deleting that level does not
@@ -121,7 +121,12 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   make the tenant with the same name, and restore. A backup made elsewhere shows as `elsewhere`,
   and `prune` leaves it to the machine that made it. One made by a newer toft is
   `BACKUP_TOO_NEW`; an older one's catalogs are brought up to date.
-- **`toft backup doctor`** (part of `toft doctor`) finds a folder that is no place for backups, a
+- **Limits.** A file that a program changes through a memory mapping (some databases do) can be
+  copied half old and half new, and nothing tells: close such a program first. Windows' hidden and
+  system attributes, permissions and alternate data streams (the "from the internet" mark) are not
+  kept; the time of the last change is.
+- **`toft backup doctor`** (part of `toft doctor`) finds a folder that is no place for backups or
+  is not there though the level was backed up (`BACKUPS_NOT_THERE`; `list` and `prune` say it too), a
   restore whose secrets are not all back, a backup that can't be read, and what a backup that
   was cut short left behind (`BACKUP_LEFTOVER`: the next `create` or `prune` removes it).
 
@@ -138,6 +143,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |
 | `SECRET_KEPT` | The keyring has another secret for the profile, and no copy of it: it stays. The hint has the command that takes the backup's. |
 | `BACKUP_IN_USE` | A program has a file of the backup open, or another toft call makes, restores or deletes it: wait for it, or close the program, then try again. |
+| `BACKUPS_NOT_THERE` | The folder you chose for backups is not there: connect its drive. Before the first backup it means nothing. |
 | `BACKUP_NEEDED` | The restore of this backup ended before every secret was back: run it again, then delete the backup. |
 | `BACKUP_SPARED` | `prune` left a backup that a restore needs, that is being made, or that is dated in the future, as a wrong clock dated it. `toft backup delete NAME` deletes one of the last kind. |
 | `CATALOG_OF_NO_MODULE` | The backup has a plugin's catalog, and the plugin isn't installed. It is back; install the plugin to use it. |

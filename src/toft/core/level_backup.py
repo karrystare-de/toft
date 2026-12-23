@@ -94,7 +94,8 @@ RESTORE_ROOM = ("the backup beside the level", "TOFT_HOME")
 _TIME = r"\d{4}-\d{2}-\d{2}T\d{4}"
 _LEVEL = r"[a-z0-9][a-z0-9_-]{0,99}"
 _NAME = re.compile(rf"{_LEVEL}-{_TIME}(-\d{{1,4}})?")  # a backup's name
-_ASIDE = re.compile(rf"{_LEVEL}-{_TIME}-replaced(-\d{{1,4}})?")  # a replaced level's
+_ASIDE = re.compile(rf"{_LEVEL}-{_TIME}-{REPLACED}(-\d{{1,4}})?")  # a replaced level's
+_ANY = rf"-{_TIME}(-{REPLACED})?(-\d{{1,4}})?"  # either's, after the name of its level
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -186,7 +187,7 @@ class Manifest:
             raise _unreadable() from None
 
 
-_SKIPS = ("runtimes", "stores", "projects")
+_SKIPS = ("runtimes", "stores", "projects", "lakes")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
@@ -341,6 +342,14 @@ class Level:
 
     # -- finding -----------------------------------------------------------------------------
 
+    def is_there(self) -> bool:
+        """Whether the folder that backups go to is there: a drive may be taken out."""
+        return self.place.is_dir()
+
+    def has_drive(self) -> bool:
+        """Whether the drive of that folder is there, as far as its path tells."""
+        return Path(self.place.anchor).is_dir()
+
     def found(self) -> tuple[list[Backup], list[Unreadable]]:
         """The level's backups, newest first, and the folders that should be one and can't be
         read. A folder of another level's backup, or of anything else, is none of them."""
@@ -385,6 +394,10 @@ class Level:
                 "Run it at that level: --tenant NAME, or no tenant for personal.",
             )
         return Backup(name, folder, manifest)
+
+    def has(self, name: str) -> bool:
+        """Whether a backup of this name is there, good or not."""
+        return self._folder(name) is not None
 
     def _folder(self, name: str) -> Path | None:
         if _ASIDE.fullmatch(name):
@@ -635,7 +648,7 @@ class Level:
         # nothing is left out of a folder that is moved whole; `seal` says what is of its restore
         manifest = replace(manifest, replaced=True, left_out=(), left_out_count=0)
         taken = {f.name for f in replaced(self.root)}
-        names = _numbered(f"{self.name}-{moment.astimezone():%Y-%m-%dT%H%M}-replaced")
+        names = _numbered(f"{self.name}-{moment.astimezone():%Y-%m-%dT%H%M}-{REPLACED}")
         name = next(n for n in names if n not in taken)
         files = {MANIFEST: manifest.text(), SETTINGS: holds.settings}
         if holds.secrets:
@@ -719,8 +732,8 @@ class Level:
         """Remove what killed processes left; the names of what went. The files of their locks go
         too, unnamed: they hold nothing."""
         gone = [folder.name for folder, gone in self._dead(remove=True) if gone]
-        name = rf"{re.escape(self.name)}-{_TIME}(-replaced)?(-\d{{1,4}})?"
-        own = re.compile(rf"({re.escape(MAKING)}|{re.escape(USING)}){name}{re.escape(LOCK)}")
+        kinds = f"{re.escape(MAKING)}|{re.escape(USING)}"
+        own = re.compile(rf"({kinds}){re.escape(self.name)}{_ANY}{re.escape(LOCK)}")
         for parent in (self.place, self.root / REPLACED):
             for path in parent.glob(f".*{LOCK}") if parent.is_dir() else ():
                 if own.fullmatch(path.name):
@@ -732,10 +745,8 @@ class Level:
     def _dead(self, *, remove: bool) -> Iterator[tuple[Path, bool]]:
         """Each folder nobody works on any more, and whether it went. One that is being made
         is held by a lock; one that is being deleted has nothing anyone needs."""
-        own = re.compile(
-            rf"({re.escape(MAKING)}|{re.escape(DELETING)}){re.escape(self.name)}-{_TIME}"
-            r"(-replaced)?(-\d{1,4})?"
-        )
+        kinds = f"{re.escape(MAKING)}|{re.escape(DELETING)}"
+        own = re.compile(rf"({kinds}){re.escape(self.name)}{_ANY}")
         for parent in (self.place, self.root / REPLACED):
             for name in _folders(parent):
                 if not own.fullmatch(name):

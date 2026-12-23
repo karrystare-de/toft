@@ -76,7 +76,7 @@ const PLANS: Record<string, (report: Report) => Plan> = {
         ...listed('runtimes, but for each runtime.toml', skips.runtimes),
         ...listed('the package store', skips.package_stores),
         ...listed('folders that tools make again', skips.rebuilt),
-        'temp scopes and the trash',
+        n(skips.trash) ? `temp scopes, and ${count(n(skips.trash), 'thing')} in the trash` : 'temp scopes and the trash',
       ]],
       some: true,
     }

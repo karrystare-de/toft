@@ -407,3 +407,51 @@ def test_personal_is_a_level_like_another(filled):
         ok(restore(personal, name))
         assert ok(personal.dispatch("lookups.get", name="mine"))["value"] == "1"
         assert isinstance(personal.context, TenantContext)
+
+
+def test_run_history_keeps_where_the_level_as_it_was_went(filled, name):
+    result = restore(filled, name)
+    aside = ok(result)["replaced_level"]
+    run = ok(filled.dispatch("runs.show", run_id=result.run_id))
+    assert run["result"]["report"]["replaced_level"] == aside
+
+
+def test_a_note_of_a_restore_whose_backup_is_gone_says_what_still_helps(
+    filled, name, monkeypatch, secrets
+):
+    """The backup was deleted by hand, in a file manager."""
+
+    def refuse(*_):
+        raise HandlerError(ErrorCategory.RESOURCE, "KEYRING_UNAVAILABLE", "locked", "Unlock it.")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(MemorySecrets, "set", refuse)
+        aside = restore(filled, name).report["replaced_level"]
+    shutil.rmtree(place() / name)
+    (warning,) = filled.dispatch("backup.doctor").warnings
+    assert warning.code == "RESTORE_UNFINISHED"
+    assert f"toft backup restore {name}" not in warning.hint
+    for command in ("toft vault doctor", "toft backup list"):
+        assert command in warning.hint
+    ok(restore(filled, aside))  # as it says: any restore that ends well
+    assert filled.dispatch("backup.doctor").warnings == ()
+
+
+def test_a_scope_trashed_since_the_backup_is_taken_out_as_the_hints_say(filled, name):
+    """It is the very scope that the restore brought back, as it was later."""
+    write("files/raw/one.txt", b"NEWEST")
+    trash_id = ok(filled.dispatch("storage.trash", scope="raw"))["trash_id"]
+    ok(restore(filled, name))
+    for params in ({}, {"as_": "other"}):
+        error = failed(
+            filled.dispatch("storage.restore", trash_id=trash_id, **params), "RESTORE_CONFLICT"
+        )
+        assert "--as" not in error.hint
+        assert "toft storage trash raw" in error.hint
+        assert f"toft storage restore {trash_id}" in error.hint
+    ok(filled.dispatch("storage.rename", scope="raw", new="moved"))
+    error = failed(filled.dispatch("storage.restore", trash_id=trash_id), "RESTORE_CONFLICT")
+    assert "toft storage trash moved" in error.hint
+    ok(filled.dispatch("storage.trash", scope="moved"))
+    ok(filled.dispatch("storage.restore", trash_id=trash_id))
+    assert (level() / "files/raw/one.txt").read_bytes() == b"NEWEST"

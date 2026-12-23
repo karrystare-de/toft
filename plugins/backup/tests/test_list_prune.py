@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 
@@ -197,3 +198,53 @@ def test_one_in_use_stays_whole_and_the_others_go(s):
     assert result.status is Status.PARTIAL
     assert [e.code for e in result.errors] == ["BACKUP_IN_USE"]
     assert tree(place() / held) == before and not (place() / gone).exists()
+
+
+# -- the folder that is not there -----------------------------------------------------------------
+
+
+@pytest.fixture
+def nowhere(tmp_path) -> str:
+    """A folder on a drive that is not there (a USB disk that was taken out)."""
+    if sys.platform != "win32":
+        return str(tmp_path / "media/disk/backups")
+    drive = next(c for c in "QRSTUVWXYZ" if not os.path.exists(f"{c}:\\"))
+    return f"{drive}:\\toft backups"
+
+
+@pytest.mark.parametrize("chosen", ["by its variable", "in its config"])
+def test_a_folder_that_is_not_there_is_told(secrets, monkeypatch, nowhere, chosen):
+    config = {}
+    if chosen == "in its config":
+        config["backup"] = BackupConfig(dir=nowhere)
+    else:
+        monkeypatch.setenv("TOFT_BACKUP_DIR", nowhere)
+    with session(secrets=secrets, **config) as s:
+        ops = (
+            "backup.list",
+            "backup.prune",
+            *(["backup.doctor"] if sys.platform == "win32" else []),
+        )
+        for op in ops:  # only Windows' paths tell that the drive is gone
+            result = s.dispatch(op)
+            assert result.status is Status.SUCCESS
+            (warning,) = result.warnings
+            assert warning.code == "BACKUPS_NOT_THERE" and nowhere not in warning.message, op
+            assert "TOFT_BACKUP_DIR" in warning.hint and "toft backup create" in warning.hint
+
+
+def test_the_doctor_misses_the_folder_only_once_a_backup_was_made(s):
+    assert not place().exists() and s.dispatch("backup.doctor").warnings == ()
+    back_up(s)
+    place().rename(place().with_name("taken out"))
+    (warning,) = s.dispatch("backup.doctor").warnings
+    assert warning.code == "BACKUPS_NOT_THERE"
+
+
+def test_the_folder_nobody_chose_is_not_missed(secrets, monkeypatch, tmp_path):
+    """A new user has made no backup yet: nothing is wrong."""
+    monkeypatch.delenv("TOFT_BACKUP_DIR")
+    for home in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(home, str(tmp_path / "home of nobody"))
+    with session(secrets=secrets) as s:
+        assert s.dispatch("backup.list").warnings == s.dispatch("backup.doctor").warnings == ()

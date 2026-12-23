@@ -38,3 +38,9 @@ class BackupConfig(ModuleConfig):
     def __post_init__(self) -> None:
         super().__post_init__()
         at_least(self, "keep_last", 1)
+
+    @property
+    def is_chosen(self) -> bool:
+        """Whether somebody chose `dir`: until the first backup the default may well not be
+        there."""
+        return bool(os.environ.get(DIR_VARIABLE)) or self.dir != BackupConfig().dir

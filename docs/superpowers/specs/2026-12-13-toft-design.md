@@ -6667,6 +6667,9 @@ can, otherwise in their own runtime.
   three times at most. A table that others go on writing to is whole all the same, without their
   later versions. A log that can't be read this way (a checkpoint of Delta's second kind whose
   commits were cleaned up, a damaged one) is copied as files like any other.
+- **What is left out on purpose is said:** `create` counts what is in the trash, and names the
+  folders that are made again, toft's locks in a lake (`toft.locks`) among them. Whoever writes to
+  a table holds those: they would only make a backup not whole.
 - **What can't be copied is named, and the backup says so.** A link or a junction (never
   followed), a file another program locks, one that moves or changes in each round: each is
   a `BACKUP_LEFT_OUT` warning, the call is `partial`, and the manifest keeps the list, so
@@ -6834,6 +6837,10 @@ whatever ends it.
   list is `CHANGED_SINCE`, and the replaced level has a copy.
 - **The passphrase of a dry run** is optional: what is there can be listed without it. One that
   is given is tried, so a wrong one is found before the restore.
+- **A folder for backups that is not there** (its drive was taken out) is told by `list` and
+  `prune` (`BACKUPS_NOT_THERE`), as an empty list would say that there are none. The first backup
+  makes the folder, so the doctor misses it only when its drive is gone or run history has a backup
+  of the level. The default folder, which nobody chose, is told by none of them.
 - **On another machine** nothing differs: the profiles come back with their ids, and the
   secrets under them. Runtimes are rebuilt from `runtime.toml` when they are next used.
 - **A power cut** is not a kill: a backup's catalogs, secrets, settings, list of files and
@@ -6869,7 +6876,8 @@ whatever ends it.
   it again half way. The call is made by the level's one thread instead, sizes that are being
   counted there are dropped, and what else is asked of the level is `LEVEL_BUSY` after two
   seconds, not thirty: a browser has six connections to a site, and the other levels need them.
-  How the restore goes is answered without the session.
+  How the restore goes is answered without the session: the page that started it says so on every
+  page of the level, and there its own wait is no error.
 - **What a closing page left** *(ticket 111)* is in the console's memory while the level is
   busy, and is tried again in a session of its own. In a restore that would be in the way, or
   the text would be kept in the level that is replaced a moment later. So a call that has the

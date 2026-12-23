@@ -36,7 +36,7 @@ from urllib.parse import unquote
 from toft.core import catalog
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.names import is_segment
-from toft.core.paths import held_open, make_private_folder, while_held
+from toft.core.paths import LAKE_LOCKS, held_open, make_private_folder, while_held
 from toft.core.scoped_paths import final_path_of_file, long_form, open_shared, same_path
 
 CHUNK = 1024 * 1024
@@ -326,12 +326,14 @@ def carry_over(folder: Path, today: Path, classes: Classes) -> list[str]:
 @dataclass(frozen=True, kw_only=True)
 class Skips:
     """The scopes a copy treats apart, each by its name (its folder under `files/`): of a
-    runtime only `runtime.toml` is copied; of the package store its folder alone; and of a
-    project all but what its own tools make again (`REBUILT`), at any depth."""
+    runtime only `runtime.toml` is copied; of the package store its folder alone; of a project all
+    but what its own tools make again (`REBUILT`), at any depth; and of a lake all but toft's
+    locks, which whoever writes to a table holds."""
 
     runtimes: frozenset[str] = frozenset()
     stores: frozenset[str] = frozenset()
     projects: frozenset[str] = frozenset()
+    lakes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -430,6 +432,7 @@ def _entries(
     except OSError as exc:
         yield LeftOut(prefix.rstrip("/"), f"its folder can't be read ({type(exc).__name__})")
         return
+    locks = {f"{lake}/{LAKE_LOCKS}" for lake in skips.lakes}
     for entry in entries:
         name = prefix + entry.name
         if entry.is_symlink() or entry.is_junction():
@@ -441,7 +444,7 @@ def _entries(
             elif name in skips.runtimes:
                 yield _Folder(name)
                 yield from _runtime(entry.path, name)
-            elif project and entry.name in REBUILT:
+            elif (project and entry.name in REBUILT) or name in locks:
                 yield _Skipped(name)
             else:
                 yield _Folder(name)

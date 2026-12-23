@@ -13,7 +13,7 @@ from contextlib import closing
 import pytest
 
 from toft.contracts import Status
-from toft.core import level_backup, level_copy
+from toft.core import level_backup, level_copy, locks
 from toft.core.tenant import toft_home
 from toft.runs.catalog import RunCatalog
 from toft.testing import add_profile
@@ -293,3 +293,29 @@ def test_an_archived_level_can_be_listed_and_not_changed(filled):
 
 def test_everything_runs_in_main():
     assert {h.runs_in for h in MODULE.handlers} == {"main"}
+
+
+def test_what_is_in_the_trash_is_said_to_be_left_out(filled):
+    ok(filled.dispatch("storage.trash", scope="raw", path="one.txt"))
+    for params in ({"dry_run": True}, {"passphrase": PASSPHRASE}):
+        report = ok(filled.dispatch("backup.create", **params))
+        assert report["skips"]["trash"] == 1 and report["whole"] is True
+
+
+def test_a_lake_s_locks_are_no_part_of_its_backup(filled):
+    """toft's own, and held by whoever writes to a table: no reason for a backup not to be
+    whole."""
+    ok(filled.dispatch("storage.create", scope="lake", kind="lake"))
+    held = write("files/lake/toft.locks/orders/write.lock", b"")
+    own = write("files/raw/toft.locks/notes.txt", b"a folder of the owner's own")
+    lock = locks.try_lock(held)
+    assert lock is not None
+    try:
+        planned = ok(filled.dispatch("backup.create", dry_run=True))
+        name = back_up(filled)
+    finally:
+        locks.unlock(lock)
+    assert planned["whole"] is True
+    copy = place() / name / "files"
+    assert (copy / "lake/lake.toml").is_file() and not (copy / "lake/toft.locks").exists()
+    assert (copy / own.relative_to(level() / "files")).is_file()

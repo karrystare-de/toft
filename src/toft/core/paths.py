@@ -35,6 +35,7 @@ OWN_AREAS = (CATALOGS, FILES, TEMP)
 # and what file browsers leave in any folder. Storage writes the first; the dataset doctor
 # knows them all, and a plugin may not import storage.
 LAKE_TOML = "lake.toml"
+LAKE_LOCKS = "toft.locks"  # in a lake's folder: a folder for each table that was written
 OS_LITTER = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
 # outside: not under TOFT_HOME; above: holds TOFT_HOME; home: in TOFT_HOME but in no

@@ -1599,7 +1599,7 @@
       "name": "backup.create",
       "usage": "toft backup create",
       "help": "Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.",
-      "about": "Its settings (the promote word list) are in it too. What toft or a project's own tools make\nagain is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,\n.venv, node_modules and __pycache__.",
+      "about": "Its settings (the promote word list) are in it too. What toft or a project's own tools make\nagain is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,\n.venv, node_modules and __pycache__. What is in the trash is left out too.",
       "tier": "S1",
       "does": "changes",
       "in": "main",
@@ -2965,7 +2965,8 @@
           "skips": {
             "runtimes": [],
             "package_stores": [],
-            "rebuilt": []
+            "rebuilt": [],
+            "trash": 0
           },
           "secrets": 0,
           "whole": true
@@ -3072,7 +3073,8 @@
           "skips": {
             "runtimes": [],
             "package_stores": [],
-            "rebuilt": []
+            "rebuilt": [],
+            "trash": 0
           },
           "secrets": 0,
           "whole": true

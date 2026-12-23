@@ -47,6 +47,10 @@ class BackupHandler(Handler):
             found.setdefault(scope["kind"], []).append(scope["name"])
         return found
 
+    def in_trash(self) -> int:
+        """How many things are in the level's trash, which no backup copies."""
+        return len(self.context.read("storage.trash_list").report["trash"])
+
     def with_secret(self) -> tuple[str, ...]:
         """The names of the profiles that have a secret."""
         profiles = self.context.read("vault.list").report["profiles"]
@@ -101,6 +105,7 @@ def skips_of(scopes: Mapping[str, Sequence[str]]) -> Skips:
         runtimes=frozenset(scopes.get("runtime", ())),
         stores=frozenset(scopes.get("store", ())),
         projects=frozenset(scopes.get("project", ())),
+        lakes=frozenset(scopes.get("lake", ())),
     )
 
 
@@ -176,5 +181,9 @@ def refuse_lacking(backup: Backup) -> None:
 
 
 def _named(left: Sequence[LeftOut], count: int) -> str:
-    named = "; ".join(f"{one.path}: {one.why}" for one in left[:SHOWN])
-    return named + (f"; and {count - SHOWN} more" if count > SHOWN else "")
+    return shortened([f"{one.path}: {one.why}" for one in left], count)
+
+
+def shortened(names: Sequence[str], count: int) -> str:
+    """`a; b; and 3 more`: the first SHOWN of `names`, which are `count` in all."""
+    return "; ".join(names[:SHOWN]) + (f"; and {count - SHOWN} more" if count > SHOWN else "")
