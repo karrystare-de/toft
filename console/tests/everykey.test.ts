@@ -90,7 +90,11 @@ async function all(address: string, answers: Answers) {
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
 
-it.each(addresses)('$address: every button shows its key, and no key is twice', async ({ path, address, answers }) => {
+const [, letters = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
+const LETTERS = [...letters.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()
+const isLetter = (key: string) => /^[A-Z]$/.test(key)
+
+it.each(addresses)('$address: every button shows its key, no key is twice, and a letter alone is one the README names', async ({ path, address, answers }) => {
   const built = SCREENS.some((screen) => screen.pages?.some((page) => page.path === path))
   expect(!built || path in SAMPLES, `give ${path} its line in SAMPLES`).toBe(true)
   const page = await all(address, answers)
@@ -99,20 +103,21 @@ it.each(addresses)('$address: every button shows its key, and no key is twice', 
   for (const button of buttons) expect(button.querySelector('kbd'), button.textContent ?? '').not.toBeNull()
   const keys = keysOf(page)
   expect(keys.filter((key, at) => keys.indexOf(key) < at)).toEqual([])
+  expect(keys.filter((key) => isLetter(key) && !LETTERS.includes(key))).toEqual([])
   // a switch says whether it is on; nothing else sounds like one
   const switches = page.all('button[aria-pressed]').map((button) => (button.textContent ?? '').replace(/(Alt|Enter).*$|F$/, '').trim())
   expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*)$/.test(name))).toEqual([])
 })
 
-it('a letter alone is for what the README says, and nothing else', async () => {
-  const [, said = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/g, ' ')) ?? []
-  const allowed = [...said.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()
-  const used = new Set<string>()
-  for (const { address, answers } of addresses) {
-    for (const key of keysOf(await all(address, answers))) if (/^[A-Z]$/.test(key)) used.add(key)
+it('each letter alone that the README names is on a page', async () => {
+  expect(LETTERS.length).toBeGreaterThan(0)
+  const missing = new Set(LETTERS)
+  for (const { address, answers } of addresses.filter(({ path }) => path && path in SAMPLES)) {
+    for (const key of keysOf(await all(address, answers))) missing.delete(key)
     close()
+    if (!missing.size) return // each page is opened above already: no more of them than it takes
   }
-  expect([...used].sort()).toEqual(allowed)
+  expect([...missing]).toEqual([])
 })
 
 it('the keys the README says the shell takes are those it takes', async () => {
