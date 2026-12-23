@@ -1,24 +1,24 @@
 """Run history: one row per recorded run in the tenant's `catalogs/runs.sqlite`, and the log
 of each call (what it wrote to stderr) beside it.
 
-A row is written as `running` when the run starts and updated when it ends. A process that
-dies mid-run leaves `running` behind; readers show such a row as `interrupted` once its
-process (`pid`) is gone, or once its session is finished (`end_session` gives it an end
-and a failed result contract, INTERRUPTED). Params arrive sanitized and results as history
-keeps them (the handler's `history_keys`, every issue redacted) from the Dispatcher, and so
-does the log: redacted and cut to its end. Logs older than `RunsConfig.keep_log_days` are
-pruned whenever a new one is kept; the run's row stays."""
+A row is written as `running` when the run starts and updated when it ends. A process that dies
+mid-run leaves `running` behind; readers show such a row as `interrupted` once its process
+(`pid` and `process_started`: a pid is used again) is gone, or once its session is finished
+(`end_session` gives it an end and a failed result contract, INTERRUPTED). Params arrive
+sanitized and results as history keeps them (the handler's `history_keys`, every issue
+redacted) from the Dispatcher, and so does the log: redacted and cut to its end. Logs older
+than `RunsConfig.keep_log_days` are pruned whenever a new one is kept; the run's row stays."""
 
 from __future__ import annotations
 
 import json
 import os
-import sys
+import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Protocol, get_args
 
 from toft.contracts import ExecutionResult
 from toft.core.ages import stamp
@@ -26,6 +26,7 @@ from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import other_types
+from toft.core.processes import Liveness, ProcessIdentity, liveness, own_start
 from toft.dispatch import Level, OpenedBy, RunLog, RunStart, failed_result
 
 # A run's status as readers show it. A row stores every one but `interrupted`: a `running`
@@ -34,7 +35,7 @@ RunStatus = Literal["running", "interrupted", "success", "partial", "failed", "c
 STATUSES: tuple[str, ...] = get_args(RunStatus)
 RUNNING, INTERRUPTED, CANCELLED = "running", "interrupted", "cancelled"
 STORED = tuple(s for s in STATUSES if s != INTERRUPTED)
-LIVE = (RUNNING, INTERRUPTED)  # both stored as `running`; told apart by the pid
+LIVE = (RUNNING, INTERRUPTED)  # both stored as `running`; told apart by the process
 LEVELS: tuple[str, ...] = get_args(Level)
 
 
@@ -110,6 +111,14 @@ MIGRATIONS = (
         saved_at TEXT NOT NULL
     )
     """,
+    # when the run's process started, beside its pid, which Windows gives to another process
+    # within seconds (NULL: a run kept before this, told by its pid alone)
+    """
+    ALTER TABLE runs ADD COLUMN process_started TEXT;
+    DROP INDEX runs_told_apart;
+    CREATE INDEX runs_told_apart ON runs (parent_run_id, status, module, environment,
+        runtime, opened_by, pid, process_started, finished_at, started_at)
+    """,
 )
 
 
@@ -177,6 +186,7 @@ class RunRow:
     handed_by: str | None
     rerun_of: str | None
     other_types_json: str | None
+    process_started: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -316,8 +326,9 @@ class RunHistory:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
-                "params_json, opened_by, notebook, handed_by, rerun_of, other_types_json) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "params_json, opened_by, notebook, handed_by, rerun_of, other_types_json, "
+                "process_started) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO NOTHING",  # a runtime's run, imported before a crash
                 (
                     run.run_id,
@@ -339,6 +350,7 @@ class RunHistory:
                     run.handed_by,
                     making.rerun_of if making is not None else None,
                     json.dumps(other) if (other := other_types(run.params)) else None,
+                    own_start(),
                 ),
             )
         if making is not None:
@@ -443,17 +455,33 @@ def _log_known(cat: RunCatalog, run_id: str) -> bool:
     return bool(cat.execute(known, (run_id,)))
 
 
-def status_of(row: RunRow) -> str:
+class Stored(Protocol):
+    """What a stored status is told by: a run's row, or a group of them."""
+
+    @property
+    def status(self) -> str: ...
+    @property
+    def pid(self) -> int | None: ...
+    @property
+    def process_started(self) -> str | None: ...
+    @property
+    def finished_at(self) -> str | None: ...
+
+
+def process_runs(pid: int | None, started: str | None) -> bool:
+    """Whether a run's process still runs: it has the pid, and began when that one did. By the
+    pid alone where its start isn't known. One that can't be told may run."""
+    return liveness(ProcessIdentity(pid or 0, started or "")) is not Liveness.GONE
+
+
+def status_of(row: Stored, runs: Callable[[int | None, str | None], bool] = process_runs) -> str:
     """The stored status, or `interrupted` for a `running` row that ended with its session
-    (it has an end) or whose process is gone."""
-    if row.status == RUNNING:
-        return live_status(row.pid, row.finished_at is not None)
-    return row.status
-
-
-def live_status(pid: int | None, ended: bool) -> str:
-    """What a stored `running` is, by its process and whether it has an end."""
-    return INTERRUPTED if ended or not pid_alive(pid or 0) else RUNNING
+    (it has an end) or whose process is gone. Who reads many rows passes a `runs` that looks
+    each process up once (`cache(process_runs)`)."""
+    if row.status != RUNNING:
+        return row.status
+    ended = row.finished_at is not None
+    return INTERRUPTED if ended or not runs(row.pid, row.process_started) else RUNNING
 
 
 # the result of a run its finished session left running
@@ -470,69 +498,66 @@ def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionRe
     return failed_result(operation, error, run_id=run_id)
 
 
+def never_began_result(run_id: str, operation: str) -> ExecutionResult:
+    """The result contract of the run of a job whose main died before it had sent the job to
+    its worker: INTERRUPTED too, but nothing of it ran."""
+    error = HandlerError(
+        ErrorCategory.EXTERNAL,
+        "INTERRUPTED",
+        "the job never began: the session that started it was gone before its worker had the call",
+        "Nothing of it ran. Run it again (toft runs show shows its params).",
+    )
+    return failed_result(operation, error, run_id=run_id)
+
+
 def end_session(cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()) -> int:
     """End each run session `session` left `running` at `moment`, with its result contract
     (`interrupted_result`), so readers show it `interrupted` whatever process now has its
     pid: how many. The runs in `keep` (its jobs still running) go on."""
     with cat.transaction():
-        left = cat.query(
-            "SELECT id, operation FROM runs "
-            "WHERE session_id = ? AND status = ? AND finished_at IS NULL",
-            (session, RUNNING),
-        )
-        left = [row for row in left if row["id"] not in keep]
+        left = [row for row in _not_ended(cat, "session_id", session) if row["id"] not in keep]
         for row in left:
-            result = interrupted_result(row["id"], row["operation"], session)
-            cat.execute(
-                "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
-                (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
-            )
+            _interrupt(cat, interrupted_result(row["id"], row["operation"], session), moment)
     return len(left)
 
 
-def job_running(cat: RunCatalog, run_id: str, pid: int, runtime: str | None = None) -> bool:
-    """Run `run_id` is a job, run by worker `pid` in `runtime`: it shows as running while that
+def end_unbegun(cat: RunCatalog, run_id: str, moment: datetime) -> bool:
+    """End run `run_id`, a job's that never began, at `moment` (`never_began_result`), so
+    readers show it `interrupted`; False when it had ended."""
+    with cat.transaction():
+        left = _not_ended(cat, "id", run_id)
+        for row in left:
+            _interrupt(cat, never_began_result(row["id"], row["operation"]), moment)
+    return bool(left)
+
+
+def _not_ended(
+    cat: RunCatalog, column: Literal["id", "session_id"], value: str
+) -> list[sqlite3.Row]:
+    """The runs with `value` in `column` that never got an end."""
+    return cat.query(
+        f"SELECT id, operation FROM runs WHERE {column} = ? AND status = ? AND finished_at IS NULL",
+        (value, RUNNING),
+    )
+
+
+def _interrupt(cat: RunCatalog, result: ExecutionResult, moment: datetime) -> None:
+    """End `result`'s run, one `_not_ended`, at `moment` with it, its stored status left
+    `running`: what readers show as `interrupted`."""
+    cat.execute(
+        "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
+        (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), result.run_id),
+    )
+
+
+def job_running(
+    cat: RunCatalog, run_id: str, worker: ProcessIdentity, runtime: str | None = None
+) -> bool:
+    """Run `run_id` is a job, run by `worker` in `runtime`: it shows as running while that
     process lives, though main, which started it, is gone. Whether it was running."""
     found = cat.execute(
-        "UPDATE runs SET pid = ?, runtime = coalesce(?, runtime) WHERE id = ? AND status = ? "
-        "RETURNING id",
-        (pid, runtime, run_id, RUNNING),
+        "UPDATE runs SET pid = ?, process_started = ?, runtime = coalesce(?, runtime) "
+        "WHERE id = ? AND status = ? RETURNING id",
+        (worker.pid, worker.started, runtime, run_id, RUNNING),
     )
     return bool(found)
-
-
-def pid_alive(pid: int) -> bool:
-    """Whether a process with this id exists. os.kill(pid, 0) would kill it on Windows."""
-    if pid <= 0:
-        return False
-    if sys.platform == "win32":
-        return _windows_pid_alive(pid)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:  # another user's process
-        return True
-    return True
-
-
-def _windows_pid_alive(pid: int) -> bool:
-    import ctypes
-    from ctypes import wintypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
-    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
-    kernel32.CloseHandle.restype = wintypes.BOOL
-    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return ctypes.get_last_error() == 5  # type: ignore[attr-defined]  # access denied: it exists
-    try:
-        code = wintypes.DWORD()
-        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        return bool(ok) and code.value == 259  # STILL_ACTIVE
-    finally:
-        kernel32.CloseHandle(handle)

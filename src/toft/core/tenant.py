@@ -82,6 +82,12 @@ class TenantContext:
         """Tenant `name`'s context, its folder at `home/tenants/<name>`."""
         return cls(name, home / TENANTS / name, environment, archived, read_only, temp_home)
 
+    @property
+    def session_tenant(self) -> TenantContext:
+        """The session's own tenant: this one, or the one personal is read from. A call's temp
+        scope, its job and its run are kept there."""
+        return self.temp_home or self
+
     def catalog_path(self, module: str) -> Path:
         """Where `module` keeps its catalog: `catalogs/<module>.sqlite`. The module name
         follows the segment rule, so the path stays in the tenant's catalogs folder."""
