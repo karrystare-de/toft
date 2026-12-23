@@ -241,6 +241,7 @@ ODD = {
     "no operation": {"timestamp": 0},
     "a time past every year": {"operation": "WRITE", "timestamp": 10**18},
     "rows that are no number": {"operation": "WRITE", "operationMetrics": {"num_added_rows": MARK}},
+    "rows past every number": {"operationMetrics": {"num_added_rows": "9" * 5000}},
     "metrics that are a list": {"operation": "WRITE", "operationMetrics": [MARK]},
 }
 

@@ -12,6 +12,7 @@ import contextlib
 import errno
 import functools
 import operator
+import re
 import sys
 import threading
 import time
@@ -52,6 +53,7 @@ EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
 GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
 GROUP_BYTES = 64 * 2**20  # about the most of it, of rows of up to `WIDE_ROW` bytes
 WIDE_ROW = 1024
+_COUNT = re.compile(r"[0-9]{1,18}")  # of rows, that a commit tells: a whole 64-bit number
 RULE_BROKEN = "failed validation check"  # in deltalake's text for a CHECK some row breaks
 # in its text for a file or a folder that could not be made, whatever the error's type
 NO_FILE_MADE = ("LocalFileSystem error", "Could not create local directory")
@@ -475,7 +477,7 @@ def _told_by(commit: Mapping[str, Any]) -> dict[str, Any]:
         "version": int(commit["version"]),
         "at": _moment(commit.get("timestamp")),
         "operation": None if operation is None else str(operation),
-        "rows": int(rows) if rows.isascii() and rows.isdigit() else None,
+        "rows": int(rows) if _COUNT.fullmatch(rows) else None,
         "run_id": None if run_id is None else str(run_id),
     }
 
