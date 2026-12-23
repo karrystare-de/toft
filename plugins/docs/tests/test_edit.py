@@ -16,6 +16,7 @@ import pytest
 
 import toft.core.editor
 import toft_docs
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import toft_home
 from toft.testing import inline_session
@@ -250,6 +251,25 @@ def test_an_editor_may_move_the_file_away_while_toft_reads_it(s, editor, termina
     monkeypatch.setattr(ScopedPath, "open", open_)
     ok(s.dispatch("docs.edit", doc=id_))
     assert saves and show(s, id_)["text"] == "typed"
+
+
+def test_a_file_that_goes_while_toft_looks_at_it_ends_nothing(s, editor, terminal, monkeypatch):
+    """As an editor saves: the old file is deleted just when toft looks whether it was saved. On
+    Windows its path then leads to NTFS's own folder of deleted files, so out of the scope."""
+    real, looks = ScopedPath.stat, []
+
+    def stat(self):
+        if self.name == "document.md":
+            looks.append(self.name)
+            if len(looks) == 2:  # the first is before the editor
+                raise HandlerError(ErrorCategory.PERMISSION, "PATH_OUTSIDE_SCOPE", "out", "in")
+        return real(self)
+
+    monkeypatch.setattr(ScopedPath, "stat", stat)
+    id_ = new(s)
+    editor("saves twice")
+    ok(s.dispatch("docs.edit", doc=id_))
+    assert len(looks) > 2 and show(s, id_)["text"] == "two"
 
 
 def test_a_file_that_was_not_saved_is_not_read_again_and_again(s, editor, terminal, monkeypatch):

@@ -69,10 +69,12 @@ class Editing:
         self.seen = self.stamp()
 
     def stamp(self) -> tuple[int, ...] | None:
-        """What changes when the file is saved; None when it can't be looked at."""
+        """What changes when the file is saved; None when it can't be looked at, as while an
+        editor puts another in its place: on Windows the path of one that is being deleted leads
+        to NTFS's own folder of deleted files, so out of the scope (PATH_OUTSIDE_SCOPE)."""
         try:
             now = self.file.stat()
-        except OSError:
+        except (OSError, HandlerError):
             return None
         return now.st_ino, now.st_size, now.st_mtime_ns
 
