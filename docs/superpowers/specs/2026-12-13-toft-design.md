@@ -6288,8 +6288,9 @@ recorded run.
   the new revision.
   - **A pinned revision that is gone** (the query was renamed or removed) fails the plan with
     `QUERY_NOT_FOUND`, new to this design (the old query module's code, which `query.text`
-    gives). The hint names the pipeline, the step and the revision, and says to save the
-    pipeline again to pin the current one.
+    gives). The hint names the pipeline, the step and the revision. Saving the pipeline again
+    is its way out only when a query has the name now, which it says first: that one is run then.
+    With none, a save is refused too, so it says how to bring the query back *(ticket 103)*.
   - **A draft is not pinned yet,** so its dry run reads each saved query's current revision.
 
 ### Expressions
@@ -6573,7 +6574,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **The document's `rev` of a saved query is what the last save pinned.** Saving pins the current
     revision again, whatever the document says, and says so when that moves one
     (`QUERY_PIN_MOVED`): a document loaded and saved unchanged is a new revision when a query of its
-    has changed. A query of another engine than the profile's is `ENGINE_MISMATCH`, before the run.
+    has changed. The `sha256` decides whether it moved, not the revision's number, and the warning says
+    whether it is another revision or another query of that name. A query of another engine than the
+    profile's is `ENGINE_MISMATCH`, before the run.
   - **The step keeps the pinned SQL's `sha256` too.** A query's name is free once it is renamed or
     archived, and another query of that name has revisions of the same numbers. Its SQL would run
     without a word; it is `QUERY_NOT_FOUND`, as a revision that is gone. *Rejected:* keeping the SQL

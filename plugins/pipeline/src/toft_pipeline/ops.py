@@ -109,9 +109,19 @@ class StepFile:
 # Asks another module a question: as main plans a run, which then gets the answer it heard, or as
 # it saves a pipeline
 type Ask = Callable[..., Mapping[str, Any]]
-# What only main knows of a source's call, from its args, its binds' values in this run, and whether
-# the document is a saved revision: params in place of those its args give
-type Resolve = Callable[[Any, Mapping[str, Any], bool, Ask], Mapping[str, Any]]
+
+
+@dataclass(frozen=True)
+class SavedStep:
+    """Where a step that is run was saved: its pipeline's name, and its own id."""
+
+    pipeline: str
+    step: str
+
+
+# What only main knows of a source's call, from its args, its binds' values in this run, and where
+# the step was saved (None: its document never was): params in place of those its args give
+type Resolve = Callable[[Any, Mapping[str, Any], SavedStep | None, Ask], Mapping[str, Any]]
 # What a saved pipeline keeps of what a step names and others may change, from the step's args and
 # those the same step had in the revision before: args in place of its own, and what to say of it
 type Pin = Callable[[Any, Mapping[str, Any], Ask], tuple[Mapping[str, Any], Issue | None]]

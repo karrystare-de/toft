@@ -152,9 +152,11 @@ run of a pipeline with one of them ("A run as a job", below).
   its first step, and saving tells it of a saved query.
 - **A saved query is run as it was when the pipeline was saved.** Saving pins the revision the query is
   at, in the step's `rev`, with the `sha256` of its SQL. A query that is saved again changes no
-  rerun; saving the pipeline again takes the new one, and says so (`QUERY_PIN_MOVED`). A dry run
-  of a draft has the query as it is now. When the query was renamed or archived, or another has its
-  name, the run is refused with `QUERY_NOT_FOUND`: save the pipeline again, or name another query.
+  rerun; saving the pipeline again takes the new one, and says so (`QUERY_PIN_MOVED`), also when
+  another query has the name by then, as the `sha256` decides. A dry run of a draft has the query as
+  it is now. When the query was renamed or archived, or another has its name, the run is refused with
+  `QUERY_NOT_FOUND`. The hint says which it is: bring the query back or name another one, or look at
+  the query that has the name now, as saving the pipeline again makes the step run that one.
 - **A source gives every row, or the run fails.** One that breaks halfway leaves nothing in a lake, as
   its rows are a file of the run until it is done. A source that says it gave a part of its rows is
   `SOURCE_TRUNCATED`. With `max_rows` a part is what you asked for, and the run says nothing of it.

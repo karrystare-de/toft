@@ -40,10 +40,19 @@ from toft.dispatch.fetch import LAKE_TABLE
 from toft_pipeline import report
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.document import PipelineDocument, Step
-from toft_pipeline.ops import OPS, Ask, Call, Op, OpKind, StepFile, child_call, file_name
+from toft_pipeline.ops import (
+    OPS,
+    Ask,
+    Call,
+    Op,
+    OpKind,
+    SavedStep,
+    StepFile,
+    child_call,
+    file_name,
+)
 from toft_pipeline.params import RunParams
 from toft_pipeline.saved import ignored
-from toft_pipeline.steps.sources import QUERY_NOT_FOUND
 from toft_pipeline.validation import expressions, read_args, source_binds, variable_kinds
 
 LAKE_WRITE = "dataset.write"
@@ -383,24 +392,12 @@ def _resolved(step: Runnable, run: Asked, ask: Ask) -> Runnable:
         binds = {n: run.binds.get(n, value) for n, value in getattr(step.args, op.binds).items()}
         known[op.binds] = binds
     if op.resolve is not None:
+        saved = None if run.rev is None else SavedStep(run.document.name, step.id)
         try:
-            known.update(op.resolve(step.args, binds, run.rev is not None, ask))
+            known.update(op.resolve(step.args, binds, saved, ask))
         except HandlerError as exc:
-            hint = exc.hint
-            if exc.code == QUERY_NOT_FOUND and run.rev is not None:
-                hint = _save_again(step, run, hint)
-            raise _of(step, exc, hint) from None
+            raise _of(step, exc, exc.hint) from None
     return dataclasses.replace(step, known=known)
-
-
-def _save_again(step: Runnable, run: Asked, hint: str | None) -> str:
-    """The hint of a saved query's revision that is gone, for a pipeline that was saved with it."""
-    name = run.document.name
-    return (
-        f"The pipeline `{name}` was saved with revision {step.args.rev} of the query "
-        f"`{step.args.saved_query}` in its step `{step.id}`. Save the pipeline again to run the "
-        f"query as it is now: p = toft.pipeline.load({name!r}); p.save(). {hint or ''}"
-    ).rstrip()
 
 
 def _lookup(step: Runnable, name: str, ask: Ask) -> Any:

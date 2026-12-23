@@ -36,7 +36,7 @@ from toft.core.sql_text import (
 from toft.dispatch.files import FileSource, ReadOptions, split_dir_name
 from toft.dispatch.paging import Paginate
 from toft_pipeline._common import bad_args
-from toft_pipeline.ops import Ask, Call, Op, OpKind, register
+from toft_pipeline.ops import Ask, Call, Op, OpKind, SavedStep, register
 
 QUERY_NOT_FOUND = "QUERY_NOT_FOUND"
 QUERY_PIN_MOVED = "QUERY_PIN_MOVED"
@@ -44,6 +44,10 @@ _PLATFORMS = (ORACLE, POSTGRES, SQLITE)  # what db runs SQL on, as a query's eng
 _READ = tuple(f.name for f in fields(ReadOptions))
 _DRIVE = re.compile(r"[A-Za-z]:")
 _SET_BY_SAVE = "saving the pipeline sets it"
+_LOST = (
+    "What became of the query before is in toft query list, and in toft artifacts find --type "
+    "query --status all."
+)
 
 
 def _max_rows() -> Any:
@@ -215,27 +219,20 @@ def _source(args: SourceArgs) -> Call:
 
 
 def resolve_query(
-    args: SourceArgs, binds: Mapping[str, Any], pinned: bool, ask: Ask
+    args: SourceArgs, binds: Mapping[str, Any], saved: SavedStep | None, ask: Ask
 ) -> Mapping[str, Any]:
     """The SQL of a source step's call, and its binds as that SQL names them. A saved query is read
-    at the revision its pipeline was saved with (`pinned`), or as it is now for a document that was
-    never saved. Refused before the database is asked anything: a query on another platform than
-    the profile's, a revision that is gone, and binds that are not the SQL's."""
+    at the revision its pipeline was `saved` with, or as it is now for a document that was never
+    saved. Refused before the database is asked anything: a query on another platform than the
+    profile's, a revision that is gone, and binds that are not the SQL's."""
     platform = ask("vault.resolve", name=args.profile)["platform"]
     sql, of = args.query, "the step"
     if args.saved_query is not None:
-        rev = args.rev if pinned else None
-        found = ask("query.text", name=args.saved_query, rev=rev)
+        if saved is None:
+            found = ask("query.text", name=args.saved_query)
+        else:
+            found = _pinned_text(args, saved, ask)
         of = f"the query `{found['name']}`"
-        if pinned and args.sha256 not in (None, found["sha256"]):
-            raise HandlerError(
-                ErrorCategory.NOT_FOUND,
-                QUERY_NOT_FOUND,
-                f"revision {rev} of {of} is not the one the pipeline was saved with: another query "
-                "has the name now",
-                "See what became of it: toft query list, and toft artifacts find --type query "
-                "--status all.",
-            )
         if platform in _PLATFORMS:
             refuse_other_platform(found["name"], found["engine"], args.profile, platform)
         sql = found["sql"]
@@ -245,13 +242,55 @@ def resolve_query(
     return {"sql": sql, "binds": binds}
 
 
+def _pinned_text(args: SourceArgs, saved: SavedStep, ask: Ask) -> Mapping[str, Any]:
+    """The saved query at the revision its pipeline keeps, told by the sha256 of its SQL. One that
+    isn't there any more is refused, and the hint says what is there now, as saving the pipeline
+    again helps only when a query has the name, and then runs that one."""
+    name = args.saved_query
+    where = (
+        f"The pipeline `{saved.pipeline}` was saved with revision {args.rev} of the query "
+        f"`{name}` in its step `{saved.step}`."
+    )
+    try:
+        found = ask("query.text", name=name, rev=args.rev)
+    except HandlerError as exc:
+        if exc.code != QUERY_NOT_FOUND:
+            raise
+        gone = exc
+    else:
+        if args.sha256 in (None, found["sha256"]):
+            return found
+        gone = HandlerError(
+            ErrorCategory.NOT_FOUND,
+            QUERY_NOT_FOUND,
+            f"revision {args.rev} of the query `{found['name']}` is not the one the pipeline was "
+            "saved with: another query has the name now",
+        )
+    try:
+        now = ask("query.text", name=name)
+    except HandlerError as exc:
+        if exc.code != QUERY_NOT_FOUND:
+            raise
+        hint = (
+            f"{where} Bring that query back, or name another one in the step and save the "
+            f"pipeline. {exc.hint or ''}"
+        )
+        raise HandlerError(exc.category, exc.code, exc.message, hint.rstrip()) from None
+    hint = (
+        f"{where} {_LOST} Saving the pipeline again makes the step run revision {now['rev']} of "
+        f"the query that has the name now, so look at it first: toft query show {name}. Then: "
+        f"p = toft.pipeline.load({saved.pipeline!r}); p.save()."
+    )
+    raise HandlerError(gone.category, gone.code, gone.message, hint)
+
+
 def pin_query(
     args: SourceArgs, before: Mapping[str, Any], ask: Ask
 ) -> tuple[Mapping[str, Any], Issue | None]:
     """What a pipeline that is saved keeps of a saved query, beside its name: the revision it is at
     now, and the sha256 of its SQL. Whatever the document said of them gives way, with a warning
-    when that is another revision than the step had: the document's, or without one the last saved
-    step's (`before`). Binds that are not the query's are refused here already."""
+    when the step ran other SQL before (`_moved`). Binds that are not the query's are refused here
+    already."""
     if args.saved_query is None:
         return {}, None
     found = ask("query.show", name=args.saved_query, limit=1)
@@ -265,19 +304,47 @@ def pin_query(
     match_binds(
         found["binds"], args.binds, platform=found["engine"], of=f"the query `{found['name']}`"
     )
-    was = args.rev
-    if was is None and before.get("saved_query") == args.saved_query:
-        was = before.get("rev")
-    moved = None
-    if was is not None and was != found["rev"]:
-        moved = Issue(
+    return {"rev": found["rev"], "sha256": found["sha256"]}, _moved(args, before, found, ask)
+
+
+def _moved(
+    args: SourceArgs, before: Mapping[str, Any], found: Mapping[str, Any], ask: Ask
+) -> Issue | None:
+    """The warning that a step runs other SQL than it did: than the document says, or without its
+    word the last saved step (`before`). The sha256 decides, as another query that got the name has
+    revisions of the same numbers; the numbers do where no sha256 is known."""
+    was, held = args.rev, args.sha256
+    if before.get("saved_query") == args.saved_query and was in (None, before.get("rev")):
+        was, held = before.get("rev"), held or before.get("sha256")
+    if held == found["sha256"] or (held is None and was in (None, found["rev"])):
+        return None
+    name, rev = found["name"], found["rev"]
+    if was is not None and _is_at(name, was, held, ask):
+        return Issue(
             QUERY_PIN_MOVED,
-            f"it runs revision {found['rev']} of the query `{found['name']}` from now on, and ran "
-            f"revision {was} before",
-            f"See what changed: toft query diff {found['name']} {was} {found['rev']}. An earlier "
-            "revision of the pipeline runs the one it was saved with.",
+            f"it runs revision {rev} of the query `{name}` from now on, and ran revision {was} "
+            "before",
+            f"See what changed: toft query diff {name} {was} {rev}. An earlier revision of the "
+            "pipeline runs the one it was saved with.",
         )
-    return {"rev": found["rev"], "sha256": found["sha256"]}, moved
+    return Issue(
+        QUERY_PIN_MOVED,
+        f"it runs another query from now on, revision {rev} of the one that is called `{name}` "
+        "now, and not the one it ran before",
+        f"See what it runs: toft query show {name}. {_LOST} An earlier revision of the pipeline "
+        "is not run while another query has the name.",
+    )
+
+
+def _is_at(name: str, rev: int, sha256: str | None, ask: Ask) -> bool:
+    """Whether the query `name` has `sha256` at `rev`, or has a `rev` at all when none is known."""
+    try:
+        found = ask("query.show", name=name, rev=rev, limit=1)
+    except HandlerError as exc:
+        if exc.code != QUERY_NOT_FOUND:
+            raise
+        return False
+    return sha256 in (None, found["sha256"])
 
 
 # -- api -------------------------------------------------------------------------------------
