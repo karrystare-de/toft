@@ -75,7 +75,7 @@ const words = useTemplateRef('words')
           <li><div class="row">
             <span class="grow"><b>Give it a word list</b> <span class="muted">So that promote knows what is theirs, from the first day.</span></span>
             <KeyButton v-if="own" alike small @press="words?.edit()">Add the words</KeyButton>
-            <RouterLink v-else class="button small" :to="pageIn(name, 'tenants', name)">Add the words in {{ shown }}</RouterLink>
+            <RouterLink v-else class="button small wraps" :to="pageIn(name, 'tenants', name)">Add the words in {{ shown }}</RouterLink>
           </div></li>
           <li><div class="row">
             <span class="grow"><b>Start a notebook</b> <span class="muted">The first call makes what it needs.</span></span>
@@ -99,10 +99,10 @@ const words = useTemplateRef('words')
             <p v-if="tenant.word_count">The words themselves show only in {{ shown }}: no other level may read them.</p>
             <p v-else-if="active">It has no words yet. They are added in {{ shown }}, and show nowhere else.</p>
             <p v-else>It has no words. It is archived: bring it back to add some.</p>
-            <div><RouterLink class="button" :to="pageIn(name, 'tenants', name)">Open in {{ shown }}</RouterLink></div>
+            <div><RouterLink class="button wraps" :to="pageIn(name, 'tenants', name)">Open in {{ shown }}</RouterLink></div>
           </template>
           <p class="muted small">
-            Looked for whatever the list says: {{ shown }}<template v-if="tenant.display_name"> and {{ visible(tenant.display_name) }}</template>,
+            Looked for whatever the list says: {{ shown }}<template v-if="tenant.display_name"> and {{ visible(calledOf(tenant)) }}</template>,
             credentials, email addresses, IP addresses and hostnames.
           </p>
         </section>

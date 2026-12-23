@@ -12,8 +12,13 @@ import type { Changed, Tenant } from './shapes'
 /** The address of something about the tenants, which is in no level: `ofTenants('acme', 'archive')`. */
 export const ofTenants = (...path: string[]): string => ['/api/tenants', ...path.map(encodeURIComponent)].join('/')
 
+/** The most characters of a display name. One kept from before there was a limit is cut to it. */
+const CALLED_MAX = 200
 /** What a tenant is called: its display name, or its name. */
-export const calledOf = ({ name, display_name }: Pick<Tenant, 'name' | 'display_name'>): string => display_name ?? labelOf(name)
+export const calledOf = ({ name, display_name }: Pick<Tenant, 'name' | 'display_name'>): string => {
+  const marks = [...(display_name ?? labelOf(name))]
+  return marks.length > CALLED_MAX ? `${marks.slice(0, CALLED_MAX).join('')}…` : marks.join('')
+}
 export const isActive = ({ status }: Pick<Tenant, 'status'>): boolean => status === 'active'
 export const counted = (n: number, one: string): string => `${n || 'no'} ${one}${n === 1 ? '' : 's'}`
 export const wordsOf = ({ personal, word_count }: Tenant): string => {

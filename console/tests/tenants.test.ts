@@ -101,6 +101,16 @@ describe('the tenants', () => {
     expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
     expect(page.of('/api/tenants').length).toBeGreaterThan(2)
   })
+  it('kept from before a name had a limit are cut to it', async () => {
+    const { world, answers } = server()
+    world.change('acme', { display_name: '\u{1F33F}'.repeat(3000) })
+    const page = await open('/l/personal/tenants', answers)
+    const cut = `${'\u{1F33F}'.repeat(200)}…`
+    expect(page.the('[data-tenant=acme] a.strong', '').textContent).toBe(cut)
+    await page.click(page.the('[data-tenant=acme] button', ''))
+    expect(page.the('dialog.confirm b', '').textContent).toBe(`Archive ${cut}?`)
+  })
+
   it('change nothing in Global, which has them too', async () => {
     const page = await open('/global/tenants', server().answers)
     expect(page.text).toContain('Global is read-only.')
