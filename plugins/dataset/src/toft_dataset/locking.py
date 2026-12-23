@@ -198,7 +198,7 @@ def _one_at_a_time(
         handle = locks.wait_for(lambda: folder.take(name), wait_s=wait_s)
     if handle is None:
         with _failing(found):
-            raise _held(found, name, wait_s, folder.uses() if name == WRITE else [])
+            raise _held(found, name, wait_s, _uses(folder) if name == WRITE else [])
     try:
         yield
     finally:
@@ -222,6 +222,18 @@ def _failing(found: Located) -> Iterator[None]:
             "something is in the way there (toft dataset doctor names it), delete it while "
             "nothing writes the table: toft makes its own again.",
         ) from None
+
+
+def _uses(folder: LockFolder) -> list[str]:
+    """The uses held now, looked at under the change lock: the look takes each for a moment, and
+    a write takes its own (`writing`) under it. None while a change holds it."""
+    change = folder.take(CHANGE)
+    if change is None:
+        return []
+    try:
+        return folder.uses()
+    finally:
+        locks.drop(change, folder.path / f"{CHANGE}.lock")
 
 
 def _held(found: Located, name: str, wait_s: float, uses: list[str]) -> HandlerError:

@@ -775,6 +775,27 @@ def test_a_write_that_waits_is_told_which_one_it_waits_for(t, monkeypatch, mode)
     assert not [*table_locks(t).glob("*.lock")]
 
 
+def test_no_write_can_begin_while_one_looks_whom_it_waited_for(t, monkeypatch):
+    """The look takes each use lock for a moment: a write that begins would find its own taken,
+    and be told that the table's locks failed. A write begins under the change lock."""
+    held: list[bool] = []
+    real = locks.LockFolder.uses
+
+    def uses(self: Any) -> list[str]:
+        change = self.take("change")
+        held.append(change is None)
+        if change is not None:
+            locks.unlock(change)
+        return real(self)
+
+    monkeypatch.setattr(locks.LockFolder, "uses", uses)
+    monkeypatch.setattr(locking, "WRITE_WAIT_S", 0.1)
+    waited: list[Any] = []
+    as_its_rows_are_taken(monkeypatch, lambda: waited.append(merge(t, with_ids(7))))
+    ok(merge(t, with_ids(8)))
+    assert "a merge, run " in error(waited[0]).message and held == [True]
+
+
 def test_a_merge_sizes_its_row_groups_by_the_rows_width(t, monkeypatch):
     """deltalake's own are of a million rows: a read holds one, however wide its rows are."""
     monkeypatch.setattr(tables, "FEW_ROWS", 100)
