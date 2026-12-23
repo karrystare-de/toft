@@ -30,7 +30,7 @@ from toft.core.sql import ident, single_select, sql_error
 from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
-from toft_dataset.types.delta import tables
+from toft_dataset.types.delta import damage, tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
 if TYPE_CHECKING:
@@ -93,9 +93,9 @@ def connected(spill: ScopedPath) -> Iterator[core_sql.Stoppable[Any]]:
 
 def _register(con: Lake, found: Located, name: str) -> int:
     """The table at its version (`@N`, else the latest) as view `name`, every data file it
-    names there (`refuse_missing_files`); that version."""
+    names there (`damage.refuse_lost_files`); that version."""
     table = tables.open_table(found)
-    tables.refuse_missing_files(found, table)
+    damage.refuse_lost_files(found, table)
     con.register(name, tables.to_filter(found, table))
     return table.version()
 
