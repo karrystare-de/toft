@@ -515,6 +515,27 @@ def test_a_long_call_holds_up_nothing_else_of_its_level(start, slow):
     until(lambda: own.closed or None)  # and its session closes
 
 
+def test_a_call_that_ends_while_its_run_is_looked_up_is_said_in_one_state(start, slow):
+    """It said "succeeded" and "is running" at once, as the run is found after a slow read."""
+    runs, go, answer = slow
+    looks = []
+
+    def found(_, /, **params):
+        looks.append(params)
+        go.set()  # the call ends meanwhile
+        until(lambda: up.console.starts.of("acme", started).ended or None)
+        return {"runs": [{"run_id": "R1"}]}
+
+    up = start({"storage.create": answer, "runs.list": found}, limits=Limits(busy_s=5))
+    started = begin(up.browser, "storage.create", scope="raw").json()["started"]
+    assert runs.wait(START_S)
+    said = up.browser.get(f"{ACME}started/{started}").json()
+    assert (said["ended"], said["status"], said["run_id"]) == (True, "success", "R1")
+    # and its run is found once: another look waits for no read of the level's
+    assert up.browser.get(f"{ACME}started/{started}").json() == said
+    assert len(looks) == 1
+
+
 def test_the_console_stops_with_a_call_that_runs(start, slow):
     runs, _, answer = slow
     up = start({"storage.create": answer}, limits=Limits(close_s=0.2))

@@ -200,6 +200,7 @@ const { failure: lost } = usePoll<Started | null>({
     if (answer.ended) void show((answer.errors ?? []).flatMap(({ field, message, hint }) => (field ? [{ field, message, hint: hint ?? null }] : [])), true)
   },
   every: (): number | null => (running.value ? 700 : null),
+  soon: () => running.value, // it ends any moment, however long the level took to say so
   key: () => call.value,
   own: 'all',
 })

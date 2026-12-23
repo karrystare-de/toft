@@ -66,7 +66,7 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
             ErrorCategory.NOT_FOUND,
             "UNKNOWN_OPERATION",
             "a level has no operation of that name",
-            f"{near} Pick one in Tools, or with Ctrl+K.".lstrip(),
+            f"{near} Pick one in Tools, or with Ctrl+K; toft --help lists every command.".lstrip(),
         )
     if (why := why_not(info)) is not None:
         group, _, verb = name.partition(".")
@@ -258,14 +258,17 @@ def started(asked: Asked) -> Report:
     """How a started call goes: its run, as soon as history has it, and its answer, once it
     ended."""
     call = asked.started(asked.path["started_id"])
-    said: Report = {"operation": call.operation, "ended": call.ended, "run_id": None}
-    if call.token is not None:  # none for an operation that history leaves out
+    if call.run_id is None and call.token is not None:  # none if history leaves it out
         try:
             found = asked.read("runs.list", session=call.token, limit=1)["runs"]
         except HandlerError as exc:  # how the call went is known all the same
             found = []
             asked.warnings.append(Issue.from_error(exc))
-        said["run_id"] = found[0]["run_id"] if found else None
+        call.run_id = found[0]["run_id"] if found else None
+    # looked at after that read, which the call may have ended in
+    said: Report = {"operation": call.operation, "ended": call.ended, "run_id": call.run_id}
+    if not said["ended"]:
+        return said
     if call.failure is not None:
         said |= {
             "status": Status.FAILED,

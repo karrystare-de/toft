@@ -28,14 +28,15 @@ type OpenIn = Callable[[str, str], LevelSession]  # a level, and an environment 
 @dataclass(eq=False)
 class Started:
     """A call a page started. `token` is its session's, once that is open: its run in history
-    has it. `result` or `failure` (its session did not open, or a bug) is there once it ended.
-    Its params are kept nowhere here, nor the exception: that keeps the frames it went
-    through, and they hold the params."""
+    has it, and `run_id` is that run, once a page looked for it. `result` or `failure` (its
+    session did not open, or a bug) is there once it ended. Its params are kept nowhere here,
+    nor the exception: that keeps the frames it went through, and they hold the params."""
 
     level: str
     operation: str
     id: str = dataclasses.field(default_factory=new_id)
     token: str | None = None
+    run_id: str | None = None
     result: ExecutionResult | None = None
     failure: Issue | None = None
 

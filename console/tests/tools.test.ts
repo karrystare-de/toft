@@ -293,6 +293,20 @@ describe('an operation’s page', () => {
     expect(page.the('.run-form', '').compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(page.link('Open its run').getAttribute('href')).toBe(`/l/acme/runs/${REAL.ended.table.run_id}`)
   })
+  it('shows a result soon after it is there, also when the level answered late before', async () => {
+    let answer: object = { operation: 'storage.create', ended: false, run_id: null, warnings: [] }
+    let takes = 900 // the level's session was busy with another question
+    const page = await show('storage.create', { [`${LEVEL}/started/S1`]: () => new Promise((ok) => { setTimeout(() => ok(answer), takes) }) })
+    await page.fill('scope', 'raw')
+    await page.press('Ctrl+Enter')
+    await later(900)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('is running')
+    answer = REAL.ended.table
+    takes = 10
+    await later(3100)
+    expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
+    expect(page.the('[aria-label=Result]', '').textContent).not.toContain('is running')
+  })
   it('has its own presets and its own last runs beside the form', async () => {
     const [folders] = REAL.tools.presets.presets
     const presets = [{ ...folders, operation: 'storage.create' }, { ...folders, id: 'x', name: 'other', operation: 'storage.create_all' }]
