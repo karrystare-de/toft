@@ -22,6 +22,10 @@ StageName = Literal[
 ]  # fmt: skip
 
 
+def _refused(message: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", message, hint)
+
+
 @dataclass(frozen=True)
 class KindField:
     """A field a kind has of its own: a form shows its choices, the default one first given."""
@@ -39,6 +43,11 @@ class KindField:
             "default": self.default,
         }
 
+    @property
+    def usage(self) -> str:
+        """How a call gives it: `status=proposed|accepted|superseded|rejected`."""
+        return f"{self.name}={'|'.join(self.choices)}"
+
 
 @dataclass(frozen=True)
 class Kind:
@@ -55,6 +64,24 @@ class Kind:
 
     def field(self, name: str) -> KindField | None:
         return next((f for f in self.fields if f.name == name), None)
+
+    def value(self, name: str, given: str) -> str:
+        """What was `given` for the field `name`, as the field takes it; INVALID_PARAMS for a
+        field the kind hasn't, or a value the field doesn't take."""
+        field = self.field(name)
+        if field is None:
+            has = "; ".join(f.usage for f in self.fields)
+            raise _refused(
+                f"a {self.name} has no such field",
+                f"Its fields: {has}."
+                if has
+                else f"A {self.name} has no fields of its own; a decision has a status, an idea "
+                "and a design a stage (toft docs kinds).",
+            )
+        plain = given.strip().casefold().replace(" ", "_").replace("-", "_")
+        if plain not in field.choices:
+            raise _refused(f"`{field.name}` does not take that value", f"Pass {field.usage}.")
+        return plain
 
     @property
     def kept(self) -> tuple[KindField, ...]:

@@ -23,11 +23,11 @@ from toft.core.terminal import is_terminal
 from toft.dispatch import Outcome, Request
 from toft.dispatch.calls import own_temp
 from toft_docs import outside
+from toft_docs.base import DocsChange
 from toft_docs.documents import Documents
-from toft_docs.handlers import DocsChange, saved
 from toft_docs.params import DocParams
 from toft_docs.unsaved import Unsaved
-from toft_docs.writing import Cut, Text, cut, draft
+from toft_docs.writing import Cut, Text, cut, draft, saved
 
 FILE = "document.md"  # no title: a program's arguments are seen by every other one
 AT_ONCE_S = 3.0  # nobody reads a text and closes the editor in less

@@ -18,16 +18,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import pairwise
+from typing import Any
 
 from toft.core.ages import stamp
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft_docs import clock
 from toft_docs.catalog import DocsCatalog, DocumentRow, VersionRow, size
-from toft_docs.documents import trashed_error
+from toft_docs.documents import Document, trashed_error
 from toft_docs.params import invalid
 
 NAME_MAX = 100
+VERSION = {  # what a line of `docs.versions`, and a save's report, say of a version
+    "version": int,
+    "name": str,
+    "saved_at": str,
+    "bytes": int,
+    "added": int,
+    "removed": int,
+}
 TRIES = 3  # times a cut counts the changed lines before it does so with the catalog locked
 
 
@@ -233,3 +242,27 @@ def _cut(
         version = cat.version(id_, row.latest)
         assert version is not None
     return Cut(version, made, row, kept, draft_kept_as, was)
+
+
+# -- what a report says of it ------------------------------------------------------------------
+
+
+def version_line(row: VersionRow) -> dict[str, Any]:
+    return {key: getattr(row, key) for key in VERSION}
+
+
+def saved(found: Document, done: Cut) -> dict[str, Any]:
+    """What a save's report says of the version it kept."""
+    report = {
+        "id": found.id,
+        "title": found.title,
+        **version_line(done.version),
+        "new": done.new,
+        "kept": done.kept is not False,
+        "edit": done.row.edit,
+    }
+    if done.draft_kept_as is not None:
+        report["draft_kept_as"] = done.draft_kept_as
+    if done.was_named is not None:
+        report["was_named"] = done.was_named
+    return report

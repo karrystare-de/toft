@@ -3,49 +3,22 @@ their artifacts."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator
 from functools import partial
-from typing import Any
 
-from toft.contracts import Issue, Status
 from toft.core.errors import HandlerError
-from toft.core.personal import from_tenant, personal_catalog
+from toft.core.personal import from_tenant
 from toft.dispatch import Outcome, Request, refuse_changes
-from toft.dispatch.doctor import DoctorNote
+from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
+from toft_docs.base import DocsHandler
 from toft_docs.catalog import DocsCatalog
 from toft_docs.documents import REPAIR, TRASH_DAYS, UPGRADE, Documents, left_halfway, past_restoring
-from toft_docs.handlers import DocsHandler
 from toft_docs.kinds import KINDS, NOTE, kind_of
 from toft_docs.making import NewDocument, add_text, register
 from toft_docs.params import DOCUMENT, DoctorParams
 from toft_docs.unsaved import unsaved_texts
 
 EVERY = 2**31  # as a limit of artifacts: all there are
-
-
-@dataclass(frozen=True)
-class Finding:
-    """One thing out of step: its code, what is wrong, how to fix it, and what `--repair` does
-    about it (None: only a person can)."""
-
-    code: str
-    what: str
-    fix: str
-    mend: Callable[[], None] | None = None
-
-    def issue(self) -> Issue:
-        return Issue(self.code, self.what, self.fix)
-
-    def repaired(self) -> Issue | None:
-        """Mend it; what is still wrong, or None. One that fails keeps no other from it."""
-        if self.mend is None:
-            return self.issue()
-        try:
-            self.mend()
-        except HandlerError as exc:
-            return Issue.from_error(exc)
-        return None
 
 
 class Doctor(DocsHandler):
@@ -68,21 +41,7 @@ class Doctor(DocsHandler):
         documents, repair = self.documents, request.params.repair
         if repair:
             refuse_changes(documents.tenant, self.name)
-        findings = list(self.findings(documents))
-        listed = [{"code": f.code, "what": f.what, "fix": f.fix} for f in findings]
-        report: dict[str, Any] = {"found": len(findings), "findings": listed}
-        notes = self.notes(documents)
-        if notes:
-            report["notes"] = notes
-        if not repair:
-            return Outcome(report=report, warnings=tuple(f.issue() for f in findings))
-        done = [(f, f.repaired()) for f in findings]
-        report["repaired"] = [
-            {"code": f.code, "outcome": "failed" if e else "fixed", "hint": e.hint if e else None}
-            for f, e in done
-        ]
-        errors = tuple(e for _, e in done if e is not None)
-        return Outcome(Status.PARTIAL if errors else Status.SUCCESS, report, errors=errors)
+        return report_of(self.findings(documents), repair=repair, notes=self.notes(documents))
 
     def findings(self, documents: Documents) -> Iterator[Finding]:
         found = self.context.dispatch(
@@ -128,7 +87,7 @@ class Doctor(DocsHandler):
                 f"Open {path}, and delete it when you have what you need.",
             )
         if from_tenant(documents.tenant):
-            yield from of_personal()
+            yield from of_personal(DocsCatalog, UPGRADE, "documents")
 
     @staticmethod
     def notes(documents: Documents) -> list[DoctorNote]:
@@ -163,14 +122,3 @@ def recover(documents: Documents, id_: str, *, trashed: bool) -> None:
         catalog.rekey(id_, to)
     if trashed:
         documents.hide(to)
-
-
-def of_personal() -> Iterator[Finding]:
-    """From a tenant: why personal's documents can't be read."""
-    try:
-        catalog = personal_catalog(DocsCatalog, UPGRADE)
-    except HandlerError as exc:
-        yield Finding(exc.code, f"personal's documents are left out: {exc.message}", exc.hint or "")
-        return
-    if catalog is not None:
-        catalog.close()

@@ -17,6 +17,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
+from toft_docs.base import DocsChange
 from toft_docs.documents import (
     TRASH_DAYS,
     Document,
@@ -24,9 +25,10 @@ from toft_docs.documents import (
     checked_title,
     not_trashed,
     past_restoring,
+    rename,
     restore_by,
+    taken,
 )
-from toft_docs.handlers import DocsChange, rename, taken
 from toft_docs.params import DocParams, GcParams, RestoreParams
 
 RENAME = "Give this one another title first: toft docs rename {id} NEW-TITLE"

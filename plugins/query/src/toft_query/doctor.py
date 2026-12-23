@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator
 from functools import partial
-from typing import Any
 
-from toft.contracts import Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.personal import OUTDATED, PERSONAL, personal_catalog
+from toft.core.personal import PERSONAL
 from toft.core.search import INDEX_STALE
 from toft.dispatch import Outcome, Request, refuse_changes
+from toft.dispatch.doctor import Finding, of_personal, report_of
 from toft.dispatch.named import NamedArtifact, ranges
 from toft_query.catalog import INDEX, QueryCatalog, RevisionRow, digest
 from toft_query.configs import QueriesConfig
@@ -29,31 +27,6 @@ from toft_query.saved import (
     latest_gone,
     unlisted,
 )
-
-
-@dataclass(frozen=True)
-class Finding:
-    """One thing out of step: its code, what is wrong, how to fix it, and what `--repair` does
-    about it (None: only a person can)."""
-
-    code: str
-    what: str
-    fix: str
-    mend: Callable[[], None] | None = None
-
-    def issue(self) -> Issue:
-        return Issue(self.code, self.what, self.fix)
-
-    def repaired(self) -> HandlerError | None:
-        """Mend it; the error it failed with, or None. A failure is its outcome, never the
-        run's: one bad query keeps no other from being mended."""
-        if self.mend is None:
-            return HandlerError(ErrorCategory.RESOURCE, self.code, self.what, self.fix)
-        try:
-            self.mend()
-        except HandlerError as exc:
-            return exc
-        return None
 
 
 def gone(error: HandlerError) -> Finding:
@@ -78,18 +51,7 @@ class Doctor(QueryHandler):
     def on_handle(self, request: Request[DoctorParams]) -> Outcome:
         if request.params.repair:
             refuse_changes(self.saved.tenant, self.name)
-        findings = list(self.findings())
-        listed = [{"code": f.code, "what": f.what, "fix": f.fix} for f in findings]
-        report: dict[str, Any] = {"found": len(findings), "findings": listed}
-        if not request.params.repair:
-            return Outcome(report=report, warnings=tuple(f.issue() for f in findings))
-        done = [(f, f.repaired()) for f in findings]
-        report["repaired"] = [
-            {"code": f.code, "outcome": "failed" if e else "fixed", "hint": e.hint if e else None}
-            for f, e in done
-        ]
-        errors = tuple(Issue(e.code, e.message, e.hint) for _, e in done if e is not None)
-        return Outcome(Status.PARTIAL if errors else Status.SUCCESS, report, errors=errors)
+        return report_of(self.findings(), repair=request.params.repair)
 
     def findings(self) -> Iterator[Finding]:
         """Each query's files, then the search index, then personal's catalog."""
@@ -101,7 +63,7 @@ class Doctor(QueryHandler):
         if catalog is not None:
             yield from self.of_index(saved, catalog)
         if saved.named.from_tenant:
-            yield from self.of_personal()
+            yield from of_personal(QueryCatalog, UPGRADE, "queries")
 
     def of_files(
         self, saved: SavedQueries, files: SqlFiles | None, one: NamedArtifact
@@ -148,19 +110,6 @@ class Doctor(QueryHandler):
                 INDEX.personal_repair if personal else INDEX.repair,
                 self.make_index,
             )
-
-    def of_personal(self) -> Iterator[Finding]:
-        """From a tenant: personal's catalog, when it is older than this toft."""
-        try:
-            catalog = personal_catalog(QueryCatalog, UPGRADE)
-        except HandlerError as exc:
-            if exc.code != OUTDATED:
-                raise
-            what = "personal's catalog is older than this toft: a tenant leaves its queries out"
-            yield Finding(OUTDATED, what, UPGRADE)
-            return
-        if catalog is not None:
-            catalog.close()
 
     # -- what --repair does ------------------------------------------------------------------
 

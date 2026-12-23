@@ -309,6 +309,21 @@ class Documents:
         )
 
 
+def rename(documents: Documents, id_: str, title: str) -> None:
+    documents.with_title(title)  # a refusal would name the one that has it
+    try:
+        documents.context.dispatch("artifacts.rename", id=id_, name=title)
+    except HandlerError as exc:
+        if exc.code != "ARTIFACT_EXISTS":
+            raise
+        raise taken(documents, title, "Pick another title.") from None
+
+
+def taken(documents: Documents, title: str, otherwise: str) -> HandlerError:
+    active = [r["id"] for r in documents.with_title(title) if r["status"] == "active"]
+    return exists_error(active[0] if active else None, otherwise)
+
+
 def not_trashed() -> HandlerError:
     return HandlerError(
         ErrorCategory.CONFLICT,

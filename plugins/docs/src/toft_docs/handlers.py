@@ -20,12 +20,12 @@ from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import from_tenant, personal_part, refuse_change
 from toft.core.search import check_limit
-from toft.dispatch import Handler, Outcome, Request
+from toft.dispatch import Outcome, Request
 from toft_docs import outside
-from toft_docs.catalog import DocsCatalog, VersionRow
-from toft_docs.configs import DocsConfig
-from toft_docs.documents import Document, Documents, checked_title, exists_error, restore_by
-from toft_docs.kinds import KINDS, STAGE, KindField, kind_named
+from toft_docs.base import DocsChange, DocsRead
+from toft_docs.catalog import DocsCatalog
+from toft_docs.documents import Document, Documents, checked_title, rename, restore_by
+from toft_docs.kinds import KINDS, STAGE, kind_named
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, make
 from toft_docs.params import (
@@ -43,43 +43,18 @@ from toft_docs.params import (
     Writing,
     invalid,
 )
-from toft_docs.writing import Cut, Text, checked_name, checked_text, cut, draft
+from toft_docs.writing import (
+    VERSION,
+    Text,
+    checked_name,
+    checked_text,
+    cut,
+    draft,
+    saved,
+    version_line,
+)
 
 type Report = dict[str, Any]
-VERSION = {
-    "version": int,
-    "name": str,
-    "saved_at": str,
-    "bytes": int,
-    "added": int,
-    "removed": int,
-}
-
-
-class DocsHandler(Handler):
-    module = "docs"
-
-    @property
-    def documents(self) -> Documents:
-        return Documents(self.context)
-
-    @property
-    def settings(self) -> DocsConfig:
-        config = self.context.config
-        assert isinstance(config, DocsConfig)  # the spec's config_cls
-        return config
-
-
-class DocsRead(DocsHandler):
-    """Base of what only reads: it makes no catalog, and is never recorded."""
-
-    safety_tier = "S0"
-    reads_only = True
-    recorded = False
-
-
-class DocsChange(DocsHandler):
-    safety_tier = "S1"
 
 
 # -- making one -------------------------------------------------------------------------------
@@ -263,10 +238,6 @@ class Versions(DocsRead):
         return Outcome(report={"versions": rows}, metrics={"versions": len(rows)})
 
 
-def version_line(row: VersionRow) -> Report:
-    return {key: getattr(row, key) for key in VERSION}
-
-
 class Diff(DocsRead):
     """Compare two versions of a document, or its last version with the one before it."""
 
@@ -415,23 +386,6 @@ class Save(DocsChange):
         return Outcome(report=saved(found, done), warnings=warnings, artifacts=(found.id,))
 
 
-def saved(found: Document, done: Cut) -> Report:
-    """What a save's report says of the version it kept."""
-    report = {
-        "id": found.id,
-        "title": found.title,
-        **version_line(done.version),
-        "new": done.new,
-        "kept": done.kept is not False,
-        "edit": done.row.edit,
-    }
-    if done.draft_kept_as is not None:
-        report["draft_kept_as"] = done.draft_kept_as
-    if done.was_named is not None:
-        report["was_named"] = done.was_named
-    return report
-
-
 # -- what it is -------------------------------------------------------------------------------
 
 
@@ -449,21 +403,6 @@ class Rename(DocsChange):
         rename(documents, found.id, title)
         report = {"id": found.id, "title": title, "was": found.title}
         return Outcome(report=report, artifacts=(found.id,))
-
-
-def rename(documents: Documents, id_: str, title: str) -> None:
-    documents.with_title(title)  # a refusal would name the one that has it
-    try:
-        documents.context.dispatch("artifacts.rename", id=id_, name=title)
-    except HandlerError as exc:
-        if exc.code != "ARTIFACT_EXISTS":
-            raise
-        raise taken(documents, title, "Pick another title.") from None
-
-
-def taken(documents: Documents, title: str, otherwise: str) -> HandlerError:
-    active = [r["id"] for r in documents.with_title(title) if r["status"] == "active"]
-    return exists_error(active[0] if active else None, otherwise)
 
 
 class SetKind(DocsChange):
@@ -520,7 +459,7 @@ class SetFields(DocsChange):
         found = documents.to_change(p.doc, self.name)
         kind = found.kind
         found.whole  # noqa: B018 - one made halfway keeps no field
-        given = {name: field_value(found, name, value) for name, value in p.fields.items()}
+        given = {name: kind.value(name, value) for name, value in p.fields.items()}
         kept = {name: value for name, value in given.items() if name != STAGE}
         if kept:
             with documents.to_write() as catalog, catalog.transaction():
@@ -541,30 +480,6 @@ class SetFields(DocsChange):
             "status": now.about["status"],
         }
         return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
-
-
-def field_value(found: Document, name: str, value: str) -> str:
-    """`value` as the field `name` of the document's kind takes it; INVALID_PARAMS for a field
-    the kind hasn't, or a value the field doesn't take."""
-    kind = found.kind
-    field = kind.field(name)
-    if field is None:
-        has = "; ".join(described(f) for f in kind.fields)
-        raise invalid(
-            f"a {kind.name} has no such field",
-            f"Its fields: {has}."
-            if has
-            else f"A {kind.name} has no fields of its own; a "
-            "decision has a status, an idea and a design a stage (toft docs kinds).",
-        )
-    plain = value.strip().casefold().replace(" ", "_").replace("-", "_")
-    if plain not in field.choices:
-        raise invalid(f"`{field.name}` does not take that value", f"Pass {described(field)}.")
-    return plain
-
-
-def described(field: KindField) -> str:
-    return f"{field.name}={'|'.join(field.choices)}"
 
 
 HANDLERS = (
