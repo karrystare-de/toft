@@ -51,6 +51,8 @@ An operation is a class that subclasses `Handler`. It declares:
 | `params_cls` | Its keyword-only `Params` (see `toft.core.params`). The base `Params` takes none. `LateParams(read)` for params that are slow to load (a kit's script holds them): they are read when the operation is described, planned or run, never when it is registered or listed. |
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
+| `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
+| `ends_with` | With `planned_in_main`: an operation of its own module that main runs as each call whose plan said `planner.at_end(...)` begins, and once as it ends, whatever ended it. Default `None`. |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `needs_terminal` | `True`: it opens a program in the person's terminal (`docs.edit`, their editor), so the console never runs it: the terminal it would find is the one `toft console` was started in. The operation itself still refuses a call that has none. Default `False`. |
@@ -138,7 +140,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |
-| `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={}, maybe=(), typed=None)`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. A `maybe` field's value goes along when it is typed (a file's `dir`), and the param `typed` names takes the word typed so far, for a list too long to give whole. The CLI's completion and prompts dispatch it. |
+| `names` | `complete` type to `NameSource(operation, key, field="name", where={}, given=(), params={}, maybe=(), typed=None, suffix="")`: the operation whose report lists that type's names under `key` (each record's `field`, only those matching `where`). It runs with its fixed `params` (profiles: `artifacts.find` with `type="profile"`), plus the values of its `given` fields already typed for the command being completed (a project's tasks: `given=("scope",)`); with one of them not typed yet there are no names. A `maybe` field's value goes along when it is typed (a file's `dir`), and the param `typed` names takes the word typed so far, for a list too long to give whole. `suffix` follows each name (`=` where a value is typed next: `--var since=`). The CLI's completion and prompts dispatch it. |
 | `shortcuts` | Shortcut word (`@last`, `@last-run`: `SHORTCUT_WORDS`) to `Shortcut(types, find)`: in a field whose `complete` type is in `types`, the word stands for `find(dispatch, complete)`, which dispatches at the level of the call it serves. The module that keeps what the word names fills it (artifacts `@last`, runs `@last-run`). |
 | `facade` | What wraps the module's command group facade (`s.<module>`, `toft.<module>`): the session calls it once with the generic facade, whose `module_config` is the module's config, and gives what it returns. `None` (the default) gives the generic facade. dataset's adds `s.dataset["alias.table"]`. |
 
@@ -209,6 +211,8 @@ says how to fix it:
 |---|---|
 | `INVALID_RUNS_IN` | A handler's `runs_in` is not `main` or `runtime`. |
 | `INVALID_READS_ONLY` | A handler says `reads_only`, and is not S0 in main. |
+| `INVALID_PLANNED_IN_MAIN` | A handler says `planned_in_main`, and runs in a runtime or opens a cursor. |
+| `INVALID_ENDS_WITH` | A handler has `ends_with` and is not `planned_in_main`, or names an operation of another module, one its module doesn't have, or one that can't be told: it must run in main, be no planned call itself and take the params `run` and `status`. |
 | `INVALID_SAFETY_TIER` | A handler's `safety_tier` is not `S0`, `S1` or `S2`. |
 | `HANDLER_MODULE_MISMATCH` | A handler's `module` is not its spec's `name`. |
 | `HANDLER_NAME_INVALID` | A handler has no `name`, or it is not `<module>.<operation>` with the operation in lower-case letters, digits and `_`, starting with a letter. |
@@ -267,7 +271,8 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   (`EXECUTOR_HISTORY_KEYS`, `Placement`'s fields).
   `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
-  tried twice.
+  tried twice. A store that has a `kept_open()` (a context manager) is held open by it for the
+  planning thread while a call is planned: a plan asks many short questions, each a run.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches
   the terminal and is copied to its log; its children's lines go to the same log. A session
   puts the tee on `sys.stderr` when it opens and takes it off when it closes (`runlog.hold`,
@@ -362,7 +367,13 @@ A thread a handler starts has none of its call's context, so the Dispatcher keep
 module's calls in progress: a child dispatched from such a thread hangs under its module's
 latest call, and what the thread writes while the child runs goes to that call's log. Two
 calls of one module running at once on two threads can't be told apart this way; the child
-then hangs under the later one.
+then hangs under the later one. When one of them is held to its plan (`planned_in_main`), the
+child is refused with `THREAD_HAS_NO_CALL` instead: it could get the other's answers, or do what
+no plan named. Start the thread with its call's context, and it is always known:
+
+```python
+pool.submit(contextvars.copy_context().run, work)
+```
 
 `context.mark_secret(value)` adds a secret the handler resolved, one no param held, to its
 call's redaction set: the call's log, its runs' errors and the text in their params are
@@ -431,8 +442,9 @@ hook may use:
 | `planner.profile(name)` | Resolves the profile (`vault.resolve`) and fetches its secret (`vault.secret`) now, keeping both answers for the job, and adds the feature of the plugin whose `connector_configs` holds the profile's platform: `db[oracle]` for an `oracle` profile. Returns the resolved profile, never the secret. A profile planned twice is fetched once. |
 | `planner.ask(operation, **params)` | Runs a main-side read now and keeps its report for the job, which gets it without asking main again. Only S0 operations: a write is planned with `defer`. Returns the report as the job sees it, in JSON values (a path as text, a set as a sorted list). |
 | `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. The answer carries that path as data (`AnsweredPath`: where storage placed the scope and the folder's real path then), so in the job the same `storage.path` call gets, as its value, the same `ScopedPath` (`values.answered_path`). A runtime reaches a granted folder as main does, never by building a path, and a link that replaced the folder since the plan is PATH_OUTSIDE_SCOPE at the use, as in main. |
-| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. |
+| `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. Returns the level of its rows when it is a fetch that knows it before it runs (`planned_classification`), else `None`. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
+| `planner.at_end(**params)` | For a call `planned_in_main`: the operation it `ends_with` is run with these params, now (`running`) and once as the call ends. Nothing in a dry run, or in a child's plan. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
@@ -626,7 +638,7 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `ASK_NOT_READ_ONLY` | `ask` was given an operation that is not S0. Plan the write with `defer`. |
 | `ASK_SECRET` | `ask` was given `vault.secret`. Only `profile` fetches a secret, and never in explain. |
 | `NOT_A_MAIN_OPERATION` | `ask` or `defer` was given a runtime operation: use `child`. |
-| `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. |
+| `NOT_A_RUNTIME_OPERATION` | `child` was given an operation that runs in main and is not marked `child_in_runtime`: use `ask` or `defer`. A call `planned_in_main` may name any. |
 | `NOT_JSON` | An `ask` answer holds a value JSON cannot carry (bytes, a date, a decimal, a NaN), or is nested too deeply. The message names its type, never the value, in the contracts' words: `the report of storage.raw: holds a bytes, which JSON cannot carry`. |
 | `PROFILE_PLATFORM_UNOWNED` | No registered plugin's `connector_configs` holds the profile's platform. Raised before the secret is fetched. |
 | `PLATFORM_REMOVED` | The profile is on `local`, a platform toft's predecessor had, and no plugin provides it: local files come in with `toft storage copy-in`. |
@@ -643,6 +655,41 @@ Dispatcher's own `UNKNOWN_OPERATION` or `INVALID_PARAMS`.
 | `NO_EXECUTOR` | `stage` was called and no module provides an executor, so there is no temp scope to stage into. |
 | `NEEDS_FILES` | A shortcut was planned and no installed plugin provides `files.fetch_*`. The hint says how to add it, and that the download still works. |
 | `NEEDS_DATASET` | `fetch_targets` was given `to=` and no installed plugin provides `dataset.write`: call `fetch_all` without `to` to get the rows back. |
+
+### A call main plans for itself
+
+An operation that runs in main calls what it likes. One whose params say which calls it makes, as
+a pipeline's document does, sets `planned_in_main = True`: main then plans the call as it plans a
+job's, and holds its handler to the plan (`Grants.from_plan`). So `runtimes.explain` lists all it
+can do, and what changes between the plan and the run can't make it do anything else.
+
+- **Its handler's own calls** are the ones its plan named, param for param: a `child` runs, in
+  main or in a runtime, and may name any operation; a read planned with `ask` gets the answer the
+  plan heard, and is not asked again; a write planned with `defer` runs at once, once for each
+  `defer`. Anything else is `NOT_GRANTED`, from a thread its handler started too. What a child
+  calls is the child's own.
+- **An in-process value is `VALUE_NOT_PLANNED`,** as a plan names params alone. Write the data
+  into the call's temp scope (`own_temp`) and pass its path as a param.
+- **A call is held for as long as it runs.** A thread its handler started that goes on after it,
+  or a generator read then, has no plan to be held to. So wait for the threads and close the
+  generators before the handler returns.
+- **`request.planned`** has the call's run id, the plan's time and the folder of a temp scope
+  made for the call, which goes when it ends (`own_temp` gives that one).
+- **The plan fetches no secret and copies no file.** Each child is a call of its own, which
+  main plans again as it runs.
+- **`ends_with`** names an operation of the same module, hidden and child-only, that writes down
+  that the call began and how it ended. As the plan says `planner.at_end(**params)`, before it
+  asks anything more, main runs it with the status `running`; and it runs it exactly once as the
+  call ends: done, failed, refused by the rest of its plan, or stopped by Ctrl-C, which waits for
+  it. It gets those params, `run` (the run's id) and `status` (`cancelled` for a call that was
+  stopped), and at the end as its value the call's result as JSON with its secrets taken out
+  (None for `cancelled`). When it fails, the call goes on, or keeps its result, with a
+  `START_NOT_RECORDED` or `END_NOT_RECORDED` warning. So say `at_end` first: a call refused,
+  stopped or killed before it leaves no trace there.
+  A call whose process was killed could tell nothing more: finishing its session does
+  (`runs.session_finished`, or `runs.job_unbegun` for a job that never began, so the runs module
+  is its caller then), with the run and `interrupted` alone. Of a run it was never told of, the
+  operation says so in a warning, which the finish passes on. A dry run is not told of.
 
 ## Inside a runtime: grants, stand-ins and effects
 

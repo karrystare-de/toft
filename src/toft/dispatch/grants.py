@@ -1,4 +1,5 @@
-"""What a ticket allows inside a runtime.
+"""What a ticket allows inside a runtime, and what main's own plan allows a call it runs
+itself (`Handler.planned_in_main`, `Grants.from_plan`).
 
 A Dispatcher asks one object what it allows: `IN_MAIN` in main, where every registered
 operation runs as asked, or a ticket's `Grants` in a runtime (worker mode). `Grants` answers
@@ -34,7 +35,7 @@ from toft.core.params import Params
 from toft.core.paths import same_name_key
 from toft.core.scoped_paths import OutsidePlacement, relative_parts
 from toft.dispatch.handler import Handler, Planned
-from toft.dispatch.planner import FOLDER_WRITE, call_of
+from toft.dispatch.planner import FOLDER_WRITE, Plan, call_of
 
 GrantKind = Literal["child", "answer", "deferred"]
 # the params a folder grant matches by its own rule (the file, its source), or not at all
@@ -53,9 +54,9 @@ def not_granted(module: str, operation: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "NOT_GRANTED",
-        f"{operation} is not allowed in this runtime call",
+        f"{operation} is not allowed in this call",
         f"`{operation}` was not planned for this call: declare it in `{module}`'s plan() "
-        "(planner.ask for a read, planner.child for a runtime operation, planner.defer for "
+        "(planner.ask for a read, planner.child for one it runs itself, planner.defer for "
         "a write). If it is declared, params must match the planned call; a param left out "
         "matches its default.",
     )
@@ -66,7 +67,7 @@ def already_used(module: str, operation: str) -> HandlerError:
     return HandlerError(
         ErrorCategory.PERMISSION,
         "NOT_GRANTED",
-        f"{operation} with these params was already deferred once in this runtime call",
+        f"{operation} with these params was already deferred once in this call",
         f"Each deferred grant allows one write (a folder grant one per file), and this one "
         f"was already used. Plan one defer per write in `{module}`'s plan(): call "
         f"planner.defer({operation!r}, ...) once for each write the call makes.",
@@ -186,22 +187,32 @@ class Grants:
 
     @classmethod
     def from_ticket(cls, ticket: Ticket) -> Grants:
+        return cls._of(ticket, ticket.operation, ticket.caller, ticket.temp)
+
+    @classmethod
+    def from_plan(cls, plan: Plan, operation: str, caller: str | None, temp: str) -> Grants:
+        """What `plan`, main's own of a call it runs itself, allows its handler, which works in
+        the folder `temp`."""
+        return cls._of(plan, operation, caller, temp)
+
+    @classmethod
+    def _of(cls, made: Ticket | Plan, operation: str, caller: str | None, temp: str) -> Grants:
         calls = [
-            *ticket.children,
-            *(a.call for a in ticket.answers),
-            *(d.call for d in ticket.deferred),
+            *made.children,
+            *(a.call for a in made.answers),
+            *(d.call for d in made.deferred),
         ]
         return cls(
-            operation=ticket.operation,
-            run_id=ticket.run_id,
-            temp=ticket.temp,
-            caller=ticket.caller,
-            planned=Planned(ticket.run_id, ticket.planned_at, ticket.temp),
-            children={c.key(): c for c in ticket.children},
-            answers={a.call.key(): a for a in ticket.answers},
-            deferred=tuple(ticket.deferred),
+            operation=operation,
+            run_id=made.run_id,
+            temp=temp,
+            caller=caller,
+            planned=Planned(made.run_id, made.planned_at, temp),
+            children={c.key(): c for c in made.children},
+            answers={a.call.key(): a for a in made.answers},
+            deferred=tuple(made.deferred),
             named=frozenset((c.module, c.operation) for c in calls),
-            outside={o.given: o.placement() for o in ticket.outside},
+            outside={o.given: o.placement() for o in made.outside},
         )
 
     def __repr__(self) -> str:  # answers can hold secrets: counts only

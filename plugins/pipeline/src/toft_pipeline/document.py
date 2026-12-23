@@ -234,6 +234,16 @@ class PipelineDocument(_AsJson):
             what = f"{len(ids):,} steps wait for each other: {' -> '.join([*shown, ids[0]])}"
         return refused(what, f"Give step {ids[0]} an input that does not come from itself.")
 
+    # -- shown -------------------------------------------------------------------------------
+
+    def graph(self) -> list[str]:
+        """Each step in a line, with the steps whose rows it takes. No arg is in it: it may
+        hold a value."""
+        return [
+            f"{step.id}: {step.op}{f' <- {", ".join(step.inputs)}' if step.inputs else ''}"
+            for step in self.steps
+        ]
+
     # -- whether it may be saved or run ------------------------------------------------------
 
     def validate(self) -> None:

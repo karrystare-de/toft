@@ -78,7 +78,7 @@ def is_bool(f: FieldInfo) -> bool:
 
 def flag(f: FieldInfo) -> str:
     """A field as the CLI spells it: `--display-name`, or `NAME` for a positional one."""
-    name = f.name.rstrip("_")  # `as_` (a Python keyword) is --as
+    name = f.cli_name
     if f.positional:
         return name.upper()
     # an option block named like a global flag (FileSource.json) must not take its place:

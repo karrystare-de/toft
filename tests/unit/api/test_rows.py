@@ -115,6 +115,20 @@ def test_an_item_is_a_read_only_mapping_whose_keys_are_attributes():
     assert repr(Item({})) == "(empty)"
 
 
+def test_an_item_s_text_of_several_lines_shows_as_lines():
+    """A pipeline's graph, or a log: a line each, and no control character gets through."""
+    item = Item({"name": "p", "graph": "s1 <lake>\n  s2 \x1b[31mwrite", "rev": 1})
+    assert repr(item) == "name: p\ngraph:\n  s1 <lake>\n    s2 \\x1b[31mwrite\nrev: 1"
+    html = item._repr_html_()
+    assert "<p>graph</p>\n<pre>s1 &lt;lake&gt;\n  s2 \\x1b[31mwrite</pre>" in html
+    assert html.count("<tr>") == 3 and html.index("rev") < html.index("graph")
+    assert html_of(Item({"log": "a\nb"})) == "<p>log</p>\n<pre>a\nb</pre>"
+
+
+def html_of(item: Item) -> str:
+    return item._repr_html_()
+
+
 def test_rows_are_a_sequence_of_records_with_a_plain_table():
     rows = Rows([{"a": 1, "b": "x"}, {"a": 2, "b": None}])
     assert len(rows) == 2 and rows[1] == {"a": 2, "b": None}
@@ -180,3 +194,12 @@ def test_a_declared_dict_column_is_compact_json_text_in_arrow():
     assert rows[0]["key"] == {"id": 7, "region": "EU"}
     empty = wrap(result({"mismatches": []}), declared).to_arrow()
     assert empty.schema == table.schema and empty.num_rows == 0
+
+
+def test_a_list_of_records_in_a_dict_column_is_json_text_in_arrow_too():
+    """A `list` column is one of text, which a run's steps are not."""
+    declared = {"runs": {"id": str, "steps": dict}}
+    given = {"runs": [{"id": "r1", "steps": [{"id": "s1", "rows": 3}]}, {"id": "r2", "steps": []}]}
+    runs = wrap(result(given), declared)
+    assert runs.to_arrow().column("steps").to_pylist() == ['[{"id":"s1","rows":3}]', "[]"]
+    assert runs[0]["steps"] == [{"id": "s1", "rows": 3}]

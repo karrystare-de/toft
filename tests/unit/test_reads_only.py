@@ -38,6 +38,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
     "docs.versions": {"doc": "{document}"},
+    "pipeline.diff": {"name": "daily", "a": 1, "b": 2},
+    "pipeline.list": {},
+    "pipeline.load": {"name": "daily"},
+    "pipeline.runs": {"name": "daily"},
+    "pipeline.show": {"name": "daily"},
     "query.diff": {"name": "orders", "a": 1, "b": 1},
     "query.list": {"wide": True},
     "query.search": {"text": "raw", "wide": True},
@@ -75,6 +80,11 @@ def level(start_job) -> Iterator[dict[str, str]]:
         s.dispatch("artifacts.tag", id=made.artifacts[0], tags=["star"]).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         s.dispatch("query.save", **saved).raise_for_error()
+        for table in ("raw.a", "raw.b"):
+            read = {"op": "lake", "args": {"table": table}}
+            pipeline = {"schema_version": 1, "name": "daily", "steps": [read]}
+            s.dispatch("pipeline.save", document=pipeline).raise_for_error()
+        assert not s.dispatch("pipeline.run", name="daily").ok  # a run, for its row
         call = {"name": "raw", "operation": "storage.show", "params": {"scope": "raw"}}
         s.dispatch("runs.preset_save", **call).raise_for_error()
         doc = s.dispatch("docs.new", title="Plan", tags=["star"]).raise_for_error().artifacts[0]
