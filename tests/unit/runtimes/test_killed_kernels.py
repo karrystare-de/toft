@@ -20,7 +20,7 @@ from toft.core.processes import Liveness, liveness, start_or_empty
 from toft.runs import handlers as runs_handlers
 from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
-from toft.testing import ok
+from toft.testing import ok, tenant_command
 
 from .executor_helpers import WAIT_S
 from .kernels import SLOW_WORKER, Kernel, session
@@ -235,3 +235,22 @@ def test_a_notebook_s_next_session_lists_the_jobs_that_still_run(
         let_go(job)
         assert run_of(s, job)["status"] == "success"
         assert s.current().jobs == ()
+
+
+@pytest.mark.parametrize("kind", ["job", "tied"])
+def test_a_job_that_never_began_waits_in_an_archived_tenant_too(kind, create, process_watch):
+    """Its run is told as any other's once the tenant is back: nothing of it ran."""
+    create("acme")
+    operation, params = STARTS[kind]
+    kernel = Kernel(process_watch, operation, halts="unsent", **params)
+    workers = kernel.workers()
+    kernel.kill()
+    assert all([w.gone_within(WAIT_S) for w in workers])
+    tenant_command("tenant.archive", name="acme", warns=["JOBS_WAIT"])
+    with session() as archived:
+        assert the_run(archived, operation)["result"] is None
+        assert len(jobs()) == len(left_in_temp()[0]) == 1
+    tenant_command("tenant.unarchive", name="acme")
+    with session() as s:
+        assert codes(the_run(s, operation)) == ["INTERRUPTED"]
+        assert left_in_temp() == NOTHING and jobs() == []

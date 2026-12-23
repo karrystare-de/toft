@@ -36,7 +36,6 @@ from toft.console.guard import HERE, Guard, Refusal
 from toft.console.leaving import Leaving
 from toft.console.levels import (
     Levels,
-    LevelSession,
     OpenCommands,
     OpenSession,
     bug,
@@ -49,6 +48,7 @@ from toft.console.starts import Starts
 from toft.console.tidy import Tidy
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.personal import PERSONAL
 
 API = "/api/"
 LEVELS = "/api/levels/"
@@ -184,7 +184,8 @@ class Console:
         self.environment = environment  # what every session of it was given, else None
         self.large = Room(limits.large)
         self.tidy = tidy  # what it does by itself once it answers
-        self.leaving = Leaving(open_session, unkept)
+        # each try is a session, and there may be many: they leave no record of themselves
+        self.leaving = Leaving(open_passing, unkept)
         self._open_reader = open_reader
         self.link_used: Callable[[], None] = _nothing
         self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
@@ -482,17 +483,24 @@ class _Handler(RequestHandler):
         try:
             return await self._level(level, route, named)
         except (Exception, asyncio.CancelledError) as exc:
-            if route.insists and await self._insisted(level, route, named, exc):
+            if (
+                level is not None
+                and route.insists
+                and await self._insisted(level, route, named, exc)
+            ):
                 return {"kept": "later", "warnings": []}
             raise
 
-    def _route(self) -> tuple[str, Route, dict[str, str]]:
-        """The level the request names, the route that takes it, and the values in its path."""
+    def _route(self) -> tuple[str | None, Route, dict[str, str]]:
+        """The level the request names (none: it is about the tenants themselves), the route that
+        takes it, and the values in its path."""
         path, method = self.request.path, self.request.method
-        if not path.startswith(LEVELS):
-            raise NOT_THERE
-        level, *rest = _parts(path.removeprefix(LEVELS))
-        found = [(r, m) for r in self.console.routes if (m := r.match(rest)) is not None]
+        level, rest = None, _parts(path.removeprefix(API))
+        if path.startswith(LEVELS):
+            level, *rest = _parts(path.removeprefix(LEVELS))
+        of = "level" if level is not None else "tenants"
+        routes = [route for route in self.console.routes if route.of == of]
+        found = [(r, m) for r in routes if (m := r.match(rest)) is not None]
         if not found:
             raise NOT_THERE
         for route, named in found:
@@ -529,11 +537,16 @@ class _Handler(RequestHandler):
             return False
         return leaving.take(level, named["id"], self._work(level, route, named, given), why)
 
-    async def _level(self, level: str, route: Route, named: dict[str, str]) -> dict[str, Any]:
+    async def _level(
+        self, level: str | None, route: Route, named: dict[str, str]
+    ) -> dict[str, Any]:
+        """What `route` answers of `level`, or of the tenants themselves."""
         work = self._work(level, route, named, await self._given(route))
         if route.beside:
             return work(None)
         levels = self.console.levels
+        if level is None:
+            return await levels.command(work)
         said = await (levels.ask if route.opens else levels.look)(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
             raise SAYS_LINK
@@ -559,14 +572,15 @@ class _Handler(RequestHandler):
         return self._read
 
     def _work(
-        self, level: str, route: Route, named: dict[str, str], given: dict[str, Any]
-    ) -> Callable[[LevelSession | None], dict[str, Any]]:
+        self, level: str | None, route: Route, named: dict[str, str], given: dict[str, Any]
+    ) -> Callable[[Any], dict[str, Any]]:
         """What answers the request, in a session of the level. It may be done after the request
         has ended, so it holds nothing of that."""
         console, kind = self.console, Asked if route.method == "GET" else Action
 
-        def work(session: LevelSession | None) -> dict[str, Any]:
-            asked = kind(session, named, given, console.place(level))
+        def work(session: Any) -> dict[str, Any]:
+            # what is about the levels themselves is no level's: it asks for nothing of its place
+            asked = kind(session, named, given, console.place(level or PERSONAL))
             report = route.answer(asked)
             return {**report, "warnings": [_shown(w) for w in asked.warnings]}
 

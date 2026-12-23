@@ -46,8 +46,9 @@ class Place:
 
 @dataclass
 class Asked:
-    """One request to a level: the values its path names (`path`), what else it gives
-    (`given`), and the level's session, to read from (None for a route `beside` it)."""
+    """One request to a level, or to the tenant commands: the values its path names (`path`),
+    what else it gives (`given`), and the session that answers it, to read from (None for a route
+    `beside` it)."""
 
     _asked: LevelSession | None
     path: Mapping[str, str]
@@ -136,11 +137,16 @@ def limited(key: str, rows: Report, limit: int) -> Report:
 
 @dataclass
 class Action(Asked):
-    """A request that changes something, or starts a job."""
+    """A request that changes something, or starts a job. `run_id`: the last run it made."""
 
-    def do(self, operation: str, /, **params: Any) -> Report:
-        """The report of a change, a recorded run of the level."""
-        return self._report(self._session.dispatch(operation, from_cli=True, **params))
+    run_id: str | None = None
+
+    def do(self, operation: str, /, *, from_cli: bool = True, **params: Any) -> Report:
+        """The report of a change, a recorded run of the level. Text is read as the CLI reads
+        it, or not at all without `from_cli`: `none` is then the word."""
+        result = self._session.dispatch(operation, from_cli=from_cli, **params)
+        self.run_id = result.run_id
+        return self._report(result)
 
     def start(self, operation: str, params: Mapping[str, Any], once: str) -> Started:
         """Start a recorded run and wait for nothing: `started` says how it went. The same
@@ -167,6 +173,9 @@ class Route:
     `{name}` parts are the function's `path`, and the names it `takes` besides (a GET's query, a
     POST's JSON fields). Any other name is refused.
 
+    One `of` the tenants is about the levels themselves and not in one: it is asked at
+    `/api/<path>`, and the tenant commands answer it.
+
     A GET that `opens` nothing is answered without a session of the level's own while it has
     none: what Global asks of every level. A POST that carries a text may be larger than any
     other request: `body` is how many bytes. A GET that is `exact` says a text that the page sends
@@ -183,6 +192,7 @@ class Route:
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
     opens: bool = True
+    of: Literal["level", "tenants"] = "level"
     beside: bool = False
     body: int = 0
     exact: bool = False

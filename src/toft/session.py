@@ -49,6 +49,7 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import html
@@ -59,6 +60,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -71,7 +73,7 @@ from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.ids import new_id
 from toft.core.interrupts import finishes, interruptible
-from toft.core.names import validate_tenant_name
+from toft.core.names import TENANT_NAME, validate_tenant_name
 from toft.core.params import describe
 from toft.core.paths import FILES, locate
 from toft.core.personal import PERSONAL
@@ -94,6 +96,8 @@ from toft.dispatch import (
     OpenedBy,
     Opener,
     OperationInfo,
+    RunLog,
+    RunStart,
     RunStore,
     Shortcut,
     failed_result,
@@ -108,6 +112,9 @@ COLLECT = "runtimes.collect"  # what it runs as it opens and before each call: g
 HELD = "sessions.held_jobs"  # where `current()` reads its running jobs, recording no run
 HOLD = "storage.temp_hold"  # its lock, from its start: a session whose lock is free is gone
 RESUME = "sessions.resume"  # what a session runs as it opens: finish the one it carries on from
+TENANT_MODULE = "tenant"  # the module of the tenant commands,
+CREATE_TENANT = "tenant.create"  # and the one that makes the tenant it names
+RUNS_MODULE = "runs"  # the module that keeps run history
 LAST = "@last"  # a token that names the tenant's most recent session
 
 # what `toft.session()` was: removed, there is one way in
@@ -289,6 +296,17 @@ def operations(specs: Iterable[ModuleSpec] | None = None) -> list[OperationInfo]
     chosen = modules.MODULES if specs is None else specs
     with _registered(Dispatcher(None, {}, NullRunStore()), chosen) as dispatcher:
         return dispatcher.operations()
+
+
+def run_store_of(
+    specs: Iterable[ModuleSpec], configs: Mapping[str, ModuleConfig], context: TenantContext
+) -> RunStore:
+    """`context`'s run history, from the module of `specs` that keeps it (`ModuleSpec.run_store`)
+    with its config; a store that records nothing when none does."""
+    history = next((s for s in specs if s.run_store is not None), None)
+    if history is None or history.run_store is None:
+        return NullRunStore()
+    return history.run_store(context, configs.get(history.name) or history.config_cls())
 
 
 def shortcuts_of(specs: Iterable[ModuleSpec]) -> dict[str, Shortcut]:
@@ -571,6 +589,7 @@ class Session(_Facades):
         self._belongs_to = notebook_tenant(self._home, self._notebook)  # its folder's tenant
         self._lock = threading.RLock()
         self._called = False  # set by the first call: the tenant is fixed from then on
+        self._told_of: set[str] = set()  # the runs whose job waits, in an archived tenant
         self._closed = False
         self._resumed: str | None = None  # the token of the session it carries on from
         self._reader: Dispatcher | None = None  # personal, read-only: made on first use
@@ -956,14 +975,11 @@ class Session(_Facades):
         return moved
 
     def _run_store(self, context: TenantContext) -> RunStore:
-        """The tenant's run history, from the module that keeps it (`ModuleSpec.run_store`)
-        with its config; a store that records nothing when no module does or the session
-        keeps no runs (`runs=False`)."""
-        history = next((s for s in self._specs if s.run_store is not None), None)
-        if history is None or history.run_store is None or not self._keeps_runs:
+        """The tenant's run history; a store that records nothing when the session keeps no
+        runs (`runs=False`)."""
+        if not self._keeps_runs:
             return NullRunStore()
-        config = self._configs.get(history.name) or history.config_cls()
-        return history.run_store(context, config)
+        return run_store_of(self._specs, self._configs, context)
 
     def _build(self, context: TenantContext, token: str | None, store: RunStore) -> Dispatcher:
         """A Dispatcher for `context` with every module, under the session's token. Its runs
@@ -1057,13 +1073,19 @@ class Session(_Facades):
     def _collect(self, dispatcher: Dispatcher) -> None:
         """Finish the jobs whose worker and main are both gone (`runtimes.collect`): a job a
         restarted kernel left applies its result once, here, and the owner is told
-        (`toft.dispatch.finishing`). What fails goes to the debug log: it never stops the
-        session, and the job is finished at the next try."""
+        (`toft.dispatch.finishing`). In an archived tenant they wait, and that is told once.
+        What fails goes to the debug log: it never stops the session, and the job is finished
+        at the next try."""
         if not self._keeps_runs or COLLECT not in self._ops:
             return
         collected = dispatcher.session_call(COLLECT)
         for row in collected.report.get("collected", ()):
             finishing.say(finishing.finished(row))
+        waiting = {row["run_id"] for row in collected.report.get("waiting", ())}
+        if waiting - self._told_of:  # once, however many calls it makes
+            self._told_of |= waiting
+            assert dispatcher.tenant is not None  # a session's always has one
+            finishing.say(finishing.waiting(len(waiting), dispatcher.tenant.name))
         for issue in (*collected.errors, *collected.warnings):
             log.debug("finishing jobs: %s: %s", issue.code, issue.message)
 
@@ -1234,19 +1256,122 @@ def _closed() -> HandlerError:
 SESSION_NAMES = frozenset(name for name in dir(Session) if not name.startswith("_"))
 
 
+def goes_on(read: Callable[..., Mapping[str, Any]]) -> dict[str, int]:
+    """What archiving a level leaves to go on: how many of its runs are `running`, and how many
+    jobs there have ended with their session gone and are `waiting` to be collected. `read` runs a
+    read there and gives its report. A tenant command (this archive is one) is no work of the
+    level's, so it is not counted."""
+    counts = read("runs.counts", status="running")["counts"]
+    runs = {(count["filter"], count["value"]): count["runs"] for count in counts}
+    return {
+        "running": runs[("total", None)] - runs.get(("module", TENANT_MODULE), 0),
+        "waiting": len(read("sessions.waiting_jobs")["jobs"]),
+    }
+
+
+class _HistoryOfNamed:
+    """The run store of the tenant commands, which run in no tenant: a command's run goes to the
+    history of the tenant it names, as if that tenant's session had made it. So a tenant's
+    history begins with its create, and says when it was archived and brought back.
+
+    A command leaves no run where there is no history it belongs to: one that names no tenant
+    (`tenant.list`), or a tenant that is not there (its error lists the others, which no history
+    may hold), or while `TOFT_TENANT` is set any tenant but that one: personal can be seen from
+    there, and not written in. A create belongs to the tenant it made, so its run is written once
+    it made one: refused, it leaves none, also in the tenant that has the name it wanted. A read's
+    is written at its end too, in one go: to open and close the history takes longer than all
+    the rest of a read."""
+
+    def __init__(self, history: Callable[[TenantContext], RunStore]) -> None:
+        self._history = history
+        # building one opens nothing; a log's size is asked for before a run names its tenant
+        self.max_log_bytes = history(TenantContext.at(toft_home(), PERSONAL)).max_log_bytes
+        self._of_run: dict[str, RunStore] = {}
+        self._at_its_end: dict[str, tuple[RunStart, RunStore]] = {}
+
+    def started(self, run: RunStart) -> None:
+        name = run.params.get("name")
+        if run.module != TENANT_MODULE or not isinstance(name, str) or not _may_record(name):
+            return
+        home = toft_home()
+        creates = run.operation == CREATE_TENANT
+        if not creates and all(r.name != name for r in read_tenants(home)):
+            return
+        store = self._history(TenantContext.at(home, name))
+        run = dataclasses.replace(
+            run,
+            tenant=name,
+            level="personal" if name == PERSONAL else "tenant",
+            started_at=run.started_at or datetime.now(UTC),
+        )
+        if creates or run.safety_tier == "S0":
+            self._at_its_end[run.run_id] = (run, store)
+            return
+        store.started(run)
+        self._of_run[run.run_id] = store
+
+    def finished(
+        self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
+        # each is let go of last: the Dispatcher tries once more when it could not be written
+        if (whole := self._at_its_end.get(result.run_id)) is not None:
+            run, store = whole
+            if result.ok or run.operation != CREATE_TENANT:
+                with getattr(store, "kept_open", contextlib.nullcontext)():
+                    store.started(run)
+                    store.finished(result, log=log, at=at)
+            del self._at_its_end[result.run_id]
+        elif (kept := self._of_run.get(result.run_id)) is not None:
+            kept.finished(result, log=log, at=at)
+            del self._of_run[result.run_id]
+
+    def cancelled(
+        self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
+    ) -> None:
+        self._at_its_end.pop(run_id, None)
+        if (kept := self._of_run.pop(run_id, None)) is not None:
+            kept.cancelled(run_id, reason, log=log, at=at)
+
+
+def _may_record(name: str) -> bool:
+    """Whether a tenant command of this process may leave a run in tenant `name`: a name by the
+    rule, and while `TOFT_TENANT` is set, its tenant's alone."""
+    locked = locked_tenant()
+    return TENANT_NAME.fullmatch(name) is not None and (not locked or name == locked)
+
+
 class TenantCommands:
     """What runs the operations that need no tenant, the tenant commands (`toft tenant ...`):
     a Dispatcher with no tenant and every module, which refuses the operations that need one
-    (TENANT_REQUIRED). It is no session: it has no tenant to fix, and records no run, as run
-    history belongs to a tenant. A shortcut word names nothing here (NOT_AVAILABLE)."""
+    (TENANT_REQUIRED). It is no session: it has no tenant to fix. Each command is recorded in
+    the history of the tenant it is about (`_HistoryOfNamed`), with what opened this
+    (`opened_by`, a CLI command by default). A shortcut word names nothing here
+    (NOT_AVAILABLE)."""
 
-    def __init__(self, *, configs: Mapping[str, ModuleConfig] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        configs: Mapping[str, ModuleConfig] | None = None,
+        opened_by: OpenedBy = "cli",
+    ) -> None:
         specs = tuple(modules.MODULES)
-        configs = dict(configs or {})
+        tenants = next(s for s in specs if s.name == TENANT_MODULE)
+        config = tenants.config_cls(goes_on=self._goes_on)  # type: ignore[call-arg]
+        configs = {TENANT_MODULE: config, **(configs or {})}
         _refuse_unknown_modules(configs, specs)
-        self._dispatcher = _registered(Dispatcher(None, configs, NullRunStore()), specs)
+        store = _HistoryOfNamed(functools.partial(run_store_of, specs, configs))
+        dispatcher = Dispatcher(None, configs, store, opener=Opener(kind=opened_by))
+        self._dispatcher = _registered(dispatcher, specs)
         self._ops = {o.name: o for o in self._dispatcher.operations()}
         self._shortcuts = shortcuts_of(specs)
+
+    @staticmethod
+    def _goes_on(name: str) -> dict[str, int]:
+        """`goes_on` in tenant `name`, read with recording off by the modules that know."""
+        specs = [s for s in modules.MODULES if s.name in (SESSIONS_MODULE, RUNS_MODULE)]
+        reader = Dispatcher(TenantContext.at(toft_home(), name), {}, NullRunStore())
+        with _registered(reader, specs):
+            return goes_on(lambda op, **params: reader.read(op, **params).raise_for_error().report)
 
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
@@ -1259,6 +1384,11 @@ class TenantCommands:
         except HandlerError as exc:
             return failed_result(operation, exc)
         return self._dispatcher.dispatch(operation, value, from_cli=from_cli, **params)
+
+    def read(self, operation: str, /, **params: Any) -> ExecutionResult:
+        """Run `operation`, a read, with recording off (`Dispatcher.read`): the console's page
+        loads. NOT_A_READ for any other."""
+        return self._dispatcher.read(operation, **params)
 
     def next_batch(self, cursor_id: str, size: int | None = None) -> ExecutionResult:
         """CURSOR_NOT_FOUND: nothing here opens a cursor (a fetch needs a tenant)."""

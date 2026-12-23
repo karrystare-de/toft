@@ -24,6 +24,10 @@ plugin)", "What it is", "Screens", "Console QoL"
 - [ ] For each tenant and for personal, the view shows when it was created, when it was last
       active, its status (active or archived), the storage it uses, and how many documents,
       tasks, projects, lake tables and runtimes it holds.
+- [ ] Screen 32 ("Tenants and settings") shows when each tenant was last active, from the same
+      answers.
+- [ ] Screen 32 shows what each tenant holds ("Holds"), from the same answers.
+- [ ] Each tenant has a colour of its own, the same on screens 32 and 34, as the mockups have it.
 - [ ] It shows trends by day or week: runs, failed runs and job time; tasks done, open and
       overdue; documents created and changed; lake size and its growth; hours in meetings and
       in time blocks.
@@ -41,3 +45,5 @@ plugin)", "What it is", "Screens", "Console QoL"
 
 - 2026-12-23, approved with the mockups (ticket 93): the global week shows entries only. A task's
   deadline has no length, so it is not in it; the trends count open and overdue tasks.
+- 2026-12-23, from ticket 94: "Last active", "Holds" and the tenants' colours are in screen 32's
+  mockup, and no operation had them, so that page came without them. They are this ticket's.

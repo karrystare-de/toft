@@ -3275,5 +3275,165 @@
       "text": "<b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> ",
       "warnings": []
     }
+  },
+  "tenants": {
+    "tenants": [
+      {
+        "name": "personal",
+        "display_name": null,
+        "status": "active",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": null,
+        "personal": true,
+        "word_count": 0
+      },
+      {
+        "name": "acme",
+        "display_name": null,
+        "status": "active",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": null,
+        "personal": false,
+        "word_count": 3
+      },
+      {
+        "name": "old",
+        "display_name": null,
+        "status": "archived",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": "2026-12-22T14:00:00.000+00:00",
+        "personal": false,
+        "word_count": 0
+      },
+      {
+        "name": "shop",
+        "display_name": null,
+        "status": "active",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": null,
+        "personal": false,
+        "word_count": 0
+      }
+    ],
+    "warnings": []
+  },
+  "settings": {
+    "never_set": {
+      "name": "acme",
+      "display_name": null,
+      "status": "active",
+      "personal": false,
+      "promote_words": [],
+      "word_count": 0,
+      "changed_at": null,
+      "edit": 0,
+      "undo": null,
+      "warnings": []
+    },
+    "set": {
+      "name": "acme",
+      "display_name": null,
+      "status": "active",
+      "personal": false,
+      "promote_words": [
+        "Acme Retail",
+        "ORA7",
+        "x1"
+      ],
+      "word_count": 3,
+      "changed_at": "2026-12-22T14:00:00.000+00:00",
+      "edit": 1,
+      "undo": "01K00000000000000000000052",
+      "warnings": []
+    },
+    "personal": {
+      "name": "personal",
+      "display_name": null,
+      "status": "active",
+      "personal": true,
+      "promote_words": [],
+      "word_count": 0,
+      "changed_at": null,
+      "edit": 0,
+      "undo": null,
+      "warnings": []
+    }
+  },
+  "words_saved": {
+    "name": "acme",
+    "word_count": 3,
+    "added": 3,
+    "removed": 0,
+    "repeated": 1,
+    "changed": true,
+    "dry_run": false,
+    "edit": 1,
+    "undo": "01K00000000000000000000052",
+    "warnings": [
+      {
+        "code": "WORD_SHORT",
+        "message": "word 4 is under 3 characters: inside many other words, so expect findings that are none",
+        "hint": "Leave a short word out, or write more of it, unless promote has to look for it."
+      }
+    ]
+  },
+  "words_undone": {
+    "name": "acme",
+    "word_count": 0,
+    "added": 0,
+    "removed": 3,
+    "setting": "promote_words",
+    "undone": "01K00000000000000000000052",
+    "edit": 2,
+    "undo": "01K00000000000000000000053",
+    "warnings": []
+  },
+  "words_refused": {
+    "error": {
+      "code": "CHANGED_SINCE",
+      "message": "acme's promote word list was changed since yours was read",
+      "hint": "Nothing was saved. Read the list as it is now (toft tenant settings acme), then change that."
+    }
+  },
+  "word_refused": {
+    "error": {
+      "code": "INVALID_WORD",
+      "message": "word 2 holds a character that does not show, so no text would ever match it",
+      "hint": "Type the word again, without an emoji: a word pasted from a page or a chat may carry one along."
+    }
+  },
+  "tenant_made": {
+    "name": "gamma",
+    "display_name": "Gamma Sons",
+    "status": "active",
+    "created_at": "2026-12-22T14:00:00.000+00:00",
+    "archived_at": null,
+    "personal": false,
+    "already": false,
+    "run_id": "01K00000000000000000000054",
+    "warnings": []
+  },
+  "tenant_refused": {
+    "error": {
+      "code": "INVALID_NAME",
+      "message": "tenant name breaks the name rule",
+      "hint": "Names match ^[a-z0-9][a-z0-9_-]{0,99}$ (lower-case letters, digits, `_` and `-`, starting with a letter or digit, at most 100 characters), and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. Try gamma-sons: toft tenant create gamma-sons"
+    }
+  },
+  "tenant_archived": {
+    "name": "gamma",
+    "display_name": "Gamma Sons",
+    "status": "archived",
+    "created_at": "2026-12-22T14:00:00.000+00:00",
+    "archived_at": "2026-12-22T14:00:00.000+00:00",
+    "personal": false,
+    "already": false,
+    "run_id": "01K00000000000000000000055",
+    "warnings": []
+  },
+  "tenant_command": {
+    "command": "toft tenant create gamma",
+    "folder": false,
+    "warnings": []
   }
 }

@@ -25,6 +25,8 @@ import ScopePage from './screens/storage/ScopePage.vue'
 import ScopesPage from './screens/storage/ScopesPage.vue'
 import StorageAcross from './screens/storage/StorageAcross.vue'
 import UsagePage from './screens/storage/UsagePage.vue'
+import TenantPage from './screens/tenants/TenantPage.vue'
+import TenantsPage from './screens/tenants/TenantsPage.vue'
 
 export interface Page {
   /** Its address after `/l/LEVEL/` (Global's own begin with `global`); a `:name` part is a prop
@@ -32,6 +34,8 @@ export interface Page {
   path: string
   view: Component
   title: string
+  /** It shows in Global too, at `/global/PATH`, where `level` is left out. */
+  global?: boolean
 }
 export interface Screen {
   /** Its number in the design. */
@@ -105,6 +109,17 @@ const QUERIES: Screen = {
     { path: 'queries/:name', view: QueryPage, title: 'Query' },
   ],
   across: QueriesAcross,
+}
+
+const TENANTS: Screen = {
+  number: 32,
+  label: 'Tenants and settings',
+  path: 'tenants',
+  about: 'The tenants, and the settings of each.',
+  pages: [
+    { path: 'tenants', view: TenantsPage, title: 'Tenants and settings', global: true },
+    { path: 'tenants/:name', view: TenantPage, title: 'Tenant', global: true },
+  ],
 }
 
 const KNOWLEDGE: Screen = {
@@ -225,7 +240,7 @@ export const GROUPS: Group[] = [
     screens: [
       later(30, 'Vault', 'vault', 'Profiles, and their secrets copied without being shown.'),
       later(31, 'Promote', 'promote', 'Copy work from a tenant to personal, after a scan.'),
-      later(32, 'Tenants and settings', 'tenants', 'The tenants, and the settings of each.'),
+      TENANTS,
       STORAGE,
     ],
   },

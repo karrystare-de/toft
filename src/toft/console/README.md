@@ -103,6 +103,13 @@ as open until they expire, or until **Finish now**.
 - **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
   what a dead kernel left. A session that is still open somewhere is left as it is
   (`SESSION_LIVE`): close it there.
+- **Tenants and settings** (screen 32) has every tenant, active and archived, and personal. Make one,
+  archive one that is finished, or bring it back: each is a run in that tenant's own history, and
+  **Undo** takes back an archive. It asks before it archives, and says how many runs still go and how
+  many jobs have ended and wait to be collected: they wait until the tenant is back. A tenant's page
+  has its **promote word list**, in the tenant's own level only: any other level has how many words
+  there are. When another page or a terminal changed the list while you typed, nothing is
+  saved until you say whether to bring that into yours. Global shows the same and changes nothing.
 - **Knowledge home** (screen 9) lists the level's documents, and personal's beside them, read-only
   in a tenant. Filter by kind, stage, level, status, tag or part of the title, and sort by either
   heading; **New document** (`Alt`+`N`) makes one from its kind's template and opens it. **In the
@@ -122,7 +129,8 @@ as open until they expire, or until **Finish now**.
   give it a name. When the document was changed elsewhere meanwhile (another tab, `toft docs edit`,
   a notebook), neither text is lost or replaced: yours is a version named `Kept aside`, and the page
   asks which one goes on. When the document can't take your text, it stays in the editor, with the
-  reason, and is sent again. The browser asks before it closes a page whose text is not kept yet.
+  reason, and is sent again: so it is when its tenant is archived meanwhile, until the tenant is
+  back. The browser asks before it closes a page whose text is not kept yet.
 
   **What can't be kept:**
   - what you typed in the last 2 seconds (up to 15 in a text of several MB, or while two texts wait
@@ -136,9 +144,9 @@ as open until they expire, or until **Finish now**.
     someone else changed the document in those same seconds, that alone is what is kept, as the
     version `Kept aside: only what was typed last`;
   - what a page sent as it closed, when the console stops before the document can take it. While
-    another program holds the level's documents, or another call the level, the console tries again
-    by itself, and once more for up to 10 seconds as it stops. What is lost then, or was refused
-    for good (the document was deleted meanwhile, say), the terminal tells with the document's id,
+    another program holds the level's documents, or another call the level, or while the tenant is
+    archived, the console tries again by itself, and once more for up to 10 seconds as it stops.
+    What is lost then, or was refused for good (the document was deleted meanwhile, say), the terminal tells with the document's id,
     and so does the document's page, until something is typed there again.
 - **Queries** (screen 21) lists the level's saved queries, and personal's beside them, read-only in a
   tenant: what each answers, its engine, tags, what its last save changed, and when it last ran and
@@ -326,6 +334,9 @@ the lake named `counts`. A change of an artifact needs no route that takes it ba
 `undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
 (`screens/artifacts.py`), as `useChanges` does.
 
+A route with `of="tenants"` is of no level: it is asked at `/api/<path>`, and the tenant commands
+answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names.
+
 A route whose requests carry a long text says how long, `body=` in bytes; any other is refused past
 1 MiB before it is read. A `GET` whose answer the page sends back, as an editor does, is
 `exact=True`: it is the text as it is kept, or an error, never one with something taken out.
@@ -372,6 +383,12 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | Request | Operation |
 | --- | --- |
 | `GET /api/start` | `tenant.list`: the levels, and the one to open at |
+| `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has |
+| `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
+| `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
+| `GET /api/levels/LEVEL/goes-on` | `runs.counts`, `sessions.waiting_jobs`: what archiving it leaves to go on |
+| `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with a promote word |
+| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings` |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |
@@ -442,7 +459,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `run_script.py` | What the run scripts ask: no home in the checkout, and hints with a command as the owner types it. |
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
 | `guard.py` | Which requests are answered, the link and the cookie. |
-| `levels.py` | A session and a thread for each level. |
+| `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
 | `sizes.py` | What each scope takes, counted beside the page. |
 | `doctors.py` | Doctor, run beside the page when the owner asks. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |

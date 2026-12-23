@@ -29,10 +29,10 @@ from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
 from toft.storage.catalog import StorageCatalog
 from toft.storage.temp_problems import BAD_NAME
-from toft.testing import add_profile, inline_session
+from toft.testing import add_profile, inline_session, make_tenants
 
 from ..storage.test_temp import insert_temp_row
-from .conftest import Browser, make_tenants, over_own_sessions
+from .conftest import Browser, over_own_sessions
 from .test_commands import begin, ended, until
 
 FILE = Path(__file__).parents[3] / "console" / "tests" / "answers.json"
@@ -53,6 +53,8 @@ SAME = {
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "archived_at": "2026-12-22T14:00:00.000+00:00",
+    "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
@@ -165,6 +167,37 @@ def made_again(browser: Browser) -> dict[str, Any]:
         "presets": get("presets"),
         "preset": get("presets/say-why"),
         "saved": saved,
+    }
+
+
+def tenants_of(browser: Browser) -> dict[str, Any]:
+    """What is said of the tenants, one of them archived, and of a tenant's own settings."""
+    at = "/api/levels/acme/settings"
+
+    def get(path: str) -> Any:
+        return browser.get(path).json()
+
+    def post(path: str, body: dict[str, Any] | None = None) -> Any:
+        return browser.post(path, body).json()
+
+    never = get(at)
+    given = {"words": ["Acme Retail", "ORA7", "ora7", "x1"], "base": 0}
+    saved = post(f"{at}/words", given)
+    return {
+        "tenants": get("/api/tenants"),
+        "settings": {
+            "never_set": never,
+            "set": get(at),
+            "personal": get("/api/levels/personal/settings"),
+        },
+        "words_saved": saved,
+        "words_undone": post(f"{at}/undo", {"run_id": saved["undo"]}),
+        "words_refused": post(f"{at}/words", given),
+        "word_refused": post(f"{at}/words", {"words": ["Acme", "or\x00a7"], "base": 2}),
+        "tenant_made": post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"}),
+        "tenant_refused": post("/api/tenants", {"name": "Gamma Sons"}),
+        "tenant_archived": post("/api/tenants/gamma/archive"),
+        "tenant_command": get("/api/tenants/command?name=gamma"),
     }
 
 
@@ -380,6 +413,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "documents": documents(browser),
                 "storage": storage_of(browser),
                 "queries": queries_of(tmp_path),
+                **tenants_of(browser),
             }
         )
 

@@ -228,7 +228,7 @@ class RunStore(Protocol):
 
 class NullRunStore:
     """Records nothing and keeps no log: a Dispatcher's store where no run history is kept
-    (the tenant commands, shell completion)."""
+    (shell completion)."""
 
     max_log_bytes = 0
 
@@ -1737,12 +1737,13 @@ class Dispatcher:
 
 def _operation_info(handler: type[Handler]) -> OperationInfo:
     """The record of one handler class, as `Dispatcher.operations()` gives it."""
-    lines = (handler.__doc__ or "").strip().splitlines()
+    first, _, rest = (handler.__doc__ or "").strip().partition("\n")
     return OperationInfo(
         name=handler.name,
         module=handler.module,
         safety_tier=handler.safety_tier,
-        help=lines[0].strip() if lines else "",
+        help=first.strip(),
+        more_help=" ".join(rest.split()) if handler.full_help else "",
         handler=handler,
         needs_tenant=handler.needs_tenant,
         hidden=handler.hidden,

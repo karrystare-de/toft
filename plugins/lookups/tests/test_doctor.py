@@ -10,9 +10,9 @@ import pytest
 
 import toft_lookups
 from toft.core.tenant import TenantContext, toft_home
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 
-from .conftest import CURRENCY, ok, put, refused, tenant_command
+from .conftest import CURRENCY, ok, put, refused
 from .test_levels import UPGRADE, outdate
 
 REPAIR = "toft lookups doctor --repair"
