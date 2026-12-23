@@ -95,14 +95,6 @@ class Statements(Protocol):
     ) -> Cursor: ...
 
 
-class Opened(Protocol):
-    """What `sandboxed` needs of a new connection."""
-
-    def execute(self, sql: str, /) -> Any: ...
-
-    def close(self) -> None: ...
-
-
 class Running(Statements, Protocol):
     """What `Stoppable` needs of a connection: a DuckDB connection has it."""
 
@@ -249,23 +241,40 @@ def _hint_of(kind: str) -> str:
     return f"{values} If DuckDB ran out of memory or disk, {room}"
 
 
-def sandboxed[C: Opened](
+def sandboxed[C: Running](
     connect: Callable[[], C],
     temp: Path | None,
     allowed: Sequence[Path] = (),
     files: Sequence[Path] = (),
-) -> C:
+) -> Stoppable[C]:
     """A new connection from `connect` (the driver's, for a database in memory), locked in by
-    `sandbox_statements` before anything else runs on it; closed again if a SET fails. The
-    caller closes it. Every DuckDB of toft's is opened here, so all have the same lock."""
-    con = connect()
-    try:
+    `sandbox_statements` before anything else runs on it; closed again if a SET fails or Ctrl-C
+    comes. The caller closes it. Every DuckDB of toft's is opened here, so all have the same
+    lock.
+
+    It is opened on its `Stoppable`'s own thread too. DuckDB looks for Python modules as it
+    begins: it drops a Ctrl-C raised in one, and makes one raised in a SET its own error."""
+    held: Stoppable[Any] = Stoppable(_NotOpen())
+
+    def lock_in(_: Any) -> None:
+        held._con = con = connect()
         for statement in sandbox_statements(allowed, temp, files):
             con.execute(statement)
+
+    try:
+        held.run(lock_in)
     except BaseException:
-        con.close()
+        held.close()
         raise
-    return con
+    return held
+
+
+class _NotOpen:
+    """What a `Stoppable` holds until `sandboxed` has opened its connection."""
+
+    def interrupt(self) -> None: ...
+
+    def close(self) -> None: ...
 
 
 def sandbox_statements(

@@ -257,6 +257,38 @@ def test_a_runtime_source_writes_a_lake_table_in_its_own_runtime(j, in_runtime):
     assert "effects" not in again.report
 
 
+def merged(j, **params: Any) -> Any:
+    """The six made-up orders, ids 0 to 5 (note `x`), merged into sales.orders by a job."""
+    return j.dispatch("feeder.fetch_all", to="sales.orders", mode="merge", **params)
+
+
+def test_a_job_merges_in_its_own_runtime(j, in_runtime):
+    ok(write(j, "sales.orders", with_ids(4, 9, note="old")))
+    for version in (1, 2):  # the same rows again change nothing
+        report = own(ok(merged(j, keys=["id"])).report["written"])
+        assert (report["mode"], report["version"], report["rows"]) == ("merge", version, 6)
+        rows = ok(read(j, "sales.orders")).value.to_pylist()
+        assert sorted((r["id"], r["note"]) for r in rows) == [
+            *((i, "x") for i in range(6)),
+            (9, "old"),
+        ]
+    assert in_runtime == [False, True, True]
+
+
+def test_a_job_s_merge_keeps_the_contract_and_its_keys(j, in_runtime):
+    e = error(merged(j))
+    assert e.code == "INVALID_PARAMS" and "`keys`" in e.hint
+    assert in_runtime == []  # refused while planning
+    ok(write(j, "sales.orders", with_ids(4, 9, note="old")))
+    ok(contract(j, rules=[{"type": "row_count", "max": 7}]))
+    ok(merged(j, keys=["id"]))  # seven rows; an append would make it eight
+    ok(contract(j, rules=[{"type": "row_count", "max": 6}]))
+    assert error(merged(j, keys=["id"])).code == "CONTRACT_FAILED"
+    assert error(merged(j, keys=["note"])).code == "MERGE_DUPLICATE_KEYS"
+    assert error(merged(j, keys=["nope"])).code == "INVALID_PARAMS"
+    assert shown(j)["version"] == 1
+
+
 def test_a_job_s_write_is_refused_when_the_lake_became_a_link_after_the_plan(
     j, tmp_path, monkeypatch
 ):

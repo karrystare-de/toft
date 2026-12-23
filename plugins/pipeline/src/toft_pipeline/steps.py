@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from toft.core.dsl import Compiled, VariableKind, to_sql
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
 from toft_pipeline.ops import Call, Columns, Input, Op, OpKind, register
 
@@ -38,14 +39,55 @@ class WriteArgs(Params):
     """Write the rows to a lake table; the first write makes it."""
 
     table: str = field(metadata={"help": "The table, as alias.table."})
-    mode: Literal["append", "overwrite"] = field(
+    mode: Literal["append", "overwrite", "merge"] = field(
         default="append",
-        metadata={"help": "Add the rows to the table's, or replace the table with them."},
+        metadata={
+            "help": "append adds the rows to the table's, overwrite replaces the table with them, "
+            "and merge puts each in place of the table's rows with the same `keys`, or adds it."
+        },
     )
+    keys: tuple[str, ...] = field(
+        default=(),
+        metadata={"help": "The columns that say which rows are the same one (merge needs them)."},
+    )
+
+    def __post_init__(self) -> None:
+        if self.mode == "merge" and not self.keys:
+            raise _bad_keys(
+                "a merge needs `keys`",
+                "Name the columns that say which rows are the same one, such as "
+                "keys=['order_id'], or add every row with mode='append'.",
+            )
+        if self.keys and self.mode != "merge":
+            raise _bad_keys(
+                f"`keys` are for a merge, and `mode` is {self.mode}",
+                "Leave out `keys`, or write with mode='merge'.",
+            )
+
+
+def _bad_keys(problem: str, hint: str) -> HandlerError:
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", problem, hint)
 
 
 def _same_columns(args: Params, inputs: tuple[Columns, ...]) -> Columns:
     return inputs[0]
+
+
+def _written(args: WriteArgs, inputs: tuple[Columns, ...]) -> Columns:
+    """The input's columns, once each of a merge's `keys` is one of them, in whatever case, as
+    `dataset.write` finds them. It tests the table's too, once the step runs."""
+    (known,) = inputs
+    if known is not None:
+        lower = {column.lower() for column in known}
+        for n, key in enumerate(args.keys, 1):
+            if key.lower() not in lower:
+                near = did_you_mean(key, known)
+                listed = f"The input's columns are {', '.join(sorted(known))}."
+                raise _bad_keys(
+                    f"column {n} of `keys` is none of its input's",
+                    f"{near} {listed}" if near else listed,
+                )
+    return known
 
 
 def _filtered(
@@ -81,7 +123,9 @@ register(
         "write",
         OpKind.WRITE,
         WriteArgs,
-        columns=_same_columns,
-        call=lambda args: Call("dataset.write", {"table": args.table, "mode": args.mode}),
+        columns=_written,
+        call=lambda args: Call(
+            "dataset.write", {"table": args.table, "mode": args.mode, "keys": args.keys}
+        ),
     )
 )

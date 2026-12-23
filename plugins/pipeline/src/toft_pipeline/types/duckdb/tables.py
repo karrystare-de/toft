@@ -60,7 +60,7 @@ def opened(tables: Sequence[pa.Table], *, memory_bytes: int, threads: int) -> It
         "arrow_lossless_conversion": "true",  # else a UUID and JSON come out as plain text
     }
     names = ["input"] if len(tables) == 1 else [f"input_{n}" for n in range(1, len(tables) + 1)]
-    with closing(Stoppable(sandboxed(lambda: duckdb.connect(config=limits), None))) as con:
+    with closing(sandboxed(lambda: duckdb.connect(config=limits), None)) as con:
         yield Tables(con, dict(zip(names, map(read_back, tables), strict=True)))
 
 

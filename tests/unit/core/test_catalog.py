@@ -209,43 +209,22 @@ def test_a_new_file_another_connection_holds_is_busy_and_gets_nothing(path, quic
 
 
 # A process that waits for the others, then opens the catalog `path` with the steps it is given.
-# Its disk takes `flush` seconds to flush a file: before a commit returns, so while it holds the
-# write lock (unless its connection flushes nothing), and in os.fsync. It prints the version it
-# finds and how often it waited for the disk.
+# Its disk takes `flush` seconds to flush a file. It prints the version it finds and how often it
+# waited for the disk.
 OPENER = """
-import functools, json, os, sqlite3, sys, time
+import json, sys, time
 from pathlib import Path
 from toft.core.catalog import Catalog
+from toft.testing import SlowDisk
 
 path, folder, migrations = Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3])
-flush, waited = float(sys.argv[5]), []
-
-
-def wait_for_the_disk():
-    waited.append(flush)
-    time.sleep(flush)
-
-
-class SlowDisk(sqlite3.Connection):
-    def execute(self, sql, *args):
-        if sql == "COMMIT" and super().execute("PRAGMA synchronous").fetchone()[0]:
-            wait_for_the_disk()
-        return super().execute(sql, *args)
-
-
-def fsync(fd, _real=os.fsync):
-    wait_for_the_disk()
-    _real(fd)
-
-
-sqlite3.connect = functools.partial(sqlite3.connect, factory=SlowDisk)
-os.fsync = fsync
+disk = SlowDisk(setattr, float(sys.argv[5]))
 Logged = type("Logged", (Catalog,), {"MIGRATIONS": tuple(migrations)})
 (folder / f"ready-{sys.argv[4]}").touch()
 while not (folder / "go").exists():
     time.sleep(0.001)
 with Logged(path) as cat:
-    print(cat.one("PRAGMA user_version")["user_version"], len(waited))
+    print(cat.one("PRAGMA user_version")["user_version"], disk.flushes)
 """
 
 

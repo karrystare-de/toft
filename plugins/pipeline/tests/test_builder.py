@@ -280,7 +280,7 @@ def test_a_wrong_step_is_refused_as_it_is_added(pl, build, code, said):
         (
             lambda p, h: p.write([h], "a.c"),
             "input 1 is a list",
-            "one by one: write(handle, table, mode=...).",
+            "one by one: write(handle, table, mode=..., keys=...).",
         ),
         (
             lambda p, h: h.raw((h,), sql="x"),

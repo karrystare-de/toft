@@ -15,6 +15,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
+import duckdb
 import pyarrow as pa
 import pytest
 
@@ -485,10 +486,21 @@ def test_ctrl_c_stops_it(lakes):
     with ctrl_c(lambda: bool(working())) as stopped:
         lakes.pipeline.raw(orders(1), sql=sql)
     assert stopped.after < 15  # seconds, on a loaded machine
-    for thread in working():
-        thread.join(5)
     assert working() == []
     assert lakes.pipeline.filter(orders(3), "id > 1").num_rows == 1
+
+
+def test_duckdb_is_opened_on_a_thread_of_its_own(lakes, monkeypatch):
+    """It runs Python as it begins, and a Ctrl-C raised in that is dropped."""
+    real, on = duckdb.connect, []
+
+    def connect(*args: Any, **kwargs: Any) -> Any:
+        on.append(threading.current_thread().name)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(duckdb, "connect", connect)
+    assert lakes.pipeline.filter(orders(3), "id > 1").num_rows == 1
+    assert on == ["toft-duckdb"]
 
 
 def test_it_takes_the_memory_the_session_s_config_gives_it(lakes):
@@ -662,13 +674,13 @@ def test_without_a_table_it_is_a_step_for_a_pipeline(lakes):
     assert pl.lake("sales.orders") == Step(op="lake", args={"table": "sales.orders"})
     assert pl.filter("a > 1", id="big") == Step(op="filter", args={"expr": "a > 1"}, id="big")
     assert inspect.signature(pl.lake).return_annotation is Step
-    assert list(inspect.signature(pl.write).parameters) == ["table", "mode", "id"]
+    assert list(inspect.signature(pl.write).parameters) == ["table", "mode", "keys", "id"]
     t = orders(1)
     for call, operation, step in (
-        (lambda: pl.write(t, "sales.x"), "toft.dataset.write", "write(table, mode=...)"),
-        (lambda: pl.write(t), "toft.dataset.write", "write(table, mode=...)"),
-        (lambda: pl.write("sales.x", t), "toft.dataset.write", "write(table, mode=...)"),
-        (lambda: pl.write(table=t), "toft.dataset.write", "write(table, mode=...)"),
+        (lambda: pl.write(t, "sales.x"), "toft.dataset.write", "write(table, mode=..., keys=...)"),
+        (lambda: pl.write(t), "toft.dataset.write", "write(table, mode=..., keys=...)"),
+        (lambda: pl.write("sales.x", t), "toft.dataset.write", "write(table, mode=..., keys=...)"),
+        (lambda: pl.write(table=t), "toft.dataset.write", "write(table, mode=..., keys=...)"),
         (lambda: pl.lake(t, "sales.x"), "toft.dataset.fetch_all", "lake(table)"),
         (lambda: pl.lake(t), "toft.dataset.fetch_all", "lake(table)"),
     ):

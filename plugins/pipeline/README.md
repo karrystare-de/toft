@@ -257,9 +257,11 @@ folder and no file.
   after. A step nobody named is called by its place, so putting one in front of it changes
   its id, and the diff shows both. The changes hold what the args do: an operation that
   gives them keeps them out of run history (`history_keys`).
-- **A first save that fails** leaves nothing: its artifact is taken back. One whose process
-  dies halfway can leave an artifact with no revision. A listing says so, and saving that
-  name again completes it.
+- **A first save that fails,** or whose process dies halfway, can leave the pipeline's name with
+  no revision. A listing always says so, and saving that name again completes it. The error says
+  so too, but only when that save made the name and was refused: not after an unexpected error or
+  Ctrl-C, and not when a second save fails as well. To drop the name instead, archive it:
+  `toft artifacts set_status ID archived`.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant reads personal's catalog
   read-only, so an older one is left out of a listing with a `CATALOG_OUTDATED` warning.
@@ -317,7 +319,7 @@ kept, its run gives this report:
 |---|---|---|
 | `lake` | `table` | Reads a lake table: `sales.orders`, or `sales.orders@3` for version 3. |
 | `filter` | `expr` | Keeps the rows for which the expression is true. |
-| `write` | `table`, `mode` | Appends its input's rows to a lake table (`mode="append"`), or replaces the table with them (`"overwrite"`). Steps after it take the same rows. |
+| `write` | `table`, `mode`, `keys` | Appends its input's rows to a lake table (`mode="append"`), replaces the table with them (`"overwrite"`), or merges them by `keys` (`"merge"`): each takes the place of the table's rows with the same key, or is added. Steps after it take the same rows. |
 
 - **Each step's rows are a file,** `<step id>.parquet`, in a temp scope the run gets and gives
   back. Memory holds a step's file name, columns, row count and level, never its rows.
@@ -397,7 +399,8 @@ don't compress: those that do hold less, and say little. Each line is three runs
   `fetch_size`); a write takes pieces of some 16 MiB, and of 5,000 rows at least. With rows of
   10,000 characters each held some 400 MiB of rows.
 - **What isn't capped:** a target's contract with a rule on a wide column. DuckDB reads that
-  column of all the new rows ahead.
+  column of all the new rows ahead. Nor is a merge: it holds in memory every row of the
+  table's files a key may be in ("Merging rows by key" in the dataset plugin's README).
 
 **Ops.** `toft_pipeline.ops.OPS` holds every op a step may name, and an op's methods and direct
 function are made from what it holds. A module that builds steps adds each with

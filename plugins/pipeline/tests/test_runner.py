@@ -45,6 +45,10 @@ def write(table: str = "sales.big", mode: str = "append") -> tuple[str, dict[str
     return ("write", {"table": table, "mode": mode})
 
 
+def merge(*keys: str, table: str = "sales.big") -> tuple[str, dict[str, Any]]:
+    return ("write", {"table": table, "mode": "merge", "keys": list(keys)})
+
+
 def timeless(report: dict[str, Any]) -> dict[str, Any]:
     """The report without its steps' seconds, each of which is a number."""
     assert all(step.pop("seconds") >= 0 for step in report["steps"])
@@ -87,6 +91,37 @@ def test_a_lake_s_rows_are_filtered_and_written(lakes):
     assert again["writes"][0]["version"] == 1 and ids(lakes, "sales.big") == [3, 4, 5] * 2
     over = ok(run(lakes, LAKE, BIG, write(mode="overwrite")))
     assert over["writes"][0]["version"] == 2 and ids(lakes, "sales.big") == [3, 4, 5]
+
+
+def test_a_merge_updates_the_rows_its_keys_match_and_adds_the_rest(lakes):
+    """And the report names the version it made; in a dry run, the one it would make."""
+    ok(run(lakes, LAKE, BIG, write()))  # ids 3, 4 and 5
+    fresh = ("raw", {"sql": "SELECT * REPLACE ('new' AS note) FROM {0} WHERE id IN (0, 4)"})
+    for dry_run in (True, False):
+        report = ok(run(lakes, LAKE, fresh, merge("id"), dry_run=dry_run))
+        assert report["writes"] == [{"step": "s3", "table": "sales.big", "version": 1, "rows": 2}]
+        assert len(ids(lakes, "sales.big")) == (3 if dry_run else 4)
+    rows = lakes.dispatch("dataset.fetch_all", table="sales.big").value.to_pylist()
+    assert {r["id"]: r["note"] for r in rows} == {0: "new", 3: "x", 4: "new", 5: "x"}
+    again = ok(run(lakes, LAKE, fresh, merge("id")))  # the same rows change nothing
+    assert again["writes"][0]["version"] == 2 and sorted(ids(lakes, "sales.big")) == [0, 3, 4, 5]
+
+
+def test_a_merge_s_contract_and_keys_are_the_step_s_errors(lakes):
+    ok(run(lakes, LAKE, BIG, write()))
+    lakes.dispatch(
+        "dataset.contract", table="sales.big", rules=[{"type": "row_count", "max": 3}]
+    ).raise_for_error()
+    res = run(lakes, LAKE, merge("id"))
+    error = refused(res, "CONTRACT_FAILED")
+    assert error.message.startswith("step `s2` (write): ") and res.report["writes"] == []
+    ok(run(lakes, LAKE, BIG, merge("id")))
+    error = refused(run(lakes, LAKE, merge("day", "nope")), "INVALID_PARAMS")
+    assert error.message.startswith("step `s2` (write): ") and "`keys`" in error.hint
+    twice = ("raw", {"sql": "SELECT * REPLACE ('" + MARKER + "' AS note) FROM {0}"})
+    res = run(lakes, LAKE, twice, merge("note"))
+    error = refused(res, "MERGE_DUPLICATE_KEYS")
+    assert "note" in error.message and MARKER not in json.dumps(res.to_dict(), default=str)
 
 
 def test_the_readme_s_document_runs_as_it_is_written(lakes):
@@ -554,6 +589,7 @@ def test_the_whole_call_of_a_step_is_made_in_one_place():
         {
             "table": "hr.a",
             "mode": "append",
+            "keys": (),
             "parquet": "a.parquet",
             "classification": "confidential",
             "level_from": "step `a` (lake)",

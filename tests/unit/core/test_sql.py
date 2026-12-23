@@ -370,32 +370,86 @@ def test_sandbox_statements_quote_a_path_with_a_quote():
 
 
 class Opened:
-    """A connection as a driver's `connect` gives it: `fails` is the statement it refuses."""
+    """A connection as a driver's `connect` gives it: `fails` is the statement it refuses, and
+    `slow` the one that goes on until it is interrupted."""
 
-    def __init__(self, fails: str | None = None) -> None:
-        self.fails, self.ran, self.closed = fails, [], False
+    def __init__(self, fails: str | None = None, slow: str | None = None) -> None:
+        self.fails, self.slow, self.ran, self.closed = fails, slow, [], False
+        self.on: set[str] = {threading.current_thread().name}
+        self.waits, self.asked = threading.Event(), threading.Event()
 
     def execute(self, sql: str, parameters: Sequence[Any] = (), /) -> FakeCursor:
+        self.on.add(threading.current_thread().name)
         if self.fails is not None and self.fails in sql:
             raise RuntimeError("no such setting")
+        if self.slow is not None and self.slow in sql:
+            self.waits.set()
+            assert self.asked.wait(30)
+            raise RuntimeError("Query interrupted")
         self.ran.append(sql)
         return FakeCursor([], [])
 
+    def interrupt(self) -> None:
+        self.asked.set()
+
     def close(self) -> None:
+        self.on.add(threading.current_thread().name)
         self.closed = True
 
 
 def test_a_sandboxed_connection_is_locked_in_before_the_caller_has_it(tmp_path):
     con = Opened()
-    assert sandboxed(lambda: con, tmp_path, [tmp_path]) is con
-    assert con.ran == sandbox_statements([tmp_path], tmp_path) and not con.closed
+    with contextlib.closing(sandboxed(lambda: con, tmp_path, [tmp_path])) as held:
+        assert con.ran == sandbox_statements([tmp_path], tmp_path) and not con.closed
+        held.execute("SELECT 1")
+        assert con.ran[-1] == "SELECT 1"
+    assert con.closed and not query_threads()
 
 
 def test_a_connection_that_cannot_be_locked_in_is_closed(tmp_path):
     con = Opened(fails="enable_external_access")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="no such setting"):
         sandboxed(lambda: con, tmp_path)
-    assert con.closed
+    assert con.closed and not query_threads()
+
+
+def test_a_connection_that_cannot_be_opened_leaves_no_thread(tmp_path):
+    def refuses() -> Opened:
+        raise RuntimeError("no memory")
+
+    with pytest.raises(RuntimeError, match="no memory"):
+        sandboxed(refuses, tmp_path)
+    assert not query_threads()
+
+
+def test_a_connection_is_opened_locked_in_and_closed_off_the_main_thread(tmp_path):
+    """DuckDB runs Python there (it looks for modules), and a Ctrl-C raised in it is dropped,
+    or comes out as DuckDB's own error."""
+    made: list[Opened] = []
+    sandboxed(lambda: made.append(Opened()) or made[0], tmp_path).close()
+    assert made[0].on == {"toft-duckdb"}
+
+
+@pytest.mark.parametrize("statement", ["TimeZone", "lock_configuration"])
+def test_ctrl_c_while_a_connection_is_locked_in_closes_it(tmp_path, statement):
+    con = Opened(slow=statement)
+    with ctrl_c(con.waits.is_set):
+        sandboxed(lambda: con, tmp_path)
+    assert con.closed and not query_threads()
+
+
+def test_ctrl_c_while_a_connection_is_opened_closes_it(tmp_path):
+    """There is nothing to interrupt yet: it is waited for, and closed."""
+    con, begun = Opened(), threading.Event()
+
+    def slowly() -> Opened:
+        begun.set()
+        assert not threading.Event().wait(0.3)
+        return con
+
+    with ctrl_c(begun.is_set):
+        sandboxed(slowly, tmp_path)
+    assert con.closed and not query_threads()
 
 
 class Long:

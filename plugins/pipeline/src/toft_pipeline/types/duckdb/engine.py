@@ -62,7 +62,7 @@ def opened(folder: ScopedPath, *, memory_bytes: int, threads: int) -> Iterator[S
     (folder / _WORK).mkdir()
 
     def connect(temp: Path, folders: Sequence[Path], files: Sequence[Path]) -> Stoppable[Any]:
-        return Stoppable(sandboxed(lambda: duckdb.connect(config=limits), temp, folders, files))
+        return sandboxed(lambda: duckdb.connect(config=limits), temp, folders, files)
 
     path = folder.os_path_to_write()
     with closing(connect(path, [path], [])) as con:

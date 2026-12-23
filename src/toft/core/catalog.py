@@ -21,6 +21,7 @@ import errno
 import functools
 import os
 import sqlite3
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable, Iterator, Sequence
@@ -102,6 +103,23 @@ def _name(exc: BaseException, code: int) -> str:
     if isinstance(exc, OSError) and exc.strerror:
         return exc.strerror
     return type(exc).__name__
+
+
+class _Held(threading.local):
+    """The catalogs this thread has a transaction open on, the outermost first."""
+
+    def __init__(self) -> None:
+        self.catalogs: list[Catalog] = []
+
+
+_held = _Held()
+
+
+def held_catalog() -> str | None:
+    """The file name of the catalog this thread has a transaction open on (the outermost one),
+    or None. Another thread's does not count: a connection belongs to its thread."""
+    # one whose connection is closed is what an interrupt between two steps left here
+    return next((c.path.name for c in _held.catalogs if c._con is not None), None)
 
 
 class Catalog:
@@ -444,6 +462,7 @@ class Catalog:
             )
         self._attempt(functools.partial(con.execute, "BEGIN IMMEDIATE"), self._statement_failed)
         self._in_transaction = True
+        _held.catalogs.append(self)
         try:
             yield
             self._attempt(functools.partial(con.execute, "COMMIT"), self._statement_failed)
@@ -453,6 +472,7 @@ class Catalog:
             raise
         finally:
             self._in_transaction = False
+            _held.catalogs.remove(self)
 
     @overload
     def query(self, sql: str, args: Sequence[Any] = (), *, row: None = None) -> list[Row]: ...
