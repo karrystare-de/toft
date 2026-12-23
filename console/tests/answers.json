@@ -2622,7 +2622,7 @@
           "no_form": {
             "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
             "where": "alone",
-            "how": "uv run --project \"/src/toft/toolkit/tools/activemq\" \"/src/toft/toolkit/tools/activemq/activemq.py\" --help"
+            "how": "uv run --project /src/toft/toolkit/tools/activemq /src/toft/toolkit/tools/activemq/activemq.py --help"
           }
         },
         {
@@ -2643,7 +2643,7 @@
           "no_form": {
             "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
             "where": "alone",
-            "how": "uv run --project \"/src/toft/toolkit/utils/avrodecode\" \"/src/toft/toolkit/utils/avrodecode/avrodecode.py\" --help"
+            "how": "uv run --project /src/toft/toolkit/utils/avrodecode /src/toft/toolkit/utils/avrodecode/avrodecode.py --help"
           }
         },
         {
@@ -2681,7 +2681,7 @@
           "no_form": {
             "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
             "where": "alone",
-            "how": "uv run --project \"/src/toft/toolkit/tools/duckdb\" \"/src/toft/toolkit/tools/duckdb/duckdb.py\" --help"
+            "how": "uv run --project /src/toft/toolkit/tools/duckdb /src/toft/toolkit/tools/duckdb/duckdb.py --help"
           }
         },
         {
@@ -2719,7 +2719,7 @@
           "no_form": {
             "why": "toft has no form for this kit yet, and runs it for nobody: it is run by hand",
             "where": "alone",
-            "how": "uv run --project \"/src/toft/toolkit/tools/kafka\" \"/src/toft/toolkit/tools/kafka/kafka.py\" --help"
+            "how": "uv run --project /src/toft/toolkit/tools/kafka /src/toft/toolkit/tools/kafka/kafka.py --help"
           }
         },
         {

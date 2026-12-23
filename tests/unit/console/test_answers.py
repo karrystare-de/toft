@@ -64,7 +64,9 @@ SAME = {
 ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
 DOCTORED = "storage.doctor"
 CATALOG = re.compile(r"\S+storage\.sqlite")  # its path, in the fix of a temp scope
-CHECKOUT = Path(__file__).parents[3].as_posix()  # in the command of a kit
+CHECKOUT = Path(__file__).parents[3].as_posix()
+# a path in the command of a kit, which Windows gets in quotes and other systems without
+OF_A_KIT = re.compile(rf'(?:\\")?{re.escape(CHECKOUT)}(/[\w/.-]+)(?:\\")?')
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 
 
@@ -80,7 +82,7 @@ def settled(value: Any) -> Any:
         return SAME[key] if isinstance(value, type(SAME.get(key, ...))) else value
 
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
-    text = CATALOG.sub("/home/me/toft/storage.sqlite", text).replace(CHECKOUT, "/src/toft")
+    text = OF_A_KIT.sub(r"/src/toft\1", CATALOG.sub("/home/me/toft/storage.sqlite", text))
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 
