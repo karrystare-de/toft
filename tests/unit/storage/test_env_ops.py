@@ -5,6 +5,7 @@ offline."""
 
 from __future__ import annotations
 
+import ctypes
 import dataclasses
 import errno
 import hashlib
@@ -31,6 +32,7 @@ from toft.core import checkout as checkout_module
 from toft.core import locks
 from toft.core.config import ModuleConfig
 from toft.core.paths import shown_home
+from toft.core.processes import kernel32
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import TenantContext
@@ -1600,6 +1602,28 @@ def test_env_spawn_needs_a_python_that_starts(d, uv, root, monkeypatch):
     monkeypatch.setattr(procs, "start", too_long)
     e = err(rt(d, "env_spawn", scope=DEV, argv=["-c", "pass"], temp=temp), "PATH_TOO_LONG")
     assert "TOFT_HOME" in e.hint
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: job objects")
+@pytest.mark.parametrize("call", ["CreateJobObjectW", "CreateProcessW", "DuplicateHandle"])
+def test_env_spawn_that_windows_refuses_says_so_and_what_to_do(
+    d, uv, main_python, monkeypatch, call
+):
+    """No memory left, say: a toft error with Windows' own number, and nothing runs."""
+    make_envs(d)
+    ok(rt(d, "env_add", scope=DEV, features=["echo"]))
+    temp = temp_scope(d)
+
+    def refuse(*args: Any) -> int:
+        ctypes.set_last_error(1455)  # ERROR_COMMITMENT_LIMIT
+        return 0
+
+    monkeypatch.setattr(kernel32(), call, refuse)
+    argv = ["-c", "import time; time.sleep(600)"]
+    res = rt(d, "env_spawn", scope=DEV, argv=argv, temp=temp, outlives_main=True)
+    e = err(res, "SPAWN_FAILED")
+    assert "1455" in e.message and "Run the call again" in e.hint
+    assert ok(rt(d, "temp_discard", scope=temp))["discarded"]  # no process holds it
 
 
 # -- secrets ----------------------------------------------------------------------------------

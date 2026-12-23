@@ -803,16 +803,20 @@ def _temp_gone(name: str, scope: str | None) -> HandlerError:
 
 def _not_started(scope: str, temp_name: str, folder: Path, exc: OSError) -> HandlerError:
     """Why the runtime's Python did not start: a path too long, the call's temp folder gone
-    (run the call again), or the runtime itself (rebuild it)."""
+    (run the call again), the machine (no memory left for one: again too), or the runtime
+    itself (rebuild it)."""
     if path_too_long(exc):
         return too_long(f"runtime {short(scope)}'s Python can't start")
     if not folder.is_dir():
         return _temp_gone(temp_name, scope)
+    number = getattr(exc, "winerror", None)
+    said = f"{type(exc).__name__}, Windows error {number}" if number else type(exc).__name__
     return HandlerError(
         ErrorCategory.RESOURCE,
         "SPAWN_FAILED",
-        f"runtime {short(scope)}'s Python can't start ({type(exc).__name__})",
-        f"Rebuild the runtime: toft runtimes reset {short(scope)}",
+        f"runtime {short(scope)}'s Python can't start ({said})",
+        f"Run the call again. If that fails too, rebuild the runtime: toft runtimes reset "
+        f"{short(scope)}",
     )
 
 

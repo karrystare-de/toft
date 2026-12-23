@@ -373,7 +373,7 @@ def test_a_job_started_where_no_breakaway_is_allowed_says_it_ends_with_main(
 # argv[1] is "job", else a cursor's) with a trace on, and at step argv[2], counted from the
 # worker's creation, it says where it is and goes no further. A step is a line of storage's code,
 # or of Python's own that creates a process. Past the last one it says "done" and how many there
-# were.
+# were. What it says begins with its pid (a venv's Python on Windows is a launcher's child).
 HALTS = """
 import os, sys, time
 from pathlib import Path
@@ -381,7 +381,7 @@ from toft.dispatch.channel import worker_argv
 from toft.storage import procs
 job, at, steps = sys.argv[1] == 'job', int(sys.argv[2]), None
 def said(*words):
-    print(*words, flush=True)
+    print(os.getpid(), *words, flush=True)
     time.sleep(600)
 def step(frame, event, arg):
     global steps
@@ -406,22 +406,25 @@ said('done', steps)
 """
 
 
-def _killed_at(step: int, kind: str, folder: Path, process_watch) -> tuple[list[str], list[int]]:
-    """Kill a main that halts at `step` of starting a worker of `kind`: what it said, and the
-    processes it left that didn't end."""
+def _killed_at(
+    step: int, kind: str, folder: Path, process_watch
+) -> tuple[list[str], bool, list[int]]:
+    """Kill a main that halts at `step` of starting a worker of `kind`: what it said, whether
+    it had a worker by then, and the processes it left that didn't end."""
     folder.mkdir()
     main = subprocess.Popen(
         [sys.executable, "-c", HALTS, kind, str(step)], stdout=subprocess.PIPE, cwd=folder
     )
     try:
         assert main.stdout is not None
-        said = main.stdout.readline().decode().split()
-        started = [process_watch(pid) for pid in started_by(main.pid)]
-        assert not any(w.gone_within(0) for w in started)  # main is only slow: it waits
+        pid, *said = main.stdout.readline().decode().split()
+        process_watch(int(pid))
+        workers = [process_watch(worker) for worker in started_by(int(pid))]
+        assert not any(w.gone_within(0) for w in workers)  # main is only slow: they wait
     finally:
         main.kill()
         main.wait(timeout=WAIT_S)
-    return said, [w.pid for w in started if not w.gone_within(WAIT_S)]
+    return said, bool(workers), [w.pid for w in workers if not w.gone_within(WAIT_S)]
 
 
 @pytest.mark.parametrize("kind", ["job", "cursor"])
@@ -429,14 +432,18 @@ def test_a_main_killed_at_any_step_of_a_start_leaves_no_process(kind, tmp_path, 
     """Killed without warning anywhere between its worker's creation and the ticket, main
     leaves nothing: Windows ends the worker with it, or the worker ends itself as no ticket
     comes. No later session has a process to look for."""
-    (done, steps), left = _killed_at(0, kind, tmp_path / "0", process_watch)
-    assert done == "done" and not left
+    (done, steps), worked, left = _killed_at(0, kind, tmp_path / "0", process_watch)
+    assert (done, worked, left) == ("done", True, [])
     with ThreadPoolExecutor(4) as pool:
-        killed = pool.map(
-            lambda at: _killed_at(at, kind, tmp_path / str(at), process_watch),
-            range(1, int(steps) + 1),
+        killed = list(
+            pool.map(
+                lambda at: _killed_at(at, kind, tmp_path / str(at), process_watch),
+                range(1, int(steps) + 1),
+            )
         )
-        assert [said for said, left in killed if left] == []
+    assert [said for said, _, left in killed if left] == []
+    had = [worked for _, worked, _ in killed]
+    assert had == sorted(had) and had.count(True) >= 5  # from its creation on, a worker was seen
 
 
 def _main(tmp_path: Path, kind: str) -> subprocess.Popen[bytes]:
