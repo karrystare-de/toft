@@ -3,9 +3,16 @@ personal artifacts, and unlink by id (ticket 13, criterion 5)."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.core.tenant import TenantContext, toft_home
+from toft.runs.catalog import RunCatalog
+from toft.runs.handlers import Show
 from toft.session import Session
+from toft.testing import act_before
 
 from .conftest import as_, err, ok, reg
 
@@ -55,6 +62,66 @@ def test_a_run_of_this_level_is_a_target(s):
     e = err(s.dispatch("artifacts.link", source=a, type="supersedes", target=f"run:{run_id}"),
             "INVALID_PARAMS")  # fmt: skip
     assert "artifact" in e.hint
+
+
+def acme() -> TenantContext:
+    return TenantContext.at(toft_home(), "acme")
+
+
+def test_others_may_write_while_the_run_a_link_names_is_looked_up(s, monkeypatch):
+    """Run history is another module's: it is asked before the artifacts catalog is locked."""
+    a, b = reg(s, "a"), reg(s, "b")
+    run_id = as_(s, "maker", "artifacts.register", type="note", name="d").run_id
+    others: list[Any] = []
+
+    def tag() -> None:
+        with ArtifactCatalog.for_tenant(acme()) as other, other.transaction():
+            row = other.artifact(b)
+            assert row is not None
+            others.append(row.id)
+
+    act_before(monkeypatch, Show, "on_handle", tag)
+    ok(s.dispatch("artifacts.link", source=a, type="produced_by", target=f"run:{run_id}"))
+    assert others == [b]
+
+
+def test_a_run_there_is_none_of_is_refused_and_nothing_is_written(s):
+    a = reg(s, "a")
+    before = everything()
+    res = s.dispatch("artifacts.link", source=a, type="produced_by", target="run:ZZZZ")
+    e = err(res, "RUN_NOT_FOUND")
+    assert e.message == "no run ZZZZ in this tenant"
+    see = "See the recent runs: toft runs list (or name the last one: @last-run). (child run "
+    assert e.hint.startswith(see)
+    assert everything() == before
+    err(s.dispatch("artifacts.undo", run_id=res.run_id), "CHANGE_NOT_FOUND")
+    # an artifact there is none of comes first, as with any other target
+    res = s.dispatch("artifacts.link", source="nope", type="produced_by", target="run:ZZZZ")
+    err(res, "ARTIFACT_NOT_FOUND")
+
+
+def everything() -> list[list[dict[str, Any]]]:
+    """Every row of what the artifacts catalog keeps of artifacts, links and changes."""
+    with ArtifactCatalog.for_tenant(acme()) as cat:
+        return [cat.query(f"SELECT * FROM {table}") for table in ("artifacts", "links", "changes")]
+
+
+def test_a_run_that_goes_while_it_is_linked_is_a_broken_link_and_undo_takes_it_back(s, monkeypatch):
+    """As one to a run that went later: it says so, and is no error."""
+    a = reg(s, "a")
+    run_id = as_(s, "maker", "artifacts.register", type="note", name="d").run_id
+
+    def goes() -> None:
+        with RunCatalog.for_tenant(acme()) as runs:
+            runs.execute("DELETE FROM runs WHERE id = ?", (run_id,))
+
+    act_before(monkeypatch, ArtifactCatalog, "transaction", goes)
+    made = s.dispatch("artifacts.link", source=a, type="produced_by", target=f"run:{run_id[:20]}")
+    assert ok(made)["target"] == f"run:{run_id}"  # its whole id, whatever part was given
+    (row,) = ok(s.dispatch("artifacts.related", id=a))["links"]
+    assert (row["id"], row["end_type"], row["status"]) == (f"run:{run_id}", "run", "missing")
+    ok(s.dispatch("artifacts.undo", run_id=made.run_id))
+    assert ok(s.dispatch("artifacts.related", id=a))["links"] == []
 
 
 def test_a_personal_artifact_is_a_target_from_a_tenant(s):

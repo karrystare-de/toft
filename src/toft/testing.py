@@ -19,11 +19,13 @@ tenant and commands that run in inline sessions. `ok` and `failed` assert a call
 `RemoteBox` is a plugin with files somewhere else, for tests of a download and a shortcut, and
 the smallest example of one. `refused_imports` makes packages missing for a block, as a runtime
 without a plugin's driver has them. `on_each_move` acts just before each file is moved into
-place, to fail a move or to make what came meanwhile. `killed_mid_job` and `finish_left_jobs`
-are the two halves of a job that outlives its kernel, for a call whose job writes files.
-`ArrowHeld` says how much Arrow held while a block ran, for a test that rows are never all in
-memory; `ctrl_c` presses Ctrl-C while one runs, and `ctrl_c_at` at each step of one that a test
-asks for. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
+place, to fail a move or to make what came meanwhile, and `act_before` just before a method is
+called, as another process may. `killed_mid_job` and `finish_left_jobs` are the two halves of a
+job that outlives its kernel, for a call whose job writes files. `ArrowHeld` says how much Arrow
+held while a block ran, for a test that rows are never all in memory; `ctrl_c` presses Ctrl-C
+while one runs, and `ctrl_c_at` at each step of one that a test asks for. `SlowDisk` makes each
+flush of a catalog take long, and counts those one lock is held for; `wait_for_all` lets a test's
+processes start at once. `FakeServer` answers a plugin's HTTP requests (`toft.dispatch.http`) with
 `http_answer`s, and keeps what was sent; a server a test really runs on 127.0.0.1 takes its
 certificate from `server_certificate`.
 """
@@ -33,15 +35,18 @@ from __future__ import annotations
 import _thread
 import contextlib
 import errno
+import functools
 import ipaddress
 import json
 import os
 import re
 import signal
+import sqlite3
 import ssl
 import sys
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -299,6 +304,30 @@ def on_each_move(monkeypatch: Any, act: Callable[[str, str], None]) -> None:
         monkeypatch.setattr(os, call, move)
 
 
+def act_before(monkeypatch: Any, cls: type, method: str, act: Callable[[], Any]) -> None:
+    """Run `act` once, right before the next call of `cls`'s `method`: what another process may
+    do between two steps of the call under test."""
+    real, waiting = getattr(cls, method), [act]
+
+    def acting(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if waiting:
+            waiting.pop()()  # taken off first: `act` may call the method itself
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(cls, method, acting)
+
+
+def wait_for_all(folder: Path, me: str, count: int) -> None:
+    """Wait in process `me` until each of `count` processes of a test is here: a file of each
+    one's name is in `folder`."""
+    (folder / me).touch()
+    deadline = time.monotonic() + 120  # seconds: a loaded machine starts Python slowly
+    while len(list(folder.iterdir())) < count:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"waited 120 s for the {count} processes of the test")
+        time.sleep(0.001)
+
+
 class Stopped:
     """What `ctrl_c` gives: `after`, the seconds from the first press to the end of the block."""
 
@@ -452,6 +481,113 @@ def fill_disk(monkeypatch: Any, ends: str = "") -> None:
         return Full(file) if "w" in mode and self.name.endswith(ends) else file
 
     monkeypatch.setattr(ScopedPath, "open", full)
+
+
+class SlowDisk:
+    """From now on each flush to disk takes `seconds` in this process, where a catalog is changed
+    or made. They are the flushes SQLite makes: one for a commit, a second one for the first
+    commit in a new `-wal` file, two when the last connection to a catalog closes (it folds the
+    `-wal` file in), and one `os.fsync` for a new catalog. A commit's come while the catalog's
+    write lock is held, so other processes wait for them too.
+
+    `flushes` counts them. `most_under("runs.sqlite")` is the most of them, to whichever file,
+    that this process waited for in one transaction of that catalog: how long it holds others up
+    grows with it. `patch` is a test's `monkeypatch.setattr`, as it changes `sqlite3` and `os` for
+    the whole process; a process of the test's own gives `setattr`. A catalog that flushes nothing
+    (`toft.core.catalog.SYNCHRONOUS` is OFF, as the root conftest.py sets it) counts none."""
+
+    def __init__(self, patch: Callable[[Any, str, Any], None], seconds: float = 0.0) -> None:
+        self.seconds, self.flushes = seconds, 0
+        self._open: list[tuple[str, int]] = []  # the transactions in progress, each numbered
+        self._begun = 0
+        self._under: Counter[tuple[str, int]] = Counter()
+        real_fsync = os.fsync
+
+        def fsync(fd: int) -> None:
+            self.flush(1)
+            real_fsync(fd)
+
+        connection = functools.partial(_SlowConnection, self)
+        patch(sqlite3, "connect", functools.partial(sqlite3.connect, factory=connection))
+        patch(os, "fsync", fsync)
+
+    def most_under(self, catalog: str) -> int:
+        return max((n for (name, _), n in self._under.items() if name == catalog), default=0)
+
+    def flush(self, times: int) -> None:
+        self.flushes += times
+        for _ in range(times):
+            self._under.update(self._open)
+        time.sleep(self.seconds * times)
+
+    def began(self, catalog: str) -> None:
+        self._begun += 1
+        self._open.append((catalog, self._begun))
+
+    def ended(self, catalog: str) -> None:
+        self._open.remove(next(held for held in self._open if held[0] == catalog))
+
+
+class _SlowConnection(sqlite3.Connection):
+    """A catalog's connection, which waits for a `SlowDisk` where SQLite flushes."""
+
+    def __init__(self, disk: SlowDisk, database: Any, *args: Any, **kwargs: Any) -> None:
+        super().__init__(database, *args, **kwargs)
+        self._disk, self._name = disk, Path(str(database)).name
+        self._wal = Path(f"{database}-wal")
+        self._before = 0  # `total_changes` when the transaction began
+
+    def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+        alone = not self.in_transaction and sql.split()[0] in ("INSERT", "UPDATE", "DELETE")
+        if alone and "RETURNING" not in sql:
+            self._run("BEGIN IMMEDIATE")
+            try:
+                done = self._run(sql, *args)
+                self._flush_commit()
+                self._run("COMMIT")
+            except BaseException:
+                if self.in_transaction:
+                    self._run("ROLLBACK")
+                raise
+            return done
+        if sql == "COMMIT":
+            self._flush_commit()
+        done = self._run(sql, *args)
+        if alone:  # it can't be committed before its rows are read: the wait comes after it
+            self._flush_commit()
+        return done
+
+    def executescript(self, sql: str) -> sqlite3.Cursor:
+        self._before = -1  # a migration: one that changes no row is flushed too
+        return super().executescript(sql)
+
+    def close(self) -> None:
+        held = self._flushes() and self._in_wal()
+        super().close()
+        if held and not self._wal.exists():  # it was the last one
+            self._disk.flush(2)
+
+    def _run(self, sql: str, *args: Any) -> sqlite3.Cursor:
+        within, before = self.in_transaction, self.total_changes
+        try:
+            return super().execute(sql, *args)
+        finally:
+            if self.in_transaction and not within:
+                self._disk.began(self._name)
+            elif within and not self.in_transaction:
+                self._disk.ended(self._name)
+            if not within:
+                self._before = before
+
+    def _flush_commit(self) -> None:
+        if self.total_changes != self._before and self._flushes():
+            self._disk.flush(1 if self._in_wal() else 2)
+
+    def _flushes(self) -> bool:
+        return bool(super().execute("PRAGMA synchronous").fetchone()[0])
+
+    def _in_wal(self) -> bool:
+        return self._wal.exists() and self._wal.stat().st_size > 0
 
 
 def python_examples(readme: Path) -> list[str]:
