@@ -11,16 +11,18 @@ it that its maker holds, and renamed when it is whole; one that is deleted is re
 killed process left is told from it (`leftovers`).
 
 A level that a restore replaced is a backup too (`<level>/replaced/<name>/`, the core module
-`level_swap`): its catalogs and files are the very folders that were moved there, so its
-manifest has no SHA-256 of them.
+`level_swap`): its catalogs and files are the very folders that were moved there. They are read
+through once the level is open again, for the same listing (`Level.seal`).
 
-Whatever lies in the folder may come from anywhere (a synced folder, another machine): a
-manifest is read with a cap, and one that toft did not write is refused, by itself."""
+Whatever lies in the folder may come from anywhere (a synced folder, another machine), so
+nothing in it is trusted: a manifest is read with a cap, one that toft did not write is refused,
+by itself, and each name in it is held to the rule of what it names."""
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import io
 import json
 import os
 import platform
@@ -36,6 +38,7 @@ from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.level_copy import (
     SUFFIX,
+    UNREADABLE,
     CatalogCopy,
     Classes,
     Files,
@@ -50,11 +53,15 @@ from toft.core.level_copy import (
     is_full,
     measure_files,
     migrate_catalogs,
+    open_plain,
     put_back,
     put_catalog_back,
     read_listing,
+    settle_catalog,
+    sha256_of,
 )
 from toft.core.level_swap import (
+    REPLACED,
     Restore,
     remove_folder,
     rename_folder,
@@ -63,6 +70,7 @@ from toft.core.level_swap import (
     unfinished,
 )
 from toft.core.locks import drop, try_lock
+from toft.core.names import is_scope_name, is_segment
 from toft.core.packages import toft_version
 from toft.core.params import bind_outside_paths
 from toft.core.paths import CATALOGS, FILES, make_private_folder, write_atomic
@@ -81,7 +89,9 @@ SPARE = 32 * 1024 * 1024  # room a copy wants beside its own size
 BACKUP_ROOM = ("the backup", "the backup folder")  # what a full disk has no room for, and where
 RESTORE_ROOM = ("the backup beside the level", "TOFT_HOME")
 _TIME = r"\d{4}-\d{2}-\d{2}T\d{4}"
-_NAME = re.compile(rf"[a-z0-9][a-z0-9_-]{{0,99}}-{_TIME}(-replaced)?(-\d{{1,4}})?")
+_LEVEL = r"[a-z0-9][a-z0-9_-]{0,99}"
+_NAME = re.compile(rf"{_LEVEL}-{_TIME}(-\d{{1,4}})?")  # a backup's name
+_ASIDE = re.compile(rf"{_LEVEL}-{_TIME}-replaced(-\d{{1,4}})?")  # a replaced level's
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -118,7 +128,7 @@ class Manifest:
     settings: Mapping[str, int]  # how many values each setting has: what they are is told nowhere
     settings_sha256: str
     secrets_sha256: str | None  # None: a replaced level whose vault could not be read
-    listing_sha256: str | None  # None: a replaced level
+    listing_sha256: str | None  # None: a replaced level that was not read through yet
     left_out: tuple[LeftOut, ...] = ()
     left_out_count: int = 0
     replaced: bool = False
@@ -156,7 +166,7 @@ class Manifest:
                 catalogs=tuple(_catalog(c) for c in _items(read["catalogs"])),
                 files=_count(read["files"]),
                 bytes=_count(read["bytes"]),
-                skips=Skips(**{k: frozenset(_names(read["skips"][k])) for k in _SKIPS}),
+                skips=Skips(**{k: _scopes(read["skips"][k]) for k in _SKIPS}),
                 with_secret=_names(read["with_secret"]),
                 needs_secret=_names(read["needs_secret"]),
                 settings={_text(k): _count(v) for k, v in read["settings"].items()},
@@ -208,6 +218,15 @@ def _names(value: object) -> tuple[str, ...]:
     return tuple(_text(v) for v in _items(value))
 
 
+def _scopes(value: object) -> frozenset[str]:
+    """The names of scopes in a manifest: BACKUP_DAMAGED for one that no scope can have, as a path
+    is."""
+    names = _names(value)
+    if not all(is_scope_name(name) for name in names):
+        raise damaged(f"its {MANIFEST} names a scope as no scope can be named")
+    return frozenset(names)
+
+
 def _digest(value: object) -> str | None:
     if value is not None and not (isinstance(value, str) and _DIGEST.fullmatch(value)):
         raise TypeError
@@ -223,7 +242,7 @@ def _moment(value: object) -> str:
 
 def _catalog(value: Any) -> CatalogCopy:
     name = _text(value["name"])
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", name):  # it becomes a file's name
+    if not is_segment(name):  # it becomes a file's name
         raise ValueError
     return CatalogCopy(
         name=name,
@@ -276,8 +295,10 @@ class Level:
 
     def __init__(self, name: str, root: Path, place: Path) -> None:
         self.name = name
-        self.root = Path(os.fspath(root))
-        self.place = place
+        # where they really are: each file of them that is opened is held to its own path, so that
+        # no link in them is followed, and TOFT_HOME or `place` may itself lie behind one
+        self.root = Path(os.path.realpath(root))
+        self.place = Path(os.path.realpath(place))
         self.origin = _origin(self.root)
 
     @classmethod
@@ -308,7 +329,7 @@ class Level:
         names = [self.place / n for n in _folders(self.place) if own.fullmatch(n)]
         for folder in [*names, *replaced(self.root)]:
             try:
-                manifest = _read_manifest(folder)
+                manifest = self._manifest_in(folder)
             except HandlerError as exc:
                 unreadable.append(Unreadable(folder.name, exc))
                 continue
@@ -330,7 +351,7 @@ class Level:
                 "this level has no such backup",
                 f"{near} toft backup list shows them.".strip(),
             )
-        manifest = _read_manifest(folder)
+        manifest = self._manifest_in(folder)
         if manifest.level != self.name:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
@@ -342,10 +363,18 @@ class Level:
         return Backup(name, folder, manifest)
 
     def _folder(self, name: str) -> Path | None:
-        if not _NAME.fullmatch(name):  # so nothing else is made a path
-            return None
-        aside = {folder.name: folder for folder in replaced(self.root)}
-        return aside.get(name) or (self.place / name if name in _folders(self.place) else None)
+        if _ASIDE.fullmatch(name):
+            return next((f for f in replaced(self.root) if f.name == name), None)
+        there = _NAME.fullmatch(name) and name in _folders(self.place)  # nothing else is a path
+        return self.place / name if there else None
+
+    def _manifest_in(self, folder: Path) -> Manifest:
+        """The manifest of the backup in `folder`. Where it lies says whether it is a level that a
+        restore replaced, so BACKUP_DAMAGED for one that says otherwise."""
+        manifest = _read_manifest(folder)
+        if manifest.replaced is not (folder.parent == self.root / REPLACED):
+            raise damaged(f"its {MANIFEST} is that of another kind of backup")
+        return manifest
 
     def is_from_here(self, backup: Backup) -> bool:
         """Whether this very level made it: not one of that name in another TOFT_HOME, or on
@@ -426,14 +455,12 @@ class Level:
             report(catalogs[-1].bytes)
         with open(making / LISTING, "x", encoding="ascii", newline="\n") as listing:
             files = copy_files(self.root / FILES, making / FILES, holds.skips, listing, report)
-        with open(making / LISTING, "rb") as fh:
-            listed = hashlib.file_digest(fh, "sha256").hexdigest()
         return self._manifest(
             holds,
             moment,
             catalogs=tuple(catalogs),
             files=files,
-            listing_sha256=listed,
+            listing_sha256=sha256_of(making / LISTING),
             other_bytes=_size(making / LISTING),
         )
 
@@ -484,42 +511,30 @@ class Level:
         """DISK_FULL when the level's disk can't hold the backup beside the level."""
         _refuse_no_room(self.root, backup.manifest.bytes, *RESTORE_ROOM)
 
-    def stage(
-        self, restore: Restore, backup: Backup, classes: Classes, report: Report
-    ) -> tuple[LeftOut, ...]:
-        """Copy `backup` into the stage of `restore`, each file the one that was backed up, and
-        bring its catalogs to this toft's. BACKUP_DAMAGED for any that is not. Returns what of
-        a replaced level can't be copied."""
-        left_out: tuple[LeftOut, ...] = ()
-        manifest, folder = backup.manifest, backup.folder
+    def stage(self, restore: Restore, backup: Backup, classes: Classes, report: Report) -> None:
+        """Copy `backup`, which has its hashes, into the stage of `restore`, each file the one that
+        was backed up, and bring its catalogs to this toft's. BACKUP_DAMAGED for any that is
+        not."""
         try:
-            if manifest.replaced:
-                for name in catalog_names(folder / CATALOGS):
-                    copy_catalog(folder / CATALOGS, name, restore.catalogs)
-                with open(os.devnull, "w", encoding="ascii") as nowhere:
-                    held = copy_files(
-                        folder / FILES, restore.files, manifest.skips, nowhere, report
-                    )
-                left_out = tuple(held.left_out)
-            else:
-                for held_catalog in manifest.catalogs:
-                    put_catalog_back(folder / CATALOGS, held_catalog, restore.catalogs)
-                    report(held_catalog.bytes)
-                self._put_files_back(backup, restore, report)
+            for held in backup.manifest.catalogs:
+                put_catalog_back(backup.folder / CATALOGS, held, restore.catalogs)
+                report(held.bytes)
+            self._put_files_back(backup, restore, report)
         except OSError as exc:
             if is_full(exc):
                 raise disk_full(*RESTORE_ROOM) from None
             raise damaged(f"it can't be read ({type(exc).__name__})") from None
         migrate_catalogs(restore.catalogs, classes)
-        return left_out
 
     def _put_files_back(self, backup: Backup, restore: Restore, report: Report) -> None:
-        listing = long_form(backup.folder / LISTING)
-        with open(listing, "rb") as fh:  # first: a list cut short would only restore less
-            if hashlib.file_digest(fh, "sha256").hexdigest() != backup.manifest.listing_sha256:
+        with open_plain(long_form(backup.folder / LISTING)) as listing:
+            # first: a list cut short would only restore less
+            digest = hashlib.file_digest(listing, "sha256").hexdigest()
+            if digest != backup.manifest.listing_sha256:
                 raise damaged("its list of files is not the one that was made")
-        with open(listing, encoding="ascii") as lines:
-            put_back(backup.folder / FILES, read_listing(lines), restore.files, report)
+            listing.seek(0)
+            with io.TextIOWrapper(listing, encoding="ascii") as lines:
+                put_back(backup.folder / FILES, read_listing(lines), restore.files, report)
 
     def set_aside(self, restore: Restore, holds: Holds, moment: datetime) -> str:
         """Make the folder the level as it is goes to as `restore` replaces it, with the
@@ -531,7 +546,7 @@ class Level:
             for n in measured.catalogs
         )
         manifest = self._manifest(holds, moment, catalogs=catalogs, files=measured.files)
-        # nothing is left out of a folder that is moved whole
+        # nothing is left out of a folder that is moved whole; `seal` says what is of its restore
         manifest = replace(manifest, replaced=True, left_out=(), left_out_count=0)
         taken = {f.name for f in replaced(self.root)}
         names = _numbered(f"{self.name}-{moment.astimezone():%Y-%m-%dT%H%M}-replaced")
@@ -541,6 +556,38 @@ class Level:
             files[SECRETS] = holds.secrets
         restore.keep(name, files)
         return name
+
+    def seal(self, aside: Backup, report: Report = lambda _: None) -> Backup:
+        """Read `aside`, a level that a restore replaced, through: from now on its manifest and its
+        listing say what each file of it must be, as any backup's do, and what a restore of it
+        will not bring back. Until then nothing tells whether a file of it changed."""
+        folder, left_out = aside.folder, []
+        catalogs = []
+        for name in catalog_names(folder / CATALOGS):
+            try:
+                catalogs.append(settle_catalog(folder / CATALOGS, name))
+            except HandlerError as exc:
+                if exc.code not in UNREADABLE:
+                    raise
+                left_out.append(LeftOut(f"{CATALOGS}/{name}{SUFFIX}", "it is damaged"))
+        staged = folder / f".{LISTING}"
+        with open(staged, "w", encoding="ascii", newline="\n") as listing:
+            files = copy_files(folder / FILES, None, aside.manifest.skips, listing, report)
+        left_out += files.left_out
+        digest, size = sha256_of(staged), _size(staged)
+        os.replace(staged, folder / LISTING)
+        kept = sum(_size(folder / name) for name in (SECRETS, SETTINGS))
+        manifest = replace(
+            aside.manifest,
+            catalogs=tuple(catalogs),
+            files=files.files,
+            bytes=sum(c.bytes for c in catalogs) + files.bytes + size + kept,
+            listing_sha256=digest,
+            left_out=tuple(left_out[:NAMED]),
+            left_out_count=len(left_out),
+        )
+        write_atomic(folder / MANIFEST, manifest.text(), flush=True)
+        return Backup(aside.name, folder, manifest)
 
     # -- deleting ------------------------------------------------------------------------------
 
@@ -610,7 +657,7 @@ def read_settings(backup: Backup) -> bytes:
 
 def _read(backup: Backup, file: str, digest: str, most: int, what: str) -> bytes:
     try:
-        with open(long_form(backup.folder / file), "rb") as fh:
+        with open_plain(long_form(backup.folder / file)) as fh:
             data = fh.read(most + 1)
     except OSError as exc:
         raise damaged(f"its {what} can't be read ({type(exc).__name__})") from None
@@ -639,7 +686,7 @@ def _not_written(exc: OSError) -> HandlerError:
 
 def _origin(root: Path) -> str:
     """Tells this level's folder from any other: no name in it, only a digest."""
-    where = os.path.normcase(os.path.realpath(root))
+    where = os.path.normcase(root)
     return hashlib.sha256(f"{platform.node()}\0{where}".encode()).hexdigest()[:16]
 
 
@@ -673,7 +720,7 @@ def _folders(place: Path) -> list[str]:
 
 def _read_manifest(folder: Path) -> Manifest:
     try:
-        with open(long_form(folder / MANIFEST), "rb") as fh:
+        with open_plain(long_form(folder / MANIFEST)) as fh:
             data = fh.read(MANIFEST_MAX + 1)
     except OSError:
         raise _unreadable() from None

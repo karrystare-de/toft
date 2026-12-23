@@ -1,5 +1,6 @@
 """Shared name rules: a scope segment (and so a runtime's name) follows one, a tenant's name
 (and so an environment's) the other, which takes no dot. Both refuse a Windows reserved name.
+A scope's name is some segments with `/` between them (`validate_scope_name`).
 A catalog row's name (a lookup's) follows the segment's pattern alone, as it is no file
 (`validate_row_name`). A file or folder name follows Windows' rule (`name_problem`,
 `WINDOWS_NAME_RULE`)."""
@@ -13,6 +14,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 
 SEGMENT_RULE = "^[a-z0-9][a-z0-9_.-]{0,99}$"
 SEGMENT = re.compile(SEGMENT_RULE)
+SCOPE_DEPTH = 8  # segments in a scope's name
 TENANT_NAME_RULE = "^[a-z0-9][a-z0-9_-]{0,99}$"
 TENANT_NAME = re.compile(TENANT_NAME_RULE)
 # A catalog row's name (a lookup's) is no file: the segment's pattern, with none of Windows'
@@ -114,6 +116,36 @@ def is_segment(segment: object) -> bool:
     """Whether `segment` follows the segment rule (what `validate_segment` takes), for a
     name read from disk, which may be anything."""
     return _segment_problem(segment) is None
+
+
+def validate_scope_name(name: object) -> str:
+    """`name` when it is a scope's name: at most SCOPE_DEPTH segments with `/` between them, each
+    following the segment rule. INVALID_NAME otherwise, never repeating the name: it may be
+    anything, a path included (`..`, `C:\\x`, `\\\\host\\share`)."""
+    if not isinstance(name, str):
+        validate_segment(name, "scope name")  # type: ignore[arg-type]
+        raise AssertionError("validate_segment refuses what is not text")
+    parts = name.split("/")
+    if len(parts) > SCOPE_DEPTH:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_NAME",
+            f"the scope name is {len(parts)} segments deep",
+            f"Scope names are at most {SCOPE_DEPTH} '/'-separated segments: pick a shallower one.",
+        )
+    for part in parts:
+        validate_segment(part, "a segment of the scope name")
+    return name
+
+
+def is_scope_name(name: object) -> bool:
+    """Whether `validate_scope_name` takes `name`, for one read from a file, which may be
+    anything."""
+    try:
+        validate_scope_name(name)
+    except HandlerError:
+        return False
+    return True
 
 
 def _segment_problem(segment: object) -> str | None:

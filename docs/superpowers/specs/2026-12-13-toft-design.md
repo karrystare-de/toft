@@ -6644,6 +6644,13 @@ can, otherwise in their own runtime.
   which no backup copies. In an archived tenant all jobs wait; there no backup is made either
   (`TENANT_ARCHIVED`), so once it is back they are finished, or named, before anything is backed up. A full disk stops the backup before it starts,
   when the sizes say so, or half way (`DISK_FULL`), and its folder is removed.
+- **Nothing in a backup's files is trusted.** The folder may be a synced one or another
+  machine's, and anyone may have written in it. So each name in a manifest is held to the rule of
+  what it names, a scope's by `validate_scope_name`, which every other module asks: one that is a
+  path is `BACKUP_DAMAGED`, before anything is touched. No link in a backup is followed. Where a
+  backup lies, not what it says, tells whether it is a level that a restore replaced. A restore
+  deletes nothing by a name it was given: of the level it removes only the empty folder that its
+  own copy left for the package store.
 - **`prune`** deletes only this level's backups as `list` shows them: a folder whose manifest
   can't be read, another level's, and anything else that lies there stay. So do the backups of
   a level with the same name in another `TOFT_HOME` or on another machine (a synced folder):
@@ -6680,9 +6687,10 @@ whatever ends it.
   | 1. look | the backup's manifest; the passphrase opens its secrets; the keyring works; its settings can be read; nobody has the level open | the level untouched |
   | 2. stage | copies the backup into `restore/new/`, each file's SHA-256 checked; each catalog passes `integrity_check` and is migrated to this toft by its module's own class | the level untouched; the next restore clears the stage |
   | 3. close | `journal.json` (`closed`); then looks again who has the level open; exports today's secrets into `replaced/<name>/` under the same passphrase, and copies today's settings there; takes over into the stage what today's catalogs say of `temp/` | the old level: the next call removes the journal |
-  | 4. move | `journal.json` (`moving`, with every rename to come), then the renames: today's `catalogs/` and `files/` to `replaced/<name>/`, the new ones to their places, then the package store back to its place | the new level: the next call makes the renames that are left |
+  | 4. move | `journal.json` (`moving`, with every rename to come), then the renames: today's `catalogs/` and `files/` to `replaced/<name>/`, the new ones to their places, then the level's own package store back to its place, when the backup has one | the new level: the next call makes the renames that are left |
   | 5. secrets | `journal.json` (`moved`); the settings back into the tenant list; each secret back under its profile's id | the new level: the next call says its secrets and settings are not back |
   | 6. open | removes the journal | the new level |
+  | 7. read through | hashes each file of `replaced/<name>/` into its `files.jsonl`, for its next restore; the level is open meanwhile | the new level; the replaced one has no hashes yet |
 
 - **The next call settles it.** `TenantContext.catalog_path` and `files_root`, which every
   access to a level passes, look for `journal.json` (one `stat`). While its restorer lives
@@ -6732,6 +6740,11 @@ whatever ends it.
   shows it (`replaced`), `toft backup restore NAME` brings it back, and only `toft backup
   delete NAME` removes it; `prune` never counts or deletes it. So what was made since the
   backup is there, not lost. It takes no more room than it did, and its runtimes go with it.
+- **Its files are read through** once the level is open again *(call)*, so its restore finds a
+  file that changed since, as any other does. Before the swap the level would be closed for as
+  long as that takes. When it could not be done (`BACKUP_UNCHECKED`), its first restore does it,
+  and says that nothing tells what changed until then. A damaged catalog, a link or a file with
+  other names that its restore will not bring back is named then too, as for any backup.
 - **Secrets.** `vault.restore_secrets`, for the backup module only, takes the export's bytes
   as its value. With `dry_run` it only opens them (`EXPORT_NOT_DECRYPTED` for another
   passphrase). It puts a secret back under its id when an active profile has that id, and

@@ -57,7 +57,8 @@ class Restore(BackupHandler):
         if p.dry_run or passphrase is None:
             busy = (Issue.from_error(in_use(found)),) if found else ()
             gone = _taken_off(would["removed"], None)
-            return Outcome(report=report, warnings=(*busy, *self.of_backup(backup), *gone))
+            known = (*self.of_backup(backup), *_unchecked(backup))
+            return Outcome(report=report, warnings=(*busy, *known, *gone))
         return self.restore(request, level, backup, passphrase, blob, settings, report)
 
     def report(self, backup: Backup, level: Level, *, dry_run: bool) -> dict[str, Any]:
@@ -81,7 +82,11 @@ class Restore(BackupHandler):
         """What to know of the backup itself: it lacks a file, or a module that is not here
         kept a catalog in it."""
         m = backup.manifest
-        left = (left_out_issue(m.left_out, m.left_out_count),) if not m.whole else ()
+        left = (
+            (left_out_issue(m.left_out, m.left_out_count, restoring=m.replaced),)
+            if not m.whole
+            else ()
+        )
         return (*left, *self.unknown([c.name for c in m.catalogs]))
 
     def classes(self) -> dict[str, Any]:
@@ -113,20 +118,23 @@ class Restore(BackupHandler):
         settings: bytes,
         report: dict[str, Any],
     ) -> Outcome:
-        """Stage the backup, close the level, set aside what it is now, swap, and put the
-        settings and secrets back. An error before the swap leaves the level as it was."""
-        warnings = [*self.of_backup(backup)]
-        classes, progress = self.classes(), Progress(backup.manifest.bytes)
+        """Stage the backup, close the level, set aside what it is now, swap, put the settings
+        and secrets back, and read through what was set aside. An error before the swap leaves
+        the level as it was."""
+        classes, skips = self.classes(), self.skips()
+        size = backup.manifest.bytes + level.measure(skips).bytes
+        progress, unchecked = Progress(size), _unchecked(backup)
         with level.restoring() as swap:
-            left = level.stage(swap, backup, classes, progress.add)
-            progress.finish()
+            if unchecked:
+                backup = level.seal(backup)
+            level.stage(swap, backup, classes, progress.add)
             swap.close(backup.name)
             if found := holders(self.context, request):  # again: nobody can come in now
                 raise in_use(found)
-            holds, noted = self.today(passphrase, backup.manifest.skips)
-            report["replaced_level"] = level.set_aside(swap, holds, now())
+            holds, noted = self.today(passphrase, skips)
+            aside = level.set_aside(swap, holds, now())
             unread = carry_over(swap.catalogs, swap.today, classes)
-            swap.swap(backup.manifest.skips.stores | holds.skips.stores)
+            swap.swap(holds.skips.stores)
             gone, refused = self.put_settings_back(settings)
             secrets, problems = self.put_secrets_back(blob, passphrase)
             problems = [*refused, *problems]
@@ -134,26 +142,52 @@ class Restore(BackupHandler):
                 swap.stop()
             else:
                 swap.finish()
-        if left:
-            warnings.append(left_out_issue(left, len(left), restoring=True))
+            unread_through = self.read_through(level, aside, progress)
+            progress.finish()
         # the words first: the console's notice has the first alone, and they can wait an hour
-        warnings = [*gone, *warnings, *noted, *secrets.pop("warnings", ()), *_unread(unread)]
+        warnings = [
+            *gone, *self.of_backup(backup), *unchecked, *noted, *secrets.pop("warnings", ()),
+            *_unread(unread), *unread_through,
+        ]  # fmt: skip
+        whole = not problems and (backup.manifest.whole or not backup.manifest.replaced)
         return Outcome(
-            status=Status.PARTIAL if problems or left else Status.SUCCESS,
-            report={**report, **secrets},
+            status=Status.SUCCESS if whole else Status.PARTIAL,
+            report={**report, "replaced_level": aside, **secrets},
             warnings=tuple(warnings),
             errors=tuple(problems),
             metrics={"bytes": backup.manifest.bytes, "files": backup.manifest.files},
         )
 
-    def today(self, passphrase: str, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
-        """What makes the level as it is now a backup too. A catalog that can't be read is no
-        reason to stop: it may be why the level is restored."""
+    def read_through(self, level: Level, aside: str, progress: Progress) -> tuple[Issue, ...]:
+        """Give the level that was set aside the hashes any backup has, now that the level is open
+        again. The restore is through: what fails here is told."""
         try:
-            skips = skips_of(self.scopes())
+            level.seal(level.get(aside), progress.add)
+        except (HandlerError, OSError) as exc:
+            why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
+            return (
+                Issue(
+                    "BACKUP_UNCHECKED",
+                    f"{aside}, the level as it was, could not be read through ({why}), so nothing "
+                    "will tell whether a file of it changes",
+                    "Nothing of it is lost. Restoring it reads it through first.",
+                ),
+            )
+        return ()
+
+    def skips(self) -> Skips:
+        """The scopes of the level as it is now that a copy treats apart: none when its storage
+        catalog can't be read, and then all of it is copied, should it be restored one day."""
+        try:
+            return skips_of(self.scopes())
         except HandlerError as exc:
             if exc.code not in UNREADABLE:
                 raise
+            return Skips()
+
+    def today(self, passphrase: str, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
+        """What makes the level as it is now a backup too. A catalog that can't be read is no
+        reason to stop: it may be why the level is restored."""
         try:
             return self.holds(passphrase, skips)
         except HandlerError as exc:
@@ -192,6 +226,21 @@ class Restore(BackupHandler):
             "warnings": got.warnings,
         }
         return found, [_again(e) for e in got.errors]
+
+
+def _unchecked(backup: Backup) -> tuple[Issue, ...]:
+    """BACKUP_UNCHECKED: a replaced level that was never read through (its restore was cut short
+    right after it): its restore reads it as it is now."""
+    if backup.manifest.listing_sha256 is not None:
+        return ()
+    return (
+        Issue(
+            "BACKUP_UNCHECKED",
+            f"the restore that set {backup.name} aside was cut short before it had read it "
+            "through, so nothing tells whether a file of it changed since",
+            "Look at the files you need most once it is restored.",
+        ),
+    )
 
 
 def _again(error: Issue) -> Issue:

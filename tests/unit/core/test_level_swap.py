@@ -93,6 +93,7 @@ def held(root: Path) -> dict[str, str]:
 def staged(root: Path) -> Restore:
     restore = Restore.begin(root)
     fill(restore.catalogs.parent, NEW)
+    (restore.files / "runtimes/store").mkdir(parents=True)  # as a copy leaves a package store
     return restore
 
 
@@ -125,6 +126,24 @@ def test_a_level_with_nothing_yet_gets_the_new_one(tmp_path):
         restore.swap(["runtimes/store"])
         restore.finish()
     assert held(root) == NEW
+
+
+@pytest.mark.parametrize("stage", ["holds files", "is not there"])
+def test_a_package_store_moves_only_to_an_empty_folder_of_its_name(level, stage):
+    """Nothing that is staged is deleted for it, whatever it is called."""
+    with staged(level) as restore:
+        if stage == "holds files":
+            fill(restore.files, {"runtimes/store/kept.txt": "kept"})
+        else:
+            (restore.files / "runtimes/store").rmdir()
+        restore.close("acme-1")
+        restore.keep("acme-2-replaced", {})
+        restore.swap(["runtimes/store", "raw", "../../files", "gone"])
+        restore.finish()
+    kept = {"files/runtimes/store/kept.txt": "kept"} if stage == "holds files" else {}
+    assert held(level) == {**NEW, **kept}
+    [aside] = level_swap.replaced(level)
+    assert (aside / "files/runtimes/store/x.whl").read_text() == "a wheel"
 
 
 def test_leaving_before_the_swap_leaves_the_level_as_it_was(level):

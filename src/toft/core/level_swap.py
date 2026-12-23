@@ -356,17 +356,16 @@ class Restore:
     @finishes  # Ctrl-C waits for the renames: a level is never left between two
     def swap(self, stores: Collection[str] = ()) -> None:
         """Put the staged folders in the level's place, and the level's own in
-        `replaced/<name>/`. `stores` are the package stores the staged level has, by scope:
-        the level's own is moved over, so nothing is fetched again. LEVEL_IN_USE, and the
-        level as it was, when a program has a file of it open."""
+        `replaced/<name>/`. `stores` are the package stores the level has now, by scope: each is
+        moved over where the staged level has an empty folder of its name, as a copy leaves one,
+        so nothing is fetched again. LEVEL_IN_USE, and the level as it was, when a program has a
+        file of it open."""
         assert self._journal is not None and self._journal.replaced  # `keep` comes first
         aside = f"{REPLACED}/{self._journal.replaced}"
         moves = [Move(f, f"{aside}/{f}") for f in (CATALOGS, FILES) if (self.root / f).exists()]
         moves += [Move(f"{RESTORE}/{STAGE}/{f}", f) for f in (CATALOGS, FILES)]
         for store in stores:
-            if (self.root / FILES / store).is_dir():
-                remove_folder(self.files / store)  # the empty folder in its place
-                os.makedirs((self.files / store).parent, exist_ok=True)
+            if (self.root / FILES / store).is_dir() and _emptied(self.files / store):
                 moves.append(Move(f"{aside}/{FILES}/{store}", f"{FILES}/{store}", rebuilt=True))
         journal = replace(self._journal, state=State.MOVING, moves=tuple(moves))
         self._write(journal)
@@ -402,8 +401,17 @@ class Restore:
         self._journal = journal
 
 
+def _emptied(folder: Path) -> bool:
+    """Remove `folder` when it is there and empty; whether it was. What holds anything stays."""
+    try:
+        os.rmdir(folder)
+    except OSError:
+        return False
+    return True
+
+
 def _key(root: str | os.PathLike[str]) -> str:
-    return os.path.normcase(os.path.abspath(os.fspath(root)))
+    return os.path.normcase(os.path.realpath(root))  # one level, by whatever way it is named
 
 
 # -- what restores left ----------------------------------------------------------------------------
@@ -422,7 +430,9 @@ def replaced(root: Path) -> list[Path]:
     """The folders the level's earlier states were moved to, by name."""
     try:
         with os.scandir(root / REPLACED) as found:
-            names = sorted(e.name for e in found if e.is_dir(follow_symlinks=False))
+            names = sorted(
+                e.name for e in found if e.is_dir(follow_symlinks=False) and not e.is_junction()
+            )
     except FileNotFoundError:
         return []
     return [root / REPLACED / n for n in names if not n.startswith(".")]

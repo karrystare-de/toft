@@ -145,8 +145,8 @@ def left_out_issue(left: Sequence[LeftOut], count: int, *, restoring: bool = Fal
     more = f"; and {count - SHOWN} more" if count > SHOWN else ""
     if restoring:
         what, fix = (
-            "of the replaced level could not be copied back",
-            "They are still in the level as it was: toft backup list shows it (replaced).",
+            "of the replaced level do not come back",
+            "They stay in that level's own folder: toft backup list shows it (replaced).",
         )
     else:
         what, fix = (

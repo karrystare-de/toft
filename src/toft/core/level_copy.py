@@ -97,9 +97,7 @@ def copy_catalog(folder: Path, name: str, target: Path) -> CatalogCopy:
     source, made = folder / f"{name}{SUFFIX}", target / f"{name}{SUFFIX}"
     failed: HandlerError | None = None
     try:
-        # rw, never made: what a killed process left in its -wal file is part of it
-        uri = catalog.read_only_uri(source.absolute()).replace("?mode=ro", "?mode=rw")
-        with contextlib.closing(sqlite3.connect(uri, uri=True)) as old:
+        with contextlib.closing(sqlite3.connect(_writable_uri(source), uri=True)) as old:
             old.execute(f"PRAGMA busy_timeout = {catalog.BUSY_TIMEOUT_MS}")
             with contextlib.closing(sqlite3.connect(made)) as new:
                 old.backup(new)
@@ -123,6 +121,32 @@ def verify_catalog(path: Path) -> int:
         if con.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok":
             raise sqlite3.DatabaseError("integrity_check")
         return int(con.execute("PRAGMA user_version").fetchone()[0])
+
+
+def settle_catalog(folder: Path, name: str) -> CatalogCopy:
+    """Catalog `name` of `folder`, which nobody has open, as `copy_catalog` would describe a copy:
+    what is still in its -wal file is put into its own first, so that it is one file from now on.
+    CATALOG_CORRUPT when it can't be read, or fails SQLite's own test."""
+    path, failed = folder / f"{name}{SUFFIX}", None
+    try:
+        with contextlib.closing(sqlite3.connect(_writable_uri(path), uri=True)) as con:
+            con.execute(f"PRAGMA busy_timeout = {catalog.BUSY_TIMEOUT_MS}")
+            con.execute("PRAGMA journal_mode = DELETE")
+        version = verify_catalog(path)
+    except sqlite3.Error as exc:
+        failed = _catalog_failed(path, exc)
+    if failed is not None:
+        raise failed
+    _flush(path)
+    return CatalogCopy(
+        name=name, bytes=path.stat().st_size, sha256=sha256_of(path), version=version
+    )
+
+
+def _writable_uri(path: Path) -> str:
+    """Opens the catalog at `path` and never makes one: rw, as what a killed process left in its
+    -wal file is part of it."""
+    return catalog.read_only_uri(path.absolute()).replace("?mode=ro", "?mode=rw")
 
 
 def _catalog_failed(path: Path, exc: sqlite3.Error) -> HandlerError:
@@ -152,7 +176,7 @@ def put_catalog_back(source: Path, held: CatalogCopy, target: Path) -> None:
     file = f"{held.name}{SUFFIX}"
     failed = damaged(f"its {held.name} catalog is not the one that was backed up")
     try:
-        with _open_plain(long_form(source / file)) as old:
+        with open_plain(long_form(source / file)) as old:
             digest, _ = _stream(old, target / file, lambda _: None)
         good = digest == held.sha256 and verify_catalog(target / file) == held.version
     except sqlite3.Error:
@@ -362,14 +386,21 @@ def measure_files(root: Path, skips: Skips) -> Files:
 
 
 def copy_files(
-    root: Path, target: Path, skips: Skips, listing: IO[str], report: Report = lambda _: None
+    root: Path,
+    target: Path | None,
+    skips: Skips,
+    listing: IO[str],
+    report: Report = lambda _: None,
 ) -> Files:
     """Copy folder `root` into the new folder `target`, writing each file and folder to
     `listing`, a line of JSON each. What can't be copied is left out and named; a file that is
-    gone when the copy comes to it was deleted, and is no loss."""
-    root, target = long_form(root), long_form(target)
+    gone when the copy comes to it was deleted, and is no loss. Without a `target` nothing is
+    copied: each file is only read, for its line."""
+    root = long_form(root)
     held = Files()
-    make_private_folder(target)
+    if target is not None:
+        target = long_form(target)
+        make_private_folder(target)
     for found in _walk(root, skips):
         if isinstance(found, _Skipped):
             held.skipped.append(found.path)
@@ -377,6 +408,8 @@ def copy_files(
             held.left_out.append(found)
         elif isinstance(found, _Folder):
             _write_line(listing, {"path": found.path, "folder": True})
+            if target is None:
+                continue
             try:
                 os.mkdir(_below(target, found.path))
             except FileExistsError:
@@ -388,7 +421,8 @@ def copy_files(
                     LeftOut(found.path, f"it can't be copied ({type(exc).__name__})")
                 )
         else:
-            got = _copy_file(found, _below(target, found.path), report)
+            to = None if target is None else _below(target, found.path)
+            got = _copy_file(found, to, report)
             if isinstance(got, LeftOut):
                 held.left_out.append(got)
             elif got is not None:
@@ -405,12 +439,14 @@ def _below(folder: Path, path: str) -> Path:
     return folder.joinpath(*path.split("/"))
 
 
-def _copy_file(found: _File, target: Path, report: Report) -> dict[str, Any] | LeftOut | None:
+def _copy_file(
+    found: _File, target: Path | None, report: Report
+) -> dict[str, Any] | LeftOut | None:
     """Copy one file; its line in the listing, or why it is left out, or None when it is gone.
     A disk with no room raises: nothing after it would fit either."""
     for _ in range(TRIES):
         try:
-            source = _open_plain(Path(found.at))
+            source = open_plain(Path(found.at))
         except FileNotFoundError:
             return None
         except OSError as exc:
@@ -447,12 +483,14 @@ def _copy_file(found: _File, target: Path, report: Report) -> dict[str, Any] | L
     return LeftOut(found.path, f"it changed while it was copied, {TRIES} times")
 
 
-def _forget(target: Path) -> None:
+def _forget(target: Path | None) -> None:
+    if target is None:
+        return
     with contextlib.suppress(OSError):
         target.unlink()
 
 
-def _open_plain(path: Path) -> IO[bytes]:
+def open_plain(path: Path) -> IO[bytes]:
     """The file at `path` itself, open to read, as others may go on using it: no link swapped
     in for it is followed."""
     if _WINDOWS:
@@ -465,9 +503,9 @@ def _open_plain(path: Path) -> IO[bytes]:
     return os.fdopen(fd, "rb")
 
 
-def _stream(source: IO[bytes], target: Path, report: Report) -> tuple[str, int]:
+def _stream(source: IO[bytes], target: Path | None, report: Report) -> tuple[str, int]:
     digest, size = hashlib.sha256(), 0
-    with open(target, "xb") as out:
+    with open(target or os.devnull, "wb" if target is None else "xb") as out:
         while chunk := source.read(CHUNK):
             out.write(chunk)
             digest.update(chunk)
@@ -476,9 +514,11 @@ def _stream(source: IO[bytes], target: Path, report: Report) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
-def _dress(target: Path, modified_ns: int, mode: int) -> None:
+def _dress(target: Path | None, modified_ns: int, mode: int) -> None:
     """The copied file's time and mode, where the file system takes them: neither is worth a
     copy that fails."""
+    if target is None:
+        return
     with contextlib.suppress(OSError):
         os.utime(target, ns=(modified_ns, modified_ns))
         os.chmod(target, stat.S_IMODE(mode) | stat.S_IRUSR)
@@ -549,7 +589,7 @@ def put_back(
             if entry.folder:
                 os.mkdir(place)
                 continue
-            with _open_plain(_below(source, entry.path)) as held:
+            with open_plain(_below(source, entry.path)) as held:
                 digest, size = _stream(held, place, report)
         except OSError as exc:
             if is_full(exc):
