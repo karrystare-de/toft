@@ -6,7 +6,7 @@ SQL steps, each a saved step and a direct function. The sources that bring data 
 
 **Blocked by:** 84 Pipeline: builder API and direct functions
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Step catalogue", "The pipeline document", "Execution", "Classification, sources and
 limits", "Quality rules", "SQL"
@@ -25,7 +25,7 @@ limits", "Quality rules", "SQL"
       number, and `lookup(column, mapping or table, on_missing="error"|"null")` fails the run
       on a missing key with "toft pipeline: a lookup has no entry for a source key", never the
       key's value.
-- [ ] `check(rules)` compiles the rules with `toft.core.rules` and runs them on the step's
+- [x] `check(rules)` compiles the rules with `toft.core.rules` and runs them on the step's
       Parquet with a DuckDB of the step's, in the run's process, with no child and no dataset call;
       an error-level failure stops the run with `CHECK_FAILED` and the verdicts, and the same
       rules on the same rows give the same verdicts as `dataset.check`.
@@ -34,7 +34,7 @@ limits", "Quality rules", "SQL"
       `sql_error`, none copied); anything else is refused with `READ_ONLY_SQL`.
 - [x] A join of a `confidential` lake table with an `internal` one, written to an `internal`
       lake, is refused with `CLASSIFICATION_BLOCKED`.
-- [ ] The plugin's README lists the steps with an example each, and this ticket's status in
+- [x] The plugin's README lists the steps with an example each, and this ticket's status in
       the plan is updated.
 
 ## Comments
@@ -68,3 +68,6 @@ limits", "Quality rules", "SQL"
   - Built: the `sql` step has that test, and `test_steps_levels.py` tests the level of every step.
     A null variable is ticket 85's `VARIABLE_NOT_GIVEN`, or a `NULL_VARIABLE` warning when it is
     given as null.
+- 2026-12-23, from this ticket's own review: 22 points, each fixed with a test. What the design
+  says of them is under "Settled when it was built" in "Step catalogue". `check` runs in ticket
+  85's `runner.py`, so that ticket merges first.
