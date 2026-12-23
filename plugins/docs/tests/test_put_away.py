@@ -181,6 +181,20 @@ def test_gc_leaves_a_document_that_came_back_since_it_looked(s, clock, monkeypat
     assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
+def test_search_finds_no_document_in_the_trash(s):
+    for title in ("Active walnut", "Archived walnut", "Deleted walnut"):
+        new(s, title)
+    ok(s.dispatch("docs.archive", doc="Archived walnut"))
+    ok(s.dispatch("docs.delete", doc="Deleted walnut"))
+
+    def found() -> set[str]:
+        return {r["name"] for r in ok(s.dispatch("artifacts.search", text="walnut"))["artifacts"]}
+
+    assert found() == {"Active walnut", "Archived walnut"}
+    ok(s.dispatch("docs.restore", doc="Deleted walnut"))
+    assert "Deleted walnut" in found()
+
+
 def test_gc_on_a_level_with_no_document_makes_nothing(s):
     assert ok(s.dispatch("docs.gc"))["deleted"] == 0
     assert ok(s.dispatch("docs.list"))["documents"] == []

@@ -155,8 +155,9 @@ toft --tenant acme artifacts search numbers --level personal --limit 5
 | `--stage STAGE` | That stage; another is `INVALID_PARAMS` with the closest. |
 | `--since`, `--before` | Those changed since or before an age (`2d`, `12h`) or a time (`2026-12-01`, `2026-12-01T09:30`, local unless it names a zone); with `--date created`, made since or before. |
 
-Filters combine, and every status is searched (the result says which). `--limit` keeps the
-first 20 unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example. From a
+Filters combine, and every status is searched (the result says which). Only what is in the
+trash is left out, a scope or a document, until it is restored. `--limit` keeps the first 20
+unless you say otherwise. Empty text is `INVALID_PARAMS`, with an example. From a
 tenant, its matches and personal's are merged by rank, each ranked against its own level's
 artifacts, so the order across the two is close, not exact.
 
