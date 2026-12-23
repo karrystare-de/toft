@@ -10,11 +10,13 @@ import pytest
 
 import toft
 from toft import modules
+from toft.artifacts.changes import Describe
 from toft.contracts import ErrorCategory
+from toft.core.errors import HandlerError
 from toft.runs import catalog as runs_catalog
 from toft.runs.catalog import RunCatalog
 from toft.session import TenantCommands
-from toft.testing import inline_session
+from toft.testing import act_before, inline_session
 
 from .conftest import catalog_bytes, err, ok, runs, show
 from .shop import SEEN, SHOP
@@ -240,6 +242,41 @@ def test_a_name_that_is_taken_is_refused_until_it_may_be_replaced(s):
     assert (line["about"], line["description"]) == ("ink", "Pens")
 
 
+@pytest.mark.parametrize("text", ["x" * 2100, "for password=Tr0ub4dor&3x"])
+def test_a_save_refused_for_its_description_changes_nothing(s, text):
+    ok(save(s, given={"name": "pens"}, description="Pens"))
+    before = listed(s)
+    for name in ("pens", "new"):
+        done = save(s, name, given={"name": "ink"}, description=text, if_exists="overwrite")
+        assert err(done).code in ("INVALID_PARAMS", "SECRET_IN_TEXT")
+    assert listed(s) == before
+    assert [a["name"] for a in ok(s.dispatch("artifacts.find", type="preset"))["artifacts"]] == [
+        "pens"
+    ]
+
+
+def test_a_description_that_cannot_be_kept_is_a_warning_and_the_call_is_saved(s, monkeypatch):
+    ok(save(s, description="Pens"))
+
+    def fail(self, request):
+        raise HandlerError(ErrorCategory.UNAVAILABLE, "CATALOG_BUSY", "busy", "Try again.")
+
+    monkeypatch.setattr(Describe, "on_handle", fail)
+    done = save(s, given={"name": "ink"}, description="Ink", if_exists="overwrite")
+    (line,) = listed(s)
+    assert ok(done) and (line["about"], line["description"]) == ("ink", "Pens")
+    assert "DESCRIPTION_NOT_KEPT" in [w.code for w in done.warnings]
+
+
+def test_a_name_another_save_completed_meanwhile_is_taken(s, monkeypatch):
+    """The other registered it, or found it, between this save's two steps: this one is told
+    that the name is taken, never to save it again."""
+    act_before(monkeypatch, RunCatalog, "save_preset", lambda: ok(save(s, given={"name": "ink"})))
+    e = err(save(s, given={"name": "wax"}))
+    assert e.code == "PRESET_EXISTS" and "completes" not in e.hint
+    assert [line["about"] for line in listed(s)] == ["ink"]
+
+
 def test_a_preset_is_an_artifact_of_runs(s):
     made = ok(save(s, "daily", description="Every day"))
     (found,) = ok(s.dispatch("artifacts.find", type="preset"))["artifacts"]
@@ -313,7 +350,7 @@ def test_a_save_that_fails_leaves_a_name_that_the_next_one_completes(home, s):
     trigger = "CREATE TRIGGER full BEFORE INSERT ON presets BEGIN SELECT RAISE(ABORT, 'x'); END"
     edit(home, trigger)
     e = err(save(s))
-    assert "Saving the preset `pens` again completes it" in e.hint
+    assert "saving it again completes it" in e.hint
     edit(home, "DROP TRIGGER full")
     assert err(run(s)).code == "PRESET_NOT_FOUND"
     ok(save(s))

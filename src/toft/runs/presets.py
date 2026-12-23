@@ -4,10 +4,9 @@ with other params.
 **Two places.** A preset's name, status, description and tags are its artifact's (type
 `preset`, `toft.dispatch.named`), so a tag, an archive or `@last` is the artifacts module's
 own; its operation and its params are a row of the runs catalog, under the artifact's id. A save
-registers the artifact and then writes the row, never both in one transaction: registering is
-an operation, whose own run is written to this very catalog. A save that stops between the two
-leaves a name with no call: a listing says so, and the next save of that name completes it. It
-is not taken back, as another save may have found it meanwhile.
+finds the artifact or registers it, then writes the row, and last says what it is for: a save
+that stops after the first step leaves a name with no call, which a listing says and the next
+save of that name completes (`toft.dispatch.named` says why it is not taken back).
 
 **A preset keeps what run history keeps** (`toft.core.params.sanitize`), so it holds no secret
 and no bound value: a param history would drop is asked for each time the preset runs. That
@@ -28,7 +27,7 @@ from typing import Any, Literal, cast
 
 from toft.contracts import Issue
 from toft.core.ages import stamp
-from toft.core.errors import ErrorCategory, HandlerError, add_hint
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import CONFIRM, given_again, marks
 from toft.core.params import Params, parse, parse_part, sanitize, secret_values
 from toft.core.personal import (
@@ -203,33 +202,24 @@ class Presets:
             raise self.named.not_found(issue.message, issue.hint or "")
         return PresetAt(artifact=found, row=row)
 
-    def save(self, name: LevelName, call: Call, description: str | None, replace: bool) -> str:
-        """Keep `call` as the preset `name`; its artifact's id."""
-        held = self.named.active(name)
-        id_ = held.id if held is not None else self._register(name, call, description)
-        row = PresetRow(
-            id=id_, operation=call.operation, params_json=call.params_json,
-            saved_at=stamp(datetime.now(UTC)),
-        )  # fmt: skip
-        try:
-            with RunCatalog.for_tenant(self.tenant) as catalog:
-                if not catalog.save_preset(row, replace=replace):
-                    raise exists(name, call.operation)
-        except HandlerError as exc:
-            if held is None and exc.code != EXISTS:
-                add_hint(exc, f"Saving the preset `{name.name}` again completes it.")
-            raise
-        if held is not None and description is not None:
-            self.named.describe(held, description)
-        return id_
-
-    def _register(self, name: LevelName, call: Call, description: str | None) -> str:
-        try:
-            return self.named.register(name.name, description)
-        except HandlerError as exc:
-            if exc.code != "ARTIFACT_EXISTS":
-                raise
-            raise exists(name, call.operation) from None  # another save of this name came first
+    def save(
+        self, name: LevelName, call: Call, description: str | None, replace: bool
+    ) -> tuple[str, tuple[Issue, ...]]:
+        """Keep `call` as the preset `name`: its artifact's id, and why its description was not
+        changed, if so. What refuses the save is found before the call is replaced; what can
+        fail after it, the description, is a warning."""
+        with (
+            RunCatalog.for_tenant(self.tenant) as catalog,
+            self.named.for_save(name, description) as held,
+        ):
+            row = PresetRow(
+                id=held.id, operation=call.operation, params_json=call.params_json,
+                saved_at=stamp(datetime.now(UTC)),
+            )  # fmt: skip
+            kept = catalog.save_preset(row, replace=replace)
+        if not kept:  # after the block, whose hint is for a name no save has completed
+            raise exists(name, call.operation)
+        return held.id, self.named.describe(held, description)
 
 
 def exists(name: LevelName, operation: str) -> HandlerError:
@@ -341,14 +331,15 @@ class PresetSave(Handler):
             self.context.mark_secret(value)
         refuse_hidden(p.name, "name", call.hidden)
         refuse_hidden(p.description, "description", call.hidden)
-        id_ = presets.save(name, call, p.description, replace=p.if_exists == "overwrite")
+        replace = p.if_exists == "overwrite"
+        id_, undescribed = presets.save(name, call, p.description, replace)
         report = {
             "name": name.name,
             "id": id_,
             "operation": call.operation,
             "asks_for": list(call.asks),
         }
-        return Outcome(report=report, warnings=_told(call), artifacts=(id_,))
+        return Outcome(report=report, warnings=(*_told(call), *undescribed), artifacts=(id_,))
 
 
 def _told(call: Call) -> tuple[Issue, ...]:
