@@ -12,11 +12,10 @@ from typing import Literal
 from toft.core.dsl import Compiled
 from toft.core.params import Params
 from toft.core.sql import ident, literal
-from toft_pipeline._common import place_of
+from toft_pipeline._common import bad_args, place_of
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
     Parts,
-    bad_args,
     changed,
     free_name,
     named,

@@ -14,10 +14,10 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from toft.core.dsl import Compiled, VariableKind, to_sql
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import did_you_mean
 from toft.core.params import Params
 from toft.core.sql import RaisedError, ident
-from toft_pipeline._common import expression_at, is_text, place_of
+from toft_pipeline._common import bad_args, expression_at, is_text, place_of
 from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
 from toft_pipeline.steps.types import said
 
@@ -64,12 +64,6 @@ def same_columns(args: Any, inputs: tuple[Columns, ...]) -> Columns:
 
 
 # -- refusing args ----------------------------------------------------------------------------
-
-
-def bad_args(problem: str, hint: str) -> HandlerError:
-    """INVALID_PARAMS for a step's args. A pipeline that is saved with them is INVALID_PIPELINE,
-    by the step's name (`_common.refused`)."""
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", problem, hint)
 
 
 def refuse_list(arg: str, names: Collection[str], example: str) -> None:

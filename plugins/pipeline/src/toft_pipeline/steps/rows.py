@@ -11,10 +11,10 @@ from dataclasses import dataclass, field
 from toft.core.dsl import Compiled, VariableKind
 from toft.core.params import Params
 from toft.core.sql import ident
+from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
     Parts,
-    bad_args,
     expression_op,
     free_name,
     named,

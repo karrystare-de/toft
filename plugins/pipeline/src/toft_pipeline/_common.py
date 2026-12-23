@@ -25,6 +25,12 @@ def refused(what: str, hint: str, who: str = "") -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PIPELINE", said, fix)
 
 
+def bad_args(what: str, hint: str) -> HandlerError:
+    """INVALID_PARAMS: a call, or a step's args, that its op does not take. A pipeline that is saved
+    with a step like it is INVALID_PIPELINE, by the step's name (`refused`)."""
+    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", what, hint)
+
+
 def too_big() -> HandlerError:
     return refused(
         f"the {WHERE} is over {MAX_DOCUMENT_BYTES // 1024**2} MiB as JSON",

@@ -14,11 +14,11 @@ from typing import Literal
 from toft.core.dsl import Compiled
 from toft.core.params import Params
 from toft.core.sql import ident, literal
+from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
     SAME_CASE,
     Parts,
-    bad_args,
     free_name,
     is_column_name,
     made,
@@ -43,6 +43,7 @@ from toft_pipeline.steps.types import (
     written,
 )
 
+LOOKUP_MISSING = "LOOKUP_MISSING"
 _LEFT, _RIGHT = "the first input", "the second input"
 
 
@@ -387,7 +388,7 @@ def _lookup(args: LookupArgs, inputs: tuple[Input, ...]) -> Compiled:
     missing = ""
     if args.on_missing == "error":
         error = parts.error(
-            "LOOKUP_MISSING",
+            LOOKUP_MISSING,
             _NO_ENTRY,
             'Add the entry. To give each row without one null instead, use on_missing="null", '
             "and `filter` for the nulls to see which they are.",

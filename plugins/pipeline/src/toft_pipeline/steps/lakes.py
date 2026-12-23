@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from toft.core.params import Params
+from toft_pipeline._common import bad_args
 from toft_pipeline.ops import Call, Columns, Op, OpKind, register
-from toft_pipeline.steps.shared import bad_args, finds, hint_of
+from toft_pipeline.steps.shared import finds, hint_of
 
 
 @dataclass(frozen=True, kw_only=True)

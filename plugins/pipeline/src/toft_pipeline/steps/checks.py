@@ -11,9 +11,9 @@ from typing import Any
 from toft.core.dsl import to_sql
 from toft.core.params import Params
 from toft.core.rules import RuleType, load_rules
-from toft_pipeline._common import expression_at
+from toft_pipeline._common import bad_args, expression_at
 from toft_pipeline.ops import Check, Columns, Op, OpKind, register
-from toft_pipeline.steps.shared import bad_args, finds, hint_of
+from toft_pipeline.steps.shared import finds, hint_of
 
 _SAMPLE_ROWS = 20  # of the rows that break a rule, as many as dataset.check shows by default
 
