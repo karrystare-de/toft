@@ -20,6 +20,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.diff` | main | S0 | Compare two versions of a document, or its last version with the one before it. |
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
 | `docs.draft` | main | S1 | Autosave a document's text as its one draft; docs save keeps it as a version. |
+| `docs.edit` | main | S1 | Open a document in your own editor ($VISUAL, else $EDITOR); what you save is a version. |
 | `docs.gc` | main | S1 | Delete for good the documents that have been in the trash for more than 30 days. |
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
@@ -47,5 +48,103 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 ## Notes
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
-- (none yet)
+- A document is Markdown under a title, with every version of it, in the level's `docs` catalog.
+  Its title, kind, tags, stage and links are its artifact's, so `toft artifacts` finds, tags and
+  links it as anything else.
+
+  ```sh
+  toft docs new "Kafka naming" --kind decision --tags kafka,naming   # from the kind's template
+  toft docs edit "Kafka naming"                 # in your own editor ($VISUAL, else $EDITOR)
+  toft docs save "Kafka naming" --file kafka.md --name "before the review"
+  cat kafka.md | toft docs save "Kafka naming" --text -
+  toft docs show "Kafka naming"                 # --from-version 1 for an older text
+  toft docs list --kind decision --title kafka  # --tags, --stage, --status archived|trashed
+  toft docs versions "Kafka naming"
+  toft docs diff "Kafka naming"                 # its last change; `... 1 3` for any two
+  toft docs save "Kafka naming" --from-version 1   # that text again, as a new version
+  toft docs set-fields "Kafka naming" --fields status=accepted
+  toft docs delete "Kafka naming"               # 30 days: toft docs restore "Kafka naming"
+  ```
+
+  ```python
+  import toft
+
+  s = toft.init()
+  made = s.docs.new(title="Kafka naming", kind="decision", text="Topics are named by domain.")
+  s.docs.save(doc=made["id"], text="Topics are named by domain and event.", name="agreed")
+  diff = s.docs.diff(doc="kafka naming")["diff"]  # one line out, one line in
+  ```
+
+- **A title** names a document in any case. Two active documents never share one
+  (`DOCUMENT_EXISTS`); an archived one may have the title of an active one, which the title then
+  names, so give the other's id. A title is one line of 1-200 characters and starts with neither
+  `@` nor `personal:`. An unknown one is `DOCUMENT_NOT_FOUND`, with the closest title. Titles
+  complete on Tab, and `@last` is the document made or changed last.
+- **Kinds.** A document is a note until it is given another kind, at `new` or with `set-kind`.
+  `toft docs kinds` lists them, with the sections a new one starts with. A `set-kind` leaves the
+  text alone, unless it is still the old kind's template: then it becomes the new one's. A
+  decision has a `status`, an idea and a design a `stage` (the artifact's own, so
+  `artifacts.set_stage` changes it too). A field's value stays while the document is another
+  kind, and is there again when it comes back.
+- **The text is kept exactly:** line ends, blanks at the end of a line, tabs, control characters,
+  no last newline. It is at most 10,000,000 bytes of UTF-8 (`TEXT_TOO_LARGE`; more with
+  `toft.init(docs=DocsConfig(max_text_bytes=20_000_000))`). Only half of an emoji is refused: no
+  UTF-8 holds it. A file, or stdin with `--text -`, loses a UTF-8 byte order mark and nothing
+  else; a file in another encoding, or with a NUL in it, is `FILE_NOT_UTF8`, never guessed. A
+  shell in between can change a text and say nothing (Windows PowerShell 5.1 pipes in ASCII): give
+  `--file` then.
+- **Drafts and versions.** `docs.draft` keeps what is being typed: one row, written over each
+  time, in no run. `docs.save` keeps it as a version, in a run, with a name or without; what
+  changes nothing makes none, and a name given then goes to the last version. `show` gives the
+  draft when there is one. `restore`, `delete` and `archive` leave it as it is.
+- **Two writers never replace each other's text in silence.** `show`, `draft` and `save` give the
+  document's `edit`, a number that goes up with each change of its text. A caller sends it back as
+  `base`: when someone else wrote since, its text is refused (`DRAFT_STALE`) and nothing changes.
+  A caller that sends many texts without waiting, as a page does, also gives a `writer` (a name of
+  its own, new each time it opens) and a `number`, one higher for each text: its next text then
+  follows its last, and one that comes late is dropped (`kept` is false in the report).
+  A `save` with a text and neither, as you type it, always goes through; a draft that it would
+  replace is kept as a version of its own first (`draft_kept_as`).
+- **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
+  version. Each save on the way is the draft within 2 seconds, so a closed terminal costs at most
+  that. A text that can't be kept (saved as UTF-16, say) opens again. An editor with a window has
+  to wait for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its
+  own option in `$EDITOR`.
+- **`docs.add`** makes a document of a copy of a file; its title is the file's name without the
+  ending, unless `--title` gives one. With `--mode move` the file is deleted, once its text was
+  read back from the catalog and the file still held the same bytes; else it stays, and the call is
+  partial with `ORIGINAL_KEPT`. A link is read, and never moved (`MOVE_SOURCE_HAS_LINKS`).
+- **Trash and archive.** `delete` puts a document in the trash for 30 times 24 hours, with its
+  versions, its draft and its links; its title is free meanwhile. `restore` brings it back, and
+  under another title with `--as` when the title was taken. After that `restore` is
+  `RESTORE_TOO_LATE`; the text can be read until `toft docs gc` deletes it for good, from the
+  file too. Nothing runs `docs gc` for you yet: `toft doctor` says in a note how many wait for it.
+  `archive` only hides a document; `unarchive` shows it again.
+- **What `toft artifacts` does to a document.** Tags, links, the description, the stage, the review
+  date and `superseded` are yours to change there. A document in the trash is archived there, and
+  making it active there does not bring it back: `docs.restore` does (`docs.doctor` finds it).
+  Its artifact can be renamed, given another kind or removed only by `docs`.
+- **Levels.** From a tenant, `personal:TITLE` is one of personal's documents: `list`, `show`,
+  `versions` and `diff` read it, and any change is `PERSONAL_READ_ONLY`. A personal session sees no
+  tenant's documents, and a tenant no other tenant's. In an archived tenant everything reads and
+  nothing changes (`TENANT_ARCHIVED`). When personal's catalogs are older, damaged or gone, the
+  tenant's own list stands, with a warning.
+- **What is private.** A document is kept in the clear in `catalogs/docs.sqlite`, which any SQLite
+  tool reads, and toft does not look for a password in its text: keep none there. Run history and
+  logs keep ids, version numbers and sizes only, never a title, a text, a tag, a version's name or
+  a file's name. `docs.sqlite` holds no text of a document once `gc` has deleted it; a backup made
+  before still does. With `docs.edit`, the text is also in a temp folder while the editor is open,
+  and in whatever your editor keeps (a swap file, a history).
+- **How big.** A list reads the artifacts and a page of rows, never a text. Each version is a whole
+  text, so a long document saved often is what makes the catalog grow.
+- **Doctor.** `toft docs doctor` (and `toft doctor`, which runs it) lists what is out of step
+  between a level's documents and their artifacts, each with its fix, and `--repair` fixes it:
+  - `DOCUMENT_UNFINISHED`: making a document stopped halfway, so it has no text. Repair gives it
+    its kind's template; `docs new` with its title gives it the text you want;
+  - `DOCUMENT_UNREGISTERED`: a text's artifact is gone, and its title with it. Repair lists it
+    again as `Recovered document ID`;
+  - `DOCUMENT_TRASH_STALE`: a document in the trash is still listed as an artifact. Repair takes
+    it out;
+  - `CATALOG_OUTDATED`: from a tenant, personal's catalog is older than this toft.
+- New in toft: debox had no documents.
 <!-- notes: end -->

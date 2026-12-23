@@ -43,7 +43,7 @@ from toft_docs.params import (
     Writing,
     invalid,
 )
-from toft_docs.writing import Text, checked_name, checked_text, cut, draft
+from toft_docs.writing import Cut, Text, checked_name, checked_text, cut, draft
 
 type Report = dict[str, Any]
 VERSION = {
@@ -412,19 +412,24 @@ class Save(DocsChange):
             new = None if text is None else written(p, text, most)
             done = cut(catalog, found.id, new, name)
         warnings = documents.tell(found.id) if done.new else ()
-        report = {
-            "id": found.id,
-            "title": found.title,
-            **version_line(done.version),
-            "new": done.new,
-            "kept": done.kept is not False,
-            "edit": done.row.edit,
-        }
-        if done.draft_kept_as is not None:
-            report["draft_kept_as"] = done.draft_kept_as
-        if done.was_named is not None:
-            report["was_named"] = done.was_named
-        return Outcome(report=report, warnings=warnings, artifacts=(found.id,))
+        return Outcome(report=saved(found, done), warnings=warnings, artifacts=(found.id,))
+
+
+def saved(found: Document, done: Cut) -> Report:
+    """What a save's report says of the version it kept."""
+    report = {
+        "id": found.id,
+        "title": found.title,
+        **version_line(done.version),
+        "new": done.new,
+        "kept": done.kept is not False,
+        "edit": done.row.edit,
+    }
+    if done.draft_kept_as is not None:
+        report["draft_kept_as"] = done.draft_kept_as
+    if done.was_named is not None:
+        report["was_named"] = done.was_named
+    return report
 
 
 # -- what it is -------------------------------------------------------------------------------

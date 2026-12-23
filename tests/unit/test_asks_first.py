@@ -38,6 +38,7 @@ NEEDS_NO_QUESTION = {
     "docs.archive": PUT_BACK,
     "docs.draft": "it replaces the document's draft with its next text, as a page does every few "
     "seconds, and never one its caller has not seen",
+    "docs.edit": "it opens your editor, and every version is kept",
     "docs.new": MAKES,
     "docs.rename": PUT_BACK,
     "docs.restore": PUT_BACK,

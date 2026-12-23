@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.scoped_paths import OutsidePath
+from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft_docs.writing import too_large
 
 
@@ -21,7 +21,7 @@ class FileText:
     data: bytes
 
 
-def read(file: OutsidePath, most: int) -> FileText:
+def read(file: OutsidePath | ScopedPath, most: int) -> FileText:
     """The file's text, at most `most` bytes. FILE_NOT_UTF8 for another encoding: read as UTF-8,
     or as a guess, it would be kept as another text."""
     try:
@@ -58,7 +58,7 @@ def read(file: OutsidePath, most: int) -> FileText:
     return FileText(text, data)
 
 
-def _bytes(file: OutsidePath, most: int) -> bytes:
+def _bytes(file: OutsidePath | ScopedPath, most: int) -> bytes:
     with file.open("rb") as opened:
         return opened.read(most + len(codecs.BOM_UTF8) + 1)
 

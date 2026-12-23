@@ -270,11 +270,15 @@ class Documents:
         return [{"id": own_id(r["id"]), "status": r["status"]} for r in rows]
 
     def not_found(self, title: str, *, personal: bool) -> HandlerError:
-        """DOCUMENT_NOT_FOUND, with the closest title there is."""
+        """DOCUMENT_NOT_FOUND, with the closest title there is: one that holds what was typed,
+        or a letter away from it."""
         listed = self.context.dispatch("artifacts.names", check=False).report.get("artifacts", ())
         titles = [r["name"] for r in listed if r["type"] == DOCUMENT]
         wanted = PREFIX + title if personal else title
-        near = did_you_mean(wanted, titles)
+        level = [t for t in titles if t.startswith(PREFIX) == personal]
+        holding = [t for t in level if title and title.casefold() in own_id(t).casefold()]
+        holding.sort(key=len)
+        near = did_you_mean(holding[0], holding) if holding else did_you_mean(wanted, titles)
         self.unsaid(*(own_id(t) for t in titles if near and f"`{t}`" in near))
         return HandlerError(
             ErrorCategory.NOT_FOUND,

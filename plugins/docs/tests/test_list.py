@@ -76,6 +76,17 @@ def test_a_title_a_word_away_is_offered(s):
     assert "Did you mean `Extract by SCN`?" in e.hint
 
 
+def test_a_part_of_a_title_offers_the_shortest_that_holds_it(s, personal):
+    new(s, "Kafka naming of the topics of the retail domain")
+    new(s, "How we came to our Kafka naming")
+    new(personal, "Kafka")
+    e = refused(s.dispatch("docs.show", doc="kafka n"), "DOCUMENT_NOT_FOUND")
+    assert "Did you mean `How we came to our Kafka naming`?" in e.hint
+    e = refused(s.dispatch("docs.show", doc="personal:kaf"), "DOCUMENT_NOT_FOUND")
+    assert "Did you mean `personal:Kafka`?" in e.hint
+    assert "Did you mean" not in refused(s.dispatch("docs.show", doc=""), "DOCUMENT_NOT_FOUND").hint
+
+
 def test_no_text_of_a_document_is_read_for_a_list(s):
     """`text` is the last column of its table, so a long one is kept apart from its row."""
     new(s)
