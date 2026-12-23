@@ -13,22 +13,26 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
 import pytest
 
-from toft.contracts import Call, DeferredGrant, Effect, RuntimeResult, Ticket
+from toft.contracts import Call, DeferredGrant, Effect, Issue, RuntimeResult, Ticket
 from toft.core import processes
+from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
+from toft.core.params import Params
 from toft.core.processes import ProcessIdentity
 from toft.core.tenant import toft_home
-from toft.dispatch import Dispatcher, RunStart
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, Outcome, Request, RunStart
 from toft.dispatch.channel import result_payload
-from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, open_log, write_result
+from toft.dispatch.jobs import LOG_FILE, RESULT_FILE, mark_unsent, open_log, write_result
 from toft.dispatch.values import temp_scope
 from toft.runs.catalog import RunHistory, RunsConfig
+from toft.runs.handlers import JobUnbegun
 from toft.sessions.catalog import JobRecord, JobStatus, SessionsCatalog
 
 from ..conftest import job_grants_text, job_record
@@ -259,6 +263,7 @@ def orphan(
     *,
     effects: tuple[Effect, ...] | None = None,
     ticket_id: str | None = None,
+    operation: str = "echo.register",
     kept: bool = True,
     worker: ProcessIdentity | None = None,
     log: str = "the job said this\n",
@@ -275,7 +280,7 @@ def orphan(
         tenant="acme",
         runtime="default",
         run_id=new_id(),
-        operation="echo.register",
+        operation=operation,
         params={"name": "kept"},
         deferred=(DeferredGrant(GRANT),),
         temp=str(folder),
@@ -385,6 +390,65 @@ def test_a_job_that_kept_nothing_waits_in_an_archived_tenant_too(
     assert error["code"] == code
 
 
+ENDS: list[tuple[str, str]] = []  # what `kept.closed` was told, in order
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClosedParams(Params):
+    run: str
+    status: str
+
+
+class Closed(Handler):
+    """Write down how a run of `kept.work` ended."""
+
+    name = "kept.closed"
+    module = "kept"
+    params_cls = ClosedParams
+    safety_tier = "S0"
+    hidden = child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        ENDS.append((request.params.run, request.params.status))
+        return Outcome(warnings=(Issue("KEPT_NOTHING", request.params.run),))
+
+
+class Work(Handler):
+    """A call that keeps a record of how it ended."""
+
+    name = "kept.work"
+    module = "kept"
+    safety_tier = "S1"
+    planned_in_main = True
+    ends_with = "kept.closed"
+
+    def on_handle(self, request: Request) -> Outcome:
+        raise AssertionError("not run here")
+
+
+def test_an_operation_that_keeps_its_runs_ends_is_told_of_one_that_waited_once_it_is_collected(
+    make_d, d, gone
+):
+    """`Handler.ends_with`: in an archived tenant there is no end yet to tell it of, and it may
+    write nothing there."""
+    ENDS.clear()
+    kept = ModuleSpec("kept", ModuleConfig, (Work, Closed))
+    with storage_session(toft_home()) as other:
+        folder = Path(make(other)["path"])
+    job = orphan(d, gone, folder, kept=False, operation="kept.work")
+    mark_unsent(temp_scope(str(folder), writable=True))
+    for archived in (True, True, False, False):
+        later = make_d(archived=archived)
+        later.register(kept)
+        told = later.session_call("runtimes.collect")
+        if archived:
+            assert [w["run_id"] for w in ok(told)["waiting"]] == [job.run_id]
+            assert ENDS == [] and not told.warnings
+        elif ok(told)["collected"]:
+            assert [w.code for w in told.warnings] == ["KEPT_NOTHING"]
+    assert [(job.run_id, "interrupted")] == ENDS
+
+
 def test_a_kept_result_for_another_ticket_applies_nothing(make_d, d, gone, tmp_path):
     job = orphan(d, gone, tmp_path / "job", effects=(Effect(GRANT),), ticket_id=new_id())
     assert collect(make_d()) == [row_of(job, "failed")]
@@ -423,6 +487,25 @@ def test_a_job_whose_temp_scope_can_t_be_taken_over_ends_its_run_all_the_same(
     job = orphan(d, gone, folder)
     assert collect(make_d()) == [row_of(job, "success")]
     assert found(d) == ["kept"] and folder.is_dir()
+
+
+def test_what_the_end_of_a_job_that_never_began_warns_of_is_said_by_the_collect(
+    make_d, d, gone, monkeypatch
+):
+    """An operation that keeps how its runs end (`Handler.ends_with`) may be unable to now."""
+    with storage_session(toft_home()) as other:
+        folder = Path(make(other)["path"])
+    job = orphan(d, gone, folder, kept=False)
+    mark_unsent(temp_scope(str(folder), writable=True))
+    real = JobUnbegun.on_handle
+
+    def warns(self: JobUnbegun, request: Request) -> Outcome:
+        return replace(real(self, request), warnings=(Issue("END_NOT_RECORDED", "not kept"),))
+
+    monkeypatch.setattr(JobUnbegun, "on_handle", warns)
+    told = make_d().session_call("runtimes.collect")
+    assert ok(told)["collected"] == [row_of(job, "interrupted")]
+    assert [w.code for w in told.warnings] == ["END_NOT_RECORDED"]
 
 
 def test_a_job_that_ended_with_main_is_recorded_so_and_applies_nothing(make_d, d, gone, tmp_path):

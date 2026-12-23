@@ -19,7 +19,8 @@ if TYPE_CHECKING:
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
 # a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings,
-# and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text
+# and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text, as a
+# list of records is in a column declared so
 ARROW_TYPES = {
     str: "string", int: "int64", float: "float64", bool: "bool_", list: "list_", dict: "string",
 }  # fmt: skip
@@ -44,6 +45,16 @@ def visible(text: str) -> str:
     if text.isprintable():
         return text
     return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+
+
+def _is_lines(value: Any) -> bool:
+    """Whether a value is a text of several lines, which a record shows as lines: a log, or a
+    pipeline's graph."""
+    return isinstance(value, str) and "\n" in value
+
+
+def _lines(text: str) -> list[str]:
+    return [visible(line) for line in text.splitlines()]
 
 
 def _clip(text: str, width: int = TEXT_WIDTH) -> str:
@@ -120,13 +131,14 @@ def _arrow_type(pa: Any, declared: type) -> Any:
 
 
 def _json_cells(record: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
-    """`record` with each mapping under `names` as compact JSON text."""
+    """`record` with each mapping, or list, under `names` as compact JSON text."""
     return {
-        k: _compact(v) if k in names and isinstance(v, Mapping) else v for k, v in record.items()
+        k: _compact(v) if k in names and isinstance(v, Mapping | list) else v
+        for k, v in record.items()
     }
 
 
-def _compact(value: Mapping[str, Any]) -> str:
+def _compact(value: Mapping[str, Any] | list[Any]) -> str:
     return json.dumps(value, default=str, separators=(",", ":"))
 
 
@@ -201,16 +213,27 @@ class Item(_Table, Mapping[str, Any]):
         return [*super().__dir__(), *self._data]
 
     def __repr__(self) -> str:
-        flat = [f"{visible(k)}: {cell(v)}" for k, v in self._data.items() if k not in self._tables]
+        flat = [
+            "\n  ".join([f"{visible(k)}:", *_lines(v)])
+            if _is_lines(v)
+            else f"{visible(k)}: {cell(v)}"
+            for k, v in self._data.items()
+            if k not in self._tables
+        ]
         tables = [f"{visible(k)}:\n{self._data[k]!r}" for k in self._tables]
         return "\n".join(flat + tables) or "(empty)"
 
     def _repr_html_(self) -> str:
-        """A key and value table, and each table below it, under its key."""
-        flat = [[k, v] for k, v in self._data.items() if k not in self._tables]
-        out = [html_table(["key", "value"], flat)] if flat or not self._tables else []
+        """A key and value table, and below it each text of several lines and each table, under
+        its key."""
+        e, texts = html.escape, [k for k, v in self._data.items() if _is_lines(v)]
+        flat = [[k, v] for k, v in self._data.items() if k not in (*self._tables, *texts)]
+        out = [html_table(["key", "value"], flat)] if flat or not self._data else []
+        for key in texts:
+            shown = "\n".join(_lines(self._data[key]))
+            out.append(f"<p>{e(heading(key))}</p>\n<pre>{e(shown)}</pre>")
         for key in self._tables:
-            out.append(f"<p>{html.escape(key)}</p>\n{self._data[key]._repr_html_()}")
+            out.append(f"<p>{e(key)}</p>\n{self._data[key]._repr_html_()}")
         return "\n".join(out)
 
     def _records(self) -> list[dict[str, Any]]:

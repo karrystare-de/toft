@@ -8,6 +8,7 @@ Light: no driver."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
@@ -94,8 +95,8 @@ def _filtered(
     args: FilterArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
 ) -> Compiled:
     (rows,) = inputs
-    where = to_sql(args.expr, rows.columns, variables=kinds)
-    return Compiled(f"SELECT * FROM {rows.view} WHERE {where.sql}", where.scalars, where.lists)
+    where = to_sql(args.expr, rows.columns, variables=kinds, lookups=True)
+    return dataclasses.replace(where, sql=f"SELECT * FROM {rows.view} WHERE {where.sql}")
 
 
 register(

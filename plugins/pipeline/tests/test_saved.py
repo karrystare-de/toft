@@ -46,6 +46,9 @@ def edit(sql: str, *args: Any, tenant: str = "t", module: str = "pipeline") -> N
         assert con.execute(sql, args).rowcount == 1
 
 
+NEVER_RAN = {"last_run": None, "last_status": None, "last_started": None}
+
+
 def load(s: Any, name: str = "orders", **params: Any) -> Any:
     return s.dispatch("pipeline.load", name=name, **params)
 
@@ -456,7 +459,7 @@ def test_a_pipeline_whose_revisions_are_all_gone_says_so(s, left):
     id_ = save(s)["id"]
     if left == "runs":
         with PipelineCatalog.for_tenant(s.context) as catalog:
-            catalog.add_run(run("R1", id_, rev=1))
+            add_run(catalog, run("R1", id_, rev=1))
         edit("DELETE FROM pipelines")
     edit("DELETE FROM revisions")
     said = "the pipeline `orders`: all its revisions are gone"
@@ -479,7 +482,7 @@ def test_a_lost_revision_s_number_is_not_used_again(s, known):
         save(s, expr="amount > 1")  # the latest again
     if known == "runs":
         with PipelineCatalog.for_tenant(s.context) as catalog:
-            catalog.add_run(run("R1", id_, rev=3))
+            add_run(catalog, run("R1", id_, rev=3))
     if known != "revisions":
         edit("DELETE FROM revisions WHERE rev = 3")
     assert save(s, expr="amount > 9")["rev"] == 4
@@ -617,6 +620,7 @@ def test_a_listing_gives_each_pipeline_s_latest_revision_and_description(s):
         "description": None,
         "saved_at": kept["saved_at"],
         "problem": None,
+        **NEVER_RAN,
     }
 
 
@@ -808,6 +812,7 @@ def test_a_tenant_lists_and_loads_personal_s_pipelines_with_the_prefix(s, person
         "description": "Mine",
         "saved_at": theirs["saved_at"],
         "problem": None,
+        **NEVER_RAN,
     }
     loaded = ok(load(s, "personal:orders", rev=1))
     assert loaded["document"]["steps"][1]["args"] == {"expr": "amount > 9"}
@@ -887,6 +892,16 @@ def test_an_outdated_personal_artifacts_catalog_is_left_out_with_a_warning(
 # -- the run index ------------------------------------------------------------------------------
 
 
+def add_run(catalog: PipelineCatalog, run: RunRow) -> None:
+    """A run kept as it starts, at its own time, and ended with its status."""
+    catalog.start_run(run.run_id, run.pipeline_id, run.rev)
+    catalog.end_run(run.run_id, run.status)
+    catalog.execute(
+        "UPDATE runs SET started_at = ?, finished_at = ? WHERE run_id = ?",
+        (run.started_at, run.finished_at, run.run_id),
+    )
+
+
 def run(run_id: str, pipeline_id: str, rev: int, *, day: int = 20) -> RunRow:
     """A run of a pipeline's revision, as `pipeline.record_run` will record it."""
     at = f"2026-12-{day}T09:00:0"
@@ -906,7 +921,7 @@ def test_the_run_index_keeps_each_real_run_once_the_newest_first(s):
     first, second = run("R1", id_, rev=1), run("R2", id_, rev=2, day=21)
     with PipelineCatalog.for_tenant(s.context) as catalog:
         for each in (first, second, first):  # recording one again changes nothing
-            catalog.add_run(each)
+            add_run(catalog, each)
         assert catalog.runs(id_, 10) == [second, first]
         assert catalog.runs(id_, 1) == [second]
         assert catalog.runs("another", 10) == []

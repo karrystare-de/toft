@@ -12,7 +12,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core import processes
 from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
+from toft.core.params import Params
 from toft.core.tenant import TenantContext
 from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request, RunStart
 from toft.runs import MODULE as RUNS
@@ -52,7 +53,26 @@ class Scratch(Handler):
         return Outcome(report=made.report)
 
 
-SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch,))
+@dataclass(frozen=True, kw_only=True)
+class ForgottenParams(Params):
+    run: str = field(metadata={"help": "The run."})
+    status: str = field(metadata={"help": "How it stands."})
+
+
+class Forgotten(Handler):
+    """What a `scratch.make` ends with: it knows nothing of the run, and warns of it."""
+
+    name = "scratch.forgotten"
+    module = "scratch"
+    safety_tier = "S0"
+    params_cls = ForgottenParams
+    hidden = child_only = True
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(warnings=(Issue("NOTHING_KNOWN", request.params.run),))
+
+
+SCRATCH = ModuleSpec("scratch", ModuleConfig, (Scratch, Forgotten))
 
 
 @dataclass
@@ -187,6 +207,14 @@ def test_finish_ends_a_gone_session_its_temp_scopes_and_runs(home, me, clock):
     listed = ok(me.dispatch("sessions.list"))["sessions"]
     assert [s["token"] for s in listed] == [me.session_id]  # it is listed no more
     assert rows(home)[me.session_id]["status"] == "open"  # the new one works on
+
+
+def test_what_its_runs_ends_warn_of_is_passed_on(home, me, monkeypatch):
+    dead = dead_kernel(home)
+    monkeypatch.setattr(Scratch, "ends_with", "scratch.forgotten")
+    done = me.dispatch("sessions.finish", token=dead.token)
+    assert done.status is Status.SUCCESS and done.report["runs_interrupted"] == 1
+    assert [(w.code, w.message) for w in done.warnings] == [("NOTHING_KNOWN", dead.run_id)]
 
 
 def test_finish_works_at_once_on_an_expired_session(home, me, clock):

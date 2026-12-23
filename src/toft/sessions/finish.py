@@ -143,11 +143,11 @@ def _end_runs(
     context: HandlerContext, token: str, jobs: tuple[str, ...]
 ) -> tuple[int, tuple[Issue, ...]]:
     """End the runs session `token` left running, but those of its `jobs`, when run history
-    is kept here; a warning when that fails (they show as interrupted anyway once their
-    process is gone)."""
+    is kept here, and what that warns of; a warning when it fails (they show as interrupted
+    anyway once their process is gone)."""
     ended = context.dispatch(RUNS_FINISHED, check=False, session=token, keep=jobs)
     if ended.ok:
-        return int(ended.report["interrupted"]), ()
+        return int(ended.report["interrupted"]), ended.warnings
     problem = ended.errors[0]
     if problem.code == "UNKNOWN_OPERATION":  # no runs module here: no run history to end
         return 0, ()

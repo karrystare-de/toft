@@ -142,9 +142,9 @@ def explain_plan(
     get, made in explain mode: as its own module, with no secret fetched and nothing granted
     (`Plan.would_ask` and `Plan.would_defer` name what would be; a call that is a dry run
     itself would be granted no write, so it names none). No plan for an operation that runs
-    in main: it never gets one; when it says which runtime call it makes
-    (`Handler.runtime_call`), the handler and the plan are that call's. Raises what the call
-    would: UNKNOWN_OPERATION (with a close name), its own INVALID_PARAMS, an outside path's
+    in main, unless it is `planned_in_main`: it never gets one; when it says which runtime call
+    it makes (`Handler.runtime_call`), the handler and the plan are that call's. Raises what the
+    call would: UNKNOWN_OPERATION (with a close name), its own INVALID_PARAMS, an outside path's
     refusal (OTHER_TENANT_PATH), a planner error. Only the executor's module may
     (NOT_EXECUTOR): planning asks main's questions as the plugin."""
     dispatcher = context.dispatcher
@@ -175,7 +175,7 @@ def _explained(
         dry_run=getattr(parsed, "dry_run", False) is True,  # its writes would not be granted
         explain=True,
     )
-    if cls.runs_in == "runtime":
+    if cls.runs_in == "runtime" or cls.planned_in_main:
         return cls, planner.plan(cls, parsed)
     called = cls.runtime_call(parsed, planner)
     return (cls, None) if called is None else _explained(context, *called, cls.module)

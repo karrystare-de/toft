@@ -6,12 +6,18 @@ not repeated here, so a rename or an archive changes one catalog and the two nev
 Each revision is a document's canonical JSON and its sha256, numbered from 1 and never
 changed (`keep` puts back what a hand changed); `latest` is the number of the one saved last.
 What a listing needs of a revision stands in columns of its own, before the document, so a
-listing reads no document: SQLite reads a row only as far as the last column asked for. The
-run index has one row for each real run (never a dry run's)."""
+listing reads no document: SQLite reads a row only as far as the last column asked for.
+
+The run index has one row for each real run, never a dry run's. The row is made as the run is
+planned (`start_run`), and the run says in it what each step did as it ends (`run_went_on`), so a
+run that is going, or whose process was killed, shows how far it came; `end_run` writes how it
+ended, once. It holds ids, names, numbers and a run's error, and no row, no variable's value and no
+rule's own text."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -21,6 +27,7 @@ from toft.core.catalog import Catalog
 from toft_pipeline.document import PipelineDocument, digest
 
 DESCRIPTION_CHARS = 200  # of a description, in a listing; the document has all of it
+RUNNING = "running"  # the status of a run that has not ended
 
 # STRICT: SQLite otherwise keeps a text in an INTEGER column, or bytes in a TEXT one, and one
 # such row, put there by hand, would break a listing of every pipeline
@@ -54,6 +61,28 @@ MIGRATIONS = (
     ) STRICT;
     CREATE INDEX runs_of_a_pipeline ON runs (pipeline_id, started_at, rev)
     """,
+    # a run is there from its start, with what its steps did (ticket 85): SQLite can't let
+    # `finished_at` be null in the table that is there
+    """
+    CREATE TABLE runs_from_their_start (
+        run_id TEXT PRIMARY KEY,
+        pipeline_id TEXT NOT NULL,
+        rev INTEGER NOT NULL CHECK (rev > 0),
+        status TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        steps TEXT NOT NULL DEFAULT '[]',
+        writes TEXT NOT NULL DEFAULT '[]',
+        error TEXT,
+        FOREIGN KEY (pipeline_id, rev) REFERENCES revisions (pipeline_id, rev)
+    ) STRICT;
+    INSERT INTO runs_from_their_start
+        (run_id, pipeline_id, rev, status, started_at, finished_at)
+        SELECT run_id, pipeline_id, rev, status, started_at, finished_at FROM runs;
+    DROP TABLE runs;
+    ALTER TABLE runs_from_their_start RENAME TO runs;
+    CREATE INDEX runs_of_a_pipeline ON runs (pipeline_id, started_at, rev)
+    """,
 )
 
 
@@ -78,15 +107,39 @@ class RevisionRow:
 
 @dataclass(frozen=True, kw_only=True)
 class RunRow:
-    """One real run of a pipeline, as the run index keeps it: which revision ran, how it
-    ended, and when. Run history has the rest, under `run_id`."""
+    """One real run of a pipeline, as the run index keeps it: which revision ran, when, how it
+    ended (None: it has not), what each of its steps did so far, what they wrote, and the error
+    that ended it. Run history has the rest, under `run_id`."""
 
     run_id: str
     pipeline_id: str
     rev: int
     status: str
     started_at: str
-    finished_at: str
+    finished_at: str | None
+    steps: tuple[Mapping[str, Any], ...] = ()
+    writes: tuple[Mapping[str, Any], ...] = ()
+    error: Mapping[str, Any] | None = None
+
+    @classmethod
+    def read(cls, *, steps: str, writes: str, error: str | None, **columns: Any) -> RunRow:
+        ended_by = _records(f"[{error}]") if error is not None else ()
+        return cls(
+            steps=_records(steps),
+            writes=_records(writes),
+            error=ended_by[0] if ended_by else None,
+            **columns,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LastRun:
+    """A pipeline's newest run, as a listing says it."""
+
+    run_id: str
+    status: str
+    started_at: str
+    finished_at: str | None
 
 
 _COLUMNS = ("pipeline_id", "rev", "sha256", "saved_at", "schema_version", "ops", "description")
@@ -200,22 +253,75 @@ class PipelineCatalog(Catalog):
 
     # -- the run index -----------------------------------------------------------------------
 
-    def add_run(self, run: RunRow) -> None:
-        """Keep one real run; the same run again changes nothing, so it is recorded once."""
+    def start_run(self, run_id: str, pipeline_id: str, rev: int) -> None:
+        """Keep a real run that begins now; the same run again changes nothing."""
         self.execute(
-            "INSERT INTO runs (run_id, pipeline_id, rev, status, started_at, finished_at)"
-            " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (run_id) DO NOTHING",
-            (run.run_id, run.pipeline_id, run.rev, run.status, run.started_at, run.finished_at),
+            "INSERT INTO runs (run_id, pipeline_id, rev, status, started_at)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (run_id) DO NOTHING",
+            (run_id, pipeline_id, rev, RUNNING, stamp(datetime.now(UTC))),
         )
+
+    def run_went_on(
+        self, run_id: str, steps: Sequence[Mapping[str, Any]], writes: Sequence[Mapping[str, Any]]
+    ) -> bool:
+        """What a run's steps have done so far, all of them: whether there is such a run, and it
+        has not ended."""
+        found = self.execute(
+            "UPDATE runs SET steps = ?, writes = ? WHERE run_id = ? AND finished_at IS NULL"
+            " RETURNING run_id",
+            (_json(steps), _json(writes), run_id),
+        )
+        return bool(found)
+
+    def end_run(self, run_id: str, status: str, error: Mapping[str, Any] | None = None) -> bool:
+        """Say how a run ended, once: whether there was such a run, and it had not."""
+        ended = self.execute(
+            "UPDATE runs SET status = ?, finished_at = ?, error = ?"
+            " WHERE run_id = ? AND finished_at IS NULL RETURNING run_id",
+            (status, stamp(datetime.now(UTC)), None if error is None else _json(error), run_id),
+        )
+        return bool(ended)
+
+    def run(self, run_id: str) -> RunRow | None:
+        found = self._runs("run_id = ?", run_id)
+        return found[0] if found else None
 
     def runs(self, pipeline_id: str, limit: int) -> Sequence[RunRow]:
         """A pipeline's runs, the newest first, up to `limit`."""
-        return self.query(
-            "SELECT run_id, pipeline_id, rev, status, started_at, finished_at FROM runs"
-            " WHERE pipeline_id = ? ORDER BY started_at DESC, run_id DESC LIMIT ?",
-            (pipeline_id, limit),
-            row=RunRow,
+        return self._runs(
+            "pipeline_id = ? ORDER BY started_at DESC, run_id DESC LIMIT ?", pipeline_id, limit
         )
+
+    def _runs(self, where: str, *args: Any) -> list[RunRow]:
+        return self.query(
+            "SELECT run_id, pipeline_id, rev, status, started_at, finished_at, steps, writes,"
+            f" error FROM runs WHERE {where}",
+            args,
+            row=RunRow.read,
+        )
+
+    def every_last_run(self) -> dict[str, LastRun]:
+        """Each pipeline's newest run, by the pipeline's id; none for one that never ran."""
+        rows = self.query(
+            "SELECT p.id, r.run_id, r.status, r.started_at, r.finished_at FROM pipelines p"
+            " JOIN runs r ON r.run_id = (SELECT run_id FROM runs WHERE pipeline_id = p.id"
+            " ORDER BY started_at DESC, run_id DESC LIMIT 1)"
+        )
+        return {row.pop("id"): LastRun(**row) for row in rows}
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _records(text: str) -> tuple[Mapping[str, Any], ...]:
+    """The records a JSON list holds: none of a text something outside toft wrote there, so one
+    such row hides no other."""
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return ()
+    return tuple(r for r in found if isinstance(r, dict)) if isinstance(found, list) else ()
 
 
 def _ops(document: PipelineDocument) -> str:

@@ -130,26 +130,31 @@ class Finished:
     operation: str
     status: str
     files: list[dict[str, Any]] | None = None
+    warnings: tuple[Issue, ...] = ()  # said by the collect, and no part of its list
 
     def to_dict(self) -> dict[str, Any]:
-        return {name: value for name, value in vars(self).items() if value is not None}
+        listed = {name: value for name, value in vars(self).items() if value is not None}
+        del listed["warnings"]
+        return listed
 
 
 def collect(context: HandlerContext) -> tuple[list[Finished], list[Issue]]:
     """Finish every job whose worker and main are both gone: each one finished here, and a
-    warning for each that has to wait, as something of toft's own can't be used now."""
+    warning for each that has to wait, as something of toft's own can't be used now, or that
+    its end warned of."""
     jobs = [JobReport.from_dict(j) for j in context.dispatch(TO_COLLECT).report["jobs"]]
-    finished, waiting = [], []
+    finished, warnings = [], []
     for job in jobs:
         try:
             ended = _collect_one(context, job)
         except HandlerError as exc:
             what = f"the job of run {job.run_id} ({job.operation}) waits to be finished"
-            waiting.append(Issue(exc.code, f"{what}: {exc.message}", exc.hint, exc.category))
+            warnings.append(Issue(exc.code, f"{what}: {exc.message}", exc.hint, exc.category))
             continue
         if ended is not None:
             finished.append(ended)
-    return finished, waiting
+            warnings += ended.warnings
+    return finished, warnings
 
 
 def _collect_one(context: HandlerContext, job: JobReport) -> Finished | None:
@@ -207,10 +212,10 @@ def _end_unbegun(context: HandlerContext, job: JobReport) -> Finished:
     """End a job whose worker never had its ticket: its run is `interrupted`. The run first: a
     session that dies in between, or can't end it now, leaves the job to the next, which ends
     no run twice."""
-    context.dispatch(JOB_UNBEGUN, run_id=job.run_id)
+    ended = context.dispatch(JOB_UNBEGUN, run_id=job.run_id)
     take_end(context, job.ticket_id, "lost")
     context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
-    return Finished(job.run_id, job.operation, "interrupted")
+    return Finished(job.run_id, job.operation, "interrupted", warnings=ended.warnings)
 
 
 def _progress(context: HandlerContext, job: JobReport, begun: Mapping[str, Any]) -> Progress:
@@ -299,9 +304,9 @@ class Collect(Handler):
             jobs = self.context.dispatch(TO_COLLECT).report["jobs"]
             waiting = [{"run_id": job["run_id"], "operation": job["operation"]} for job in jobs]
             return Outcome(report={"collected": [], "waiting": waiting})
-        finished, problems = collect(self.context)
+        finished, warnings = collect(self.context)
         report = {"collected": [job.to_dict() for job in finished]}
-        return Outcome(report=report, warnings=tuple(problems))
+        return Outcome(report=report, warnings=tuple(warnings))
 
 
 HANDLERS: tuple[type[Handler], ...] = (Collect,)
