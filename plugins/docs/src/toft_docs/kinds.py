@@ -72,10 +72,10 @@ class Kind:
         if field is None:
             has = "; ".join(f.usage for f in self.fields)
             raise _refused(
-                f"a {self.name} has no such field",
+                f"a document of kind `{self.name}` has no such field",
                 f"Its fields: {has}."
                 if has
-                else f"A {self.name} has no fields of its own; a decision has a status, an idea "
+                else f"That kind has no fields of its own; a decision has a status, an idea "
                 "and a design a stage (toft docs kinds).",
             )
         plain = given.strip().casefold().replace(" ", "_").replace("-", "_")
