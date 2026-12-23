@@ -3990,6 +3990,12 @@ docs.
   be dropped (`RESOURCE_BUSY`), so its files are read deltalake's way. Arrow follows a `..`,
   which deltalake does not, so a log that names a file outside the table's folder is
   `TABLE_UNREADABLE`, on every system.
+- **deltalake is loaded on a thread that stays,** on Windows. Its memory allocator (mimalloc, in
+  deltalake 1.5.1 to 1.7.0 at least) counts on the thread that loaded it: once that one has
+  ended, a later thread crashes the process, whatever it asks of deltalake. Calls come on
+  threads that end: a script's own, or the console's for a doctor. So a call that is the first
+  to need it, and is not on the main thread, has it imported on a thread of toft's own, which
+  waits until the process ends.
 - **A table's files are looked at, not the driver's error** (ticket 109). deltalake, Arrow and
   DuckDB give a missing, a locked and a damaged file the same few exception types, other ones on
   Windows than on Linux, and their text holds paths and values. So each reader (a fetch by name,
