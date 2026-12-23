@@ -17,14 +17,14 @@ import json
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
-from toft.cli.escaped import command_line
+from toft.cli.escaped import ESCAPED, command_line
 from toft.cli.flags import ENVIRONMENT, PASS_ON, TENANT, flag, is_bool
 from toft.core.config import as_declared
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import FieldInfo, cli_value, describe, list_type, pairs_type
 from toft.dispatch import OperationInfo
 
-# CreateProcess takes 32,767 characters, cmd (run.bat) 8,191: both with room for the start
+# what starts toft takes room too: CreateProcess takes 32,767 characters, cmd (run.bat) 8,191
 MAX_LINE, MAX_BATCH_LINE = 30_000, 7_000
 
 
@@ -35,10 +35,10 @@ def command(
     *,
     tenant: str | None = None,
     environment: str | None = None,
-    batch: bool = False,
+    hard: str = "",
 ) -> str:
     """The command that calls `info`'s operation with `params`, without what starts toft: each
-    param in `asks_for` is a placeholder. `batch`: `run.bat` starts it."""
+    param in `asks_for` is a placeholder. `hard`: see `command_line`."""
     fields = [f for f in describe(info.params_cls) if f.name not in asks_for]
     given = {f.name: params[f.name] for f in fields if _said(f, params)}
     group, _, verb = info.name.partition(".")
@@ -55,11 +55,17 @@ def command(
     except UnicodeEncodeError:
         raise _no_command(info, "it holds a text that is no valid Unicode") from None
     _read_back(info, words, given)
-    line = command_line(words, batch=batch)
-    if len(line) > (MAX_BATCH_LINE if batch else MAX_LINE):
+    line = command_line(words, hard=hard)
+    if len(line) > (MAX_BATCH_LINE if hard else MAX_LINE):
         raise _no_command(info, "it is too long for a command line")
     dropped = [f for f in describe(info.params_cls) if f.name in asks_for]
-    return " ".join([line, *map(_placeholder, dropped)])
+    if dropped and PASS_ON in words:
+        raise _no_command(
+            info, "a param to fill in has no place after words that begin with a dash"
+        )
+    if dropped and line.startswith(ESCAPED):
+        line = f"{line} {ESCAPED}"  # what is typed in its place is no escape
+    return " ".join([line, *map(_placeholder, sorted(dropped, key=lambda f: f.positional))])
 
 
 def _of_toft(name: str, value: str | None) -> list[str]:
@@ -75,6 +81,8 @@ def _said(f: FieldInfo, params: Mapping[str, Any]) -> bool:
 
 def _placeholder(f: FieldInfo) -> str:
     name = f"<{f.name.rstrip('_').replace('_', '-')}>"
+    if f.rest:
+        return f"{PASS_ON} {name}"
     return name if f.positional else f"{flag(f)} {name}"
 
 
@@ -83,7 +91,7 @@ def _flag(f: FieldInfo, given: Mapping[str, Any]) -> list[str]:
     if is_bool(f) and isinstance(value, bool):
         return [name if value else f"--no-{name[2:]}"]
     out: list[str] = []
-    for word in _words(f, value):  # argparse takes `--n -5` for two flags
+    for word in words_of(f, value):  # argparse takes `--n -5` for two flags
         out += [f"{name}={word}"] if word.startswith("-") else [name, word]
     return out
 
@@ -104,7 +112,7 @@ def _positionals(
             continue
         if short:
             raise _no_command(info, f"`{f.name}` follows a param that is left out")
-        out += _words(f, given[f.name])
+        out += words_of(f, given[f.name])
     if passed is not None:
         if any(word.startswith("-") for word in out):
             raise _no_command(info, "a word of it begins with a dash")
@@ -112,8 +120,8 @@ def _positionals(
     return [PASS_ON, *out] if any(word.startswith("-") for word in out) else out
 
 
-def _words(f: FieldInfo, value: Any) -> list[str]:
-    """`value` as words the CLI reads as that value."""
+def words_of(f: FieldInfo, value: Any) -> list[str]:
+    """`value` as words the CLI reads as that value; NO_COMMAND when no words are."""
     wanted = as_declared(value, f.type)
     for words in _spellings(f, value):
         read: Any = words if len(words) != 1 else words[0]

@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 import pytest
 
-from toft.cli.escaped import ESCAPED, unescaped
+from toft.cli.escaped import BATCH, ESCAPED, unescaped
 from toft.cli.main import read_words
 from toft.cli.spell import command
 from toft.core.errors import HandlerError
@@ -95,6 +95,19 @@ def test_what_was_dropped_is_a_placeholder_at_the_end():
     )
 
 
+def test_what_is_typed_in_a_placeholders_place_is_no_escape():
+    line = command(INFO, {"name": "a", "text": 'x "y"'}, ["password"])
+    assert line.endswith(f" {ESCAPED} --password <password>")
+    typed = line.replace("<password>", "'n\\new\\q'")
+    assert read(typed) == {"name": "a", "text": 'x "y"', "password": "n\\new\\q"}
+
+
+def test_a_placeholder_has_no_place_after_words_that_begin_with_a_dash():
+    with pytest.raises(HandlerError) as refused:
+        command(INFO, {"name": "-a"}, ["password"])
+    assert refused.value.code == "NO_COMMAND"
+
+
 def test_a_value_the_cli_reads_as_another_is_never_written():
     # where a number or a text is taken, the CLI reads a text
     assert read(command(INFO, {"name": "a", "either": "7"})) == {"name": "a", "either": "7"}
@@ -152,7 +165,7 @@ def test_a_line_too_long_for_a_program_is_refused():
     assert refused.value.code == "NO_COMMAND"
     assert command(INFO, {"name": "a", "text": "x" * 9_000})
     with pytest.raises(HandlerError):
-        command(INFO, {"name": "a", "text": "x" * 9_000}, batch=True)
+        command(INFO, {"name": "a", "text": "x" * 9_000}, hard=BATCH)
 
 
 def test_every_operation_of_toft_can_be_written_with_nothing_known():

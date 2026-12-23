@@ -10,10 +10,12 @@ import random
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from toft.cli.escaped import ESCAPED, command_line, unescaped
+from toft.cli.escaped import BATCH, ESCAPED, command_line, unescaped
+from toft.console.run_script import as_typed
 from toft.core.errors import HandlerError
 
 DUMP = "import json, sys; sys.stdout.write(json.dumps(sys.argv[1:]))"
@@ -24,7 +26,7 @@ AWKWARD = [
     "<password>", "!!", "!1", "#x", "@last", "@{a=1}", "~", "~/x", "~\\x", "/etc", "x=/etc/y",
     "/", "https://h/x?a=1&b=2", "‘curly’", "“double”", "‚low‛", "Đặng Tuấn", "日本語", "😀",
     "a\u200bb", "a\u00a0b", "\u202eevil", "*.csv", "a?b", "(x)", "$x'y\"z", "'", '"', "\\", "\\n",
-    "\\u0041", "--%", "^caret^", "a=b", "=", "x`ny", "\x1b[31m",
+    "\\u0041", "--%", "--escaped", "^caret^", "a=b", "=", "x`ny", "\x1b[31m",
 ]  # fmt: skip
 
 
@@ -40,33 +42,35 @@ def _git_bash() -> str | None:
     git = shutil.which("git")
     if git is None:
         return None
-    from pathlib import Path
-
     for folder in Path(git).resolve().parents:
         if (bash := folder / "bin" / "bash.exe").is_file():
             return str(bash)
     return None
 
 
-def heard(shell: str, words: list[str], tmp_path) -> list[str]:
+def heard(shell: str, words: list[str], tmp_path: Path) -> list[str]:
     """The words a program gets from `command_line(words)` in `shell`, as toft reads them."""
     dump = tmp_path / "dump.py"
     dump.write_text(DUMP, encoding="utf-8")
     python = f'"{sys.executable}"' if shell == "bash" else f'& "{sys.executable}"'
-    line = f'{python} "{dump}" {command_line(words)}\n'
+    got = _run(shell, f'{python} "{dump}" {command_line(words)}\n', tmp_path)
+    return unescaped(got[1:]) if got[:1] == [ESCAPED] else got
+
+
+def _run(shell: str, line: str, tmp_path: Path) -> list[str]:
+    """What `line` prints in `shell`, read as JSON."""
     if shell == "bash":
         script = tmp_path / "run.sh"
         script.write_bytes(line.encode("utf-8"))
-        run = [_git_bash() if sys.platform == "win32" else "bash", str(script)]
+        run = [(_git_bash() if sys.platform == "win32" else None) or "bash", str(script)]
     else:
         script = tmp_path / "run.ps1"
         script.write_bytes(line.encode("utf-8-sig"))  # Windows PowerShell reads no other UTF-8
         options = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
         run = [shell, *options, str(script)]
     done = subprocess.run(run, capture_output=True, timeout=120)
-    assert done.returncode == 0, done.stderr.decode(errors="replace")
-    got = json.loads(done.stdout)
-    return unescaped(got[1:]) if got[:1] == [ESCAPED] else got
+    assert done.returncode == 0 and done.stdout, done.stderr.decode(errors="replace")
+    return json.loads(done.stdout)
 
 
 def random_words(seed: int, n: int) -> list[str]:
@@ -104,6 +108,13 @@ def test_an_escaped_command_is_one_line_that_can_be_read():
     assert line == f"{ESCAPED} db fetch_all 'select *\\nfrom \\u0022Orders\\u0022'"
 
 
+def test_a_second_escaped_ends_the_escapes():
+    """What a person types in a placeholder's place, a password with a backslash, is itself."""
+    words = [r"a\tb", "--password", r"n\new"]
+    assert unescaped([words[0], ESCAPED, *words[1:]]) == ["a\tb", "--password", r"n\new"]
+    assert unescaped([ESCAPED, r"\q"]) == [r"\q"]
+
+
 @pytest.mark.parametrize("words", [["a\\q"], ["a\\"], ["\\u12"], ["\\ud800"]])
 def test_a_word_that_is_no_escape_is_refused_and_not_shown(words):
     with pytest.raises(HandlerError) as refused:
@@ -112,32 +123,23 @@ def test_a_word_that_is_no_escape_is_refused_and_not_shown(words):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="run.bat is for Windows")
-@pytest.mark.parametrize("shell", [s for s in shells() if sys.platform == "win32"])
-def test_a_batch_file_that_hands_its_words_on_gives_them_whole(shell, tmp_path):
-    """run.bat's own loop: cmd reads the words before toft does."""
-    from pathlib import Path
-
+@pytest.mark.parametrize("folder", ["plain", "my toft"])
+@pytest.mark.parametrize("shell", shells())
+def test_a_batch_file_that_hands_its_words_on_gives_them_whole(shell, folder, tmp_path):
+    """run.bat's own loop: cmd reads the words before toft does. In a folder with a space in
+    its name, Git Bash gives cmd no word in quotes besides."""
+    here = tmp_path / folder
+    here.mkdir()
     loop = Path(__file__).parents[3].joinpath("run.bat").read_text(encoding="utf-8")
-    words = [w for w in [*AWKWARD, *random_words(5, 60)]]
-    (tmp_path / "dump.py").write_text(DUMP, encoding="utf-8")
-    at = loop.index(":words")
-    end = loop.index(":do")
+    words = [*AWKWARD, *random_words(5, 60)]
+    (here / "dump.py").write_text(DUMP, encoding="utf-8")
     run_it = f'"{sys.executable}" "%HERE%dump.py"%REST%'
-    batch = f'@echo off\nset "HERE=%~dp0"\nset "REST="\n{loop[at:end]}:do\n{run_it}\n'
-    (tmp_path / "hand.bat").write_bytes(batch.replace("\n", "\r\n").encode())
-    line = f'"{tmp_path}\\hand.bat" -- {command_line(words, batch=True)}\n'
-    if shell == "bash":
-        script = tmp_path / "run.sh"
-        script.write_bytes(line.replace("\\hand", "/hand").encode())
-        run = [_git_bash(), str(script)]
-    else:
-        script = tmp_path / "run.ps1"
-        script.write_bytes(("& " + line).encode("utf-8-sig"))
-        run = [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
-        run.append(str(script))
-    done = subprocess.run(run, capture_output=True, timeout=120)
-    assert done.stdout, (done.stderr.decode(errors="replace"), line)
-    got = json.loads(done.stdout)
+    handed = loop[loop.index(":words") : loop.index(":do")]
+    batch = f'@echo off\nset "HERE=%~dp0"\nset "REST="\n{handed}:do\n{run_it}\n'
+    (here / "hand.bat").write_bytes(batch.replace("\n", "\r\n").encode())
+    start = as_typed(f"{here.as_posix()}/hand.bat")
+    hard = BATCH + (" " if '"' in start else "")
+    got = _run(shell, f"{start} -- {command_line(words, hard=hard)}\n", tmp_path)
     assert got[0] == ESCAPED and unescaped(got[1:]) == words
 
 

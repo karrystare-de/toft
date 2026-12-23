@@ -9,11 +9,14 @@ double quote and an empty word on the way to a program, `''` is two things, Git 
 first word is `--escaped`, and in each word after it a backslash begins an escape: `\\n` a line
 break, `\\t` a tab, `\\\\` a backslash, `\\uXXXX` a character by its number (as in JSON), `\\z`
 nothing (an empty word is `'\\z'`). Such a command is one line, and is read the same everywhere.
+A second `--escaped` ends that: the words after it are as they are typed, for what a person
+puts in a placeholder's place.
 
-`run.bat` hands its words on through cmd, which reads more of them as its own (`batch`)."""
+`run.bat` hands its words on through cmd, which reads more of them as its own (`BATCH`)."""
 
 from __future__ import annotations
 
+import itertools
 import re
 import sys
 from collections.abc import Iterable, Sequence
@@ -28,15 +31,16 @@ _SINGLE = "'\u2018\u2019\u201a\u201b"  # PowerShell ends a single-quoted text at
 _STOP = "--%"  # to PowerShell, even in quotes: take the rest of the line as it is
 # what a double-quoted text gives a meaning to, in one shell or another
 _IN_DOUBLE = set('"\u201c\u201d\u201e$`\\!')
-_BATCH = set('%&|<>^,;=!()"')  # cmd's own, some even between quotes
+BATCH = '%&|<>^,;=!()"'  # cmd's own, some even between quotes
 _ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|(.)|$)", re.DOTALL)
 _NAMED = {"n": "\n", "t": "\t", "\\": "\\", "z": ""}
 
 
-def command_line(words: Sequence[str], *, batch: bool = False) -> str:
-    """`words` as one line of a shell. `batch`: `run.bat` hands them on."""
-    if any(_needs_escape(word, batch) for word in words):
-        return " ".join([ESCAPED, *(_quoted(_escaped(word, batch)) for word in words)])
+def command_line(words: Sequence[str], *, hard: str = "") -> str:
+    """`words` as one line of a shell. `hard`: characters that what starts toft would change
+    besides (`BATCH`)."""
+    if any(_needs_escape(word, hard) for word in words):
+        return " ".join([ESCAPED, *(_quoted(_escaped(word, hard)) for word in words)])
     return " ".join(map(_quoted, words))
 
 
@@ -46,19 +50,21 @@ def _quoted(word: str) -> str:
     return f'"{word}"' if any(c in word for c in _SINGLE) else f"'{word}'"
 
 
-def _needs_escape(word: str, batch: bool) -> bool:
+def _needs_escape(word: str, hard: str) -> bool:
     if not word or word.endswith("\\") or '"' in word or not word.isprintable():
         return True
     if any(c in word for c in _SINGLE) and any(c in _IN_DOUBLE for c in word):
         return True
-    if word == _STOP:
+    if word in (_STOP, ESCAPED):
         return True
-    return bool(_rewritten(word)) or (batch and any(c in _BATCH for c in word))
+    return bool(_rewritten(word)) or any(c in hard for c in word)
 
 
-def _escaped(word: str, batch: bool) -> str:
+def _escaped(word: str, hard: str) -> str:
     if not word:
         return "\\z"
+    if word in (_STOP, ESCAPED):
+        return "\\z" + word
     rewritten = _rewritten(word)
     out = []
     for i, c in enumerate(word):
@@ -68,10 +74,10 @@ def _escaped(word: str, batch: bool) -> str:
             out.append("\\n")
         elif c == "\t":
             out.append("\\t")
-        elif c in _SINGLE or c in '"\\' or not c.isprintable() or i in rewritten or word == _STOP:
+        elif c in hard or c in _SINGLE or c in '"\\' or not c.isprintable() or i in rewritten:
             out.append(_by_number(c))
         else:
-            out.append(_by_number(c) if batch and c in _BATCH else c)
+            out.append(c)
     return "".join(out)
 
 
@@ -95,8 +101,10 @@ def _rewritten(word: str) -> set[int]:
 
 
 def unescaped(words: Iterable[str]) -> list[str]:
-    """The words after `--escaped`, read back; INVALID_ARGS for one that holds no escape."""
-    return [_read(word) for word in words]
+    """The words after `--escaped`, read back, and those after a second one as they are;
+    INVALID_ARGS for one with a backslash that begins no escape."""
+    left = iter(words)
+    return [*map(_read, itertools.takewhile(lambda word: word != ESCAPED, left)), *left]
 
 
 def _read(word: str) -> str:
