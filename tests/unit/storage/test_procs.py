@@ -1,7 +1,7 @@
 """`procs.start`: a runtime's process, which main can stop with everything it started. A
 job's (`outlive_main=True`) outlives main and can be ended from any process by its identity
-(`toft.core.processes`); a cursor's ends when main does (Windows: its job object kills on
-close).
+(`toft.core.processes`); a cursor's ends when main does (Windows: only main holds its job
+object, which ends what is in it once nobody holds it).
 
 These start real processes: `sys.executable`, which in this repository's venv is the
 Windows venv launcher, so they check that `kill()` reaches the real Python behind it."""
@@ -18,6 +18,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -184,13 +185,36 @@ def test_a_start_windows_refuses_is_an_oserror_and_leaves_nothing(
             )
         assert caught.value.winerror == 1455
 
+    others = set(started_by(os.getpid()))  # an earlier test's may still end
     _refused(monkeypatch, call, 1455)  # ERROR_COMMITMENT_LIMIT: no memory left
     refused()
     before = _handles()
     for _ in range(3):
         refused()
-    assert _handles() == before
-    assert started_by(os.getpid()) == []  # one that had started was ended, and is gone
+    assert _handles() <= before
+    assert set(started_by(os.getpid())) <= others  # one that had started was ended, and is gone
+
+
+@windows
+def test_a_ctrl_c_just_as_windows_starts_it_leaves_nothing_though_the_error_is_kept(
+    tmp_path, monkeypatch, process_watch
+):
+    """A notebook keeps the last error, and with it all that was at hand when it was raised:
+    the process's job object is let go by the start itself, not once Python forgets it."""
+
+    def then_ctrl_c(*args: Any) -> int:
+        assert create(*args)
+        started.append(process_watch(args[-1]._obj.dwProcessId))
+        raise KeyboardInterrupt
+
+    kernel32, started = processes.kernel32(), []
+    create = kernel32.CreateProcessW
+    monkeypatch.setattr(kernel32, "CreateProcessW", then_ctrl_c)
+    with pytest.raises(KeyboardInterrupt) as kept:
+        _start("import time; time.sleep(600)", tmp_path)
+    (watch,) = started
+    assert watch.gone_within(WAIT_S)
+    assert kept.value.__traceback__ is not None  # held to here
 
 
 @windows
@@ -204,6 +228,7 @@ def test_a_python_that_creates_processes_another_way_is_refused_before_it_makes_
     def later(self, args, executable, new_argument, *others) -> None:
         raise AssertionError("not to be reached")
 
+    others = set(started_by(os.getpid()))
     popen = procs.RuntimeProcess.__base__
     monkeypatch.setattr(popen, "_execute_child", later)
     with pytest.raises(HandlerError) as caught:
@@ -214,7 +239,7 @@ def test_a_python_that_creates_processes_another_way_is_refused_before_it_makes_
     monkeypatch.delattr(popen, "_execute_child")
     with pytest.raises(HandlerError, match="creates processes"):
         _start("pass", tmp_path)
-    assert started_by(os.getpid()) == []
+    assert set(started_by(os.getpid())) <= others
 
 
 @windows
@@ -235,7 +260,7 @@ def test_starts_leave_no_handle_open(tmp_path):
     for _ in range(5):
         started(True)
         started(False)
-    assert _handles() == before
+    assert _handles() <= before  # fewer when a thread of an earlier test ended meanwhile
 
 
 @windows
@@ -266,7 +291,7 @@ def test_a_process_gets_its_variables_and_its_folder_as_they_are(tmp_path):
         "import json, os; "
         "print(json.dumps([os.getcwd(), {k: v for k, v in os.environ.items() if 'T110' in k}]))"
     )
-    env = {**os.environ, "T110_Z": "ø 𝒳 =;", "T110_a": "", "t110_A": "twice", "PYTHONUTF8": "1"}
+    env = {**os.environ, "T110_Z": "ø 𝒳 =;", "t110_A": "", "T110_a": "twice", "PYTHONUTF8": "1"}
     proc = procs.start([sys.executable, "-c", code], cwd=folder, env=env)
     out, _ = proc.communicate(timeout=WAIT_S)
     assert json.loads(out) == [str(folder), {"T110_Z": "ø 𝒳 =;", "T110_A": "twice"}]
@@ -279,6 +304,18 @@ def test_a_process_gets_its_variables_and_its_folder_as_they_are(tmp_path):
 def test_a_variable_windows_can_not_hold_is_refused_unrepeated(env, tmp_path):
     with pytest.raises(ValueError) as caught:
         procs.start([sys.executable, "-c", "pass"], cwd=tmp_path, env={**os.environ, **env})
+    assert "5ecret" not in str(caught.value)
+
+
+@windows
+@pytest.mark.parametrize("where", ["an argument", "the folder"])
+def test_text_windows_would_read_a_part_of_is_refused_unrepeated(where, tmp_path):
+    """Windows reads up to a NUL: the program would get half its arguments, or start in
+    another folder than the one named."""
+    argument, folder = ("5ecret\0rest", "") if where == "an argument" else ("", "\0-5ecret")
+    argv = [sys.executable, "-I", "-c", "pass", argument]
+    with pytest.raises(ValueError, match="null character") as caught:
+        procs.start(argv, cwd=Path(f"{tmp_path}{folder}"), env=dict(os.environ))
     assert "5ecret" not in str(caught.value)
 
 

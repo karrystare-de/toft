@@ -186,7 +186,7 @@ class RuntimeProcess(subprocess.Popen[bytes]):
 
     def identity(self) -> ProcessIdentity:
         """The process as another process finds it again: its pid, when it started and, on
-        Windows, its job's name (None for a job that kills on close: only main holds it)."""
+        Windows, its job's name (None for a cursor's: only main holds that one)."""
         return ProcessIdentity(self.pid, start_or_empty(self.pid), self.job_object)
 
     def kill(self) -> None:

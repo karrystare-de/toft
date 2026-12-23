@@ -189,6 +189,10 @@ end is taken the job's temp scope stays, whoever sweeps, and the session that st
 not expire; a session that finishes that one hands its running jobs to the one that resumes,
 and `toft sessions list` shows each session's running jobs.
 
+On Windows, what a job's worker leaves running ends with it, whether its kernel still runs or
+not: a program that a handler opens from a job (an editor, `os.startfile`) closes as the call
+ends. Open such a program from an operation that runs in main.
+
 A kernel killed just as it starts a worker leaves nothing: the worker ends too (before it has
 the call, it can't outlive its kernel), the run is `interrupted`, and the next session's sweep
 takes the temp scope. Nothing of the call ran, so run it again.
@@ -250,7 +254,7 @@ Two kinds of job end with their kernel, as a cursor does:
 
 - **A job whose deferred write holds a secret** (a secret field, or a value the call met as
   one), the owner's call: toft keeps no secret for a later session. Its worker is tied to main
-  (Windows: a job object that kills on close; POSIX: it ends itself once stdin hangs up), its
+  (Windows: a job object only main holds; POSIX: it ends itself once stdin hangs up), its
   grant record keeps none of its deferred writes, and it keeps no result file. If main dies,
   the next session records the run `JOB_ENDED_WITH_MAIN`: run the call again.
 - **A job whose kernel runs in a Windows job object that lets nothing break away** (some
