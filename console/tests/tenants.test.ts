@@ -313,6 +313,20 @@ describe('the word list', () => {
     expect(page.all('textarea')).toEqual([])
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual(['mine'])
   })
+  it('is not closed over a new text by the first read after a save that could not be shown', async () => {
+    const { answers, world } = server()
+    const page = await open('/l/acme/tenants/acme', answers)
+    await page.press('Alt+E')
+    await page.fill('One word, name or code a line', 'mine')
+    page.answers[WORDS] = () => refused(503, 'LEVEL_BUSY', 'another call of this level still runs', 'Try again when it has ended.')
+    await page.press('Ctrl+Enter')
+    expect(page.all('textarea')).toEqual([])
+    await page.press('Alt+E')
+    await page.fill('One word, name or code a line', 'typed after')
+    page.answers[WORDS] = () => world.settings
+    await later(60_000)
+    expect(box(page).value).toBe('typed after')
+  })
   it('that is as it was makes no run', async () => {
     const page = await open('/l/acme/tenants/acme', server().answers)
     await page.press('Alt+E')

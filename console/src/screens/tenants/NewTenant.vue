@@ -40,6 +40,7 @@ const wrongName = computed<Issue | null>(() => {
   if (!failure || !NAMED.includes(failure.code)) return null
   const there = props.tenants.find((one) => one.name === name.value.trim())
   if (failure.code !== 'TENANT_EXISTS' || !there || isActive(there)) return failure
+  // `...` leaves out an Error's own message
   return { ...failure, message: failure.message, hint: 'It is archived: bring it back from the list. Or pick another name.' }
 })
 /** A name that would do, made of what was typed: lower-case, without what a name can't hold. */

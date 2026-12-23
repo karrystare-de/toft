@@ -40,7 +40,7 @@ const edit = () => { if (settings.value && isActive(props.tenant)) editing.value
 const editButton = useTemplateRef('editButton')
 followLost(settings, () => editButton.value) // the one for the first words is not the one for more
 async function close(): Promise<void> {
-  editing.value = false
+  editing.value = kept = false // no later read closes one that is opened again
   await nextTick()
   editButton.value?.focus()
 }

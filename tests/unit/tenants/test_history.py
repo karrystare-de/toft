@@ -146,7 +146,7 @@ def test_a_run_history_that_cannot_be_written_never_stops_a_tenant_command(comma
     (toft_home() / "tenants" / "acme" / "catalogs" / "runs.sqlite").write_bytes(b"no catalog" * 99)
     done = commands.dispatch("tenant.archive", name="acme")
     assert done.status is Status.SUCCESS and done.report["status"] == "archived"
-    assert "RUN_NOT_RECORDED" in [w.code for w in done.warnings]
+    assert [w.code for w in done.warnings] == ["SECRETS_STAY", "RUN_NOT_RECORDED"]
 
 
 def test_an_interrupted_command_is_recorded_as_cancelled(commands, monkeypatch):
