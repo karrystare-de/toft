@@ -69,20 +69,21 @@ afterEach(async () => {
 // -- the home ----------------------------------------------------------------------------------
 
 const COUNTS = { counts: [
-  { filter: 'total', value: null, artifacts: 2 }, { filter: 'kind', value: 'decision', artifacts: 1 }, { filter: 'kind', value: 'concept', artifacts: 1 },
-  { filter: 'level', value: 'tenant', artifacts: 1 }, { filter: 'level', value: 'personal', artifacts: 1 }, { filter: 'tag', value: 'orders', artifacts: 1 },
+  { filter: 'total', value: null, artifacts: 3 }, { filter: 'kind', value: 'decision', artifacts: 1 }, { filter: 'kind', value: 'concept', artifacts: 1 },
+  { filter: 'kind', value: 'note', artifacts: 1 }, { filter: 'level', value: 'tenant', artifacts: 2 }, { filter: 'level', value: 'personal', artifacts: 1 }, { filter: 'tag', value: 'orders', artifacts: 1 },
 ] }
 const home = (at = '', more: Answers = {}) => open(`/l/acme/knowledge${at}`, served({ '/api/levels/acme/artifacts/counts': COUNTS, ...more }))
 
 it('lists the documents of the level, and personal’s read-only beside them', async () => {
   const page = await home()
   expect(page.all('tbody tr').map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
-    expect.stringMatching(/^Keep <b>orders<\/b> ?decision ?accepted ?#orders ?0/),
+    expect.stringMatching(/^Keep <b>orders<\/b> ?decision ?accepted ?#orders ?1/),
+    expect.stringMatching(/^Why five years ?note/),
     expect.stringMatching(/read-only here ?Slowly changing ?concept/),
   ])
-  expect(page.text).toContain('1 document in acme, plus 1 from Personal (read-only here).')
-  expect(page.text).toContain('2 of 2 shown')
-  expect(page.the('td a', 'Slowly changing').getAttribute('href')).toBe(`/l/acme/documents/personal%3A${DOCS.list.documents[1]?.id.slice(9)}`)
+  expect(page.text).toContain('2 documents in acme, plus 1 from Personal (read-only here).')
+  expect(page.text).toContain('3 of 3 shown')
+  expect(page.the('td a', 'Slowly changing').getAttribute('href')).toBe(`/l/acme/documents/personal%3A${DOCS.list.documents[2]?.id.slice(9)}`)
   await page.click(page.the('.choice', 'decision').querySelector('input') as HTMLElement)
   await page.click(page.button('#orders'))
   await page.click(page.button('Title'))
@@ -133,7 +134,7 @@ it('is not offered at the global level, and says which levels have one', async (
   for (const path of ['knowledge', 'documents']) {
     const page = await open(`/global/${path}`, { '/api/levels/acme/artifacts/counts': COUNTS })
     expect(page.text).toContain('The knowledge base belongs to a level')
-    expect(page.the('a', 'acme').textContent).toContain('2 documents')
+    expect(page.the('a', 'acme').textContent).toContain('3 documents')
     expect(page.asked.filter(({ path: asked }) => asked.includes('/documents'))).toEqual([])
     close()
   }
@@ -144,7 +145,7 @@ it('offers no change on an archived tenant, and opens what is there', async () =
   const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
   const page = await home('', { '/api/start': { ...START, levels } })
   expect(page.button('New document').getAttribute('aria-disabled')).toBe('true')
-  expect(page.all('tbody tr').length).toBe(2)
+  expect(page.all('tbody tr').length).toBe(3)
 })
 
 // -- the page ----------------------------------------------------------------------------------
@@ -190,6 +191,19 @@ it('keeps a version under a name with Ctrl+S, or without one', async () => {
   twice.click()
   await settled()
   expect(posted(page, 'save').length).toBe(saves + 1)
+})
+
+it('says what a version could not do besides: be found by a search, say', async () => {
+  const stale = {
+    code: 'SEARCH_INDEX_STALE', message: 'the text is kept, but a search does not find it: the search index is damaged',
+    hint: 'Make the index again from the documents: toft docs doctor --repair',
+  }
+  const page = await show({ [`POST ${AT}/${ID}/save`]: { ...DOCS.saved, warnings: [stale] } })
+  await page.press('Ctrl+S', page.all('.editor')[0])
+  await page.press('Enter')
+  expect(page.text).toContain('Kept version')
+  expect(page.text).toContain(stale.message)
+  expect(page.text).toContain('toft docs doctor --repair')
 })
 
 it('keeps a version as the page is left, and nothing when nothing was typed', async () => {
@@ -286,6 +300,7 @@ it('shows both texts when another was written meanwhile, and goes on with the on
     [`POST ${AT}/${ID}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
     [`POST ${AT}/${ID}/aside`]: () => ({ mine: 7, theirs: 8, edit: 9 }),
   })
+  await page.press('Alt+I')
   await type(page, ' mine')
   const listed = page.of('/versions').length
   await later(2500)
@@ -526,6 +541,7 @@ it('changes its title, kind, fields and place, each with its Undo', async () => 
 
 it('compares two versions, only the lines that changed, and brings the older one back', async () => {
   const page = await show()
+  await page.press('Alt+I')
   const box = (version: number) => page.the('.version input', `Version ${version}`)
   await page.click(box(5))
   await page.click(box(3))

@@ -18,7 +18,7 @@ import time
 import traceback
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -178,6 +178,55 @@ def test_each_migration_is_recorded_in_user_version_and_runs_once(path):
                 {"step": 2},
                 {"step": 3},
             ]
+
+
+def test_a_migration_does_in_python_what_sql_cant_say_in_its_own_transaction(path):
+    with with_migrations("CREATE TABLE words (v TEXT); INSERT INTO words VALUES ('Ab'), ('Cd')")(
+        path
+    ):
+        pass
+    fails = [True]
+
+    class Turned(with_migrations("SELECT 1", "CREATE TABLE turned (v TEXT)", "SELECT 1")):
+        def migrated(self, version: int) -> None:
+            if version != 2:
+                return
+            for row in self.query("SELECT v FROM words"):
+                self.execute("INSERT INTO turned VALUES (?)", (row["v"].swapcase(),))
+            if fails:
+                raise RuntimeError("stopped here")
+
+    with pytest.raises(RuntimeError), Turned(path):
+        pass
+    with closing(sqlite3.connect(path)) as con:  # the step's tables are gone with it
+        assert con.execute("PRAGMA user_version").fetchone() == (1,)
+        assert con.execute("SELECT name FROM sqlite_master").fetchall() == [("words",)]
+    fails.clear()
+    for _ in range(2):
+        with Turned(path) as cat:
+            assert cat.query("SELECT v FROM turned") == [{"v": "aB"}, {"v": "cD"}]
+            assert cat.one("PRAGMA user_version") == {"user_version": 3}
+
+
+def test_a_damaged_page_that_is_read_beside_keeps_no_transaction_from_writing(path):
+    with Probe(path) as cat:
+        cat.execute("INSERT INTO a (v) VALUES (?)", ("x" * 9000 + "marked" + "x" * 9000,))
+    data = bytearray(path.read_bytes())
+    at = data.index(b"marked") // 4096 * 4096
+    data[at : at + 4096] = bytes(4096)
+    path.write_bytes(data)
+    with Probe(path) as cat:
+        with cat.transaction(), cat.beside() as other:
+            cat.execute("INSERT INTO a (v) VALUES ('new')")
+            assert other.one("SELECT count(*) AS n FROM a") == {"n": 1}  # as it was before
+            with pytest.raises(HandlerError) as caught:
+                other.query("SELECT v FROM a")
+            assert caught.value.code == "CATALOG_CORRUPT"
+            with pytest.raises(HandlerError) as caught:
+                other.execute("INSERT INTO a (v) VALUES ('no')")
+            assert caught.value.code == "CATALOG_READ_ONLY"
+            cat.execute("INSERT INTO a (v) VALUES ('newer')")
+        assert cat.one("SELECT count(*) AS n FROM a") == {"n": 3}
 
 
 def test_opening_an_up_to_date_catalog_never_waits_for_a_writer(path, quick_busy):

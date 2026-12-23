@@ -77,6 +77,8 @@ export interface Link {
   id: string
   /** Its type, `run`, or `-` when it can't be read. */
   end_type: string
+  /** A document's: `decision`, `note`. */
+  kind: string | null
   name: string
   /** Its status; `missing` when it is gone, `unread` when its level could not be read. */
   status: string

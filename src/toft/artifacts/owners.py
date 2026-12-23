@@ -5,10 +5,20 @@ artifact through its module's own commands."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from toft.artifacts import fields
-from toft.artifacts.base import ID, REPAIR, ArtifactsHandler, Report, change, exists_error, owned
+from toft.artifacts.base import (
+    ID,
+    REPAIR,
+    ArtifactsHandler,
+    Report,
+    change,
+    exists_error,
+    move,
+    owned,
+    writer,
+)
 from toft.artifacts.catalog import MAIN, ArtifactRow, Filter, Stage, now
 from toft.artifacts.levels import Levels
 from toft.artifacts.reads import Read
@@ -82,6 +92,10 @@ class RenameParams(Params):
     expected: str | None = field(
         default=None,
         metadata={"help": "The name it was found by: refused when it has another by now."},
+    )
+    active: bool = field(
+        default=False,
+        metadata={"help": "Make it active with that name, in the same change."},
     )
 
 
@@ -205,7 +219,8 @@ class Touch(ArtifactsHandler):
 
 
 class Rename(ArtifactsHandler):
-    """Rename an artifact (its module only)."""
+    """Rename an artifact (its module only). A [[link]] to the name it had goes on naming it,
+    until another artifact has that name."""
 
     name = "artifacts.rename"
     params_cls = RenameParams
@@ -225,6 +240,10 @@ class Rename(ArtifactsHandler):
                 )
             name = fields.name(p.name)
             change(cat, row, name=name)
+            if fields.name_key(name) != row.name_key:
+                cat.had_name(row.id, row.name_key)
+            if p.active and row.status != "active":
+                move(cat, replace(row, name=name), writer(r), status="active")
         return {"id": row.id, "from": row.name, "to": name}
 
 

@@ -5,9 +5,9 @@ import { choicesFrom, type Count } from '../../counts'
 import { STATUSES, statusLabel } from '../../status'
 import { midnight } from '../../time'
 
-export type Filters = Record<(typeof NAMES)[number], string>
-export const NAMES = [
-  'text', 'started', 'children', 'status', 'runtime', 'module', 'in_environment', 'opened_by',
+export type Filters = Record<'text' | (typeof PICKED)[number], string>
+export const PICKED = [
+  'started', 'children', 'status', 'runtime', 'module', 'in_environment', 'opened_by',
   'artifact',
 ] as const
 

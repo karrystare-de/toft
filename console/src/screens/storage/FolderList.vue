@@ -23,7 +23,7 @@ import { COUNTED, type Entry, type Folder } from './shapes'
 const props = defineProps<{ level: string; scope: string; name: string; fixed: boolean }>()
 const emit = defineEmits<{ trash: [path: string] }>()
 
-const { filters, typing } = useFilters(['dir', 'name'] as const)
+const { filters, typing } = useFilters(['dir'], ['name'])
 const text = typing('name')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())

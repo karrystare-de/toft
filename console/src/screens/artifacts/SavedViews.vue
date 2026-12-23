@@ -7,7 +7,6 @@ import { Failure, get, inLevel, post } from '../../api'
 import { useOneAtATime } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
-import { pageIn } from '../../levels'
 import { attempt, changed } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -15,7 +14,7 @@ import { useKept } from '../../visits'
 import NameForm from './NameForm.vue'
 import { useReady } from './ready'
 import type { ArtifactCount, Saved, View } from './shapes'
-import { type Filters, queryOf, shows, viewOf } from './views'
+import { type Filters, placeOfView, shows, viewOf } from './views'
 
 const props = defineProps<{ level: string; filters: Filters; whole: ArtifactCount[] }>()
 const ready = useReady(props.level, toRef(props, 'whole'))
@@ -27,7 +26,7 @@ const { now } = usePoll<Saved>({ ask, got: (answer) => { saved.value = answer },
 
 const views = computed(() => [...saved.value.views].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name)))
 const open = computed(() => views.value.find((view) => shows(props.filters, view, props.level)))
-const apply = (view: View) => void router.push({ path: pageIn(props.level, 'artifacts'), query: queryOf(view, props.level) })
+const apply = (view: View) => void router.push(placeOfView(view, props.level))
 
 const change = (what: string, body: object) => post(inLevel(props.level, 'views', what), body)
 const save = async ({ name, filter, columns, sort, pinned }: View) => {

@@ -10,13 +10,14 @@ from toft_docs.doctor import Doctor
 from toft_docs.editing import Edit
 from toft_docs.handlers import HANDLERS
 from toft_docs.params import DOCUMENT, KIND
+from toft_docs.search import Search
 from toft_docs.trash import HANDLERS as TRASH
 from toft_docs.unsaved import LIBRARY
 
 MODULE = ModuleSpec(
     "docs",
     DocsConfig,
-    (*HANDLERS, Edit, *TRASH, *DAILY, Doctor),
+    (*HANDLERS, Search, Edit, *TRASH, *DAILY, Doctor),
     owns_scope=True,
     scope=LIBRARY,
     artifact_types=(DOCUMENT,),

@@ -18,10 +18,10 @@ from toft.core.tenant import TenantContext, toft_home
 from toft.testing import inline_session, tenant_command
 from toft_docs import clock
 from toft_docs import daily as module
-from toft_docs.catalog import MIGRATIONS, DocsCatalog
+from toft_docs.catalog import MIGRATIONS, DocsCatalog, names_in
 from toft_docs.daily import log_day
 
-from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
+from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show, titles
 
 MONDAY = date(2026, 12, 14)
 FRIDAY = date(2026, 12, 11)
@@ -395,13 +395,23 @@ def test_a_home_an_older_toft_made_gets_its_daily_logs(s, on, version, archived)
         MIGRATIONS = MIGRATIONS[:version]
 
     with Older.for_tenant(TenantContext.at(toft_home(), "t")) as catalog, catalog.transaction():
-        catalog.add(id_, "- [ ] Old\n", "2026-12-01T08:00:00.000+00:00")
+        if version == 1:  # it had no search index and no links yet
+            catalog.execute("INSERT INTO documents (id) VALUES (?)", (id_,))
+            catalog.execute(
+                "INSERT INTO versions VALUES (?, 1, NULL, '2026-12-01T08:00:00.000+00:00', 10, 0, "
+                "0, '- [ ] Old' || char(10))",
+                (id_,),
+            )
+        else:
+            text = "- [ ] Old\n"
+            catalog.add(id_, text, "2026-12-01T08:00:00.000+00:00", names_in(text))
     assert rows("PRAGMA user_version") == [(version,)]
     if archived:
         tenant_command("tenant.archive", name="t")
     with inline_session("t", modules=MODULES) as after:
         assert days(after)["id"] is None
         assert show(after, id_)["text"] == "- [ ] Old\n"
+        assert titles(after.dispatch("docs.search", text="old")) == ["From before"]
         if not archived:
             assert daily(after)["made"] and days(after)["title"] == TITLE
     assert rows("PRAGMA user_version") == [(len(MIGRATIONS),)]

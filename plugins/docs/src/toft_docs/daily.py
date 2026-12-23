@@ -165,7 +165,7 @@ class Daily(DocsChange):
     name = "docs.daily"
     history_keys = ("id", "day", "made")
 
-    def on_handle(self, request: Request) -> Outcome:
+    def change(self, request: Request) -> Outcome:
         documents, day = self.documents, clock.today().isoformat()
         log = open_log(documents, day)
         report = {**made(documents, log.id), "day": day, "made": log.made}

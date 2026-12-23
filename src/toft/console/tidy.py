@@ -89,11 +89,11 @@ class Tidy:
         return [level["name"] for level in listed if level["status"] != "archived"]
 
     def _empty(self, level: str) -> Issue | None:
-        """Delete them; why some stayed, when a warning says so."""
+        """Delete them; why some stayed, when it says so."""
         with self._held(self._open_reader(level)) as looks:
             waiting = looks.dispatch(GC, dry_run=True).raise_for_error().report["deleted"]
         if not waiting or self._stopped:
             return None
         with self._held(self._open_session(level)) as session:
             done = session.dispatch(GC).raise_for_error()
-        return next(iter(done.warnings), None)
+        return next(iter((*done.errors, *done.warnings)), None)

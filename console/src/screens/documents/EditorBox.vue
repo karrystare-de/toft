@@ -7,10 +7,12 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import type { Editor, Place } from '../../editor/editor'
 import { openWhenLoaded } from '../../editor/load'
 import { useKey } from '../../keys'
+import { tell } from '../../notices'
 import { useKept } from '../../visits'
 import type { Keeper } from './keeper'
 
-const props = defineProps<{ keeper: Keeper; title: string; readOnly: boolean; first: boolean }>()
+const props = defineProps<{ keeper: Keeper; title: string; readOnly: boolean; first: boolean; heading?: string | null }>()
+const emit = defineEmits<{ follow: [target: string | null] }>()
 const box = useTemplateRef('box')
 const failure = shallowRef<Failure | null>(null)
 const leftOut = ref<string | null>(null)
@@ -24,6 +26,7 @@ onMounted(async () => {
     editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
+      follow: (target) => emit('follow', target),
     })
   } catch (error) {
     failure.value = failureOf(error)
@@ -35,6 +38,7 @@ onMounted(async () => {
   open.value = true
   await nextTick() // what is not shown yet takes no focus
   if (props.first) editor?.focus()
+  if (props.heading) goTo(props.heading)
 })
 onBeforeUnmount(() => {
   props.keeper.leave()
@@ -43,8 +47,12 @@ onBeforeUnmount(() => {
 })
 watch(() => props.readOnly, (on) => editor?.fix(on))
 const focus = () => editor?.focus()
+/** Show a section of the text, and go on from there. */
+function goTo(heading: string): void {
+  if (!editor?.goTo(heading)) tell('The document has no section of that name any more.', { hint: 'Its text says what it is called now, or that it is gone.' })
+}
 useKey(() => 'Alt+E', focus)
-defineExpose({ focus })
+defineExpose({ focus, goTo })
 </script>
 
 <template>
@@ -54,8 +62,8 @@ defineExpose({ focus })
     <div v-show="open" ref="box" class="editor" />
     <p v-if="open" class="muted small editor-foot">
       <template v-if="leftOut">{{ leftOut }} </template>
-      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text.</template>
-      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it. Ctrl+] and Ctrl+[ move a line in and out, Ctrl+F finds.</template>
+      <template v-if="readOnly">Read-only here. Ctrl+F finds in the text, Ctrl+Enter opens the [[link]] the cursor is in.</template>
+      <template v-else>Markdown. Tab leaves the text, Alt+E goes to it. Ctrl+] and Ctrl+[ move a line in and out, Ctrl+F finds, Ctrl+Enter opens the [[link]] the cursor is in.</template>
     </p>
   </section>
 </template>
