@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -302,9 +303,7 @@ class Stoppable[C: Running]:
     def run[R](self, work: Callable[[C], R]) -> R:
         """What `work` gives of the connection. Stopped by Ctrl-C it is over before this raises
         KeyboardInterrupt, so the caller can close what the query used."""
-        # closed, it has its own error for that; and its thread can't wait for itself, as when
-        # Python drops there a query that nobody read to its end
-        if self._closed or self._on_its_thread():
+        if self._closed or self._is_alone():  # closed, it has its own error for that
             return work(self._con)
         ran, over = self._ask(work)
         try:
@@ -338,8 +337,11 @@ class Stoppable[C: Running]:
             self._con.interrupt()
             over.wait(_LOOK_S)
 
-    def _on_its_thread(self) -> bool:
-        return threading.current_thread() is self._thread
+    def _is_alone(self) -> bool:
+        """Whether nothing would do the work but the caller. The connection's own thread can't
+        wait for itself, as when Python drops there a query that nobody read to its end. And
+        when the process ends, Python has stopped that thread before it drops what is left."""
+        return threading.current_thread() is self._thread or sys.is_finalizing()
 
     def execute(self, sql: str, /, *parameters: Any) -> Stoppable[C]:
         self.run(lambda con: con.execute(sql, *parameters))
@@ -369,7 +371,7 @@ class Stoppable[C: Running]:
         if self._closed:
             return
         self._closed = True
-        if self._on_its_thread():  # as when Python drops it there: it can't wait for itself
+        if self._is_alone():
             self._jobs.put(None)
             self._con.close()
             return

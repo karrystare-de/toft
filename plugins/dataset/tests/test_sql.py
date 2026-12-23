@@ -14,6 +14,7 @@ import math
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -815,3 +816,28 @@ def test_a_filter_finds_long_decimals(t):
     }.items():
         found = sql(t, f"SELECT id FROM sales.d WHERE {where} ORDER BY id").raise_for_error()
         assert found.value["id"].to_pylist() == ids, where
+
+
+LEFT_OPEN = """
+import toft
+from toft.testing import MemorySecrets
+from toft.vault.configs import VaultConfig
+
+toft.init(vault=VaultConfig(secret_store=MemorySecrets()))
+held = toft.dataset.fetch_many(sql="SELECT * FROM sales.orders ORDER BY id")
+print(held.fetch_many(10).num_rows, flush=True)
+"""
+
+
+def test_a_script_that_ends_with_a_cursor_half_read_ends(main, tmp_path):
+    """As a notebook's last cell leaves one, or a script that forgets to close it."""
+    ok(write(main, "sales.orders", orders(200_000)))
+    main.close()
+    done = subprocess.run(
+        [sys.executable, "-c", LEFT_OPEN],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=tmp_path,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "10\n", "")

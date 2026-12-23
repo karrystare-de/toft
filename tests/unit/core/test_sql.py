@@ -9,6 +9,8 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -636,3 +638,42 @@ def test_ident_and_literal_quote_a_name_and_text_doubling_their_quote():
     """The one quoting of each: dsl, the rule engine and dataset's DuckDB all use them."""
     assert ident('my "col"') == '"my ""col"""'
     assert literal("O'Brien's") == "'O''Brien''s'"
+
+
+LEFT_OPEN = """
+from toft.core.sql import Stoppable
+
+class Answers:
+    def execute(self, sql):
+        return self
+
+    def fetchone(self):
+        return 1
+
+    def interrupt(self):
+        pass
+
+    def close(self):
+        print("closed", flush=True)
+
+def rows(con):
+    try:
+        while True:
+            yield con.execute("SELECT 1").fetchone()
+    finally:
+        print("left", con.fetchone(), flush=True)
+        con.close()
+
+held = rows(Stoppable(Answers()))
+print("read", next(held), flush=True)
+"""
+
+
+def test_a_script_that_ends_with_a_query_left_open_ends():
+    """Python has stopped the connection's thread by the time it drops the query, so what ends
+    one is done where it is asked for: nothing would ever answer it."""
+    done = subprocess.run(
+        [sys.executable, "-c", LEFT_OPEN], capture_output=True, text=True, timeout=60
+    )
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout.split("\n")[:3] == ["read 1", "left 1", "closed"]
