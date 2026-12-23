@@ -5,13 +5,16 @@ import KeyButton from '../../components/KeyButton.vue'
 import NameOptions from '../../components/NameOptions.vue'
 import { useOwnKeys } from '../../keys'
 
-const props = defineProps<{ label: string; act: string; suggestions?: string[]; maxlength?: number }>()
+const props = defineProps<{ label: string; act: string; suggestions?: string[]; maxlength?: number; text?: string }>()
 const emit = defineEmits<{ save: [text: string]; cancel: [] }>()
 useOwnKeys()
-const text = ref('')
+const text = ref(props.text ?? '')
 const box = useTemplateRef('box')
 const list = useId()
-onMounted(() => box.value?.focus())
+onMounted(() => {
+  box.value?.focus()
+  box.value?.select()
+})
 const save = () => {
   if (text.value.trim()) emit('save', text.value.trim())
 }

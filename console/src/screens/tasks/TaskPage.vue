@@ -1,0 +1,187 @@
+<script setup lang="ts">
+// One task: what it is about, its subtasks, its links both ways, the runs that touched it, and all
+// that its owner may change of it. Personal's is read-only in a tenant.
+import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { RouterLink } from 'vue-router'
+import { type Failure, get, inLevel } from '../../api'
+import { useChanges } from '../../changes'
+import EmptyState from '../../components/EmptyState.vue'
+import ErrorBox from '../../components/ErrorBox.vue'
+import KeyButton from '../../components/KeyButton.vue'
+import LevelDot from '../../components/LevelDot.vue'
+import { near } from '../../days'
+import { labelOf, notActive, pageIn } from '../../levels'
+import { attempt, tell } from '../../notices'
+import { usePoll } from '../../poll'
+import { visible } from '../../text'
+import { midnight, wholeMoment } from '../../time'
+import { useTitle } from '../../title'
+import { useKept } from '../../visits'
+import LinksCard from '../artifacts/LinksCard.vue'
+import NameForm from '../artifacts/NameForm.vue'
+import TextForm from '../artifacts/TextForm.vue'
+import TouchedBy from '../artifacts/TouchedBy.vue'
+import { useWords } from '../artifacts/words'
+import DuePill from './DuePill.vue'
+import SubtasksCard from './SubtasksCard.vue'
+import { closedDay, isClosed, kindOf, saidOfNew, saidOfStatus, saidOfUpdate, type Status, type StatusSet, titleOf, type Updated, type Whole } from './tasks'
+import TaskPill from './TaskPill.vue'
+import TaskSide from './TaskSide.vue'
+
+const props = defineProps<{ level: string; id: string }>()
+const name = computed(() => visible(labelOf(props.level)))
+const found = shallowRef<Whole | null>(null)
+useKept('task', found)
+const today = ref(midnight())
+const { failure, now } = usePoll<Whole>({
+  ask: (signal) => get(inLevel(props.level, 'tasks', props.id), {}, signal),
+  got: (answer) => {
+    today.value = midnight()
+    found.value = answer
+  },
+  every: () => 10_000,
+  own: 'failure',
+})
+const GONE = ['TASK_NOT_FOUND', 'NOT_A_TASK']
+const gone = computed(() => (GONE.includes(failure.value?.code ?? '') ? failure.value : null))
+const task = computed(() => (gone.value ? null : found.value))
+const title = computed(() => (task.value ? titleOf(task.value) : ''))
+useTitle(() => title.value || undefined)
+const words = useWords(props.level)
+
+const personal = computed(() => !!task.value?.read_only)
+const bare = computed(() => task.value?.id.replace(/^personal:/, '') ?? '')
+/** Why nothing of it can be changed here. */
+const fixed = computed(() =>
+  (personal.value ? `Personal’s is read-only in ${name.value}: open it in Personal` : notActive(props.level)))
+
+const { change, inTurn, making } = useChanges(() => props.level, now)
+const setStatus = (id: string, to: Status) =>
+  change(['tasks', 'status'], { status: to, tasks: [id] }, (answer: StatusSet) => saidOfStatus(answer, today.value))
+const set = (to: Status) => setStatus(task.value?.id ?? '', to)
+const over = computed(() => !!task.value && isClosed(task.value))
+const finish = () => set(over.value ? 'open' : 'done')
+/** What was typed waits its turn, and says itself why it was refused; of two presses, the second
+ * does nothing. */
+const update = (asked: Record<string, string>, refused?: (failure: Failure) => void) =>
+  (refused ? inTurn<Updated> : change<Updated>)(
+    ['tasks', task.value?.id ?? props.id, 'update'], asked, (answer) => saidOfUpdate(asked, answer, today.value), refused,
+  )
+const addSubtask = (text: string) =>
+  inTurn<Updated>(['tasks', 'create'], { title: text, parent: task.value?.id }, (answer) => saidOfNew(answer, today.value))
+
+const renaming = ref(false)
+const writing = ref(false)
+const adding = ref(false)
+const buttons = { rename: useTemplateRef('renameButton'), write: useTemplateRef('writeButton'), add: useTemplateRef('addButton') }
+/** A form that is done gives the focus back to what opened it. */
+async function close(which: keyof typeof buttons): Promise<void> {
+  if (which === 'rename') renaming.value = false
+  else if (which === 'write') writing.value = false
+  else adding.value = false
+  await nextTick()
+  buttons[which].value?.focus()
+}
+async function rename(to: string): Promise<void> {
+  if (to === title.value || await update({ title: to })) await close('rename')
+}
+async function write(description: string): Promise<void> {
+  if (description === task.value?.description || await update({ description })) await close('write')
+}
+async function copyLink(): Promise<void> {
+  const address = window.location.origin + pageIn(props.level, 'tasks', task.value?.id ?? props.id)
+  if (await attempt(() => navigator.clipboard.writeText(address))) tell('Copied the link to it.')
+}
+const facts = computed(() => {
+  const of = task.value
+  if (!of) return []
+  return ([
+    ['Level', personal.value ? 'Personal' : labelOf(props.level)], ['Tags', of.tags.map((tag) => `#${tag}`).join(' ') || '–'],
+    ['Made', wholeMoment(of.created_at)], ['Changed', wholeMoment(of.updated_at)], ['Id', of.id],
+  ] as const).map(([fact, value]) => [fact, visible(value)] as const)
+})
+</script>
+
+<template>
+  <section class="page">
+    <div class="crumbs">
+      <RouterLink :to="pageIn(level, 'tasks')">Tasks</RouterLink><span>›</span>
+      <template v-if="task?.part_of"><RouterLink :to="pageIn(level, 'tasks', task.part_of.id)">{{ visible(task.part_of.title) }}</RouterLink><span>›</span></template>
+      <span>{{ title || visible(id) }}</span>
+    </div>
+    <EmptyState v-if="gone" title="This task is not here any more">
+      <span>{{ gone.code === 'NOT_A_TASK' ? 'What has this id is no task.' : 'Its making was undone, or it is of another level.' }} {{ visible(gone.hint ?? '') }}</span>
+      <span class="row">
+        <RouterLink class="button" :to="pageIn(level, 'tasks')">See the tasks of {{ name }}</RouterLink>
+        <RouterLink v-if="gone.code === 'NOT_A_TASK'" class="button" :to="pageIn(level, 'artifacts', id)">See what it is</RouterLink>
+      </span>
+    </EmptyState>
+    <ErrorBox v-else-if="failure" :issue="failure" />
+    <template v-if="task">
+      <div v-if="personal" class="personal-note">
+        <span class="grow"><b>Personal · read-only in {{ name }}.</b> Its status, dates and links change in Personal, and show here as they are there.</span>
+        <RouterLink class="button" :to="pageIn('personal', 'tasks', bare)">Open in Personal</RouterLink>
+      </div>
+      <div v-else-if="fixed" class="personal-note">{{ fixed }}</div>
+      <div v-if="task.archived" class="personal-note">
+        <span class="grow"><b>It is archived.</b> It shows in no list until it is active again.</span>
+        <RouterLink class="button" :to="pageIn(level, 'artifacts', task.id)">Open it in Artifacts</RouterLink>
+      </div>
+      <div v-if="task.next" class="done-note">
+        <span class="grow">
+          <b>{{ over ? `Done ${closedDay(task, today)}.` : 'It was done once.' }}</b> It repeats{{ task.repeats ? ` ${task.repeats}` : '' }}, so the next one is made already{{ task.next.due ? `: due ${near(task.next.due, today)}` : '' }}.
+        </span>
+        <RouterLink class="button" :to="pageIn(level, 'tasks', task.next.id)">Open the next one</RouterLink>
+      </div>
+      <div class="row">
+        <div class="row grow">
+          <LevelDot :personal="personal || level === 'personal'" :read-only="personal" />
+          <NameForm v-if="renaming" label="Title" act="Rename" :text="title" @save="rename" @cancel="close('rename')" />
+          <h1 v-else>{{ title }}</h1>
+          <span class="pill is-quiet">{{ task.part_of ? 'subtask' : 'task' }}</span>
+          <TaskPill :status="task.status" />
+          <DuePill v-if="kindOf(task, today) === 'late'" :task="task" :today="today" />
+        </div>
+        <KeyButton keys="Alt+M" look="main" :unavailable="fixed ?? making" @press="finish">{{ over ? 'Open it again' : 'Mark done' }}</KeyButton>
+        <KeyButton v-if="!renaming" ref="renameButton" keys="Alt+E" :unavailable="fixed" @press="renaming = true">Rename</KeyButton>
+        <KeyButton v-if="!adding" ref="addButton" keys="Alt+L" :unavailable="fixed" @press="adding = true">Add link</KeyButton>
+        <KeyButton keys="Alt+C" @press="copyLink">Copy link</KeyButton>
+      </div>
+      <div class="cards">
+        <div class="stack double-card">
+          <section class="card" aria-label="Description">
+            <div class="row">
+              <h2 class="grow">Description</h2>
+              <KeyButton v-if="!writing" ref="writeButton" keys="Alt+I" small :unavailable="fixed" @press="writing = true">Edit</KeyButton>
+            </div>
+            <p v-if="task.status === 'waiting' && task.waiting_for" class="waits-note"><b>Waiting for</b> {{ visible(task.waiting_for) }}</p>
+            <TextForm v-if="writing" :text="task.description" :maxlength="100_000" @save="write" @cancel="close('write')" />
+            <p v-else-if="task.description" class="described">{{ visible(task.description) }}</p>
+            <p v-else class="muted">{{ fixed ? 'Nothing is written about it.' : 'Nothing written yet. A line on when it is done saves you working it out again.' }}</p>
+          </section>
+          <SubtasksCard :level="level" :task="task" :today="today" :fixed="fixed" :toggle="(sub) => setStatus(sub.id, isClosed(sub) ? 'open' : 'done')" :add="addSubtask" />
+          <LinksCard
+            :adding="adding" :level="level" :artifact="{ id: task.id, name: title }" :links="task.links" :types="words.links" :fixed="fixed" :change="change"
+            @update:adding="$event ? (adding = true) : close('add')"
+          />
+          <TouchedBy :id="task.id" :level="level" :name="task.title" />
+        </div>
+        <div class="stack">
+          <TaskSide :task="task" :today="today" :fixed="fixed" :making="making" :set="set" :update="update" />
+          <section class="card" aria-label="Details">
+            <h2>Details</h2>
+            <dl>
+              <template v-if="task.previous">
+                <dt>The one before</dt>
+                <dd><RouterLink :to="pageIn(level, 'tasks', task.previous.id)">{{ task.previous.due ? `due ${near(task.previous.due, today)}` : titleOf(task.previous) }}</RouterLink></dd>
+              </template>
+              <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
+            </dl>
+            <RouterLink class="small" :to="pageIn(level, 'artifacts', task.id)">Its tags, and archive it: in Artifacts</RouterLink>
+          </section>
+        </div>
+      </div>
+    </template>
+    <p v-else-if="!failure" class="muted">Asking for the task…</p>
+  </section>
+</template>

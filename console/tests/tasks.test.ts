@@ -1,0 +1,530 @@
+// Screen 6: what is to do, on a board and in a list; cards moved with the mouse and with the keys;
+// and a change of several at once. The page's clock says Tuesday 22 December 2026.
+import { afterEach, describe, expect, it } from 'vitest'
+import { monday, monthDay, near, plus, wholeDay } from '../src/days'
+import { dueText, kindOf, partsOf, ruleOf, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
+import { type Answers, type Asked, close, focused, later, open, refused, settled, START } from './page'
+
+afterEach(close)
+const LEVEL = '/api/levels/acme'
+const TASKS = `${LEVEL}/tasks`
+const RUN = '01JF3ZK8Q2N4V6W8Y0A2C4E6G9'
+const TODAY = '2026-12-22'
+
+const task = (id: string, more: Partial<Task> = {}): Task => ({
+  id, title: `Task ${id}`, status: 'open', due: null, late: false, priority: 'normal', repeats: null, waiting_for: null, subtasks: 0, subtasks_done: 0,
+  part_of: null, parent_id: null, tags: [], closed_at: null, level: 'tenant', read_only: false, ...more,
+})
+const mine = (id: string, more: Partial<Task> = {}) => task(`personal:${id}`, { title: `personal:Task ${id}`, level: 'personal', read_only: true, ...more })
+const over = (id: string, status: Status, closed_at: string, more: Partial<Task> = {}) => task(id, { status, closed_at: `${closed_at}T03:00:00.000+00:00`, ...more })
+const SOME = [
+  task('late', { due: '2026-12-18', priority: 'high' }), task('today', { due: TODAY, repeats: 'every Tue' }), task('soon', { due: '2026-12-24' }),
+  task('sub', { due: '2026-12-21', part_of: 'Task none', parent_id: 'none' }), task('none', { subtasks: 2, subtasks_done: 1, priority: 'low' }),
+  task('doing', { status: 'in_progress', due: '2027-01-04' }), task('waits', { status: 'waiting', due: '2026-12-01', waiting_for: 'the DBA team' }),
+  mine('gift', { due: '2026-12-21' }), over('ended', 'done', '2026-12-21'),
+]
+const EACH = ['open', 'in_progress', 'waiting', 'done', 'dropped'] as const
+function countsOf(tasks: Task[], more: Partial<Record<Status, number>> = {}) {
+  const count = (status: string) => tasks.filter((one) => one.status === status && !one.parent_id).length + (more[status as Status] ?? 0)
+  return { ...Object.fromEntries(EACH.map((status) => [status, count(status)])), late: 0, today: 0 }
+}
+const found = (tasks: Task[], more = {}) => ({
+  tasks, total: tasks.length, counts: { acme: countsOf(tasks.filter((one) => !one.read_only), more), personal: countsOf(tasks.filter((one) => one.read_only)) },
+})
+const setTo = (status: Status, ids: string[], more: Partial<StatusSet['tasks'][number]> = {}): StatusSet => ({
+  status, changed: ids.length, unchanged: 0, made: more.next_due ? 1 : 0, undo: RUN,
+  tasks: ids.map((id) => ({ id, title: `Task ${id}`, was: 'open' as const, status, changes: true, next_id: null, next_due: null, subtasks_open: 0, ...more })),
+})
+/** A server that keeps the tasks it is told of: what is changed shows the next time it is asked. */
+function server(tasks: Task[], more: Answers = {}): Answers {
+  let now = tasks
+  const put = (ids: string[], change: Partial<Task>) => { now = now.map((one) => (ids.includes(one.id) ? { ...one, ...change } : one)) }
+  return {
+    [TASKS]: () => found(now),
+    [`POST ${TASKS}/status`]: ({ body }: Asked) => {
+      const { status, tasks: ids, dry_run } = body as { status: Status; tasks: string[]; dry_run?: boolean }
+      if (!dry_run) put(ids, { status })
+      return setTo(status, ids)
+    },
+    ...Object.fromEntries(tasks.map(({ id }) => [`POST ${TASKS}/${encodeURIComponent(id)}/update`, ({ body }: Asked) => {
+      put([id], body as Partial<Task>)
+      return { title: `Task ${id}`, due: null, repeats: null, ...body as object, undo: RUN }
+    }])),
+    ...more,
+  }
+}
+type Page = Awaited<ReturnType<typeof open>>
+const show = (tasks: Task[] = SOME, more: Answers = {}, query = '') => open(`/l/acme/tasks${query}`, server(tasks, more))
+const did = (page: Page) => page.asked.filter((a) => a.method === 'POST').map((a) => [a.path.replace(`${LEVEL}/`, ''), a.body])
+const notice = (page: Page) => page.all('.notice').map((e) => e.textContent).join()
+const column = (page: Page, name: string) => page.the('.column', name)
+const inColumn = (page: Page, name: string) => [...column(page, name).querySelectorAll<HTMLElement>('.task-card')].map((e) => e.dataset.task)
+const card = (page: Page, id: string) => page.the(`.task-card[data-task="${id}"]`, '')
+const at = () => (document.activeElement as HTMLElement).dataset.task
+const rows = (page: Page) => page.all('table.tasks tbody tr').map((e) => e.dataset.task)
+const tick = async (page: Page, name: string) => page.click(page.the('input[type=checkbox]', name))
+
+describe('days', () => {
+  it('are said by how near they are', () => {
+    const said = ['2026-12-21', TODAY, '2026-12-23', '2026-12-24', '2027-01-04', '2025-12-30'].map((day) => near(day, TODAY))
+    expect(said).toEqual(['yesterday', 'today', 'tomorrow', 'Thu 24 Dec', 'Mon 4 Jan 2027', 'Tue 30 Dec 2025'])
+    expect(monthDay('2031-01-06', TODAY)).toBe('6 Jan 2031')
+  })
+  it('have a week, which is of the year its Thursday is in', () => {
+    const said = ['2026-12-21', '2027-01-03', '2027-01-04', '2024-12-30', '2026-01-01'].map(wholeDay)
+    expect(said).toEqual(['Monday 21 Dec, week 52', 'Sunday 3 Jan, week 53', 'Monday 4 Jan, week 1', 'Monday 30 Dec, week 1', 'Thursday 1 Jan, week 1'])
+  })
+  it('go on over a month, a year and an hour that is left out', () => {
+    expect([plus('2026-12-31', 1), plus('2028-02-28', 1), plus('2026-03-28', 2), monday('2027-01-03')]).toEqual(['2027-01-01', '2028-02-29', '2026-03-30', '2026-12-28'])
+  })
+  it('say what is late, but of nothing that is over', () => {
+    const of = (due: string | null, status: Status = 'open') => [kindOf({ due, status }, TODAY), dueText({ due, status }, TODAY)]
+    expect([of('2026-12-21'), of('2026-12-01'), of(TODAY), of('2026-12-27'), of('2026-12-28'), of(null), of('2026-12-01', 'done')]).toEqual([
+      ['late', '1 day late'], ['late', '21 days late'], ['today', 'today'], ['week', 'Sun 27 Dec'], ['later', 'Mon 28 Dec'], ['none', 'no date'], ['', 'Tue 1 Dec'],
+    ])
+  })
+  it('and a rule is taken apart and put together again', () => {
+    const rule = 'FREQ=WEEKLY;BYDAY=MO,TH;COUNT=6'
+    expect(partsOf(rule)).toEqual({ FREQ: 'WEEKLY', BYDAY: 'MO,TH', COUNT: '6' })
+    expect([ruleOf(partsOf(rule)), ruleOf({ ...partsOf(rule), COUNT: '' }), ruleOf(partsOf(null))]).toEqual([rule, 'FREQ=WEEKLY;BYDAY=MO,TH', ''])
+  })
+  it('and a change of status says what it made and what it left', () => {
+    expect(saidOfStatus(setTo('done', ['a'], { next_due: '2026-12-29' }), TODAY)).toBe('“Task a” is done. The next one is due Tue 29 Dec (work.set_status).')
+    expect(saidOfStatus(setTo('done', ['a'], { subtasks_open: 2 }), TODAY)).toBe('“Task a” is done. 2 subtasks are still open (work.set_status).')
+    expect(saidOfStatus(setTo('waiting', ['a', 'b']), TODAY)).toBe('2 tasks are waiting (work.set_status).')
+    expect(saidOfStatus({ ...setTo('done', ['a', 'b']), made: 1 }, TODAY)).toBe('2 tasks are done. 1 of them repeats: its next one is made (work.set_status).')
+  })
+})
+
+describe('the start of the page', () => {
+  it('says how much is to do, here and in Personal', async () => {
+    const page = await show()
+    expect(page.text).toContain('Tuesday 22 Dec, week 52 · 6 open tasks in acme, and 1 of Personal’s, read-only here.')
+  })
+  it('has what is late or due today first, a subtask too, and what waits on others beside it', async () => {
+    const page = await show()
+    const next = page.the('section[aria-label=Next]', '')
+    expect([...next.querySelectorAll('.next a')].map((e) => e.textContent)).toEqual(['Task late', 'Task sub', 'Task gift', 'Task today'])
+    expect(next.textContent).toContain('3 late, 1 due today')
+    expect(next.textContent).toContain('part of Task none')
+    expect(next.textContent).toContain('repeats every Tue')
+    expect(page.the('section[aria-label="Waiting on others"]', '').textContent).toContain('Task waitsfor the DBA team')
+  })
+  it('marks one done, says so, and gives the focus to the one that took its place', async () => {
+    const page = await show()
+    const box = page.the('input[type=checkbox]', 'Mark done: Task late')
+    box.focus()
+    await page.click(box)
+    expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: ['late'] }]])
+    expect(notice(page)).toContain('“Task late” is done (work.set_status).')
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Mark done: Task sub')
+    expect((document.activeElement as HTMLInputElement).checked).toBe(false)
+  })
+  it('marks no second one done by a double click', async () => {
+    const page = await show()
+    page.the('input[type=checkbox]', 'Mark done: Task late').click()
+    await settled()
+    await tick(page, 'Mark done: Task sub')
+    expect(did(page)).toHaveLength(1)
+    await later(500)
+    await tick(page, 'Mark done: Task sub')
+    expect(did(page)).toHaveLength(2)
+  })
+  it('moves one to tomorrow, and Undo takes that back', async () => {
+    const page = await show(SOME, { [`POST ${LEVEL}/changes/${RUN}/undo`]: {} })
+    await page.click(page.button('move Task late to tomorrow'))
+    expect(notice(page)).toContain('“Task late” is due tomorrow (work.update).')
+    await page.press('Alt+Z')
+    expect(did(page)).toEqual([['tasks/late/update', { due: '2026-12-23' }], [`changes/${RUN}/undo`, {}]])
+  })
+  it('says why nothing of Personal’s can be changed here', async () => {
+    const page = await show()
+    expect((page.the('input[type=checkbox]', 'Mark done: Task gift') as HTMLInputElement).disabled).toBe(true)
+    await page.click(page.button('move Task gift to tomorrow'))
+    expect(did(page)).toEqual([])
+    expect(page.button('move Task gift to tomorrow').textContent).toContain('open it in Personal')
+  })
+  it('says what comes next when nothing is due', async () => {
+    const page = await show([task('soon', { due: '2026-12-24' }), task('none')])
+    expect(page.the('section[aria-label=Next]', '').textContent).toContain('Nothing is late or due today. Next comes “Task soon”, due Thu 24 Dec.')
+    expect(page.text).toContain('Nothing is waiting on anyone.')
+  })
+  it('shows the first of many late ones, and the others when it is asked', async () => {
+    const page = await show(Array.from({ length: 12 }, (_, n) => task(`t${n}`, { due: '2026-12-01' })))
+    const next = page.the('section[aria-label=Next]', '')
+    expect(next.querySelectorAll('.next')).toHaveLength(8)
+    await page.click(page.button('Show 4 more'))
+    expect(next.querySelectorAll('.next')).toHaveLength(12)
+  })
+  it('of a level with no task says how to add one', async () => {
+    const page = await show([])
+    expect(page.the('.empty', '').textContent).toContain('No tasks in acme yet')
+    expect(page.the('.empty code', '').textContent).toBe('toft --tenant acme work create "Reply to the DBA" --due fri')
+  })
+  it('shows a hidden mark in a title as what it is', async () => {
+    const page = await show([task('x', { title: 'a\u202Eb<i>', due: '2026-12-01' })])
+    expect(page.shown).not.toContain('\u202E')
+    expect(page.text).toContain('a⟨202E⟩b<i>')
+  })
+})
+
+describe('the board', () => {
+  it('has a column for each status, what is to do first at the top, and no subtask', async () => {
+    const page = await show()
+    expect(EACH.map((_, n) => page.all('.column')[n]?.getAttribute('aria-label'))).toEqual(['Open', 'In progress', 'Waiting', 'Done', 'Dropped'])
+    expect(inColumn(page, 'Open')).toEqual(['late', 'personal:gift', 'today', 'soon', 'none'])
+    expect(inColumn(page, 'Done')).toEqual(['ended'])
+    expect(column(page, 'Dropped').textContent).toContain('Nothing dropped in the last 7 days.')
+    expect(card(page, 'none').textContent).toContain('1 of 2 subtasks')
+    expect(card(page, 'none').textContent).toContain('low priority')
+    expect(card(page, 'waits').textContent).toContain('for the DBA team')
+    expect(card(page, 'ended').textContent).toContain('done yesterday')
+    expect(card(page, 'late').getAttribute('aria-label')).toBe('Task late, open, due 4 days late')
+    expect(card(page, 'late').getAttribute('href')).toBe('/l/acme/tasks/late')
+  })
+  it('moves a card with the keys: Space, the arrows, Space', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    await page.press(' ')
+    expect(page.the('[role=status] .moving', '').textContent).toContain('Moving “Task today” from Open to Open.')
+    await page.press('ArrowRight')
+    await page.press('ArrowRight')
+    expect(page.the('.moving', '').textContent).toContain('from Open to Waiting.')
+    expect(inColumn(page, 'Waiting')).toEqual(['waits', 'today'])
+    expect(card(page, 'today').getAttribute('aria-label')).toBe('Task today, waiting, due today, picked up')
+    expect(at()).toBe('today')
+    expect(did(page)).toEqual([])
+    await page.press('ArrowLeft')
+    await page.press(' ')
+    expect(did(page)).toEqual([['tasks/status', { status: 'in_progress', tasks: ['today'] }]])
+    expect(inColumn(page, 'In progress')).toEqual(['today', 'doing'])
+    expect(page.all('.moving')).toEqual([])
+    expect(at()).toBe('today')
+    expect(notice(page)).toContain('“Task today” is in progress')
+  })
+  it('Esc puts a card back, and nothing was changed', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    for (const key of [' ', 'ArrowRight', 'Escape']) await page.press(key)
+    expect(inColumn(page, 'Open')).toContain('today')
+    expect(at()).toBe('today')
+    expect(did(page)).toEqual([])
+    for (const key of [' ', ' ']) await page.press(key) // set down where it was
+    expect(did(page)).toEqual([])
+  })
+  it('a card in the air goes back when something else is pressed with the mouse, and Tab does not leave it', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    for (const key of [' ', 'ArrowRight', 'Tab']) await page.press(key)
+    expect(page.all('.moving')).toHaveLength(1)
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await settled()
+    expect(page.all('.moving')).toEqual([])
+    expect(inColumn(page, 'Open')).toContain('today')
+  })
+  it('goes from card to card with the arrows, over an empty column', async () => {
+    const page = await show(SOME.filter((one) => one.id !== 'waits'))
+    card(page, 'late').focus()
+    const went = []
+    for (const key of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowUp']) {
+      await page.press(key)
+      went.push(at())
+    }
+    expect(went).toEqual(['personal:gift', 'today', 'doing', 'ended', 'ended', 'doing', 'doing'])
+  })
+  it('asks what a card that was moved to Waiting waits for, and keeps it', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    for (const key of [' ', 'ArrowRight', 'ArrowRight', ' ']) await page.press(key)
+    expect(page.the('.ask', '').textContent).toContain('Waiting for what?')
+    expect((document.activeElement as HTMLInputElement).placeholder).toBe('who, since when')
+    await page.fill('Waiting for what?', 'the vendor')
+    await page.press('Enter')
+    expect(did(page).at(-1)).toEqual(['tasks/today/update', { waiting_for: 'the vendor' }])
+    expect(page.all('.ask')).toEqual([])
+    expect(at()).toBe('today')
+    expect(card(page, 'today').textContent).toContain('for the vendor')
+  })
+  it('Esc leaves it empty, and one that says it already is not asked', async () => {
+    const page = await show([task('a'), task('b', { waiting_for: 'x' })])
+    card(page, 'a').focus()
+    for (const key of [' ', 'ArrowRight', 'ArrowRight', ' ', 'Escape']) await page.press(key)
+    expect(page.all('.ask')).toEqual([])
+    expect(at()).toBe('a')
+    card(page, 'b').focus()
+    for (const key of [' ', 'ArrowRight', 'ArrowRight', ' ']) await page.press(key)
+    expect(page.all('.ask')).toEqual([])
+    expect(did(page)).toHaveLength(2)
+  })
+  it('does not lose what was typed for one when another is moved to Waiting, or the page is left', async () => {
+    const page = await show([task('a'), task('b')])
+    card(page, 'a').focus()
+    for (const key of [' ', 'ArrowRight', 'ArrowRight', ' ']) await page.press(key)
+    await page.fill('Waiting for what?', 'the vendor')
+    card(page, 'b').focus()
+    for (const key of [' ', 'ArrowRight', 'ArrowRight', ' ']) await page.press(key)
+    expect(did(page)).toContainEqual(['tasks/a/update', { waiting_for: 'the vendor' }])
+    await page.fill('Waiting for what?', 'the bank')
+    await page.click(page.link('Artifacts'))
+    expect(did(page)).toContainEqual(['tasks/b/update', { waiting_for: 'the bank' }])
+  })
+  it('moves a card with the mouse, and marks where it would go', async () => {
+    const page = await show()
+    const drag = async (element: HTMLElement, name: string) => {
+      const event = new Event(name, { bubbles: true, cancelable: true })
+      element.dispatchEvent(event)
+      await settled()
+      return event.defaultPrevented
+    }
+    expect(await drag(column(page, 'Done'), 'dragover')).toBe(false) // a file from elsewhere is none of its business
+    await drag(card(page, 'today'), 'dragstart')
+    expect(await drag(column(page, 'Done'), 'dragover')).toBe(true)
+    expect(column(page, 'Done').classList.contains('over')).toBe(true)
+    expect(inColumn(page, 'Open')).toContain('today') // until it is let go
+    await drag(column(page, 'Done'), 'drop')
+    await drag(card(page, 'today'), 'dragend')
+    expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: ['today'] }]])
+    expect(inColumn(page, 'Done')).toContain('today')
+    expect(page.all('.over')).toEqual([])
+    await drag(card(page, 'late'), 'dragstart')
+    await drag(card(page, 'late'), 'dragend') // let go outside every column
+    await drag(column(page, 'Done'), 'drop')
+    expect(did(page)).toHaveLength(1)
+  })
+  it('puts a card back that could not be moved, and says why', async () => {
+    const page = await show(SOME, { [`POST ${TASKS}/status`]: refused(409, 'TASK_BUSY', 'another change is being made', 'Try it again.') })
+    card(page, 'today').focus()
+    for (const key of [' ', 'ArrowRight', ' ']) await page.press(key)
+    expect(notice(page)).toContain('Try it again.')
+    expect(inColumn(page, 'Open')).toContain('today')
+    expect(at()).toBe('today')
+  })
+  it('shows a card where it was put while that is being done, and does the next move after it', async () => {
+    const waiting: ((answer: StatusSet) => void)[] = []
+    const page = await show(SOME, { [`POST ${TASKS}/status`]: () => new Promise((done) => { waiting.push(done) }) })
+    card(page, 'today').focus()
+    for (const key of [' ', 'ArrowRight', ' ']) await page.press(key)
+    expect(inColumn(page, 'In progress')).toContain('today')
+    card(page, 'soon').focus()
+    for (const key of [' ', 'ArrowRight', ' ']) await page.press(key)
+    expect(inColumn(page, 'In progress')).toEqual(['today', 'soon', 'doing'])
+    expect(did(page)).toHaveLength(1)
+    waiting[0]?.(setTo('in_progress', ['today']))
+    await settled()
+    expect(did(page).map(([, body]) => (body as { tasks: string[] }).tasks)).toEqual([['today'], ['soon']])
+    waiting[1]?.(setTo('in_progress', ['soon']))
+    await settled()
+    expect(at()).toBe('soon')
+  })
+  it('one of Personal’s is not picked up in a tenant', async () => {
+    const page = await show()
+    card(page, 'personal:gift').focus()
+    await page.press(' ')
+    expect(page.all('.moving')).toEqual([])
+    expect(notice(page)).toContain('Personal’s is read-only in acme: open it in Personal.')
+    expect(card(page, 'personal:gift').getAttribute('draggable')).toBe('false')
+    expect(card(page, 'personal:gift').getAttribute('aria-label')).toContain('can’t be moved here')
+  })
+  it('shows the first of many, and the others when its reader asks', async () => {
+    const page = await show(Array.from({ length: 9 }, (_, n) => task(`t${n}`, { due: `2027-01-0${n + 1}` })))
+    expect(inColumn(page, 'Open')).toEqual(['t0', 't1', 't2', 't3', 't4'])
+    expect(column(page, 'Open').textContent).toContain('Open9')
+    await page.click(page.button('Show 4 more, due later'))
+    expect(inColumn(page, 'Open')).toHaveLength(9)
+  })
+  it('a card set down among many still shows, with the focus', async () => {
+    const page = await show([task('x', { status: 'in_progress' }), ...Array.from({ length: 9 }, (_, n) => task(`t${n}`, { due: `2027-01-0${n + 1}` }))])
+    card(page, 'x').focus()
+    for (const key of [' ', 'ArrowLeft', ' ']) await page.press(key)
+    expect(inColumn(page, 'Open')).toEqual(['t0', 't1', 't2', 't3', 't4', 'x'])
+    expect(at()).toBe('x')
+  })
+  it('shows what was closed in the last seven days, and asks for the others when its reader does', async () => {
+    const old = [over('new', 'done', '2026-12-16'), over('old', 'done', '2026-12-01')]
+    const page = await show([], { [TASKS]: ({ query }: Asked) => ({ ...found(query.closed ? old : old.slice(0, 1)), counts: { acme: countsOf(old) } }) })
+    expect(inColumn(page, 'Done')).toEqual(['new'])
+    expect(column(page, 'Done').textContent).toContain('Done2')
+    await page.click(page.button('Show 1 from before'))
+    expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
+    expect(inColumn(page, 'Done')).toEqual(['new', 'old'])
+    expect(page.all('.column button')).toEqual([])
+  })
+  it('keeps the focus and what is typed when the server is asked again', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    await later(10_000)
+    expect(page.of('/tasks')).toHaveLength(2)
+    expect(at()).toBe('today')
+    for (const key of [' ', 'ArrowRight']) await page.press(key)
+    await later(10_000)
+    expect(inColumn(page, 'In progress')).toContain('today')
+    expect(at()).toBe('today')
+  })
+  it('of an archived level moves nothing, and says so', async () => {
+    const levels = START.levels.map((level) => (level.name === 'acme' ? { ...level, status: 'archived' } : level))
+    const page = await show(SOME, { '/api/start': { ...START, levels } })
+    expect(page.text).toContain('acme is archived: nothing in it can be changed until you run toft tenant unarchive acme')
+    expect(page.text).not.toContain('Drag a card')
+    card(page, 'today').focus()
+    await page.press(' ')
+    expect(page.all('.moving')).toEqual([])
+    await page.press('Alt+N')
+    expect(page.all('dialog')).toEqual([])
+    expect(did(page)).toEqual([])
+  })
+})
+
+describe('the filters', () => {
+  it('leave the tasks they say, on the board and in the list, and the way back to all', async () => {
+    const page = await show()
+    await page.type('Find a task', 'TASK S')
+    expect(page.all('.task-card').map((e) => e.dataset.task)).toEqual(['soon'])
+    await page.press('Alt+X')
+    expect(page.all('.task-card')).toHaveLength(8)
+    await page.fill('Priority', 'high')
+    expect(page.all('.task-card').map((e) => e.dataset.task)).toEqual(['late'])
+    await page.press('Alt+X')
+    await page.click(page.the('.choice', 'Late').querySelector('input') as HTMLElement)
+    expect(page.all('.task-card').map((e) => e.dataset.task)).toEqual(['late', 'sub', 'personal:gift', 'waits']) // a subtask too
+    await page.press('Alt+B')
+    expect(rows(page)).toEqual(['waits', 'late', 'sub', 'personal:gift'])
+    expect(window.location.search).toBe('?due=late&show=list')
+    await page.press('Alt+X')
+    expect(window.location.search).toBe('?show=list')
+  })
+  it('say how many each leaves', async () => {
+    const page = await show()
+    expect(page.all('.choices .choice').map((e) => (e.textContent ?? '').trim())).toEqual(['All7', 'Late4', 'Today1', 'This week2', 'No date1'])
+  })
+  it('that leave none say so', async () => {
+    const page = await show([task('a')], {}, '?due=late')
+    expect(page.the('.empty', '').textContent).toBe('Nothing is late.')
+    await page.type('Find a task', 'zz')
+    expect(page.the('.empty', '').textContent).toBe('No task matches these filters.')
+  })
+  it('by a text look at every task there ever was', async () => {
+    const page = await show()
+    expect(page.of('/tasks').at(-1)?.query).toEqual({})
+    await page.type('Find a task', 'x')
+    expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
+  })
+  it('hide Personal’s, also from the counts', async () => {
+    const page = await show()
+    expect(column(page, 'Open').textContent).toContain('Open5')
+    await page.click(page.the('.check', 'Personal’s').querySelector('input') as HTMLElement)
+    expect(inColumn(page, 'Open')).not.toContain('personal:gift')
+    expect(column(page, 'Open').textContent).toContain('Open4')
+  })
+  it('of tasks that are more than one answer holds say so', async () => {
+    const page = await show(SOME, { [TASKS]: { ...found(SOME), total: 2500 } })
+    expect(page.text).toContain('These are the first 9 of 2,500')
+    expect(page.text).toContain('toft --tenant acme work list --status all --title WORDS')
+  })
+})
+
+describe('the list', () => {
+  const list = (tasks = SOME, more: Answers = {}) => show(tasks, more, '?show=list')
+  it('has a row for each, what is to do first', async () => {
+    const page = await list()
+    expect(rows(page)).toEqual(['waits', 'late', 'personal:gift', 'today', 'soon', 'doing', 'none', 'ended'])
+    const cells = [...page.the('table.tasks tbody tr[data-task=today]', '').querySelectorAll('td')].map((e) => e.textContent?.trim())
+    expect(cells).toEqual(['', 'Task today', 'open', 'today', 'normal', 'every Tue'])
+    expect(page.text).toContain('8 tasks shown.')
+  })
+  it('gives several one status: first what it would change, then the change', async () => {
+    const dry = { ...setTo('done', ['today']), unchanged: 1 }
+    dry.tasks = [...setTo('done', ['today'], { next_due: '2026-12-29' }).tasks, { ...setTo('done', ['ended'], { was: 'done', changes: false }).tasks[0] as StatusSet['tasks'][number] }]
+    const answers = server(SOME)
+    const real = answers[`POST ${TASKS}/status`] as (asked: Asked) => unknown
+    const page = await list(SOME, { ...answers, [`POST ${TASKS}/status`]: (asked: Asked) => ((asked.body as { dry_run?: boolean }).dry_run ? dry : real(asked)) })
+    await tick(page, 'Select Task today')
+    await tick(page, 'Select Task ended')
+    expect(page.the('.picked', '').textContent).toContain('2 tasks selected')
+    const to = page.the('.picked select', '') as HTMLSelectElement
+    to.value = 'done'
+    to.dispatchEvent(new Event('change', { bubbles: true }))
+    await page.press('Alt+W')
+    expect(did(page)).toEqual([['tasks/status', { status: 'done', tasks: ['today', 'ended'], dry_run: true }]])
+    expect(page.the('.picked', '').textContent).toContain('1 task would change, 1 would not. Nothing is changed yet.')
+    expect(page.all('.would li').map((e) => e.textContent)).toEqual(['Task todayopen → done, and makes the next one, due Tue 29 Dec', 'Task endedstays: it is done already'])
+    expect(page.button('Change 1 task')).toBeTruthy()
+    await page.press('Alt+M')
+    expect(did(page).at(-1)).toEqual(['tasks/status', { status: 'done', tasks: ['today'] }])
+    expect(page.all('.picked')).toEqual([])
+    expect((document.activeElement as HTMLElement).getAttribute('aria-label')).toBe('Select every task shown')
+  })
+  it('a dry run says nothing of others that were picked since', async () => {
+    let done: (answer: StatusSet) => void = () => undefined
+    const page = await list(SOME, { [`POST ${TASKS}/status`]: () => new Promise<StatusSet>((answer) => { done = answer }) })
+    await tick(page, 'Select Task today')
+    await page.press('Alt+W')
+    await tick(page, 'Select Task late')
+    done(setTo('waiting', ['today']))
+    await settled()
+    expect(page.all('.would')).toEqual([])
+  })
+  it('picks all it may change, and none again', async () => {
+    const page = await list()
+    await tick(page, 'Select every task shown')
+    expect(page.the('.picked', '').textContent).toContain('7 tasks selected') // Personal's can't be
+    await page.press('Alt+S')
+    expect(page.all('.picked')).toEqual([])
+    expect((page.the('input[type=checkbox]', 'Select Task gift') as HTMLInputElement).disabled).toBe(true)
+  })
+  it('a refused change keeps what was picked', async () => {
+    const page = await list(SOME, { [`POST ${TASKS}/status`]: refused(409, 'TASK_BUSY', 'busy', 'Try it again.') })
+    await tick(page, 'Select Task today')
+    await page.press('Alt+M')
+    expect(page.the('.picked', '').textContent).toContain('1 task selected')
+    expect(notice(page)).toContain('Try it again.')
+  })
+  it('shows the first two hundred, and more when it is asked', async () => {
+    const page = await list(Array.from({ length: 250 }, (_, n) => task(`t${n}`)))
+    expect(rows(page)).toHaveLength(200)
+    expect(page.text).toContain('The first 200 tasks of 250.')
+    await page.click(page.button('Show more'))
+    expect(rows(page)).toHaveLength(250)
+  })
+  it('has those closed before when they are asked for', async () => {
+    const old = [over('new', 'done', '2026-12-16'), over('old', 'dropped', '2026-12-01')]
+    const page = await list([], { [TASKS]: ({ query }: Asked) => ({ ...found(query.closed ? old : old.slice(0, 1)), counts: { acme: countsOf(old) } }) })
+    expect(rows(page)).toEqual(['new'])
+    await page.click(page.button('Show 1 closed before'))
+    expect(rows(page)).toEqual(['new', 'old'])
+  })
+})
+
+describe('a new task', () => {
+  const FIELD = { flag: '', required: false, default: null, help: '', choices: [], secret: false, confirm: false, asked: false, names: false, names_need: [], names_typed: false, kind: 'text' }
+  const FORM = {
+    name: 'work.create', usage: '', help: 'Make a task.', about: '', tier: 'S1', does: 'changes', in: 'main', dry_run: false,
+    fields: [{ ...FIELD, name: 'title', required: true, asked: true }, { ...FIELD, name: 'due' }, { ...FIELD, name: 'priority' }, { ...FIELD, name: 'parent' }],
+  }
+  it('needs its title, shows its day and priority too, and says what was added', async () => {
+    const page = await show(SOME, {
+      [`${LEVEL}/commands/work.create`]: FORM,
+      [`POST ${LEVEL}/commands/work.create/start`]: { problems: [], asks: [], started: 'S1' },
+      [`${LEVEL}/started/S1`]: { operation: 'work.create', ended: true, run_id: RUN, status: 'success', errors: [], warnings: [], report: { title: 'Reply', due: '2026-12-25', undo: RUN } },
+    })
+    page.button('New task…').focus()
+    await page.press('Alt+N')
+    expect(page.all('dialog .param').map((e) => e.querySelector('b')?.textContent)).toEqual(['title', 'due', 'priority'])
+    await page.fill('title', 'Reply')
+    await page.press('Ctrl+Enter')
+    await later(1000)
+    expect(did(page)[0]?.[1]).toMatchObject({ params: { title: 'Reply' } })
+    expect(notice(page)).toContain('Added “Reply”, due Fri 25 Dec (work.create).')
+    expect(notice(page)).toContain('Undo')
+    expect(focused()).toContain('New task')
+  })
+})
+
+it('Global says how many are open and late in each level, and no title', async () => {
+  const page = await open('/global/tasks', {
+    [`${LEVEL}/tasks/counts`]: { open: 1200, in_progress: 1, waiting: 2, done: 9, dropped: 0, late: 2, today: 1 },
+  })
+  expect(page.the('.level', 'acme').textContent).toContain('1,203 open, 2 late')
+  expect(page.the('.level', 'borealis').textContent).toContain('0 open')
+  expect(page.the('.level', 'acme').getAttribute('href')).toBe('/l/acme/tasks')
+  expect(page.asked.filter((a) => /\/tasks$/.test(a.path))).toEqual([])
+})

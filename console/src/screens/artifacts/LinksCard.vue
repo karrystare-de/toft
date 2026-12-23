@@ -11,7 +11,7 @@ import type { Artifact, Link } from './shapes'
 import type { Change } from '../../changes'
 
 const props = defineProps<{
-  level: string; artifact: Artifact; links: Link[]; types: string[]; fixed: string | null
+  level: string; artifact: Pick<Artifact, 'id' | 'name'>; links: Link[]; types: string[]; fixed: string | null
   change: Change
 }>()
 const out = computed(() => props.links.filter((link) => link.direction === '->'))
@@ -21,9 +21,9 @@ const sides = computed(() => [
   { name: 'To this', links: into.value, none: 'Nothing links to it yet.' },
 ])
 const nameOf = (link: Link) => link.name || link.id
-/** Where the other end opens: a run on screen 28, an artifact on its page. */
+/** Where the other end opens: a run on screen 28, a task on screen 6, any other on its page. */
 const addressOf = (link: Link) =>
-  link.id.startsWith('run:') ? pageIn(props.level, 'runs', link.id.slice(4)) : pageIn(props.level, 'artifacts', link.id)
+  link.id.startsWith('run:') ? pageIn(props.level, 'runs', link.id.slice(4)) : pageIn(props.level, link.end_type === 'task' ? 'tasks' : 'artifacts', link.id)
 const personal = computed(() => props.artifact.id.startsWith('personal:'))
 /** Whether the owner may remove it here: a link is of its source's level, so a tenant's own link
  * to one of personal's is, and personal's own is not. */

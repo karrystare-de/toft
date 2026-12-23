@@ -48,6 +48,7 @@ SAME = {
     "at": "2026-12-22T14:00:00.000+00:00",
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
+    "closed_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
     "sized_at": "2026-12-22T14:00:00.000+00:00",
     "modified": "2026-12-22T14:00:00.000+00:00",
@@ -202,6 +203,52 @@ def storage_of(browser: Browser) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def tasks_of(browser: Browser) -> dict[str, Any]:
+    """What is said of tasks: one that is late and waits, one that repeats and is done, so its
+    next one is there, one with subtasks that is linked, one of personal's, and a dry run. Each
+    date is long over or far ahead, so what is said of it is the same tomorrow."""
+    at = "/api/levels/acme/tasks"
+
+    def get(path: str = "") -> Any:
+        return browser.get(f"{at}{path}").json()
+
+    def post(path: str, **body: Any) -> Any:
+        return browser.post(f"{at}{path}", body).json()
+
+    def made(title: str, **more: Any) -> str:
+        return post("/create", title=title, **more)["id"]
+
+    late = made("Reply about <b>retention</b>", due="2026-12-01", priority="high")
+    waits = post("/status", status="waiting", tasks=[late], waiting_for="the DBA team")
+    patch = made(
+        "Patch the runtimes", due="2031-01-06", repeat="weekly", description="All of them."
+    )
+    parent = made("Compare the engines", due="2031-02-03", priority="low")
+    first = made("Write the queries", parent=parent, due="2031-01-20")
+    made("Run them", parent=parent)
+    post("/status", status="done", tasks=[first])
+    with Session("acme", opened_by="script") as s:
+        sales = s.dispatch("artifacts.find", text="sales").report["artifacts"][0]["id"]
+        s.dispatch("artifacts.link", source=parent, type="references", target=sales)
+    dry = post("/status", status="done", tasks=[patch, first], dry_run=True)
+    done = post("/status", status="done", tasks=[patch])
+    with Session("personal", opened_by="script") as mine:
+        gift = mine.dispatch("work.create", title="Buy a gift", due="2031-12-20").report["id"]
+    return {
+        "found": get(),
+        "counts": get("/counts"),
+        "page": {name: get(f"/{task}") for name, task in (
+            ("waiting", late), ("repeats_and_is_done", patch), ("with_subtasks", parent),
+            ("subtask", first), ("personal", f"personal:{gift}"),
+        )},
+        "waits": waits,
+        "dry": dry,
+        "done": done,
+        "renamed": post(f"/{parent}/update", title="Compare both engines"),
+        "refused": post(f"/{parent}/update", due="fryday"),
+    }  # fmt: skip
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -256,6 +303,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 **artifacts_of(browser, s),
                 **made_again(browser),
                 "storage": storage_of(browser),
+                "tasks": tasks_of(browser),
             }
         )
 

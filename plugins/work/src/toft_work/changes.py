@@ -302,7 +302,7 @@ class SetStatus(WorkChange):
             if row.status != "waiting" or row.waiting_for is None:
                 report["note"] = (
                     "it does not say what it waits for: toft work update "
-                    f'{moves[0].task.id} --waiting-for "the DBA team, since Monday"'
+                    f'{moves[0].task.id} --waiting-for "the DBA team"'
                 )
         elif p.status == "dropped" and any(m.row.repeat and not m.row.next_id for m in moves):
             report["note"] = "a repeating task that is dropped does not come back"

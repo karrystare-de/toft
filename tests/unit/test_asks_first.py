@@ -137,6 +137,12 @@ NEEDS_NO_QUESTION |= {
     "toolkit.doctor": FINDS,
     "toolkit.show": FINDS,
     "toolkit.verify": FINDS,
+    "work.create": MAKES,
+    "work.doctor": "its repair brings the tasks and their artifacts in step, and takes away only "
+    "a repeat rule that nothing can read",
+    "work.set_status": "work.undo takes it back",
+    "work.undo": PUT_BACK,
+    "work.update": "work.undo takes it back",
 }
 # each kit, by one rule: what it writes goes through if_exists, as any file does
 NEEDS_NO_QUESTION |= {

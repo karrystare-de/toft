@@ -6,7 +6,7 @@ import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { artifactOf, formOf, LOOK, madeOf, REAL } from './answers'
+import { artifactOf, formOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
 import { type Answers, close, open, refused, row, settled } from './page'
 
 afterEach(close)
@@ -16,6 +16,8 @@ const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' }
 const STORAGE = '/api/levels/acme/storage'
 const [scope] = REAL.storage.scopes.scopes
 const many = { ...REAL.storage.scopes, scopes: Array.from({ length: 120 }, (_, at) => ({ ...scope, id: `S${at}`, name: `s${at}` })) }
+const lots = { ...TASKS, tasks: Array.from({ length: 30 }, (_, at) => ({ ...TASKS.tasks[at % TASKS.tasks.length], id: `T${at}`, due: '2026-12-01', status: 'open' })), counts: { acme: { ...TASKS.counts.acme, done: 40 } } }
+const weekly = { ...taskOf('repeats_and_is_done'), id: 'W', repeat: 'FREQ=WEEKLY;BYDAY=MO;COUNT=6', status: 'waiting' }
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; answers: Answers }> = {
@@ -66,6 +68,8 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: 'storage/scopes/sales?name=o',
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
+  tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
+  'tasks/:id': { at: 'tasks/W', answers: { '/api/levels/acme/tasks/W': weekly } },
 }
 const SCREENS = GROUPS.flatMap((group) => group.screens)
 const addresses = [
@@ -96,7 +100,7 @@ it.each(addresses)('$address: every button shows its key, and no key is twice', 
   expect(keys.filter((key, at) => keys.indexOf(key) < at)).toEqual([])
   // a switch says whether it is on; nothing else sounds like one
   const switches = page.all('button[aria-pressed]').map((button) => (button.textContent ?? '').replace(/(Alt|Enter).*$|F$/, '').trim())
-  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*)$/.test(name))).toEqual([])
+  expect(switches.filter((name) => !/^#|^(Columns|Options.*|With a broken link|Follow.*|Open this page beside.*|Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(name))).toEqual([])
 })
 
 it('a letter alone is for what the README says, and nothing else', async () => {
