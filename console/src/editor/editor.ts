@@ -1,0 +1,118 @@
+// The editor of a document's text: CodeMirror 6, asked for only when a document is opened, as it is
+// larger than all the rest of the page.
+//
+// It is a shadow tree of its own. There its styles are sheets made by script, which the page's
+// Content-Security-Policy allows; in the page itself they would be <style> elements, which it
+// refuses. What the page listens for finds the editor's own elements by `composedPath`.
+import {
+  copyLineDown, copyLineUp, deleteLine, history, historyKeymap, indentLess, indentMore, insertNewline, moveLineDown,
+  moveLineUp, simplifySelection, standardKeymap,
+} from '@codemirror/commands'
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import {
+  EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers,
+} from '@codemirror/view'
+import { exact, opening, showing, textOf } from './exact'
+import { look, marked } from './look'
+
+/** Where the reader was in a text: the cursor, and the first line in sight. */
+export interface Place {
+  cursor: number
+  top: number
+}
+export interface Editor {
+  /** Its text, exactly as it is to be kept. */
+  text: () => string
+  /** Show another text, that was written elsewhere: no step of the reader's to take back. */
+  show: (text: string) => void
+  fix: (readOnly: boolean) => void
+  focus: () => void
+  place: () => Place
+  close: () => void
+}
+interface Opening {
+  /** The element it fills. */
+  box: HTMLElement
+  text: string
+  /** Its name, for a screen reader. */
+  name: string
+  readOnly: boolean
+  place?: Place
+  /** Called after each change the reader makes. */
+  typed: () => void
+  /** What else it does: suggestions, a preview, dropped files. */
+  more?: Extension
+}
+
+const LONG_LINE = 50_000 // letters: past it, a line's signs take the browser too long to find
+/** What the editor leaves out for `text`, as the page says it; null when nothing. */
+export function leftOut(text: string): string | null {
+  let from = 0
+  while (from <= text.length) {
+    const end = text.indexOf('\n', from)
+    const to = end < 0 ? text.length : end
+    if (to - from > LONG_LINE) return 'One of its lines is very long, so its Markdown is not coloured here. It is kept as it is.'
+    from = to + 1
+  }
+  return null
+}
+
+// Tab leaves the editor, as it does any other field. Alt with an arrow to the side is the
+// browser's way back, so the editor doesn't take it.
+const keys = keymap.of([
+  { key: 'Enter', run: insertNewline, shift: insertNewline }, // and not a letter more
+  { key: 'Mod-]', run: indentMore },
+  { key: 'Mod-[', run: indentLess },
+  { key: 'Alt-ArrowUp', run: moveLineUp, shift: copyLineUp },
+  { key: 'Alt-ArrowDown', run: moveLineDown, shift: copyLineDown },
+  { key: 'Shift-Mod-k', run: deleteLine },
+  { key: 'Escape', run: simplifySelection },
+  ...searchKeymap,
+  ...historyKeymap,
+  ...standardKeymap,
+])
+
+export function openEditor({ box, text, name, readOnly, place, typed, more = [] }: Opening): Editor {
+  const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
+  const fixed = new Compartment()
+  const fixedBy = (on: boolean) => [EditorState.readOnly.of(on), EditorView.contentAttributes.of({ 'aria-readonly': String(on) })]
+  let own = true // whether a change is the reader's
+  const { doc, own: ends } = opening(text)
+  const within = (at: number) => Math.min(at, doc.length)
+  const view = new EditorView({
+    root,
+    parent: root,
+    state: EditorState.create({
+      doc,
+      selection: { anchor: within(place?.cursor ?? 0) },
+      extensions: [
+        exact(ends), history(), keys, look, leftOut(text) === null ? marked() : [],
+        lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
+        highlightSelectionMatches(), search({ top: true }), EditorView.lineWrapping,
+        EditorView.contentAttributes.of({ 'aria-label': name }),
+        EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
+        fixed.of(fixedBy(readOnly)), more,
+      ],
+    }),
+    scrollTo: place && EditorView.scrollIntoView(within(place.top), { y: 'start', yMargin: 0 }),
+  })
+  return {
+    text: () => textOf(view.state),
+    show(other) {
+      own = false
+      try {
+        view.dispatch(showing(view.state, other))
+      } finally {
+        own = true
+      }
+    },
+    fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
+    focus: () => { view.focus() },
+    place: () => ({
+      cursor: view.state.selection.main.head,
+      top: view.lineBlockAtHeight(view.scrollDOM.getBoundingClientRect().top - view.documentTop).from,
+    }),
+    close: () => { view.destroy() },
+  }
+}

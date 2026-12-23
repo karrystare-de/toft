@@ -1,0 +1,553 @@
+// What keeps the text of a document while it is written (`keeper.ts`): no letter is lost, none is
+// written over, and nothing takes the place of a text without a word.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { notice } from '../src/notices'
+import { failing } from '../src/poll'
+import { findKeeper, type Keeper, keepers, keepText, leaveAll } from '../src/screens/documents/keeper'
+import { type Piece, pieceOf, sumOf } from '../src/screens/documents/piece'
+import type { Document } from '../src/screens/documents/shapes'
+
+const AT = '/api/levels/acme/documents/D'
+
+interface Body { text?: string; base?: number; writer?: string | null; number?: number; name?: string; pieces?: Piece[] }
+
+/** `docs` as it writes (plugins/docs/src/toft_docs/writing.py), for one document. */
+class Server {
+  text = 'one'
+  edit = 1
+  writer: string | null = null
+  number = 0
+  versions = ['one']
+  draft = false
+  asked: { path: string; body: Body; init: RequestInit }[] = []
+  /** What happens to the next requests before they are answered. */
+  before: ((path: string) => Promise<Response | undefined> | undefined)[] = []
+  fail: { status: number; code: string } | 'down' | null = null
+
+  shown = (): Document => ({
+    id: 'D', title: 'Plan', kind: 'note', fields: {}, tags: [], description: null, level: 'tenant', read_only: false,
+    status: 'active', restore_by: null, created_at: '', updated_at: '', version: this.draft ? null : this.versions.length,
+    latest: this.versions.length, versions: this.versions.length, draft: this.draft, draft_at: null, edit: this.edit, text: this.text,
+  })
+  /** Someone else's text: a notebook's, another page's. */
+  elsewhere(text: string, writer: string | null = null) {
+    Object.assign(this, { text, edit: this.edit + 1, writer, number: 1, draft: true })
+  }
+  put({ text = '', base, writer = null, number = 0 }: Body) {
+    const mine = writer !== null && writer === this.writer
+    if (mine && number <= this.number) return { kept: this.text === text }
+    if (!mine && text !== this.text && base !== undefined && base !== this.edit) return { stale: true }
+    if (!mine && base === undefined && this.draft && text !== this.text) this.cut()
+    if (text !== this.text) Object.assign(this, { text, edit: this.edit + 1, writer, draft: true })
+    if (writer) Object.assign(this, { writer, number })
+    return { kept: true }
+  }
+  cut() {
+    if (this.text !== this.versions.at(-1)) this.versions.push(this.text)
+    this.draft = false
+  }
+  fetch = async (path: string, init: RequestInit = {}): Promise<Response> => {
+    const body = init.body ? JSON.parse(String(init.body)) : {}
+    this.asked.push({ path: path.replace(AT, ''), body, init })
+    const first = await this.before.shift()?.(path)
+    if (first) return first
+    init.signal?.throwIfAborted()
+    if (this.fail === 'down') throw new TypeError('Failed to fetch')
+    if (this.fail) return this.refuse(this.fail.status, this.fail.code)
+    return this.answer(path.replace(AT, ''), body)
+  }
+  refuse = (status: number, code: string) => new Response(JSON.stringify({ error: { code, message: `no: ${code}`, hint: 'Do this.' } }), { status })
+  answer(path: string, body: Body): Response {
+    const say = (said: object) => new Response(JSON.stringify(said))
+    const about = () => ({ edit: this.edit, draft: this.draft, draft_at: null, latest: this.versions.length })
+    if (path === '') return say(this.shown())
+    if (path === '/aside') {
+      const theirs = this.text
+      this.cut()
+      this.versions.push(body.text ?? '', theirs)
+      Object.assign(this, { edit: this.edit + 2, writer: null, draft: false })
+      return say({ mine: this.versions.length - 1, theirs: this.versions.length, edit: this.edit })
+    }
+    if (body.text !== undefined) {
+      const did = this.put(body)
+      if (did.stale) return this.refuse(409, 'DRAFT_STALE')
+      if (path === '/draft' || !did.kept) return say({ kept: did.kept, ...about() })
+    }
+    this.cut()
+    return say({ kept: true, new: true, version: this.versions.length, name: body.name ?? null, ...about() })
+  }
+  of = (path: string) => this.asked.filter((one) => one.path === path)
+}
+
+let server: Server
+let text: string
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
+  server = new Server()
+  text = server.text
+  vi.stubGlobal('fetch', server.fetch)
+})
+afterEach(async () => {
+  server.fail = null
+  for (const keeper of [...keepers]) keeper.leave()
+  await later(200_000)
+  expect(keepers.size, 'each keeper ends when its text is kept').toBe(0)
+  expect(failing.size).toBe(0)
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+const neverAnswers = () => new Promise<undefined>((_, reject) => {
+  server.asked.at(-1)?.init.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+})
+const later = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+function open(): Keeper {
+  const keeper = findKeeper('acme', 'D') ?? keepText({ level: 'acme', document: server.shown(), versionAfter: 60 })
+  text = keeper.text()
+  keeper.attach({ text: () => text, show: (other) => { text = other } })
+  return keeper
+}
+function type(keeper: Keeper, more: string) {
+  text += more
+  keeper.typed()
+}
+
+it('what is typed is a draft within seconds, also while the writing goes on', async () => {
+  const keeper = open()
+  for (let i = 0; i < 10; i += 1) {
+    type(keeper, 'x')
+    await later(500)
+  }
+  expect(server.text.length).toBeGreaterThanOrEqual(3 + 7)
+  expect(server.of('/draft').length).toBeLessThanOrEqual(3)
+  await later(3000)
+  expect([server.text, keeper.state.phase]).toEqual([text, 'kept'])
+  const [first, second] = server.of('/draft')
+  expect(first?.body.writer).toBe(second?.body.writer)
+  expect(second?.body.number).toBeGreaterThan(first?.body.number ?? 0)
+  expect([first?.body.base, second?.body.base]).toEqual([1, 2])
+})
+
+it('a version is kept once the writer pauses, and only when there is something to keep', async () => {
+  const keeper = open()
+  await later(300_000)
+  expect(server.asked).toEqual([])
+  type(keeper, ' two')
+  await later(30_000)
+  type(keeper, ' three')
+  await later(59_000)
+  expect(server.versions).toEqual(['one'])
+  await later(2000)
+  expect(server.versions).toEqual(['one', 'one two three'])
+  await later(300_000)
+  expect(server.of('/save').length).toBe(1)
+})
+
+it('a page that is left keeps a version, and its text until the server has it', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  keeper.leave()
+  await later(0)
+  expect([server.versions, keepers.size]).toEqual([['one', 'one two'], 0])
+
+  const other = open()
+  type(other, ' three')
+  server.fail = 'down'
+  other.leave()
+  await later(1000)
+  expect(server.text).toBe('one two')
+  expect([...failing.values()].map(({ failure }) => failure.message)).toEqual([expect.stringContaining('“Plan”')])
+  text = 'nothing of the page is there any more'
+  server.fail = null
+  await later(20_000)
+  expect(server.versions).toEqual(['one', 'one two', 'one two three'])
+  expect([failing.size, keepers.size]).toEqual([0, 0])
+})
+
+it('a page that comes back to a text that is not kept yet goes on with it', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  server.fail = 'down'
+  keeper.leave()
+  await later(5000)
+  const back = open()
+  expect(back).toBe(keeper)
+  expect(text).toBe('one two')
+  expect(failing.size).toBe(0) // the page itself says it now
+  expect(back.state.failure?.code).toBe('CONSOLE_STOPPED')
+  type(back, ' three')
+  server.fail = null
+  await later(20_000)
+  expect(server.text).toBe('one two three')
+})
+
+it('a server that is gone for a while gets all that was typed meanwhile', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  server.fail = 'down'
+  await later(3000)
+  expect(keeper.state).toMatchObject({ phase: 'failing', failure: { code: 'CONSOLE_STOPPED' } })
+  type(keeper, ' three')
+  await later(60_000)
+  const tries = server.of('/draft').length
+  expect(tries).toBeGreaterThan(3)
+  expect(tries).toBeLessThan(12)
+  expect(server.of('/save').length).toBe(0)
+  server.fail = null
+  await later(16_000)
+  expect([server.text, keeper.state.phase, keeper.state.failure]).toEqual(['one two three', 'kept', null])
+})
+
+it('a draft whose answer was lost is sent again, and takes the place of itself', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  server.before.push(async (path) => { // it came, and its answer didn't
+    server.answer(path.replace(AT, ''), server.asked.at(-1)?.body ?? {})
+    throw new TypeError('Failed to fetch')
+  })
+  await later(2100)
+  expect([server.text, keeper.state.phase]).toEqual(['one two', 'failing'])
+  type(keeper, ' three')
+  await later(10_000)
+  expect([server.text, keeper.state.phase, keeper.state.apart]).toEqual(['one two three', 'kept', null])
+})
+
+it('a text that was taken back after its answer was lost is taken back there too', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  server.before.push(async (path) => {
+    server.answer(path.replace(AT, ''), server.asked.at(-1)?.body ?? {})
+    throw new TypeError('Failed to fetch')
+  })
+  await later(2100)
+  text = 'one'
+  keeper.typed()
+  await later(10_000)
+  expect([server.text, keeper.state.phase]).toEqual(['one', 'kept'])
+})
+
+it('a server that takes long is waited for, and the page says so', async () => {
+  const keeper = open()
+  let go = () => {}
+  server.before.push(() => new Promise((resolve) => { go = () => resolve(undefined) }))
+  type(keeper, ' two')
+  await later(2100)
+  type(keeper, ' three')
+  expect(keeper.state.phase).toBe('sending')
+  await later(10_000)
+  expect(keeper.state).toMatchObject({ phase: 'failing', failure: { code: 'NOT_ANSWERED' } })
+  expect(server.of('/draft').length).toBe(1) // one at a time: no older text can come after a newer one
+  go()
+  await later(20_000)
+  expect([server.text, keeper.state.phase]).toEqual(['one two three', 'kept'])
+})
+
+it('one that never answers is given up, and the text sent again', async () => {
+  const keeper = open()
+  server.before.push(neverAnswers)
+  type(keeper, ' two')
+  await later(120_000)
+  expect([server.text, keeper.state.phase]).toEqual(['one two', 'kept'])
+})
+
+it('a text that was written elsewhere is shown when nothing here waits', async () => {
+  const keeper = open()
+  server.elsewhere('theirs')
+  expect(keeper.seen(server.shown())).toBe(true)
+  expect(text).toBe('theirs')
+  expect(keeper.seen(server.shown())).toBe(false)
+  type(keeper, ' and mine')
+  await later(3000)
+  expect([server.text, server.versions]).toEqual(['theirs and mine', ['one']])
+})
+
+it('and never in place of what was typed', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  expect(keeper.seen(server.shown())).toBe(false)
+  expect(text).toBe('one mine')
+  await later(3000)
+  // each is safe: theirs is the document's, and mine a version of its own
+  expect(server.text).toBe('theirs')
+  expect(server.versions).toEqual(['one', 'theirs', 'one mine', 'theirs'])
+  expect(keeper.state).toMatchObject({ phase: 'apart', apart: { mine: 3, theirs: 4 } })
+  expect(text).toBe('one mine')
+  type(keeper, ' and more')
+  await later(5000)
+  expect(server.text).toBe('theirs') // nothing is sent until the writer says which
+  await keeper.takeMine()
+  expect([server.text, server.versions.at(-1), text]).toEqual(['one mine and more', 'one mine and more', 'one mine and more'])
+  expect(keeper.state).toMatchObject({ phase: 'kept', apart: null })
+  type(keeper, '!')
+  await later(3000)
+  expect(server.text).toBe('one mine and more!')
+})
+
+it('taking the other text keeps this one as a version', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  await later(3000)
+  type(keeper, ' and more')
+  await keeper.takeTheirs()
+  expect([text, server.text]).toEqual(['theirs', 'theirs'])
+  expect(server.versions).toContain('one mine and more')
+  expect(keeper.state).toMatchObject({ phase: 'kept', apart: null })
+  type(keeper, '!')
+  await later(3000)
+  expect(server.text).toBe('theirs!')
+})
+
+it('two that come to the same text are not apart', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  server.elsewhere('one two')
+  await later(3000)
+  expect(keeper.state).toMatchObject({ phase: 'kept', apart: null })
+  type(keeper, ' three')
+  await later(3000)
+  expect(server.text).toBe('one two three')
+})
+
+it('a text that is the one it was made from is no other, whoever wrote it again', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  Object.assign(server, { edit: 7, writer: 'other', number: 1 }) // there and back
+  await later(3000)
+  expect([server.text, keeper.state.phase, server.versions]).toEqual(['one two', 'kept', ['one']])
+})
+
+it('two pages on one document: neither takes the place of the other’s text', async () => {
+  const a = keepText({ level: 'acme', document: server.shown(), versionAfter: 60 })
+  const b = keepText({ level: 'acme', document: server.shown(), versionAfter: 60 })
+  const texts = { a: 'one', b: 'one' }
+  a.attach({ text: () => texts.a, show: (other) => { texts.a = other } })
+  b.attach({ text: () => texts.b, show: (other) => { texts.b = other } })
+  texts.a += ' of a'
+  a.typed()
+  await later(500)
+  texts.b += ' of b'
+  b.typed()
+  await later(5000)
+  expect([texts.a, texts.b, server.text]).toEqual(['one of a', 'one of b', 'one of a'])
+  expect([a.state.phase, b.state.phase]).toEqual(['kept', 'apart'])
+  // a goes on: its text came back as it was, so nothing stands in its way
+  texts.a += ' and on'
+  a.typed()
+  await later(5000)
+  expect([a.state.phase, server.text]).toEqual(['kept', 'one of a and on'])
+  await b.takeMine()
+  expect(server.versions).toEqual(expect.arrayContaining(['one of a and on', 'one of b']))
+  expect(a.seen(server.shown())).toBe(true)
+  expect([texts.a, texts.b]).toEqual(['one of b', 'one of b'])
+})
+
+it('a refusal is said, the text stays, and it is sent again', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  server.fail = { status: 409, code: 'DOCUMENT_TRASHED' }
+  await later(3000)
+  expect(keeper.state).toMatchObject({ phase: 'failing', failure: { code: 'DOCUMENT_TRASHED', hint: 'Do this.' } })
+  server.fail = null
+  await keeper.again()
+  expect([server.text, keeper.state.phase]).toEqual(['one two', 'kept'])
+})
+
+it('one that the same text would get again is not asked for again until it is another', async () => {
+  const keeper = open()
+  type(keeper, ' too long')
+  server.fail = { status: 400, code: 'TEXT_TOO_LARGE' }
+  await later(100_000)
+  expect(server.of('/draft').length).toBe(1)
+  server.fail = null
+  text = 'short'
+  keeper.typed()
+  await later(3000)
+  expect(server.text).toBe('short')
+})
+
+it('a named version holds what was typed until then, and fails with a word', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  const saved = keeper.keepVersion('first')
+  type(keeper, ' three') // while it is on its way
+  expect(await saved).toMatchObject({ version: 2, name: 'first' })
+  expect(server.versions).toEqual(['one', 'one two'])
+  await later(3000)
+  expect(server.text).toBe('one two three')
+  server.fail = 'down'
+  await expect(keeper.keepVersion('second')).rejects.toMatchObject({ code: 'CONSOLE_STOPPED' })
+  server.fail = null
+  server.elsewhere('theirs')
+  type(keeper, ' four')
+  await expect(keeper.keepVersion('third')).rejects.toMatchObject({ code: 'WRITTEN_ELSEWHERE' })
+  expect(keeper.state.phase).toBe('apart')
+  expect(server.versions).toContain('one two three four')
+  await keeper.takeTheirs()
+})
+
+it('a version that can’t be kept is said, and the draft is still there', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  await later(3000)
+  server.before.push(async () => server.refuse(500, 'DISK_FULL'))
+  await later(60_000)
+  expect(keeper.state).toMatchObject({ phase: 'kept', failure: { code: 'DISK_FULL' } })
+  await later(120_000)
+  expect(server.of('/save').length).toBe(1) // each try would be a failed run
+  type(keeper, ' three')
+  await later(70_000)
+  expect([server.versions, keeper.state.failure]).toEqual([['one', 'one two three'], null])
+})
+
+it('one found to be apart after its page was left says so', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  keeper.leave()
+  await later(100)
+  expect(notice.value).toMatchObject({ failed: true, text: expect.stringContaining('“Plan”') })
+  expect(notice.value?.text).toContain('version 3')
+  expect([server.text, server.versions.includes('one mine')]).toEqual(['theirs', true])
+})
+
+it('and is tried until its text is kept beside the other one', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  await later(3000)
+  type(keeper, ' more')
+  server.fail = 'down'
+  keeper.leave()
+  await later(20_000)
+  expect(server.of('/aside').length).toBeLessThan(8)
+  expect([keepers.size, failing.size]).toEqual([1, 1])
+  server.fail = null
+  await later(16_000)
+  expect(server.versions).toContain('one mine more')
+  expect([server.text, keepers.size, failing.size]).toEqual(['theirs', 0, 0])
+})
+
+it('a text that nobody can take can be let go', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  server.fail = { status: 404, code: 'DOCUMENT_NOT_FOUND' }
+  keeper.leave()
+  await later(5000)
+  expect([keepers.size, failing.size]).toEqual([1, 1])
+  keeper.drop()
+  expect([keepers.size, failing.size]).toEqual([0, 0])
+})
+
+// -- a piece of a text -----------------------------------------------------------------------------
+
+it('counts a text as the server does', () => {
+  // python: zlib.crc32('…'.encode('utf-16-le'))
+  expect(['', 'a', 'Grün 🙂\r\n'].map(sumOf)).toEqual([0, 1027557401, 1402799097])
+})
+
+it('a piece makes the text of the one it was made from, and cuts no letter in two', () => {
+  const texts = ['', 'a', 'ab', 'aXb', 'aa', 'aaa', '🙂', '🙃', '🙂🙂', 'x🙂y', 'x🙃y', '\ud83d\ude42\ud83e\ude42', '\ud83d\ude42']
+  for (const old of texts) {
+    for (const text of texts) {
+      const { from, to, insert } = pieceOf(old, text)
+      expect(old.slice(0, from) + insert + old.slice(to), `${old} to ${text}`).toBe(text)
+      for (const part of [old.slice(0, from), insert, old.slice(to)]) expect(() => encodeURIComponent(part)).not.toThrow()
+    }
+  }
+})
+
+// -- a page that closes ----------------------------------------------------------------------------
+
+const closing = () => {
+  const event = new Event('beforeunload', { cancelable: true })
+  leaveAll(event)
+  const kept = server.of('/left').length
+  leaveAll(new Event('pagehide'))
+  return { asks: event.defaultPrevented, left: server.of('/left').slice(kept) }
+}
+
+it('a page that closes sends what it has by a request that outlives it', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  const { asks, left: [left] } = closing()
+  expect(asks).toBe(false)
+  expect(left?.init.keepalive).toBe(true)
+  expect(left?.body).toMatchObject({ text: 'one two', base: 1 })
+  await later(0)
+  expect(server.versions).toEqual(['one', 'one two'])
+})
+
+it('a draft becomes a version, and what is kept already asks nothing', async () => {
+  const keeper = open()
+  expect(closing()).toEqual({ asks: false, left: [] })
+  type(keeper, ' two')
+  await later(3000)
+  const { asks, left: [left] } = closing()
+  expect([asks, left?.body.text, left?.body.pieces]).toEqual([false, undefined, undefined])
+  await later(0)
+  expect(server.versions).toEqual(['one', 'one two'])
+})
+
+it('of a long text only what changed is sent, from each text the server may have', async () => {
+  server.text = server.versions[0] = `🙂${'a long line of it\n'.repeat(20_000)}`
+  const keeper = open()
+  type(keeper, 'a')
+  server.before.push(neverAnswers) // a draft on its way: it may come, or not
+  await later(2100)
+  type(keeper, 'b🙂')
+  const { asks, left: [left] } = closing()
+  expect(asks).toBe(false)
+  const pieces = left?.body.pieces
+  const { length } = server.text
+  expect(pieces?.map(({ from, to, insert, ...one }) => [one.length, from, to, insert])).toEqual([
+    [length, length, length, 'ab🙂'], [length + 1, length + 1, length + 1, 'b🙂'],
+  ])
+})
+
+it('the page asks to stay when what is typed would not come through', async () => {
+  const keeper = open()
+  type(keeper, 'x'.repeat(100_000)) // too much for a request that outlives its page
+  expect(closing().asks).toBe(true)
+  await later(100) // it is sent meanwhile
+  expect(server.text.length).toBe(100_003)
+  expect(closing().asks).toBe(false)
+  server.fail = 'down'
+  type(keeper, ' more')
+  await later(3000)
+  expect(closing().asks).toBe(true)
+})
+
+it('a page that is hidden sends at once what it has', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await later(0)
+  expect(server.text).toBe('one two')
+  expect(server.of('/save')).toEqual([])
+})
+
+it('one that comes back from the browser’s memory goes on where it was', async () => {
+  const keeper = open()
+  type(keeper, ' two')
+  closing()
+  await later(0)
+  type(keeper, ' three')
+  await later(3000)
+  expect([server.text, keeper.state.phase]).toEqual(['one two three', 'kept'])
+})
+
+it('one that is apart leaves its text beside the other', async () => {
+  const keeper = open()
+  type(keeper, ' mine')
+  server.elsewhere('theirs')
+  await later(3000)
+  expect(closing()).toEqual({ asks: false, left: [] }) // it is a version already
+  type(keeper, ' more')
+  const { left: [left] } = closing()
+  expect(left?.body).toMatchObject({ text: 'one mine more', base: 1 }) // which the document has no more
+  await keeper.takeTheirs()
+})

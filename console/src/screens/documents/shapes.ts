@@ -1,0 +1,75 @@
+// What the console says of documents (src/toft/console/screens/documents.py).
+
+/** A document in a list. A date is the server's, in UTC. */
+export interface Line {
+  id: string
+  title: string
+  kind: string
+  /** Its kind's own field, if it has one: a decision's status, an idea's or a design's stage. */
+  state: string | null
+  tags: string[]
+  links: number
+  version: number
+  /** Whether it has text that is no version yet. */
+  draft: boolean
+  status: string
+  updated: string
+  /** Until when one in the trash can be brought back. */
+  restore_by: string | null
+  level: string
+}
+export interface Found { documents: Line[]; more: boolean }
+
+/** One document, and its text. */
+export interface Document {
+  id: string
+  title: string
+  kind: string
+  fields: Record<string, string>
+  tags: string[]
+  description: string | null
+  level: string
+  read_only: boolean
+  status: string
+  restore_by: string | null
+  created_at: string
+  updated_at: string
+  /** The version the text is of; null when it is the draft. */
+  version: number | null
+  latest: number
+  versions: number
+  draft: boolean
+  draft_at: string | null
+  /** Goes up with each change of the text. */
+  edit: number
+  /** Null when it was asked for `unless_edit`, and is still that one. */
+  text: string | null
+}
+export interface Version {
+  version: number
+  name: string | null
+  saved_at: string
+  bytes: number
+  added: number
+  removed: number
+}
+export interface Versions { versions: Version[]; more: boolean }
+export interface Diff {
+  a: number
+  b: number
+  added: number
+  removed: number
+  coarse: boolean
+  diff: string
+}
+export interface KindField { name: string; help: string; choices: string[]; default: string | null }
+export interface Kind { name: string; about: string; fields: KindField[]; template: string }
+export interface Words {
+  kinds: Kind[]
+  settings: { version_after_s: number; max_text_bytes: number }
+}
+
+/** What a text that was sent says back. */
+export interface Drafted { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number }
+export interface Saved extends Version { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }
+export interface Aside { mine: number; theirs: number; edit: number }
