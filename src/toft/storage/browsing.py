@@ -122,7 +122,7 @@ def _listed(folder: ScopedPath, scope: str) -> list[os.DirEntry[str]]:
     try:
         with os.scandir(folder.os_path_to_read()) as listing:
             return list(listing)
-    except PermissionError:
+    except OSError:  # no right to it, or the disk fails
         raise unreadable(scope) from None
 
 

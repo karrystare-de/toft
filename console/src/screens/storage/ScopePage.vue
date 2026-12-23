@@ -45,7 +45,7 @@ const facts = computed(() => {
   return [
     ['Owner', of.owner ?? 'you (no module)'], ['Purpose', of.purpose ?? '–'], ...(of.alias ? [['Alias', of.alias]] : []),
     ...(of.made_for ? [['Made for', of.made_for]] : []), ['Level', labelOf(page.value?.level ?? props.level)],
-    ['Made', wholeMoment(of.created_at)], ['Updated', wholeMoment(of.updated_at)], ['In commands', of.scoped_path],
+    ['Made', wholeMoment(of.created_at)], ['Updated', wholeMoment(of.updated_at)], ['In commands', of.scoped_path + (page.value && page.value.level !== props.level ? ` with --tenant ${page.value.level}` : '')],
   ].map(([fact, value]) => [fact, visible(value ?? '')] as const)
 })
 

@@ -650,8 +650,9 @@ The next sweep removes the folder once it is free. A sweep that fails never stop
 what stays is the doctor's to report, so a session logs it at debug level only.
 
 The owner looks at a temp scope and does nothing else with it: `toft storage list --kind
-temp` and `toft storage show ID` (its module, session and discard) work, and `mark`,
-`rename`, `move`, `trash` and `path` are `TEMP_MANAGED`.
+temp` (one that stayed has its problem in `discard_problem`) and `toft storage show ID` (its
+module, session and discard, and the `fix` of one that stayed) work, and `mark`, `rename`,
+`move`, `trash`, `browse` and `path` are `TEMP_MANAGED`.
 
 The code, by concern: `temp.py` makes, hands out and discards a temp scope; `temp_folders.py`
 names what is in `temp/` and checks each path; `temp_locks.py` holds the session locks;

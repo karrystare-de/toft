@@ -655,8 +655,8 @@ def folder_missing(scope: str) -> HandlerError:
 
 
 def unreadable(scope: str) -> HandlerError:
-    """FOLDER_UNREADABLE: the system lets toft not list a folder. Its own words, which may name
-    a path anywhere, are left out."""
+    """FOLDER_UNREADABLE: the system does not let toft list a folder. Its own words, which may
+    name a path anywhere, are left out."""
     return HandlerError(
         ErrorCategory.PERMISSION,
         "FOLDER_UNREADABLE",

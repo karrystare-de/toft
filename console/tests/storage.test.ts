@@ -292,10 +292,19 @@ describe('one scope', () => {
     const page = await open(`/l/acme/storage/scopes/${encodeURIComponent(name)}`, { [at]: SCOPE[name], [`${at}/files`]: FILES.top })
     expect(page.all('main button').map((b) => b.textContent).join(' ')).not.toMatch(/Mark|Trash|New folder|Copy in/)
     expect(page.the('.personal-note', '').textContent).toMatch({ erp: /LAKE_READ_ONLY/, 'personal:snippets': /read-only in a tenant/, '../outside': /TEMP_MANAGED/ }[name])
+    if (name === 'personal:snippets') expect(page.the('dl', 'In commands').textContent).toContain('snippets: with --tenant personal')
     if (name === '../outside') {
       expect(page.the('[role=alert]', 'TEMP_BAD_NAME').textContent).toContain('remove its row')
       expect(page.of('/files')).toHaveLength(0)
     }
+  })
+  it.each(['TEMP_BUSY', 'TEMP_ACCESS_DENIED', 'TEMP_BAD_NAME', 'TEMP_DISCARD_FAILED'])('shows a temp scope that stayed for %s with its fix, in the list and on its page', async (code) => {
+    const stayed = { ...SCOPE['../outside'].scope, name: '01kd', discard_problem: code, fix: `How ${code} goes.` }
+    const page = await open('/l/acme/storage', list([line('01kd', { kind: 'temp', owner: 'storage', discard_problem: code })]))
+    expect(page.the('table.scopes tbody tr', '01kd').textContent).toContain(code)
+    close()
+    const its = await open('/l/acme/storage/scopes/01kd', { [`${AT}/scopes/01kd`]: { ...SCOPE['../outside'], scope: stayed } })
+    expect(its.the('[role=alert]', code).textContent).toContain(`How ${code} goes.`)
   })
   it('shows a refusal of the server where the files would be, with its fix', async () => {
     const page = await open('/l/acme/storage/scopes/sales?dir=..%2F..', sales({

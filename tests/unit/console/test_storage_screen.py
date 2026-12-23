@@ -15,11 +15,13 @@ import pytest
 from toft.cli.main import main
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
+from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import toft_home
 from toft.session import Session, operations
 
 from ..storage.test_paths import BAD_NAMES, ESCAPES
-from ..storage.test_temp import insert_temp_row
+from ..storage.test_temp import insert_temp_row, refusing
 from .conftest import START_S, Browser, failed, result
 from .test_commands import until
 
@@ -349,6 +351,32 @@ def faults() -> None:
     make(erp="lake", dwh="lake")
     (folder("erp") / "lake.toml").write_text('alias = "other"\n', encoding="utf-8")
     (folder("dwh") / "lake.toml").unlink()
+
+
+@pytest.mark.parametrize(
+    ("refusal", "problem", "fix"),
+    [
+        ((32,), "TEMP_BUSY", "Close the session"),
+        ((5,), "TEMP_ACCESS_DENIED", "permissions"),
+        ((None, OSError, 5), "TEMP_DISCARD_FAILED", "delete it by hand"),
+    ],
+)
+def test_a_temp_scope_that_stays_shows_with_its_problem_and_its_fix(
+    real, monkeypatch, refusal, problem, fix
+):
+    make(raw="folder")
+    name = new_id().lower()  # as toft names one
+    insert_temp_row(toft_home(), name, None)
+    held = toft_home() / "tenants/acme/temp/scopes" / name / "value.arrow"
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_bytes(b"ARROW1")
+    monkeypatch.setattr(ScopedPath, "unlink", refusing(*refusal))  # the system lets it not go
+    assert counted(real)[name]["discard_problem"] == problem
+    shown = got(real, f"storage/scopes/{name}")["scope"]
+    assert shown["discard_problem"] == problem and fix in shown["fix"]
+    (finding,) = [i for i in doctored(real)["storage.doctor"]["issues"] if name in i["message"]]
+    assert (finding["code"], finding["hint"]) == (problem, shown["fix"])
+    assert held.is_file()
 
 
 @pytest.mark.parametrize("level", ["acme", "personal"])

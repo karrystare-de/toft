@@ -171,18 +171,24 @@ def test_a_name_toft_cannot_open_is_listed_with_why(d, work):
 
 @pytest.fixture
 def locked(monkeypatch):
-    """`locked(folder)`: the system lets nobody list that folder."""
+    """`locked(folder)`: the system lets nobody list that folder, or fails with `error`."""
     real = os.scandir
 
-    def lock(folder: Path) -> None:
+    def lock(folder: Path, error: type[OSError] = PermissionError, code: int = 13) -> None:
         def scandir(path):
             if os.path.normcase(os.fspath(path)) == os.path.normcase(folder):
-                raise PermissionError(13, "Access is denied: C:/elsewhere/private", str(path))
+                raise error(code, "Access is denied: C:/elsewhere/private", str(path))
             return real(path)
 
         monkeypatch.setattr(os, "scandir", scandir)
 
     return lock
+
+
+def test_a_folder_the_disk_fails_to_list_says_so_too(d, work, locked):
+    locked(work / "raw", OSError, 5)
+    error = err(d.dispatch("storage.browse", scope="work", dir="raw"), "FOLDER_UNREADABLE")
+    assert "elsewhere" not in str(error)
 
 
 def test_a_folder_that_cannot_be_read_says_so_and_its_size_is_what_the_rest_takes(d, work, locked):
