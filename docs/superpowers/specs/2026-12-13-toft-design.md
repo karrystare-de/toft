@@ -3057,7 +3057,7 @@ to select which package to install")*.
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | toolkit | `toolkit` (none), `toolkit[<kit>]` (that kit's dependencies) | kits whose dependencies main lacks | list, show, bundle, verify, cache, doctor, and kits whose dependencies main has | `toolkit` | none |
-| backup | none | none | create, list, restore, prune, delete, doctor | none | none |
+| backup | none | none | create, list, restore, take_secret, prune, delete, doctor | none | none |
 | lookups | `lookups` (none): a job whose plan asks `lookups.get` gets it | none | set, get, list, remove, search, copy, doctor (grows into Dictionaries, later phase) | LookupCatalog | none |
 | pipeline | `pipeline` (pyarrow, duckdb, defusedxml) | run, as one job in its own runtime `pipeline-<name>` | run when every step can, save, load, list, show, runs, diff, rename, prepare, record_run, and the direct functions *(owner)* | PipelineCatalog | pipeline |
 | docs | `docs` (none) | none | new, add, list, show, edit, draft, save, versions, diff, kinds, set_kind, set_fields, rename, archive, unarchive, delete, restore, gc, doctor; later search, library and context | DocsCatalog; `library` | document, library_file |
@@ -6688,7 +6688,15 @@ can, otherwise in their own runtime.
   a level with the same name in another `TOFT_HOME` or on another machine (a synced folder):
   the manifest's `origin` is a digest of the machine's name and the level's folder, and
   `list` marks those `elsewhere`. When none of the newest `keep_last` is whole, the newest
-  whole one is kept too.
+  whole one is kept too. Three more are **spared, and named with why** (`BACKUP_SPARED`): one that a
+  restore still needs, one that is being made, and one dated after now. The last is of a clock that
+  was wrong: counted, ten of them would push out the one just made.
+- **A backup that a restore needs is not deleted**, by `delete` or by `prune`. While a restore
+  reads one, or reads a replaced level through, it holds `.using-<name>.lock` beside it; a restore
+  that ended before its secrets were back needs its backup until it is run again
+  (`BACKUP_NEEDED`). Options: A, `restore/lock` alone, which another `TOFT_HOME` that keeps its
+  backups in the same folder never sees; B, a lock beside the backup. **B.** Where the folder can't
+  be written to there is no lock, and nothing to delete.
 
 ### Settled when it was built (ticket 79): the restore
 

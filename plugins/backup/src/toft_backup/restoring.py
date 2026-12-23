@@ -127,7 +127,7 @@ class Restore(BackupHandler):
         classes, skips = self.classes(), self.skips()
         size = backup.manifest.bytes + level.measure(skips).bytes
         progress, unchecked = Progress(size), _unchecked(backup)
-        with level.restoring() as swap:
+        with level.restoring() as swap, level.using(backup):
             if unchecked:
                 backup = level.seal(backup)
             level.stage(swap, backup, classes, progress.add)
@@ -166,7 +166,9 @@ class Restore(BackupHandler):
         """Give the level that was set aside the hashes any backup has, now that the level is open
         again. The restore is through: what fails here is told."""
         try:
-            level.seal(level.get(aside), progress.add)
+            backup = level.get(aside)
+            with level.using(backup):
+                level.seal(backup, progress.add)
         except (HandlerError, OSError) as exc:
             why = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
             return (

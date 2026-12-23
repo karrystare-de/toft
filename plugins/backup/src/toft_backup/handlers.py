@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import asdict
+
 from toft.contracts import Issue, Status
 from toft.core.errors import HandlerError
-from toft.core.level_backup import Backup, Level
+from toft.core.level_backup import Backup, Level, Spared
 from toft.core.sizes import Progress
 from toft.dispatch import Outcome, Request
 from toft_backup.base import (
@@ -155,7 +158,8 @@ class Prune(BackupHandler):
 
     When none of those is whole, the newest whole one is kept too. The levels that restores
     replaced are never pruned, nor are backups made in another TOFT_HOME or on another
-    machine: toft backup delete NAME deletes one."""
+    machine: toft backup delete NAME deletes one. One that a restore still needs, one that is
+    being made, and one dated in the future (the clock was wrong) are spared, and named."""
 
     name = "backup.prune"
     asks_first = "The backups it deletes can't be brought back."
@@ -166,10 +170,10 @@ class Prune(BackupHandler):
     def on_handle(self, request: Request[PruneParams]) -> Outcome:
         p = request.params
         level = self.level()
-        keep, old = level.to_prune(self.config.keep_last)
+        pruning = level.to_prune(self.config.keep_last, now())
         gone: list[Backup] = []
         errors: list[Issue] = []
-        for backup in old:
+        for backup in pruning.old:
             try:
                 if not p.dry_run:
                     level.delete(backup)
@@ -180,15 +184,34 @@ class Prune(BackupHandler):
         report = {
             "dry_run": p.dry_run,
             "keep_last": self.config.keep_last,
-            "kept": [b.name for b in keep],
+            "kept": [b.name for b in pruning.keep],
+            "spared": [asdict(one) for one in pruning.spared],
             "deleted": len(gone),
             "backups": [line(b, level) for b in gone],
             **sized(sum(b.manifest.bytes for b in gone)),
             "leftovers": leftovers,
         }
         return Outcome(
-            status=Status.PARTIAL if errors else Status.SUCCESS, report=report, errors=tuple(errors)
+            status=Status.PARTIAL if errors else Status.SUCCESS,
+            report=report,
+            warnings=_spared(pruning.spared),
+            errors=tuple(errors),
         )
+
+
+def _spared(spared: Sequence[Spared]) -> tuple[Issue, ...]:
+    if not spared:
+        return ()
+    named = "; ".join(f"{one.name}: {one.why}" for one in spared[:SHOWN])
+    more = f"; and {len(spared) - SHOWN} more" if len(spared) > SHOWN else ""
+    return (
+        Issue(
+            "BACKUP_SPARED",
+            f"{len(spared)} backup(s) are neither counted nor deleted: {named}{more}",
+            "Run a restore that has not ended again, and set the computer's clock right. To delete "
+            "one that you need no more: toft backup delete NAME",
+        ),
+    )
 
 
 class Delete(BackupHandler):
@@ -204,6 +227,7 @@ class Delete(BackupHandler):
         p = request.params
         level = self.level()
         backup = level.get(p.name)
+        level.refuse_needed(backup)
         if not p.dry_run:
             level.delete(backup)
         return Outcome(report={"dry_run": p.dry_run, **line(backup, level)})

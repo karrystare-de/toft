@@ -70,7 +70,7 @@ from toft.core.level_swap import (
     settle,
     unfinished,
 )
-from toft.core.locks import drop, try_lock
+from toft.core.locks import drop, try_lock, unlock
 from toft.core.names import is_scope_name, is_segment
 from toft.core.packages import toft_version
 from toft.core.params import bind_outside_paths
@@ -80,7 +80,8 @@ from toft.core.tenant import TenantContext, toft_home
 
 MANIFEST, SECRETS, LISTING = "backup.json", "secrets.tftvault", "files.jsonl"
 SETTINGS = "settings.json"
-MAKING, DELETING, LOCK = ".making-", ".deleting-", ".lock"
+MAKING, DELETING, USING, LOCK = ".making-", ".deleting-", ".using-", ".lock"
+BEING_MADE = "it is being made now"
 FORMAT, SCHEMA = "toft-backup", 1
 MANIFEST_MAX = 8 * 1024 * 1024  # bytes; a manifest names scopes and profiles, never files
 SECRETS_MAX = 64 * 1024 * 1024  # more than the vault takes back
@@ -271,6 +272,24 @@ class Unreadable:
 
 
 @dataclass(frozen=True)
+class Spared:
+    """A backup that is not deleted though it is old, and why."""
+
+    name: str
+    why: str
+
+
+@dataclass(frozen=True)
+class Pruning:
+    """What pruning does to the backups a level made: those it keeps as the newest, the older ones
+    it deletes, and those it spares for another reason."""
+
+    keep: list[Backup]
+    old: list[Backup]
+    spared: list[Spared]
+
+
+@dataclass(frozen=True)
 class Measured:
     """What a backup made now would hold."""
 
@@ -344,6 +363,8 @@ class Level:
         BACKUP_TOO_NEW; BACKUP_OF_ANOTHER_LEVEL."""
         settle(self.root)
         folder = self._folder(name)
+        if folder is None and name in self.being_made():
+            raise _in_use(BEING_MADE)
         if folder is None:
             near = did_you_mean(name, [b.name for b in self.found()[0]])
             raise HandlerError(
@@ -382,18 +403,62 @@ class Level:
         another machine, that keeps its backups in the same folder."""
         return backup.manifest.origin == self.origin
 
-    def to_prune(self, keep_last: int) -> tuple[list[Backup], list[Backup]]:
-        """The backups that pruning keeps and those it deletes: of those this level made, the
-        newest `keep_last` stay, and the newest whole one when none of them is whole. A level
-        set aside by a restore is neither."""
+    def to_prune(self, keep_last: int, moment: datetime) -> Pruning:
+        """The backups that pruning keeps and those it deletes, `moment` being now: of those this
+        level made, the newest `keep_last` stay, and the newest whole one when none of them is
+        whole. One dated later than now is of a wrong clock: it is not counted, as it would push
+        out a newer one, nor deleted. A level set aside by a restore is none of these."""
         mine = [b for b in self.found()[0] if self.is_from_here(b) and not b.manifest.replaced]
+        today = stamp(moment)
+        spared = [
+            Spared(b.name, f"it is dated {b.manifest.made_at[:10]}, which is still to come")
+            for b in mine
+            if b.manifest.made_at > today
+        ]
+        mine = [b for b in mine if b.manifest.made_at <= today]
         keep, old = mine[:keep_last], mine[keep_last:]
         if not any(b.manifest.whole for b in keep):
             whole = next((b for b in old if b.manifest.whole), None)
             if whole is not None:
                 keep.append(whole)
                 old.remove(whole)
-        return keep, old
+        needed = {b.name: why for b in old if (why := self.needed(b)) is not None}
+        spared += [Spared(name, why) for name, why in needed.items()]
+        spared += [Spared(name, BEING_MADE) for name in self.being_made()]
+        return Pruning(keep, [b for b in old if b.name not in needed], spared)
+
+    # -- who needs one -------------------------------------------------------------------------
+
+    def needed(self, backup: Backup) -> str | None:
+        """Why `backup` may not be deleted now, or None. Nothing is written to find out."""
+        if self.unfinished() == backup.name:
+            return "its restore has not put every secret and setting back yet"
+        if _held(_beside(backup.folder, USING)):
+            return "a restore reads it now, or another call deletes it"
+        return None
+
+    def being_made(self) -> list[str]:
+        """The names of this level's backups that are being made just now."""
+        own = re.compile(rf"{re.escape(MAKING)}({re.escape(self.name)}-{_TIME}(-\d{{1,4}})?)")
+        making = [m for n in _folders(self.place) if (m := own.fullmatch(n))]
+        return [m[1] for m in making if _held(self.place / f"{m[0]}{LOCK}")]
+
+    @contextlib.contextmanager
+    def using(self, backup: Backup) -> Iterator[None]:
+        """Let nobody delete `backup` for the `with` block, on this machine or on another that has
+        the folder too, as far as its locks go there. BACKUP_IN_USE while another call uses it."""
+        path = _beside(backup.folder, USING)
+        try:
+            lock = try_lock(path)
+        except OSError:  # a folder that can't be written to: nothing is deleted from it either
+            yield
+            return
+        if lock is None:
+            raise _in_use("a restore reads it now, or another call deletes it")
+        try:
+            yield
+        finally:
+            drop(lock, path)
 
     # -- making ------------------------------------------------------------------------------
 
@@ -604,29 +669,53 @@ class Level:
     # -- deleting ------------------------------------------------------------------------------
 
     def delete(self, backup: Backup) -> None:
-        """Delete `backup`. BACKUP_IN_USE, and all of it stays, when a program has a file of it
-        open; a kill half way leaves nothing with a backup's name."""
+        """Delete `backup`. BACKUP_NEEDED, or BACKUP_IN_USE, and all of it stays, when a restore
+        still needs it or a program has a file of it open; a kill half way leaves nothing with a
+        backup's name."""
+        self.refuse_needed(backup)
         going = backup.folder.with_name(f"{DELETING}{backup.name}")
-        remove_folder(going)
-        try:
-            rename_folder(backup.folder, going)
-        except OSError as exc:
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "BACKUP_IN_USE",
-                f"the backup can't be deleted ({type(exc).__name__}): a program has it open, or "
-                "the folder is read-only",
-                "Close what works in the backup's folder, then try again.",
-            ) from None
-        remove_folder(going)
+        with self.using(backup):
+            remove_folder(going)
+            try:
+                rename_folder(backup.folder, going)
+            except OSError as exc:
+                raise _in_use(
+                    f"it can't be deleted ({type(exc).__name__}): a program has it open, or the "
+                    "folder is read-only"
+                ) from None
+            remove_folder(going)
+
+    def refuse_needed(self, backup: Backup) -> None:
+        """BACKUP_NEEDED or BACKUP_IN_USE when `backup` may not be deleted now."""
+        if (why := self.needed(backup)) is None:
+            return
+        if self.unfinished() != backup.name:
+            raise _in_use(why)
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "BACKUP_NEEDED",
+            f"the backup is still needed: {why}",
+            f"Run it again, which puts them back: toft backup restore {backup.name}. Then the "
+            "backup can be deleted.",
+        )
 
     def leftovers(self) -> list[str]:
         """What killed processes left of this level's backups, half made or half deleted."""
         return [folder.name for folder, _ in self._dead(remove=False)]
 
     def clear_leftovers(self) -> list[str]:
-        """Remove what killed processes left; the names of what went."""
-        return [folder.name for folder, gone in self._dead(remove=True) if gone]
+        """Remove what killed processes left; the names of what went. The files of their locks go
+        too, unnamed: they hold nothing."""
+        gone = [folder.name for folder, gone in self._dead(remove=True) if gone]
+        name = rf"{re.escape(self.name)}-{_TIME}(-replaced)?(-\d{{1,4}})?"
+        own = re.compile(rf"({re.escape(MAKING)}|{re.escape(USING)}){name}{re.escape(LOCK)}")
+        for parent in (self.place, self.root / REPLACED):
+            for path in parent.glob(f".*{LOCK}") if parent.is_dir() else ():
+                if own.fullmatch(path.name):
+                    with contextlib.suppress(OSError):  # held, or not ours to remove
+                        if (lock := try_lock(path, denied_s=0)) is not None:
+                            drop(lock, path)
+        return gone
 
     def _dead(self, *, remove: bool) -> Iterator[tuple[Path, bool]]:
         """Each folder nobody works on any more, and whether it went. One that is being made
@@ -635,7 +724,7 @@ class Level:
             rf"({re.escape(MAKING)}|{re.escape(DELETING)}){re.escape(self.name)}-{_TIME}"
             r"(-replaced)?(-\d{1,4})?"
         )
-        for parent in (self.place, self.root / "replaced"):
+        for parent in (self.place, self.root / REPLACED):
             for name in _folders(parent):
                 if not own.fullmatch(name):
                     continue
@@ -676,6 +765,35 @@ def _read(backup: Backup, file: str, digest: str, most: int, what: str) -> bytes
     if hashlib.sha256(data).hexdigest() != digest:
         raise damaged(f"its {what} are not the ones that were backed up")
     return data
+
+
+def _beside(folder: Path, kind: str) -> Path:
+    """The lock file of a backup's folder, beside it."""
+    return folder.with_name(f"{kind}{folder.name}{LOCK}")
+
+
+def _held(path: Path) -> bool:
+    """Whether someone holds the lock at `path`; no lock file is made to find out."""
+    if not os.path.lexists(path):
+        return False
+    try:
+        lock = try_lock(path, denied_s=0)
+    except OSError:
+        return False
+    if lock is None:
+        return True
+    unlock(lock)
+    return False
+
+
+def _in_use(why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "BACKUP_IN_USE",
+        f"the backup is in use: {why}",
+        "Wait for the other toft call to end, or close what works in the backup's folder, then "
+        "try again.",
+    )
 
 
 def _refuse_no_room(place: Path, size: int, what: str, where: str) -> None:

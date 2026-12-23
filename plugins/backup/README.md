@@ -133,7 +133,9 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |
 | `SECRET_KEPT` | The keyring has another secret for the profile, and no copy of it: it stays. The hint has the command that takes the backup's. |
-| `BACKUP_IN_USE` | A program has a file of the backup open: close it, then delete again. |
+| `BACKUP_IN_USE` | A program has a file of the backup open, or another toft call makes, restores or deletes it: wait for it, or close the program, then try again. |
+| `BACKUP_NEEDED` | The restore of this backup ended before every secret was back: run it again, then delete the backup. |
+| `BACKUP_SPARED` | `prune` left a backup that a restore needs, that is being made, or that is dated in the future, as a wrong clock dated it. `toft backup delete NAME` deletes one of the last kind. |
 | `CATALOG_OF_NO_MODULE` | The backup has a plugin's catalog, and the plugin isn't installed. It is back; install the plugin to use it. |
 
 - `src/toft_backup/`: `handlers.py` (create, list, prune, delete), `restoring.py`,
