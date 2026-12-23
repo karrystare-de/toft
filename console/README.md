@@ -28,6 +28,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
 | `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `load.ts` does that. `exact.ts`: a text in, and the same one out. `links.ts`: where a `[[link]]` is, and following one; what it names is the server's to say. `sections.ts`: where a section starts. `language`: Markdown (`look.ts`) or SQL (`sql.ts`). |
 | `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
+| `src/screens/documents/open.ts` | `useDocument`: a document that a page has open, with its keeper, and what the page says when it was changed elsewhere. The document's page and the daily log use it. |
 | `src/screens/documents/fresh.ts` | What a document's page opens with: the cursor in a new one's text, or at a section. In the page's memory, for once: a heading is never in an address. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. `SqlEditor`: SQL to read and to edit. `DataGrid`: rows of data by the thousand, with the arrows, of which only what is in sight is drawn (`src/grid.ts`). `DiffTable`: what changed between two texts, by line. `KeysWhile`: the keys of a part of a page, only while it shows. |
 | `src/diff.ts` | `diffLines`: the server's diff as lines to show; `changeSaid`: `3 lines added, 1 removed`. |
@@ -171,8 +172,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
   key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
 - **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
-  (`flush`) before a change that is about the text, and have it show another one (`seen`). The one
-  change that is made in it is the new title of what it links to (`State.renames`).
+  (`flush`) before a change that is about the text, and have it show another one (`seen`). Only
+  toft's own changes are made in it: the new title of what it links to (`State.renames`), and the
+  lines that are carried over into a daily log (`State.carries`).
 - **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
   and over the page (`in-box`) for a run again. There is no second one. What a call is made again
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
