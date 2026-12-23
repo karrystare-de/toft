@@ -204,19 +204,22 @@ def _again(error: Issue) -> Issue:
 
 def _taken_off(count: int, undo: str | None) -> tuple[Issue, ...]:
     """PROMOTE_WORDS_TAKEN_OFF: today's promote word list has `count` words that the backup's has
-    not. `undo` has today's list back, once it is restored."""
+    not. `undo` is the command that has today's list back; None before the restore."""
     if not count:
         return ()
-    return (
-        Issue(
-            "PROMOTE_WORDS_TAKEN_OFF",
+    if undo is None:
+        message = (
+            f"{count} word(s) of today's promote word list are not in the backup's, so once it is "
+            "restored promote looks for them no more"
+        )
+        hint = "For an hour after it today's list can be had back: the restore gives the command."
+    else:
+        message = (
             f"{count} word(s) of the promote word list as it was before the restore are not in the "
-            "backup's, so promote looks for them no more",
-            f"To have that list back, within an hour: {undo}"
-            if undo
-            else "The restore's own warning says how to have that list back, for an hour after it.",
-        ),
-    )
+            "backup's, so promote looks for them no more"
+        )
+        hint = f"To have that list back, within an hour: {undo}"
+    return (Issue("PROMOTE_WORDS_TAKEN_OFF", message, hint),)
 
 
 def _unread(names: Sequence[str]) -> tuple[Issue, ...]:

@@ -71,6 +71,7 @@ def test_a_restore_brings_the_words_back_and_says_how_many_go(filled, name):
     assert ok(would)["holds"]["settings"] == {"promote_words": 2}
     (warning,) = would.warnings
     assert warning.code == "PROMOTE_WORDS_TAKEN_OFF" and warning.message.startswith("2 ")
+    assert "once it is restored" in warning.message  # it is not yet
     assert words(filled) == NOW
 
     done = restore(filled, name)
