@@ -14,6 +14,7 @@ which may open the run's files."""
 
 from __future__ import annotations
 
+import itertools
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
@@ -42,6 +43,11 @@ _AS_PARQUET = "(FORMAT parquet, ROW_GROUP_SIZE_BYTES '16MiB')"
 _WORK = "sql"  # a folder of the run's own for a step's spill files; no step's file is called so
 
 
+# How DuckDB says that it could not delete a spill file it was done with. On Windows a file that
+# another program holds open (a virus scanner, a backup) can't be deleted, and DuckDB then fails
+# the query, though it needs nothing of that file
+_HELD = "IO Error: Failed to delete file"
+_TRIES = 3  # for a step whose query failed so: it only reads, and its scanner has moved on
 MORE_MEMORY = (
     "The step's DuckDB ran out of memory, or the disk with the run's temp folder is full. Read "
     "fewer or narrower columns before this step, or give it more memory or fewer threads, as "
@@ -106,11 +112,17 @@ class StepFiles:
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
         bound = {name: values[name] for name in query.values}
-        with closing(self._alone([*sources.values(), target])) as con:
-            for step, source in sources.items():
-                ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
-            columns_of(con, query.sql, bound)
-            _, copied = ran(con, copy, bound)
+        for tried in itertools.count(1):
+            with closing(self._alone([*sources.values(), target])) as con:
+                for step, source in sources.items():
+                    ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
+                columns_of(con, query.sql, bound)
+                try:
+                    _, copied = ran(con, copy, bound)
+                    break
+                except HandlerError as exc:
+                    if exc.code != "SPILL_FILE_IN_USE" or tried == _TRIES:
+                        raise
         return int(copied[0][0])
 
     def show(self, step: str, file: str) -> dict[str, str]:
@@ -197,6 +209,14 @@ def ran(
         cursor = con.execute(sql, dict(bound))
         return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
+        if isinstance(exc, duckdb.IOException) and str(exc).startswith(_HELD):
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "SPILL_FILE_IN_USE",
+                "another program held one of DuckDB's temp files open, so the query was stopped",
+                "Run the pipeline again. If it goes on, have your virus scanner or backup program "
+                "leave out toft's temp folder (TOFT_HOME, tenants/<tenant>/temp).",
+            ) from None
         error = sql_error(exc, sql, bound.values())
         if isinstance(exc, duckdb.OutOfMemoryException):
             error.hint = MORE_MEMORY

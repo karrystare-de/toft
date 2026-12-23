@@ -268,6 +268,46 @@ def test_a_sort_that_does_not_fit_in_memory_spills_into_the_run_s_scope(lakes, m
     assert nothing_left(lakes)
 
 
+class HeldSpill:
+    """A DuckDB whose first `times` queries that write a file fail as they do on Windows while
+    another program, such as a virus scanner, holds one of its spill files open."""
+
+    left = 0
+
+    def __init__(self, real: Any) -> None:
+        self.real = real
+
+    def execute(self, sql: str, *more: Any) -> Any:
+        if sql.startswith("COPY") and HeldSpill.left:
+            HeldSpill.left -= 1
+            raise duckdb.IOException(
+                f'IO Error: Failed to delete file "C:\\{MARKER}\\duckdb_temp_1.tmp": The process '
+                "cannot access the file because it is being used by another process."
+            )
+        return self.real.execute(sql, *more)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+
+@pytest.mark.parametrize("times", [2, 3])
+def test_a_spill_file_another_program_holds_open_is_tried_again(lakes, monkeypatch, times):
+    """DuckDB fails the whole query when it can't delete one. The step only reads, so it is run
+    again, twice at most."""
+    real, HeldSpill.left = duckdb.connect, times
+    with monkeypatch.context() as patched:
+        patched.setattr(duckdb, "connect", lambda config: HeldSpill(real(config=config)))
+        res = run(lakes, LAKE, ("filter", {"expr": "id > 1"}), write("sales.a"))
+    assert HeldSpill.left == 0 and nothing_left(lakes)
+    if times == 2:
+        ok(res)
+        assert ids(lakes, "sales.a") == [2, 3, 4, 5]
+        return
+    error = refused(res, "SPILL_FILE_IN_USE")
+    assert "another program" in error.message and "Run the pipeline again" in error.hint
+    assert MARKER not in json.dumps(res.to_dict())
+
+
 def test_a_step_whose_file_cannot_be_written(lakes):
     """As a full disk would do: DuckDB's own words hold the path, and are not kept."""
     Look.act = lambda folder: (folder / "s3.parquet").mkdir()

@@ -491,6 +491,10 @@ don't compress: those that do hold less, and say little. Each line is three runs
   and passed with one.
 - **When it isn't enough** the step fails with `SQL_ERROR` and a hint to read fewer or narrower
   columns, to raise `memory_bytes` or to lower `threads`.
+- **What memory does not hold goes to files** in the run's temp folder. On Windows another
+  program can hold one open as DuckDB deletes it, a virus scanner for one, and DuckDB then fails
+  the query. The step is run again, twice at most; after that it is `SPILL_FILE_IN_USE`. Have
+  the scanner leave out toft's temp folder.
 - **Reads and writes don't use DuckDB**, so `memory_bytes` doesn't cap them. A lake read scans
   some 32 MiB of the table at a time, two at once, and hands on 10,000 rows (dataset's
   `fetch_size`); a write takes pieces of some 16 MiB, and of 5,000 rows at least. With rows of
