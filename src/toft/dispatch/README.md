@@ -135,6 +135,7 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`:
 | `name`, `config_cls`, `handlers` | The module's name, its `ModuleConfig` class and its handler classes. |
 | `owns_scope`, `scope` | Whether it owns a scope, and the scope's top-level name: its own name unless set (`notebooks` for `notebook`). |
 | `artifact_types` | The artifact types it registers. |
+| `shared_names` | Those of its artifact types whose active artifacts may share a name (`task`); every other artifact's name is its type's once. |
 | `connector_configs` | Platform to `ConnectorConfig` class; the plugin that holds a platform owns its feature, and no second module may name it (`PLATFORM_EXISTS`). |
 | `run_store` | Set by the module that keeps run history (`runs`): its tenant and its config to its `RunStore`. |
 | `executor` | Set by the one module that runs runtime operations (`runtimes`): its context to the `Executor`. |

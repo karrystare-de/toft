@@ -235,19 +235,7 @@ def resolve(cat: ArtifactCatalog | None, ref: str, *, level: str = "") -> Artifa
     if len(rows) == 1:
         return rows[0]
     if rows:
-        listed = ", ".join(f"{level}{r.id} ({r.type} {level}{r.name})" for r in rows[:5])
-        same_name = len({r.name_key for r in rows}) == 1
-        how = (
-            "Pass its id, or its type and name: --type TYPE --name NAME (toft artifacts get)"
-            if same_name
-            else "Type more of the id"
-        )
-        raise HandlerError(
-            ErrorCategory.INVALID_INPUT,
-            "ARTIFACT_ID_AMBIGUOUS",
-            f"several artifacts match {shown(level + key)}",
-            f"{how}; it matches {listed}.",
-        )
+        raise ambiguous(rows, level + key, level=level)
     near = did_you_mean(key, cat.names() if cat is not None else [])
     where = "personal" if level else "here"
     raise HandlerError(
@@ -255,4 +243,21 @@ def resolve(cat: ArtifactCatalog | None, ref: str, *, level: str = "") -> Artifa
         "ARTIFACT_NOT_FOUND",
         f"no artifact {shown(level + key)} {where}",
         f"{near} Find them: toft artifacts find".lstrip() + (" --name personal:" if level else ""),
+    )
+
+
+def ambiguous(rows: list[ArtifactRow], ref: str, *, level: str = "") -> HandlerError:
+    """ARTIFACT_ID_AMBIGUOUS: `ref` names each of `rows`, and what tells them apart."""
+    if len({r.name_key for r in rows}) > 1:
+        how = "Type more of the id"
+    elif len({r.type for r in rows}) == len(rows):
+        how = "Pass its id, or its type and name: --type TYPE --name NAME (toft artifacts get)"
+    else:
+        how = "Pass its id"
+    listed = ", ".join(f"{level}{r.id} ({r.type} {level}{r.name})" for r in rows[:5])
+    return HandlerError(
+        ErrorCategory.INVALID_INPUT,
+        "ARTIFACT_ID_AMBIGUOUS",
+        f"several artifacts match {shown(ref)}",
+        f"{how}; it matches {listed}.",
     )

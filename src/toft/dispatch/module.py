@@ -73,6 +73,9 @@ class ModuleSpec:
     owns_scope: bool = False
     scope: str | None = None  # its scope's top-level name when owns_scope; None: its name
     artifact_types: tuple[str, ...] = ()
+    # those of them whose active artifacts may share a name, as a task's title does; an
+    # artifact of any other type has its name alone
+    shared_names: tuple[str, ...] = ()
     # platform -> its engine's config; the plugin that holds a platform owns its feature
     connector_configs: Mapping[str, type[ConnectorConfig]] = MappingProxyType({})
     # the module that keeps run history (runs): its tenant and its config -> its RunStore

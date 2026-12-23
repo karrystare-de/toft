@@ -44,7 +44,7 @@ Every command takes `--json`, and the shell completes artifact names (Tab after
 | `type` | One of the types its module declares (`ModuleSpec.artifact_types`); `toft artifacts types` lists them. Storage's are `scope`, `project` and `lake`. |
 | `kind` | What its module calls it within its type, if anything: a document's `note` or `design`. Only its module sets it, when it registers it or later. |
 | `module` | The module that registered it: its owner. |
-| `name` | Unique per type among active artifacts, in any case and Unicode form: kept in NFC and compared casefolded, so `Report` and `report` are one name, and so are `Straße` and `STRASSE`. An archived one frees its name. |
+| `name` | Unique per type among active artifacts, in any case and Unicode form: kept in NFC and compared casefolded, so `Report` and `report` are one name, and so are `Straße` and `STRASSE`. An archived one frees its name. A type whose module lets its artifacts share names (`ModuleSpec.shared_names`: a task's title, which comes back each week) has no such rule. |
 | `made_in` | `main`, or the project scope it was made in: kept by the project's id and shown by its name now, so renaming the project never leaves it stale. |
 | `description`, `tags` | Text anyone at the level sets: `describe`, `tag`, `untag`. A tag may nest (`oracle/performance`); `find --tags oracle` finds it too. |
 | `classification` | How sensitive its data is; only its module sets it. |
@@ -54,7 +54,8 @@ Every command takes `--json`, and the shell completes artifact names (Tab after
 | `created_at`, `updated_at` | In UTC. `find` lists the newest change first. |
 
 Only its module **registers, updates, renames, removes or classifies** an artifact (a child
-call from that module; `update` gives it another kind, or says that what it stands for changed);
+call from that module; `update` gives it another kind, or says that what it stands for changed,
+and `touch` says so of several at once);
 anyone else is `NOT_OWNER`, with the module's commands in the hint.
 Everything else is open to anyone at the level. A module that finds its artifact by name and
 then renames it passes that name as `expected`: when another call renamed the artifact
@@ -78,7 +79,8 @@ filter are kept there as their length only (`<12 not recorded>`).
 
 A field that takes an artifact takes its id, the first characters of its id (in any case), or
 its name when that is unique; `get --type TYPE --name NAME` names one by both. Several matches
-are `ARTIFACT_ID_AMBIGUOUS`, with the matches in the hint; none is `ARTIFACT_NOT_FOUND`, with
+are `ARTIFACT_ID_AMBIGUOUS`, with the matches in the hint, `get` by type and name too when several
+active artifacts share it; none is `ARTIFACT_NOT_FOUND`, with
 the closest name.
 
 ```sh
@@ -360,7 +362,7 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 
 | Code | When |
 |---|---|
-| `NOT_OWNER` | `register`, `update`, `rename`, `remove` or `set_classification` from anyone but the artifact's module. |
+| `NOT_OWNER` | `register`, `update`, `touch`, `rename`, `remove` or `set_classification` from anyone but the artifact's module. |
 | `ARTIFACT_EXISTS` | An active artifact of that type has the name; the hint names it. |
 | `ARTIFACT_RENAMED` | `rename` of an artifact that has another name by now than the one `expected`. |
 | `ARTIFACT_NOT_FOUND`, `ARTIFACT_ID_AMBIGUOUS` | No artifact, or several, match; the hint has the closest name or the matches. |

@@ -56,6 +56,12 @@ def personal_part(ref: str) -> str | None:
     return ref[len(PREFIX) :] if ref.startswith(PREFIX) else None
 
 
+def own_part(ref: str) -> str:
+    """`ref` as its own level names it: without `personal:`."""
+    part = personal_part(ref)
+    return ref if part is None else part
+
+
 @dataclass(frozen=True)
 class LevelName:
     """The name of a module's thing (a lookup, a pipeline) as a call gives it: its name in its

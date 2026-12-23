@@ -553,6 +553,13 @@ toft code a module or plugin may import.
   - `TenantCatalog` holds the global list.
 - **`toft.core.ids`:** `new_id() -> str`, a 26-character time-ordered ULID from `os.urandom`
   and the clock.
+- **Shared by docs, work and the schedule** *(ticket 57)*:
+  - **`toft.core.titles`:** the rule for what the owner calls a document or a task
+    (`checked_title`), and the title that may be meant (`closest`).
+  - **`toft.core.days`:** a day as a person types it (`parse_day`: `24 Dec`, `fri`, `tomorrow`,
+    `next week`, `2026-12-24`), the same in the CLI and the console. Its caller says which day
+    today is: the computer's own.
+  - **`toft.core.repeats`:** a repeat rule (`parse_repeat`, `Repeat`; see "Repeat rules").
 - **Shared by dataset and pipeline** *(owner)*, built in Phase 6 and ported from the old code.
   They are pure Python and import no driver. Both plugins import them from core, which the
   import boundary allows; neither imports the other.
@@ -712,7 +719,8 @@ Every module and plugin exports `MODULE = ModuleSpec(...)`, with:
 - `owns_scope` and `scope` (its scope's top-level name, by default its name; `notebooks` for
   `notebook`). A scope at or under `runtimes` is refused (`MODULE_SCOPE_RESERVED`): that
   folder only groups the runtimes and the store;
-- `artifact_types`: the artifact types it registers;
+- `artifact_types`: the artifact types it registers, and `shared_names`: those of them whose
+  active artifacts may share a name *(ticket 57)*;
 - `connector_configs`: platform → `ConnectorConfig` class. The plugin whose `connector_configs`
   contains a platform owns that platform's feature;
 - `run_store`: set by the module that keeps run history (`runs`); the session injects it;
@@ -1444,7 +1452,12 @@ after it.
     while the item waits in the inbox), created_at, updated_at;
   - **Names** are kept in NFC, as scope names are, and are unique per type among active
     artifacts by their `casefold()`: `Report` and `report` are one name, and so are NFC and
-    NFD `café` *(call)*;
+    NFD `café` *(call)*. A module can let the artifacts of a type share names
+    (`ModuleSpec.shared_names`) *(call, ticket 57)*: a task that repeats has one title each
+    week, and two tasks may each have a subtask "Test it". Such an artifact is named by its id;
+    its name does where one active artifact has it, and is `ARTIFACT_ID_AMBIGUOUS` with a list
+    of them where several do. Numbering the names apart was refused: the owner would read
+    "Test it (7)";
   - **`links`:** id, source_id, type, target, created_at, written_by (`owner` or the module
     that wrote it);
   - **`views`:** saved views (a name, a filter, columns and a sort), pins and recent items,
@@ -6832,7 +6845,12 @@ Writing the tickets raised these questions; the owner accepted each answer.
   chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target
   never breaks it; the text shows the new name the next time the document is opened.
 - **Repeat rules** use the iCalendar `RRULE` subset: daily, weekly on given days, monthly on a
-  day of the month, yearly, each with an optional end. Completing a repeating task creates the
+  day of the month, yearly, each with an optional end. *(ticket 57)* The parts are `FREQ`,
+  `BYDAY`, `BYMONTHDAY` (one day; -1 is the last), `BYMONTH`, `UNTIL` (a day) and `COUNT`; any
+  other is refused, `INTERVAL` with why. As iCalendar has it, a day the month has not got is
+  passed over (the 31st falls seven times a year, 29 February on leap years), and the first date
+  always counts. What a rule leaves open (`FREQ=MONTHLY`) is taken from its first date when it is
+  kept, so moving one date by hand never moves those after it. Completing a repeating task creates the
   next one; the done one stays done.
 - **Statuses.** An initiative is `active`, `paused`, `done` or `dropped`. A decision record is
   `proposed`, `accepted`, `superseded` or `rejected`.

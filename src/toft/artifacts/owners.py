@@ -1,6 +1,6 @@
-"""The operations only an artifact's module runs: `register`, `update`, `rename`, `remove` and
-`set_classification` (a child call from that module; anyone else is NOT_OWNER). They are
-hidden, as a person makes an artifact through its module's own commands."""
+"""The operations only an artifact's module runs: `register`, `update`, `touch`, `rename`,
+`remove` and `set_classification` (a child call from that module; anyone else is NOT_OWNER). They
+are hidden, as a person makes an artifact through its module's own commands."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
 from toft.core.params import Params
-from toft.dispatch import Request
+from toft.dispatch import ModuleSpec, Request
 
 # The one module that registers an artifact under an id it gives (the design: a scope's
 # artifact has the scope's id); any other gets a new one.
@@ -26,7 +26,12 @@ RENAMED = "ARTIFACT_RENAMED"
 @dataclass(frozen=True, kw_only=True)
 class RegisterParams(Params):
     type: str = field(metadata={"help": "One of the calling module's artifact types."})
-    name: str = field(metadata={"help": "Unique per type among active artifacts, in any case."})
+    name: str = field(
+        metadata={
+            "help": "Unique per type among active artifacts, in any case, unless the module's "
+            "spec lets that type share names."
+        }
+    )
     kind: str | None = field(
         default=None,
         metadata={"help": "What it is within its type, as the module names it (design)."},
@@ -54,6 +59,11 @@ class RegisterParams(Params):
 @dataclass(frozen=True, kw_only=True)
 class IdParams(Params):
     id: str = field(metadata=ID)
+
+
+@dataclass(frozen=True, kw_only=True)
+class IdsParams(Params):
+    ids: list[str] = field(metadata={"help": "The artifacts' ids."})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -97,7 +107,7 @@ class Register(ArtifactsHandler):
                 "Make it with its module's operation (e.g. toft storage create NAME); tags, "
                 "descriptions, status and links are open to everyone.",
             )
-        self.refuse_type(r.caller, p.type)
+        spec = self.spec_of(r.caller, p.type)
         if p.id and r.caller != ID_GIVER:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
@@ -115,7 +125,8 @@ class Register(ArtifactsHandler):
             tags=tuple(fields.tags(p.tags)) if p.tags is not None else (),
             classification=p.classification, status="archived" if archived else "active",
             superseded_by=None, archived_because="chosen" if archived else None, stage=p.stage,
-            prior_stage=None, unsorted=p.unsorted, created_at=at, updated_at=at,
+            prior_stage=None, unsorted=p.unsorted, shared_name=p.type in spec.shared_names,
+            created_at=at, updated_at=at,
         )  # fmt: skip
         cat = self.catalog(levels)
         if p.id and (there := cat.artifact(p.id)) is not None:
@@ -129,15 +140,17 @@ class Register(ArtifactsHandler):
             raise exists_error(cat, row.type, row.name) from None
         return {"id": row.id, "type": row.type, "name": row.name}
 
-    def refuse_type(self, module: str, type_: str) -> None:
+    def spec_of(self, module: str, type_: str) -> ModuleSpec:
+        """The calling module's own spec, once it says that `type_` is one of its types."""
         spec = next((m for m in self.context.dispatcher.modules() if m.name == module), None)
         types = spec.artifact_types if spec is not None else ()
-        if type_ not in types:
+        if spec is None or type_ not in types:
             raise fields.invalid(
                 f"the {module} module registers no artifact type {fields.shown(type_)}",
                 f"{did_you_mean(type_, types)} Its types: "
                 f"{', '.join(types) or '(none: set ModuleSpec.artifact_types)'}.".lstrip(),
             )
+        return spec
 
     def made_in(self, made_in: str) -> str:
         """`main`, or the id of the project scope named `made_in` (storage tells), whose
@@ -166,6 +179,27 @@ class Update(ArtifactsHandler):
         kind = row.kind if p.kind is None else fields.kind(p.kind)
         change(self.catalog(levels), row, kind=kind)  # which notes when it changed
         return {"id": row.id, "kind": kind}
+
+
+class Touch(ArtifactsHandler):
+    """Say that what several artifacts stand for changed: `update` of each at once (their module
+    only)."""
+
+    name = "artifacts.touch"
+    params_cls = IdsParams
+    hidden = True
+    history_keys = ("touched",)
+    touches = False
+
+    def run(self, levels: Levels, p: IdsParams, r: Request) -> Report:
+        found = [self.changeable(levels, id_).row for id_ in dict.fromkeys(p.ids)]
+        for row in found:
+            owned(row, r.caller)
+        cat = self.catalog(levels)
+        with cat.transaction():
+            for row in found:
+                change(cat, row, kind=row.kind)  # which notes when it changed
+        return {"touched": len(found)}
 
 
 class Rename(ArtifactsHandler):
@@ -229,4 +263,4 @@ class SetClassification(ArtifactsHandler):
         return {"id": row.id, "classification": p.level}
 
 
-HANDLERS = (Register, Update, Rename, Remove, SetClassification)
+HANDLERS = (Register, Update, Touch, Rename, Remove, SetClassification)

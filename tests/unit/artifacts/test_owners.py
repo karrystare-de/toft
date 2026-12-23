@@ -78,6 +78,7 @@ def test_owner_only_operations_are_refused_for_anyone_but_its_module(s):
         ("artifacts.remove", {"id": a}),
         ("artifacts.set_classification", {"id": a, "level": "public"}),
         ("artifacts.update", {"id": a, "kind": "design"}),
+        ("artifacts.touch", {"ids": [a]}),
     ):
         err(s.dispatch(op, **args), "NOT_OWNER")  # the owner, at the top level
         e = err(as_(s, "other", op, **args), "NOT_OWNER")  # another module
@@ -98,6 +99,18 @@ def test_a_module_says_that_what_its_artifact_stands_for_changed(s):
     assert ok(as_(s, "maker", "artifacts.update", id=b, kind="design"))["kind"] == "design"
     assert first() == "b"
     assert ok(s.dispatch("artifacts.get", id=b))["kind"] == "design"
+
+
+def test_a_module_says_so_of_several_at_once_or_of_none(s):
+    a, b, c = reg(s, "a", kind="note"), reg(s, "b"), reg(s, "c")
+    names = lambda: [r["name"] for r in ok(s.dispatch("artifacts.find"))["artifacts"]]  # noqa: E731
+    assert ok(as_(s, "maker", "artifacts.touch", ids=[a, b, a])) == {"touched": 2}
+    assert sorted(names()[:2]) == ["a", "b"] and names()[2] == "c"
+    assert ok(s.dispatch("artifacts.get", id=a))["kind"] == "note"
+    ok(as_(s, "maker", "artifacts.touch", ids=[c]))
+    gone = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    err(as_(s, "maker", "artifacts.touch", ids=[a, gone]), "ARTIFACT_NOT_FOUND")
+    assert names()[0] == "c"
 
 
 def test_a_module_registers_only_its_own_types(s):

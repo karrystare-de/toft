@@ -21,11 +21,12 @@ from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import from_tenant, personal_part, refuse_change
 from toft.core.search import check_limit
+from toft.core.titles import checked_title
 from toft.dispatch import Outcome, Request
 from toft_docs import outside
 from toft_docs.base import DocsChange, DocsRead
 from toft_docs.catalog import DocsCatalog
-from toft_docs.documents import Document, Documents, checked_title, rename, restore_by
+from toft_docs.documents import EXAMPLE, Document, Documents, rename, restore_by
 from toft_docs.kinds import KINDS, STAGE, kind_named
 from toft_docs.listing import LINE, listed
 from toft_docs.making import NewDocument, make
@@ -97,7 +98,7 @@ class Add(DocsChange):
         kind = kind_named(p.kind)
         documents.unsaid(p.file.name, stem(p.file.name))
         title = (
-            checked_title(stem(p.file.name))
+            checked_title(stem(p.file.name), "title", EXAMPLE)
             if p.title is None
             else documents.new_title(p.title, self.name)
         )
