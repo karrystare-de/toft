@@ -118,7 +118,8 @@ class Held:
         return self.cursors.of(level, id_).told(have)
 
     def when(self, id_: str, state: str, have: int = 0) -> dict[str, Any]:
-        return until(lambda: (now := self.at(id_, have))["state"] == state and now)
+        cursor = self.cursors.of("acme", id_)  # once: with a short limit it is soon forgotten
+        return until(lambda: (now := cursor.told(have))["state"] == state and now)
 
 
 @pytest.fixture
