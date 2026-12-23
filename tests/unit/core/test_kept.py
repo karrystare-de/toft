@@ -4,6 +4,7 @@ too; a value it did not keep whole is never given back as if it had."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -108,7 +109,14 @@ def test_a_bound_value_quoted_in_the_sql_changes_the_sql_too():
 def test_nothing_and_what_says_nothing_are_no_dropped_values(given):
     kept = read_back(Call, record(**given))
     assert kept.dropped == {}
-    assert parse(Call, kept.params) == parse(Call, {"name": "orders", **given})
+    # history hides the home a path is in as `~`, which every path param takes back
+    again, first = parse(Call, kept.params), parse(Call, {"name": "orders", **given})
+    if first.file is not None:
+        again, first = (
+            dataclasses.replace(c, file=OutsidePath(Path(c.file.given).expanduser()))
+            for c in (again, first)
+        )
+    assert again == first
 
 
 def test_a_record_of_an_older_toft_which_hid_that_nothing_was_given_drops_it():

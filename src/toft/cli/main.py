@@ -25,6 +25,7 @@ from toft import modules
 from toft.api import command_groups
 from toft.cli.commands import TOP_COMMANDS, top_command
 from toft.cli.complete import LazyRunner, NameFinder, complete
+from toft.cli.escaped import ESCAPED, unescaped
 from toft.cli.flags import (
     GLOBALS,
     HELP,
@@ -305,6 +306,12 @@ def _fill(op: argparse.ArgumentParser, info: OperationInfo, *, nested: bool = Tr
 def build_parser(ops: list[OperationInfo]) -> Parser:
     parser = Parser(prog="toft", description="toft: a personal data engineering workbench.")
     parser.add_argument(VERSION, action="store_true", help="print toft's version and exit")
+    parser.add_argument(  # `main` reads it, before any parser: as the first word only
+        ESCAPED,
+        action="store_true",
+        help="as the first word: read \\n, \\t, \\\\, \\uXXXX and \\z (nothing) in every other "
+        "word, as a command copied from the console is written, so that no shell changes it",
+    )
     add_globals(parser, top=True)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     for group, members in sorted(command_groups(ops).items()):
@@ -700,11 +707,32 @@ def _parse(
     return args, extra
 
 
+def read_words(info: OperationInfo, words: list[str]) -> dict[str, Any] | None:
+    """The params the CLI gives `info`'s operation for the words of its command, typed as its
+    call types them; None when it refuses them. Nothing is asked and nothing runs."""
+    fields = describe(info.params_cls)
+    try:
+        args, extra = _parse(build_parser([info]), words)
+        if extra:
+            return None
+        raw = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
+        raw = _split_file_name(raw, fields)
+        parsed = parse_part(info.params_cls, raw, {f.name for f in fields}, from_cli=True)
+    except (ArgError, HandlerError):
+        return None
+    return {k: getattr(parsed, k) for k in raw}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     _escape_what_cannot_be_shown()
     if argv[:1] == ["_complete"]:
         return _complete(argv[1:])
+    if argv[:1] == [ESCAPED]:
+        try:
+            argv = unescaped(argv[1:])
+        except HandlerError as exc:
+            return render(failed_result("toft", exc), as_json=JSON.spelled in argv)
     as_json, operation = _wants_json(argv), "toft"
     on_main = threading.current_thread() is threading.main_thread()  # signal needs it
     previous = signal.signal(signal.SIGTERM, _raise_on_sigterm) if on_main else None
