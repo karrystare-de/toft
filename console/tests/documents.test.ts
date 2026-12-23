@@ -337,14 +337,20 @@ it('shows a text that was written elsewhere, and says so to one who writes', asy
   expect(posted(page, 'draft').length).toBe(1)
 })
 
-it('goes on with the same editor when its page is left and found again before all is kept', async () => {
+it.each([['the document', 0], ['the text', 1500]])('goes on with the same editor when its page is left and found again before all is kept, and %s is answered first', async (_, late) => {
   let answered = () => {}
   const isAnswered = new Promise<void>((ok) => { answered = ok })
   const answers = served()
   const taken = answers[`POST ${AT}/${ID}/draft`] as (asked: Asked) => object
-  const page = await show({ [`POST ${AT}/${ID}/draft`]: async (asked: Asked) => { await isAnswered; return taken(asked) } })
+  const said = answers[`${AT}/${ID}`] as (asked: Asked) => object
+  let isLate = false
+  const page = await show({
+    [`POST ${AT}/${ID}/draft`]: async (asked: Asked) => { await isAnswered; return taken(asked) },
+    [`${AT}/${ID}`]: async (asked: Asked) => { if (isLate) await new Promise((ok) => { window.setTimeout(ok, late) }); return said(asked) },
+  })
   await type(page, ' More.')
   await page.click(page.link('Knowledge base'))
+  isLate = true
   const [keeper] = keepers
   if (!keeper) throw new Error('it is kept already')
   const { attach } = keeper

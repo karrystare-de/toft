@@ -166,7 +166,7 @@ const size = computed(() => {
     <template v-if="keeper">
       <ApartBox v-if="keeper.state.apart" :keeper="keeper" :apart="keeper.state.apart" :to-text="() => editorBox?.focus()" />
       <UnkeptBox v-else-if="keeper.state.phase === 'failing'" :keeper="keeper" :title="title" :kind="document?.kind ?? 'note'" @dropped="letGo" />
-      <div v-if="(document && !gone) || keeper.state.phase !== 'kept'" class="document">
+      <div v-if="!gone || keeper.state.phase !== 'kept'" class="document">
         <EditorBox ref="editorBox" :key="keeper.writer" :keeper="keeper" :title="title" :read-only="!!fixed || !!gone" :first="first" />
         <aside v-if="document && !gone" class="document-panel" aria-label="Versions and links">
           <div class="segments">
