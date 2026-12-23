@@ -113,8 +113,10 @@ toft dataset restore TRASH_ID
   report as `classification_override`.
 - **Links.** A link or junction in a lake is no table (`TABLE_IS_LINK`): `tables` and SQL
   leave it out with a `TABLE_SKIPPED` warning, and the doctor names it.
-- **Errors.** deltalake's own messages never reach a result: a failed write is
-  `TABLE_NOT_WRITTEN`, naming the exception's type only.
+- **Errors.** deltalake's own messages never reach a result, as they can hold values. A failed
+  write is `TABLE_NOT_WRITTEN`, naming the exception's type, or what refused it: a rule that
+  another tool gave the table (a CHECK), or its property `delta.appendOnly`. A table whose files
+  are missing or can't be read is `TABLE_UNREADABLE`: put them back from a backup.
 - **Ctrl-C.** deltalake answers it once its write is done. So the run can be `cancelled` and its
   rows in the table: stderr, which the run's log keeps, then says `version 3 of sales.orders was
   committed before Ctrl-C was answered`. Look for that (or in `toft dataset history`) before you
@@ -169,22 +171,39 @@ merge that was cut short is safe to run again.
   `INVALID_PARAMS`. The other columns must be the table's too, as for an append.
 - **Which keys are the same.** The values as the table keeps them: text by its exact characters
   (`a`, `A` and `a ` are three), a decimal by its number, a timestamp by its moment, to the
-  microsecond. Null is a key like any other, so a new row whose key is null takes the place of
-  the table's. `NaN` is `NaN`, and `-0.0` is `0.0`.
+  microsecond. `NaN` is `NaN`, and `-0.0` is `0.0`.
+- **Null is a key like any other**, so a new row whose key is null takes the place of the
+  table's. A `MERGE` in SQL that compares keys by `=` adds it again each time instead. Leave
+  such rows out if null means "not known" in yours.
 - **A key comes once among the new rows.** Two rows with one key are `MERGE_DUPLICATE_KEYS`, and
   nothing is written. A key the *table* has twice is updated twice, and stays twice: a `unique`
   contract keeps that from happening.
 - **One merge at a time.** A merge holds the table's write lock, contract or not, so two of them
   can't both add the same new row. What takes no lock can still come between (see "Writes that
   meet").
-- **Memory and time.** Every row of a file that may hold a match is in memory at once, the wide
-  columns too, and such a file is written again whole. 100,000 rows merged into 5 million
-  (120 MiB of files) took 2.5 s and 1.2 GB; an append of them, 0.4 s and 0.13 GB. 10,000 rows
-  of 5,000 characters merged all over a table of 200,000 (1 GB of files) took 3.7 s and 2.6 GB,
-  an append 0.5 s and 0.4 GB. When the keys lay in the newest rows only, 1.3 s and 0.5 GB. So
-  count on 0.6 GB and twice what the rows of those files take unpacked, and merge into a table
-  much larger than your memory by a key that grows with time. toft sets no limit: a merge that
-  needs more memory than there is can end the process it runs in. The table stays as it was.
+- **A data file that is missing or damaged** refuses the merge (`TABLE_UNREADABLE`), a dry run
+  of it too: its rows would be lost, or added again. An append to a table with no contract reads
+  no file, so it still goes through.
+- **Memory.** toft sets no limit: a merge that needs more memory than there is can end the
+  process it runs in (the table stays as it was). Every row of a file that may hold a match can
+  be in memory at once, and so can every new row, the wide columns too. So have this much free,
+  by what the rows take unpacked:
+
+  > 0.6 GB + twice the rows of the files with a match + three times the new rows
+
+  | New rows | Table | Rows of files with a match | Peak |
+  |---|---|---|---|
+  | 0.1 GB (100,000) | 1,000 rows | next to none | 0.8 GB |
+  | 0.05 GB (10,000) | 1 GB (200,000), matches all over it | 1 GB | 2.6 GB |
+  | 0.05 GB (10,000) | the same, matches in the newest rows only | few | 0.5 GB |
+  | 0.5 GB (500,000) | 0.2 GB (200,000) | 0.2 GB | 2.0 GB |
+  | 1 GB (1 million) | 0.2 GB (200,000) | 0.2 GB | 3.6 GB |
+
+  To need less, merge the new rows in parts, one after the other: the table is the same in the
+  end, as long as no key is in two parts. And merge into a table much larger than your memory by
+  a key that grows with time, so that few of its files have a match.
+- **Time.** A file with a match is written again whole. 100,000 rows merged into 5 million
+  (120 MiB of files) took 2.5 s, an append of them 0.4 s.
 - **Ctrl-C** stops a merge within a second while it tests the rows, and once deltalake is done
   while it writes. The same merge may then be run again, whatever was committed. A process that
   is killed leaves the table as it was, and at most some files no version names.
@@ -380,7 +399,7 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   writes a row: run it again. A table dropped just as a write began is `TABLE_GONE`, never
   made again.
 - **One checked write, or merge, at a time.** A second one waits up to a minute, then is
-  `TABLE_BUSY`.
+  `TABLE_BUSY`, naming the run it waited for.
 - **The locks** are files in the lake's folder, in `toft.locks/`. They end with their process,
   however that ends, so nothing is left to clean up. Leave that folder there.
 - **They follow the table.** A new alias or a renamed scope keeps them; `drop` hides them and

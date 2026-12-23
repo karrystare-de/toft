@@ -394,7 +394,8 @@ def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionRe
         ErrorCategory.EXTERNAL,
         "INTERRUPTED",
         f"the run never finished: its process was gone when session {session} was finished",
-        "It stopped part way: run it again (toft runs show shows its params).",
+        "It stopped part way: look at what it wrote first, if it writes, then run it again "
+        "(toft runs show shows its params).",
     )
     return failed_result(operation, error, run_id=run_id)
 

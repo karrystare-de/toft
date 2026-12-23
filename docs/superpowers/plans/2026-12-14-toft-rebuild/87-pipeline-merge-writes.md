@@ -45,3 +45,9 @@ in debox `plugins/dataset/` at 1291f13.
   both rows. Every merge takes the write lock, contract or not, and begins again when a write
   that takes no lock, or another tool, changed the table meanwhile. deltalake holds in memory
   the rows of every file a key may be in: the numbers are in the dataset plugin's README.
+- 2026-12-23, after review: an append goes through whatever another write commits while its rows
+  are read, and what can't is `TABLE_CHANGED`. A merge into a damaged or an append-only table
+  says what to do about the table, `TABLE_BUSY` names the run it waited for, and a stopped write
+  says which version it had committed. DuckDB is opened on a thread of its own, so no Ctrl-C is
+  lost there. Files that a lost merge or overwrite wrote stay in the table's folder: the README
+  says how to remove them.

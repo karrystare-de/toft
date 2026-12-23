@@ -3815,7 +3815,9 @@ copied. Each rule gives one `Verdict`.
 - **One checked write at a time.** A write to a table with a contract, and every merge, also
   holds the table's write lock from the schema check, after its rows are staged, to after the
   commit, so two writers cannot both pass a `unique` rule with the same rows, nor both add a
-  new key. The second waits up to a minute, then gets `TABLE_BUSY`.
+  new key. The second waits up to a minute, then gets `TABLE_BUSY`, which names the first
+  one's run and what it does *(ticket 87)*: the holder of the write lock holds a use lock
+  beside it, `use-<run>-<mode>.lock`.
 - **What a contract does not stop.** It is a check, not a permission: anyone who can write
   the lake's folder can change a table without toft.
 - **The rows are read once.** A `RecordBatchReader` value is spooled to Parquet in the call's
@@ -3824,7 +3826,7 @@ copied. Each rule gives one `Verdict`.
   though they are in a file already *(ticket 83)*: the copy has been through the cast below, and
   nothing can change it between the test and the commit, while another program can write to the
   caller's. It costs the rows' size on disk until the call ends, for a table with a contract
-  only. *(Final fix:)* The rows are staged
+  and for every merge *(ticket 87)*. *(Final fix:)* The rows are staged
   through the write's own cast (`Fit`), a Table's as a reader's, so the contract checks the
   values the table will hold: two `timestamp[ns]` values in one microsecond are one value
   to a `unique` rule, as they are in the table. A value the cast refuses is refused while
@@ -3977,6 +3979,10 @@ docs.
     Arrow error, or the bare `Exception` deltalake 1.7 raises). Anything else is a bug: the
     Dispatcher's `UNEXPECTED_ERROR`, which names its type. A value that does not cast never
     reaches deltalake: the write's own cast refuses it first (`VALUE_DOES_NOT_FIT`).
+    *(Ticket 87:)* the message says when the table refused it: a CHECK of its own, or
+    `delta.appendOnly`. A data file a merge or a contract can't read is `TABLE_UNREADABLE`, and
+    no hint advises replacing the table. A partition column of bytes is `BINARY_PARTITION`
+    (`UNSUPPORTED`), for every mode: deltalake reads other bytes back.
     *(Final fix:)* deltalake makes a table's folder before it reads a row, so a first write
     that fails would leave an empty folder, which the doctor calls `STRAY_ENTRY`. The write
     notes whether the folder was there; on any failure it removes the folder only if this
@@ -4934,6 +4940,28 @@ ticket 36, which added JSON, JSON Lines, XML and Excel.
 - **deltalake holds in memory every row of the files it reads** (some 0.6 GB and twice what
   those rows take). Its `max_spill_size` hardly lowered that and spills to the OS's temp
   folder, so it is not used. The plugin's README has the numbers.
+- **Every new row can be in memory too**, at three times its size, by which side of the join
+  deltalake chooses to hold. The README's rule counts both.
+- **Writes that meet.** deltalake takes an append for a reader of the whole table, so any
+  commit that removes files (a merge, an overwrite, a delete) refused an append still reading
+  its rows, though it depends on none of them. toft marks an append's files (a random id in the
+  metadata of a column, which the file's own Arrow schema keeps and the log does not), and on
+  such a refusal commits the same files on the new version, without reading a row again. Not
+  when the table's id, columns, partitions, properties or protocol changed, when the files lack
+  a row, or when two texts of a partition would have one folder on this file system: then it is
+  `TABLE_CHANGED` (`CONFLICT`), and its files are removed. An overwrite that keeps the columns
+  goes through appends as Delta's own rules say; any other change is `TABLE_CHANGED`. So is a
+  table's first write that another one beat, unless it is an append whose rows can be read
+  again: deltalake would have replaced the other's columns. No commit is made twice: one whose
+  answer was lost is found in the log by its run id.
+- **Files no version names.** Those of a lost merge or overwrite stay, as nothing tells them
+  from those of a write that another program has under way. The error and the README say so,
+  and how to remove them (`vacuum(full=True)`, which leaves those of the last week).
+- **Ctrl-C while deltalake writes** is answered once it is done, so a cancelled run may have
+  committed. The write then looks for its run id in the log and says on stderr which version it
+  made. The CLI's hint for a cancelled run asks for that look before the run is repeated.
+- **A missing or damaged data file refuses a merge** (`TABLE_UNREADABLE`): a merge that found
+  no match in it would add its rows a second time.
 - **Its predicate holds values**: the smallest and the largest new key, in the table's log.
   `dataset.history` reports the rows a merge was given, and never the operation's parameters.
 

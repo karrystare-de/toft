@@ -118,8 +118,12 @@ class Write(DatasetHandler):
 
     `mode="merge"` needs `keys`, columns of both the rows and the table: a new row takes the
     place of the rows with its key, and is added when there is none. Merging the same rows
-    again changes nothing. Null is a key like any other. New rows that share a key are refused
-    (MERGE_DUPLICATE_KEYS), as one of them would be lost.
+    again changes nothing. Null is a key like any other: it matches null, as SQL's `=` does not.
+    New rows that share a key are refused (MERGE_DUPLICATE_KEYS), as one of them would be lost.
+
+    When another write commits while this one's rows are read, an append goes through after it,
+    and a merge begins again with the table as it is then. An overwrite, or an append when the
+    table's columns changed, is TABLE_CHANGED: no version was made, so run it again.
 
     A table with a contract (`dataset.contract`) is checked as the write would leave it: an
     append's existing rows and new rows, an overwrite's new rows, and for a merge the existing
