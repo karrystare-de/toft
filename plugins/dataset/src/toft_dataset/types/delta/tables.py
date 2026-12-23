@@ -17,6 +17,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import PureWindowsPath
@@ -90,12 +91,37 @@ class Writable:
 
 def deltalake() -> Any:
     with needs("deltalake", "lake tables cannot be read or written", IN_MAIN_OR_A_RUNTIME):
+        if sys.platform == "win32" and "deltalake" not in sys.modules:
+            _load_deltalake_to_stay()
         import deltalake
         from deltalake import exceptions
     # Ctrl-C in the first import drops the package and keeps the parts it had: Python takes
     # them again then, but does not put them back on the package
     deltalake.exceptions = exceptions
     return deltalake
+
+
+def _load_deltalake_to_stay() -> None:
+    """Import deltalake on a thread that lasts as long as the process.
+
+    On Windows its memory allocator (mimalloc) counts on the thread that loaded it: once that one
+    has ended, a later thread crashes the process (deltalake 1.5.1 to 1.7.0; 1.4.2 does not). The
+    console and a notebook call toft on threads that end. The main thread stays anyway."""
+    if threading.current_thread() is threading.main_thread():
+        return
+    loaded: Future[None] = Future()
+
+    def load() -> None:
+        try:
+            import deltalake  # noqa: F401
+        except BaseException as exc:
+            loaded.set_exception(exc)
+            return
+        loaded.set_result(None)
+        threading.Event().wait()  # for ever: it is a daemon, which holds up no exit
+
+    threading.Thread(target=load, name="toft-deltalake", daemon=True).start()
+    loaded.result()
 
 
 def _read_form(path: ScopedPath) -> str:

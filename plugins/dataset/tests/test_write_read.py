@@ -9,6 +9,7 @@ import decimal
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1100,6 +1101,22 @@ def test_without_deltalake_the_call_says_how_to_install_it(s, monkeypatch):
         assert "toft runtimes install RUNTIME dataset" in e.hint
 
 
+def test_without_deltalake_a_call_on_a_thread_says_it_too(s, monkeypatch):
+    """There the first import is on a thread of its own on Windows: its error comes back."""
+    ok(write(s, "sales.orders", orders()))
+
+    class NoDeltalake:
+        def find_spec(self, name, path=None, target=None):
+            if name == "deltalake":
+                raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+
+    monkeypatch.delitem(sys.modules, "deltalake")
+    monkeypatch.setattr(sys, "meta_path", [NoDeltalake(), *sys.meta_path])
+    with ThreadPoolExecutor(1) as pool:
+        e = error(pool.submit(read, s, "sales.orders").result())
+    assert (e.code, e.category) == ("NOT_INSTALLED", ErrorCategory.UNSUPPORTED)
+
+
 def test_a_refused_first_write_whose_folder_stays_says_so_in_its_hint(s, monkeypatch):
     """The empty folder a refused first write made, when the OS keeps it: the write's own
     error still comes back, and its hint names the folder left and how to remove it. (The
@@ -1190,3 +1207,44 @@ def test_a_script_that_ends_as_arrow_still_reads_a_table_ends_well(main, tmp_pat
         cwd=tmp_path,
     )
     assert (done.returncode, done.stdout, done.stderr) == (0, "1\n" * 3, "")
+
+
+ON_THREADS_THAT_END = """
+import threading
+
+import toft
+from toft.testing import MemorySecrets
+from toft.vault.configs import VaultConfig
+
+
+def read():
+    print(toft.dataset.fetch_all(table="sales.orders").num_rows, flush=True)
+
+
+def use():
+    import deltalake
+
+    deltalake.schema.PrimitiveType("string")
+
+
+toft.init(vault=VaultConfig(secret_store=MemorySecrets()))
+for work in [read, *[use] * 1000, read]:
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join()
+"""
+
+
+def test_lake_tables_are_read_on_threads_that_end(main, tmp_path):
+    """As the console and a notebook read them. On Windows deltalake crashed the process some 250
+    threads after the one that had imported it was gone."""
+    ok(write(main, "sales.orders", orders()))
+    main.close()
+    done = subprocess.run(
+        [sys.executable, "-c", ON_THREADS_THAT_END],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=tmp_path,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "2\n" * 2, "")
