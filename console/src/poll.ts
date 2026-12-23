@@ -4,12 +4,16 @@ import { type Failure, failureOf, type Issue, warningsOf } from './api'
 const AFTER_FAILURE = 5000 // ms, at least
 const REST = 10 // a question that takes a second is asked every ten: at most a tenth of the time
 const LONGEST_REST = 15_000 // the time it took may be its wait behind another call
+const REST_WHEN_SOON = 3000
 
 interface Poll<T> {
   ask: (signal: AbortSignal) => Promise<T>
   got: (answer: T) => void
   /** Milliseconds until it is asked again; null: not until something changes. */
   every: () => number | null
+  /** Whether the server works on what it asks for, beside the question: it then rests no long time
+   * after an answer that took one, such as the first of a level. */
+  soon?: () => boolean
   /** What the question depends on: it is asked again at once when this changes, and what was
    * asked before is dropped. */
   key?: () => unknown
@@ -27,17 +31,17 @@ export const warned = shallowReactive(new Map<object, Issue[]>())
 
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */
-export function usePoll<T>({ ask, got, every, key, own }: Poll<T>) {
+export function usePoll<T>({ ask, got, every, soon, key, own }: Poll<T>) {
   const failure = shallowRef<Failure | null>(null)
   const warnings = shallowRef<Issue[]>([])
   let timer: number | undefined
   let asked: AbortController | undefined
   let due = false // it was time while the page was hidden
-  let gone = false // its component: an Undo may still come after it
+  let left = false // a call that ends later may still ask for what there is now: nobody sees it
   const me = {}
 
   async function now(): Promise<void> {
-    if (gone) return
+    if (left) return
     clearTimeout(timer)
     asked?.abort()
     due = false
@@ -63,7 +67,7 @@ export function usePoll<T>({ ask, got, every, key, own }: Poll<T>) {
     if (wait === null) return
     // a level that said it was busy did no work for the question, and may be free any moment
     const work = error?.code === 'LEVEL_BUSY' ? 0 : REST * (performance.now() - began)
-    const rest = Math.max(wait, Math.min(work, LONGEST_REST), error ? AFTER_FAILURE : 0)
+    const rest = Math.max(wait, Math.min(work, soon?.() ? REST_WHEN_SOON : LONGEST_REST), error ? AFTER_FAILURE : 0)
     timer = window.setTimeout(() => {
       if (every() === null) return // it was put off meanwhile
       if (document.hidden) due = true
@@ -82,7 +86,7 @@ export function usePoll<T>({ ask, got, every, key, own }: Poll<T>) {
     void now()
   })
   onBeforeUnmount(() => {
-    gone = true
+    left = true
     document.removeEventListener('visibilitychange', seen)
     clearTimeout(timer)
     asked?.abort()

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from toft.cli.flags import add_globals
 from toft.cli.render import EXIT_TERMINATED, json_text, render
-from toft.console.levels import reader
+from toft.console.levels import passing, reader
 from toft.console.run_script import refuse_checkout, toft_here
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
@@ -109,11 +109,13 @@ def _console(args: argparse.Namespace) -> Console:
     return Console(
         open_session=open_session,
         open_reader=open_reader,
+        open_passing=lambda level: passing(level, environment),
         open_commands=TenantCommands,
         tidy=Tidy(TenantCommands, open_reader, open_session, _untidied),
         pages=pages.Pages.read(pages.WEB),
         selected=selected,
         toft=toft_here(),
+        environment=environment,
     )
 
 

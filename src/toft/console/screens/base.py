@@ -8,13 +8,15 @@ request does not wait for."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
+from toft.console.doctors import Doctors, Look, Tell
 from toft.console.levels import LevelSession, OpenSession
+from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
 from toft.contracts import ExecutionResult, Issue
 from toft.core.params import FieldInfo
@@ -30,6 +32,9 @@ class Place:
     level: str
     open_reader: OpenSession
     starts: Starts
+    sizes: Sizes
+    doctors: Doctors
+    environment: str | None
     untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
 
@@ -48,6 +53,28 @@ class Asked:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
         page to show. Text is read as the CLI reads it."""
         return self._report(self._session.read(operation, from_cli=True, **params))
+
+    def personal(self, operation: str, /, **params: Any) -> Report:
+        """The report of a read of personal, as the level reaches it."""
+        return self._report(self._session.personal.read(operation, from_cli=True, **params))
+
+    @property
+    def level(self) -> str:
+        return self._place.level
+
+    @property
+    def environment(self) -> str | None:
+        """The environment the console was started with."""
+        return self._place.environment
+
+    @property
+    def sizes(self) -> Sizes:
+        """What scopes take, counted beside the page: asking for it is no run."""
+        return self._place.sizes
+
+    def looked(self) -> Look | None:
+        """The last look of Doctor at the level."""
+        return self._place.doctors.last(self.level)
 
     def operations(self) -> list[OperationInfo]:
         """Every operation a call here may name, as its module declares it."""
@@ -88,6 +115,10 @@ class Action(Asked):
         """Start a recorded run and wait for nothing: `started` says how it went. The same
         `once` again starts nothing more."""
         return self._place.starts.start(self._place.level, operation, params, once)
+
+    def look(self, ops: Sequence[OperationInfo], once: str, tell: Tell) -> Look:
+        """Run every doctor among `ops`, each a recorded run, and wait for none of them."""
+        return self._place.doctors.look(self.level, ops, once, tell)
 
 
 @dataclass(frozen=True)

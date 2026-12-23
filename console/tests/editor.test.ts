@@ -35,7 +35,7 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
       }
     }
   }
-})
+}, 20_000) // each of 100 keys has an editor of its own
 
 it('shows another text also in one that is read-only', () => {
   const view = opened('one', true)

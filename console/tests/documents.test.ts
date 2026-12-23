@@ -153,7 +153,7 @@ it('shows the text as it is kept, and nothing of it is recorded', async () => {
   expect(editor(page).state.doc.lines).toBe(3)
   expect(page.of(ID)[0]?.query).toEqual({})
   await later(10_000)
-  expect(page.of(ID).at(-1)?.query).toEqual({ unless_edit: '5' })
+  expect(page.of(ID).at(-1)?.query).toEqual({ unless_edit: String(DOCS.document.edit) })
   expect(page.asked.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([`/api/levels/acme/artifacts/${ID}/visit`])
   expect(page.text).toContain('Version 5')
 })
@@ -163,7 +163,7 @@ it('keeps what is typed as a draft, and as a version after a pause', async () =>
   await type(page, ' More.')
   expect(page.text).toContain('it is saved in a moment')
   await later(2500)
-  expect(posted(page, 'draft')).toEqual([{ text: `${TEXT} More.`, base: 5, writer: expect.any(String), number: 1 }])
+  expect(posted(page, 'draft')).toEqual([{ text: `${TEXT} More.`, base: DOCS.document.edit, writer: expect.any(String), number: 1 }])
   expect(page.text).toContain('a version is kept when you pause')
   expect(posted(page, 'save')).toEqual([])
   await later(61_000)
@@ -283,7 +283,7 @@ it('asks before it lets go of what was typed', async () => {
 it('shows both texts when another was written meanwhile, and goes on with the one that is chosen', async () => {
   const page = await show({
     [`POST ${AT}/${ID}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
-    [`POST ${AT}/${ID}/aside`]: () => { now = { ...now, edit: 11 }; return { mine: 7, theirs: 8, edit: 11 } },
+    [`POST ${AT}/${ID}/aside`]: () => ({ mine: 7, theirs: 8, edit: 9 }),
   })
   await type(page, ' mine')
   const listed = page.of('/versions').length

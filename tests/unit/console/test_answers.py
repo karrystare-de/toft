@@ -16,6 +16,7 @@ import os
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -24,9 +25,12 @@ from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
+from toft.storage.catalog import StorageCatalog
+from toft.storage.temp_problems import BAD_NAME
 
+from ..storage.test_temp import insert_temp_row
 from .conftest import Browser, make_tenants, over_own_sessions
-from .test_commands import begin, ended
+from .test_commands import begin, ended, until
 
 FILE = Path(__file__).parents[3] / "console" / "tests" / "answers.json"
 ID = re.compile(r"\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b")
@@ -47,7 +51,14 @@ SAME = {
     "saved_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
     "restore_by": "2027-01-21T14:00:00.000+00:00",
+    "sized_at": "2026-12-22T14:00:00.000+00:00",
+    "modified": "2026-12-22T14:00:00.000+00:00",
+    "oldest": "2026-12-22T14:00:00.000+00:00",
+    "discard_failed": "2026-12-22T14:00:00.000+00:00",
 }  # fmt: skip
+ON_WINDOWS = str.maketrans("<>=", "()-")  # which allows no such name
+DOCTORED = "storage.doctor"
+CATALOG = re.compile(r"\S+storage\.sqlite")  # its path, in the fix of a temp scope
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 
 
@@ -63,6 +74,7 @@ def settled(value: Any) -> Any:
         return SAME[key] if isinstance(value, type(SAME.get(key, ...))) else value
 
     text = json.dumps(same(value), indent=2, ensure_ascii=False)
+    text = CATALOG.sub("/home/me/toft/storage.sqlite", text)
     ids = {found: f"01K{at:023d}" for at, found in enumerate(sorted(set(ID.findall(text))), 1)}
     return json.loads(ID.sub(lambda m: ids[m[0]], text))
 
@@ -192,6 +204,47 @@ def documents(browser: Browser) -> dict[str, Any]:
     }
 
 
+def storage_of(browser: Browser) -> dict[str, Any]:
+    """What is said of the level's storage: a lake whose lake.toml is out of step, a scope whose
+    folder is gone, a temp scope that could not be removed, and folders with a file each."""
+    at = "/api/levels/acme/storage"
+    files = toft_home() / "tenants" / "acme" / "files"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    get("scopes")  # its session is open: one that opens later removes a temp scope of nobody's
+    with Session("acme", record=False) as s:
+        s.dispatch("storage.create", scope="erp", kind="lake").raise_for_error()
+        s.dispatch("storage.trash", scope="old").raise_for_error()
+    (files / "erp" / "lake.toml").write_text('alias = "other"\n', encoding="utf-8", newline="\n")
+    (files / "kept").rmdir()
+    (files / "sales" / "2026" / "q3").mkdir(parents=True)
+    (files / "sales" / "orders.csv").write_bytes(b"id\n1\n")
+    (files / "sales" / "<img src=x onerror=alert(1)>.csv".translate(ON_WINDOWS)).write_bytes(b"x")
+    insert_temp_row(toft_home(), "../outside", None)
+    insert_temp_row(toft_home(), "copy-01k", None)
+    with StorageCatalog.for_tenant(TenantContext.at(toft_home(), "acme")) as catalog:
+        catalog.discard_failed("../outside", BAD_NAME)
+    browser.post(f"{at}/sizes")
+    scopes = until(lambda: None if (said := get("scopes"))["left"] else said)
+    browser.post(f"{at}/doctor", {"once": "d1"})
+    look = until(lambda: None if (said := get("doctor"))["look"]["going"] else said)
+    look["look"]["doctors"] = [  # the others say what this machine has
+        d for d in look["look"]["doctors"] if d["operation"] in ("artifacts.doctor", DOCTORED)
+    ]
+    return {
+        "scopes": scopes,
+        "scope": {name: get(f"scopes/{quote(name, safe='')}")
+                  for name in ("sales", "erp", "personal:snippets", "../outside")},
+        "files": {"top": get("scopes/sales/files"), "empty": get("scopes/sales/files?dir=2026/q3"),
+                  "gone": get("scopes/kept/files")},
+        "used": get("used"),
+        "doctor": look,
+        "no_look": browser.get("/api/levels/personal/storage/doctor").json(),
+    }  # fmt: skip
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -246,6 +299,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 **artifacts_of(browser, s),
                 **made_again(browser),
                 "documents": documents(browser),
+                "storage": storage_of(browser),
             }
         )
 

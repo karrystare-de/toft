@@ -127,5 +127,7 @@ def test_copy_in_takes_a_path_from_the_terminal(run, tmp_path):
     assert code == 0, err
     report = json.loads(out)["report"]
     assert (report["path"], report["files"], report["bytes"]) == ("in/a.csv", 1, 5)
+    code, out, _ = run("--json", "storage", "copy-in", "work", str(source), "--path", "2026/")
+    assert code == 0 and json.loads(out)["report"]["path"] == f"2026/{source.name}"
     code, _, err = run("storage", "copy-in", "work", str(source), "--overwrite")
     assert code == 2 and "Did you mean `--if-exists overwrite`?" in err

@@ -8,6 +8,7 @@ import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept,
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
+import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -58,9 +59,18 @@ interface Real {
     diff: Diff & Warned
     stale: { error: Issue }
   }
+  storage: {
+    scopes: Scopes & Warned
+    scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>
+    files: { top: Folder & Warned; empty: Folder & Warned; gone: { error: Issue } }
+    used: Used & Warned
+    doctor: { look: object } & Warned
+    no_look: { look: null } & Warned
+  }
 }
 export const REAL: Real = answers
 /** What they hold that JSON can't say the type of: one of a few words. */
 export const formOf = (name: keyof typeof answers.forms): Form => REAL.forms[name] as Form
 export const madeOf = (name: keyof typeof answers.again): Made => REAL.again[name] as Made
+export const LOOK = REAL.storage.doctor.look as Look
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage

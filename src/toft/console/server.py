@@ -30,10 +30,12 @@ from tornado.httpserver import HTTPServer
 from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
+from toft.console.doctors import Doctors
 from toft.console.guard import HERE, Guard, Refusal
 from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession, bug
 from toft.console.pages import Pages
 from toft.console.screens import ROUTES, Action, Asked, Place, Route
+from toft.console.sizes import Sizes
 from toft.console.starts import Starts
 from toft.console.tidy import Tidy
 from toft.contracts import Issue
@@ -148,10 +150,12 @@ class Console:
         *,
         open_session: OpenSession,
         open_reader: OpenSession,
+        open_passing: OpenSession,
         open_commands: OpenCommands,
         pages: Pages,
         selected: str | None = None,
         toft: str = "toft",
+        environment: str | None = None,
         limits: Limits = Limits(),  # noqa: B008  (frozen)
         routes: Sequence[Route] = ROUTES,
         tidy: Tidy | None = None,
@@ -163,6 +167,9 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
         self.starts = Starts(open_session)
+        self.sizes = Sizes(open_reader)
+        self.doctors = Doctors(open_passing, open_commands)
+        self.environment = environment  # what every session of it was given, else None
         self.large = Room(limits.large)
         self.tidy = tidy  # what it does by itself once it answers
         self._open_reader = open_reader
@@ -233,15 +240,25 @@ class Console:
         """Close the socket and every session: `serve` does as it ends."""
         self._socket.close()
         by = time.monotonic() + self.limits.close_s
+        beside = (self.starts, self.sizes, self.doctors)
         if self.tidy is not None:
             self.tidy.stop()
-        self.starts.stop()
+        for one in beside:
+            one.stop()
         self.levels.close(self.limits.close_s)
-        self.starts.closed(by)
+        for one in beside:
+            one.closed(by)
 
     def place(self, level: str) -> Place:
-        untidied = self.tidy.failed.get(level) if self.tidy is not None else None
-        return Place(level, self._open_reader, self.starts, untidied)
+        return Place(
+            level,
+            self._open_reader,
+            self.starts,
+            self.sizes,
+            self.doctors,
+            self.environment,
+            untidied=self.tidy.failed.get(level) if self.tidy is not None else None,
+        )
 
 
 def _listen() -> socket.socket:

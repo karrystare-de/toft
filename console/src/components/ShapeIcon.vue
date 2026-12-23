@@ -8,6 +8,9 @@ const SHAPES = {
   beside: 'M4 5h16v14H4zM12 5v14',
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   close: 'M7 7l10 10M17 7L7 17',
+  folder: 'M4 19V6h6l2 3h8v10z',
+  file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  link: 'M9 15l6-6M10 6h8v8M6 10v8h8',
 }
 defineProps<{ shape: keyof typeof SHAPES }>()
 </script>
