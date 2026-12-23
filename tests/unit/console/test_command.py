@@ -354,3 +354,23 @@ def test_the_run_script_refuses_toft_s_own_folder(launch):
 def test_no_test_reaches_the_owners_browser():
     with pytest.raises(AssertionError, match="browser"):
         webbrowser.open("http://127.0.0.1/")
+
+
+def test_a_trash_that_was_not_emptied_is_said_in_the_terminal(launch, tmp_path):
+    """And the console answers all the same."""
+    broken = TenantContext.at(toft_home(), "acme").root / "catalogs" / "docs.sqlite"
+    broken.parent.mkdir(parents=True, exist_ok=True)
+    broken.write_bytes(b"no catalog at all" * 100)
+    code = "import sys; from toft.cli import main; sys.exit(main())"
+    process = launch([sys.executable, "-c", code, "console", "--no-browser"], tmp_path)
+    said, link = "", None
+    with _in_time(process) as printed:
+        for line in printed:
+            said += line
+            link = link or re.search(r"http://127\.0\.0\.1:\d+/\?token=[\w-]+", line)
+            if link and "warning: " in line:
+                break
+    assert "documents of acme" in line and "toft --tenant acme docs gc" in line, said
+    assert link and Browser(_At.of(link[0])).enter().status == 303
+    rest = _stop(process)
+    assert process.wait(START_S) == 0 and "Traceback" not in said + rest

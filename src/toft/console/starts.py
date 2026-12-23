@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,9 +67,10 @@ class Starts:
         params: Mapping[str, Any],
         once: str,
         own: Worker[LevelSession] | None = None,
+        held: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> Started:
         """Start a call, or find the one this `once` started. `own`: the level's worker, for a
-        call that must have the level to itself."""
+        call that must have the level to itself, and is made in the block `held` gives."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -94,7 +96,7 @@ class Starts:
         def call(session: LevelSession) -> ExecutionResult:
             if own is None:
                 started.token = session.token
-            with watched(copied):
+            with held(), watched(copied):
                 return session.dispatch(operation, from_cli=True, **params)
 
         def ended(future: Future[ExecutionResult]) -> None:

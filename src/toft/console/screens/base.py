@@ -9,12 +9,14 @@ request does not wait for."""
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.doctors import Doctors, Look, Tell
+from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenSession, Worker
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
@@ -23,6 +25,8 @@ from toft.core.params import FieldInfo
 from toft.dispatch import OperationInfo
 
 type Report = dict[str, Any]
+
+MOST = 1000  # rows of a list in one answer
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,9 @@ class Place:
     sizes: Sizes
     doctors: Doctors
     environment: str | None
+    leaving: Leaving
+    held: Callable[[], AbstractContextManager[None]]  # nothing of the console's opens it meanwhile
+    untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
 
 @dataclass
@@ -94,9 +101,29 @@ class Asked:
         """A call a page of this level started (`Action.start`)."""
         return self._place.starts.of(self._place.level, started_id)
 
+    @property
+    def leaving(self) -> Leaving:
+        """What pages left as they closed, and the console could not keep at once."""
+        return self._place.leaving
+
+    @property
+    def untidied(self) -> Issue | None:
+        return self._place.untidied
+
     def _report(self, result: ExecutionResult) -> Report:
         self.warnings += result.raise_for_error().warnings
         return dict(result.report)
+
+
+def limit_of(asked: Asked) -> int:
+    """How many rows the page shows of a list: its `limit`, 50 when it gives none."""
+    given = str(asked.given.get("limit", ""))
+    return min(int(given), MOST) if given.isascii() and given.isdecimal() and int(given) else 50
+
+
+def limited(key: str, rows: Report, limit: int) -> Report:
+    """The first `limit` of `rows`, which has one more when there are more."""
+    return {key: rows[key][:limit], "more": len(rows[key]) > limit}
 
 
 @dataclass
@@ -117,7 +144,8 @@ class Action(Asked):
         if alone:
             own = self._place.worker()
             self._place.sizes.give_way(self.level)
-        return self._place.starts.start(self.level, operation, params, once, own)
+        held = self._place.held if alone else nullcontext
+        return self._place.starts.start(self.level, operation, params, once, own, held)
 
     def look(self, ops: Sequence[OperationInfo], once: str, tell: Tell) -> Look:
         """Run every doctor among `ops`, each a recorded run, and wait for none of them."""
@@ -131,14 +159,24 @@ class Route:
     POST's JSON fields). Any other name is refused.
 
     A GET that `opens` nothing is answered without a session of the level's own while it has
-    none: what Global asks of every level. `beside`: what it answers without the level's session,
-    which a long call may have to itself; None when it needs the session."""
+    none: what Global asks of every level. A POST that carries a text may be larger than any
+    other request: `body` is how many bytes. A GET that is `exact` says a text that the page sends
+    back, so it is refused where another answer has the console's link taken out of it.
+
+    A POST that `insists` is sent once, by a page that closes: when it fails and gives one of those
+    names, the console does it again by itself (`Leaving`, by the path's `id`).
+
+    `beside`: what it answers without the level's session, which a long call may have to itself;
+    None when it needs the session."""
 
     method: Literal["GET", "POST"]
     path: str
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
     opens: bool = True
+    body: int = 0
+    exact: bool = False
+    insists: tuple[str, ...] = ()
     beside: Callable[[Place, Mapping[str, str]], Report | None] | None = None
 
     def match(self, parts: list[str]) -> dict[str, str] | None:

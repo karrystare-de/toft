@@ -49,10 +49,13 @@ def test_the_licences_of_the_packages_in_it_ship_with_it():
     """MIT asks for its notice in every copy, and the build's own files hold none."""
     notice = (WEB / "licences.md").read_text(encoding="utf-8")
     uses = json.loads((CONSOLE / "package.json").read_text(encoding="utf-8"))["dependencies"]
-    assert set(uses) == {"vue", "vue-router"}, "is the new package's notice there?"
+    editor = {"commands", "language", "search", "state", "view"}
+    parts = {f"@codemirror/{part}" for part in editor} | {"@lezer/highlight", "@lezer/markdown"}
+    assert set(uses) == {"vue", "vue-router"} | parts, "is the new package's notice there?"
     # vue itself is a list of its parts' names, and what is built holds those parts
-    for name, version in (("@vue/runtime-dom", uses["vue"]), ("vue-router", uses["vue-router"])):
-        assert f"## {name} - {version} (MIT)" in notice
+    for name, version in ({**uses, "@vue/runtime-dom": uses["vue"]}).items():
+        if name != "vue":
+            assert f"## {name} - {version} (MIT)" in notice
     assert notice.count("## ") == notice.count("Permission is hereby granted, free of charge")
     assert "Copyright (c) 2018-present, Yuxi (Evan) You" in notice
     assert "Copyright (c) 2019-present Eduardo San Martin Morote" in notice

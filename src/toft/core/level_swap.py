@@ -115,12 +115,7 @@ def settle(root: Path) -> None:
 
     got = wait_for(take, wait_s=WAIT_S)
     if got is None:
-        raise HandlerError(
-            ErrorCategory.CONFLICT,
-            "LEVEL_BEING_RESTORED",
-            "this level is being restored from a backup",
-            "Try again when the restore is over: toft backup restore says when it is.",
-        )
+        raise being_restored()
     if isinstance(got, bool):
         return
     try:
@@ -128,6 +123,16 @@ def settle(root: Path) -> None:
             _settle(real)
     finally:
         unlock(got)
+
+
+def being_restored() -> HandlerError:
+    """What a call gets that waited long enough for a restore: later, it may be made."""
+    return HandlerError(
+        ErrorCategory.RESOURCE,  # for now only, as a locked catalog
+        "LEVEL_BEING_RESTORED",
+        "this level is being restored from a backup",
+        "Try again when the restore is over: toft backup restore says when it is.",
+    )
 
 
 def _settle(root: Path) -> None:

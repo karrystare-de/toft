@@ -1,6 +1,9 @@
 """Screen 33's backups, as its page asks for them (ticket 79): the list is no run; making,
 restoring and pruning are the operations' own forms; and a restore, which must have the level to
-itself, is made in the level's own session, so the console never stands in its own way."""
+itself, is made in the level's own session, so the console never stands in its own way.
+
+And a level's documents meanwhile (ticket 111): the page of one that is open sees the restored
+text, and what was typed last is never given up for a backup or a restore that takes its time."""
 
 from __future__ import annotations
 
@@ -8,14 +11,17 @@ import functools
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft.console import leaving
 from toft.console.server import Limits
+from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
+from toft.core.level_swap import being_restored
 from toft.core.sizes import Progress
 from toft.core.tenant import toft_home
 from toft.session import Session
@@ -23,13 +29,15 @@ from toft.testing import MemorySecrets
 from toft.vault import portable
 from toft.vault.configs import VaultConfig
 
-from .conftest import START_S, Browser, over_own_sessions, result
+from .conftest import START_S, Browser, failed, over_own_sessions, result
 from .test_commands import until
+from .test_leaving import AT, KEPT, LEFT, SAVED, TYPED, D
 from .test_storage_screen import counted, got, make, write
 
 ACME = "/api/levels/acme/"
 PASSPHRASE = "pass-PHRASE-marker-31af"
 SECRET = "S3CRET-CONSOLE-MARKER-90d2"
+BUSY = failed("docs.draft", "CATALOG_BUSY", ErrorCategory.RESOURCE, "locked", "Close it.")
 
 
 @pytest.fixture(autouse=True)
@@ -218,3 +226,143 @@ def test_a_restore_that_is_run_again_has_the_level_to_itself_too(real):
     begun = real.post(at, {**body, "confirmed": asks}).json()
     assert begun["started"], begun
     assert ended(real, begun["started"])["status"] == "success"
+
+
+# -- its documents meanwhile -----------------------------------------------------------------------
+
+
+@pytest.fixture
+def soon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a page left is tried again at once."""
+    monkeypatch.setattr(leaving, "PAUSES", (0.05,))
+
+
+@pytest.fixture
+def paused(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[threading.Event, threading.Event]]:
+    """Every copy waits in the middle: `began` once one does, until `go`."""
+    began, go = threading.Event(), threading.Event()
+    adds: Callable[[Progress, int], None] = Progress.add
+
+    def add(self: Progress, count: int) -> None:
+        began.set()
+        assert go.wait(START_S)
+        adds(self, count)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Progress, "add", add)
+        yield began, go
+        go.set()
+
+
+def new(browser: Browser, text: str) -> tuple[str, int]:
+    """A document of acme's: its id, and its edit."""
+    made = browser.post(f"{ACME}documents/new", {"title": "Plan", "text": text}).json()
+    return made["id"], shown(browser, made["id"])["edit"]
+
+
+def shown(browser: Browser, doc: str) -> dict[str, Any]:
+    reply = browser.get(f"{ACME}documents/{doc}")
+    assert reply.status == 200, reply.text
+    return reply.json()
+
+
+def typed(browser: Browser, doc: str, text: str, base: int, what: str = "draft") -> Any:
+    writing = {"text": text, "base": base, "writer": "w", "number": base}
+    return browser.post(f"{ACME}documents/{doc}/{what}", writing)
+
+
+def texts(browser: Browser, doc: str) -> list[str]:
+    """What each version of it holds, the newest first."""
+    rows = browser.get(f"{ACME}documents/{doc}/versions").json()["versions"]
+    at = f"{ACME}documents/{doc}?from_version="
+    return [browser.get(f"{at}{row['version']}").json()["text"] for row in rows]
+
+
+def test_a_document_s_open_page_sees_the_restored_text_and_puts_none_in_its_place(real):
+    doc, edit = new(real, "then")
+    name = back_up(real)
+    assert typed(real, doc, "now", edit).status == 200
+    late = shown(real, doc)
+    assert late["text"] == "now"
+    done = call(real, "backup.restore", name=name, passphrase=PASSPHRASE)
+    assert done["status"] == "success", done
+    assert shown(real, doc)["text"] == "then"
+    # the page still has what was typed since: it is refused as the text, and kept aside
+    refused = typed(real, doc, "now, and more", late["edit"])
+    assert refused.error["code"] == "DRAFT_STALE"
+    assert real.post(f"{ACME}documents/{doc}/aside", {"text": "now, and more"}).status == 200
+    assert shown(real, doc)["text"] == "then" and "now, and more" in texts(real, doc)
+
+
+def test_what_is_typed_while_the_level_is_backed_up_is_kept_at_once(real, paused):
+    began, go = paused
+    doc, edit = new(real, "then")
+    started = begin(real, "backup.create", {"passphrase": PASSPHRASE})["started"]
+    assert began.wait(START_S)
+    assert typed(real, doc, "typed meanwhile", edit).json()["kept"] is True
+    assert typed(real, doc, "typed last", edit + 1, "left").json()["kept"] == "latest"
+    go.set()
+    assert ended(real, started)["status"] == "success"
+    assert shown(real, doc)["text"] == "typed last"
+
+
+def test_what_a_page_leaves_while_its_level_is_restored_is_kept_after_it(real, paused, soon):
+    began, go = paused
+    doc, edit = new(real, "then")
+    go.set()
+    name = back_up(real)
+    assert typed(real, doc, "now", edit).status == 200
+    go.clear(), began.clear()
+    params = {"name": name, "passphrase": PASSPHRASE}
+    asks = begin(real, "backup.restore", params)["asks"]
+    started = begin(real, "backup.restore", params, confirmed=asks)["started"]
+    assert began.wait(START_S)
+    assert typed(real, doc, "typed last", edit + 1, "left").json()["kept"] == "later"
+    threading.Event().wait(0.5)  # ten tries' time: a session of its own would stop the restore
+    go.set()
+    done = ended(real, started)
+    assert done["status"] == "success", done
+    until(lambda: "typed last" in texts(real, doc) or None)
+    assert shown(real, doc)["text"] == "then"
+
+
+def test_a_restore_waits_until_what_a_closed_page_left_is_kept(start, soon):
+    order: list[str] = []
+    may = threading.Event()
+
+    def draft(session: Any, **writing: Any) -> Any:
+        if not may.is_set():
+            return BUSY
+        order.append("kept")
+        return KEPT
+
+    def restoring(session: Any, **params: Any) -> Any:
+        order.append("restored")
+        return result("backup.restore", {"name": params["name"]})
+
+    up = start({"docs.draft": draft, "docs.save": SAVED, "backup.restore": restoring})
+    assert up.browser.post(f"{AT}/left", LEFT).json()["kept"] == "later"
+    params = {"name": "acme-1", "passphrase": PASSPHRASE}
+    asks = begin(up.browser, "backup.restore", params)["asks"]
+    started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+    threading.Event().wait(0.3)
+    assert order == []
+    may.set()
+    assert ended(up.browser, started)["errors"] == [] and order == ["kept", "restored"]
+
+
+def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatch):
+    monkeypatch.setattr(leaving, "HOLD_S", 0.2)
+    up = start({"docs.draft": BUSY, "docs.save": SAVED, "backup.restore": {}})
+    assert up.browser.post(f"{AT}/left", LEFT).json()["kept"] == "later"
+    params = {"name": "acme-1", "passphrase": PASSPHRASE}
+    asks = begin(up.browser, "backup.restore", params)["asks"]
+    started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+    (error,) = ended(up.browser, started)["errors"]
+    assert error["code"] == "LAST_TEXT_WAITS" and "CATALOG_BUSY" in error["message"]
+    assert TYPED not in str(error) and D in error["message"]
+    assert "backup.restore" not in [operation for _, operation, *_ in up.calls]
+
+
+def test_a_level_that_is_being_restored_is_no_reason_to_give_a_text_up():
+    assert being_restored().category in leaving.FOR_NOW  # by a terminal, or another console

@@ -7,11 +7,10 @@ be taken back."""
 
 from __future__ import annotations
 
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
 from toft.core.params import describe as params_of
 
 RUNS = 10  # runs an artifact's page shows
-MOST = 1000  # artifacts in one answer
 COUNTED = 100  # matches `matches` counts to
 SHARED = ("type", "kind", "tags", "level", "stage", "since", "before", "date")
 FILTERS = (*SHARED, "name", "exact", "text", "status", "unsorted", "broken")
@@ -20,14 +19,9 @@ FILTERS = (*SHARED, "name", "exact", "text", "status", "unsorted", "broken")
 def found(asked: Asked) -> Report:
     """The first `limit` artifacts by `sort`, and whether there are more. The page asks for more by
     a larger limit, so what it shows is always one answer."""
-    limit = _limit(asked)
+    limit = limit_of(asked)
     rows = asked.read("artifacts.find", **{**asked.given, "wide": True, "limit": limit + 1})
-    return {"artifacts": rows["artifacts"][:limit], "more": len(rows["artifacts"]) > limit}
-
-
-def _limit(asked: Asked) -> int:
-    given = str(asked.given.get("limit", ""))
-    return min(int(given), MOST) if given.isascii() and given.isdecimal() and int(given) else 50
+    return limited("artifacts", rows, limit)
 
 
 def counts(asked: Asked) -> Report:
@@ -51,9 +45,9 @@ def _choices(asked: Asked, operation: str, name: str) -> list[str]:
 
 def search(asked: Asked) -> Report:
     """The best matches, each with where they matched (`**` around it)."""
-    limit = _limit(asked)
+    limit = limit_of(asked)
     rows = asked.read("artifacts.search", **{**asked.given, "wide": True, "limit": limit + 1})
-    return {"artifacts": rows["artifacts"][:limit], "more": len(rows["artifacts"]) > limit}
+    return limited("artifacts", rows, limit)
 
 
 def matches(asked: Asked) -> Report:
