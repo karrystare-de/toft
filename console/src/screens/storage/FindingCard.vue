@@ -37,7 +37,7 @@ function where(fix: Fix): string {
     <div v-if="finding.hint" class="fix described"><b>How to fix:</b> {{ visible(finding.hint) }}</div>
     <template v-for="fix in finding.fixes" :key="fix.command">
       <CommandLine :command="fix.command">
-        <KeyButton alike small :unavailable="cannot(fix)" @press="emit('run', fix)">Run…<span class="hidden"> {{ visible(fix.command) }}</span></KeyButton>
+        <KeyButton v-if="!fix.only_answers" alike small :unavailable="cannot(fix)" @press="emit('run', fix)">Run…<span class="hidden"> {{ visible(fix.command) }}</span></KeyButton>
       </CommandLine>
       <p v-if="where(fix)" class="muted small">{{ where(fix) }}</p>
     </template>

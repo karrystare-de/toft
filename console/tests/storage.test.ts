@@ -220,8 +220,8 @@ describe('Doctor', () => {
     expect(page.text).toContain('found 1,')
   })
   it('offers no run of what this level can’t: another level’s, a terminal’s, one in an archived level', async () => {
-    const fix = (more: object) => ({ command: 'toft x', operation: 'a.b', level: 'acme', values: {}, fill: [], folder: false, checkout: false, ...more })
-    const fixes = [fix({ command: 'toft 1', level: 'personal' }), fix({ command: 'toft 2', values: null, operation: null }), fix({ command: 'uv sync', checkout: true, operation: null }), fix({ command: 'toft 4', fill: ['NAME'] })]
+    const fix = (more: object) => ({ command: 'toft x', operation: 'a.b', level: 'acme', values: {}, fill: [], folder: false, checkout: false, only_answers: false, ...more })
+    const fixes = [fix({ command: 'toft 1', level: 'personal' }), fix({ command: 'toft 2', values: null, operation: null }), fix({ command: 'uv sync', checkout: true, operation: null }), fix({ command: 'toft 4', fill: ['NAME'] }), fix({ command: 'toft 5', only_answers: true, operation: null, values: null })]
     const finding = { kind: 'warning', code: 'X', message: 'm', hint: 'h', fixes }
     const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: { look: { ...LOOK, doctors: [{ ...LOOK.doctors[0], issues: [finding] }] } } }))
     const runs = page.all('.finding button').filter((b) => b.textContent?.startsWith('Run'))
@@ -229,6 +229,7 @@ describe('Doctor', () => {
       'It changes personal: open that level to run it', 'It is run in a terminal', 'It is run in a terminal, in toft’s checkout', null,
     ])
     expect(page.text).toContain('Put your own for NAME.')
+    expect(page.all('.finding button').filter((b) => b.textContent?.startsWith('Copy'))).toHaveLength(5) // the last one has no Run: nobody would see its answer
   })
   it('shows nothing found as that, and a clean level', async () => {
     const page = await open('/l/acme/storage/doctor', doctored({ [`${AT}/doctor`]: { look: { ...LOOK, doctors: [{ operation: 'a.doctor', state: 'ok', seconds: null, issues: [], more: 0 }] } } }))

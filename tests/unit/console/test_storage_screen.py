@@ -500,6 +500,51 @@ def test_a_finding_shows_no_secret(start):
     assert MARK not in text and "X" in text
 
 
+def test_a_saved_query_whose_file_is_gone_is_a_finding_with_the_command_that_saves_it(real):
+    with Session("acme") as session:
+        session.dispatch(
+            "query.save", name="orders", sql="SELECT 1", engine="sqlite"
+        ).raise_for_error()
+    (at,) = (toft_home() / "tenants" / "acme").rglob("1.sql")
+    at.unlink()
+    said = doctored(real)["query.doctor"]
+    (issue,) = said["issues"]
+    assert (said["state"], issue["code"]) == ("found", "QUERY_CORRUPT")
+    assert issue["fixes"][0]["values"] == {"name": "orders", "file": "FILE", "engine": "sqlite"}
+    assert issue["fixes"][0]["fill"] == ["FILE"]
+
+
+def test_a_finding_is_kept_when_its_commands_cant_be_read(start, monkeypatch):
+    def breaks(hint: str, *_: Any) -> list[Any]:
+        if "erp" in hint:
+            raise RuntimeError(MARK)
+        return []
+
+    monkeypatch.setattr("toft.console.screens.storage.fixes_in", breaks)
+    findings = (
+        Issue("ONE", "one", "toft storage show erp"),
+        Issue("TWO", "two", "Move it by hand."),
+    )
+    up = start({"storage.doctor": result("x", {}, warnings=findings)})
+    said = doctored(up.browser)["storage.doctor"]
+    assert said["state"] == "found"
+    one, two, note = said["issues"]
+    assert (one["code"], one["hint"], one["fixes"]) == ("ONE", "toft storage show erp", [])
+    assert two["code"] == "TWO"
+    assert (note["kind"], note["code"]) == ("note", "INTERNAL_ERROR")  # and it is no secret
+    assert "RuntimeError" in note["message"] and MARK not in json.dumps(said)
+
+
+def test_a_command_that_only_answers_is_copied_and_never_run_from_a_card(start):
+    up = start(
+        {"storage.doctor": found("X", "m", "See toft storage show erp, then: toft storage gc")}
+    )
+    show, gc = doctored(up.browser)["storage.doctor"]["issues"][0]["fixes"]
+    assert (show["command"], show["operation"]) == ("toft --tenant acme storage show erp", None)
+    assert (show["only_answers"], show["values"]) == (True, None)
+    assert (gc["operation"], gc["only_answers"], gc["values"]) == ("storage.gc", False, {})
+
+
 def test_a_doctor_with_very_many_findings_gives_the_first_and_says_how_many_more(start):
     many = tuple(Issue("X", str(n), "toft storage mark a --alias a") for n in range(5000))
     up = start({"storage.doctor": result("x", {}, status=Status.SUCCESS, warnings=many)})

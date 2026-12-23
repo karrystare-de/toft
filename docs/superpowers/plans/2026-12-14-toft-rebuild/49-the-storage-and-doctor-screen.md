@@ -7,7 +7,7 @@ screen in ticket 79.
 
 **Blocked by:** 11 Temp scopes, the sweep and Doctor, 46 The console, with Runs and jobs
 
-**Status:** done
+**Status:** claimed
 
 **Design:** "Storage", "Scopes and the storage catalog", "Temp scopes", "Doctor", "Screens",
 "Console QoL"

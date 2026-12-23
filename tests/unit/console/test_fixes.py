@@ -97,6 +97,8 @@ def test_a_command_says_its_own_level_and_none_where_there_is_none():
         "toft storage mark",  # it lacks its scope
         "toft storage mark erp --alias",
         'toft storage mark "erp',  # a quote that never ends
+        'toft storage trash work "raw',  # and one that is no word of prose: not all of `work`
+        'toft runtimes install dev --package "a',
         "toft storage trash work raw to drop only that",  # PATH, or prose: never the whole scope
     ],
 )
@@ -115,6 +117,12 @@ def test_a_name_with_spaces_and_quotes_is_that_name_in_the_command(name):
     """Scope names hold none, but a document's, an artifact's or a preset's does."""
     (fix,) = fixes(f"Read it: toft docs show {quoted(name)}; then: go on")
     assert fix.values == {"doc": name}
+
+
+def test_a_quote_of_the_sentence_around_it_takes_no_command_away():
+    assert lines("toft docs doctor --repair gives it the owner's fields") == [
+        "toft --tenant acme docs doctor --repair"
+    ]
 
 
 def test_a_name_with_an_end_of_a_sentence_in_it_is_whole():
@@ -140,6 +148,58 @@ def test_a_command_that_asks_for_a_secret_is_for_a_terminal_and_none_holds_one()
     (fix,) = fixes("Set it again: toft vault edit dwh --secret -")
     assert fix.values is None
     assert fixes("Set it again: toft vault edit dwh --secret hunter2") == []
+
+
+def test_a_command_that_takes_a_file_outside_toft_has_its_path_as_text():
+    hint = "Save its text again as `orders`: toft query save orders --file FILE --engine sqlite."
+    (fix,) = fixes(hint)
+    assert fix.command == "toft --tenant acme query save --file FILE --engine sqlite orders"
+    assert fix.values == {"name": "orders", "file": "FILE", "engine": "sqlite"}
+    assert fix.fill == ("FILE",)
+    (add,) = fixes("Read it again: toft docs add 'C:/my notes/a.md' --title a")
+    assert add.values == {"file": "C:/my notes/a.md", "title": "a"}
+
+
+@pytest.mark.parametrize(
+    ("hint", "command"),
+    [
+        ("See it: toft storage show erp", True),
+        ("toft runtimes list says which", True),
+        ("See what it removes: toft runtimes gc --dry-run", True),
+        ("Delete them: toft runtimes gc", False),
+        ("Stop it: toft notebook stop", False),  # S0 as well, and it ends a program
+        ("toft docs doctor --repair makes it again", False),
+    ],
+)
+def test_a_command_that_only_answers_is_told_from_one_that_does_something(hint, command):
+    (fix,) = fixes(hint)
+    assert fix.only_answers is command
+
+
+@pytest.mark.parametrize(
+    ("hint", "commands"),
+    [
+        (
+            'Write it again: uv run --no-project python "D:/my toft/gen.py". If a kit\'s packages '
+            "changed, then run uv lock in the checkout. A notebook's session: restart its kernel.",
+            ['uv run --no-project python "D:/my toft/gen.py"', "uv lock"],
+        ),
+        (
+            "Install it with the `main` extra: uv sync --extra main (in a checkout: uv sync "
+            "--all-packages --extra all).",
+            ["uv sync --extra main", "uv sync --all-packages --extra all"],
+        ),
+        ("Clone it and run uv sync in it.", ["uv sync"]),
+        ("Run it with `uv run toft`, not alone", ["uv run toft"]),
+        ("Run: uv sync --no-such-flag x", []),  # which word is whose, nobody can tell
+        ("Run: uv sync --extra", []),
+        ("Run: uv run", []),
+        ('Run: uv run python "a', []),
+        ("uv add x", []),
+    ],
+)
+def test_a_command_of_uv_ends_where_its_sentence_does(hint, commands):
+    assert [fix.command for fix in fixes(hint)] == commands
 
 
 def test_a_command_of_the_checkout_is_given_as_it_is():

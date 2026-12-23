@@ -7,7 +7,7 @@ and for bash and PowerShell alike; so a copied one works as it stands.
 a full stop, or at a word that it has no place for. Where a word might still be one of its own,
 or it reads as no call, there is no command: the sentence says it all the same.
 
-`uv` commands of toft's checkout (`uv sync`) are given as they are."""
+`uv` commands of toft's checkout (`uv sync`) are given as they are written, and end the same way."""
 
 from __future__ import annotations
 
@@ -23,16 +23,19 @@ from toft.console.screens.again import started_by, typed
 from toft.core.errors import HandlerError
 from toft.core.packages import TOFT
 from toft.core.params import FieldInfo, describe, list_type, pairs_type
+from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import OperationInfo
 
+DRY_RUN = "dry_run"  # the param of a call that says what it would do, and does nothing
 TYPED_HIDDEN = "-"  # what a secret's flag takes for one that the terminal then asks for
 MOST = 10  # commands of one fix
 WORDS = 200  # and words of one command
-_START = re.compile(rf"(?<![^\s(`]){TOFT}(?=\s)")
+_START = re.compile(rf"(?<![^\s(`])(?:{TOFT}|(uv))(?=\s)")
 _PART = re.compile(r"\"([^\"]*)\"|'([^']*)'|([^\s\"'`]+)")
 _ENDS = ".,;:)"  # after a word, outside its quotes: its sentence, or a part of it, ends there
 _FILL = re.compile(r"[A-Z][A-Z_]*(=+[A-Z][A-Z_]*)?")  # NAME, KEY=VALUE, NAME==VERSION
-_UV = re.compile(r"(?<![^\s(`])uv (?:sync|run|lock)\b[^;,()`]*")
+# the flags of `uv sync` and `uv lock` that toft's fixes may name, and whether each takes a value
+_UV_FLAGS = {"--all-packages": False, "--extra": True, "--package": True}
 
 
 @dataclass(frozen=True)
@@ -41,14 +44,16 @@ class Fix:
 
     `operation` and `values`, what a form of it is filled in with, are there for one of toft's
     (no `values` where it asks for a secret, which a terminal does); `level`: whose it is;
-    `fill`: the words a person puts something else for. It works in the folder the console was
-    started in (`in_folder`), or in toft's checkout (`in_checkout`)."""
+    `fill`: the words a person puts something else for; `only_answers`: it does nothing else, so
+    it is for a terminal, which shows the answer. It works in the folder the console was started
+    in (`in_folder`), or in toft's checkout (`in_checkout`)."""
 
     command: str
     operation: str | None = None
     level: str | None = None
     values: Mapping[str, Any] | None = None
     fill: tuple[str, ...] = ()
+    only_answers: bool = False
     in_folder: bool = False
     in_checkout: bool = False
 
@@ -58,6 +63,7 @@ class _Word:
     text: str
     plain: bool  # nothing of it was in quotes
     ends: bool  # its sentence, or a part of it, ends with it
+    stop: int | None  # where it stops in the text; None: in it is a quote that never ends
 
 
 def fixes_in(
@@ -65,21 +71,23 @@ def fixes_in(
 ) -> list[Fix]:
     """The commands `hint` names, in its order, each once."""
     ops = {info.name: info for info in infos}
-    found: list[tuple[int, Fix]] = []
+    found: dict[str, Fix] = {}
     for at in _START.finditer(hint):
-        fix = _toft(list(_words(hint, at.end())), ops, level, environment)
+        words = list(_words(hint, at.end()))
+        if at[1]:
+            stop = _uv(words)
+            fix = None if stop is None else Fix(hint[at.start() : stop], in_checkout=True)
+        else:
+            fix = _toft(words, ops, level, environment)
         if fix is not None:
-            found.append((at.start(), fix))
+            found.setdefault(fix.command, fix)
         if len(found) == MOST:
             break
-    for uv in _UV.finditer(hint):
-        found.append((uv.start(), Fix(uv.group().rstrip(" ."), in_checkout=True)))
-    found.sort(key=lambda one: one[0])
-    return list({fix.command: fix for _, fix in found}.values())[:MOST]
+    return list(found.values())
 
 
 def _words(text: str, at: int) -> Iterator[_Word]:
-    """The words after `at`, up to a bracket or a quote that never ends, as a shell takes them."""
+    """The words after `at`, up to a bracket, as a shell takes them."""
     for _ in range(WORDS):
         while at < len(text) and text[at].isspace():
             at += 1
@@ -88,7 +96,8 @@ def _words(text: str, at: int) -> Iterator[_Word]:
         said, plain, last = "", True, ""  # `last`: what stands after its last quote
         while at < len(text) and not text[at].isspace() and text[at] != "`":
             part = _PART.match(text, at)
-            if part is None:  # a quote that never ends
+            if part is None:
+                yield _Word(said, plain=False, ends=True, stop=None)
                 return
             if part[3] is None:
                 said, plain, last = said + last + (part[1] or part[2] or ""), False, ""
@@ -96,7 +105,25 @@ def _words(text: str, at: int) -> Iterator[_Word]:
                 last += part[3]
             at = part.end()
         left = last.rstrip(_ENDS)
-        yield _Word(said + left, plain, ends=left != last or text[at : at + 1] == "`")
+        ends = left != last or text[at : at + 1] == "`"
+        yield _Word(said + left, plain, ends, stop=at - len(last) + len(left))
+
+
+def _uv(words: Sequence[_Word]) -> int | None:
+    """Where a command of uv stops: `uv run` at the end of its sentence, the others at the first
+    word that is no flag of theirs. None for one that is not whole, or that can't be told."""
+    if not words or words[0].text not in ("sync", "lock", "run"):
+        return None
+    if words[0].text == "run":
+        last = next((at for at, word in enumerate(words) if word.ends), len(words) - 1)
+        return words[last].stop if last else None
+    at = 0
+    while not words[at].ends and at + 1 < len(words) and words[at + 1].text.startswith("-"):
+        takes = _UV_FLAGS.get(words[at + 1].text)
+        if takes is None or (takes and (words[at + 1].ends or at + 2 == len(words))):
+            return None
+        at += 1 + takes
+    return words[at].stop
 
 
 def _toft(
@@ -110,7 +137,7 @@ def _toft(
         return None
     fields = describe(info.params_cls)
     taken = [] if words[1].ends else _taken(words[2:], fields)
-    if taken is None:
+    if taken is None or any(word.stop is None for word in taken):
         return None
     given = [word.text for word in taken]
     params = read_words(info, [*info.name.split("."), *given])
@@ -119,6 +146,7 @@ def _toft(
     secrets = [params[f.name] for f in fields if f.secret and f.name in params]
     if any(secret != TYPED_HIDDEN for secret in secrets):
         return None  # no hint holds one: this is no command of toft's
+    params = {name: _as_text(value) for name, value in params.items()}
     at = (tenant or level) if info.needs_tenant else None
     start, hard = started_by()
     try:
@@ -134,8 +162,22 @@ def _toft(
         level=at,
         values=None if secrets else values,
         fill=tuple(word.text for word in taken if word.plain and _FILL.fullmatch(word.text)),
+        only_answers=_only_answers(info, params),
         in_folder=start != TOFT,
     )
+
+
+def _as_text(value: Any) -> Any:
+    """A path outside toft as it was written: that is how a call takes it, and a form."""
+    if isinstance(value, list | tuple):
+        return [_as_text(each) for each in value]
+    return value.given if isinstance(value, OutsidePath) else value
+
+
+def _only_answers(info: OperationInfo, params: Mapping[str, Any]) -> bool:
+    """Whether all the call does is answer. Its tier doesn't say it: `notebook.stop` is S0."""
+    shows = info.name.endswith((".show", ".list"))
+    return info.handler.reads_only or shows or bool(params.get(DRY_RUN))
 
 
 def _global(words: list[_Word]) -> tuple[str | None, list[_Word]]:

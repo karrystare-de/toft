@@ -118,7 +118,9 @@ as open until they expire, or until **Finish now**.
 - **Doctor** runs every module's doctor when you press **Run Doctor** (`Alt`+`R`), as `toft doctor`
   does and with the same code, and shows each finding with its code, what is wrong and the commands
   that fix it. **Copy** gives the command as it shows, for bash and PowerShell alike; **Run…** opens its
-  form, and Doctor looks again when it has ended. A word in capitals (`NAME`) is yours to put in. A
+  form, and Doctor looks again when it has ended. A command that does nothing but answer (`toft
+  storage show erp`, a dry run) has no Run: a terminal shows the answer. A word in capitals (`NAME`)
+  is yours to put in. A finding whose command can't be made out still shows, with its fix in words. A
   doctor that takes over 15 s shows as running, and the others go on. It never runs by itself.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a

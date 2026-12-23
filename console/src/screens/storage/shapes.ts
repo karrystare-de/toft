@@ -54,6 +54,8 @@ export interface Fix {
   values: Values | null
   /** The words of it that stand for the reader's own. */
   fill: string[]
+  /** All it does is answer, and a page shows no answer of a call: it is only to copy. */
+  only_answers: boolean
   /** It works in the folder the console was started in, or in toft's checkout. */
   folder: boolean
   checkout: boolean

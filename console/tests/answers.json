@@ -2247,6 +2247,7 @@
                       "repair": "yes"
                     },
                     "fill": [],
+                    "only_answers": false,
                     "folder": false,
                     "checkout": false
                   }
@@ -2266,6 +2267,7 @@
                       "link_id": "01K00000000000000000000029"
                     },
                     "fill": [],
+                    "only_answers": false,
                     "folder": false,
                     "checkout": false
                   },
@@ -2277,6 +2279,7 @@
                       "repair": "yes"
                     },
                     "fill": [],
+                    "only_answers": false,
                     "folder": false,
                     "checkout": false
                   }
@@ -2319,6 +2322,7 @@
                       "alias": "erp"
                     },
                     "fill": [],
+                    "only_answers": false,
                     "folder": false,
                     "checkout": false
                   }
