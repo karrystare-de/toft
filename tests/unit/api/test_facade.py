@@ -4,10 +4,14 @@ raises."""
 
 from __future__ import annotations
 
+import _thread
 import inspect
 import pickle
+import queue
+import sys
 import warnings
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Literal
 
 import pytest
@@ -151,17 +155,82 @@ def test_a_failed_call_raises_an_error_that_carries_code_message_hint_and_result
     assert pickle.loads(pickle.dumps(error)).code == "NOPE"
 
 
+WARNED = ExecutionResult(
+    run_id="R1",
+    operation="kw.say",
+    status=Status.SUCCESS,
+    warnings=(Issue("CAREFUL", "look out", "Look first."),),
+)
+
+
 def test_a_call_s_warnings_are_python_warnings_with_their_hint():
-    warned = ExecutionResult(
-        run_id="R1",
-        operation="kw.say",
-        status=Status.SUCCESS,
-        warnings=(Issue("CAREFUL", "look out", "Look first."),),
-    )
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
-        assert raise_or_warn(warned, stacklevel=1) is warned
+        assert raise_or_warn(WARNED, stacklevel=1) is WARNED
     assert [str(w.message) for w in seen] == ["CAREFUL: look out (hint: Look first.)"]
+
+
+@pytest.mark.parametrize(
+    ("module", "shown_at"),
+    [
+        ("toft.session", "the test"),
+        ("toft_fake", "the test"),
+        ("toft_fake.facade", "the test"),
+        ("toft_report", "itself"),  # a person's own, however it is called
+        ("toftology", "itself"),
+        ("__main__", "itself"),
+    ],
+)
+def test_a_warning_is_shown_at_the_first_line_that_is_not_toft_s(monkeypatch, module, shown_at):
+    monkeypatch.setitem(sys.modules, "toft_fake", SimpleNamespace(MODULE=KW))  # a plugin
+    monkeypatch.setitem(sys.modules, "toft_report", SimpleNamespace())
+    code = compile("def call(): return raise_or_warn(WARNED, stacklevel=1)", "itself", "exec")
+    space = {"__name__": module, "raise_or_warn": raise_or_warn, "WARNED": WARNED}
+    exec(code, space)
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        space["call"]()
+    assert [w.filename for w in seen] == [__file__ if shown_at == "the test" else "itself"]
+
+
+@pytest.mark.parametrize("stacklevel", [1, 2, 3, 9])
+def test_a_call_with_nothing_in_python_above_it_keeps_its_result(stacklevel):
+    """As from `atexit`, or a thread `_thread` starts: a facade's method is the first frame."""
+    given: queue.SimpleQueue[object] = queue.SimpleQueue()
+
+    def method() -> None:
+        try:
+            given.put(raise_or_warn(WARNED, stacklevel=stacklevel))
+        except BaseException as exc:
+            given.put(exc)
+
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        _thread.start_new_thread(method, ())
+        assert given.get(timeout=30) is WARNED
+    assert [str(w.message) for w in seen] == ["CAREFUL: look out (hint: Look first.)"]
+
+
+def test_a_name_that_is_nothing_is_looked_for_among_those_of_the_module_s_face_too():
+    """`other` is what a module's own face asks for a name it lacks: one list, one suggestion."""
+    kw = made()["kw"]
+    with pytest.raises(AttributeError) as e:
+        kw.other("Mkae", {"Make", "say"})
+    assert str(e.value) == (
+        "kw has no operation 'Mkae'. Did you mean `Make`? Names: Make, class_, import_, list, say."
+    )
+    with pytest.raises(AttributeError, match="Operations: class_, import_, list, say.$"):
+        _ = kw.sya
+    with pytest.raises(AttributeError, match="^none has no operation 'say'.$"):
+        _ = Facade("none", (), lambda *a: a).say
+    with pytest.raises(AttributeError, match="call kw.class_()"):
+        kw.other("class", {"Make"})
+
+
+def test_a_module_s_own_records_are_shown_as_an_operation_s_are():
+    rows = made()["kw"].as_rows([{"a": 1, "b": None}], {"a": int, "b": str})
+    assert type(rows) is Rows and list(rows) == [{"a": 1, "b": None}]
+    assert rows.to_arrow().schema.field("b").type == "string"
 
 
 def _late(params: type[Params] | HandlerError, reads: list[str]) -> Facade:

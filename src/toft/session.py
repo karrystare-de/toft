@@ -226,15 +226,17 @@ class SessionGroups:
 
     reached: Mapping[str, Mapping[str, OperationInfo]]
     cli_only: frozenset[str] = frozenset()
-    # group -> what wraps its facade (`ModuleSpec.facade`), for the modules that have one
-    wrappers: Mapping[str, Callable[[Any], Any]] = MappingProxyType({})
+    # group -> its module, for those that wrap their facade (`ModuleSpec.facade`)
+    wrapped: Mapping[str, ModuleSpec] = MappingProxyType({})
 
     @classmethod
     def of(cls, ops: Sequence[OperationInfo], specs: Iterable[ModuleSpec] = ()) -> SessionGroups:
         """The groups of `ops`, each wrapped by its module's facade hook among `specs`, or
         FACADE_NAME_CLASH for one named like toft's own (`toft.RESERVED`) or a session's own,
-        which `toft.<group>` or `s.<group>` would hide."""
-        reached = command_groups(ops, needs_tenant=True)
+        which `toft.<group>` or `s.<group>` would hide. A module with a hook has a group with no
+        operation too: its face may do something by itself."""
+        wrapped = {s.name: s for s in specs if s.facade is not None}
+        reached = {**dict.fromkeys(wrapped, {}), **command_groups(ops, needs_tenant=True)}
         own = toft.RESERVED | SESSION_NAMES
         taken = sorted(set(reached) & own)
         if taken:
@@ -245,8 +247,7 @@ class SessionGroups:
                 f"Rename the `{taken[0]}.*` operations: these names are toft's own: "
                 f"{', '.join(sorted(own))}.",
             )
-        wrappers = {s.name: s.facade for s in specs if s.facade is not None and s.name in reached}
-        return cls(reached, frozenset(command_groups(ops, needs_tenant=False)), wrappers)
+        return cls(reached, frozenset(command_groups(ops, needs_tenant=False)), wrapped)
 
     def tables(self, operation: str) -> Mapping[str, Mapping[str, type]]:
         """The tables `operation`'s report holds (`Handler.tables`); none for one not here."""
@@ -356,8 +357,11 @@ class _Facades:
     use (`s.sessions`): what a session and its personal level have in common. It steps the
     cursors its calls open (`CursorSteps`), which a `Cursor` it returns goes through."""
 
-    def __init__(self, groups: SessionGroups) -> None:
+    def __init__(
+        self, groups: SessionGroups, configs: Mapping[str, ModuleConfig] | None = None
+    ) -> None:
         self._groups = groups
+        self._module_configs = configs or {}
         self._facades: dict[str, Any] = {}  # a Facade, or what its module wraps it in
 
     @property
@@ -410,11 +414,17 @@ class _Facades:
         if name in groups.reached:
             facades = self.__dict__["_facades"]
             if name not in facades:
-                made = Facade(name, groups.reached[name].values(), self._run_method)
-                wrap = groups.wrappers.get(name)
-                facades[name] = made if wrap is None else wrap(made)
+                facades[name] = self._made(name, groups)
             return facades[name]
         raise AttributeError(groups.absent(name, f"{type(self).__name__} has no {name!r}."))
+
+    def _made(self, name: str, groups: SessionGroups) -> Any:
+        """The facade of group `name`, as its module wraps it, with the module's config."""
+        ops, spec = groups.reached[name].values(), groups.wrapped.get(name)
+        if spec is None or spec.facade is None:
+            return Facade(name, ops, self._run_method)
+        config = self._module_configs.get(name) or spec.config_cls()
+        return spec.facade(Facade(name, ops, self._run_method, config))
 
     def __dir__(self) -> list[str]:
         groups = self.__dict__.get("_groups")
@@ -448,8 +458,9 @@ class Personal(_Facades):
         call: Call,
         read_only: Callable[[], bool],
         session: CursorSteps,
+        configs: Mapping[str, ModuleConfig],
     ) -> None:
-        super().__init__(groups)
+        super().__init__(groups, configs)
         self._personal_call = call
         self._read_only = read_only
         self._session = session
@@ -554,7 +565,7 @@ class Session(_Facades):
         ops = operations(self._specs)
         self._ops = {o.name: o for o in ops}
         self._shortcuts = shortcuts_of(self._specs)
-        super().__init__(SessionGroups.of(ops, self._specs))
+        super().__init__(SessionGroups.of(ops, self._specs), self._configs)
         self._notebook = None if opened_by == "console" else notebook_path()
         self._opener = _opener(opened_by, self._notebook, record=record)
         self._belongs_to = notebook_tenant(self._home, self._notebook)  # its folder's tenant
@@ -571,6 +582,7 @@ class Session(_Facades):
             functools.partial(self._call, personal=True),
             lambda: self.context.name != PERSONAL,
             self,
+            self._configs,
         )
         with _PROCESS.lock:
             if record:  # the token's tenant first, then the notebook's folder holds it to its own
@@ -1351,7 +1363,7 @@ def namespace_attribute(name: str, plain: Callable[[], Any]) -> Any:
     session = _PROCESS.current
     if name == "personal":
         return _the_current("toft.personal").personal
-    groups = SessionGroups.of(operations())
+    groups = SessionGroups.of(operations(), modules.MODULES)
     if name in (session.groups if session is not None else groups.reached):
         return getattr(_the_current(f"toft.{name}"), name)
     try:

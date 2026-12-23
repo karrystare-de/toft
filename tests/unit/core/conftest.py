@@ -82,3 +82,7 @@ class PermissionException(Exception):
 
 class ConversionException(Exception):
     pass
+
+
+class OutOfMemoryException(Exception):
+    pass

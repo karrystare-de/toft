@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from datetime import date
 
 import pytest
@@ -242,6 +243,24 @@ def test_a_date_that_is_kept_as_text_is_told_when_it_is_saved(s):
 def test_an_operation_no_tenant_session_can_run_is_not_saved(s):
     e = err(save(s, "new", "tenant.create", {"name": "zzz"}))
     assert e.code == "RERUN_REFUSED" and "toft tenant create" in e.hint and listed(s) == []
+
+
+def test_the_facade_warns_at_the_line_of_the_owner_s_call(home, s):
+    """Python shows a warning once for each line: at a line of toft's it would show the first
+    preset's and no other."""
+    data = {"when": date(2026, 1, 2)}
+    first = s.dispatch("shop.any", data=data).run_id
+    ok(save(s, "older"))
+    edit(home, "UPDATE presets SET params_json = ?", json.dumps({"name": "a"}))
+    with warnings.catch_warnings(record=True) as told:
+        warnings.simplefilter("default")
+        s.runs.preset_save("day", "shop.any", data=data)
+        s.runs.preset_run("older")
+        s.runs.rerun(first)
+    codes = ["PARAM_AS_TEXT", "PARAMS_ADDED", "PARAM_AS_TEXT"]
+    assert [str(w.message).partition(":")[0] for w in told] == codes
+    here = told[0].lineno
+    assert [(w.filename, w.lineno) for w in told] == [(__file__, here + n) for n in range(3)]
 
 
 def test_the_facade_keeps_a_call_by_its_own_params(s):

@@ -171,6 +171,16 @@ It keeps only its definition; what a run needs while it lasts lives in the run's
 space.
 _Avoid_: DAG, flow, workflow, job
 
+**Handle**:
+A step of a pipeline that is being built in Python, held in a variable so that later steps can
+take its rows.
+_Avoid_: node, reference
+
+**Direct function**:
+A pipeline step called on an Arrow table the notebook holds, such as
+`toft.pipeline.filter(table, "amount > 1")`. It is no operation and leaves no run.
+_Avoid_: helper, standalone step
+
 **Check**:
 Testing data against rules. Nothing else is called a check.
 _Avoid_: validation, test (when data rules are meant)

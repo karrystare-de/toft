@@ -113,12 +113,7 @@ class Check(DatasetHandler):
     params_cls = CheckParams
     runs_in = "runtime"  # a whole table read for its own sake: never in main (ADR 0004)
     history_keys = ("table", "version")
-    tables = {
-        "verdicts": {
-            "rule": str, "type": str, "name": str, "level": str, "passed": bool,
-            "violations": int, "detail": str,
-        }
-    }  # fmt: skip
+    tables = {"verdicts": core_rules.VERDICT_COLUMNS}
 
     @classmethod
     def plan(cls, params: CheckParams, planner: Planner) -> None:
