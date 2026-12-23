@@ -80,3 +80,8 @@ kit", "The toolkit plugin (`toft-toolkit`)", "The plugin catalog", "Catalogs"
   - No two kits clash today, so `[tool.uv] conflicts` is empty. The generator fills it.
   - 9 of the 183 kits have the interface (ticket 77). The others are `KIT_NOT_READY` until they
     gain it, and need no change here.
+- Found when the finished ticket was tried with the reviewers' kits again (2026-12-23), both there
+  before it: a secret with a backslash or a quote stayed readable in a run's log when a kit
+  printed its settings, since `repr` and JSON escape it (`toft.core.redact.forms` knows both
+  spellings now); and `splitfile --by` stopped on Windows and macOS on values that differ only in
+  case (`A`, `a`), which get `~2` now.
