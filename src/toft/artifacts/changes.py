@@ -1,6 +1,7 @@
 """The changes open to anyone at the level: tags, a description, status and stage, the inbox,
 and links. An artifact's free text (its description and tags) is kept in run history as its
-length only: it is the owner's text."""
+length only: it is the owner's text. Each runs in one transaction, and can be undone
+(`toft.artifacts.undo`)."""
 
 from __future__ import annotations
 
@@ -117,7 +118,11 @@ def self_link(message: str, hint: str) -> HandlerError:
     return HandlerError(ErrorCategory.INVALID_INPUT, "SELF_LINK", message, hint)
 
 
-class Tag(ArtifactsHandler):
+class Change(ArtifactsHandler):
+    undoable = True
+
+
+class Tag(Change):
     """Add tags to an artifact."""
 
     name = "artifacts.tag"
@@ -132,7 +137,7 @@ class Tag(ArtifactsHandler):
         return {"id": row.id, "tags": tags}
 
 
-class Untag(ArtifactsHandler):
+class Untag(Change):
     """Remove tags from an artifact (any case)."""
 
     name = "artifacts.untag"
@@ -146,7 +151,7 @@ class Untag(ArtifactsHandler):
         return {"id": row.id, "tags": tags}
 
 
-class Describe(ArtifactsHandler):
+class Describe(Change):
     """Set an artifact's description ('' clears it)."""
 
     name = "artifacts.describe"
@@ -159,7 +164,7 @@ class Describe(ArtifactsHandler):
         return {"id": row.id, "description": text}
 
 
-class SetStatus(ArtifactsHandler):
+class SetStatus(Change):
     """Archive, supersede or reactivate an artifact; its stage moves with it."""
 
     name = "artifacts.set_status"
@@ -187,14 +192,13 @@ class SetStatus(ArtifactsHandler):
                 "Leave out --superseded-by.",
             )
         cat = self.catalog(levels)
-        with cat.transaction():
-            move(cat, row, writer(r), status=p.status, by=by, because=p.because)
+        move(cat, row, writer(r), status=p.status, by=by, because=p.because)
         moved = cat.artifact(row.id)
         assert moved is not None  # it was just changed
         return {"id": row.id, "status": moved.status, "stage": moved.stage, "superseded_by": by}
 
 
-class SetStage(ArtifactsHandler):
+class SetStage(Change):
     """Move an artifact to a stage, in any order; its status moves with it."""
 
     name = "artifacts.set_stage"
@@ -203,14 +207,13 @@ class SetStage(ArtifactsHandler):
     def run(self, levels: Levels, p: StageParams, r: Request) -> Report:
         row = self.changeable(levels, p.id).row
         cat = self.catalog(levels)
-        with cat.transaction():
-            move(cat, row, writer(r), stage=p.stage)
+        move(cat, row, writer(r), stage=p.stage)
         moved = cat.artifact(row.id)
         assert moved is not None  # it was just changed
         return {"id": row.id, "stage": moved.stage, "status": moved.status}
 
 
-class Sort(ArtifactsHandler):
+class Sort(Change):
     """Take an artifact out of the inbox: it is sorted."""
 
     name = "artifacts.sort"
@@ -224,7 +227,7 @@ class Sort(ArtifactsHandler):
         return {"id": row.id, "unsorted": False}
 
 
-class Link(ArtifactsHandler):
+class Link(Change):
     """Link an artifact to another one, to a run (run:RUN_ID) or to a personal artifact.
 
     A personal artifact is named personal:NAME, from a tenant."""
@@ -247,8 +250,7 @@ class Link(ArtifactsHandler):
             return {**report, "link_id": same.id, "note": "already linked; nothing changed"}
         if p.type == "supersedes":  # the link and the target's status go together
             old = levels.resolve(target).row
-            with cat.transaction():
-                link = move(cat, old, writer(r), status="superseded", by=source.row.id)
+            link = move(cat, old, writer(r), status="superseded", by=source.row.id)
         else:
             link = new_id()
             cat.add_link(LinkRow(link, source.row.id, p.type, target, now(), writer(r)))
@@ -269,7 +271,7 @@ class Link(ArtifactsHandler):
         return found.ref
 
 
-class Unlink(ArtifactsHandler):
+class Unlink(Change):
     """Remove one link, by its id (toft artifacts related ID).
 
     Removing a supersedes link makes the artifact it superseded active again."""
@@ -285,12 +287,11 @@ class Unlink(ArtifactsHandler):
             raise personal_read_only(PERSONAL, self.name)
         cat = self.catalog(levels)
         link = self.find(cat, given if part is None else part)
-        with cat.transaction():
-            cat.drop_link(link.id)
-            if link.type == "supersedes":  # the target is no longer superseded
-                row = cat.artifact(link.target)
-                if row is not None and row.superseded_by == link.source_id:
-                    move(cat, row, writer(r), status="active")
+        cat.drop_link(link.id)
+        if link.type == "supersedes":  # the target is no longer superseded
+            row = cat.artifact(link.target)
+            if row is not None and row.superseded_by == link.source_id:
+                move(cat, row, writer(r), status="active")
         return {"id": link.source_id, "link_id": link.id}
 
     @staticmethod

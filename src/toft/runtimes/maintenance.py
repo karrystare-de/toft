@@ -247,6 +247,10 @@ class Remove(Removing):
     Its artifact and its record go too. The default runtime can only be reset."""
 
     name = "runtimes.remove"
+    asks_first = (
+        "The runtime goes to the trash, and its artifact and record with it. No call puts it "
+        "back: make it again with toft runtimes create."
+    )
     params_cls = RemoveParams
     safety_tier = "S2"
     history_keys = ("name", "dry_run", "trash_id", "bytes")
@@ -382,6 +386,10 @@ class Gc(GcRules, Removing):
     keep_unused_days old. A busy runtime is skipped, with a warning."""
 
     name = "runtimes.gc"
+    asks_first = (
+        "The runtimes that are expired, unused or orphaned are removed, and the wheels none "
+        "uses. A dry run lists them."
+    )
     params_cls = GcParams
     history_keys = ("dry_run", "removed", "bytes")
     tables = {

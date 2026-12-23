@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from toft.session import Session
+
 from .conftest import as_, err, ok, reg
 
 
@@ -115,6 +117,42 @@ def test_find_by_stage_and_unsorted(s):
     assert ids(s, stage="captured") == [a]
     assert ids(s, unsorted=True) == [a]
     assert ids(s, unsorted=False) == [b]
+
+
+def test_find_and_counts_by_a_broken_link_at_either_level(s):
+    def link(at, source, target):
+        ok(at.dispatch("artifacts.link", source=source, type="references", target=target))
+
+    with Session("personal") as p:
+        mine, theirs, gone = (reg(p, name) for name in ("mine", "theirs", "gone"))
+        link(p, mine, gone)
+        link(p, theirs, mine)
+        ok(as_(p, "maker", "artifacts.remove", id=gone))
+        left = reg(p, "left")
+        a, b, c, d, e = (reg(s, name) for name in "abcde")
+        link(s, a, b)
+        link(s, c, d)
+        link(s, c, a)
+        link(s, d, f"personal:{left}")
+        link(s, e, f"personal:{mine}")
+        ran = s.dispatch("artifacts.tag", id=c, tags=["x"])
+        link(s, c, f"run:{ran.run_id}")  # history says whether a run is gone
+        ok(as_(s, "maker", "artifacts.remove", id=b))  # its links go with it: a's is broken
+        ok(as_(p, "maker", "artifacts.remove", id=left))
+    assert ids(s, broken=True, sort="name") == [a, d]
+    assert ids(s, broken=True, level="all", sort="name") == [a, d, f"personal:{mine}"]
+    assert ids(s, broken=True, name="d") == [d]
+    assert ids(s, sort="name") == [a, c, d, e]  # not asked for: every one
+    wide = ok(s.dispatch("artifacts.find", wide=True, level="all"))["artifacts"]
+    assert {r["id"] for r in wide if r["broken"]} == {a, d, f"personal:{mine}"}
+    found = ok(s.dispatch("artifacts.counts", broken=True, level="all"))["counts"]
+    assert {(r["filter"], r["value"]): r["artifacts"] for r in found} == {
+        ("total", None): 3, ("type", "report"): 3, ("status", "active"): 3,
+        ("level", "tenant"): 2, ("level", "personal"): 1,
+    }  # fmt: skip
+    s.dispatch("artifacts.views", action="save", name="b", filter={"broken": True, "level": "all"})
+    (view,) = ok(s.read("artifacts.saved", counted=True))["views"]
+    assert view["artifacts"] == 3
 
 
 def test_tag_untag_and_describe_are_open_to_everyone(s):

@@ -96,6 +96,7 @@ from toft.dispatch import (
     RunStore,
     Shortcut,
     failed_result,
+    finishing,
     runlog,
 )
 from toft.notebook import MODULE as NOTEBOOK
@@ -635,6 +636,13 @@ class Session(_Facades):
 
     # -- calls --------------------------------------------------------------------------------
 
+    def operations(self) -> list[OperationInfo]:
+        """Every operation a call of this session may name (`s.<group>` reaches them), as its
+        module declares it: what a form or a list of commands is built from. The hidden and
+        the child-only ones, and those that need no tenant, are not there."""
+        reached = self._groups.reached.values()
+        return [info for group in reached for info in group.values()]
+
     def dispatch(
         self, operation: str, /, value: Any = None, *, from_cli: bool = False, **params: Any
     ) -> ExecutionResult:
@@ -836,8 +844,13 @@ class Session(_Facades):
             own = self._carry_on(own, context, store, carry)
             context = own_context(own, context)
         expires_at = self._record_open(own)
-        self._sweep(own, closing=False)
-        self._collect(own)
+        try:
+            self._sweep(own, closing=False)
+            self._collect(own)
+        except BaseException:  # Ctrl-C: it never opened, so it is not listed, and lets go
+            self._close_record(own)
+            _close_quietly(own)
+            raise
         self._token, self._store, self._expires_at = token, store, expires_at
         self._context, self._own = context, own
 
@@ -1017,11 +1030,14 @@ class Session(_Facades):
 
     def _collect(self, dispatcher: Dispatcher) -> None:
         """Finish the jobs whose worker and main are both gone (`runtimes.collect`): a job a
-        restarted kernel left applies its result once, here. What fails goes to the debug
-        log: it never stops the session, and the job is finished at the next try."""
+        restarted kernel left applies its result once, here, and the owner is told
+        (`toft.dispatch.finishing`). What fails goes to the debug log: it never stops the
+        session, and the job is finished at the next try."""
         if not self._keeps_runs or COLLECT not in self._ops:
             return
         collected = dispatcher.session_call(COLLECT)
+        for row in collected.report.get("collected", ()):
+            finishing.say(finishing.finished(row))
         for issue in (*collected.errors, *collected.warnings):
             log.debug("finishing jobs: %s: %s", issue.code, issue.message)
 

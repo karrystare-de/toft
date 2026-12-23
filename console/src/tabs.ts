@@ -1,0 +1,103 @@
+// The pages that are open: each in a tab, and one of them beside the page. They are kept in the
+// page's memory only, never in the browser's storage: a tab's name may be an artifact's. A tab
+// shows in its own level alone, and the page beside closes when its level is left.
+import { computed, ref, shallowRef } from 'vue'
+import type { RouteLocationNormalized, Router } from 'vue-router'
+import { present, type Visit } from './visits'
+
+export interface Tab {
+  readonly id: string
+  /** The level its page is in; null in Global. */
+  readonly level: string | null
+  readonly address: string
+  readonly name: string
+}
+/** How a tab was left: what its page held, and how far down it was. */
+interface Left { visit: Visit; top: number }
+
+const tabs = shallowRef<Tab[]>([])
+const open = ref('') // the id of the tab the page is in
+const left = new Map<string, Left>()
+let returning: Left | undefined // to a tab, and not by the browser's history
+
+export const current = computed(() => tabs.value.find((tab) => tab.id === open.value) ?? null)
+/** The tabs of the level the page is in, in the order they were opened. */
+export const shownTabs = computed(() => tabs.value.filter((tab) => tab.level === current.value?.level))
+/** The address the page beside opened with, in the level it is of. */
+export const beside = shallowRef<{ level: string | null; address: string } | null>(null)
+
+export const levelOf = (to: RouteLocationNormalized): string | null =>
+  typeof to.params.level === 'string' ? to.params.level : null
+
+/** Know which tab the page is in: each step of the browser's history is in one, so back and
+ * forward go to it, also to one that was closed. To be called before `followVisits`. */
+export function followTabs(router: Router): void {
+  router.beforeEach(() => {
+    if (open.value) left.set(open.value, { visit: present.value, top: window.scrollY })
+  })
+  router.afterEach((to, _from, failure) => {
+    if (failure) return
+    const { state } = window.history
+    const id: string = state?.tab ?? (open.value || crypto.randomUUID())
+    if (state?.tab !== id) window.history.replaceState({ ...state, tab: id }, '')
+    const now = { id, level: levelOf(to), address: to.fullPath, name: String(to.meta.title ?? '') }
+    if (beside.value?.level !== now.level) beside.value = null
+    const had = tabs.value.some((tab) => tab.id === id)
+    tabs.value = had ? tabs.value.map((tab) => (tab.id === id ? now : tab)) : [...tabs.value, now]
+    open.value = id
+  })
+}
+
+/** What the page holds when a tab is gone back to. */
+export const resumed = (): Visit | undefined => returning?.visit
+
+/** How far down the page starts: where its tab was left, once. */
+export function startsAt(): number {
+  const top = returning?.top ?? 0
+  returning = undefined
+  return top
+}
+
+/** The page's name, for its tab. */
+export function nameTab(name: string): void {
+  if (current.value && current.value.name !== name) {
+    tabs.value = tabs.value.map((tab) => (tab.id === open.value ? { ...tab, name } : tab))
+  }
+}
+
+export function forgetTabs(): void {
+  tabs.value = []
+  left.clear()
+  open.value = ''
+  beside.value = null
+}
+
+function goIn(router: Router, id: string, address: string): void {
+  const { path, query } = router.resolve(address)
+  void router.push({ path, query, force: true, state: { tab: id } })
+}
+
+/** Open `address` in a tab of its own, and go to it. */
+export const openTab = (router: Router, address: string): void => goIn(router, crypto.randomUUID(), address)
+
+export function goToTab(router: Router, tab: Tab | undefined): void {
+  if (!tab || tab.id === open.value) return
+  returning = left.get(tab.id)
+  goIn(router, tab.id, tab.address)
+}
+
+/** The tab `step` after this one, around the end. */
+export function nextTab(router: Router, step: number): void {
+  const all = shownTabs.value
+  const at = all.findIndex((tab) => tab.id === open.value)
+  goToTab(router, all[(at + step + all.length) % all.length])
+}
+
+/** Close a tab; for the page's own, the one next to it opens. A level keeps its last. */
+export function closeTab(router: Router, tab: Tab | null): void {
+  const all = shownTabs.value
+  if (!tab || all.length < 2) return
+  const at = all.indexOf(tab)
+  if (tab.id === open.value) goToTab(router, all[at + 1] ?? all[at - 1])
+  tabs.value = tabs.value.filter((one) => one.id !== tab.id)
+}

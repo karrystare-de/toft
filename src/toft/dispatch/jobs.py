@@ -41,7 +41,7 @@ from toft.core.errors import HandlerError
 from toft.core.params import Params, parse, secret_values
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
-from toft.dispatch.apply import apply_result
+from toft.dispatch.apply import Progress, apply_result
 from toft.dispatch.dispatcher import FinishedJob
 from toft.dispatch.handler import Handler, HandlerContext, Outcome, Placement
 from toft.dispatch.runlog import Capture, RunLog
@@ -78,8 +78,10 @@ def read_result(folder: str) -> RuntimeResult | None:
 
 def open_log(folder: str) -> IO[bytes]:
     """The job's log in its temp scope `folder`, open to read as its worker writes it: what
-    a live call follows. OSError, or the scope's HandlerError, when it can't be opened."""
-    return (temp_scope(folder, writable=False) / LOG_FILE).open("rb")
+    a live call follows. Its reader never keeps the temp scope: the call that waits for the
+    job discards it as the job ends. OSError, or the scope's HandlerError, when it can't be
+    opened."""
+    return (temp_scope(folder, writable=False) / LOG_FILE).open("rb", shared=True)
 
 
 def log_chunks(folder: str) -> Iterator[str]:
@@ -91,7 +93,7 @@ def log_chunks(folder: str) -> Iterator[str]:
         return
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     try:
-        with (temp_scope(folder, writable=False) / LOG_FILE).open("rb") as source:
+        with open_log(folder) as source:
             while piece := source.read(LOG_CHUNK):
                 yield decoder.decode(piece)
     except FileNotFoundError:
@@ -231,11 +233,13 @@ def finish_job(
     job: JobReport,
     kept: RuntimeResult | None,
     missing: HandlerError,
+    progress: Progress | None = None,
 ) -> ExecutionResult:
     """Finish the run of `job` (its grant record), whose main is gone, with the result its
     worker `kept` (None: the run fails with `missing`): applied as `apply_result` applies a
     live one, held against the grant record, with the worker's whole log as its run log and
-    where it ran (`JobReport.placement`) in its history."""
+    where it ran (`JobReport.placement`) in its history. `progress`: how far sessions that
+    died finishing it got."""
     finishing = FinishedJob(
         run_id=job.run_id,
         operation=job.operation,
@@ -247,7 +251,8 @@ def finish_job(
     def apply() -> Outcome:
         if kept is None:
             raise missing
-        return apply_result(context, grant_ticket(job, tenant=context.tenant.name), kept)
+        ticket = grant_ticket(job, tenant=context.tenant.name)
+        return apply_result(context, ticket, kept, progress)
 
     return context.dispatcher.finish_job(context, finishing, apply)
 

@@ -491,3 +491,24 @@ def test_mkdir_makes_folders_and_says_whether_it_did(d, work):
     ok(write(d, path="raw/a.csv"))
     err(d.dispatch("storage.mkdir", scope="work", path="raw/a.csv"), "FILE_EXISTS")
     err(d.dispatch("storage.mkdir", scope="work", path=""), "INVALID_PARAMS")
+
+
+@pytest.mark.parametrize(
+    ("operation", "params"),
+    [
+        ("storage.write_file", {"path": "raw/a.csv"}),
+        ("storage.write_file", {"path": "raw/a.csv", "dry_run": True}),
+        ("storage.write_files", {"names": ("a.csv",), "dry_run": True}),
+        ("storage.mkdir", {"path": "raw"}),
+        ("storage.copy_in", {"source": __file__}),
+    ],
+)
+def test_a_scope_whose_folder_is_gone_is_refused_not_made_again(d, work, operation, params):
+    """Deleted, or moved, by hand: what was in it may be somewhere else, so it is the owner's
+    to put back."""
+    work.rmdir()
+    value = b"hello" if operation == "storage.write_file" else None
+    e = err(d.dispatch(operation, value, scope="work", **params), "SCOPE_FOLDER_MISSING")
+    assert "'work'" in e.message and str(work) not in e.message
+    assert "toft storage show work" in e.hint and "toft storage trash work" in e.hint
+    assert not work.exists()

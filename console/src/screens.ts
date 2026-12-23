@@ -2,9 +2,15 @@
 // `pages` (see console/README.md, "Add a screen"): the navigation, the addresses, the level
 // switcher and the page's title follow from this table.
 import type { Component } from 'vue'
+import ArtifactPage from './screens/artifacts/ArtifactPage.vue'
+import ArtifactsAcross from './screens/artifacts/ArtifactsAcross.vue'
+import ArtifactsPage from './screens/artifacts/ArtifactsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
 import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
+import CommandPage from './screens/search/CommandPage.vue'
+import SearchAcross from './screens/search/SearchAcross.vue'
+import SearchPage from './screens/search/SearchPage.vue'
 
 export interface Page {
   /** Its address after `/l/LEVEL/` (Global's own begin with `global`); a `:name` part is a prop
@@ -24,6 +30,8 @@ export interface Screen {
   /** Its pages, the one the navigation opens first. Without any, the screen is not built yet, and
    * says so. */
   pages?: [Page, ...Page[]]
+  /** What Global shows of it, when that is more than its levels: `/global/PATH`. */
+  across?: Component
 }
 export interface Group {
   name: string
@@ -47,6 +55,30 @@ export const RUNS: Screen = {
   ],
 }
 
+const SEARCH: Screen = {
+  number: 4,
+  label: 'Search and commands',
+  path: 'search',
+  about: 'Open any artifact or operation by part of its name.',
+  pages: [
+    { path: 'search', view: SearchPage, title: 'Search and commands' },
+    { path: 'commands/:operation', view: CommandPage, title: 'Operation' },
+  ],
+  across: SearchAcross,
+}
+
+const ARTIFACTS: Screen = {
+  number: 29,
+  label: 'Artifacts',
+  path: 'artifacts',
+  about: 'Everything toft keeps, by type, tag and link.',
+  pages: [
+    { path: 'artifacts', view: ArtifactsPage, title: 'Artifacts' },
+    { path: 'artifacts/:id', view: ArtifactPage, title: 'Artifact' },
+  ],
+  across: ArtifactsAcross,
+}
+
 export const GLOBAL: Screen = later(
   34, 'Global schedule and metrics', 'global',
   'The schedule of every level together, tenants as busy only, and their counts.',
@@ -60,7 +92,7 @@ export const GROUPS: Group[] = [
       later(1, 'Today', 'today', 'What the day holds: schedule, tasks, and what needs a look.'),
       later(2, 'Inbox', 'inbox', 'What was captured, to be sorted.'),
       later(3, 'Quick capture', 'capture', 'Keep a thought, a task or a link from anywhere.'),
-      later(4, 'Search and commands', 'search', 'Open any artifact or operation by part of its name.'),
+      SEARCH,
       later(5, 'Weekly review', 'review', 'Go through the week that was, and plan the next.'),
     ],
   },
@@ -121,7 +153,7 @@ export const GROUPS: Group[] = [
     open: true,
     screens: [
       RUNS,
-      later(29, 'Artifacts', 'artifacts', 'Everything toft keeps, by type, tag and link.'),
+      ARTIFACTS,
     ],
   },
   {

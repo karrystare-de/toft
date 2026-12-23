@@ -180,6 +180,7 @@ Field metadata says more about a field; the CLI, the facade and run history read
 | `ask` | The CLI asks for it in a terminal even though it is optional; Enter leaves it out. |
 | `confirm` | A terminal asks for it twice and compares, as for a passphrase. |
 | `ask_after` | The codes of the refusals it answers when it is left out: a terminal shows the refusal, then asks for it once and runs the call again (files' `format`, for `FORMAT_REQUIRED`). |
+| `asks_first` | The field's values that delete or replace something, each with what is lost in a sentence: `{"overwrite": "A file that is already there is replaced, ..."}`. The console asks with it before it runs such a call; an operation that always does so says it on its handler ([dispatch](../dispatch/README.md)). |
 | `params_of` | It holds the params of the operation another field names (`"operation"`). |
 | `rest` | A positional list of the words an operation passes on to a tool, kept as given (never read as JSON): the CLI gives it every word after `--`, options too (`toft storage test SCOPE -- -k name`). |
 
@@ -199,8 +200,12 @@ print(parse(WriteParams, raw, caller="storage").classification)  # internal
 
 `describe(cls)` gives each public field (internal ones are hidden) as a `FieldInfo`: its
 `name`, `type`, `required`, `default`, `help`, `choices` (a `Literal`'s values), `secret`,
-`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest` and `ask_after`, for the CLI, the facade
-and completion to build on:
+`complete`, `ask`, `confirm`, `positional`, `params_of`, `rest`, `ask_after`, `mends` and
+`asks_first`, for the CLI, the facade, completion and the console's forms to build on.
+`problems_in(cls, raw, from_cli=False)` lists what `parse` would refuse, a `Problem` each (its
+`field`, `kind`, `message` and `fix`), so a form shows each where it is. `message` and `fix` are
+for a command line and for code; `kind` (`Wrong.MISSING`, `TYPE`, `TOO_DEEP`, `UNKNOWN`,
+`INTERNAL`) is for whoever says it another way:
 
 ```python
 for info in describe(FetchParams):
@@ -599,7 +604,9 @@ makes or removes a file any other way.
   with a `note` saying why, and each use of it is `INVALID_NAME`. A write is atomic: staged
   beside the file, then moved into place in one rename. `open("w")` replaces what is there;
   `open("x")` writes only where nothing is (`FileExistsError`), also when a file came while
-  this one was written. `replace_from(staged)` and `create_from(staged)` move a staged file or
+  this one was written. `open("rb", shared=True)` lets others move or remove the file while
+  it is read, on Windows too, as POSIX does (a job's log, in a temp scope that goes when its
+  call ends). `replace_from(staged)` and `create_from(staged)` move a staged file or
   folder in the same two ways; for many files, `HeldFolders().of(path)` holds each folder
   from one file to the next (`.move_in(source, path.name, new=True)`, `.create(path.name)`),
   which finds its real place once. `open("a")` or

@@ -381,6 +381,26 @@ def test_a_file_opened_with_x_is_written_only_where_nothing_is(work, monkeypatch
     assert listing(work) == ["raw", "raw/a.csv", "raw/b.csv", "raw/c.csv"]
 
 
+def test_a_file_opened_shared_can_be_removed_and_its_reader_reads_on(work):
+    """As on POSIX: another process may discard a temp scope while its log is read."""
+    (work / "logs").mkdir()
+    scoped(work, "logs/a.log").write_bytes(b"one two")
+    with scoped(work, "logs/a.log", writable=False).open("rb", shared=True) as log:
+        assert log.read(3) == b"one"
+        scoped(work, "logs/a.log").unlink()
+        scoped(work, "logs").rmdir()
+        assert log.read() == b" two"
+    assert not (work / "logs").exists()
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_what_can_t_be_opened_to_read_is_named(work, shared):
+    """The OSError is Python's own for it, its file named, on Windows too."""
+    with pytest.raises(FileNotFoundError) as gone:
+        scoped(work, "gone.csv").open("rb", shared=shared)
+    assert Path(str(gone.value.filename)).name == "gone.csv" and gone.value.errno == errno.ENOENT
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' read-only attribute")
 def test_unlink_read_only_too_deletes_a_read_only_file_as_it_is(work, outside):
     """Windows refuses to delete a read-only file, and its read-only mark is one for every

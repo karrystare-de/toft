@@ -9,23 +9,23 @@ import { useList } from '../src/list'
 import { GLOBAL, GROUPS, type Page } from '../src/screens'
 import { type Asked, close, later, open, settled } from './page'
 
-const ARTIFACTS = GROUPS.flatMap((g) => g.screens).find((s) => s.number === 29) ?? GLOBAL
+const LIBRARY = GROUPS.flatMap((g) => g.screens).find((s) => s.path === 'library') ?? GLOBAL // not built yet
 afterEach(() => {
   close()
-  delete ARTIFACTS.pages
+  delete LIBRARY.pages
   delete GLOBAL.pages
 })
 const page = (path: string, view: Page['view']): [Page] => [{ path, view, title: path }]
 
 interface Row { id: string }
-const Artifacts = defineComponent({
+const Library = defineComponent({
   props: { level: { type: String, required: true } },
   setup(props) {
     const { filters, filtered, pick, clear, typing } = useFilters(['text', 'type'])
     const text = typing('text')
     const list = useList<Row, typeof filters.value>({
       question: () => filters.value,
-      ask: (of, before, signal) => get(inLevel(props.level, 'artifacts'), { ...of, before }, signal),
+      ask: (of, before, signal) => get(inLevel(props.level, 'library'), { ...of, before }, signal),
       id: (row) => row.id,
       every: () => 5000,
     })
@@ -41,7 +41,7 @@ const Artifacts = defineComponent({
 
 describe('a list screen', () => {
   const answers = {
-    '/api/levels/acme/artifacts': ({ query }: Asked) => {
+    '/api/levels/acme/library': ({ query }: Asked) => {
       const of = [...'FEDCBA'].filter((id) => !query.before || id < query.before)
       return { rows: of.slice(0, 2).map((id) => ({ id: `${query.type ?? ''}${query.text ?? ''}${id}` })), more: true }
     },
@@ -49,8 +49,8 @@ describe('a list screen', () => {
   const rows = (shown: { all: (s: string) => HTMLElement[] }) => shown.all('li').map((li) => li.textContent)
 
   it('keeps its filters in the address, and back gives them with their rows', async () => {
-    ARTIFACTS.pages = page('artifacts', Artifacts)
-    const shown = await open('/l/acme/artifacts?type=nothing+it+knows&other=1', answers)
+    LIBRARY.pages = page('library', Library)
+    const shown = await open('/l/acme/library?type=nothing+it+knows&other=1', answers)
     await shown.click(shown.the('b', 'clear'))
     expect(location.search).toBe('')
     expect(rows(shown)).toEqual(['F', 'E'])
@@ -62,8 +62,8 @@ describe('a list screen', () => {
     expect([location.search, rows(shown)]).toEqual(['', ['F', 'E', 'D', 'C']])
   })
   it('asks once for what is typed, after a pause, and it is one step back', async () => {
-    ARTIFACTS.pages = page('artifacts', Artifacts)
-    const shown = await open('/l/acme/artifacts', answers)
+    LIBRARY.pages = page('library', Library)
+    const shown = await open('/l/acme/library', answers)
     const steps = history.length
     const field = shown.the('input[type=search]', 'Find') as HTMLInputElement
     for (const text of ['o', 'or', 'ord ']) {
@@ -72,7 +72,7 @@ describe('a list screen', () => {
       await later(100)
     }
     await later(1000)
-    expect(shown.of('/artifacts').map((a) => a.query.text).filter(Boolean)).toEqual(['ord'])
+    expect(shown.of('/library').map((a) => a.query.text).filter(Boolean)).toEqual(['ord'])
     await shown.type('Find', 'orders')
     expect(location.search).toBe('?text=orders')
     expect(history.length).toBe(steps + 1)
@@ -82,8 +82,8 @@ describe('a list screen', () => {
   })
   it.each([['', 'cleared'], ['?text=o', 'cleared'], ['?text=o', 'back']])(
     'what is typed is dropped with the filters: from %s, %s', async (from, how) => {
-      ARTIFACTS.pages = page('artifacts', Artifacts)
-      const shown = await open(`/l/acme/artifacts${from}`, answers)
+      LIBRARY.pages = page('library', Library)
+      const shown = await open(`/l/acme/library${from}`, answers)
       if (how === 'back') await shown.click(shown.the('b', 'clear')) // so that back has a text again
       const field = shown.the('input[type=search]', 'Find') as HTMLInputElement
       field.value = 'orders'

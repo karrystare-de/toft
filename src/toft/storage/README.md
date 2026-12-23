@@ -129,8 +129,9 @@ toft storage mkdir work/q3 raw/2026
 toft storage copy-in work/q3 ./a.csv --path raw/a.csv   # a terminal has no bytes: copy in
 ```
 
-`staged` is a file inside one of the session's temp scopes (`storage.temp_create`), moved,
-not copied; any other path, a folder or a link is `NOT_STAGED`. A calling operation may name
+`staged` is a file inside one of the session's temp scopes (`storage.temp_create`, or
+`storage.temp_take_over` for a job it finishes), moved, not copied; any other path, a folder
+or a link is `NOT_STAGED`. A calling operation may name
 where the file came from, `source_name` (a remote file's name, `b:c.csv`): storage does
 nothing with it but keep it in the write's params, and the call's `files` rows show it as
 `source` (see the dispatch README, "Files: sources and targets"). `if_exists` is `fail` (the
@@ -548,8 +549,20 @@ write to personal, and personal's folder gets none.
   was made for, the session), then makes the folder, and gives the module a path to write
   in it. A crash leaves a row to sweep, never a folder nobody knows about.
 - `storage.temp_discard(scope)` deletes the folder, then the row: only the module it was
-  made for, in the session that made it (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
+  made for, in the session it belongs to (`SCOPE_OWNED`, `SESSION_MISMATCH`). A scope already
   gone is no error.
+- `storage.temp_take_over(scope)` makes the temp scope of a job this session's: only for the
+  runtimes module (`NOT_FOR_CALLER`), as the session finishes a job whose kernel is gone (the
+  runtimes README, "Jobs outlive their kernel"), so the files the job staged can be moved
+  into place and the scope discarded. The scope must be one the runtimes module made
+  (`SCOPE_OWNED`), of a job whose worker and kernel are both gone and whose end nobody took,
+  in this tenant and environment (`JOB_NOT_ENDED`), and its session must be gone
+  (`SESSION_LIVE`): its lock is held as the row changes hands, so of two sessions at once one
+  has it. Its report says `taken` and `from_session`; a scope already gone is `taken: false`.
+  From then on each file moved out of the scope is kept on its row just before it moves. When
+  this session dies too, before the write is recorded, the same write by the next session finds
+  the file it moved: it counts as written, with its size and hash, neither missing from the
+  temp scope (`NOT_STAGED`) nor in the way (`FILE_EXISTS`).
 - `storage.temp_hold(session)` is the session's alone (`SESSION_ONLY` for a module): a
   notebook's or script's session takes its lock with it as it starts, before the sessions
   module records it, and keeps it until it shuts down. Taking it makes `temp/sessions/` and
@@ -576,17 +589,22 @@ once the calls it still runs on other threads have ended (never in the middle of
 lock another process holds is a session that is open there, so its temp scopes stay. The
 sweep also removes what no row owns: anything in `temp/scopes/` with no row, whatever its
 name (a link as a link); anything in `temp/projects/` that names no project (one a trash
-could not remove, or a crash left); and the `temp/inline/` folder of earlier versions.
+could not remove, or a crash left); and the `temp/inline/` folder of earlier versions. No
+session's lock covers these, so one sweep at a time removes them (it holds
+`temp/leftovers.lock`): another that runs at once leaves them to it, and never warns of a
+folder the first one is removing. A lock file that can't be opened (a folder in its place, a
+read-only file) stops no sweep: what it guards stays, and a warning names the file.
 
 Every sweep skips the temp scope of a job the `sessions` catalog lists as running, whichever
 session made it: a job outlives the kernel that started it, and works in its temp scope to
 its end (see the runtimes README, "Jobs outlive their kernel"). The session that finishes the
-job discards its scope.
+job takes its scope over, moves its files and discards it.
 
 The sweep when a session opens stops after about a second (`OPEN_BUDGET_S`), between two
 deletions, so a big temp scope never holds up a session's start: the rest waits, its rows
 as they were, for the next sweep (its report says `backlog`), and `temp/backlog` notes when
-until a sweep finishes. The sweep when a session closes has no limit.
+until a sweep finishes (one that leaves leftovers to another leaves the note too). The sweep
+when a session closes has no limit.
 
 Everything is deleted through scoped paths, so a link or junction is removed as itself and
 what it leads to is never touched; a folder swapped for a link while it is emptied is
@@ -1061,6 +1079,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SCOPE_NESTED` | A scope would sit inside another, or above one. |
 | `SCOPE_EXISTS` | The name is taken (by a scope, or a file or folder at its place). |
 | `SCOPE_NOT_FOUND` | No scope has the name; the hint has the closest one, says a module's scope is made on its first write, or that `runtimes` is a plain folder. |
+| `SCOPE_FOLDER_MISSING` | A write into a scope whose folder was deleted or moved by hand. toft never makes it again: put it back, make an empty one, or trash the scope. |
 | `SCOPE_RESERVED` | The name is a module's own scope, or `runtimes` or a name in it (only runtimes and the store sit there). The hint offers only names that would be taken. |
 | `KIND_RESERVED` | `create` of a `temp` scope, or of a `runtime` or `store` scope by anyone but the runtimes module. |
 | `KIND_FIXED` | `mark --kind`: a scope's kind never changes. |
@@ -1083,7 +1102,7 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `FILE_NOT_FOUND` | `trash` of a path that is not there; the hint has the closest name; a staged file that is gone. |
 | `FILE_EXISTS` | `write_file`, `mkdir` or `copy_in` onto a file that exists (`--if-exists fail`); the hint has free names. |
 | `NOT_A_FOLDER` | A file sits where a folder of the path must be; the message names it. |
-| `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes. |
+| `NOT_STAGED` | `staged` is not a file in one of the session's temp scopes (its own, or a finished job's it took over). |
 | `PATH_TOO_LONG` | The system finds the path too long; the hint says how to turn on long paths. No folder is left behind. |
 | `CLASSIFICATION_BLOCKED` | Data stricter than the scope; pass `--allow-classification LEVEL` or raise the scope. |
 | `NOT_A_FILE` | `copy_in` of a pipe or a device, or a folder holding one. |
@@ -1109,9 +1128,12 @@ with toft.init(tenant="acme", storage=StorageConfig(max_copy_bytes=50 * 1024**3)
 | `SESSION_CURRENT` | `temp_finish` of the session itself. |
 | `SESSION_ONLY` | `temp_sweep` or `temp_hold` dispatched by a module. |
 | `SESSIONS_MODULE_ONLY` | `temp_finish` or `temp_release` by any caller but the sessions module. |
-| `SESSION_LIVE` | `temp_finish` of a session whose lock is held: it is open, or being finished, here or in another process. |
+| `SESSION_LIVE` | `temp_finish` of a session whose lock is held, or `temp_take_over` of a temp scope of one: it is open, or being finished, here or in another process. |
+| `JOB_NOT_ENDED` | `temp_take_over` of a temp scope of no job that ended and waits to be finished in this tenant and environment. |
+| `NOT_FOR_CALLER` | `temp_take_over` by any module but runtimes. |
 | `SESSION_IN_USE` | The session's lock is held by another process (a session copied there). |
-| `TEMP_NOT_CREATED`, `TEMP_LOCK_FAILED` | The temp scope's folder, or the session's lock, could not be made. |
+| `TEMP_NOT_CREATED` | The temp scope's folder could not be made. |
+| `TEMP_LOCK_FAILED` | A lock file in `temp/` could not be opened (a doctor finding too, for one that is no file or is read-only); the message names it (a session's, `temp/sessions/<session>.lock`, or `temp/leftovers.lock`). A session that can't take its own does not open; a sweep warns, leaves what the lock guards, and goes on; a job whose temp scope is behind it waits. |
 | `TEMP_NOT_REMOVED` | A warning: a temp scope stayed (`TEMP_BUSY`, `TEMP_ACCESS_DENIED`, `PATH_OUTSIDE_SCOPE`, `TEMP_BAD_NAME`, `TEMP_READ_ONLY_LINK`, `TEMP_DISCARD_FAILED`). |
 | `TEMP_LINKED` | A doctor finding: a folder of `temp/` is a link that leads elsewhere. |
 | `TEMP_BACKLOG` | A doctor finding: the sweep when a session opened ran out of time; the rest waits for the next sweep. |

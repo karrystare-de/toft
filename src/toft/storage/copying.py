@@ -111,7 +111,8 @@ class CopyInParams(Params):
         default="copy",
         metadata={
             "help": "copy (the default; the original stays) or move (from outside only: a "
-            "rename on one disk, a verified copy then a delete across disks)."
+            "rename on one disk, a verified copy then a delete across disks).",
+            "asks_first": {"move": "What you copy in is no longer where it was afterwards."},
         },
     )
     confirm: bool = field(
