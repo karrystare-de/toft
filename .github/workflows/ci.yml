@@ -172,7 +172,9 @@ jobs:
           echo "The Windows parts: $RESULT"
           [ "$RESULT" = success ]
 
-  # macOS runs them in three parts: its runners vary as much, and have three cores, not four.
+  # macOS runs them in four parts: its runners vary as much, and have three cores, not four.
+  # GitHub gives the account five macOS runners at once, so each part here can make another run
+  # wait.
   macos-parts:
     name: test (${{ matrix.os }}, part ${{ matrix.part }} of ${{ matrix.parts }})
     runs-on: ${{ matrix.os }}
@@ -180,8 +182,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        part: [1, 2, 3]
-        parts: [3]
+        part: [1, 2, 3, 4]
+        parts: [4]
     defaults:
       run:
         shell: bash

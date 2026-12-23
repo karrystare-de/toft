@@ -131,7 +131,7 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
   (`.github/workflows/toolkit.yml`) lints, tests and bundles it on Linux and Windows. The
   toolkit's checks: `toolkit/README.md`.
 
-CI runs the unit tests in parts, each on a runner of its own: six for Windows, three for
+CI runs the unit tests in parts, each on a runner of its own: six for Windows, four for
 macOS, two for Linux (`test (windows-latest, part 1 of 6)` and so on). The required checks
 `test (ubuntu-latest)`, `test (windows-latest)` and `test (macos-latest)` pass once every part
 of theirs has passed.
