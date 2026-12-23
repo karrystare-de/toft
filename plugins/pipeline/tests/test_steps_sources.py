@@ -276,6 +276,34 @@ def test_a_name_that_is_no_variable_and_no_bind_is_refused_by_its_place(jobs, lo
     assert MARKER not in f"{error.message}{error.hint}"
 
 
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"oracle": {"arraysiz": 5}}, "Did you mean `arraysize`?"),
+        ({"postgres": {"statement_timeout": 5}}, "Did you mean `statement_timeout_ms`?"),
+        ({"oracle": {"arraysize": "many"}}, "arraysize"),
+        ({"oracle": {"arraysize": 0}}, "arraysize"),
+        ({"postgres": {MARKER: 1}}, "Valid fields: itersize"),
+    ],
+    ids=str,
+)
+def test_an_option_of_a_database_is_tested_as_the_pipeline_is_saved(jobs, local, given, said):
+    """Also one of another platform than the profile's, as a run would refuse it too."""
+    step = source("source", profile=local, query="SELECT id FROM orders", **given)
+    error = refused(save(jobs, step, write("sales.a")), "INVALID_CONFIG")
+    assert error.message.startswith("step `s1` (source): ") and said in error.hint
+    assert MARKER not in f"{error.message}{error.hint}"
+    assert ok(jobs.dispatch("pipeline.list"))["pipelines"] == []
+
+
+def test_the_options_a_database_has_are_kept_and_reach_it(jobs, local):
+    given = {"oracle": {"arraysize": 5}, "postgres": {"itersize": 7}}
+    step = source("source", profile=local, query="SELECT id FROM orders", **given)
+    ok(went(jobs, step, write("sales.a")))
+    kept = ok(jobs.dispatch("pipeline.load", name="p"))["document"]["steps"][0]["args"]
+    assert {name: kept[name] for name in given} == given
+
+
 def test_no_variable_of_the_pipeline_reaches_a_source(jobs, local):
     """Not by a name both have, and not as text: `:region` is the query's own bind."""
     step = source("source", profile=local, query=BY_REGION, binds={"region": "EU"})

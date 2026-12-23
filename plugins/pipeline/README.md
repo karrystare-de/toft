@@ -137,8 +137,8 @@ run of a pipeline with one of them ("A run as a job", below).
 ```
 
 - **What needs no profile is refused as the pipeline is saved:** an option a block does not have
-  (`csv={"delimeter": ";"}`, with the close name), a `path` that starts at a root or a drive, a
-  format that can't be told from the file's name. A path that leaves its scope
+  (`csv={"delimeter": ";"}`, with the close name; also one of Oracle's or PostgreSQL's,
+  `oracle={"arraysiz": 5}`), a `path` that starts at a root or a drive, a format that can't be told from the file's name. A path that leaves its scope
   (`../x.csv`) is `PATH_OUTSIDE_SCOPE`, before a step runs.
 - **A value that changes is a bind,** and none of the pipeline's variables reaches a source: not its
   value, and not by its name. `binds` holds a value for each bind, text, a number, true, false or

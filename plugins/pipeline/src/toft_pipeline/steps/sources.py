@@ -290,7 +290,10 @@ def pin_query(
     """What a pipeline that is saved keeps of a saved query, beside its name: the revision it is at
     now, and the sha256 of its SQL. Whatever the document said of them gives way, with a warning
     when the step ran other SQL before (`_moved`). Binds that are not the query's are refused here
-    already."""
+    already, and so are options no such database takes, which only db knows."""
+    for platform in (ORACLE, POSTGRES):
+        if given := getattr(args, platform):
+            ask("db.connector_schema", platform=platform, values=given)
     if args.saved_query is None:
         return {}, None
     found = ask("query.show", name=args.saved_query, limit=1)

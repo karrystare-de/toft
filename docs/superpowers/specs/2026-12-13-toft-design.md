@@ -6588,6 +6588,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     has changed. The `sha256` decides whether it moved, not the revision's number, and the warning says
     whether it is another revision or another query of that name. A query of another engine than the
     profile's is `ENGINE_MISMATCH`, before the run.
+  - **A database's own options are tested by db as the pipeline is saved** (`oracle={...}`, through its
+    `db.connector_schema`, which needs no driver), whatever the profile's platform is, as a run
+    refuses them too. The pipeline knows none of their names.
   - **The step keeps the pinned SQL's `sha256` too.** A query's name is free once it is renamed or
     archived, and another query of that name has revisions of the same numbers. Its SQL would run
     without a word; it is `QUERY_NOT_FOUND`, as a revision that is gone. *Rejected:* keeping the SQL
