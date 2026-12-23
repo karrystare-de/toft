@@ -1,4 +1,5 @@
-"""What a Ctrl-C waits for (`finishes`), and what it stops at once (`interruptible`)."""
+"""What a Ctrl-C waits for (`finishes`, `unbroken`), and what it stops at once
+(`interruptible`)."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import threading
 
 import pytest
 
-from toft.core.interrupts import finishes, interruptible
+from toft.core.interrupts import finishes, interruptible, unbroken
 from toft.testing import ctrl_c_at
 
 
@@ -56,6 +57,38 @@ def test_what_is_interruptible_in_it_stops_at_once_and_the_rest_still_finishes()
         call()
     assert done == ["recorded"]
     finishes(done.clear)()  # the first press was answered: none is left over
+
+
+def test_what_is_unbroken_is_over_before_a_press_is_answered_whatever_it_calls():
+    """What must not be left half told: its own calls are interruptible, and stop for no press,
+    neither one that waited already nor one that comes in them."""
+    done = []
+
+    @interruptible
+    def write(what: str) -> None:
+        press()
+        done.append(what)
+
+    @unbroken
+    def tell() -> None:
+        write("index")
+        finishes(write)("link")
+
+    @finishes
+    def step() -> None:
+        press()
+        tell()
+        done.append("told")
+
+    with pytest.raises(KeyboardInterrupt):
+        interruptible(step)()
+        done.append("went on")
+    assert done == ["index", "link", "told"]
+    done.clear()
+    with pytest.raises(KeyboardInterrupt):
+        tell()  # with nothing around it
+        done.append("went on")
+    assert done == ["index", "link"]
 
 
 def test_what_a_press_stopped_cleans_up_before_the_next_one_is_answered():

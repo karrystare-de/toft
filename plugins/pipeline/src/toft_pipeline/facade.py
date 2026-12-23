@@ -19,7 +19,7 @@ from toft.core.params import describe
 from toft_pipeline.builder import Pipeline
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.direct import direct_function
-from toft_pipeline.document import PipelineDocument, Step
+from toft_pipeline.document import Step
 from toft_pipeline.ops import OPS, Op
 
 _OWN = ("Pipeline", "load")  # what is here beside the operations and the ops
@@ -56,10 +56,7 @@ class PipelineFacade:
         """A saved pipeline, at its latest revision or at `rev`: to run it, or to change it.
 
         A changed one is saved as a new revision (`p.save()`)."""
-        kept = self._facade.load(name=name, rev=rev)
-        return Pipeline.of_revision(
-            PipelineDocument.from_dict(kept["document"]), kept["rev"], self._facade
-        )
+        return Pipeline.of_revision(self._facade.load(name=name, rev=rev), self._facade)
 
     def __getattr__(self, name: str) -> Any:
         facade = self.__dict__.get("_facade")

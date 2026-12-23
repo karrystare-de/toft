@@ -23,6 +23,7 @@ from toft.contracts import Status
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch import Dispatcher, NullRunStore
+from toft.testing import plan_of
 from toft_dataset import handlers
 
 from .conftest import (
@@ -269,6 +270,16 @@ def test_fetch_all_table_version(s):
     assert (e.code, e.category) == ("TABLE_VERSION_NOT_FOUND", ErrorCategory.NOT_FOUND)
     assert "newest is 1" in e.message and "sales.orders@1" in e.hint
     assert "toft dataset history sales.orders" in e.hint
+
+
+def test_a_version_that_is_not_there_is_known_while_a_read_is_planned(s):
+    """So a call that makes it as one of several (a pipeline's run) has done none of them."""
+    ok(write(s, "sales.orders", orders(2)))
+    plan_of(s, "dataset.fetch_all", table="sales.orders@0")
+    with pytest.raises(HandlerError) as refused:
+        plan_of(s, "dataset.fetch_all", table="sales.orders@7")
+    assert refused.value.code == "TABLE_VERSION_NOT_FOUND"
+    assert "newest is 0" in refused.value.message
 
 
 def test_a_version_must_fit_a_signed_64_bit_integer(s):

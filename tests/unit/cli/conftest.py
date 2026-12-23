@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
@@ -73,6 +73,14 @@ class InstallParams(Params):
 class SetParams(Params):
     settings: Mapping[str, str | int | float | bool] = field(
         default_factory=dict, metadata={"help": "Settings."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class VaryParams(Params):
+    vars: Mapping[str, Any] = field(
+        default_factory=dict,
+        metadata={"help": "A value for a variable.", "flag": "var", "complete": "variable"},
     )
 
 
@@ -201,6 +209,16 @@ class Set(_Demo):
         return Outcome(report={"settings": dict(request.params.settings)})
 
 
+class Vary(_Demo):
+    """Report the variables, whose flag is `--var`."""
+
+    name = "demo.vary"
+    params_cls = VaryParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        return Outcome(report={"vars": dict(request.params.vars)})
+
+
 class Add(_Demo):
     """Report what was given, never the secret."""
 
@@ -282,8 +300,11 @@ DEMO = ModuleSpec(
     "demo",
     ModuleConfig,
     (Say, RowsOp, Fail, Login, Count, FetchMany, Install, Set, Add, Seal, Tables, Visit)
-    + (Import, Peek, Helper),
-    names={"table": NameSource("demo.tables", key="tables", where={"kept": True})},
+    + (Vary, Import, Peek, Helper),
+    names={
+        "table": NameSource("demo.tables", key="tables", where={"kept": True}),
+        "variable": NameSource("demo.tables", key="tables", suffix="="),
+    },
 )
 
 

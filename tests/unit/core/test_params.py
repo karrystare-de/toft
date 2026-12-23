@@ -462,6 +462,23 @@ def test_sanitize_keeps_only_the_names_of_a_names_only_mapping():
     assert sanitize(parse(Profile, {"settings": {token: 1}}))["settings"] == ["<redacted>"]
 
 
+@dataclass(frozen=True, kw_only=True)
+class Bound(Params):
+    vars: Mapping[str, Any] = field(
+        default_factory=dict, metadata={"unrecorded": True, "bound": True}
+    )
+
+
+def test_the_values_of_a_bound_mapping_are_counted_and_known_as_what_to_hide():
+    """A run's variables: the caller chose the names, and one may be a value typed in the wrong
+    place, so history keeps neither, and takes each value out of every other text it keeps."""
+    p = parse(Bound, {"vars": {"since": "S3CRET-1", "SECRET-NAME": 1234567, "all": True}})
+    assert sanitize(p) == {"vars": "<3 not recorded>"}
+    assert secret_values(p) == {"S3CRET-1", "1234567"}
+    assert "S3CRET" not in repr(p)
+    assert sanitize(parse(Bound, {})) == {"vars": "<0 not recorded>"}
+
+
 def test_sanitize_keeps_an_unrecorded_field_that_is_none():
     """An optional batch left out is recorded as None, not counted (None has no length)."""
     assert sanitize(parse(MaybeBatch, {})) == {"names": None}

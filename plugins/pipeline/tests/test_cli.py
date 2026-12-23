@@ -1,0 +1,324 @@
+"""The pipeline commands from the CLI: what `--var` makes of each text, a dry run's `--rows`,
+`--json`, names, revisions and variables on Tab, `@last`, close names, and what a run prints."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from toft.core.tenant import toft_home
+from toft.runtimes.configs import RuntimesConfig
+from toft.testing import TenantCli, answer_prompts, inline_session, tenant_cli
+
+from .conftest import ok, real_session
+from .running import chain, ids, orders
+
+MARKER = "SECRET123-on-a-line"
+LAKE = ("lake", {"table": "sales.orders"})
+
+
+@pytest.fixture
+def cli(capsys, monkeypatch) -> Iterator[TenantCli]:
+    """Commands on tenant acme, which has the lake `sales` with `sales.orders` (ids 0 to 5)."""
+    run = tenant_cli(capsys, monkeypatch)
+    with inline_session("acme") as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake"))
+        ok(s.dispatch("dataset.write", orders(6), table="sales.orders"))
+    yield run
+
+
+def save(*steps: Any, name: str = "p", tenant: str = "acme", **more: Any) -> None:
+    with inline_session(tenant) as s:
+        ok(s.dispatch("pipeline.save", document=chain(*steps, name=name, **more)))
+
+
+def daily(name: str = "daily") -> None:
+    big = ("filter", {"expr": "id >= :least"})
+    save(LAKE, big, ("write", {"table": "sales.big"}), name=name, vars={"least": 3})
+
+
+def report(cli: TenantCli, *argv: str) -> dict:
+    code, out, err = cli("--json", *argv)
+    assert code == 0, out + err
+    return json.loads(out)["report"]
+
+
+def refusal(cli: TenantCli, *argv: str) -> dict:
+    code, out, err = cli("--json", *argv)
+    assert code != 0, out
+    (error,) = json.loads(out)["errors"]
+    return error
+
+
+def complete(cli: TenantCli, *words: str) -> list[str]:
+    code, out, err = cli("_complete", "--tenant", "acme", *words)
+    assert code == 0 and err == "", err
+    return out.split()
+
+
+def written(table: str = "sales.big") -> list[int]:
+    with inline_session("acme") as s:
+        return sorted(ids(s, table))
+
+
+# -- each command -----------------------------------------------------------------------------
+
+
+def test_every_command_works_with_json(cli):
+    daily()
+    document = report(cli, "pipeline", "load", "daily")["document"]
+    document["steps"][1]["args"]["expr"] = "id > :least"
+    kept = report(cli, "pipeline", "save", "--document", json.dumps(document))
+    assert (kept["name"], kept["rev"], kept["new"]) == ("daily", 2, True)
+    shown = report(cli, "pipeline", "show", "daily")
+    assert shown["graph"].splitlines() == [
+        "s1: lake",
+        "s2: filter <- s1",
+        "s3: write <- s2",
+    ]
+    assert shown["steps"][1]["args"] == {"expr": "id > :least"}
+    assert [r["rev"] for r in shown["revisions"]] == [2, 1]
+    old = report(cli, "pipeline", "show", "daily", "--rev", "1")
+    assert (old["rev"], old["steps"][1]["args"]) == (1, {"expr": "id >= :least"})
+    diff = report(cli, "pipeline", "diff", "daily", "1", "2")
+    assert (diff["changed"], len(diff["changes"])) == (1, 1)
+    ran = report(cli, "pipeline", "run", "daily", "--rev", "1")
+    assert (ran["rev"], ran["writes"][0]["rows"]) == (1, 3) and written() == [3, 4, 5]
+    (past,) = report(cli, "pipeline", "runs", "daily")["runs"]
+    assert (past["rev"], past["status"]) == (1, "success")
+    (line,) = report(cli, "pipeline", "list")["pipelines"]
+    assert (line["name"], line["rev"], line["last_run"]) == ("daily", 2, past["run_id"])
+    renamed = report(cli, "pipeline", "rename", "daily", "nightly")
+    assert (renamed["name"], renamed["id"]) == ("nightly", line["id"])
+    again = report(cli, "pipeline", "show", "nightly")
+    assert [r["rev"] for r in again["revisions"]] == [2, 1]  # its revisions and runs as they were
+    assert report(cli, "pipeline", "runs", "nightly")["runs"] == [past]
+
+
+def test_a_name_that_is_taken_or_is_none_is_refused_with_what_to_do(cli):
+    daily()
+    daily("weekly")
+    assert refusal(cli, "pipeline", "rename", "daily", "weekly")["code"] == "ARTIFACT_EXISTS"
+    error = refusal(cli, "pipeline", "run", "dialy")
+    assert error["code"] == "PIPELINE_NOT_FOUND" and "`daily`" in error["hint"]
+    for command in ("show", "load", "runs"):
+        assert refusal(cli, "pipeline", command, "dialy")["code"] == "PIPELINE_NOT_FOUND"
+    error = refusal(cli, "pipeline", "run", "daily", "--rev", "7")
+    assert error["code"] == "PIPELINE_NOT_FOUND" and "1" in error["hint"]
+
+
+def test_what_a_run_prints_says_what_each_step_did_and_what_was_written(cli):
+    daily()
+    code, out, err = cli("pipeline", "run", "daily")
+    assert code == 0, out + err
+    lines = [line.split() for line in out.splitlines()]
+    assert ["s2", "filter", "3"] in [line[:3] for line in lines]
+    assert any("sales.big" in line and "s3" in line and "3" in line for line in lines), out
+    code, out, err = cli("pipeline", "run", "daily", "--dry-run", "--rows", "2")
+    assert code == 0 and "FIRST_ROWS_ONLY" in err, out + err
+    assert written() == [3, 4, 5]
+
+
+def test_show_and_list_print_what_a_person_reads(cli):
+    daily()
+    code, out, err = cli("pipeline", "show", "daily")
+    assert code == 0 and "s2: filter <- s1" in out and "id >= :least" in out, out + err
+    code, out, err = cli("pipeline", "list")
+    assert code == 0 and "daily" in out, out + err
+
+
+# -- a dry run ---------------------------------------------------------------------------------
+
+
+def test_a_dry_run_reads_so_many_rows_of_each_source_and_is_kept_nowhere(cli):
+    daily()
+    dry = report(cli, "pipeline", "run", "daily", "--dry-run", "--rows", "2", "--var", "least=0")
+    assert [step["rows"] for step in dry["steps"]] == [2, 2, 2] and dry["dry_run"] is True
+    assert report(cli, "pipeline", "runs", "daily")["runs"] == []
+    whole = report(cli, "pipeline", "run", "daily", "--dry-run")
+    assert [step["rows"] for step in whole["steps"]] == [6, 3, 3]
+
+
+def test_a_draft_dry_runs_and_saves_nothing(cli):
+    draft = json.dumps(chain(LAKE, ("filter", {"expr": "id > 3"}), name="draft"))
+    dry = report(cli, "pipeline", "run", "--document", draft, "--dry-run")
+    assert [step["rows"] for step in dry["steps"]] == [6, 2] and dry["rev"] is None
+    assert report(cli, "pipeline", "list")["pipelines"] == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "said", "hint"),
+    [
+        (("--document", "{}"), "only dry runs", "p.save()"),
+        (("p", "--document", "{}", "--dry-run"), "not both", "toft pipeline list"),
+        (("p", "--rows", "5"), "`--rows` is for a dry run", "`--dry-run`"),
+        (("p", "--rows", "0", "--dry-run"), "`--rows` must be 1 or more", "how many rows"),
+        (("p", "--rows", "-1", "--dry-run"), "`--rows` must be 1 or more", "how many rows"),
+        (("--document", "{}", "--dry-run", "--rev", "1"), "`--rev` is of a saved", "Leave out"),
+    ],
+)
+def test_what_does_not_go_together_is_refused_before_anything_is_read(cli, argv, said, hint):
+    error = refusal(cli, "pipeline", "run", *argv)
+    assert error["code"] == "INVALID_PARAMS"
+    assert said in error["message"] and hint in error["hint"], error
+
+
+# -- --var -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "as_sql"),
+    [
+        ("v=12", "INTEGER 12"),
+        ("v=-5", "INTEGER -5"),
+        ("v=2.5", "DOUBLE 2.5"),
+        ("v=007", "VARCHAR 007"),  # a number would come back as 7
+        ("v=1e5", "VARCHAR 1e5"),
+        ("v=true", "BOOLEAN true"),
+        ('v="true"', "VARCHAR true"),
+        ("v=True", "VARCHAR True"),
+        ('v="a"', "VARCHAR a"),
+        ("v=a", "VARCHAR a"),
+        ("v=", "VARCHAR "),
+        ("v=2026-03-01", "VARCHAR 2026-03-01"),
+        ("v=a=b=c", "VARCHAR a=b=c"),
+        ('v="[1,2]"', "VARCHAR [1,2]"),
+        ("v= padded ", "VARCHAR  padded "),
+    ],
+)
+def test_a_value_is_json_when_it_reads_as_json_and_else_text(lakes, typed, as_sql, capsys):
+    """Each with the type its step's SQL gets it as, whatever the shell: what a shell takes away
+    is gone before toft sees it."""
+    from toft.cli import main
+
+    sql = "SELECT typeof($v) || ' ' || $v::VARCHAR AS seen"
+    ok(lakes.dispatch("pipeline.save", document=chain(("raw", {"sql": sql}), vars={"v": None})))
+    argv = ["--tenant", "t", "--json", "pipeline", "run", "p", "--dry-run", "--var", typed]
+    code = main(argv)
+    out = capsys.readouterr().out
+    assert code == 0, out
+    (row,) = json.loads(out)["report"]["samples"]["s1"]
+    assert row["seen"].replace("BIGINT", "INTEGER") == as_sql
+
+
+def test_a_null_is_said_and_a_list_is_for_a_list_variable(cli):
+    daily()
+    code, out, err = cli("--json", "pipeline", "run", "daily", "--var", "least=null")
+    result = json.loads(out)
+    assert code == 0 and [w["code"] for w in result["warnings"]] == ["NULL_VARIABLE"]
+    error = refusal(cli, "pipeline", "run", "daily", "--var", "least=[1,2]")
+    assert error["code"] == "INVALID_VARIABLE" and "takes one value" in error["message"]
+    assert """--var 'least="[1,2]"'""" in error["hint"]
+
+
+def test_the_last_of_a_name_given_twice_holds_and_one_json_object_does_too(cli):
+    daily()
+    argv = ("pipeline", "run", "daily", "--dry-run")
+    twice = report(cli, *argv, "--var", "least=1", "--var", "least=5")
+    assert twice["steps"][1]["rows"] == 1
+    assert report(cli, *argv, "--var", '{"least": 4}')["steps"][1]["rows"] == 2
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        ("--var", f"sinse={MARKER}"),
+        ("--var", f"{MARKER}=1"),
+        ("--var", MARKER),
+        ("--var", f"since:{MARKER}"),
+        ("--var", f'{{"{MARKER}": 1}}'),
+        ("--var", f'{{"since": "{MARKER}"'),
+        ("--var", f"since=[{MARKER}"),
+        ("--var", f'since=["{MARKER}"]'),
+        ("--var", f"since={MARKER}", "--rows", "2"),
+        ("--var", f"since={MARKER}", "--rev", "9"),
+        ("--var", f"since={MARKER}"),
+    ],
+)
+def test_no_way_of_typing_a_value_shows_it_or_keeps_it(cli, typed):
+    save(LAKE, ("filter", {"expr": "note != :since"}), vars={"since": None})
+    for dry_run in ((), ("--dry-run",)):
+        for as_json in ((), ("--json",)):
+            code, out, err = cli(*as_json, "pipeline", "run", "p", *typed, *dry_run)
+            assert MARKER not in out + err
+    code, out, err = cli("--json", "runs", "list", "--limit", "50")
+    assert code == 0 and MARKER not in out + err
+    found = (p for p in toft_home().rglob("*") if p.is_file() and p.suffix != ".lock")
+    assert [p for p in found if MARKER.encode() in p.read_bytes()] == []
+
+
+# -- names on Tab, @last, prompts -----------------------------------------------------------------
+
+
+def test_names_revisions_and_variables_complete(cli):
+    daily()
+    save(LAKE, name="customers")
+    save(LAKE, ("filter", {"expr": "id > 1"}), name="customers")
+    save(LAKE, name="shared", tenant="personal")
+    names = ["customers", "daily", "personal:shared", "@last"]
+    for command in ("show", "load", "run", "runs", "rename", "diff"):
+        assert complete(cli, "pipeline", command, "") == names, command
+    assert complete(cli, "pipeline", "run", "da") == ["daily"]
+    assert complete(cli, "pipeline", "run", "customers", "--rev", "") == ["1", "2"]
+    assert complete(cli, "pipeline", "diff", "customers", "") == ["1", "2"]
+    assert complete(cli, "pipeline", "run", "daily", "--var", "") == ["least="]
+    assert complete(cli, "pipeline", "run", "daily", "--var", "le") == ["least="]
+    assert complete(cli, "pipeline", "run", "gone", "--var", "") == []
+    assert complete(cli, "pipeline", "") == [
+        "diff",
+        "list",
+        "load",
+        "rename",
+        "run",
+        "runs",
+        "save",
+        "show",
+    ]
+
+
+def test_last_is_the_pipeline_saved_renamed_or_run_last(cli):
+    daily()
+    save(LAKE, name="customers")
+    assert report(cli, "pipeline", "show", "@last")["name"] == "customers"
+    assert report(cli, "pipeline", "run", "daily", "--dry-run")["name"] == "daily"
+    assert report(cli, "pipeline", "show", "@last")["name"] == "customers"  # it made nothing
+    report(cli, "pipeline", "run", "daily")
+    assert report(cli, "pipeline", "run", "@last")["name"] == "daily"
+    assert written() == [3, 3, 4, 4, 5, 5]
+    report(cli, "pipeline", "rename", "customers", "buyers")
+    assert report(cli, "pipeline", "show", "@last")["name"] == "buyers"
+    # what a run wrote is the last lake table too
+    assert report(cli, "dataset", "show", "@last")["table"] == "sales.big"
+
+
+def test_a_missing_name_is_asked_for_in_a_terminal_with_the_known_names(cli, monkeypatch):
+    daily()
+    asked = answer_prompts(monkeypatch, "1")
+    code, out, err = cli("pipeline", "run", "--dry-run", tty=True)
+    assert code == 0 and "1) daily" in out, out + err
+    assert [p.split(" ")[0] for p in asked] == ["name"]
+    assert cli("pipeline", "run")[0] != 0
+
+
+def test_the_operation_that_ends_a_run_is_no_command(cli):
+    code, out, err = cli("pipeline", "record-run", "--run", "x", "--status", "success")
+    assert code != 0 and "record" not in " ".join(complete(cli, "pipeline", ""))
+
+
+# -- another day ----------------------------------------------------------------------------------
+
+
+def test_a_pipeline_runs_in_another_session_with_only_what_is_saved(lakes):
+    """What it needs is in the tenant: its document, its lakes and its lookups."""
+    ok(lakes.dispatch("lookups.set", name="least", data=3))
+    steps = (LAKE, ("filter", {"expr": "id >= lookup('least')"}), ("write", {"table": "sales.b"}))
+    ok(lakes.dispatch("pipeline.save", document=chain(*steps, name="nightly")))
+    lakes.close()
+    offline = RuntimesConfig(auto_create=False, auto_install=False)
+    with real_session(runtimes=offline) as s:
+        report = ok(s.dispatch("pipeline.run", name="nightly"))
+        assert report["writes"] == [{"step": "s3", "table": "sales.b", "version": 0, "rows": 3}]
+        assert sorted(ids(s, "sales.b")) == [3, 4, 5]

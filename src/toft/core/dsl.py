@@ -14,6 +14,11 @@ text a person wrote. A variable's value is never in the SQL: a scalar is the Duc
 ``$name``, and a list is a subquery over its Parquet file, whose path is ``$name``. ``parse``
 reads the syntax only; column and variable names are matched to the caller's when the
 expression compiles.
+
+Where the caller reads lookups (``lookups=True``: a pipeline's steps), ``lookup('vat_rate')`` is
+the value of the lookup of that name. The name is a text literal, so an expression says before
+it runs which lookups it reads, and no variable or column can change that. Its value is bound
+too, as the parameter ``lookup_parameter`` gives.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from __future__ import annotations
 import ast
 import difflib
 import functools
+import hashlib
 import io
 import math
 import re
@@ -29,6 +35,7 @@ import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TypeGuard
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import ident, literal
@@ -271,11 +278,18 @@ class Compiled:
     each once) to its value as `$name`, and each name in `lists` (the same, for list
     variables) to its Parquet file's path as `$name`, whose one column is `v`. A list is read
     as `(SELECT "_list"."v" FROM read_parquet($name) AS "_list")`: the SQL around it names no
-    table `_list`."""
+    table `_list`. `lookups` are the lookups it reads, each to bind as
+    `lookup_parameter(name)`."""
 
     sql: str
     scalars: tuple[str, ...] = ()
     lists: tuple[str, ...] = ()
+    lookups: tuple[str, ...] = ()
+
+    @property
+    def values(self) -> tuple[str, ...]:
+        """The parameters that take one value each: the scalars, and the lookups."""
+        return (*self.scalars, *map(lookup_parameter, self.lookups))
 
 
 @dataclass(frozen=True)
@@ -292,11 +306,42 @@ class Expression:
         """The variables it names, each once, in the order they are written."""
         return tuple(dict.fromkeys(self.marks[at] for at in sorted(self.marks)))
 
+    @property
+    def lookups(self) -> tuple[str, ...]:
+        """The lookups it reads, each once, in the order they are written."""
+        calls = [node for node in ast.walk(self.tree) if _is_lookup(node)]
+        calls.sort(key=lambda node: (node.lineno, node.col_offset))
+        return tuple(dict.fromkeys(_lookup_name(node) for node in calls))
+
     def variable(self, node: ast.AST) -> str | None:
         """The variable `node` is, else None."""
         if isinstance(node, ast.Name):
             return self.marks.get((node.lineno, node.col_offset))
         return None
+
+
+# -- lookups ----------------------------------------------------------------------------------
+
+LOOKUP = "lookup"
+_LOOKUP_HINT = "Write lookup('vat_rate'), with the lookup's name as a text literal."
+
+
+def lookup_parameter(name: str) -> str:
+    """The DuckDB parameter a lookup's value is bound to. No variable has its name: that starts
+    with a letter."""
+    return f"_{LOOKUP}_{hashlib.sha256(name.encode('utf-8', 'surrogatepass')).hexdigest()[:32]}"
+
+
+def _is_lookup(node: ast.AST) -> TypeGuard[ast.Call]:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == LOOKUP
+
+
+def _lookup_name(node: ast.Call) -> str:
+    """The name a `lookup` call reads; refused unless a text literal says it."""
+    name = _text(node.args[0]) if len(node.args) == 1 and not node.keywords else None
+    if name is None or not name.strip():
+        raise ExpressionError(f"{LOOKUP} takes one name, as a text literal", _LOOKUP_HINT)
+    return name
 
 
 # -- reading ----------------------------------------------------------------------------------
@@ -335,11 +380,12 @@ def _too_deep() -> ExpressionError:
 
 
 @_not_too_deep
-def parse(expr: str) -> Expression:
+def parse(expr: str, *, lookups: bool = False) -> Expression:
     """`expr` read, refused unless its syntax is the language's. Column and variable names
-    are matched later (`to_sql`)."""
+    are matched later (`to_sql`). `lookups`: whether it may name lookups, for a caller that
+    reads them (`Expression.lookups`)."""
     expression = _read(expr)
-    _Reader(expression).accept(expression.tree)
+    _Reader(expression, lookups).accept(expression.tree)
     return expression
 
 
@@ -349,12 +395,14 @@ def to_sql(
     columns: Collection[str],
     *,
     variables: Mapping[str, VariableKind] = {},
+    lookups: bool = False,
 ) -> Compiled:
     """`expr`, a text or what `parse` gave for one, as DuckDB SQL over `columns`, with
-    `variables` (name -> kind; its text, `scalar` or `list`, is taken too) as parameters.
-    Their values are never given here: they are bound when the SQL runs (`Compiled`)."""
+    `variables` (name -> kind; its text, `scalar` or `list`, is taken too) as parameters, and
+    the lookups a text may name when the caller reads them (`lookups`). Their values are never
+    given here: they are bound when the SQL runs (`Compiled`)."""
     kinds = _kinds(variables)
-    expression = expr if isinstance(expr, Expression) else parse(expr)
+    expression = expr if isinstance(expr, Expression) else parse(expr, lookups=lookups)
     return _Compiler(expression, frozenset(columns), kinds).compiled()
 
 
@@ -463,8 +511,8 @@ def _starts_variable(
 class _Reader:
     """Checks a tree node by node: the language's nodes only."""
 
-    def __init__(self, expression: Expression) -> None:
-        self.expression = expression
+    def __init__(self, expression: Expression, lookups: bool) -> None:
+        self.expression, self.lookups = expression, lookups
 
     def accept(self, node: ast.AST) -> None:
         if isinstance(node, ast.Constant):
@@ -515,6 +563,14 @@ class _Reader:
             raise _in_takes()
 
     def call(self, node: ast.Call) -> None:
+        if _is_lookup(node):
+            if not self.lookups:
+                raise ExpressionError(
+                    f"{LOOKUP} reads a value only in a saved pipeline's step, not here",
+                    "Write the value itself: toft lookups get NAME shows it.",
+                )
+            _lookup_name(node)
+            return
         name = _called(node)
         if node.keywords or any(isinstance(a, ast.Starred) for a in node.args):
             raise ExpressionError(
@@ -618,12 +674,13 @@ class _Compiler:
     ) -> None:
         self.expression, self.columns, self.kinds = expression, columns, kinds
         self.used: dict[str, None] = {}  # in the order first used: dicts keep it
+        self.lookups: dict[str, None] = {}
 
     def compiled(self) -> Compiled:
         text = self.sql(self.expression.tree)
         scalars = tuple(n for n in self.used if self.kinds[n] is VariableKind.SCALAR)
         lists = tuple(n for n in self.used if self.kinds[n] is VariableKind.LIST)
-        return Compiled(text, scalars, lists)
+        return Compiled(text, scalars, lists, tuple(self.lookups))
 
     def sql(self, node: ast.expr) -> str:
         if isinstance(node, ast.Constant):
@@ -704,6 +761,10 @@ class _Compiler:
         return f"(SELECT {alias}.{ident(LIST_COLUMN)} FROM read_parquet(${variable}) AS {alias})"
 
     def call(self, node: ast.Call) -> str:
+        if _is_lookup(node):
+            looked_up = _lookup_name(node)
+            self.lookups.setdefault(looked_up)
+            return f"${lookup_parameter(looked_up)}"
         name = _called(node)
         function = FUNCTIONS[name]
         args = [self.sql(a) for a in node.args]
