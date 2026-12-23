@@ -169,12 +169,13 @@ def test_every_op_has_a_method_with_a_real_signature(pl):
             method = getattr(owner, name)
             assert method.__name__ == name and method.__doc__, name
             assert inspect.signature(method).return_annotation is Handle
+    for owner in (p, handle):
+        assert len(dir(owner)) == len(set(dir(owner)))  # each once, for Tab
 
 
 def test_no_op_can_take_a_name_a_pipeline_or_a_handle_uses():
     own = {name for kind in (Pipeline, Handle) for name in vars(kind) if not name.startswith("_")}
-    assert own - {"of_revision"} <= OWN_NAMES
-    assert {"pipeline", "id"} <= OWN_NAMES  # a handle's own attributes
+    assert own | {"pipeline", "id"} <= OWN_NAMES  # these two are a handle's own
 
 
 def test_an_option_block_is_held_as_the_fields_that_say_something(pl):
@@ -279,6 +280,46 @@ def test_run_gives_the_variables(lakes, pl):
     assert sorted(ids(lakes, "sales.v")) == [0, 1, 2, 3, 4, 5]
 
 
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"dry_run": True}, "p.dry_run(rows=...)"),
+        ({"rows": 5}, "p.dry_run(rows=...)"),
+        ({"leest": 5}, "Did you mean `least`? The pipeline's variables are least, since."),
+        ({"zzzz": 5}, "The pipeline's variables are least, since."),
+        ({"least": 1, "name": "x"}, "The pipeline's variables are least, since."),
+        ({"rows": 5, "leest": 1}, "p.dry_run(rows=...)"),
+    ],
+)
+def test_run_refuses_a_name_that_is_no_variable_and_runs_nothing(lakes, pl, calls, given, said):
+    """`p.run(dry_run=True)` would write, and `p.run(sinse=...)` would run with the old date."""
+    p = pl.Pipeline("x", vars={"least": 2, "since": None})
+    p.lake("sales.orders").filter("id >= :least").write("sales.v")
+    refusal(lambda: p.run(**given), "INVALID_PARAMS")  # a draft too
+    p.save()
+    before = lake_files(lakes)
+    del calls[:]
+    error = refusal(lambda: p.run(**given), "INVALID_PARAMS")
+    assert said in error.hint, error.hint
+    assert calls == [] and lake_files(lakes) == before
+
+
+def test_run_says_so_when_the_pipeline_has_no_variables(pl):
+    p = small(pl)
+    p.save()
+    error = refusal(lambda: p.run(since="2026-01-01"), "INVALID_PARAMS")
+    assert "`since` is no variable" in error.message
+    assert error.hint == "The pipeline has no variables: `vars` declares them."
+
+
+def test_a_variable_may_be_called_like_a_dry_run_s_params(lakes, pl):
+    p = pl.Pipeline("x", vars={"rows": 2, "dry_run": True})
+    p.lake("sales.orders").filter("id >= :rows and :dry_run").write("sales.v")
+    p.save()
+    p.run(rows=5)
+    assert ids(lakes, "sales.v") == [5]
+
+
 def test_run_on_a_draft_is_refused_and_dispatches_nothing(lakes, pl):
     p = small(pl)
     before = lake_files(lakes)
@@ -321,7 +362,8 @@ def test_what_a_dry_run_runs(pl):
             return "report"
 
     ops = Operations()
-    p = Pipeline("x", [Step(op="lake", args={"table": "a.b"})], operations=ops)
+    read = Step(op="lake", args={"table": "a.b"})
+    p = Pipeline("x", [read], vars={"since": None}, operations=ops)
     draft = p.document.to_dict()
     assert p.dry_run(rows=3) == "report"
     p.save()
@@ -423,6 +465,79 @@ def test_a_loaded_pipeline_s_steps_may_be_in_any_order(lakes, pl):
     assert p.filter("id > 2").pipeline.document.steps[2].inputs == ("read",)
 
 
+# -- changed after it was made --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("on_a_chain", [False, True])
+def test_a_name_a_description_a_runtime_and_vars_are_changed_by_setting_them(pl, on_a_chain):
+    end = pl.Pipeline("x", vars={"least": 1}).lake("a.b").filter("id > :least").write("a.c")
+    p = end if on_a_chain else end.pipeline
+    steps = end.document.steps
+    p.name, p.description, p.runtime = "mine", "Daily.", "erp"
+    p.vars = {"least": 5, "since": None}
+    assert end.pipeline.document == PipelineDocument(
+        name="mine",
+        description="Daily.",
+        runtime="erp",
+        vars={"least": 5, "since": None},
+        steps=steps,
+    )
+    assert (p.name, p.description, p.runtime) == ("mine", "Daily.", "erp")
+    assert dict(p.vars) == {"least": 5, "since": None}
+    assert end.filter("day >= :since").id == "s4"
+    p.description = p.runtime = None
+    assert p.document.description is None and p.document.runtime is None
+
+
+def test_a_name_set_on_a_chain_leaves_the_pipeline_it_was_first_saved_as(lakes, pl):
+    end = pl.Pipeline("first").lake("sales.orders").filter("id > 3").write("sales.end")
+    end.save()
+    end.name = "second"
+    assert (end.save()["name"], end.save()["rev"]) == ("second", 1)
+    end.filter("id > 4")
+    assert end.save()["rev"] == 2
+    assert len(pl.load("first").document.steps) == 3 and pl.load("first").run()["name"] == "first"
+
+
+def test_a_change_that_is_wrong_is_refused_and_changes_nothing(pl):
+    p = pl.Pipeline("x", vars={"least": 1, "since": None})
+    end = p.lake("a.b").filter("id > :least")
+    before = p.document
+    for owner in (p, end):
+        for name, wrong, code in (
+            ("vars", {"since": None}, "INVALID_PIPELINE"),  # a step names `least`
+            ("vars", {"least": [1, 2]}, "INVALID_PIPELINE"),  # a list is compared with `in`
+            ("vars", ["least"], "INVALID_PIPELINE"),
+            ("name", 5, "INVALID_PIPELINE"),
+            ("description", b"x", "INVALID_PIPELINE"),
+        ):
+            error = refusal(lambda o=owner, n=name, w=wrong: setattr(o, n, w), code)
+            assert error.__notes__ == [f"hint: {error.hint}"]
+            assert p.document is before, (name, wrong)
+    assert end.filter("id > :least").id == "s3"  # its variables are what they were
+
+
+def test_nothing_else_can_be_set_and_nothing_is_ignored(pl):
+    p = pl.Pipeline("x")
+    end = p.lake("a.b")
+    for owner in (p, end):
+        for name, said in (
+            ("nmae", "Did you mean `name`?"),
+            ("variables", "To set: description, name, runtime, vars."),
+            ("document", "To set: description, name, runtime, vars."),
+            ("steps", "To set: description, name, runtime, vars."),
+            ("id", "To set: description, name, runtime, vars."),
+            ("filter", "To set: description, name, runtime, vars."),
+        ):
+            with pytest.raises(AttributeError) as e:
+                setattr(owner, name, "y")
+            assert said in str(e.value) and "\n" not in str(e.value), (name, str(e.value))
+            assert name not in vars(owner) or name == "id"
+        with pytest.raises(TypeError):
+            owner.vars["since"] = None
+    assert end.id == "s1" and end.pipeline is p
+
+
 # -- an op and an operation of one name ----------------------------------------------------------
 
 
@@ -455,7 +570,7 @@ def test_its_text_shows_the_steps_and_no_arg(pl):
     p = pl.Pipeline("x")
     end = p.lake("sales.orders").filter(f"note == '{SECRET}'")
     assert repr(p) == "pipeline 'x' (unsaved)\n  s1: lake\n  s2: filter <- s1"
-    assert repr(end) == "<step 's2' of pipeline 'x'>"
+    assert repr(end) == f"step 's2' of {p!r}"  # a chain ends in a handle, so `print(p)` shows it
     p.save()
     assert "(revision 1)" in repr(p)
     p.write("sales.x")

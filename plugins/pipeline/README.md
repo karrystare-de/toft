@@ -121,12 +121,15 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
   step; others are `s1`, `s2`, by their place.
 - **What is wrong shows at the line that wrote it.** Each step is validated as it is added, and
   one that is refused is not added.
-- **A handle does what its pipeline does,** so a chain can end in `.save()` or `.dry_run()`;
-  `handle.pipeline` is the pipeline, and `p.document` its document.
+- **A handle does what its pipeline does,** so a chain can end in `.save()` or `.dry_run()`, and
+  the `p` it leaves can be saved, run, named and shown like any other. `handle.pipeline` is the
+  pipeline, and `p.document` its document.
 - **`p.name = "mine"`** gives it another name, and saving it then makes another pipeline. That is
   how one of personal's is kept in a tenant: `p = toft.pipeline.load("personal:big_orders")`.
+  `p.description`, `p.vars` and `p.runtime` are set in the same way, and nothing else is.
 - **Variables** are given with the pipeline: `pl.Pipeline("x", vars={"since": None})`, null for
-  one that is given as it runs, `p.run(since="2026-03-01")`.
+  one that is given as it runs, `p.run(since="2026-03-01")`. A run takes no other name: rows and
+  a dry run are `p.dry_run(rows=100)`'s.
 - **`p.run()` runs a saved revision, never a draft.** After a change it is refused until
   `p.save()`. `p.dry_run()` takes the draft as it is.
 - **`print(p)`** shows its steps and what each takes, and none of their args.

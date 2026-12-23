@@ -100,9 +100,18 @@ def validate(document: PipelineDocument) -> None:
     kinds = variable_kinds(document.vars)
     if not document.steps:
         raise refused("the pipeline has no steps", "Give it at least one step.")
+    validate_steps(document, kinds)
+
+
+def validate_steps(
+    document: PipelineDocument, kinds: Mapping[str, VariableKind]
+) -> dict[str, Columns]:
+    """`validate_step` for each step, in the order they run: the columns of each one's output,
+    by its id."""
     columns: dict[str, Columns] = {}
     for step in document.order():
         columns[step.id] = validate_step(step, kinds, [columns[i] for i in step.inputs])
+    return columns
 
 
 def _credential(what: str, why: str = _HOLDS, more: str = "", who: str = "") -> HandlerError:

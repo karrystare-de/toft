@@ -24,17 +24,20 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Self
 
-from toft.core.errors import with_names
+from toft.core.errors import did_you_mean, with_names
+from toft_pipeline._common import is_name
 from toft_pipeline.calls import HANDLE, bad_call, hinted, is_table, method, read_call
 from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.ops import OPS, Columns, Op
-from toft_pipeline.validation import validate_step, variable_kinds
+from toft_pipeline.validation import validate_step, validate_steps, variable_kinds
 
 _NOTE = (
     "Adds a step and returns its handle. It takes the rows of the handles given{own}, and "
     "without any those of the last step."
 )
 _SOURCE_NOTE = "Adds a step and returns its handle. It brings rows in, so it takes no handle."
+_SET = ("description", "name", "runtime", "vars")  # what is changed by setting it
+_NO_VARIABLES = {"dry_run", "rows"}  # what a run of `pipeline.run` takes beside its variables
 
 
 @dataclass(frozen=True)
@@ -54,6 +57,8 @@ class Pipeline:
     - `p.dry_run(rows=None)` runs every step on the first rows of each source, writes nothing and
       returns the report. It works before the pipeline is saved.
     - `p.run(**vars)` runs the saved pipeline, with these values for its variables.
+    - `p.name`, `p.description`, `p.vars` and `p.runtime` are the document's, and setting one
+      changes it: `p.name = "mine"` makes another pipeline of it.
 
     `steps` is the list form: each takes the rows of the one before it. `vars` holds the
     variables expressions may name (`:since`), each with its value, or None for one that is given
@@ -98,12 +103,16 @@ class Pipeline:
         """The saved revision `rev`, to run it as it is or to go on from."""
         made = cls.__new__(cls)
         made._start(document, operations)
-        for step in document.order():
-            made._columns[step.id] = made._validated(step)
+        made._columns = validate_steps(document, made._kinds)
         made._saved = _Saved(rev, document.sha256())
         return made
 
     # -- its steps -----------------------------------------------------------------------------
+
+    @property
+    def document(self) -> PipelineDocument:
+        """The document so far. It never changes: a step more is another document."""
+        return self._document
 
     @property
     def name(self) -> str:
@@ -111,15 +120,38 @@ class Pipeline:
         personal's that is kept in a tenant."""
         return self._document.name
 
-    @name.setter
-    def name(self, name: str) -> None:
-        with hinted():
-            self._document = dataclasses.replace(self._document, name=name)
+    @property
+    def description(self) -> str | None:
+        """What it is for, as its listing shows it."""
+        return self._document.description
 
     @property
-    def document(self) -> PipelineDocument:
-        """The document so far. It never changes: a step more is another document."""
-        return self._document
+    def vars(self) -> Mapping[str, Any]:
+        """The variables its expressions may name, each with its value. It is read, not filled
+        in: `p.vars = {...}` gives it others."""
+        return self._document.vars
+
+    @property
+    def runtime(self) -> str | None:
+        """The runtime it runs in; None when it names none."""
+        return self._document.runtime
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            self._change(name, value)
+
+    def _change(self, name: str, value: Any) -> None:
+        """Set `name` in the document. Its steps are looked at again: one may name a variable
+        that is gone."""
+        if name not in _SET:
+            raise AttributeError(with_names(f"{name!r} can't be set.", name, _SET, "To set"))
+        with hinted():
+            document = dataclasses.replace(self._document, **{name: value})
+            kinds = variable_kinds(document.vars)
+            columns = validate_steps(document, kinds)
+        self._document, self._kinds, self._columns = document, kinds, columns
 
     def __getattr__(self, name: str) -> Any:
         op = _op(self, name, "_document")
@@ -129,7 +161,7 @@ class Pipeline:
         return _step_method(op, partial(self._take, op), own="")
 
     def __dir__(self) -> list[str]:
-        return [*super().__dir__(), *OPS]
+        return sorted({*super().__dir__(), *OPS})
 
     def _take(self, op: Op, /, *given: Any, **named: Any) -> Handle:
         """Add a step of `op`, as a call of its method asks for it."""
@@ -199,14 +231,28 @@ class Pipeline:
     def run(self, /, **vars: Any) -> Any:
         """Run the saved pipeline through `pipeline.run`, with `vars` for its variables: the
         report. One with unsaved changes is refused: what runs is always a revision."""
-        if self._draft:
-            with hinted():
+        with hinted():
+            self._refuse_other_than_variables(vars)
+            if self._draft:
                 what = "was never saved" if self._saved is None else "has unsaved changes"
                 raise bad_call(
                     f"the pipeline {what}, and only a saved one runs",
                     "Save it first: p.save(). To try it as it is: p.dry_run().",
                 )
         return self._operations.run(**self._what_runs(), vars=vars)
+
+    def _refuse_other_than_variables(self, given: Mapping[str, Any]) -> None:
+        """Refuse a name the document has no variable of: the run would ignore it, and write."""
+        known = sorted(self.vars)
+        for name in sorted(given.keys() - self.vars.keys(), key=lambda n: n not in _NO_VARIABLES):
+            hint = "The pipeline has no variables: `vars` declares them."
+            if known:
+                hint = f"The pipeline's variables are {', '.join(known)}."
+                hint = f"{did_you_mean(name, known)} {hint}".lstrip()
+            if name in _NO_VARIABLES:
+                hint = "To run on the first rows and write nothing: p.dry_run(rows=...)."
+            shown = f"`{name}`" if is_name(name.lower()) else "a name given"
+            raise bad_call(f"{shown} is no variable of the pipeline", hint)
 
     def _what_runs(self) -> dict[str, Any]:
         if self._saved is None or self._draft:
@@ -228,11 +274,16 @@ class Pipeline:
 class Handle:
     """A step of a pipeline, as what comes after it takes it. Every op is a method that adds a
     step on this one's rows, so steps chain; `pipeline` is the pipeline, and what a pipeline has
-    (`save`, `dry_run`, `run`, `document`) is here too, for the end of a chain."""
+    (`save`, `dry_run`, `run`, `document`, `name`) is here too, for the end of a chain."""
+
+    pipeline: Pipeline
+    id: str
 
     def __init__(self, pipeline: Pipeline, id: str) -> None:
-        self.pipeline = pipeline
-        self.id = id
+        self.__dict__.update(pipeline=pipeline, id=id)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        self.pipeline._change(name, value)
 
     def __getattr__(self, name: str) -> Any:
         op = _op(self, name, "pipeline")
@@ -244,10 +295,10 @@ class Handle:
         return _step_method(op, partial(take, self), own=" after this one's")
 
     def __dir__(self) -> list[str]:
-        return [*super().__dir__(), *dir(self.pipeline)]
+        return sorted({*super().__dir__(), *dir(self.pipeline)})
 
     def __repr__(self) -> str:
-        return f"<step {self.id!r} of pipeline {self.pipeline.name!r}>"
+        return f"step {self.id!r} of {self.pipeline!r}"
 
 
 def _op(owner: Any, name: str, made: str) -> Op | None:

@@ -46,7 +46,10 @@ BANNED_ARGS = OVERRIDES | CREDENTIALS
 
 # What a pipeline, a handle and `toft.pipeline` call their own: an op of one of these names could
 # not be a method there (`toft_pipeline.builder`). `id` names a step, so no arg is called so.
-OWN_NAMES = frozenset({"document", "dry_run", "id", "load", "name", "pipeline", "run", "save"})
+OWN_NAMES = frozenset(
+    {"description", "document", "dry_run", "id", "load", "name", "of_revision", "pipeline"}
+    | {"run", "runtime", "save", "vars"}
+)
 STEP_ID = "id"
 
 # The columns a step's output has; None when they are known only once it runs.
