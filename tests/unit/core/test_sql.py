@@ -7,10 +7,12 @@ named like DuckDB's: `sql_error` judges an exception by its class name.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 import pytest
@@ -25,7 +27,7 @@ from toft.core.sql import (
     single_select,
     sql_error,
 )
-from toft.testing import ctrl_c
+from toft.testing import ctrl_c, ctrl_c_at
 
 from .conftest import (
     BinderException,
@@ -414,10 +416,7 @@ def test_ctrl_c_stops_a_query_however_often_it_is_pressed(presses, apart):
         with ctrl_c(lambda: con.running, presses, apart):
             stoppable.execute("SELECT 1")
         assert not con.running  # nothing is left at work, whatever comes next
-    assert con.closed
-    for thread in query_threads():
-        thread.join(10)
-    assert not query_threads()
+    assert con.closed and not query_threads()  # its own has ended, not only been told to
 
 
 class Answers(FakeCursor):
@@ -455,6 +454,74 @@ def test_a_stoppable_connection_answers_as_its_own_does():
     with pytest.raises(ValueError, match="closed"):  # as its own does, and at once
         stoppable.execute("SELECT 1")
     stoppable.close()  # again: nothing
+
+
+@contextlib.contextmanager
+def threads_end_slowly(until: threading.Event) -> Iterator[None]:
+    """A thread that begins in the block is held when its work is done, until `until` is set or
+    for a second: as on a machine that has better things to do."""
+
+    def at(frame: FrameType, event: str, _arg: Any) -> None:
+        if event == "return" and frame.f_code is threading.Thread.run.__code__:
+            until.wait(1)
+
+    threading.setprofile(at)
+    try:
+        yield
+    finally:
+        threading.setprofile(None)
+
+
+def test_a_connection_that_is_closed_leaves_no_thread():
+    with threads_end_slowly(threading.Event()):
+        stoppable = Stoppable(Answers())
+        stoppable.close()
+        assert not query_threads()
+
+
+def test_ctrl_c_as_a_connection_s_thread_starts_leaves_no_thread(monkeypatch):
+    """Nobody has the connection yet, so nobody else can end its thread."""
+    start = threading.Thread.start
+
+    def pressed(thread: threading.Thread) -> None:
+        start(thread)
+        raise KeyboardInterrupt
+
+    before = query_threads()
+    monkeypatch.setattr(threading.Thread, "start", pressed)
+    with pytest.raises(KeyboardInterrupt):
+        Stoppable(Answers())
+    for thread in query_threads():
+        thread.join(1)
+    assert query_threads() == before
+
+
+def test_ctrl_c_while_it_closes_leaves_no_thread_and_no_open_connection():
+    """At each step of it, and at all that come after: it has not begun, or it is done."""
+    done: list[bool] = []
+    for step in itertools.count():
+        steps, con = itertools.count(), Answers()
+        stoppable = Stoppable(con)
+        with ctrl_c_at(lambda steps=steps, step=step: next(steps) >= step) as got:
+            stoppable.close()
+        assert got.stopped == bool(got.pressed)
+        done.append(not query_threads())
+        assert con.closed == done[-1], got.pressed
+        stoppable.close()
+        if not got.pressed:
+            break
+    assert done.count(True) > 5 and done == sorted(done)
+
+
+def test_a_connection_is_closed_on_its_own_thread_too():
+    """Where Python drops it: the thread can't wait for itself."""
+    con = Answers()
+    stoppable = Stoppable(con)
+    stoppable.run(lambda _: stoppable.close())
+    assert con.closed
+    for thread in query_threads():
+        thread.join(10)
+    assert not query_threads()
 
 
 def test_what_a_stoppable_connection_runs_may_use_it(tmp_path):

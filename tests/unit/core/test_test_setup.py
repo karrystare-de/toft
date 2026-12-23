@@ -1,8 +1,11 @@
-"""How the test suite is set up: its markers, and the `TOFT_HOME` every test gets."""
+"""How the test suite is set up: its markers, the `TOFT_HOME` every test gets, and the local
+servers that look no name up."""
 
 from __future__ import annotations
 
 import os
+import socket
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -40,6 +43,18 @@ def test_an_unknown_marker_fails_the_run(suite):
 
 def test_a_test_gets_a_toft_home_under_its_own_tmp_path(tmp_path):
     assert Path(os.environ["TOFT_HOME"]).is_relative_to(tmp_path)
+
+
+def test_a_test_s_own_http_server_looks_no_name_up(monkeypatch):
+    """Looking 127.0.0.1's name up takes 35 seconds on CI's macOS runners."""
+
+    def refuse(name: str = "") -> str:
+        raise AssertionError(f"looked up the name of {name}")
+
+    monkeypatch.setattr(socket, "getfqdn", refuse)
+    with HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:
+        assert (server.server_name, server.server_port) == server.server_address
+        assert server.server_port > 0
 
 
 def test_two_tests_never_share_a_toft_home(suite, monkeypatch):

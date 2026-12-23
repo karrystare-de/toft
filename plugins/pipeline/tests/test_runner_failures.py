@@ -5,6 +5,7 @@ a literal of an expression, a row."""
 from __future__ import annotations
 
 import json
+import signal
 import subprocess
 import sys
 import threading
@@ -20,7 +21,7 @@ from toft.core.dsl import Compiled
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.values import temp_scope
-from toft.testing import ctrl_c
+from toft.testing import ctrl_c, ctrl_c_at
 from toft_pipeline.types.duckdb import engine
 
 from .conftest import ok, real_session, refused
@@ -288,9 +289,30 @@ def test_ctrl_c_in_a_query_cancels_the_run(lakes, monkeypatch, sql, presses):
     shown = ok(lakes.dispatch("runs.show", run_id=run_["run_id"]))
     assert "dataset.write" in [child["operation"] for child in shown["children"]]
     assert ids(lakes, "sales.a") == list(range(6))
-    if presses == 1:  # one more can come while the run removes its files
-        assert nothing_left(lakes)
+    assert nothing_left(lakes)
     ok(run(lakes, LAKE, write("sales.a")))
+
+
+def test_ctrl_c_pressed_all_the_while_a_run_cleans_up_leaves_nothing(lakes):
+    """At every step after the first: as DuckDB is closed, as the files are removed and as the
+    run is recorded."""
+
+    pressed: list[Path] = []
+
+    def press(folder: Path) -> None:
+        pressed.append(folder)
+        signal.raise_signal(signal.SIGINT)
+
+    Look.act = press
+    with ctrl_c_at(lambda: bool(pressed)) as got:
+        run(lakes, LAKE, write("sales.a"), ("look", {}), write("sales.b"))
+    assert got.stopped and len(got.pressed) > 100
+    assert nothing_left(lakes)
+    assert not [t for t in threading.enumerate() if t.name == "toft-duckdb"]
+    runs = {r["operation"]: r["status"] for r in ok(lakes.dispatch("runs.list", limit=20))["runs"]}
+    assert runs["pipeline.run"] == "cancelled" and "running" not in {
+        status for operation, status in runs.items() if operation != "runs.list"
+    }
 
 
 KILLED = """
