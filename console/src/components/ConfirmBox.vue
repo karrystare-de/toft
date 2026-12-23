@@ -1,12 +1,16 @@
 <script setup lang="ts">
 // Asks before something that can't be undone: Esc keeps things as they are, Enter does it. In the
 // page's flow, or over the page (`over`). It takes no key for a moment, as the second of two quick
-// ones was pressed before anybody read the question; and no Enter that is typed somewhere else.
+// ones was pressed before anybody read the question; and no Enter that is typed somewhere else. A
+// question that comes after another one has a key of its own (`actKeys`): Enter twice answers one.
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { useOwnKeys } from '../keys'
 import KeyButton from './KeyButton.vue'
 
-const props = defineProps<{ title: string; keep: string; act: string; over?: boolean; danger?: boolean }>()
+const props = withDefaults(
+  defineProps<{ title: string; keep: string; act: string; actKeys?: string; over?: boolean; danger?: boolean }>(),
+  { actKeys: 'Enter' },
+)
 const emit = defineEmits<{ keep: []; act: [] }>()
 
 const MOMENT = 500 // ms
@@ -36,6 +40,6 @@ onBeforeUnmount(() => {
   >
     <div class="confirm-said"><b>{{ title }}</b><slot /></div>
     <KeyButton keys="Escape" @press="emit('keep')">{{ keep }}</KeyButton>
-    <KeyButton keys="Enter" :key-when="inBox" :look="danger ? 'danger-main' : 'main'" @press="emit('act')">{{ act }}</KeyButton>
+    <KeyButton :keys="actKeys" :key-when="actKeys === 'Enter' ? inBox : undefined" :look="danger ? 'danger-main' : 'main'" @press="emit('act')">{{ act }}</KeyButton>
   </dialog>
 </template>

@@ -70,6 +70,14 @@ def test_what_has_no_form_says_where_it_starts(start, operation, where, how):
     assert (found["where"], found["how"]) == (where, how) and found["why"]
 
 
+def test_the_list_says_what_asks_first(start):
+    found = listed(start({"toolkit.list": KITS}).browser)
+    said = {name: (found[name]["tier"], found[name]["asks"]) for name in found}
+    assert said["storage.list"] == ("S0", False) and said["storage.create"] == ("S1", False)
+    assert said["storage.trash"] == ("S1", True) and said["runtimes.remove"] == ("S2", True)
+    assert said["notebook.stop"] == ("S0", True)  # what its kernels hold is gone
+
+
 def test_a_kit_is_an_operation_with_what_it_is_about(start):
     found = listed(start({"toolkit.list": KITS}).browser)
     assert found["toolkit.csvdoctor"]["kit"] == {"title": "CSV doctor", "tags": ["files", "csv"]}

@@ -248,7 +248,7 @@ describe('a preset of a run', () => {
   it('is saved under a name that is there already, and undone', async () => {
     const page = await show({ [`POST ${LEVEL}/presets`]: SAVED, [`POST ${LEVEL}/artifacts/P1/status`]: {} })
     await page.press('Alt+P')
-    const name = page.the('dialog input', '') as HTMLInputElement
+    const [name] = page.all<HTMLInputElement>('dialog input') as [HTMLInputElement]
     expect(document.activeElement).toBe(name)
     expect(name.value).toMatch(/^storage_create_[a-z0-9_]+$/)
     expect(page.the('dialog', 'Save as preset').textContent).toContain('storage.create')

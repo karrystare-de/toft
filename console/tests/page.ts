@@ -39,6 +39,7 @@ const NOTHING: Record<string, object> = {
   '/views': { views: [], pins: [], recent: [] },
   '/commands': { operations: [] },
   '/presets': { presets: [] },
+  '/tools': { operations: [] },
   '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 },
   '/storage/doctor': { look: null },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },

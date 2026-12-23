@@ -41,6 +41,7 @@ def _line(info: OperationInfo, kit: Mapping[str, Any] | None) -> Report:
         "name": info.name,
         "help": info.help,
         "tier": info.safety_tier,
+        "asks": bool(info.asks_first),
         "in": info.runs_in,
         "kit": None if kit is None else {"title": kit["title"], "tags": kit["tags"]},
         "no_form": _no_form(info, kit),

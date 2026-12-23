@@ -63,14 +63,27 @@ export interface PresetLine {
   about: string | null
   description: string | null
   tags: string[]
+  /** What it asks for each time; null for one that can't run now. */
+  asks_for: string[] | null
+  /** Its last run at this level: none of personal's, seen from a tenant. */
+  last_status: string | null
+  last_run_at: string | null
+  last_run: string | null
   saved_at: string | null
   id: string
 }
-export interface Preset extends Omit<PresetLine, 'about'> {
+export interface Preset extends Pick<PresetLine, 'name' | 'operation' | 'description' | 'tags' | 'saved_at' | 'id'> {
   params: Record<string, unknown>
   asks_for?: ToGive[] // none for one that can't run now
 }
-export interface Saved { name: string; id: string; operation: string; asks_for: string[] }
+export interface Saved {
+  name: string
+  id: string
+  operation: string
+  asks_for: string[]
+  /** It took the place of the call that its name had. */
+  replaced?: boolean
+}
 /** A run's call as a command: `lacks` are the params to fill in, `folder` that it works only in
  * the folder the console was started in. */
 export interface Command { command: string; lacks: string[]; folder: boolean }

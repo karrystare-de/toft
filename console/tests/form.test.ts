@@ -32,7 +32,7 @@ describe('a run form', () => {
   it('has a field for each param, with what it is for, its default and its choices', async () => {
     const page = await show('storage.create')
     expect(page.the('h1', '').textContent).toBe('storage.create')
-    expect(page.text).toContain('changes something')
+    expect(page.text).toContain('S1 · changes things')
     await page.press('Alt+O')
     const fields = page.all('.param').map((e) => e.querySelector('.param-name b')?.textContent)
     expect([...fields].sort()).toEqual(formOf('storage.create').fields.map((field) => field.name).sort())
@@ -42,7 +42,7 @@ describe('a run form', () => {
   it('says what the operation does, also of an S0 one that stops something', async () => {
     const page = await show('storage.create', { [at('storage.create')]: { ...formOf('storage.create'), tier: 'S0', does: 'loses' } })
     expect(page.text).toContain('may lose something')
-    expect(page.text).not.toContain('only reads')
+    expect(page.text).toContain('S0 · asks first')
   })
   it('sends what was given and nothing else, so that every other param has its default', async () => {
     const page = await show('storage.create')

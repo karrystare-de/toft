@@ -6,10 +6,11 @@ import type { Counts } from '../src/counts'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
-import type { Begun, Form, Made, Started } from '../src/screens/search/form'
+import type { Begun, Form, Made, Problem, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
+import type { Tool } from '../src/screens/tools/tools'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -69,6 +70,14 @@ interface Real {
     versions: Versions & Warned
     diff: Diff & Warned
     stale: { error: Issue }
+  }
+  tools: {
+    list: { operations: Tool[] } & Warned
+    saved: Saved_ & Warned
+    taken: { error: Issue }
+    presets: { presets: PresetLine[] } & Warned
+    command: Command & Warned
+    wrong: { problems: Problem[] } & Warned
   }
   storage: {
     scopes: Scopes & Warned
