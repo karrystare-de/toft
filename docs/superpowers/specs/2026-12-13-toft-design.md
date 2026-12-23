@@ -6486,7 +6486,8 @@ viewer and a data grid.
 - **Safety and admin:** 30 Vault, 31 Promote, 32 Tenants and settings (each tenant's promote
   word list, which can be read only in that tenant; the global schedule always shows tenants as
   busy-only), 33 Storage, Doctor and
-  backups (browse scopes and their files, storage usage, Doctor's findings, backups).
+  backups (browse scopes and their files, storage usage, Doctor's findings, backups; until
+  ticket 79 adds the backups, the console calls it "Storage and Doctor").
 - **Global:** 34 Global schedule and metrics.
 
 The clickable mockups of each batch are linked from the PR that adds this design. They are

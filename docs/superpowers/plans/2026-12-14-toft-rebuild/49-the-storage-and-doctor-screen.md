@@ -7,7 +7,7 @@ screen in ticket 79.
 
 **Blocked by:** 11 Temp scopes, the sweep and Doctor, 46 The console, with Runs and jobs
 
-**Status:** claimed
+**Status:** done
 
 **Design:** "Storage", "Scopes and the storage catalog", "Temp scopes", "Doctor", "Screens",
 "Console QoL"
@@ -29,12 +29,12 @@ in `src/debox/cli/doctor.py` at 1291f13; the screen shows the same set.)
   has, with no params, in main and offline) and lists each finding with its code, its message
   and the command that fixes it. A doctor with nothing to report shows as clean. The findings
   match `toft doctor --json` for the same level.
-- [ ] Temp scopes that could not be removed show with the fix for their problem (`TEMP_BUSY`,
+- [x] Temp scopes that could not be removed show with the fix for their problem (`TEMP_BUSY`,
   `TEMP_ACCESS_DENIED`, `TEMP_BAD_NAME`, `TEMP_DISCARD_FAILED`), and a lake with
   `LAKE_TOML_DRIFT` shows `toft storage mark SCOPE --alias ALIAS`.
 - [x] Each fix command can be copied with one click, and Doctor runs again with one button.
 - [x] Inside a tenant, personal's scopes show read-only. No screen shows a secret.
 - [x] Empty states say what to do next (no scopes yet: `toft storage create NAME`).
-- [ ] Matches the approved mockup (ticket 45).
-- [ ] The README, the help text and the ticket's status are updated (`Status: done`, criteria
+- [x] Matches the approved mockup (ticket 45).
+- [x] The README, the help text and the ticket's status are updated (`Status: done`, criteria
   ticked).
