@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
+import re
 import sys
 import zlib
 from collections.abc import Iterable, Iterator, Mapping
@@ -120,6 +122,56 @@ def _no_browser(monkeypatch) -> None:
         )
 
     monkeypatch.setattr(webbrowser, "open", refuse)
+
+
+# a command in a fix: toft, a module, and a word that its operation should be
+_NAMED = re.compile(r"(?<![\w./-])toft (?:--tenant \S+ )?([a-z]+) ([a-z][a-z_-]*)")
+# ENGINE stands for one of a few words, so no form can be filled in with it
+_NOT_OPENED = {"REVISION_NOT_LISTED": "query.save"}
+
+
+def not_opened(code: str, hint: str) -> list[str]:
+    """The commands in a doctor's fix that the console can't show with a Copy and a Run: each
+    names one of toft's modules, and then no operation of it, or params that it refuses."""
+    from toft.console.screens.fixes import fixes_in
+    from toft.session import operations
+
+    infos = operations()
+    modules = {info.name.split(".")[0] for info in infos}
+    bad = []
+    for at in _NAMED.finditer(hint):
+        operation = f"{at[1]}.{at[2].replace('-', '_')}"
+        if at[1] not in modules or _NOT_OPENED.get(code) == operation:
+            continue
+        first = next(iter(fixes_in(hint[at.start() :], infos, "acme", None)), None)
+        if first is None or first.operation != operation:
+            bad.append(hint[at.start() :])
+    return bad
+
+
+@pytest.fixture(autouse=True)
+def _doctors_fixes_open(monkeypatch) -> Iterator[None]:
+    """Whatever a doctor finds in a test, the console's Doctor page can open the commands of its
+    fix: so the doctors' own tests say when a hint is written so that it can't."""
+    from toft.dispatch import Dispatcher
+
+    hints: set[tuple[str, str]] = set()
+    real = Dispatcher.dispatch
+
+    @functools.wraps(real)
+    def dispatch(self: Dispatcher, operation: str, /, *args: Any, **params: Any) -> Any:
+        result = real(self, operation, *args, **params)
+        if str(operation).endswith(".doctor"):
+            notes = result.report.get("notes") if isinstance(result.report, dict) else None
+            found = [*result.errors, *result.warnings]
+            hints.update((issue.code, issue.hint) for issue in found if issue.hint)
+            hints.update((n["code"], n["hint"]) for n in notes or () if n.get("hint"))
+        return result
+
+    monkeypatch.setattr(Dispatcher, "dispatch", dispatch)
+    yield
+    bad = {code: found for code, hint in sorted(hints) if (found := not_opened(code, hint))}
+    assert not bad, f"the console can't open these commands of a doctor's fix: {bad}"
 
 
 @pytest.fixture(autouse=True)

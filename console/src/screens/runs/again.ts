@@ -1,13 +1,13 @@
 // What a run is made again with, and what becomes of it once it was started.
 import { computed, onBeforeUnmount, ref } from 'vue'
 import type { Router } from 'vue-router'
-import { failureOf, get, inLevel, post } from '../../api'
+import { failureOf, inLevel, post } from '../../api'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
 import type { Started } from '../search/form'
+import { follow } from '../search/started'
 import type { Saved } from './shapes'
 
-const [AGAIN, SLOWER, SLOWEST] = [300, 1.3, 5000] // ms: a call may wait long before it runs
 /** `01K0ABCDEF…`: the start of a run's id, which stands for it. */
 export const shortId = (id: string): string => (id.length > 10 ? `${id.slice(0, 10)}…` : id)
 
@@ -42,21 +42,18 @@ export const wasStarted = (level: string, runId: string): boolean => asking.dele
 /** Say which run a call that was started became, as soon as history has it, or why it became
  * none. Nobody waits for it: it goes on when the reader leaves the page. */
 export async function sayRun(level: string, startedId: string, operation: string, router: Router, dry: boolean): Promise<void> {
-  for (let wait = AGAIN; ; wait = Math.min(wait * SLOWER, SLOWEST)) {
-    let now: Started
-    try {
-      now = await get<Started>(inLevel(level, 'started', startedId))
-    } catch (error) {
-      return tellFailure(failureOf(error))
-    }
-    const { run_id: run } = now
-    const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
-    const [error] = now.errors ?? []
-    if (now.ended && error) return tellFailure({ ...error, message: `The re-run of ${operation} failed: ${error.message}` }, act)
-    if (run) return tell(`Re-run of ${operation} started as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
-    if (now.ended) return tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })
-    await new Promise((later) => setTimeout(later, wait))
+  let now: Started
+  try {
+    now = await follow(level, startedId, ({ ended, run_id: run }) => ended || run)
+  } catch (error) {
+    return tellFailure(failureOf(error))
   }
+  const { run_id: run } = now
+  const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
+  const [error] = now.errors ?? []
+  if (now.ended && error) return tellFailure({ ...error, message: `The re-run of ${operation} failed: ${error.message}` }, act)
+  if (run) return tell(`Re-run of ${operation} started as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
+  tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })
 }
 const TOLD = ['PARAMS_ADDED', 'PARAM_AS_TEXT']
 /** What the reader could not know from "started": that it does nothing, or that the call is not

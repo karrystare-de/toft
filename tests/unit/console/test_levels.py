@@ -241,6 +241,7 @@ def test_a_console_told_to_stop_before_it_serves_ends_as_it_starts():
     console = Console(
         open_session=pytest.fail,
         open_reader=pytest.fail,
+        open_passing=pytest.fail,
         open_commands=lambda: commands,
         pages=PAGES,
     )

@@ -50,6 +50,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.show": {"run_id": "{run}"},
     "sessions.list": {},
     "sessions.running_job": "a child of runs.show and runs.log",
+    "storage.browse": {"scope": "raw"},
+    "storage.list": {},
+    "storage.show": {"scope": "raw", "size": True},
+    "storage.trash_list": {},
     "toolkit.list": {"kind": "utility", "ready": True},
 }
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}

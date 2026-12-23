@@ -44,7 +44,7 @@ class Setup(Handler):
         if not FOUND["setup"]:
             notes = [{"code": "CODE_MISSING", "message": "no `code` command", "hint": "Fine."}]
             return Outcome(report={"notes": notes})
-        stale = Issue("SETUP_STALE", "the setup is stale", "Run: toft setup fix")
+        stale = Issue("SETUP_STALE", "the setup is stale", "Look again: toft setup doctor")
         return Outcome(report={"stale": True}, warnings=(stale,))
 
 
@@ -118,7 +118,7 @@ def test_a_finding_is_shown_with_its_fix_and_exits_5(run, acme):
         "scope" in lines
     )
     assert "  hint: Rewrite it: toft storage mark erp --alias erp" in lines
-    assert "  hint: Run: toft setup fix" in lines and "checkup.doctor: ok" in lines
+    assert "  hint: Look again: toft setup doctor" in lines and "checkup.doctor: ok" in lines
     assert lines[-1] == "8 doctors, 2 with findings"
     assert not lake_toml.exists()  # it only reads
     code, out, _ = run("--json", "doctor")

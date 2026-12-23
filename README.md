@@ -122,6 +122,9 @@ sel=$(uv run python scripts/affected_tests.py) && [ -n "$sel" ] && \
 - No test starts your VS Code: the real `toft.core.jupyter.launch`, or any process whose
   program is a `code` command, fails the test (the root `conftest.py`). A test that opens VS
   Code monkeypatches `jupyter.launch` with a fake of its own.
+- A doctor's hint whose command the console can't open (no such operation, a flag it does not
+  have) fails the test in which the doctor gives it (`_doctors_fixes_open` in the root
+  `conftest.py`).
 - CI runs the same lint, checks and tests on Linux, macOS and Windows for every pull request
   (on Linux the `sftp` and `ews` integration tests too, whose servers run in the test itself),
   and a `light main` job that installs main with no extras at all and imports every plugin

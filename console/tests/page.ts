@@ -7,6 +7,7 @@ import { broken, opened } from '../src/opened'
 import { hide } from '../src/notices'
 import { start } from '../src/levels'
 import { newRouter } from '../src/router'
+import { foundIn } from '../src/shell/findings'
 
 export interface Asked {
   method: string
@@ -38,6 +39,9 @@ const NOTHING: Record<string, object> = {
   '/views': { views: [], pins: [], recent: [] },
   '/commands': { operations: [] },
   '/presets': { presets: [] },
+  '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 },
+  '/storage/doctor': { look: null },
+  '/storage/used': { scopes: 0, bytes: 0, left: 0 },
   '/search': { artifacts: [], more: false },
   '/search/matches': { artifacts: 0, more: false },
 }
@@ -190,6 +194,7 @@ export function close(): void {
   broken.value = null
   app = undefined
   start.value = null
+  foundIn.clear()
   hide()
   document.body.replaceChildren()
   vi.useRealTimers()

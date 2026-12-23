@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { pageIn } from '../levels'
-import { GLOBAL, GROUPS, RUNS, type Screen, screenAt } from '../screens'
+import { pageIn, start } from '../levels'
+import { GLOBAL, GROUPS, RUNS, type Screen, screenAt, STORAGE } from '../screens'
+import { askFound, foundIn } from './findings'
 import { running } from './running'
 
 const props = defineProps<{ level: string | null }>()
@@ -17,6 +18,10 @@ const open = computed(() => {
 const groups = [...GROUPS, { name: 'Global', open: true, screens: [GLOBAL] }]
 /** A screen in the level, or in Global, which says to pick one. */
 const address = (screen: Screen) => (screen === GLOBAL ? pageIn(null) : pageIn(props.level, screen.path))
+watch(() => start.value?.levels.find(({ name }) => name === props.level)?.name, (level) => {
+  if (level && !foundIn.has(level)) void askFound(level)
+}, { immediate: true })
+const found = computed(() => (props.level ? foundIn.get(props.level) : 0))
 </script>
 
 <template>
@@ -36,6 +41,7 @@ const address = (screen: Screen) => (screen === GLOBAL ? pageIn(null) : pageIn(p
         <span class="number">{{ screen.number }}</span><span class="nav-label">{{ screen.label }}</span>
         <span v-if="!screen.pages" class="hidden">(not built yet)</span>
         <span v-else-if="screen === RUNS && running" class="badge">{{ running }}<span class="hidden"> running</span></span>
+        <span v-else-if="screen === STORAGE && found" class="badge">{{ found }}<span class="hidden"> found by Doctor</span></span>
       </RouterLink>
     </details>
     <p class="muted nav-note">Screens in grey are not built yet.</p>
