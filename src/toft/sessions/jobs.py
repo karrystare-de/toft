@@ -22,7 +22,7 @@ from typing import Any
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
-from toft.core.processes import Liveness, end, liveness, start_or_empty
+from toft.core.processes import Liveness, end, liveness, own_start
 from toft.core.tenant import TenantContext
 from toft.dispatch import (
     Handler,
@@ -95,10 +95,9 @@ class _JobStep(Handler):
 
     @property
     def home(self) -> TenantContext:
-        """Where the jobs are recorded: where their temp scopes are, the session's own
-        tenant for personal read from a tenant session (`TenantContext.temp_home`)."""
+        """Where the jobs are recorded: where their temp scopes are."""
         tenant: TenantContext = self.context.tenant
-        return tenant.temp_home or tenant
+        return tenant.session_tenant
 
     def refuse_other_callers(self, request: Request) -> None:
         """NOT_FOR_CALLER for any module but those it serves, first of all."""
@@ -150,7 +149,7 @@ class JobStarted(_JobStep):
             process_started=p.process_started,
             job_object=p.job_object,
             main_pid=me,
-            main_started=start_or_empty(me) if p.main_started is None else p.main_started,
+            main_started=own_start() if p.main_started is None else p.main_started,
             status=JobStatus.RUNNING,
             started_at=_now(),
         )
@@ -315,7 +314,7 @@ class HeldJobs(Handler):
             request, self.name, "Nothing to do: see the running jobs with: toft sessions list"
         )
         tenant: TenantContext = self.context.tenant
-        catalog = SessionsCatalog.existing(tenant.temp_home or tenant)
+        catalog = SessionsCatalog.existing(tenant.session_tenant)
         mine = self.context.dispatcher.session_id
         if catalog is None or mine is None:
             return Outcome(report={"jobs": []})

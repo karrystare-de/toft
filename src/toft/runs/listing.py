@@ -17,7 +17,16 @@ from toft.core.ages import parse_moment, stamp
 from toft.core.params import Params
 from toft.core.personal import personal_part
 from toft.dispatch import Level, OpenedBy
-from toft.runs.catalog import LIVE, RUNNING, ListedRow, RunCatalog, RunRow, RunStatus, live_status
+from toft.runs.catalog import (
+    LIVE,
+    RUNNING,
+    ListedRow,
+    RunCatalog,
+    RunRow,
+    RunStatus,
+    process_runs,
+    status_of,
+)
 from toft.runs.reading import (
     MAIN,
     Read,
@@ -275,7 +284,8 @@ class ListRuns(Read):
         if status not in LIVE:  # live rows are told apart below, so fetch them all
             sql += " LIMIT ?"
             values.append(p.limit)
-        rows = [(r, line(r)) for r in cat.query(sql, values, row=ListedRow)]
+        runs = cache(process_runs)
+        rows = [(r, line(r, status_of(r, runs))) for r in cat.query(sql, values, row=ListedRow)]
         if status:
             rows = [(r, shown) for r, shown in rows if shown["status"] == status]
         in_runtime = runtime_operations(self.context.dispatcher) if p.wide else frozenset()
@@ -332,8 +342,8 @@ def about(params: Mapping[str, Any]) -> str | None:
 
 @dataclass(frozen=True, kw_only=True)
 class ToldApart:
-    """Runs no filter tells apart, and how many; `pid` and `finished_at` are read for those
-    stored `running` only."""
+    """Runs no filter tells apart, and how many; their process and `finished_at` are read for
+    those stored `running` only."""
 
     status: str
     module: str
@@ -342,11 +352,12 @@ class ToldApart:
     opened_by: str | None
     runs: int
     pid: int | None = None
+    process_started: str | None = None
     finished_at: str | None = None
 
 
 APART = "status, module, environment, runtime, opened_by"  # as the index has them
-LIVE_APART = f"{APART}, pid, finished_at"
+LIVE_APART = f"{APART}, pid, process_started, finished_at"
 
 
 class CountRuns(Read):
@@ -367,8 +378,8 @@ class CountRuns(Read):
             *self._apart(cat, APART, [*looked_at, Clause("status != ?", (RUNNING,))]),
             *self._apart(cat, LIVE_APART, [*looked_at, Clause("status = ?", (RUNNING,))]),
         ]
-        told = cache(live_status)  # a pid is looked up once, however many runs it has
-        found = [({"status": _status(g, told), **_values(g)}, g.runs) for g in groups]
+        runs = cache(process_runs)  # each process is looked up once, however many runs it has
+        found = [({"status": status_of(g, runs), **_values(g)}, g.runs) for g in groups]
         wanted = {"status": status, **{name: getattr(p, name) for name in COLUMNS}}
         counts = [_count("total", None, sum(n for v, n in found if _matches(v, wanted)))]
         for name in wanted:
@@ -385,12 +396,6 @@ class CountRuns(Read):
         where, values = where_text(clauses)
         sql = f"SELECT {columns}, count(*) AS runs FROM runs{where} GROUP BY {columns}"
         return cat.query(sql, values, row=ToldApart)
-
-
-def _status(group: ToldApart, told: Any) -> str:
-    if group.status == RUNNING:
-        return told(group.pid, group.finished_at is not None)
-    return group.status
 
 
 def _values(group: ToldApart) -> dict[str, str]:
