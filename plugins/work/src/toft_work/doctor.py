@@ -48,7 +48,8 @@ class Doctor(WorkHandler):
         if catalog is not None:
             with catalog:
                 ids, rules, begun = catalog.ids(), catalog.rules(), catalog.begun()
-        without = [one for one in found if one["id"] not in set(ids)]
+        rowed = set(ids)
+        without = [one for one in found if one["id"] not in rowed]
         half = list(stopped(begun, without))
         for one in half:
             yield Finding(
