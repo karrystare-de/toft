@@ -396,9 +396,12 @@ class RecordRun(PipelineHandler):
             row = catalog.revision(run.pipeline_id, run.rev)
             tables = {}
             # a run in main has told of its steps itself, and linked its tables
-            if steps and row is not None and _was_job(row):
-                fresh = catalog.run_went_on(p.run, steps, writes)
-                tables = _tables_of(catalog, row) if fresh and writes else {}
+            if row is not None and _was_job(row):
+                if steps:
+                    catalog.run_went_on(p.run, steps, writes)
+                # what is kept, not what is told: who told first may have been killed right here
+                writes = (catalog.run(p.run) or run).writes
+                tables = _tables_of(catalog, row) if writes else {}
         wrote = dict.fromkeys(tables.get(str(write.get("step"))) for write in writes)
         warnings = [w for t in wrote if t for w in _linked(self.context, t, p.run, job=True)]
         return Outcome(report={"run": p.run, "recorded": ended}, warnings=tuple(warnings))

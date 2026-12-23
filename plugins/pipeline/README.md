@@ -622,11 +622,12 @@ worker: its other steps too, and its writes. It is still one run, with one id, i
   finishes it: its end, its rows' links and its new tables' artifacts. `toft pipeline runs` shows its
   steps meanwhile, and `toft runs log` its log.
 - **`toft runs cancel` stops it,** as Ctrl-C does, in the middle of a query too. The worker has 5 s to
-  stop by itself; a write that was committed by then stays, and is listed with the run.
+  stop by itself, and is killed then; a write that was committed by then stays, and is listed with
+  the run.
 - **What a killed worker loses.** A worker that is killed (the computer goes off, out of memory)
-  leaves the steps it had told of. A write it committed in its last moment is in the table's history,
-  with the run's id, and not in `toft pipeline runs`. If that made the table, it has no artifact
-  until the next write to it.
+  leaves the steps it had told of. A write it committed in its last moment is in the table's own
+  history alone (`toft dataset history`), not in `toft pipeline runs`. If that made the table, it
+  has no artifact until the next write to it.
 - **Its answer has `<redacted>` for a value the run was given,** in each text: a dry run with
   `region="HN"` shows no `HN` in its `samples`. The rows it reads and writes are whole. A run in
   main has this only in what is kept of it.

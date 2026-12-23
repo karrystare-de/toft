@@ -5,6 +5,7 @@ for the run of one job, which never began, for the runtimes module."""
 
 from __future__ import annotations
 
+import signal
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -228,6 +229,22 @@ def test_an_end_that_can_not_be_written_is_said_and_stops_no_other(d, history, m
     (warning,) = done.warnings
     assert warning.code == "END_NOT_RECORDED"
     assert "KEPT_BUSY" in warning.message and BROKEN in warning.message
+
+
+def test_ctrl_c_waits_for_an_end_that_is_told(d, history, monkeypatch):
+    ENDS.clear()
+    kept = started(history, OLD, operation="kept.work")
+    real = Closed.on_handle
+
+    def on_handle(self: Handler, request: Request) -> Outcome:
+        signal.raise_signal(signal.SIGINT)
+        self.context.dispatch("runs.list")  # a press stops a call like it, anywhere else
+        return real(self, request)
+
+    monkeypatch.setattr(Closed, "on_handle", on_handle)
+    with pytest.raises(KeyboardInterrupt):
+        finished(d, OLD)
+    assert [(kept, "interrupted")] == ENDS
 
 
 def test_no_history_yet_is_nothing_to_end_and_makes_nothing(d, home):

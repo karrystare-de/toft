@@ -15,6 +15,7 @@ from typing import Any
 
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import unbroken
 from toft.core.params import Params
 from toft.core.personal import personal_read_only
 from toft.core.processes import ProcessIdentity
@@ -204,7 +205,8 @@ class _TellsEnds(Handler):
             why = f"it ran in {tenant.session_tenant.name}, and this call reads {tenant.name}"
         else:
             told = {**params, "run": run_id, "status": status}
-            done = self.context.dispatch(cls.ends_with, value, check=False, **told)
+            # Ctrl-C waits for the calls it makes too: half an end is never told again
+            done = unbroken(self.context.dispatch)(cls.ends_with, value, check=False, **told)
             if done.ok:
                 return done.warnings
             why = ", ".join(dict.fromkeys(e.code for e in done.errors))

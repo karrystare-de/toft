@@ -25,6 +25,7 @@ from typing import Any
 import pytest
 
 import toft_echo
+from toft.artifacts.changes import Link
 from toft.core.catalog import Catalog
 from toft.dispatch import ModuleSpec, channel
 from toft.dispatch.channel import write_frame
@@ -99,10 +100,11 @@ runpy.run_module("toft.worker", run_name="__main__")
 
 
 def halt_at(step: str | None) -> None:
-    """This process goes no further than `step` of starting a worker, and says "halted" there:
+    """This process goes no further than `step`, and says "halted" there. Of starting a worker:
     `unrecorded` (the worker runs, its job has no grant record yet), `unsent` (its ticket is
-    still to be sent) or `half` (half of the ticket is). What it is then, main killed there or
-    only slow, is the test's to say. None: it never halts."""
+    still to be sent) or `half` (half of the ticket is). `unlinked`: it is about to link an
+    artifact. What it is then, main killed there or only slow, is the test's to say. None: it never
+    halts."""
 
     def halt(*_: Any) -> None:
         print("halted", flush=True)
@@ -117,6 +119,8 @@ def halt_at(step: str | None) -> None:
 
     if step == "unrecorded":
         SessionsCatalog.job_started = halt  # type: ignore[method-assign, assignment]
+    elif step == "unlinked":
+        Link.on_handle = halt  # type: ignore[method-assign]
     elif step is not None:
         channel.write_frame = {"unsent": halt, "half": half}[step]
 

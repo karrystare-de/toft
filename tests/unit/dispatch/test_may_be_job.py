@@ -4,6 +4,7 @@ call does. A call that asks for no job runs in main as before."""
 
 from __future__ import annotations
 
+import signal
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, ClassVar
@@ -280,6 +281,26 @@ def test_a_job_that_fails_is_told_of_with_its_error(s):
     refused(s.dispatch("port.trip", far=True), "SUNK")
     assert [status for status, _, _ in told()] == ["running", "failed"]
     assert told()[1][2]["errors"][0]["code"] == "SUNK"
+
+
+def test_ctrl_c_waits_for_what_is_told_of_its_end_and_for_the_calls_that_makes(s, monkeypatch):
+    """Broken off halfway, the end is written and what it makes of the run is not; history would
+    have it cancelled, too."""
+    kept = []
+
+    def on_handle(self: Handler, request: Request) -> Outcome:
+        if request.params.status != "running":
+            signal.raise_signal(signal.SIGINT)
+            self.context.dispatch("port.look")  # a press stops a call like it, anywhere else
+            kept.append(request.params.status)
+        return Outcome()
+
+    monkeypatch.setattr(Ended, "on_handle", on_handle)
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("port.trip", far=True)
+    assert kept == ["success"]
+    (run,) = s.dispatch("runs.list", operation="port.trip").raise_for_error().report["runs"]
+    assert run["status"] == "success"
 
 
 def test_a_dry_run_is_a_job_too_that_nothing_is_told_of(s):

@@ -92,7 +92,7 @@ from toft.core.catalog import held_catalog
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.ids import new_id
-from toft.core.interrupts import finishes, interruptible
+from toft.core.interrupts import finishes, interruptible, unbroken
 from toft.core.params import (
     Params,
     bind_outside_paths,
@@ -1093,9 +1093,10 @@ class Dispatcher:
         self, cls: type[Handler], run_id: str, params: Mapping[str, Any], status: str, value: Any
     ) -> ExecutionResult:
         """Run the operation `cls` ends with: what the call's plan gave for it, the run, its
-        `status` and a value. Ctrl-C waits for it (`_dispatch` finishes)."""
+        `status` and a value. Ctrl-C waits for it and for the calls it makes (`unbroken`): one that
+        is told half an end is never told the rest."""
         assert cls.ends_with is not None
-        return self._dispatch(
+        return unbroken(self._dispatch)(
             cls.ends_with,
             value,
             caller=cls.module,

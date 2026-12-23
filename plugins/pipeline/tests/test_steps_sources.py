@@ -8,8 +8,8 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import json
-import sys
 import threading
+import time
 from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
@@ -250,6 +250,17 @@ def test_what_no_source_takes_for_a_bind_is_refused(jobs, local, value):
     ok(save(jobs, step, write("sales.a")))
     res = jobs.dispatch("pipeline.run", name="p", vars={"region": value})
     assert "the bind `region` takes text" in refused(res, "INVALID_VARIABLE").message
+
+
+def test_a_bind_of_two_steps_is_shown_with_each_value_it_has(jobs, local):
+    query = "SELECT id FROM orders WHERE id = :one"
+    steps = [
+        source("source", profile=local, query=query, binds={"one": value})
+        for value in (1, True, 1, "1")
+    ]
+    ok(save(jobs, *(each for step in steps for each in (step, write("sales.a")))))
+    shown = ok(jobs.dispatch("pipeline.show", name="p"))["variables"]
+    assert [repr(v["value"]) for v in shown] == ["1", "True", "'1'"]
 
 
 def test_a_name_that_is_no_variable_and_no_bind_is_refused_by_its_place(jobs, local):
@@ -495,25 +506,22 @@ def test_a_source_is_no_direct_function(jobs):
         assert e.value.hint
 
 
-def running_in(package: str) -> bool:
-    """Whether the main thread is in code of `package` now."""
-    frame = sys._current_frames().get(threading.main_thread().ident or 0)
-    while frame is not None and package not in frame.f_code.co_filename:
-        frame = frame.f_back
-    return frame is not None
+def test_ctrl_c_in_a_source_ends_the_run_and_what_was_written_stays(jobs, api):
+    asked = threading.Event()
 
+    def answer(_request: Any) -> Any:
+        """Never comes. It waits where Python hears a Ctrl-C, as this worker is this process: one
+        that is stuck in a driver is killed, in tests/unit/runtimes/test_pipeline_jobs.py."""
+        asked.set()
+        until = time.monotonic() + 60
+        while time.monotonic() < until:
+            time.sleep(0.01)
+        return http_answer([])
 
-def test_ctrl_c_in_a_source_ends_the_run_and_what_was_written_stays(jobs, local):
-    ever = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) "
-    unending = f"{ever} SELECT count(*) AS id FROM n"
-    asks = source("source", profile=local, query=unending)
+    api.on("/base/v1/orders", answer)
+    asks = source("api", profile="crm", path="v1/orders")
     ok(save(jobs, LAKE, write("sales.a"), asks, write("sales.b")))
-    lake = Path(ok(jobs.dispatch("storage.path", scope="work/sales"))["path"])
-
-    def in_it() -> bool:
-        return (lake / "a" / "_delta_log").exists() and running_in("toft_db")
-
-    with ctrl_c(in_it) as stop:
+    with ctrl_c(asked.is_set) as stop:
         jobs.dispatch("pipeline.run", name="p")
     assert stop.after < 15
     (run,) = past(jobs)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -18,7 +19,7 @@ import pytest
 from toft.core.processes import Liveness, liveness
 from toft.core.tenant import toft_home
 from toft.dispatch.progress import read_progress
-from toft.testing import add_profile, ctrl_c, failed, ok
+from toft.testing import add_profile, ctrl_c, failed, finish_dead_sessions, ok
 
 from .executor_helpers import WAIT_S
 from .kernels import Kernel, session
@@ -155,6 +156,22 @@ def test_a_run_goes_on_when_its_kernel_is_killed_and_the_next_session_finishes_i
     assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
 
 
+def test_a_kernel_killed_as_it_links_a_run_that_ended_leaves_that_to_the_next_session(
+    saved, process_watch
+):
+    saved.go.set()
+    kernel = Kernel(process_watch, RUN, halts="unlinked", **GIVEN)
+    kernel.workers()
+    kernel.kill()
+    with session() as s:
+        assert finish_dead_sessions(s) == []
+        run = past(s)
+        assert run["status"] == "success" and len(run["writes"]) == 2
+        for table in ("sales.rates", "sales.orders"):
+            assert linked(s, table) == [f"run:{run['run_id']}"]
+    assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+
+
 def test_a_run_whose_worker_is_killed_too_keeps_what_it_wrote_and_is_lost(saved, process_watch):
     kernel = Kernel(process_watch, RUN, **GIVEN)
     (job,) = until(in_the_api, "the run never got to its API")
@@ -166,9 +183,7 @@ def test_a_run_whose_worker_is_killed_too_keeps_what_it_wrote_and_is_lost(saved,
         assert run_of(s, job)["status"] == "failed"
         run = past(s)
         assert (run["status"], run["error"]["code"]) == ("failed", "JOB_LOST")
-        # its first table is there with no artifact: the worker died before main registered it
-        assert steps(run) == [("rates", 2), ("kept", 2)] and run["writes"][0]["version"] == 0
-        failed(s.dispatch("dataset.show", table="sales.orders"), "TABLE_NOT_FOUND")
+        half_kept(s, job.run_id)
     assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
 
 
@@ -181,6 +196,27 @@ def test_ctrl_c_in_a_source_that_never_answers_ends_the_run_there(saved, process
         assert run["status"] == "cancelled"
         half_kept(s, run["run_id"])
         assert left_in_temp() == NOTHING and jobs() == [] and kept_nowhere()
+
+
+def test_ctrl_c_in_a_query_that_can_t_be_stopped_ends_its_worker(saved, process_watch, tmp_path):
+    """SQLite computes in C, where Python hears no Ctrl-C: the worker has its 5 s, and is killed."""
+    sqlite3.connect(tmp_path / "app.db").close()
+    ever = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
+    asks = {**STEPS[2], "op": "source", "args": {"profile": "app", "query": ever}}
+    with session() as s:
+        add_profile(s, "app", "sqlite", settings={"path": str(tmp_path / "app.db")})
+        ok(
+            s.dispatch(
+                "pipeline.save", document={**DOCUMENT, "steps": [*STEPS[:2], asks, STEPS[3]]}
+            )
+        )
+        with ctrl_c(lambda: bool(in_the_api())) as stop:
+            s.dispatch(RUN, name="p")
+        assert stop.after < 20
+        run = past(s)
+        assert run["status"] == "cancelled"
+        half_kept(s, run["run_id"])
+        assert left_in_temp() == NOTHING and jobs() == []
 
 
 @pytest.mark.parametrize("kernel_lives", [True, False], ids=["kernel lives", "kernel gone"])

@@ -719,8 +719,8 @@ def _variables(document: PipelineDocument) -> tuple[VariableLine, ...]:
         for name, value in json_value(document.vars).items()
     ]
     for name, values in json_value(source_binds(document.steps)).items():
-        # not a set: 1 and True are one key
-        found += [(name, report.BIND, v) for n, v in enumerate(values) if v not in values[:n]]
+        # by its type too, as 1 == True
+        found += [(name, report.BIND, v) for v in {(type(v), v): v for v in values}.values()]
     return tuple(
         VariableLine(name=name, kind=kind, value=value, required=value is None)
         for name, kind, value in found

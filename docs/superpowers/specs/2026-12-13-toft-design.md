@@ -1702,8 +1702,9 @@ plugin's light part, and goes through the normal gates.
     done is known however the job ended.
   - **Its end is told once, by whoever ends it:** main, when it lives; the session that finishes
     the job when main is gone (`Dispatcher.finish_job`; the grant record keeps what `at_end` said,
-    or nothing of it when it holds a secret, and a dry run is told of nowhere); and `runs.cancel`. A job that was cancelled is told of as
-    `cancelled`, whoever is first. The second to tell adds only the progress, when the first had
+    or nothing of it when it holds a secret, and a dry run is told of nowhere); and `runs.cancel`.
+    Ctrl-C waits until it is told, and for the calls that makes. A job that was cancelled is told of
+    as `cancelled`, whoever is first. The second to tell adds only the progress, when the first had
     none (a main that lives removes the job's folder once it has read it).
   - **Ctrl-C asks such a job to stop** before it ends the worker, as `runs cancel` does (5 s at
     most, and a second press ends it at once), so a write committed as the stop came is in its
@@ -6524,9 +6525,11 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     deferred write for each, as a link that can't be made would end the run `partial`, where in main
     it is a `RUN_NOT_LINKED` warning, and a job without a result would need this way too. Main
     never applied such a job's deferred registers either, so a new table it made has no artifact to
-    link: `dataset.register(table)` (hidden, for a module) gives it one first.
+    link: `dataset.register(table)` (hidden, for a module) gives it one first. It links what the
+    run index keeps of the run's writes, so whoever is told of the end next makes the links that a
+    main killed right there did not.
   - **What is lost:** a worker that is killed between a commit and the next line of its progress.
-    The table has the version then, and its history names the run; the run index does not.
+    The table has the version then, and its history the write's own id; the run index does not.
   - **Which runtime:** the usual selection, until each pipeline has its own (below; ticket 92).
   - **A value given for a run** travels in the ticket, which is never stored, and in the calls the
     job makes, whose binds run history never keeps. A date, a time or a decimal reaches the job as

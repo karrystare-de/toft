@@ -687,7 +687,7 @@ can do, and what changes between the plan and the run can't make it do anything 
   that the call began and how it ended. As the plan says `planner.at_end(**params)`, before it
   asks anything more, main runs it with the status `running`; and it runs it exactly once as the
   call ends: done, failed, refused by the rest of its plan, or stopped by Ctrl-C, which waits for
-  it. It gets those params, `run` (the run's id) and `status` (`cancelled` for a call that was
+  it and for each call it makes, so keep it short. It gets those params, `run` (the run's id) and `status` (`cancelled` for a call that was
   stopped), and at the end as its value the call's result as JSON with its secrets taken out
   (None for `cancelled`). When it fails, the call goes on, or keeps its result, with a
   `START_NOT_RECORDED` or `END_NOT_RECORDED` warning. So say `at_end` first: a call refused,
