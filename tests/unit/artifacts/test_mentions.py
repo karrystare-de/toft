@@ -125,6 +125,19 @@ def test_the_longest_start_that_is_a_name_is_what_is_named(s, a):
     assert named(s, a, "report:Orders") == colon
 
 
+@pytest.mark.parametrize("away", ["archived", "gone", "renamed", "active"])
+def test_a_longer_name_is_what_is_named_wherever_its_artifact_is(s, a, away):
+    """Else the links of a title with a `#` in it would go to a shorter one as it is put away."""
+    c, notes = doc(s, "C"), doc(s, "C# notes")
+    if away == "renamed":
+        ok(as_(s, "writer", "artifacts.rename", id=notes, name="Letters"))
+    elif away != "active":
+        because = {"because": "gone"} if away == "gone" else {}
+        ok(as_(s, "writer", "artifacts.set_status", id=notes, status="archived", **because))
+    assert named(s, a, "C# notes") == named(s, a, "C# notes#Set up") == notes
+    assert named(s, a, "C# note") == named(s, a, "C") == c
+
+
 def test_an_accent_and_a_case_written_two_ways_are_one_name(s, a):
     cafe = doc(s, "Café Straße")
     assert named(s, a, "cafe\u0301 STRASSE") == cafe

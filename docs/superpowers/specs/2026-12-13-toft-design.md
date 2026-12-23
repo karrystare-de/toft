@@ -7052,8 +7052,8 @@ Writing the tickets raised these questions; the owner accepted each answer.
   type. When two artifacts of different types share it, the editor offers both and writes the
   chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target
   never breaks it. Of several artifacts with the name, an active one comes before one put away,
-  and then the one made first; the longest start of the target that is a name is the name, so one
-  with a `#`, `|` or `:` in it needs nothing special *(call, ticket 52)*. A name that nothing has
+  and then the one made first; the longest start of the target that is a name is the name, wherever
+  its artifact is, so one with a `#`, `|` or `:` in it needs nothing special *(call, ticket 52)*. A name that nothing has
   writes no link, until a document of that name is made. Renaming a document puts its new title in
   the texts (see "Links" in "Knowledge base"); renaming any other artifact changes no text, as its
   former name goes on naming it.

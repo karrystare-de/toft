@@ -4,7 +4,8 @@ hidden: a document's module runs them, with the targets it found in its text
 (`toft.core.mentions`).
 
 **What a name names.** The longest start of the target that is an artifact's name, or, after a
-type (`query:orders`), one of that type's. Of several: an active artifact before one put away, a
+type (`query:orders`), one of that type's: also of one put away, or the links to `C# notes` would
+be `C`'s once it is archived. Of several with that name: an active artifact before one put away, a
 document before any other type, then the one made first, so one made later takes nobody's links.
 A plain name is one of the text's own level; from a tenant, `personal:` names one of personal's,
 and a text of personal's names personal's only.
@@ -167,20 +168,14 @@ class Names:
 
     def means(self, each: Sequence[Reading], personal: bool) -> tuple[Found, Reading] | None:
         """What a target that can be read so names."""
-        best: tuple[tuple[int, int, bool, int], ArtifactRow, Reading, bool] | None = None
-        for order, reading in enumerate(each):
+        for reading in each:  # the longest name first
             at = self.at_personal(reading, personal)
-            rows = self.called.get(at, {}).get(name_key(reading.name), [])
-            for place, one in enumerate(rows):
-                if reading.type not in (None, one.row.type):
-                    continue
-                rank = (rank_of(one), order, one.row.type != DOCUMENT, place)
-                if best is None or rank < best[0]:
-                    best = (rank, one.row, reading, at)
-        if best is None:
-            return None
-        _, row, reading, at = best
-        return Found(row, personal=at), reading
+            called = self.called.get(at, {}).get(name_key(reading.name), [])
+            its = [one for one in called if reading.type in (None, one.row.type)]
+            if its:
+                one = min(its, key=lambda one: (rank_of(one), one.row.type != DOCUMENT))
+                return Found(one.row, personal=at), reading
+        return None
 
 
 def rank_of(one: Called) -> int:

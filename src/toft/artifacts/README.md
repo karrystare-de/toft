@@ -244,7 +244,8 @@ it superseded active again.
 such a module. `artifacts.mentioned` says what each target names, for the artifact whose text it is
 in; `artifacts.mention` brings that artifact's `mentions` links in step with its targets. It writes
 and drops only those of the module that calls it: one the owner wrote to the same artifact counts as
-there, and linking over a module's own makes it the owner's. Of several artifacts with a name, it is
+there, and linking over a module's own makes it the owner's. The longest start of a target that is a
+name is the name, whether its artifact is active or put away. Of several artifacts with it, it is
 an active one before one put away, a document before any other type, then the one made first. A
 tenant's text names personal's with `personal:`, and personal's text never a tenant's.
 

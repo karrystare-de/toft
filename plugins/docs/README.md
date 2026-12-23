@@ -137,8 +137,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 
   - `#heading` names a section, `|words` what a reader sees instead, `type:` before the name an
     artifact of that type, and `personal:` one of personal's. A name with a `#`, `|` or `:` in it
-    needs nothing: the longest start that is a name is the name. A bracket in one needs a backslash
-    (`[[Notes \[old\]]]`). `![[Name]]` links too.
+    needs nothing: the longest start that is a name is the name, also of a document that is archived
+    or in the trash. A bracket in one needs a backslash (`[[Notes \[old\]]]`). `![[Name]]` links too.
   - None is one in a code block or a code span, over two lines, or longer than 1,000 characters.
   - Of several artifacts with the name, it is an active one before one put away, a document before
     any other type, and then the one made first.
