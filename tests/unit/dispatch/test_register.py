@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from toft.core import params
 from toft.core.config import Config, ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import (
@@ -266,6 +267,26 @@ def test_a_param_named_like_a_global_flag_is_refused(params_cls, flag):
     spec = ModuleSpec("y", ModuleConfig, (handler(params_cls=params_cls),))
     e = refused(spec, "PARAM_NAME_RESERVED")
     assert flag in e.message and "Rename" in e.hint
+
+
+def test_a_params_class_is_searched_for_global_flags_once_in_a_process(monkeypatch):
+    """Every session registers every module, in a Dispatcher of its own: what depends on the
+    class alone is not worked out again. A class that is refused is refused each time."""
+
+    @dataclass(frozen=True, kw_only=True)
+    class Asked(Params):
+        name: str
+
+    looked = []
+    real = params.describe
+    monkeypatch.setattr(params, "describe", lambda cls: looked.append(cls) or real(cls))
+    for _ in range(3):
+        d = Dispatcher(None, {}, NullRunStore())
+        d.register(ModuleSpec("y", ModuleConfig, (handler(params_cls=Asked),)))
+    assert looked == [Asked]
+    bad = ModuleSpec("y", ModuleConfig, (handler(params_cls=TenantParams),))
+    first, again = (refused(bad, "PARAM_NAME_RESERVED") for _ in range(2))
+    assert first is not again and first.message == again.message
 
 
 def test_an_option_block_or_an_internal_field_may_take_a_global_flags_name():
