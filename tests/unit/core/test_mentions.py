@@ -3,11 +3,15 @@ same text with other names in them."""
 
 from __future__ import annotations
 
+import json
+import os
+import random
 import time
+from pathlib import Path
 
 import pytest
 
-from toft.core.mentions import LONGEST, escaped, mentions_in, readings, reworded
+from toft.core.mentions import LONGEST, MOST_CUTS, escaped, mentions_in, readings, reworded
 
 
 def targets(text: str) -> list[str]:
@@ -62,10 +66,104 @@ def test_what_is_between_two_brackets_on_one_line_is_a_mention(text, found):
         ("text\n    [[Orders]]", ["Orders"]),  # it goes on with the paragraph
         ("- a\n\n    [[Orders]]\n\ntext\n\n    [[Stock]]", ["Orders"]),  # of the point, no code
         ("```\r\n[[Orders]]\r\n```\r\n[[Stock]]\r\n", ["Stock"]),
+        # a block that starts on the line of a list's point, or of a quote in one
+        ("1. a\n2. ```sh\n   [[Orders]]\n   ```\n3. [[Stock]]\n\n[[Third]]", ["Stock", "Third"]),
+        ("- ```sql\n  [[Orders]]\n  ```\n\n[[Stock]]", ["Stock"]),
+        ("- ```\n  [[Orders]]\n[[Stock]]", ["Stock"]),  # it ends with its point
+        ("- ```\n\n\n  [[Orders]]\n- [[Stock]]", ["Stock"]),
+        ("- a\n  ~~~\n  [[Orders]]\n - [[Stock]]", ["Stock"]),
+        ("> - ```\n>   [[Orders]]\n>   ```\n\n[[Stock]]", ["Stock"]),
+        ("- > ```\n  > [[Orders]]\n  [[Stock]]", ["Stock"]),
+        ("- 1. ```\n     [[Orders]]\n     ```\n     [[Stock]]", ["Stock"]),
+        ("- ```\n  [[Orders]]\n  ``` x\n  [[Orders]]\n  ````\n  [[Stock]]", ["Stock"]),
+        ("```\n- ```\n[[Orders]]\n```\n[[Stock]]", ["Stock"]),  # one mark in it, no end of it
+        ("-     [[Orders]]\n\n  [[Stock]]", ["Stock"]),  # far in on the point's own line
+        ("- a\n\n      [[Orders]]\n\n    [[Stock]]", ["Stock"]),
+        ("# a\n    [[Orders]]\n[[Stock]]", ["Stock"]),  # no paragraph is there to go on with
+        ("a\n===\n    [[Orders]]\n---\n    [[Orders]]\n[[Stock]]", ["Stock"]),
+        ("<div>\n`[[Orders]]`\n</div>\n\n    [[Third]]", ["Orders"]),  # HTML: shown as it is
+        ("| a ` | [[Orders]] ` |\n|---|---|\n| [[Stock]] | ` |", ["Orders", "Stock"]),
+        ("[a]: /u\n    [[Orders]]\n[[Stock]]", ["Stock"]),  # after a reference, no paragraph
     ],
 )
 def test_what_is_in_code_is_no_mention(text, found):
     assert targets(text) == found
+
+
+@pytest.mark.parametrize(
+    ("text", "sure"),
+    [
+        ("[a](u) `x` [[Orders]] <b>`y`</b> www.a.b `z`", True),
+        ("[[Orders]] ` [[The `x` table]]", True),  # a code span of its own
+        ("[[k`l]] `", False),  # it ends in code that starts in it
+        ("<a href='`'>[[Orders]]` `", False),  # the tag may hold the first backtick, or not
+        ("<`a@b.c> ` [[Orders]] `x`", False),
+        ("https://x.y/` [[Orders]] ` `", False),
+        ("[a](<`>) ` [[Orders]] `x`", False),
+        ("[a][`] ` [[Orders]] `x`", False),
+        ("<a href='`'> ` `x\n\n[[Orders]] `x`", True),  # another paragraph's
+    ],
+)
+def test_a_link_that_may_be_code_for_another_reader_is_never_changed(text, sure):
+    links = {text[one.start : one.end]: one.sure for one in mentions_in(text)}
+    assert set(links.values()) <= {sure}  # it is a link, or none at all
+    assert (reworded(text, dict.fromkeys(links, "other")) != text) == (sure and bool(links))
+
+
+# What a text of the comparison is made of: marks that mean something together, in lines that start
+# in every way a block does. The odd ones hold what may take a backtick itself.
+INLINE = ["[[a]]", "[[b#c]]", "[[d|e]]", "[[f", "]]", "[[", "[", "]", "\\", "`", "``", "```"]
+INLINE += ["x", "é", "![[g]]", "\\[", "[[h\\]i]]", "*", "(u)", "[[k`l]]", "`[[m]]`", "|", "\\`"]
+INLINE += ["-", "1", " ", "  ", "word "]
+STARTS = ["", "", "", "- ", "  - ", "1. ", "> ", "> > ", "# ", "    ", "\t", "  ", "```", "~~~"]
+STARTS += ["```sql", "> ```", "  ```", "    ```", "- ```", "| ", "* ", "2. ```sh", "> - ~~~"]
+STARTS += ["- > ```", "-\t", "-   ", "      ", "-", "2)", "10. ", ">", "- - ", "* * *", "---"]
+STARTS += ["===", "````", "- \t", "-     ", "> \t", ">\t", "+ 1. ", "- # "]
+ODD = ["<b>", "<a href='`'>", "<!--", "-->", "<?", "?>", "<!X", "<div>", "<pre>", "</pre>"]
+ODD += ["<x y=`", "<a@b.c>", "<http://`>", "<`a@b.c>", "www.a.b`c ", "https://x.y/`) ", "[a]: /u"]
+ODD += ["(x `y)", "](", "][", '"', "'t'", "&amp;", "|---|", "---|---", ":-:|", "<![CDATA[", "]]>"]
+ODD += ["[`]", "[x](/u '`')"]
+ODD_STARTS = ["<div>", "<!-- ", "|a|b|", "|-|-|", "[a]: /u", "[a]:", '  "t"', "'t`' ", "<pre>"]
+ODD_STARTS += ["- [ ] "]
+TEXTS = Path(__file__).parents[3] / "console" / "tests" / "mentions.json"
+
+
+def random_text(chance: random.Random, inline: list[str], starts: list[str]) -> str:
+    lines = []
+    for _ in range(chance.randint(2, 8)):
+        if chance.random() < 0.2:
+            lines.append(chance.choice(["", "", "  ", ">", "      "]))
+            continue
+        within = chance.choice(starts) if chance.random() < 0.25 else ""
+        words = (chance.choice(inline) for _ in range(chance.randint(1, 5)))
+        lines.append(chance.choice(starts) + within + "".join(words))
+    return "\n".join(lines)
+
+
+def test_the_console_reads_the_same_texts():
+    """`console/tests/mentions.test.ts` reads these with the page's own reader. Each has where its
+    links start: the ones a rename may change, then the others. Write them again, once a link is
+    another, with TOFT_WRITE_ANSWERS=1."""
+    chance = random.Random(52)
+    kinds = {
+        "ordinary": (900, INLINE, STARTS),
+        "odd": (600, INLINE + ODD, STARTS + ODD_STARTS),
+    }
+    said = {}
+    for kind, (many, inline, starts) in kinds.items():
+        said[kind] = rows = []
+        while len(rows) < many:
+            text = random_text(chance, inline, starts)
+            if "[[" in text:
+                links = [(one.start - 2, one.sure) for one in mentions_in(text)]
+                rows.append(
+                    [text, *([at for at, sure in links if sure is s] for s in (True, False))]
+                )
+    lines = {kind: ",\n".join(json.dumps(row) for row in rows) for kind, rows in said.items()}
+    whole = "{" + ",\n".join(f'"{kind}": [\n{one}\n]' for kind, one in lines.items()) + "}\n"
+    if os.environ.get("TOFT_WRITE_ANSWERS"):
+        TEXTS.write_text(whole, encoding="utf-8", newline="\n")
+    assert json.loads(TEXTS.read_text(encoding="utf-8")) == said
 
 
 def test_a_mention_says_where_its_target_is():
@@ -100,6 +198,27 @@ def test_a_target_means_the_longest_start_of_it_that_is_a_name():
     assert read("  ") == [] and read(":a") == [(None, ":a", None)]
     assert read("a#") == [(None, "a#", None), (None, "a", None)]
     assert read("#top") == [(None, "#top", None)]  # a name may start so; before it there is none
+    assert read("a#b|c#d") == [
+        (None, "a#b|c#d", None),
+        (None, "a#b|c", "d"),
+        (None, "a#b", None),
+        (None, "a", "b"),
+    ]
+    # a backslash that hides another is of the name: it hides no `#` after it
+    assert read(r"a\\#b") == [(None, r"a\#b", None), (None, "a\\", "b")]
+    assert read(r"a\#b") == [(None, "a#b", None), (None, "a", "b")]
+
+
+def test_of_a_target_full_of_cuts_the_first_ones_are_tried():
+    many = "#".join("abcdefghijklmnopqrstuvwxyz")
+    assert len(read(many)) == MOST_CUTS + 1
+    assert read(many)[0] == (None, many, None)  # the whole of it may still be a name
+    assert read(many)[-1][1] == "a"
+    long = "[[" + "x" * 800 + "#" * 199 + "]] "
+    began = time.perf_counter()
+    for one in mentions_in(long * 5000):  # 5 MB
+        assert list(readings(one.target)) == []
+    assert time.perf_counter() - began < 5  # 1 s, and 40 s when each `#` was tried
 
 
 def test_the_names_of_personals_say_so():
@@ -129,6 +248,10 @@ def test_another_target_takes_the_place_of_each_mention_and_of_nothing_else():
     assert reworded(text, {"a": "b c"}) == "[[b c]] `[[a]]` [[a|x]] a\n```\n[[a]]\n```\n![[b c]]"
     assert reworded(text, {}) == text
     assert reworded(text, {"zz": "y"}) == text
+    # what comes after a name that ends in a backslash is no part of it
+    (one,) = mentions_in(f"[[{escaped('a' + chr(92))}#top]]")
+    last = list(readings(one.target))[-1]
+    assert one.target[last.end :] == "#top"
 
 
 @pytest.mark.parametrize("name", ["Orders", "list [x]", "a]]b", "[[a", r"a\b", r"a\]", "C#", "a|b"])
@@ -148,11 +271,31 @@ def test_an_escaped_name_reads_as_itself(name):
         "    [[a]]\n\n",
         "> - [[a\\",
         "[[a]b]",
+        "- ",
+        "-\t",
+        "1. ",
+        "- `a\n",
+        "> ```\n",
+        "| a | b |\n|---|---|\n",
+        "`a` www.",
+        "`a` <",
+        "`a` ](",
+        "<a b ",
+        "[a]: ",
+        "\n",
     ],
 )
 def test_a_text_of_any_shape_takes_a_time_that_grows_with_its_length(part):
-    text = part * (500_000 // len(part))
+    text = part * (500_000 // len(part)) + "\n`x` [[y]]"
     began = time.perf_counter()
     for one in mentions_in(text):
         assert one.end > one.start
-    assert time.perf_counter() - began < 5  # 0.3 s; one that grew with its square: minutes
+    assert time.perf_counter() - began < 5  # 1 s; one that grew with its square: minutes
+
+
+def test_points_and_quotes_a_thousand_deep_take_no_longer():
+    deep = ">" * 20_000 + " a\n" + "+\n" * 100_000 + "\t" * 800 + "a\n"
+    deep += "-\t" * 800 + "a\n" + ("\t" * 800 + "b\n") * 300 + "`x` [[y]]"
+    began = time.perf_counter()
+    assert targets(deep) == ["y"]
+    assert time.perf_counter() - began < 5  # 1 s
