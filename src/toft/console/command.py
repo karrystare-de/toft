@@ -100,7 +100,7 @@ def _console(args: argparse.Namespace) -> Console:
     return Console(
         open_session=lambda level: Session(level, environment, opened_by="console"),
         open_reader=lambda level: reader(level, environment),
-        open_commands=TenantCommands,
+        open_commands=lambda: TenantCommands(opened_by="console"),
         pages=pages.Pages.read(pages.WEB),
         selected=selected,
         toft=toft_here(),

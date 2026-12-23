@@ -34,14 +34,18 @@ class Place:
 
 @dataclass
 class Asked:
-    """One request to a level: the values its path names (`path`), what else it gives
-    (`given`), and the level's session, to read from."""
+    """One request to a level, or to the tenant commands: the values its path names (`path`),
+    what else it gives (`given`), and the session that answers it, to read from."""
 
     _session: LevelSession
     path: Mapping[str, str]
     given: Mapping[str, Any]
     _place: Place
     warnings: list[Issue] = field(default_factory=list)
+
+    @property
+    def level(self) -> str:
+        return self._place.level
 
     def read(self, operation: str, /, **params: Any) -> Report:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
@@ -73,11 +77,16 @@ class Asked:
 
 @dataclass
 class Action(Asked):
-    """A request that changes something, or starts a job."""
+    """A request that changes something, or starts a job. `run_id`: the last run it made."""
 
-    def do(self, operation: str, /, **params: Any) -> Report:
-        """The report of a change, a recorded run of the level."""
-        return self._report(self._session.dispatch(operation, from_cli=True, **params))
+    run_id: str | None = None
+
+    def do(self, operation: str, /, *, from_cli: bool = True, **params: Any) -> Report:
+        """The report of a change, a recorded run of the level. Text is read as the CLI reads
+        it, or not at all without `from_cli`: `none` is then the word."""
+        result = self._session.dispatch(operation, from_cli=from_cli, **params)
+        self.run_id = result.run_id
+        return self._report(result)
 
     def start(self, operation: str, params: Mapping[str, Any], once: str) -> Started:
         """Start a recorded run and wait for nothing: `started` says how it went. The same
@@ -91,6 +100,9 @@ class Route:
     `{name}` parts are the function's `path`, and the names it `takes` besides (a GET's query, a
     POST's JSON fields). Any other name is refused.
 
+    One `of` the tenants is about the levels themselves and not in one: it is asked at
+    `/api/<path>`, and the tenant commands answer it.
+
     A GET that `opens` nothing is answered without a session of the level's own while it has
     none: what Global asks of every level."""
 
@@ -99,6 +111,7 @@ class Route:
     answer: Callable[[Any], Report]
     takes: tuple[str, ...] = ()
     opens: bool = True
+    of: Literal["level", "tenants"] = "level"
 
     def match(self, parts: list[str]) -> dict[str, str] | None:
         """The values of the path's `{name}` parts, when `parts` is this route's path."""

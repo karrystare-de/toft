@@ -36,6 +36,7 @@ from toft.console.screens import ROUTES, Action, Asked, Place, Route
 from toft.console.starts import Starts
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.personal import PERSONAL
 
 API = "/api/"
 LEVELS = "/api/levels/"
@@ -353,10 +354,12 @@ class _Handler(RequestHandler):
             if method != "GET":
                 raise WRONG_METHOD
             return await self._start()
-        if not path.startswith(LEVELS):
-            raise NOT_THERE
-        level, *rest = _parts(path.removeprefix(LEVELS))
-        found = [(r, m) for r in self.console.routes if (m := r.match(rest)) is not None]
+        level, rest = None, _parts(path.removeprefix(API))
+        if path.startswith(LEVELS):
+            level, *rest = _parts(path.removeprefix(LEVELS))
+        of = "level" if level is not None else "tenants"
+        routes = [route for route in self.console.routes if route.of == of]
+        found = [(r, m) for r in routes if (m := r.match(rest)) is not None]
         if not found:
             raise NOT_THERE
         for route, named in found:
@@ -374,17 +377,23 @@ class _Handler(RequestHandler):
             "version": __version__,
         }
 
-    async def _level(self, level: str, route: Route, named: dict[str, str]) -> dict[str, Any]:
+    async def _level(
+        self, level: str | None, route: Route, named: dict[str, str]
+    ) -> dict[str, Any]:
+        """What `route` answers of `level`, or of the tenants themselves."""
         given = self._query() if route.method == "GET" else self._fields()
         _refuse_unknown(given, route.takes)
 
         def work(session: LevelSession) -> dict[str, Any]:
             kind = Asked if route.method == "GET" else Action
-            asked = kind(session, named, given, self.console.place(level))
+            # what is about the levels themselves is no level's: it asks for nothing of its place
+            asked = kind(session, named, given, self.console.place(level or PERSONAL))
             report = route.answer(asked)
             return {**report, "warnings": [_shown(w) for w in asked.warnings]}
 
         levels = self.console.levels
+        if level is None:
+            return await levels.command(work)
         return await (levels.ask if route.opens else levels.look)(level, work)
 
     def _query(self) -> dict[str, str]:

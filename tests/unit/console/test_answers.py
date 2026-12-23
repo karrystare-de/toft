@@ -24,8 +24,9 @@ from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch.jobs import LOG_FILE
 from toft.session import Session, TenantCommands
+from toft.testing import make_tenants
 
-from .conftest import Browser, make_tenants, over_own_sessions
+from .conftest import Browser, over_own_sessions
 from .test_commands import begin, ended
 
 FILE = Path(__file__).parents[3] / "console" / "tests" / "answers.json"
@@ -45,6 +46,8 @@ SAME = {
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "archived_at": "2026-12-22T14:00:00.000+00:00",
+    "changed_at": "2026-12-22T14:00:00.000+00:00",
 }  # fmt: skip
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 
@@ -149,6 +152,36 @@ def made_again(browser: Browser) -> dict[str, Any]:
     }
 
 
+def tenants_of(browser: Browser) -> dict[str, Any]:
+    """What is said of the tenants, one of them archived, and of a tenant's own settings."""
+    at = "/api/levels/acme/settings"
+
+    def get(path: str) -> Any:
+        return browser.get(path).json()
+
+    def post(path: str, body: dict[str, Any] | None = None) -> Any:
+        return browser.post(path, body).json()
+
+    never = get(at)
+    given = {"words": ["Acme Retail", "ORA7", "ora7", "x1"], "base": 0}
+    saved = post(f"{at}/words", given)
+    return {
+        "tenants": get("/api/tenants"),
+        "settings": {
+            "never_set": never,
+            "set": get(at),
+            "personal": get("/api/levels/personal/settings"),
+        },
+        "words_saved": saved,
+        "words_undone": post(f"{at}/undo", {"run_id": saved["undo"]}),
+        "words_refused": post(f"{at}/words", given),
+        "tenant_made": post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"}),
+        "tenant_refused": post("/api/tenants", {"name": "Gamma Sons"}),
+        "tenant_archived": post("/api/tenants/gamma/archive"),
+        "tenant_command": get("/api/tenants/command?name=gamma"),
+    }
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -202,6 +235,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "refused": of(new_id()),
                 **artifacts_of(browser, s),
                 **made_again(browser),
+                **tenants_of(browser),
             }
         )
 

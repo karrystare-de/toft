@@ -3,7 +3,7 @@ the page may ask (see the console's README, "Add a screen")."""
 
 from __future__ import annotations
 
-from toft.console.screens import again, artifacts, commands, runs
+from toft.console.screens import again, artifacts, commands, runs, tenants
 from toft.console.screens.base import Action, Asked, Place, Route
 
 ROUTES: tuple[Route, ...] = (
@@ -11,6 +11,7 @@ ROUTES: tuple[Route, ...] = (
     *again.ROUTES,
     *artifacts.ROUTES,
     *commands.ROUTES,
+    *tenants.ROUTES,
 )
 
 __all__ = ["ROUTES", "Action", "Asked", "Place", "Route"]

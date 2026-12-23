@@ -8,6 +8,9 @@ hands. The sessions are the console's own (`Session(...)`), never the process's 
 A level that is only looked at (Global counts every level's runs) gets no session: a reader
 answers (`Levels.look`), which leaves nothing in the level and is closed again.
 
+A session goes on as its tenant was when it opened, so one that was archived or brought back since
+gets another: each time the levels are listed, which every page does now and again.
+
 A call that waits (for a job, say) holds its own level's other requests: one that waits more
 than `busy_s` for its turn is LEVEL_BUSY, and was not done."""
 
@@ -54,14 +57,14 @@ class Calls(Protocol):
 
     def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult: ...
 
+    def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
     def close(self) -> None: ...
 
 
 class LevelSession(Calls, Protocol):
     @property
     def token(self) -> str | None: ...
-
-    def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
 
     def operations(self) -> list[OperationInfo]: ...
 
@@ -122,6 +125,10 @@ class Worker[S: Calls]:
             self._session = self._open_session()
         return self._session
 
+    def leave(self) -> None:
+        """Close the session once all that was asked of it is answered. Ask it nothing more."""
+        self._asked.put(None)
+
     def stop(self) -> None:
         """Take no more work; close the session once the call that runs has ended."""
         self._stopping = True
@@ -140,6 +147,10 @@ class Worker[S: Calls]:
             self._session.close()
 
 
+def _listed(commands: Calls) -> ExecutionResult:
+    return commands.dispatch("tenant.list")
+
+
 class Levels:
     """The levels there are, and a worker for each one used so far."""
 
@@ -155,21 +166,48 @@ class Levels:
         self._busy_s = busy_s
         self._commands = Worker("tenants", open_commands)
         self._workers: dict[str, Worker[LevelSession]] = {}
+        self._status: dict[str, str] = {}  # of each level, when its worker was made
         self._readers: set[Worker[LevelSession]] = set()  # those that answer now
+        self._leaving: set[Worker[LevelSession]] = set()  # those that answer their last requests
         self._closed = False
 
     async def listed(self) -> list[dict[str, Any]]:
         """Personal and every tenant, as `tenant.list` gives them: read again each time, as a
         tenant may have come since."""
-        found = await self._answer(self._commands, lambda c: c.dispatch("tenant.list"))
-        return list(found.raise_for_error().report["tenants"])
+        found = await self._answer(self._commands, _listed)
+        return self._renewed(found.raise_for_error())
+
+    async def command[T](self, work: Callable[[Calls], T]) -> T:
+        """What `work` makes of the tenant commands. A level it archived or brought back has a
+        session that knows from then on."""
+
+        def and_list(commands: Calls) -> tuple[T, ExecutionResult]:
+            return work(commands), _listed(commands)
+
+        answer, found = await self._answer(self._commands, and_list)
+        if found.ok:  # else it was done all the same, and the next listing sees it
+            self._renewed(found)
+        return answer
+
+    def _renewed(self, found: ExecutionResult) -> list[dict[str, Any]]:
+        """The levels in `found`, once each that is another than its session knows (archived,
+        or active again) has let go of that one: its next request opens a new one."""
+        levels = list(found.report["tenants"])
+        for level in levels:
+            name = level["name"]
+            if name in self._workers and self._status[name] != level["status"]:
+                worker = self._workers.pop(name)
+                self._leaving = {w for w in self._leaving if w.open} | {worker}
+                worker.leave()
+        return levels
 
     async def ask[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
         """What `work` makes of `level`'s session; LEVEL_NOT_FOUND for a level there is not."""
         if level not in self._workers:
-            await self._find(level)
+            status = await self._find(level)
             if level not in self._workers:  # another request may have made it meanwhile
                 self._workers[level] = Worker(level, lambda: self._open_session(level))
+                self._status[level] = status
         return await self._answer(self._workers[level], work, of=f"--tenant {level} ")
 
     async def look[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
@@ -186,9 +224,10 @@ class Levels:
             worker.stop()
             self._readers.discard(worker)
 
-    async def _find(self, level: str) -> None:
-        """LEVEL_NOT_FOUND for a level there is not."""
-        if level not in {found["name"] for found in await self.listed()}:
+    async def _find(self, level: str) -> str:
+        """The status of `level`; LEVEL_NOT_FOUND for a level there is not."""
+        status = {found["name"]: found["status"] for found in await self.listed()}
+        if level not in status:
             raise HandlerError(
                 ErrorCategory.NOT_FOUND,
                 "LEVEL_NOT_FOUND",
@@ -197,6 +236,7 @@ class Levels:
             )
         if self._closed:  # meanwhile: no session opens any more
             raise stopping()
+        return str(status[level])
 
     async def _answer[S: Calls, T](
         self, worker: Worker[S], work: Callable[[S], T], of: str = ""
@@ -219,7 +259,7 @@ class Levels:
     def close(self, within_s: float) -> None:
         """Close every session. Closing again does nothing more."""
         self._closed = True
-        workers = [*self._workers.values(), *self._readers, self._commands]
+        workers = [*self._workers.values(), *self._readers, *self._leaving, self._commands]
         for worker in workers:
             worker.stop()
         by = time.monotonic() + within_s
