@@ -183,6 +183,8 @@ def test_a_short_word_is_kept_with_a_warning_that_names_its_place(tenants, creat
     [
         ("Con\x00toso", "does not show"),
         ("Con\u200btoso", "does not show"),  # a zero-width space: no text would ever match
+        ("\u3164", "does not show"),  # a letter by Unicode, and a blank to the eye
+        ("Con\u034ftoso", "does not show"),
         ("Con\ud800toso", "does not show"),  # half a character, which SQLite can't keep
         ("x" * (WORD_MAX + 1), f"over {WORD_MAX} characters"),
         ("Server=db1;Password=Hunter2000!", "secret"),

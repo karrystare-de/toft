@@ -2461,7 +2461,7 @@
     "error": {
       "code": "INVALID_WORD",
       "message": "word 2 holds a character that does not show, so no text would ever match it",
-      "hint": "Type the word again: a word pasted from a page or a chat may carry one along."
+      "hint": "Type the word again, without an emoji: a word pasted from a page or a chat may carry one along."
     }
   },
   "tenant_made": {
@@ -2479,7 +2479,7 @@
     "error": {
       "code": "INVALID_NAME",
       "message": "tenant name breaks the name rule",
-      "hint": "Names match ^[a-z0-9][a-z0-9_-]{0,99}$ (lower-case letters, digits, `_` and `-`, starting with a letter or digit, at most 100 characters), and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension."
+      "hint": "Names match ^[a-z0-9][a-z0-9_-]{0,99}$ (lower-case letters, digits, `_` and `-`, starting with a letter or digit, at most 100 characters), and are not a Windows reserved name: con, prn, aux, nul, com0-9, com¹-³, lpt0-9, lpt¹-³, conin$, conout$ and clock$, in any case and with any extension. Try gamma-sons: toft tenant create gamma-sons"
     }
   },
   "tenant_archived": {

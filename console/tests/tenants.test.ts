@@ -25,7 +25,14 @@ function server(words: string[] = [SECRET, 'ORA7']) {
     ],
     settings: settings(words),
     /** Another page or a terminal changes the list. */
-    set(now: string[]) { world.settings = settings(now, world.settings.edit + 1) },
+    set(now: string[]) {
+      world.settings = settings(now, world.settings.edit + 1)
+      world.change('acme', { word_count: now.length })
+    },
+    /** Another page or a terminal changes a tenant. */
+    change(name: string, to: Partial<Tenant>) {
+      world.tenants = world.tenants.map((one) => (one.name === name ? { ...one, ...to } : one))
+    },
   }
   const move = (name: string, status: string) => () => {
     const already = world.tenants.find((one) => one.name === name)?.status === status
@@ -113,6 +120,17 @@ describe('the tenants', () => {
   })
 })
 
+describe('a name to show', () => {
+  it('shows every mark of it, and never makes a page wider', async () => {
+    const { answers, world } = server()
+    world.change('acme', { display_name: 'Ac\u200Bme \u3164' })
+    const page = await open('/l/personal/tenants', answers)
+    expect(rowOf(page, 'acme').querySelector('a')?.textContent).toBe('Ac⟨200B⟩me ⟨3164⟩')
+    await page.click(page.the('a', 'Settings of Ac⟨200B⟩me'))
+    expect(page.the('h1', '').textContent).toBe('Ac⟨200B⟩me ⟨3164⟩')
+  })
+})
+
 describe('archiving', () => {
   it('asks first, says what still runs and that the secrets stay, and can be undone', async () => {
     const { answers, world } = server()
@@ -133,6 +151,7 @@ describe('archiving', () => {
     await page.press('Enter')
     expect(page.of('/acme/archive', 'POST')).toHaveLength(1)
     expect(page.text).toContain('Archived Acme Retail')
+    expect(page.of('/goes-on').length).toBe(2) // once for each question: not after it
     expect(groupOf(page, 'Archived').textContent).toContain('Acme Retail')
     // its row is in another table: the focus is on it there, and the level switcher says so
     expect(document.activeElement).toBe(rowOf(page, 'acme').querySelector('a'))
@@ -157,10 +176,31 @@ describe('archiving', () => {
     await later(6_000)
     expect(said()).toBe('Nothing is running in acme.')
   })
-  it('says when it can’t be told what still runs', async () => {
+  it('says when it can’t be told what still runs, in the dialog alone, as it covers the page', async () => {
     const page = await open('/l/personal/tenants', { ...server().answers, [GOES_ON]: refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait.') })
     await pressOn(page, '[data-tenant=acme] button', 'Archive')
     expect(page.the('dialog', 'Archive').textContent).toContain('acme does not say what still runs in it: acme is busy')
+    expect(page.text.split('acme is busy')).toHaveLength(2)
+  })
+  it('is done one at a time: no other is asked for while one is on its way', async () => {
+    const back = waiting()
+    const page = await open('/l/personal/tenants', { ...server().answers, 'POST /api/tenants/dunmore/unarchive': back.answer })
+    const bringBack = page.the('[data-tenant=dunmore] button', 'Bring back')
+    bringBack.click()
+    bringBack.click()
+    await settled()
+    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    expect(page.all('dialog')).toEqual([])
+    await back.give({ ...tenant('dunmore'), already: false, run_id: 'RUN-BACK' })
+    expect(page.of('/dunmore/unarchive', 'POST')).toHaveLength(1)
+    await moment()
+    await pressOn(page, '[data-tenant=acme] button', 'Archive')
+    await moment()
+    const act = page.the('dialog button', 'Archive acme')
+    act.click()
+    act.click()
+    await settled()
+    expect(page.of('/acme/archive', 'POST')).toHaveLength(1)
   })
   it('that somebody else did first is told, with nothing to undo', async () => {
     const { answers, world } = server()
@@ -234,14 +274,18 @@ describe('a new tenant', () => {
   it('with a name that is refused says so at the field, with one that would do', async () => {
     const { error } = REAL.tenant_refused
     const { page } = await form({ 'POST /api/tenants': refused(400, error.code, error.message, error.hint ?? '') })
-    await page.fill('name', 'Dunmore Böoks_2')
+    await page.fill('name', 'Gamma Sons')
     await page.press('Ctrl+Enter')
     const field = page.the('dialog input[aria-invalid=true]', '') as HTMLInputElement
     expect(document.getElementById(field.getAttribute('aria-describedby')?.split(' ')[0] ?? '')?.textContent).toContain('INVALID_NAME')
-    await pressOn(page, 'button', 'Use dunmore-books_2')
-    expect(field.value).toBe('dunmore-books_2')
+    await pressOn(page, 'button', 'Use gamma-sons')
+    expect(field.value).toBe('gamma-sons')
     expect(document.activeElement).toBe(field)
     expect(page.all('dialog [role=alert]')).toEqual([])
+    page.answers['POST /api/tenants'] = refused(400, error.code, error.message, 'Names match a rule.')
+    await page.press('Ctrl+Enter')
+    expect(page.the('dialog [role=alert]', '').textContent).toContain('Names match a rule.')
+    expect(page.text).not.toContain('This would do')
   })
   it('that is there already, and archived, says to bring that back', async () => {
     const { page } = await form({ 'POST /api/tenants': refused(409, 'TENANT_EXISTS', 'there is a tenant dunmore', 'Pick another name.') })
@@ -308,6 +352,9 @@ describe('a new tenant', () => {
     await page.press('Alt+G')
     expect(wrote).toHaveBeenCalledWith(REAL.tenant_command.command)
     expect(page.of('/api/tenants/command')[0]?.query).toEqual({ name: 'gamma' })
+    page.answers['/api/tenants/command'] = { command: "toft tenant create --display-name 'Ga\u200Bmma' gamma" }
+    await page.press('Alt+G')
+    expect(page.the('dialog [role=status] code', '').textContent).toContain("'Ga⟨200B⟩mma'")
     await page.press('Escape')
     expect(page.all('dialog')).toEqual([])
     expect(focused()).toContain('New tenant')
@@ -366,6 +413,27 @@ describe('the word list', () => {
     expect(page.of('/settings/undo', 'POST')[0]?.body).toEqual({ run_id: 'RUN-SET' })
     expect(world.settings.promote_words).toEqual([SECRET, 'ORA7'])
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual([SECRET, 'ORA7'])
+  })
+  it('says of a save what the page did not, and has the page count the words at once', async () => {
+    const { answers, world } = server([])
+    const page = await open('/l/acme/tenants/acme?new=yes', answers)
+    const save = answers[`POST ${WORDS}/words`] as (asked: Asked) => object
+    page.answers[`POST ${WORDS}/words`] = (asked: Asked) => ({
+      ...save(asked),
+      warnings: [
+        { code: 'WORD_SHORT', message: 'word 1 is under 3 characters', hint: 'Leave it out.' },
+        { code: 'RUN_NOT_RECORDED', message: 'its run history was not saved', hint: 'Free some disk space.' },
+      ],
+    })
+    expect(page.the('section', 'What to do first')).toBeTruthy()
+    await page.press('Alt+E')
+    await page.fill(FIELD, 'x1')
+    await page.press('Ctrl+Enter')
+    expect(world.settings.promote_words).toEqual(['x1'])
+    const notice = page.the('.notice', '').textContent
+    expect(notice).toContain('its run history was not saved')
+    expect(notice).not.toContain('under 3 characters')
+    expect(page.all('section[aria-label="What to do first"]')).toEqual([])
   })
   it('is saved once by two quick presses, and its own change is not said to be another’s', async () => {
     const { answers, world } = server()
@@ -468,6 +536,27 @@ describe('the word list', () => {
     await later(16_000)
     expect(focused()).toContain('Edit')
   })
+  it('that another page changes takes no focus that was nowhere', async () => {
+    const { answers, world } = server()
+    const page = await open('/l/acme/tenants/acme', answers)
+    ;(document.activeElement as HTMLElement).blur()
+    world.set([])
+    await later(16_000)
+    expect(page.text).toContain('No words yet')
+    expect(document.activeElement).toBe(document.body)
+  })
+  it('that is edited as its tenant is archived elsewhere is not saved, and says why', async () => {
+    const { answers, world } = server()
+    const page = await open('/l/acme/tenants/acme', answers)
+    await page.press('Alt+E')
+    await page.fill(FIELD, 'mine')
+    world.change('acme', { status: 'archived' })
+    await later(40_000)
+    expect(page.the('main button', 'Save the list').textContent).toContain('acme is archived: nothing in it can be changed')
+    await page.press('Ctrl+Enter')
+    expect(page.of('/settings/words', 'POST')).toEqual([])
+    expect(box(page).value).toBe('mine')
+  })
   it('has no Edit in an archived tenant: the focus it had goes to Bring back', async () => {
     const page = await open('/l/acme/tenants/acme', server().answers)
     page.the('main button', 'Edit').focus()
@@ -498,8 +587,12 @@ describe('the word list', () => {
     await page.press('Alt+E')
     await page.fill('One word, name or code a line', '\nAcme\n\nor\u200Ba7')
     await page.press('Ctrl+Enter')
-    expect(page.the('main [role=alert]', '').textContent).toContain('INVALID_WORD')
-    expect(page.text).toContain('Word 2 is or⟨200B⟩a7')
+    const alert = page.the('main [role=alert]', '')
+    expect(alert.textContent).toContain('INVALID_WORD')
+    expect(alert.textContent).toContain('Word 2 is or⟨200B⟩a7')
+    const described = box(page).getAttribute('aria-describedby')?.split(' ').map((id) => document.getElementById(id))
+    expect(described).toHaveLength(2)
+    expect(described?.[0]?.contains(alert)).toBe(true)
     expect(box(page).value).toBe('\nAcme\n\nor\u200Ba7')
     expect(page.all('.notice')).toEqual([])
   })
@@ -558,6 +651,8 @@ it('a tenant that is not there says so', async () => {
 describe('words', () => {
   it('are read as the server reads them', () => {
     expect(wordsIn(' Acme   Retail \n\nORA7\r\nora7\nx\u2028y')).toEqual(['Acme Retail', 'ORA7', 'x', 'y'])
+    expect(wordsIn('a\rb\vc\fd\x1ce\x1df\x1eg\x85h\u2029i')).toEqual([...'abcdefghi'])
+    expect(wordsIn('Café\nCAFE\u0301')).toEqual(['Café'])
   })
   it('of two changes come together: what came is there, what went is gone', () => {
     expect(between(['a', 'b'], ['B', 'c'])).toEqual({ came: ['c'], went: ['a'] })

@@ -39,7 +39,11 @@ class CreateParams(Params):
         }
     )
     display_name: str | None = field(
-        default=None, metadata={"help": "A name to show for it, such as `Acme Corp`."}
+        default=None,
+        metadata={
+            "help": "A name to show for it, such as `Acme Corp`: at most "
+            f"{service.DISPLAY_NAME_MAX} characters."
+        },
     )
 
 

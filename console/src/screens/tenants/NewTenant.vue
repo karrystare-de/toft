@@ -42,12 +42,8 @@ const wrongName = computed<Issue | null>(() => {
   // `...` leaves out an Error's own message
   return { ...failure, message: failure.message, hint: 'It is archived: bring it back from the list. Or pick another name.' }
 })
-/** A name that would do, made of what was typed: lower-case, without what a name can't hold. */
-const wouldDo = computed(() => {
-  if (refused.value?.code !== 'INVALID_NAME') return null
-  const text = name.value.trim().normalize('NFD').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '').replace(/^[_-]+/, '').slice(0, 100)
-  return text && text !== name.value.trim() && !props.tenants.some((one) => one.name === text) ? text : null
-})
+/** The name that would do, where the refusal's hint has one: `Try acme-retail: toft tenant …`. */
+const wouldDo = computed(() => /\bTry ([a-z0-9_-]+): /.exec(refused.value?.hint ?? '')?.[1])
 const nameField = useTemplateRef('nameField')
 function use(text: string): void {
   name.value = text

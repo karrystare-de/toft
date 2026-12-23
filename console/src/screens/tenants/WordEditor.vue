@@ -75,7 +75,7 @@ async function saveIt(): Promise<void> {
     <label :for="id" class="small muted">One word, name or code a line</label>
     <textarea
       :id="id" ref="box" v-model="draft" class="mono" rows="8" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false"
-      placeholder="One a line, for example the short name of a system" :aria-invalid="!!refused" :aria-describedby="`${id}-help`"
+      placeholder="One a line, for example the short name of a system" :aria-invalid="!!refused" :aria-describedby="refused ? `${id}-wrong ${id}-help` : `${id}-help`"
     />
     <div v-if="meanwhile" class="warnings changed-meanwhile" role="alert">
       <b>{{ visible(level) }}’s list was changed since you began.</b>
@@ -86,9 +86,10 @@ async function saveIt(): Promise<void> {
         <KeyButton alike small @press="goOn(draft)">Keep only mine</KeyButton>
       </div>
     </div>
-    <div v-else-if="refused" class="stack">
-      <ErrorBox :issue="refused" />
-      <span v-if="refusedWord?.word" class="small">Word {{ refusedWord.place }} is <code>{{ visible(refusedWord.word) }}</code></span>
+    <div v-else-if="refused" :id="`${id}-wrong`">
+      <ErrorBox :issue="refused">
+        <span v-if="refusedWord?.word" class="small">Word {{ refusedWord.place }} is <code>{{ visible(refusedWord.word) }}</code></span>
+      </ErrorBox>
     </div>
     <p v-if="short.length" class="warn small">
       {{ quoted(short) }} {{ short.length === 1 ? 'is short: it is' : 'are short: they are' }} inside many other words, so expect findings that are none.

@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from toft.contracts import Issue
-from toft.core.descriptions import looks_secret
+from toft.core.descriptions import looks_secret, shows
 from toft.core.errors import ErrorCategory, HandlerError
 
 MOST_WORDS = 1000
@@ -89,11 +89,12 @@ def read_words(given: Sequence[str]) -> Words:
 def _refuse(word: str, place: int) -> None:
     if len(word) > WORD_MAX:
         raise _invalid(place, f"is over {WORD_MAX} characters", "Give the part that is a name.")
-    if not word.isprintable():
+    if not shows(word):
         raise _invalid(
             place,
             "holds a character that does not show, so no text would ever match it",
-            "Type the word again: a word pasted from a page or a chat may carry one along.",
+            "Type the word again, without an emoji: a word pasted from a page or a chat may "
+            "carry one along.",
         )
     if looks_secret(word):
         raise _invalid(

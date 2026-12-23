@@ -105,6 +105,44 @@ def test_a_bad_name_is_invalid_name_with_the_rule_in_the_hint(tenants, bad):
     assert not toft_home().exists()
 
 
+def test_a_bad_name_is_refused_with_one_that_would_do(tenants):
+    """One that is free: the page offers it as well."""
+    for given, fix in (
+        ("Acme Retail", "acme-retail"),
+        ("Gämma & Söhne", "gamma--sohne"),
+        ("St. Gallen AG", "st-gallen-ag"),
+        ("acme.com", "acme-com"),
+        ("CON", "con-1"),
+    ):
+        assert (
+            f"Try {fix}: toft tenant create {fix}"
+            in err(tenants.dispatch("tenant.create", name=given)).hint
+        )
+        ok(tenants.dispatch("tenant.create", name=fix))
+        assert "Try " not in err(tenants.dispatch("tenant.create", name=given)).hint
+    for given in ("Personal", "///", ""):
+        assert "Try " not in err(tenants.dispatch("tenant.create", name=given)).hint
+
+
+def test_a_display_name_is_kept_trimmed_and_an_empty_one_is_none(tenants):
+    for name, given, kept in (
+        ("acme", "  Acme Cafe\u0301 ", "Acme Café"),
+        ("beta", "", None),
+        ("gamma", "  ", None),
+        ("delta", "D" * 200, "D" * 200),
+    ):
+        made = ok(tenants.dispatch("tenant.create", name=name, display_name=given))
+        assert made["display_name"] == kept
+
+
+@pytest.mark.parametrize("given", ["A" * 201, "Acme\nRetail", "Ac\u200bme", "\u3164", "\u2800"])
+def test_a_display_name_no_page_could_show_is_refused_and_makes_nothing(tenants, given):
+    e = err(tenants.dispatch("tenant.create", name="acme", display_name=given))
+    assert e.code == "INVALID_PARAMS" and "at most 200 characters" in e.message
+    assert given not in e.message + e.hint
+    assert not toft_home().exists()
+
+
 def test_an_existing_name_is_tenant_exists(tenants):
     ok(tenants.dispatch("tenant.create", name="acme"))
     e = err(tenants.dispatch("tenant.create", name="acme"))
