@@ -127,6 +127,7 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
         "changed": browser.post(f"/api/{at}/artifacts/{sales}/tag", {"tags": ["eu"]}).json(),
         "search": get("search?text=sales&part=true"),
         "matches": get("search/matches?text=sales&part=true"),
+        "graph": {"level": get("graph?limit=500"), "near": get(f"graph?id={sales}&limit=60")},
         "views": get("views?counted=true"),
         "operations": [one for one in get("commands")["operations"] if one["name"] in FORMS],
         "forms": {operation: get(f"commands/{operation}") for operation in FORMS},

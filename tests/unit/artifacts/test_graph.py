@@ -368,14 +368,16 @@ def test_counts_say_what_each_filter_s_other_values_would_show(personal_pair, s)
     found = graph(s, counted=True)
     assert counts_of(found, "total") == {None: 5} and counts_of(found, "links") == {None: 3}
     assert counts_of(found, "level") == {"tenant": 3, "personal": 2}
-    assert counts_of(found, "kind") == {"note": 3, "design": 1, "report": 1}
+    assert counts_of(found, "kind") == {"design": 1}
+    assert counts_of(found, "type") == {"note": 3, "report": 1}  # those with no kind
     assert counts_of(found, "tag") == {"oracle": 2, "oracle/sql": 1, "q3": 1}
     assert counts_of(found, "link_type") == {"explains": 1, "references": 1, "derived_from": 1}
     # each filter's counts take every other one
     found = graph(s, counted=True, kinds=["note"], level="tenant")
     assert node_ids(found) == {note} and counts_of(found, "total") == {None: 1}
     assert counts_of(found, "level") == {"tenant": 1, "personal": 2}
-    assert counts_of(found, "kind") == {"note": 1, "design": 1, "report": 1}
+    assert counts_of(found, "kind") == {"design": 1}
+    assert counts_of(found, "type") == {"note": 1, "report": 1}
     assert counts_of(found, "tag") == {"oracle": 1, "q3": 1} and counts_of(found, "link_type") == {}
     # a link type's count is of the links between what is kept, whichever types are picked
     found = graph(s, counted=True, link_types=["explains"])
@@ -384,7 +386,8 @@ def test_counts_say_what_each_filter_s_other_values_would_show(personal_pair, s)
     # `linked` narrows the total, and no other count
     found = graph(s, counted=True, linked=True, level="tenant")
     assert counts_of(found, "total") == {None: 2} and counts_of(found, "links") == {None: 1}
-    assert counts_of(found, "kind") == {"note": 1, "design": 1, "report": 1}
+    assert counts_of(found, "kind") == {"design": 1}
+    assert counts_of(found, "type") == {"note": 1, "report": 1}
     # the total is of all that the filters keep, with those a limit cuts
     result = s.dispatch("artifacts.graph", counted=True, limit=2)
     assert counts_of(ok(result), "total") == {None: 5} and len(result.report["nodes"]) == 2
@@ -396,7 +399,7 @@ def test_counts_of_a_neighbourhood_are_of_what_was_reached(s):
     link(s, a, "explains", b)
     link(s, b, "part_of", c)
     found = graph(s, id=a, depth=2, counted=True)
-    assert counts_of(found, "total") == {None: 3} and counts_of(found, "kind") == {"report": 3}
+    assert counts_of(found, "total") == {None: 3} and counts_of(found, "type") == {"report": 3}
     assert counts_of(found, "link_type") == {"explains": 1, "part_of": 1}
 
 

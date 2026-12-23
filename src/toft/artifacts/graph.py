@@ -281,18 +281,18 @@ def counts(
     picked: Picked,
     total: int,
 ) -> list[Report]:
-    """How many artifacts each level, kind and tag has, and how many links each type of link: of
-    each filter, with every other one but `linked` as it is given, so what picking another of
-    its values would show. `total` artifacts and `links` are what all the filters keep, before a
-    limit cuts."""
-    by = {name: Counter[str]() for name in ("level", "kind", "tag", "link_type")}
+    """How many artifacts each level, kind, type (of those with no kind) and tag has, and how many
+    links each type of link: of each filter, with every other one but `linked` as it is given, so
+    what picking another of its values would show. `total` artifacts and `links` are what all the
+    filters keep, before a limit cuts."""
+    by = {name: Counter[str]() for name in ("level", "kind", "type", "tag", "link_type")}
     kept: set[str] = set()
     for one in found:
         in_level, in_kind = narrow.keeps(levels, one), picked.keeps(one)
         if in_kind:
             by["level"][levels.level_of(one)] += 1
         if in_level:
-            by["kind"][called(one.row)] += 1
+            by["kind" if one.row.kind else "type"][called(one.row)] += 1
         if in_level and in_kind:
             kept.add(one.ref)
             by["tag"].update({tag for each in one.row.tags for tag in above(each)})

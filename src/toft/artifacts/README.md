@@ -273,9 +273,10 @@ The filters are search's (every status), and those of a picture:
   neighbours they lead to.
 - `--linked`: only artifacts that a link shown joins to another one.
 
-`--counted` adds **counts** (filter, value, count): how many artifacts each level, kind and tag
-has and how many links each type of link, each with every other filter but `--linked` as it is
-given, and the `total` of artifacts and `links` that all the filters keep.
+`--counted` adds **counts** (filter, value, count): how many artifacts each level, kind,
+type (of those with no kind) and tag has and how many links each type of link, each with every
+other filter but `--linked` as it is given, and the `total` of artifacts and `links` that all the
+filters keep.
 
 ```sh
 toft --tenant acme artifacts graph                          # the whole level
