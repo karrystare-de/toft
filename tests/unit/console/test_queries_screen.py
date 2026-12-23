@@ -358,6 +358,60 @@ def test_a_busy_level_holds_back_no_cursor(page, monkeypatch):
     assert when(page, cursor, "ended")["how"] == "closed"
 
 
+def archive(page: Browser, back: bool = False) -> None:
+    assert page.post(f"/api/tenants/acme/{'unarchive' if back else 'archive'}").status == 200
+
+
+def left_open(page: Browser) -> list[str]:
+    """The runs that go on, once every cursor has ended, and what a session left in temp but the
+    lock of the one that the level itself has open."""
+    temp = toft_home() / "tenants" / "acme" / "temp"
+
+    def now() -> list[str]:
+        files = sorted(p.relative_to(temp).as_posix() for p in temp.rglob("*") if p.is_file())
+        locks = [name for name in files if name.startswith("sessions/")]
+        going = [r["operation"] for r in runs(page) if r["status"] == "running"]
+        return [*going, *locks[1:], *(name for name in files if name not in locks)]
+
+    by = time.monotonic() + WAIT_S
+    while now() and time.monotonic() < by:
+        time.sleep(0.01)
+    return now()
+
+
+def test_a_cursor_that_is_open_as_its_tenant_is_archived_goes_on_to_its_end(page):
+    """Its session began in an active tenant, so its run ends in the history as any other."""
+    save(page)
+    cursor = run(page, values=EU, size=200)["started"]
+    when(page, cursor, "open")
+    archive(page)
+    assert page.get(ACME + "query/orders").json()["query"]["rev"] == 1  # in the level's new session
+    assert save(page, sql="SELECT 2", after=1).error["code"] == "TENANT_ARCHIVED"
+    assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
+    now = when(page, cursor, "ended", have=1)
+    assert (now["how"], now["error"], now["rows"]) == ("done", None, 300)
+    assert len(now["batch"]["rows"]) == 100
+    assert left_open(page) == []
+    assert runs(page)[0]["status"] == "success"
+
+
+@pytest.mark.parametrize("why", ["done", "closed", "left"])
+def test_an_archived_tenants_query_runs_to_its_end_and_leaves_nothing(page, why):
+    save(page)
+    archive(page)
+    cursor = run(page, values=EU, size=500 if why == "done" else 50)["started"]
+    if why != "done":
+        when(page, cursor, "open")
+        assert page.post(f"{ACME}cursors/{cursor}/end", {"why": why}).status == 200
+    if why != "left":
+        now = when(page, cursor, "ended")
+        assert (now["how"], now["error"]) == (why, None)
+    assert left_open(page) == []
+    assert runs(page)[0]["status"] == "success"
+    archive(page, back=True)
+    assert save(page, sql="SELECT 2", after=1).status == 200
+
+
 # -- what is kept, and where -----------------------------------------------------------------------
 
 LITERAL, BOUND, ROW = "typed-literal-71", "bound-value-72", "row-value-73"

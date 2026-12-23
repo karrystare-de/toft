@@ -304,7 +304,7 @@ async function copyEdited(): Promise<void> {
               <span class="muted small grow">
                 <template v-if="waiting">Asking for rev {{ visible(filters.rev) }}…</template>
                 <template v-else-if="query.sql === null">Its text can’t be read.</template>
-                <template v-else-if="editing">Edited from rev {{ draft?.from }}, not saved. It is kept in this page only: a reload would lose it.</template>
+                <template v-else-if="editing">Edited from rev {{ draft?.from }}, not saved{{ fixed ? ', and read-only here' : '' }}. It is kept in this page only: a reload would lose it.</template>
                 <template v-else-if="fixed">Read-only here.</template>
                 <template v-else-if="draft">The edited text is kept: pick it to go on with it.</template>
                 <template v-else-if="isLatest">Saved <span :title="wholeMoment(query.saved_at)">{{ startedAt(query.saved_at) }}</span>. Click the text to edit it.</template>
@@ -318,7 +318,7 @@ async function copyEdited(): Promise<void> {
             <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>
             <ErrorBox v-if="saveFailure" :issue="saveFailure" />
           </section>
-          <RunCard v-if="!personal" :level="level" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :act="act" :unavailable="fixed" :edited="editing" :ready="ready" :problems="problems" @run="run" />
+          <RunCard v-if="!personal" :level="level" :engine="query.engine" :profiles="page?.profiles ?? []" :binds="binds" :act="act" :edited="editing" :ready="ready" :problems="problems" @run="run" />
           <ErrorBox v-if="runFailure" :issue="runFailure" />
           <ResultCard v-if="shown" :level="level" :name="name" :now="shown" :whole="whole" @next="next" @end="end" />
           <p v-else-if="!personal && page?.profiles.length" class="muted">No rows read yet. {{ give ? `Give ${give}, then run it` : 'Run it' }} to see the first rows.</p>

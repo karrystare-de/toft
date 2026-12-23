@@ -198,7 +198,9 @@ as open until they expire, or until **Finish now**.
   its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **In an archived tenant** nothing can be changed. The pages say so with the command that ends it
-  (`toft tenant unarchive NAME`), and offer no command that it would refuse.
+  (`toft tenant unarchive NAME`), and offer no command that it would refuse. A query still runs
+  there, as that only reads. Rows that a page shows as its tenant is archived stay, and the next
+  ones come.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.

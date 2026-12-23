@@ -16,8 +16,6 @@ const props = defineProps<{
   binds: string[]
   /** What the button does: `Run`, `Run the edit`, `Run rev 2`. */
   act: string
-  /** Why it can't run now. */
-  unavailable: string | null
   edited: boolean
   /** Waits until `binds` are those of the text that would run: an edited one is asked about once
    * its reader pauses. False when they can't be known. */
@@ -43,7 +41,8 @@ function setKind(name: string, kind: string): void {
   if (kind === 'yes_no') now.value = 'true'
   else if (kind === 'date' && !/^\d{4}-\d\d-\d\d$/.test(now.value)) now.value = ''
 }
-const why = computed(() => props.unavailable ?? (props.profiles.length ? null : `There is no profile on ${props.engine}`))
+/** Why it can't run now. An archived tenant is none: a run only reads. */
+const why = computed(() => (props.profiles.length ? null : `There is no profile on ${props.engine}`))
 async function run(): Promise<void> {
   if (!await props.ready()) return
   tried.value = true

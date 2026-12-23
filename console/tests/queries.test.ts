@@ -1,6 +1,7 @@
 // Screen 21, Queries: the library, a query with its text and revisions, and the rows it gives.
 import { EditorView } from '@codemirror/view'
 import { afterEach, expect, it, vi } from 'vitest'
+import { start } from '../src/levels'
 import { hide, notice } from '../src/notices'
 import { forgetDrafts } from '../src/screens/queries/drafts'
 import { KEPT } from '../src/screens/queries/rows'
@@ -274,12 +275,25 @@ it('personal’s query is read-only in a tenant, under its prefix', async () => 
   for (const name of ['Rename…', 'Use here']) expect(page.button(name).getAttribute('aria-disabled')).toBe('true')
   expect(page.all('button').map((button) => button.textContent).join()).not.toMatch(/Run|Save/)
 })
-it('nothing of an archived tenant’s query can be changed', async () => {
-  const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
-  const page = await edit({ '/api/start': { ...START, levels } })
+const ARCHIVED = { ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one)) }
+it('nothing of an archived tenant’s query can be changed, and it can be run', async () => {
+  const { page } = await runs(said.rows.opened, { '/api/start': ARCHIVED })
   expect(await isFixed(page)).toBe(true)
   expect(page.button('Rename…').getAttribute('aria-disabled')).toBe('true')
-  expect(page.button('Run').getAttribute('aria-disabled')).toBe('true')
+  expect(cells(page)).toHaveLength(3)
+})
+it('as its tenant is archived, the rows and an edit stay, and the next batch comes', async () => {
+  const { page, cursor } = await runs([said.rows.opened])
+  await write(page, 'SELECT 5')
+  start.value = ARCHIVED
+  await settled()
+  expect([await sqlIn(page), await isFixed(page)]).toEqual(['SELECT 5', true])
+  expect(page.button('Save as rev 3').getAttribute('aria-disabled')).toBe('true')
+  cursor.now = said.rows.done
+  await page.press('Alt+N')
+  await later(500)
+  expect(cells(page)).toHaveLength(6)
+  expect(page.button('Run the edit').getAttribute('aria-disabled')).not.toBe('true')
 })
 
 // -- its revisions ------------------------------------------------------------------------------

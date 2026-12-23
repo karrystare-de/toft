@@ -6758,6 +6758,10 @@ once the owner has turned to something else.
     "closed after 10 minutes without a look; run it again";
   - the console stops: it closes them with its sessions. When it is killed, the cursor's worker
     ends with it, as any cursor's does ("Cursors").
+- **As its tenant is archived** an open cursor goes on to its end. Its session began while the
+  tenant was active, and the cursor is no job, so nothing of it waits until the tenant is back: its
+  run ends in history as any other, and the rows stay on the page. An archived tenant's queries
+  also run, each to its end, as a fetch only reads *(call)*.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as
