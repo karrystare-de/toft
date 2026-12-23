@@ -69,12 +69,15 @@ toft --help                    # every command group and its operations
 - **A call that is kept** (`runs rerun RUN_ID`, `runs preset_run NAME`, `runs preset_save NAME
   OPERATION`) takes its operation's own flags after that word, and Tab completes them. A word of
   that operation has a flag here too, by its field's name, so that one can be given alone:
-  `toft runs rerun @last-run --scope raw`. Flags of `runs rerun` itself (`--confirm`) go anywhere.
+  `toft runs rerun @last-run --scope raw`. A yes/no flag of `runs rerun` itself (`--confirm`)
+  goes anywhere before a `--`; any other flag of these commands goes before the first word
+  (`toft runs preset_save --description "..." NAME OPERATION ...`).
 - **`--escaped`**, as the first word, says that the rest is written with escapes: `\n` a line end,
   `\t` a tab, `\\` a backslash, `\u0027` a character by its number, `\z` nothing. A command copied
   from the console begins with it when a value holds what some shell would change, so that bash,
   PowerShell 5.1 and 7, and `run.bat` give toft the same words. A second `--escaped` ends it: what
-  you type in a placeholder's place, after it, is read as you typed it.
+  you type in a placeholder's place, after it, is read as you typed it. Anywhere else it is
+  refused (`INVALID_ARGS`), as the words before it were read already.
 - **`TOFT_TENANT`** holds the tenant commands to its tenant and personal: `toft tenant list`
   shows those two, and naming another is `TENANT_LOCKED` (unset `TOFT_TENANT` for the rest).
 - **One short session per command.** Each command runs in a session of its own that records

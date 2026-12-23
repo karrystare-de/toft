@@ -403,6 +403,12 @@ def test_a_confirmation_of_the_first_call_is_not_one_of_the_second(s):
     assert SEEN[-1][1].confirm is True
 
 
+def test_the_words_a_tool_was_given_are_given_again(s):
+    first = order(s, "shop.tool", args=("push", "--force"))
+    ok(rerun(s, first, confirm=True))
+    assert SEEN[-1][1].args == ("push", "--force")
+
+
 # -- whose call it is ------------------------------------------------------------------------------
 
 

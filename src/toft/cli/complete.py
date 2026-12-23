@@ -251,7 +251,7 @@ def _for_operation(
                     of_target = _for_operation(
                         target, after[i + 1 :], cur, prev, ops, finder, again=kept
                     )
-                    if not kept or not cur.startswith("-"):
+                    if not kept or not cur.startswith("-") or PASS_ON in after[i + 1 :]:
                         return of_target
                     mine = [flag(f) for f in fields if is_bool(f)]
                     return [*of_target, *(m for m in mine if m not in of_target)]

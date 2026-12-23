@@ -199,7 +199,25 @@ class Repeat(_Shop):
         return Outcome(report=dict(call("runs.rerun", run_id=p.run, confirm=True).report))
 
 
+@dataclass(frozen=True, kw_only=True)
+class ToolParams(Params):
+    name: str = field(metadata={"help": "Where.", "positional": True})
+    args: tuple[str, ...] = field(
+        default=(), metadata={"help": "The tool's words.", "positional": True, "rest": True}
+    )
+
+
+class Tool(_Shop):
+    """Run a tool with words of its own."""
+
+    name = "shop.tool"
+    safety_tier = "S1"
+    asks_first = "The tool may delete everything."
+    params_cls = ToolParams
+
+
 HANDLERS = (
     Order, Look, Broken, Partly, Wipe, Rows, Batches, Load, Hidden, OfRun, SignIn, Basket, Repeat,
+    Tool,
 )  # fmt: skip
 SHOP = ModuleSpec("shop", ModuleConfig, HANDLERS)

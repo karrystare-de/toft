@@ -76,6 +76,9 @@ from toft.dispatch import (
 from toft.dispatch.files import split_dir_name
 from toft.session import operations
 
+OWN = "own_"  # ... of a command's own field, given after the operation whose params it takes
+SEEN_AT = "saved_at"  # the field that says which save of a preset was read (`runs.kept`)
+BY_NAME = "named_"  # ... of a word of a kept call, given by its flag
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
 MOST_CHOICES = 40  # an error lists at most so many: with more, only the help does
 REST = "rest_of_operation"  # argparse dest of the words after a `params_of` field's operation
@@ -193,6 +196,8 @@ def _unrecognized(
         message = f"{words} it does not take (not shown: {may})"
     if shown == VERSION and where != "toft":
         return message, f"`{VERSION}` goes right after toft: toft {VERSION}"
+    if shown == ESCAPED:
+        return _late_escaped()
     near = []
     # a flag a field replaced (its `was`): no close spelling of a valid flag leads there
     renamed = None
@@ -209,6 +214,14 @@ def _unrecognized(
     if not shown and all(not x.startswith("-") for x in extra) and _takes_words(info):
         hint = f"Positional words go together, before the flags. {hint}"
     return message, (f"Did you mean `{near[0]}`? " if near else "") + hint
+
+
+def _late_escaped() -> tuple[str, str]:
+    """`--escaped` after another word: the words before it were read as they are."""
+    return (
+        f"`{ESCAPED}` is not the first word",
+        f"It goes first: toft {ESCAPED} ... It says how every word after it is written.",
+    )
 
 
 def passed_on(info: OperationInfo | None) -> FieldInfo | None:
@@ -268,7 +281,9 @@ def _takes_pairs(f: FieldInfo) -> bool:
     return pairs_type(f.type) is not None and not f.positional
 
 
-def _add_field(p: argparse.ArgumentParser, f: FieldInfo, *, nested: bool = True) -> None:
+def _add_field(
+    p: argparse.ArgumentParser, f: FieldInfo, *, nested: bool = True, prefix: str = PREFIX
+) -> None:
     """One argument per field. A list field takes several values: positional words
     (`nargs="*"`) or a repeated flag (`append`); `params.cli_value` reads them, a single JSON
     list included. A mapping field is a repeated flag too: one KEY=VALUE each, or one JSON
@@ -276,7 +291,7 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo, *, nested: bool = True)
     adds every word after `--` (`split_passed`). A `params_of` field (explain's `params`) is
     such a mapping, and the words after its operation are kept for that operation's own
     parser (`_nested`)."""
-    dest, help_ = PREFIX + f.name, _field_help(f)
+    dest, help_ = prefix + f.name, _field_help(f)
     many = list_type(f.type) is not None or _takes_pairs(f)
     if f.positional:
         nargs = "*" if many else "?"
@@ -448,7 +463,7 @@ def _flags_ignored(args: argparse.Namespace) -> Issue | None:
 
 def _run(args: argparse.Namespace, info: OperationInfo, ops: list[OperationInfo]) -> int:
     fields = describe(info.params_cls)
-    raw = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
+    raw = _under(args, PREFIX)
     runner: Runner | None = None
     finder: NameFinder | None = None
     if info.value_required:  # the CLI never has a value: refused before a prompt or a session
@@ -528,12 +543,14 @@ def _kept(
 ) -> tuple[OperationInfo | None, list[Mapping[str, Any]] | None]:
     """The operation of the kept call that a `kept_by` field's params are for, and which of
     them have to be given again. What was named by a shortcut or the start of an id is `raw`'s
-    whole name from here on: another run may start meanwhile."""
+    whole name from here on, and a preset is the one saved then (`SEEN_AT`): another run may
+    start meanwhile, and a preset be saved again, while a terminal asks for a secret."""
     named = f.params_of or ""
     if named not in raw:
         return None, None
-    found = runner.dispatch(f.kept_by or "", **{named: raw[named]}).raise_for_error()
-    raw[named] = found.report[named]
+    given = {k: raw[k] for k in (named, SEEN_AT) if k in raw}
+    found = runner.dispatch(f.kept_by or "", **given).raise_for_error()
+    raw.update({k: found.report[k] for k in (named, SEEN_AT) if k in found.report})
     return _operation(ops, found.report["operation"]), list(found.report["asks_for"])
 
 
@@ -542,11 +559,15 @@ def _take_globals(args: argparse.Namespace, fields: list[FieldInfo]) -> None:
     is needed to read them. (Any other nested words are parsed whole, with their globals.)"""
     if not _of_kept(fields):
         return
-    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser = Parser(add_help=False, own=f"toft {args.command} {args.op}")
     add_globals(parser, top=False)
-    found, rest = parser.parse_known_args(getattr(args, REST, None) or [])
+    words, passed = split_passed(getattr(args, REST, None) or [])
+    try:
+        found, rest = parser.parse_known_args(words)
+    except ArgError as exc:
+        raise _invalid_args(exc.message, exc.hint) from None
     vars(args).update(vars(found))
-    setattr(args, REST, rest)
+    setattr(args, REST, rest if passed is None else [*rest, PASS_ON, *passed])
 
 
 def _nested(
@@ -572,38 +593,33 @@ def _nested(
     if f is None or target is None:
         return None
     own = describe(target.params_cls)
-    rest = list(getattr(args, REST, None) or [])
-    if not any(t.name == f.name for t in own):  # else the flag is the operation's own
-        rest = _take_flag(rest, flag(f), raw, f.name)
-    rest = _take_switches(rest, [g for g in fields if g.name not in {t.name for t in own}], raw)
-    by_name: dict[str, Any] = {}
-    if f.kept_by:  # each word of its command has a flag here
-        for t in (t for t in own if t.positional):
-            (name,) = by_flags([t])
-            rest = _take_flag(rest, flag(name), by_name, t.name)
-    prog = f"toft {args.command} {args.op} {target.name}"
-    command = f"toft {target.name.replace('.', ' ', 1)}"  # the operation's own command
+    # the words before the nested ones, as its help is asked for
+    before = [
+        str(raw[g.name]) if g.name == f.params_of else flag(g) for g in fields if g.positional
+    ]
+    prog = " ".join(["toft", args.command, args.op, *before])
+    command = prog if f.kept_by else f"toft {target.name.replace('.', ' ', 1)}"  # lists its flags
     parser = Parser(prog=prog, description=target.help, own=command)
     _fill(parser, target, nested=False)
+    _add_own(parser, f, fields, own)
+    rest = list(getattr(args, REST, None) or [])
     try:
-        ns, extra = parser.parse_known_args(rest)
+        ns, extra = _parse(parser, rest)
     except ArgError as exc:  # what its own command says for the same words, as its error
-        args.json = args.json or JSON.spelled in rest
+        args.json = args.json or _wants_json(rest)
         raise _refused(exc.message, exc.hint) from None
     for g in GLOBALS:
         if g.name in vars(ns):
             setattr(args, g.name, getattr(ns, g.name))
-    given = {k[len(PREFIX) :]: v for k, v in vars(ns).items() if k.startswith(PREFIX)}
+    given, by_name = _under(ns, PREFIX), _under(ns, BY_NAME)
     if twice := given.keys() & by_name.keys():
         raise _refused(
             f"`--{min(twice).replace('_', '-')}` is given twice: as a flag and as a word",
             "Give it once.",
         )
-    given |= {
-        t.name: by_name[t.name] if t.rest or list_type(t.type) is not None else by_name[t.name][-1]
-        for t in own
-        if t.name in by_name
-    }
+    given |= by_name
+    for name, value in _under(ns, OWN).items():  # `--params` adds to those before the operation
+        raw[name] = [*raw.get(name, []), *value] if name == f.name else value
     if f.name in raw:
         if given or extra:
             raise _invalid_args(
@@ -613,9 +629,46 @@ def _nested(
             )
         return None
     if extra:  # refused as its own command refuses them: the flag named, never a value
-        valid = operation_flags(target, own)
+        _refuse_misplaced(args, extra, fields)
+        valid = operation_flags(target, by_flags(own) if f.kept_by else own)
         raise _refused(*_unrecognized(extra, target, command, valid))
     return _Nested(f, target, given, asks_for)
+
+
+def _add_own(
+    parser: argparse.ArgumentParser, f: FieldInfo, fields: list[FieldInfo], own: list[FieldInfo]
+) -> None:
+    """To the parser of the words after an operation, what this command takes among them: the
+    flag of `f`, its params as one JSON value; the yes/no flags (`--confirm` after a run's id);
+    and, of a kept call, a flag for each word, as the words before it need not be typed again.
+    A flag that one of the operation's `own` fields has is the operation's."""
+    taken = {t.name for t in own}
+    switches = [g for g in fields if is_bool(g) and not g.positional]
+    for g in (f, *switches):
+        if g.name not in taken:
+            _add_field(parser, g, nested=False, prefix=OWN)
+    if f.kept_by:
+        for t in by_flags(t for t in own if t.positional):
+            _add_field(parser, t, nested=False, prefix=BY_NAME)
+
+
+def _under(ns: argparse.Namespace, prefix: str) -> dict[str, Any]:
+    """The fields a parser read into the dests of `prefix`."""
+    return {k[len(prefix) :]: v for k, v in vars(ns).items() if k.startswith(prefix)}
+
+
+def _refuse_misplaced(args: argparse.Namespace, extra: list[str], fields: list[FieldInfo]) -> None:
+    """INVALID_ARGS for a flag of this command after the operation, whose own flags go there:
+    where it goes, never its value."""
+    word = next((w.split("=", 1)[0] for w in extra if w.startswith("-")), "")
+    if any(word == flag(g) for g in fields if not g.positional):
+        command = f"toft {args.command} {args.op}"
+        shown = " ".join(flag(g) for g in fields if g.positional)
+        value = word[2:].replace("-", "_").upper()
+        raise _invalid_args(
+            f"`{word}` is a flag of {command}: after the operation come the operation's own",
+            f"It goes before the other words: {command} {word} {value} {shown} ...",
+        )
 
 
 def _refused(message: str, hint: str) -> HandlerError:
@@ -626,30 +679,6 @@ def _refused(message: str, hint: str) -> HandlerError:
 
 def _operation(ops: list[OperationInfo], name: object) -> OperationInfo | None:
     return next((o for o in ops if o.name == name), None)
-
-
-def _take_flag(words: list[str], name: str, raw: dict[str, Any], key: str) -> list[str]:
-    """`words` without flag `name` (and its value), a repeated one: each value is added to
-    the list `raw[key]` holds, which the flags before the operation began."""
-    out: list[str] = []
-    it = iter(words)
-    for w in it:
-        if w == name:
-            raw.setdefault(key, []).append(next(it, ""))
-        elif w.startswith(name + "="):
-            raw.setdefault(key, []).append(w.split("=", 1)[1])
-        else:
-            out.append(w)
-    return out
-
-
-def _take_switches(words: list[str], fields: list[FieldInfo], raw: dict[str, Any]) -> list[str]:
-    """`words` without the yes/no flags of this command's own `fields` (`--confirm` after a
-    run's id), which go to `raw`."""
-    said = {flag(f): (f.name, True) for f in fields if is_bool(f) and not f.positional}
-    said |= {f"--no-{word[2:]}": (name, False) for word, (name, _) in said.items()}
-    raw.update(said[w] for w in words if w in said)
-    return [w for w in words if w not in said]
 
 
 def _typed(nested: _Nested, finder: NameFinder, *, ask: bool) -> dict[str, Any]:
@@ -754,13 +783,20 @@ def _parse(
     parser: argparse.ArgumentParser, argv: list[str]
 ) -> tuple[argparse.Namespace, list[str]]:
     """The parsed arguments and the words left over. For an operation that passes words on (a
-    `rest` field), the words after the first `--` are added to it as they are; for any other,
-    `--` is read as argparse reads it."""
+    `rest` field), the words after the first `--` are added to it as they are, and for one that
+    takes another's words, to those, `--` with them (`_nested` reads it); for any other, `--` is
+    read as argparse reads it."""
     head, tail = split_passed(argv)
     if tail is None:
         return parser.parse_known_args(argv)
     args, extra = parser.parse_known_args(head)
-    rest = passed_on(getattr(args, "info", None))
+    info: OperationInfo | None = getattr(args, "info", None)
+    fields = () if info is None or info.late else describe(info.params_cls)
+    of = next((f for f in fields if f.params_of), None)
+    if of is not None and hasattr(args, REST) and hasattr(args, f"{PREFIX}{of.params_of}"):
+        setattr(args, REST, [*(getattr(args, REST) or []), PASS_ON, *tail])
+        return args, extra
+    rest = passed_on(info)
     if rest is None:
         return parser.parse_known_args(argv)
     dest = PREFIX + rest.name
@@ -776,7 +812,7 @@ def read_words(info: OperationInfo, words: list[str]) -> dict[str, Any] | None:
         args, extra = _parse(build_parser([info]), words)
         if extra:
             return None
-        raw = {k[len(PREFIX) :]: v for k, v in vars(args).items() if k.startswith(PREFIX)}
+        raw = _under(args, PREFIX)
         raw = _split_file_name(raw, fields)
         parsed = parse_part(info.params_cls, raw, {f.name for f in fields}, from_cli=True)
     except (ArgError, HandlerError):
@@ -807,6 +843,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             args, extra = _parse(parser, argv)
             if (refused := getattr(args, "refused", None)) is not None:
                 return render(failed_result(args.info.name, refused), as_json=args.json)
+            if args.escaped:
+                raise ArgError(*_late_escaped())
             if extra:
                 _unknown_args(args, extra, ops)
         except ArgError as exc:

@@ -10,7 +10,8 @@ import pytest
 
 from toft import modules
 from toft.core import terminal
-from toft.testing import answer_prompts, run_cli
+from toft.runs.presets import PresetRun
+from toft.testing import act_before, answer_prompts, run_cli
 
 from .conftest import catalog_bytes, ok, runs, show
 from .shop import SEEN, SHOP
@@ -92,9 +93,76 @@ def test_a_word_of_the_call_has_a_flag_too(s, toft_):
 
 
 @pytest.mark.parametrize(
+    "words",
+    [
+        ("proj", "--", "push", "--confirm"),
+        ("--", "--confirm", "--no-confirm"),
+        ("--", "x", "--args", "--params", "{}", "--tenant", "nowhere", "--json", "--", "y"),
+    ],
+)
+def test_the_words_after_a_double_dash_are_the_tools_alone(s, toft_, words):
+    """None of them is a yes, a param or a flag of toft's."""
+    first = order(s, "shop.tool", args=("status",))
+    SEEN.clear()
+    code, _, err = toft_("runs", "rerun", first, *words)
+    assert code != 0 and "CONFIRM_REQUIRED" in err and SEEN == []
+    code, _, err = toft_("runs", "rerun", first, "--confirm", *words)
+    assert code == 0, err
+    assert SEEN[-1][1].args == words[words.index("--") + 1 :]
+
+
+def test_a_preset_of_a_tool_keeps_every_word_after_the_double_dash(s, toft_):
+    words = ("--", "push", "--if-exists", "overwrite", "--description", "x")
+    code, _, err = toft_("runs", "preset_save", "push", "shop.tool", "proj", *words)
+    assert code == 0, err
+    params = ok(s.dispatch("runs.preset_show", name="push"))["params"]
+    assert params["args"] == list(words[1:])
+
+
+def test_words_a_tool_takes_go_after_the_double_dash(s, toft_):
+    first = order(s, "shop.tool")
+    code, _, err = toft_("runs", "rerun", first, "--force")
+    assert code != 0 and f"toft runs rerun {first} NAME -- WORDS" in err
+
+
+@pytest.mark.parametrize("words", [("--name",), ("--name", "--count", "4"), ("--params",)])
+def test_a_flag_with_no_value_is_refused(s, toft_, words):
+    first = order(s)
+    SEEN.clear()
+    code, _, err = toft_("runs", "rerun", first, *words)
+    assert code == 2 and "expected one argument" in err and SEEN == []
+    assert f"Run: toft runs rerun {first} --help" in err  # which lists `--name`, as it is a flag
+
+
+def test_a_flag_of_toft_with_no_value_is_refused_too(s, toft_):
+    code, _, err = toft_("runs", "rerun", order(s), "--environment")
+    assert code == 2 and "INVALID_ARGS" in err and "expected one argument" in err
+
+
+@pytest.mark.parametrize("words", [("--description", "It lists"), ("--description=It lists",)])
+def test_a_flag_of_preset_save_after_the_operation_is_told_where_it_goes(s, toft_, words):
+    code, _, err = toft_("runs", "preset_save", "daily", "shop.sign_in", "me", *words)
+    assert code == 2 and "INVALID_ARGS" in err and "It lists" not in err
+    assert "toft runs preset_save --description DESCRIPTION NAME OPERATION" in err
+
+
+@pytest.mark.parametrize(
+    "words",
+    [("runs", "list", "--escaped"), ("runs", "rerun", "@last-run", "--escaped", r"one\ntwo")],
+)
+def test_escaped_goes_first_or_is_refused(s, toft_, words):
+    order(s)
+    SEEN.clear()
+    for given in (words, ("--escaped", *words[:-1])):  # `toft_` puts --tenant before it
+        code, _, err = toft_(*given)
+        assert code == 2 and "goes first: toft --escaped" in err and SEEN == []
+
+
+@pytest.mark.parametrize(
     ("words", "says"),
     [
         (("--cuont", "4"), "--count"),
+        (("--nam", "ink"), "--name"),
         (("--count", "four"), "`--count`: expected int"),
         (("--inner", "x"), "--inner"),
     ],
@@ -232,6 +300,17 @@ def test_a_preset_is_run_as_it_was_seen_or_not_at_all(s, toft_):
     assert code == 0 and SEEN[-1][1].count == 2, err
 
 
+def test_a_preset_saved_again_while_a_terminal_asks_is_not_run(s, toft_, monkeypatch):
+    """What was typed was typed for the call that asked: a secret of one is no secret of
+    another."""
+    ok(save(s, "in", "shop.sign_in", {"user": "me"}))
+    other = {"operation": "shop.sign_in", "given": {"user": "you"}, "if_exists": "overwrite"}
+    act_before(monkeypatch, PresetRun, "on_handle", lambda: ok(save(s, "in", **other)))
+    code, out, err = toft_("runs", "preset_run", "in", tty=True, secrets=(MARK,))
+    assert code != 0 and "PRESET_CHANGED" in err and SEEN == []
+    assert MARK not in out + err
+
+
 def test_a_secret_is_not_asked_for_to_save_and_is_to_run(s, toft_, monkeypatch):
     asked = answer_prompts(monkeypatch, "me")
     code, _, err = toft_("runs", "preset_save", "in", "shop.sign_in", tty=True)
@@ -279,6 +358,9 @@ def test_tab_offers_names_and_then_the_flags_and_values_of_the_call(s, toft_, mo
     assert "--count" in offered("runs", "rerun", "@last-run", "--c")
     assert offered("runs", "rerun", "nope", "--count") == []
     assert first in offered("runs", "rerun", "")
+    tool = order(s, "shop.tool")
+    assert "--confirm" in offered("runs", "rerun", tool, "--c")
+    assert offered("runs", "rerun", tool, "--", "--c") == []  # the tool's own words
 
 
 def test_the_new_run_shows_what_it_repeats(s, toft_):
