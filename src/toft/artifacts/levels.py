@@ -181,12 +181,13 @@ class Levels:
             return Where(self.own, part, personal=False)
         return Where(self.personal(), part, personal=True)
 
-    def resolve(self, ref: str) -> Found:
-        """The artifact `ref` names (see the module)."""
+    def resolve(self, ref: str, type_: str | None = None) -> Found:
+        """The artifact `ref` names (see the module); of `type_` alone when a name is one of
+        several types'."""
         at = self.where(ref.strip())
         self.stop_if_left_out(at)
         level = PREFIX if at.personal else ""
-        return Found(resolve(at.catalog, at.key, level=level), personal=at.personal)
+        return Found(resolve(at.catalog, at.key, type_, level=level), personal=at.personal)
 
     def find(self, target: str) -> Found | None:
         """The artifact a link's target holds, if it is still there: an id at the call's
@@ -215,10 +216,12 @@ class Levels:
         return project.name if project is not None else made_in
 
 
-def resolve(cat: ArtifactCatalog | None, ref: str, *, level: str = "") -> ArtifactRow:
+def resolve(
+    cat: ArtifactCatalog | None, ref: str, type_: str | None = None, *, level: str = ""
+) -> ArtifactRow:
     """An artifact by its id, its unique name in any case (an active one before an archived
-    one), or a unique first part of its id, in any case. `level` is the prefix the refusals
-    name it with (`personal:`)."""
+    one), or a unique first part of its id, in any case. With `type_` a name is looked for
+    among that type's. `level` is the prefix the refusals name it with (`personal:`)."""
     key = ref.strip()
     if not key:
         raise invalid("the artifact is empty", "Pass an id or a name (toft artifacts find).")
@@ -227,7 +230,7 @@ def resolve(cat: ArtifactCatalog | None, ref: str, *, level: str = "") -> Artifa
         found = cat.artifact(key.upper())
         if found is not None:
             return found
-        rows = cat.named(name_key(key))
+        rows = cat.named(name_key(key), type_)
         active = [r for r in rows if r.status == "active"]
         rows = active or rows
         if not rows:
@@ -251,7 +254,10 @@ def ambiguous(rows: list[ArtifactRow], ref: str, *, level: str = "") -> HandlerE
     if len({r.name_key for r in rows}) > 1:
         how = "Type more of the id"
     elif len({r.type for r in rows}) == len(rows):
-        how = "Pass its id, or its type and name: --type TYPE --name NAME (toft artifacts get)"
+        how = (
+            "Pass its id, or its type and name: --type TYPE --name NAME (toft artifacts get), "
+            "or --source-type TYPE for a link's source"
+        )
     else:
         how = "Pass its id"
     listed = ", ".join(f"{level}{r.id} ({r.type} {level}{r.name})" for r in rows[:5])

@@ -112,7 +112,7 @@ it('a letter alone is for what the README says, and nothing else', async () => {
     close()
   }
   expect([...used].sort()).toEqual(allowed)
-})
+}, 30_000) // it opens every page there is: a few seconds, and more with each new one
 
 it('the keys the README says the shell takes are those it takes', async () => {
   const page = await all('/l/acme/vault', {})

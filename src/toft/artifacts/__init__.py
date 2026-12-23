@@ -25,12 +25,13 @@ HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_UNDO, *_VIEWS, Do
 # the field types @last fills: `artifact` (any artifact, by id), `scope` (a scope, project or
 # lake, by name), `project` (a project, by name), `profile` (a vault profile, by name),
 # `runtime` (a runtime, by name), `lake_table` (a lake table, alias.table), `query` (a saved
-# query, by name), `document` (a document, by id) and `preset` (a call kept, by name);
+# query, by name), `pipeline` (a saved pipeline, by name), `document` (a document, by id),
+# `preset` (a call kept, by name) and `work_task` (a task, by id);
 # `artifacts.recent --of` reads which artifact types a field type takes from the module that
 # lists its names
 LAST = frozenset(
     {"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE, "query", "document"}
-    | {"preset", "work_task"}
+    | {"pipeline", "preset", "work_task"}
 )
 # their names are no key: an archived document's is free, and tasks share theirs
 BY_ID = frozenset({"artifact", "document", "work_task"})

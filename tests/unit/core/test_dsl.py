@@ -10,7 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from toft.core.dsl import FUNCTIONS, Compiled, ExpressionError, VariableKind, parse, to_sql
+from toft.core.dsl import (
+    FUNCTIONS,
+    LOOKUP,
+    Compiled,
+    ExpressionError,
+    VariableKind,
+    lookup_parameter,
+    parse,
+    to_sql,
+)
 from toft.core.errors import ErrorCategory, HandlerError
 
 COLUMNS = ("CLIENT_NM", "DOB", "AMT", "CODE")
@@ -452,9 +461,9 @@ def test_the_core_readme_documents_every_function():
     """The person writing expressions reads them in the core README, "Expressions"."""
     text = README.read_text(encoding="utf-8")
     section = text.split("\n## Expressions\n", 1)[1].split("\n## ", 1)[0]
-    documented = set(re.findall(r"`([a-z_0-9]+)\(", section))
+    documented = set(re.findall(r"`([a-z_0-9]+)\(", section)) - {lookup_parameter.__name__}
     assert sorted(set(FUNCTIONS) - documented) == []
-    assert sorted(documented - set(FUNCTIONS)) == []
+    assert sorted(documented - set(FUNCTIONS)) == [LOOKUP]  # which only a pipeline has
 
 
 @pytest.mark.parametrize(
@@ -559,3 +568,64 @@ def test_an_expression_parse_gave_is_written_as_its_text_is():
     assert to_sql(parse(text), COLUMNS, variables=kinds) == to_sql(text, COLUMNS, variables=kinds)
     with pytest.raises(ExpressionError, match="'AMTT' is not a column here"):
         to_sql(parse("AMTT > 1"), COLUMNS)
+
+
+# -- lookups ----------------------------------------------------------------------------------
+
+
+def test_a_lookup_is_a_parameter_and_its_name_is_told():
+    """Its value is never in the SQL, and who runs it knows which lookups to read first."""
+    made = to_sql(
+        "AMT > lookup('vat_rate') and CODE == :code",
+        COLUMNS,
+        variables={"code": "scalar"},
+        lookups=True,
+    )
+    rate = lookup_parameter("vat_rate")
+    assert made.sql == f'(("AMT" > ${rate}) AND ("CODE" = $code))'
+    assert (made.scalars, made.lookups) == (("code",), ("vat_rate",))
+    assert "vat_rate" not in made.sql
+
+
+def test_an_expression_names_each_lookup_once_in_order():
+    read = parse("case(AMT > lookup('b'), lookup('a'), lookup('b'))", lookups=True)
+    assert read.lookups == ("b", "a")
+    assert to_sql(read, COLUMNS).lookups == ("b", "a")
+    assert parse("AMT > 1", lookups=True).lookups == ()
+
+
+def test_lookups_whose_names_differ_have_parameters_that_do():
+    """DuckDB reads `$a` and `$A` as one, and a lookup's name may be in any script."""
+    names = ["vat", "VAT", "vat-rate", "vat rate", "taux d'été", "x" * 300]
+    parameters = {lookup_parameter(name).lower() for name in names}
+    assert len(parameters) == len(names)
+    assert all(re.fullmatch(r"_[a-z0-9_]{1,60}", p) for p in parameters)  # and no variable's
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "AMT > lookup(:name)",  # a run could then read what the text does not name
+        "AMT > lookup(CODE)",
+        "AMT > lookup(concat('vat', 'rate'))",
+        "AMT > lookup('')",
+        "AMT > lookup(' ')",
+        "AMT > lookup(7)",
+        "AMT > lookup()",
+        "AMT > lookup('a', 'b')",
+        "AMT > lookup(name='a')",
+    ],
+)
+def test_a_lookup_is_named_by_a_text_literal(expr):
+    with pytest.raises(ExpressionError) as exc:
+        parse(expr, lookups=True)
+    assert "lookup('vat_rate')" in (exc.value.hint or "")
+
+
+def test_a_lookup_is_refused_where_none_can_be_read():
+    """A quality rule and a direct function ask nobody for a value."""
+    for read in (lambda e: parse(e), lambda e: to_sql(e, COLUMNS)):
+        with pytest.raises(ExpressionError) as exc:
+            read("AMT > lookup('MARKER')")
+        assert "lookup" in exc.value.message and "Write the value" in (exc.value.hint or "")
+        assert "MARKER" not in f"{exc.value.message}{exc.value.hint}"

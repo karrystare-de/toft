@@ -45,7 +45,13 @@ from toft_pipeline.ops import OPS, Columns, Op
 from toft_pipeline.validation import validate_step, validate_steps, variable_kinds
 
 _SET = ("description", "name", "runtime", "vars")  # what is changed by setting it
-_NO_VARIABLES = {"dry_run", "rows"}  # what a run of `pipeline.run` takes beside its variables
+# what `pipeline.run` takes beside a value for each variable, and `p.run` does not: how to say it
+_NO_VARIABLES = {
+    "dry_run": "To run on the first rows and write nothing: p.dry_run(rows=...).",
+    "rows": "To run on the first rows and write nothing: p.dry_run(rows=...).",
+    "vars": "Give each variable by its name: p.run(since='2026-03-01').",
+}
+_ALLOW = "allow_classification"
 
 
 class Shown(Protocol):
@@ -80,8 +86,10 @@ class Operations(Protocol):
 
 @dataclass(frozen=True)
 class _Saved:
-    """The revision a pipeline was saved as, and the sha256 its document had then."""
+    """The revision a pipeline was saved as, with the pipeline's id, and the sha256 its document
+    had then. The id tells the run when the name is another pipeline's by now."""
 
+    id: str
     rev: int
     sha256: str
 
@@ -92,9 +100,10 @@ class Pipeline:
 
     - `p.document` is the document so far (`toft_pipeline.document.PipelineDocument`).
     - `p.save()` keeps it as a new revision of the pipeline called `name`.
-    - `p.dry_run(rows=None)` runs every step on the first rows of each source, writes nothing and
-      returns the report. It works before the pipeline is saved.
-    - `p.run(**vars)` runs the saved pipeline, with these values for its variables.
+    - `p.dry_run(rows=None, vars=None)` runs every step on the first rows of each source, writes
+      nothing and returns the report. It works before the pipeline is saved.
+    - `p.run(**vars)` runs the saved pipeline, with these values for its variables:
+      `p.run(since="2026-03-01")`.
     - `p.name`, `p.description`, `p.vars` and `p.runtime` are the document's, and setting one
       changes it: `p.name = "mine"` makes another pipeline of it.
     - `p["s2"]` is the handle of the step with that id, such as one of a loaded pipeline.
@@ -138,12 +147,13 @@ class Pipeline:
         self._saved: _Saved | None = None
 
     @classmethod
-    def of_revision(cls, document: PipelineDocument, rev: int, operations: Operations) -> Self:
-        """The saved revision `rev`, to run it as it is or to go on from."""
+    def of_revision(cls, loaded: Report, operations: Operations) -> Self:
+        """The saved revision that `pipeline.load` gave, to run it as it is or to go on from."""
+        document = PipelineDocument.from_dict(loaded["document"])
         made = cls.__new__(cls)
         made._start(document, operations)
         made._columns = validate_steps(document, made._kinds)
-        made._saved = _Saved(rev, document.sha256())
+        made._saved = _Saved(loaded["id"], loaded["rev"], document.sha256())
         return made
 
     # -- its steps -----------------------------------------------------------------------------
@@ -278,20 +288,44 @@ class Pipeline:
         new one."""
         document = self._document
         kept = self._operations.save(document=document.to_dict())
-        self._saved = _Saved(kept["rev"], document.sha256())
+        self._saved = _Saved(kept["id"], kept["rev"], document.sha256())
         return kept
 
-    def dry_run(self, rows: int | None = None) -> Report:
+    def dry_run(
+        self,
+        rows: int | None = None,
+        vars: Mapping[str, Any] | None = None,
+        *,
+        allow_classification: str | None = None,
+    ) -> Report:
         """Run every step on the first `rows` rows of each source (`PipelineConfig.dry_run_rows`
         without it) through `pipeline.run`, and write nothing. The report says of each step how
         many rows it made, its columns, what it took and what is wrong; a notebook shows it as a
-        table. A pipeline with unsaved changes runs as it is now."""
-        return self._operations.run(**self._what_runs(), dry_run=True, rows=rows)
-
-    def run(self, /, **vars: Any) -> Report:
-        """Run the saved pipeline through `pipeline.run`, with `vars` for its variables: the
-        report. One with unsaved changes is refused: what runs is always a revision."""
+        table. A pipeline with unsaved changes runs as it is now. `vars` gives variables a value,
+        as `run` takes them: `p.dry_run(vars={"since": "2026-03-01"})`."""
         with hinted():
+            given = _variables(vars)
+            self._refuse_other_than_variables(given)
+        return self._operations.run(
+            **self._what_runs(),
+            dry_run=True,
+            rows=rows,
+            vars=given,
+            allow_classification=allow_classification,
+        )
+
+    def run(self, /, *, allow_classification: str | None = None, **vars: Any) -> Report:
+        """Run the saved pipeline through `pipeline.run`, with `vars` for its variables: the
+        report. One with unsaved changes is refused: what runs is always a revision.
+        `allow_classification="restricted"` lets this one run write rows of up to that level into
+        a lake that holds less strict ones."""
+        with hinted():
+            if allow_classification is not None and _ALLOW in self.vars:
+                raise bad_call(
+                    f"`{_ALLOW}` is a variable of this pipeline, and a permission of a run too",
+                    f"Say which: toft.pipeline.run(name={self.name!r}, "
+                    f"vars={{'{_ALLOW}': ...}}) gives the variable a value.",
+                )
             self._refuse_other_than_variables(vars)
             if self._draft:
                 what = "was never saved" if self._saved is None else "has unsaved changes"
@@ -299,7 +333,9 @@ class Pipeline:
                     f"the pipeline {what}, and only a saved one runs",
                     "Save it first: p.save(). To try it as it is: p.dry_run().",
                 )
-        return self._operations.run(**self._what_runs(), vars=vars)
+        return self._operations.run(
+            **self._what_runs(), vars=vars, allow_classification=allow_classification
+        )
 
     def _refuse_other_than_variables(self, given: Mapping[str, Any]) -> None:
         """Refuse a name the document has no variable of: the run would ignore it, and write."""
@@ -309,15 +345,14 @@ class Pipeline:
             if known:
                 hint = f"The pipeline's variables are {', '.join(known)}."
                 hint = f"{did_you_mean(name, known)} {hint}".lstrip()
-            if name in _NO_VARIABLES:
-                hint = "To run on the first rows and write nothing: p.dry_run(rows=...)."
+            hint = _NO_VARIABLES.get(name, hint)
             shown = f"`{name}`" if is_name(name.lower()) else "a name given"
             raise bad_call(f"{shown} is no variable of the pipeline", hint)
 
     def _what_runs(self) -> dict[str, Any]:
         if self._saved is None or self._draft:
             return {"document": self._document.to_dict()}
-        return {"name": self.name, "rev": self._saved.rev}
+        return {"name": self.name, "rev": self._saved.rev, "id": self._saved.id}
 
     # -- shown ---------------------------------------------------------------------------------
 
@@ -329,11 +364,7 @@ class Pipeline:
 
     def __repr__(self) -> str:
         """Its steps by id, with what each takes. No arg is shown: it may hold a value."""
-        lines = [self._title()]
-        for step in self._document.steps:
-            taken = f" <- {', '.join(step.inputs)}" if step.inputs else ""
-            lines.append(f"  {step.id}: {step.op}{taken}")
-        return "\n".join(lines)
+        return "\n".join([self._title(), *(f"  {line}" for line in self._document.graph())])
 
     def _repr_html_(self) -> str:
         """In a notebook: what its text says, as a table."""

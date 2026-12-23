@@ -5,12 +5,19 @@ from __future__ import annotations
 
 import itertools
 import signal
+import sys
+import traceback
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import ClassVar
 
 import pyarrow as pa
 import pytest
 
+from toft import testing
 from toft.core.config import ModuleConfig
+from toft.core.params import Params
 from toft.dispatch import (
     Dispatcher,
     FetchConfig,
@@ -19,6 +26,7 @@ from toft.dispatch import (
     ModuleSpec,
     Outcome,
     cancelled_run,
+    dispatcher,
 )
 from toft.dispatch.calls import own_temp
 from toft.runs.catalog import RunHistory
@@ -208,6 +216,133 @@ def test_more_presses_leave_none_of_its_files():
         assert not listed["scopes"], got.pressed[:20]
         runs = s.dispatch("runs.list", all=True, status="running").raise_for_error().report["runs"]
         assert not runs
+
+
+@dataclass(frozen=True, kw_only=True)
+class EndParams(Params):
+    run: str
+    status: str
+
+
+class Kept(Fine):
+    """How a planned call ended. Is pressed itself, in the middle of writing it."""
+
+    name = "kept.ended"
+    module = "kept"
+    params_cls = EndParams
+    child_only = True
+    pressed: ClassVar[bool] = True
+    ends: ClassVar[list[tuple[str, str]]] = []
+
+    def on_handle(self, request):
+        if request.params.status == "running":
+            return Outcome()
+        if self.pressed:
+            signal.raise_signal(signal.SIGINT)
+        self.ends.append((request.params.run, request.params.status))
+        return Outcome()
+
+
+class Free(Fine):
+    """Not planned: makes a call in a thread of its own."""
+
+    name = "kept.free"
+    module = "kept"
+
+    def on_handle(self, request):
+        with ThreadPoolExecutor(1) as pool:
+            return pool.submit(self.context.dispatch, "kept.other").result(30) and Outcome()
+
+
+class Other(Fine):
+    """What it calls, which no plan names."""
+
+    name = "kept.other"
+    module = "kept"
+
+
+class Whole(Fine):
+    """Does its work, and says how it ended."""
+
+    name = "kept.whole"
+    module = "kept"
+    planned_in_main = True
+    ends_with = "kept.ended"
+
+    planned_now: ClassVar[bool] = False  # whether its plan was made, since a test looked
+
+    @classmethod
+    def plan(cls, params, planner):
+        planner.at_end()
+        Whole.planned_now = True
+
+
+class Halved(Whole):
+    """Is stopped half way."""
+
+    name = "kept.halved"
+    on_handle = Stop.on_handle
+
+
+@pytest.mark.parametrize(("operation", "ended"), [("whole", "success"), ("halved", "cancelled")])
+def test_how_a_planned_call_ended_is_written_whole(operation, ended):
+    """However often it is pressed from when the call was stopped, or as its end is written."""
+    STOPPED.clear()
+    Kept.ends.clear()
+    with inline_session(modules=(ModuleSpec("kept", ModuleConfig, (Kept, Whole, Halved)),)) as s:
+        with ctrl_c_at(lambda: bool(STOPPED)) as got:
+            s.dispatch(f"kept.{operation}")
+        assert got.stopped
+        listed = s.dispatch("runs.list", all=True, module="kept").raise_for_error()
+        (run,) = [r for r in listed.report["runs"] if r["operation"] == f"kept.{operation}"]
+        assert not s.dispatch("storage.list", kind="temp").report["scopes"]
+    assert Kept.ends == [(run["run_id"], ended)]
+
+
+# where the Dispatcher holds a planned call's handler to its plan, and lets it go
+HOLDS = ("_run_planned", "_held_to", "_in", "_outcome", "_end")
+
+
+def holds_the_call() -> bool:
+    """Whether the step at hand (asked by `ctrl_c_at`) is one of `HOLDS`, for the outermost call
+    and for no call that one makes."""
+    stack = [frame.f_code for frame, _ in traceback.walk_stack(sys._getframe())]
+    code = next(c for c in stack if c.co_filename not in (__file__, testing.__file__))
+    own = code.co_filename == dispatcher.__file__ and code.co_name in HOLDS
+    return own and sum(c.co_name == "_dispatch" for c in stack) == 1
+
+
+@pytest.mark.parametrize("once", [True, False])
+def test_a_press_at_any_step_of_a_planned_call_leaves_its_end_written_and_no_plan(
+    once, monkeypatch
+):
+    """Its handler is held to its plan from one step to another: a press at either, or between
+    them, has its end written all the same, and holds no later call to the plan it had."""
+    monkeypatch.setattr(Kept, "pressed", False)
+    kept = ModuleSpec("kept", ModuleConfig, (Kept, Whole, Free, Other))
+    with inline_session(modules=(kept,)) as s:
+        s.dispatch("kept.whole").raise_for_error()
+        for step in itertools.count():
+            Kept.ends.clear()
+            steps = itertools.count()
+
+            def at(steps=steps, step=step) -> bool:
+                if not Whole.planned_now or not holds_the_call():
+                    return False
+                taken = next(steps)
+                return taken == step if once else taken >= step
+
+            Whole.planned_now = False
+            with ctrl_c_at(at) as got:
+                s.dispatch("kept.whole")
+            if not got.pressed:
+                assert step > 10  # it has that many, so they were tried
+                break
+            assert got.stopped
+            listed = s.dispatch("runs.list", operation="kept.whole", limit=1).raise_for_error()
+            (run,) = listed.report["runs"]
+            assert Kept.ends == [(run["run_id"], run["status"])], got.pressed[:3]
+            assert s.dispatch("kept.free").ok, got.pressed[:3]
 
 
 class Far(Fine):

@@ -81,6 +81,14 @@ def test_names_complete_through_each_field_s_complete_type(acme, run, complete):
     assert complete("--tenant", "acme", "demo", "say", "--table", "c") == ["customers"]
 
 
+def test_a_name_that_a_value_follows_completes_up_to_its_equals_sign(acme, complete):
+    """`--var since=`: the value is the person's to type."""
+    offered = complete("demo", "vary", "--var", "")
+    assert offered and all(name.endswith("=") for name in offered)
+    assert complete("demo", "vary", "--var", offered[0]) == [offered[0]]
+    assert complete("demo", "vary", "--var", f"{offered[0]}2") == []
+
+
 def test_names_that_need_a_tenant_are_none_when_no_tenant_is_found(run, complete):
     assert complete("demo", "say", "--table", "") == []  # no tenant yet: no names, no error
     run("tenant", "create", "acme")
@@ -216,6 +224,21 @@ def test_the_bash_script_passes_each_word(run):
     )
     out = subprocess.run([BASH, "-c", probe], capture_output=True, text=True).stdout
     assert out == "[tenant]|[]|"
+
+
+@needs_bash
+def test_the_bash_script_adds_no_space_after_an_equals_sign(run):
+    """A shell adds one after the only name there is, and `since= 2026` is two words."""
+    script = run("completion", "bash")[1]
+    probe = (
+        script
+        + 'compopt() { echo "compopt $1 $2"; }\n'
+        + 'toft() { echo "${NAMES}"; }\n'
+        + 'COMP_WORDS=(toft x ""); COMP_CWORD=2\n'
+        + "NAMES='since='; _toft; NAMES='since'; _toft\n"
+    )
+    out = subprocess.run([BASH, "-c", probe], capture_output=True, text=True).stdout
+    assert out == "compopt -o nospace\n"
 
 
 @needs_bash

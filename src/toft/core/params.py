@@ -149,6 +149,13 @@ class FieldInfo:
     # (`toft.core.kept.given_again`) may be left out, though the call needs it
     for_later: bool = False
     piped: bool = False  # a text the CLI reads from stdin, whole, when it is given as `-`
+    # its flag's name in the CLI, when that is not its own: `--var K=V` gives one of `vars`
+    flag: str | None = None
+
+    @property
+    def cli_name(self) -> str:
+        """What the CLI calls it, before it is spelled as a flag: `as_` is a Python keyword."""
+        return self.flag or self.name.rstrip("_")
 
 
 def describe(cls: type[Params]) -> list[FieldInfo]:
@@ -183,6 +190,7 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 kept_by=f.metadata.get("kept_by"),
                 for_later=bool(f.metadata.get("for_later")),
                 piped=bool(f.metadata.get("piped")),
+                flag=f.metadata.get("flag"),
             )
         )
     return out
@@ -483,7 +491,7 @@ def _cli_hint(key: str, annotation: Any, default: Any = None) -> str:
         each = f" (each {type_text(item)})" if item is not None else ""
         return f"Give `{key}` once per value{each}: repeat the flag, or list the words."
     if pairs_type(annotation) is not None:
-        flag = "--" + key.replace("_", "-")
+        flag = "--" + key.replace("_", "-")  # the CLI writes the one the field has
         return (
             f"Give `{key}` once per key: {flag} KEY=VALUE (repeat the flag), e.g. {flag} "
             f'host=db1; or as one JSON object, e.g. {flag} \'{{"host": "db1"}}\'.'
@@ -675,6 +683,8 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
         if f.metadata.get("unrecorded") and value is not None:
             count = len(value) if hasattr(value, "__len__") else 1  # a number is one
             kept[f.name] = f"<{count} not recorded>"
+            if f.metadata.get("bound"):
+                _walk(value, True, hidden, scrub)
         elif f.metadata.get("names_only") and isinstance(value, Mapping):
             kept[f.name] = sorted(_name_only(k) for k in value)
         elif f.metadata.get("bound_keys"):

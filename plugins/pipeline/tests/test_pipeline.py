@@ -1,5 +1,5 @@
-"""The pipeline plugin as it is so far: its MODULE with its config, its artifact type and no
-operations yet, and the feature a runtime installs for it. Main's other rules for a
+"""The pipeline plugin's MODULE, with its config, its artifact type and its operations, and the
+feature a runtime installs for it. Main's other rules for a
 first-party plugin (the `main` extra, FIRST_PARTY, the light part, the README) are tested for
 every one of them in tests/unit/core."""
 
@@ -19,13 +19,17 @@ from toft_pipeline.configs import PipelineConfig
 PLUGINS = Path(__file__).parents[2]  # plugins/
 
 
-def test_the_module_has_its_config_and_artifact_type_no_scope_and_no_operations_yet():
+def test_the_module_has_its_config_its_artifact_type_no_scope_and_its_operations():
     d = Dispatcher(None, {}, NullRunStore())
     d.register(toft_pipeline.MODULE)
     (spec,) = d.modules()
     assert spec.name == "pipeline" and spec.config_cls is PipelineConfig
     assert spec.artifact_types == ("pipeline",) and not spec.owns_scope
-    assert spec.handlers == () and d.operations() == []
+    tiers = {o.name.removeprefix("pipeline."): o.safety_tier for o in d.operations()}
+    reads = dict.fromkeys(("load", "list", "show", "diff", "runs"), "S0")
+    assert tiers == {**reads, "save": "S1", "rename": "S1", "run": "S1", "record_run": "S0"}
+    (inner,) = [o for o in d.operations() if o.hidden]
+    assert inner.name == "pipeline.record_run" and inner.child_only
 
 
 def test_a_dry_run_reads_1000_rows_of_each_source_by_default():

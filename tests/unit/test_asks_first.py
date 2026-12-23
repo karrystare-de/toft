@@ -59,6 +59,10 @@ NEEDS_NO_QUESTION = {
     "mail.download": MAKES,
     "notebook.open": MAKES,
     "notebook.start": MAKES,
+    "pipeline.rename": PUT_BACK,
+    "pipeline.run": "it does what its owner wrote and saved, a dry run shows it first, and every "
+    "version of a lake table is kept",
+    "pipeline.save": "every revision is kept",
     "query.rename": PUT_BACK,
     "query.save": "every revision is kept",
     "runtimes.create": MAKES,
