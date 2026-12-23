@@ -20,6 +20,9 @@ from toft.core.personal import PREFIX
 from toft.core.sql_text import bind_names
 
 REVISIONS = 200  # revisions a query's page lists
+SQL_MAX = 1_000_000  # bytes of UTF-8 a query holds (`QueriesConfig`)
+# JSON writes a control character, one byte of the text, in six; and there is more than the text
+BODY = 6 * SQL_MAX + 256 * 1024
 SIZES = (50, 200, 500)  # rows at a time
 PRODUCTION = "prod"  # the environment whose profiles are asked about first
 FETCHES = ("query.fetch_many", "query.fetch_one", "query.fetch_all")
@@ -232,12 +235,13 @@ def _text(asked: Asked, name: str) -> str:
 ROUTES: Sequence[Route] = (
     Route("GET", "queries", queries, takes=("text", "tag", "limit")),
     Route("GET", "queries/count", count, opens=False),
-    Route("POST", "queries/binds", binds, takes=("sql", "engine")),
-    Route("GET", "query/{name}", query, takes=("rev",)),
+    Route("POST", "queries/binds", binds, takes=("sql", "engine"), body=BODY),
+    Route("GET", "query/{name}", query, takes=("rev",), exact=True),
     Route("GET", "query/{name}/diff", diff, takes=("a", "b")),
-    Route("POST", "query/{name}/compare", compare, takes=("rev", "sql")),
-    Route("POST", "query/{name}/save", save, takes=("sql", "engine", "description", "after")),
+    Route("POST", "query/{name}/compare", compare, takes=("rev", "sql"), body=BODY),
+    Route("POST", "query/{name}/save", save,
+          takes=("sql", "engine", "description", "after"), body=BODY),
     Route("POST", "query/{name}/rename", rename, takes=("to",)),
     Route("POST", "query/{name}/rows", rows,
-          takes=("profile", "binds", "size", "rev", "sql", "once", "confirmed")),
+          takes=("profile", "binds", "size", "rev", "sql", "once", "confirmed"), body=BODY),
 )  # fmt: skip

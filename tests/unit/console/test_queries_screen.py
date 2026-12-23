@@ -12,7 +12,9 @@ from typing import Any
 
 import pytest
 
+from toft import modules
 from toft.console import cursors as cursors_module
+from toft.console.screens import queries
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.testing import add_profile, inline_session
@@ -161,6 +163,29 @@ def test_a_query_is_saved_shown_compared_and_renamed(page):
     assert page.post(ACME + "query/orders/rename", {"to": "orders-eu"}).json()["name"]
     assert page.get(ACME + "query/orders").error["code"] == "QUERY_NOT_FOUND"
     assert page.get(ACME + "query/orders-eu").status == 200
+
+
+def test_a_text_as_large_as_a_query_takes_is_saved_compared_and_run(page):
+    """JSON writes some letters in six bytes that are one or two of the text."""
+    (query,) = (spec for spec in modules.MODULES if spec.name == "query")
+    most = query.config_cls().max_text_bytes
+    assert most == queries.SQL_MAX
+    sql = "SELECT 1 AS a -- "
+    sql += "\x7f" * (most - len(sql))
+    assert save(page, sql=sql).status == 200
+    assert page.get(ACME + "query/orders").json()["query"]["sql"] == sql
+    assert page.post(ACME + "query/orders/compare", {"rev": 1, "sql": sql}).status == 200
+    assert page.post(ACME + "queries/binds", {"sql": sql, "engine": "sqlite"}).status == 200
+    begun = run(page, sql=sql)
+    assert begun["started"], begun
+
+
+def test_a_text_that_holds_a_link_into_the_console_is_not_shown_with_the_link_taken_out(page):
+    """The page sends back what it shows: it would save the text without it."""
+    with inline_session("acme") as s:
+        sql = f"SELECT '{page.console.link}'"
+        s.dispatch("query.save", name="q", sql=sql, engine="sqlite").raise_for_error()
+    assert page.get(ACME + "query/q").error["code"] == "HOLDS_LINK"
 
 
 def test_a_save_over_another_editors_is_refused_and_says_so(page):
