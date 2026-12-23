@@ -101,7 +101,7 @@ class Tables:
         """The rows of a step's SELECT, which is read as a run reads it (`engine.columns_of`)."""
         import duckdb
 
-        engine.columns_of(self._con, query.sql)
+        engine.columns_of(self._con, query)
         try:
             rows = self._con.run(lambda db: _read_all(db, query.sql))
         except (duckdb.Error, pa.ArrowException, OSError) as exc:
@@ -113,7 +113,7 @@ class Tables:
                     "Give each key of a map one value, or leave the column out. DuckDB takes "
                     "such a map from a file alone, as in a pipeline.",
                 ) from None
-            error = sql_error(exc, query.sql)
+            error = sql_error(exc, query.sql, raises=query.raises)
             if "Out of Memory Error" in str(exc) or isinstance(exc, duckdb.OutOfMemoryException):
                 error.hint = _MORE_MEMORY
             raise error from None

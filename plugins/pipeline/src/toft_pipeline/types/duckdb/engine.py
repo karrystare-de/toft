@@ -26,7 +26,15 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
 from toft.core.rules import json_safe
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import Stoppable, ident, literal, sandboxed, single_select, sql_error
+from toft.core.sql import (
+    RaisedError,
+    Stoppable,
+    ident,
+    literal,
+    sandboxed,
+    single_select,
+    sql_error,
+)
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -109,8 +117,8 @@ class StepFiles:
         with closing(self._alone([*sources.values(), target])) as con:
             for step, source in sources.items():
                 ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
-            columns_of(con, query.sql, bound)
-            _, copied = ran(con, copy, bound)
+            columns_of(con, query, bound)
+            _, copied = ran(con, copy, bound, query.raises)
         return int(copied[0][0])
 
     def show(self, step: str, file: str) -> dict[str, str]:
@@ -138,13 +146,15 @@ def _read(file: Path) -> str:
     return f"read_parquet({literal(str(file))})"
 
 
-def columns_of(con: Stoppable[Any], sql: str, bound: Mapping[str, Any] = {}) -> dict[str, str]:
+def columns_of(
+    con: Stoppable[Any], query: Compiled, bound: Mapping[str, Any] = {}
+) -> dict[str, str]:
     """The columns a step's SELECT makes, with their DuckDB types, in order: how every step's
     SQL begins, wherever its inputs are. Text that is not exactly one SELECT is refused, and so
     are two columns of one name and a column a step's file would not keep."""
-    single_select(con, sql)
+    single_select(con, query.sql)
     # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
-    _, described = ran(con, f"DESCRIBE (\n{sql}\n)", bound)
+    _, described = ran(con, f"DESCRIBE (\n{query.sql}\n)", bound, query.raises)
     made = {name: kind for name, kind, *_ in described}
     _refuse_same_names([name for name, *_ in described], "it makes two columns")
     kinds = con.run(lambda db: [db.type(kind) for kind in made.values()])
@@ -187,17 +197,20 @@ def inner_kinds(kind: Any) -> list[tuple[str, Any]]:
 
 
 def ran(
-    con: Stoppable[Any], sql: str, bound: Mapping[str, Any] = {}
+    con: Stoppable[Any],
+    sql: str,
+    bound: Mapping[str, Any] = {},
+    raises: Iterable[RaisedError] = (),
 ) -> tuple[list[str], list[Any]]:
     """Run one statement to its end: its columns' names and its rows. A failure is one that is
-    safe to keep (`sql_error`)."""
+    safe to keep (`sql_error`), and one of `raises` when the SQL raised it itself."""
     import duckdb
 
     try:
         cursor = con.execute(sql, dict(bound))
         return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
-        error = sql_error(exc, sql, bound.values())
+        error = sql_error(exc, sql, bound.values(), raises)
         if isinstance(exc, duckdb.OutOfMemoryException):
             error.hint = MORE_MEMORY
         raise error from None

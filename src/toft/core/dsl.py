@@ -14,8 +14,8 @@ expression compiles to DuckDB SQL (``to_sql``); every call in it is written from
 overflows fails the query with toft's own words (``Compiled.raises``), where DuckDB would give
 an infinite number or its own words with the values. A variable's value is never in the SQL:
 a scalar is the DuckDB parameter ``$name``, and a list is a subquery over its Parquet file,
-whose path is ``$name``. ``parse`` reads the syntax only; column and variable names are matched to the caller's when the
-expression compiles.
+whose path is ``$name``. ``parse`` reads the syntax only; column and variable names are matched
+to the caller's when the expression compiles.
 """
 
 from __future__ import annotations

@@ -796,3 +796,16 @@ def test_its_text_begins_with_pipeline_and_says_what_works_on_a_table(lakes):
     place = {name: next(i for i, m in enumerate(names) if m and m[1] == name) for name in listed}
     assert on_a_table < place["filter"] < alone and place["save"] < on_a_table
     assert place["lake"] > alone and place["write"] > alone
+
+
+def test_a_calculation_that_fails_says_where_and_no_value(lakes):
+    """As the saved step says it: which arg, and what to write instead."""
+    table = pa.table({"a": [7_654_321, 2], "b": [0, 1], "big": [2**63 - 1, 1]})
+    for expr, code, said in (
+        ("a / b > 1", "DIVISION_BY_ZERO", "`expr`: a division by zero"),
+        ("big + a > 1", "NUMBER_OVERFLOW", "`expr`: a result is too large for its type"),
+    ):
+        for error in both_refuse(lakes, table, "filter", expr=expr):
+            assert error.code == code and error.message.endswith(said) and error.hint
+            assert "7654321" not in error.message + error.hint
+    same(lakes, table, "filter", expr="a - b * 2 >= 0 and a / (b + 1) > 1")
