@@ -462,8 +462,8 @@ class Catalog:
             )
         self._attempt(functools.partial(con.execute, "BEGIN IMMEDIATE"), self._statement_failed)
         self._in_transaction = True
+        _held.catalogs.append(self)
         try:
-            _held.catalogs.append(self)
             yield
             self._attempt(functools.partial(con.execute, "COMMIT"), self._statement_failed)
         except BaseException:
@@ -472,8 +472,7 @@ class Catalog:
             raise
         finally:
             self._in_transaction = False
-            if self in _held.catalogs:  # not when an interrupt came before it was added
-                _held.catalogs.remove(self)
+            _held.catalogs.remove(self)
 
     @overload
     def query(self, sql: str, args: Sequence[Any] = (), *, row: None = None) -> list[Row]: ...
