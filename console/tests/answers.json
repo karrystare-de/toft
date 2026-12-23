@@ -1939,11 +1939,426 @@
       }
     ]
   },
+  "documents": {
+    "made": {
+      "id": "01K00000000000000000000041",
+      "title": "Keep <b>orders</b>",
+      "kind": "decision",
+      "version": 1,
+      "bytes": 53,
+      "edit": 1,
+      "warnings": []
+    },
+    "saved": {
+      "id": "01K00000000000000000000041",
+      "title": "Keep <b>orders</b>",
+      "version": 2,
+      "name": "first",
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "bytes": 24,
+      "added": 2,
+      "removed": 6,
+      "new": true,
+      "kept": true,
+      "edit": 2,
+      "warnings": []
+    },
+    "drafted": {
+      "id": "01K00000000000000000000041",
+      "kept": true,
+      "edit": 3,
+      "draft": true,
+      "draft_at": "2026-12-22T14:00:00.000+00:00",
+      "latest": 2,
+      "warnings": []
+    },
+    "aside": {
+      "mine": 4,
+      "theirs": 5,
+      "edit": 3,
+      "warnings": []
+    },
+    "fielded": {
+      "id": "01K00000000000000000000041",
+      "title": "Keep <b>orders</b>",
+      "kind": "decision",
+      "fields": {
+        "status": "accepted"
+      },
+      "state": "accepted",
+      "status": "active",
+      "warnings": []
+    },
+    "kinded": {
+      "id": "01K00000000000000000000042",
+      "title": "Old plan",
+      "kind": "idea",
+      "was": "note",
+      "fields": {
+        "stage": "captured"
+      },
+      "version": 2,
+      "new": true,
+      "edit": 2,
+      "warnings": []
+    },
+    "deleted": {
+      "id": "01K00000000000000000000042",
+      "title": "Old plan",
+      "restore_by": "2027-01-21T14:00:00.000+00:00",
+      "warnings": []
+    },
+    "words": {
+      "kinds": [
+        {
+          "name": "note",
+          "about": "Anything written down.",
+          "fields": [],
+          "template": "## Notes\n"
+        },
+        {
+          "name": "daily log",
+          "about": "What a day held.",
+          "fields": [],
+          "template": "## Plan\n\n## Log\n\n## Open questions\n"
+        },
+        {
+          "name": "concept",
+          "about": "What something is and how it works.",
+          "fields": [],
+          "template": "## What it is\n\n## How it works\n\n## Example\n\n## See also\n"
+        },
+        {
+          "name": "article",
+          "about": "A longer text to read.",
+          "fields": [],
+          "template": "## Summary\n\n## Text\n\n## Sources\n"
+        },
+        {
+          "name": "idea",
+          "about": "Something worth trying.",
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured"
+            }
+          ],
+          "template": "## Problem\n\n## Approach\n\n## Next steps\n"
+        },
+        {
+          "name": "problem",
+          "about": "Something that went wrong, and why.",
+          "fields": [],
+          "template": "## Symptoms\n\n## Cause\n\n## Fix\n\n## Prevention\n"
+        },
+        {
+          "name": "research",
+          "about": "A question looked into.",
+          "fields": [],
+          "template": "## Question\n\n## Findings\n\n## Conclusion\n\n## Sources\n"
+        },
+        {
+          "name": "design",
+          "about": "How something will be built.",
+          "fields": [
+            {
+              "name": "stage",
+              "help": "How far it has come; archived archives the document.",
+              "choices": [
+                "captured",
+                "researching",
+                "designed",
+                "building",
+                "validated",
+                "reusable",
+                "in_use",
+                "archived"
+              ],
+              "default": "captured"
+            }
+          ],
+          "template": "## Context\n\n## Goals and non-goals\n\n## Options\n\n## Decision\n\n## Interfaces and contracts\n\n## Diagrams\n\n## Risks and failure modes\n\n## Open questions\n"
+        },
+        {
+          "name": "decision",
+          "about": "What was decided, and why.",
+          "fields": [
+            {
+              "name": "status",
+              "help": "Whether it was decided so.",
+              "choices": [
+                "proposed",
+                "accepted",
+                "superseded",
+                "rejected"
+              ],
+              "default": "proposed"
+            }
+          ],
+          "template": "## Context\n\n## Options\n\n## Decision\n\n## Consequences\n"
+        },
+        {
+          "name": "pattern",
+          "about": "A solution to use again.",
+          "fields": [],
+          "template": "## Problem\n\n## Solution\n\n## When to use it\n\n## Example\n"
+        },
+        {
+          "name": "runbook",
+          "about": "The steps of a task someone runs.",
+          "fields": [],
+          "template": "## When to use it\n\n## Before you start\n\n## Steps\n\n## How to tell it worked\n\n## If it fails\n"
+        },
+        {
+          "name": "case study",
+          "about": "What was done once, and what came of it.",
+          "fields": [],
+          "template": "## Situation\n\n## What was done\n\n## Result\n\n## Lessons\n"
+        },
+        {
+          "name": "meeting notes",
+          "about": "What was said and agreed.",
+          "fields": [],
+          "template": "## People\n\n## Agenda\n\n## Notes\n\n## Decisions\n\n## Actions\n"
+        },
+        {
+          "name": "reference",
+          "about": "Facts to look up.",
+          "fields": [],
+          "template": "## Summary\n\n## Details\n\n## Source\n"
+        },
+        {
+          "name": "snippet",
+          "about": "Code to copy.",
+          "fields": [],
+          "template": "## What it does\n\n## Code\n\n## Notes\n"
+        }
+      ],
+      "settings": {
+        "version_after_s": 60,
+        "max_text_bytes": 10000000
+      },
+      "warnings": []
+    },
+    "list": {
+      "documents": [
+        {
+          "title": "Keep <b>orders</b>",
+          "kind": "decision",
+          "state": "accepted",
+          "tags": [
+            "orders"
+          ],
+          "links": 0,
+          "version": 5,
+          "draft": false,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "level": "tenant",
+          "id": "01K00000000000000000000041"
+        },
+        {
+          "title": "personal:Slowly changing",
+          "kind": "concept",
+          "state": null,
+          "tags": [],
+          "links": 0,
+          "version": 1,
+          "draft": false,
+          "status": "active",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": null,
+          "level": "personal",
+          "id": "personal:01K00000000000000000000040"
+        }
+      ],
+      "more": false,
+      "warnings": []
+    },
+    "trash": {
+      "documents": [
+        {
+          "title": "Old plan",
+          "kind": "idea",
+          "state": "archived",
+          "tags": [],
+          "links": 0,
+          "version": 2,
+          "draft": false,
+          "status": "trashed",
+          "updated": "2026-12-22 14:00:00",
+          "restore_by": "2027-01-21T14:00:00.000+00:00",
+          "level": "tenant",
+          "id": "01K00000000000000000000042"
+        }
+      ],
+      "more": false,
+      "warnings": []
+    },
+    "document": {
+      "id": "01K00000000000000000000041",
+      "title": "Keep <b>orders</b>",
+      "kind": "decision",
+      "fields": {
+        "status": "accepted"
+      },
+      "tags": [
+        "orders"
+      ],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "active",
+      "restore_by": null,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 5,
+      "latest": 5,
+      "versions": 5,
+      "draft": false,
+      "draft_at": null,
+      "edit": 3,
+      "text": "# Keep\r\n\nFor seven years.",
+      "warnings": []
+    },
+    "same": {
+      "id": "01K00000000000000000000041",
+      "title": "Keep <b>orders</b>",
+      "kind": "decision",
+      "fields": {
+        "status": "accepted"
+      },
+      "tags": [
+        "orders"
+      ],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "active",
+      "restore_by": null,
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 5,
+      "latest": 5,
+      "versions": 5,
+      "draft": false,
+      "draft_at": null,
+      "edit": 3,
+      "text": null,
+      "warnings": []
+    },
+    "trashed": {
+      "id": "01K00000000000000000000042",
+      "title": "Old plan",
+      "kind": "idea",
+      "fields": {
+        "stage": "archived"
+      },
+      "tags": [],
+      "description": null,
+      "level": "tenant",
+      "read_only": false,
+      "status": "trashed",
+      "restore_by": "2027-01-21T14:00:00.000+00:00",
+      "created_at": "2026-12-22T14:00:00.000+00:00",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "version": 2,
+      "latest": 2,
+      "versions": 2,
+      "draft": false,
+      "draft_at": null,
+      "edit": 2,
+      "text": "## Problem\n\n## Approach\n\n## Next steps\n",
+      "warnings": []
+    },
+    "versions": {
+      "versions": [
+        {
+          "version": 5,
+          "name": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 25,
+          "added": 3,
+          "removed": 1
+        },
+        {
+          "version": 4,
+          "name": "Kept aside",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 8,
+          "added": 1,
+          "removed": 3
+        },
+        {
+          "version": 3,
+          "name": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 25,
+          "added": 2,
+          "removed": 2
+        },
+        {
+          "version": 2,
+          "name": "first",
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 24,
+          "added": 2,
+          "removed": 6
+        },
+        {
+          "version": 1,
+          "name": null,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 53,
+          "added": 0,
+          "removed": 0
+        }
+      ],
+      "more": false,
+      "warnings": []
+    },
+    "diff": {
+      "id": "01K00000000000000000000041",
+      "title": "Keep <b>orders</b>",
+      "a": 2,
+      "b": 3,
+      "added": 2,
+      "removed": 2,
+      "coarse": false,
+      "diff": "--- version 2\n+++ version 3\n@@ -1 +1 @@\n-# Keep\n+# Keep\r\n@@ -3 +3 @@\n-For five years.\n+For seven years.\n\\ No newline at end of file\n",
+      "warnings": [
+        {
+          "code": "LINE_ENDINGS_ONLY",
+          "message": "1 of the changed lines differ only in how they end (CRLF or LF)",
+          "hint": "An editor or a tool changed the line ends; the words are the same."
+        }
+      ]
+    },
+    "stale": {
+      "error": {
+        "code": "DRAFT_STALE",
+        "message": "the document was changed since the text was made, so it was not written over",
+        "hint": "Nothing is lost: see what it holds now (toft docs show 01K00000000000000000000041), put the two together, and send that with --base 3."
+      }
+    }
+  },
   "storage": {
     "scopes": {
       "scopes": [
         {
-          "id": "01K00000000000000000000040",
+          "id": "01K00000000000000000000043",
           "name": "erp",
           "kind": "lake",
           "status": "open",
@@ -2022,7 +2437,7 @@
           "size_problem": null
         },
         {
-          "id": "01K00000000000000000000041",
+          "id": "01K00000000000000000000044",
           "name": "../outside",
           "kind": "temp",
           "status": "open",
@@ -2038,7 +2453,7 @@
           "size_problem": null
         },
         {
-          "id": "01K00000000000000000000042",
+          "id": "01K00000000000000000000045",
           "name": "copy-01k",
           "kind": "temp",
           "status": "open",
@@ -2103,7 +2518,7 @@
       },
       "erp": {
         "scope": {
-          "id": "01K00000000000000000000040",
+          "id": "01K00000000000000000000043",
           "name": "erp",
           "kind": "lake",
           "status": "open",
@@ -2145,7 +2560,7 @@
       },
       "../outside": {
         "scope": {
-          "id": "01K00000000000000000000041",
+          "id": "01K00000000000000000000044",
           "name": "../outside",
           "kind": "temp",
           "status": "open",
@@ -2160,7 +2575,7 @@
           "discard_failed": "2026-12-22T14:00:00.000+00:00",
           "discard_problem": "TEMP_BAD_NAME",
           "scoped_path": "../outside:",
-          "fix": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000041', from the scopes table of /home/me/toft/storage.sqlite.",
+          "fix": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000044', from the scopes table of /home/me/toft/storage.sqlite.",
           "bytes": 0,
           "sized_at": "2026-12-22T14:00:00.000+00:00",
           "size_problem": null
@@ -2303,14 +2718,14 @@
                 "kind": "warning",
                 "code": "TEMP_BAD_NAME",
                 "message": "temp scope '../outside' was kept: its row names it the way toft never names one, so nothing was deleted for it",
-                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000041', from the scopes table of /home/me/toft/storage.sqlite.",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000044', from the scopes table of /home/me/toft/storage.sqlite.",
                 "fixes": []
               },
               {
                 "kind": "warning",
                 "code": "TEMP_BAD_NAME",
                 "message": "temp scope 'copy-01k' was kept: its row names it the way toft never names one, so nothing was deleted for it",
-                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000042', from the scopes table of /home/me/toft/storage.sqlite.",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000045', from the scopes table of /home/me/toft/storage.sqlite.",
                 "fixes": []
               },
               {
@@ -2405,7 +2820,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000043",
+      "undo": "01K00000000000000000000046",
       "warnings": []
     },
     "personal": {
@@ -2430,7 +2845,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000043",
+    "undo": "01K00000000000000000000046",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -2445,9 +2860,9 @@
     "added": 0,
     "removed": 3,
     "setting": "promote_words",
-    "undone": "01K00000000000000000000043",
+    "undone": "01K00000000000000000000046",
     "edit": 2,
-    "undo": "01K00000000000000000000044",
+    "undo": "01K00000000000000000000047",
     "warnings": []
   },
   "words_refused": {
@@ -2472,7 +2887,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000045",
+    "run_id": "01K00000000000000000000048",
     "warnings": []
   },
   "tenant_refused": {
@@ -2490,7 +2905,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000046",
+    "run_id": "01K00000000000000000000049",
     "warnings": []
   },
   "tenant_command": {

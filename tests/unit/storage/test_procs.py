@@ -16,6 +16,7 @@ import platform
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -159,6 +160,16 @@ def _handles() -> int:
     return count.value
 
 
+def _keeps_no_handle(work: Callable[[], None]) -> None:
+    """`work` lets go of every handle it opens. The test run's own threads open a few meanwhile,
+    so the count may grow: by fewer than one each time."""
+    work()  # what the first use of it loads stays
+    before = _handles()
+    for _ in range(5):
+        work()
+    assert _handles() < before + 5
+
+
 @windows
 @pytest.mark.parametrize(
     ("call", "outlive_main"),
@@ -187,11 +198,7 @@ def test_a_start_windows_refuses_is_an_oserror_and_leaves_nothing(
 
     others = set(started_by(os.getpid()))  # an earlier test's may still end
     _refused(monkeypatch, call, 1455)  # ERROR_COMMITMENT_LIMIT: no memory left
-    refused()
-    before = _handles()
-    for _ in range(3):
-        refused()
-    assert _handles() <= before
+    _keeps_no_handle(refused)
     assert set(started_by(os.getpid())) <= others  # one that had started was ended, and is gone
 
 
@@ -254,13 +261,8 @@ def test_starts_leave_no_handle_open(tmp_path):
         assert proc.wait(timeout=WAIT_S) == 0
         proc.close_pipes()
 
-    started(True)
-    started(False)
-    before = _handles()
-    for _ in range(5):
-        started(True)
-        started(False)
-    assert _handles() <= before  # fewer when a thread of an earlier test ended meanwhile
+    _keeps_no_handle(lambda: started(True))
+    _keeps_no_handle(lambda: started(False))
 
 
 @windows

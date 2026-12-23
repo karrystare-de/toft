@@ -12,6 +12,7 @@ import functools
 import http.client
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,7 @@ from toft import modules
 from toft.console.levels import passing, reader
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
+from toft.console.tidy import Tidy
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory
 from toft.core.ids import new_id
@@ -208,6 +210,26 @@ class Browser:
         return reply
 
 
+def until(true: Callable[[], object]) -> None:
+    """Wait for `true` to say so."""
+    by = time.monotonic() + START_S
+    while not true():
+        assert time.monotonic() < by, "it did not come to be"
+        time.sleep(0.01)
+
+
+type Tells = Callable[[str, Issue], None]
+
+
+def _tidy(tidies: bool | Tells, open_commands, open_reader, open_session) -> Tidy | None:
+    """What the console does by itself as it starts, for a test that asks for it: it opens
+    sessions of its own, which no other test counts on."""
+    if tidies is False:
+        return None
+    tell = (lambda level, issue: None) if tidies is True else tidies
+    return Tidy(open_commands, open_reader, open_session, tell)
+
+
 @contextlib.contextmanager
 def running(console: Console) -> Iterator[Callable[[], None]]:
     """`console` serving, in a thread; stopped after the block, or by what this gives."""
@@ -278,6 +300,8 @@ def start() -> Iterator[Callable[..., Setup]]:
             limits: Limits | None = None,
             enter: bool = True,
             open_session: Callable[[str], Any] | None = None,
+            tidies: bool | Tells = False,
+            tells: Callable[[str, str, Issue], None] = lambda level, id_, why: None,
             **fields: Any,
         ) -> Setup:
             opened: list[FakeSession] = []
@@ -287,13 +311,18 @@ def start() -> Iterator[Callable[..., Setup]]:
                 return opened[-1]
 
             commands = FakeSession("", {"tenant.list": tenants})
+            openers = {
+                "open_session": open_session or open_fake,
+                "open_reader": fields.pop("open_reader", open_session or open_fake),
+                "open_commands": lambda: commands,
+            }
             console = Console(
-                open_session=open_session or open_fake,
-                open_reader=fields.pop("open_reader", open_session or open_fake),
+                **openers,
                 open_passing=fields.pop("open_passing", open_session or open_fake),
-                open_commands=lambda: commands,
+                tidy=_tidy(tidies, **openers),
                 pages=fields.pop("pages", PAGES),
                 limits=limits or Limits(),
+                unkept=tells,
                 **fields,
             )
             stop = running_now.enter_context(running(console))
@@ -311,14 +340,19 @@ def start() -> Iterator[Callable[..., Setup]]:
 @contextlib.contextmanager
 def over_own_sessions(
     open_session: Callable[[str], Session] = lambda level: Session(level, opened_by="console"),
+    tidies: bool | Tells = False,
     **fields: Any,
 ) -> Iterator[Browser]:
     """A browser in a console over toft's own sessions."""
+    openers = {
+        "open_session": open_session,
+        "open_reader": lambda level: reader(level, None),
+        "open_commands": lambda: TenantCommands(opened_by="console"),
+    }
     console = Console(
-        open_session=open_session,
-        open_reader=lambda level: reader(level, None),
+        **openers,
         open_passing=lambda level: passing(level, None),
-        open_commands=lambda: TenantCommands(opened_by="console"),
+        tidy=_tidy(tidies, **openers),
         pages=PAGES,
         **fields,
     )

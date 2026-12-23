@@ -60,4 +60,17 @@ describe('keys', () => {
     expect(shownKeys('Ctrl+Shift+Space')).toEqual(['Ctrl', 'Shift', 'Space'])
     expect(shownKeys('Escape')).toEqual(['Esc'])
   })
+  it('knows a field in a tree of its own, and leaves it what it did itself', () => {
+    const [letter, escape] = [vi.fn(), vi.fn()]
+    on('F', letter)
+    on('Escape', escape)
+    const host = document.body.appendChild(document.createElement('div'))
+    const field = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('textarea'))
+    expect(press({ key: 'f', code: 'KeyF', on: field, composed: true }).defaultPrevented).toBe(false)
+    field.addEventListener('keydown', (event) => event.preventDefault(), { once: true }) // its search closes
+    press({ key: 'Escape', code: 'Escape', on: field, composed: true })
+    expect([letter.mock.calls.length, escape.mock.calls.length]).toEqual([0, 0])
+    press({ key: 'Escape', code: 'Escape', on: field, composed: true })
+    expect(escape).toHaveBeenCalledTimes(1)
+  })
 })

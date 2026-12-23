@@ -106,7 +106,7 @@ export function useKey(
 }
 
 function pressed(event: KeyboardEvent): void {
-  if (event.isComposing) return
+  if (event.isComposing || event.defaultPrevented) return // what has the focus took it
   const above = (one: Bound) => (one.view ?? SHELL).above
   const under = modals.at(-1)?.above ?? 0
   const able = bound.filter((one) =>
@@ -115,7 +115,7 @@ function pressed(event: KeyboardEvent): void {
   if (!first) return
   const found = others.reduce((top, one) => (above(one) >= above(top) ? one : top), first)
   const plain = !event.altKey && !event.ctrlKey && !event.metaKey
-  if (plain && event.key !== 'Escape' && isTakenBy(event.target, event.key, found)) return
+  if (plain && event.key !== 'Escape' && isTakenBy(event.composedPath()[0], event.key, found)) return
   event.preventDefault()
   if (!event.repeat) found.run()
 }
@@ -134,8 +134,8 @@ function matches(event: KeyboardEvent, keys: string): boolean {
 }
 
 /** Whether a plain key belongs to what has the focus: a letter to the field it is typed in,
- * Enter to another button or link. */
-function isTakenBy(target: EventTarget | null, key: string, found: Bound): boolean {
+ * Enter to another button or link. A field may be in a tree of its own, as the editor is. */
+function isTakenBy(target: EventTarget | undefined, key: string, found: Bound): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (key === 'Enter') return target !== found.button?.() && !!target.closest('button, a, summary')
   return target.isContentEditable || !!target.closest('input:not([type=radio], [type=checkbox]), textarea, select')
