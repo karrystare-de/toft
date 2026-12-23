@@ -11,7 +11,7 @@ open, and leaves no trace of the tenant. The `tenants` module owns it through a
 presets, 72 The query plugin, 82 Pipeline: the catalog, 94 Tenant settings
 and the Tenants screen
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Promote", "Personal, tenant and global", "Tenants", "Tests", "Screens", "Console
 QoL"
