@@ -19,7 +19,7 @@ from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, Key, key_of
-from toft_dataset.handlers import DatasetHandler, Locating, delta_engine
+from toft_dataset.handlers import DatasetHandler, Locating, Reading, delta_engine
 from toft_dataset.params import DropParams, RestoreParams, TablesParams
 
 TRASH_LIST = "toft storage trash-list"
@@ -55,6 +55,7 @@ class Tables(DatasetHandler):
     name = "dataset.tables"
     params_cls = TablesParams
     safety_tier = "S0"
+    reads_only = True
     # no history_keys: the report is the list, never stored; history keeps the params (the
     # lake) and the count (the `tables` metric)
     tables = {
@@ -65,7 +66,7 @@ class Tables(DatasetHandler):
 
     def on_handle(self, request: Request) -> Outcome:
         p: TablesParams = request.params
-        ask = Locating(self.context)
+        ask = Reading(self.context)
         lakes: Sequence[Mapping[str, Any]] = refs.lakes(ask)
         if p.lake is not None:
             lakes = [refs.find_lake(lakes, p.lake)]

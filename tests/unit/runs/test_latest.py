@@ -123,3 +123,18 @@ def test_of_two_operations_runs_the_newest_is_given_whichever_is_named_first(s):
     for operations in (["probe.fail", "probe.boom"], ["probe.boom", "probe.fail"]):
         report = ok(s.read("runs.latest", operations=operations, key="text", param="text"))
         assert [row["run_id"] for row in report["by_param"]] == [newest.run_id]
+
+
+def test_dry_runs_are_left_out_when_asked(s):
+    """A page that says how a table's last write went means one that was meant to write."""
+    meant = s.dispatch("probe.ok", text="a")
+    tried = s.dispatch("probe.ok", text="a", dry_run=True)
+    s.dispatch("probe.ok", text="b", dry_run=True)
+    failed = s.dispatch("probe.fail", text="a", token="x")
+    s.dispatch("probe.fail", text="a", token="x", dry_run=True)
+    params = {"operations": ["probe.ok", "probe.fail"], "key": "text", "param": "text"}
+    every = ok(s.read("runs.latest", **params))
+    assert {row["value"]: row["run_id"] for row in every["latest"]}["a"] == tried.run_id
+    report = ok(s.read("runs.latest", **params, dry_runs=False))
+    assert [(row["value"], row["run_id"]) for row in report["latest"]] == [("a", meant.run_id)]
+    assert [row["run_id"] for row in report["by_param"]] == [failed.run_id]

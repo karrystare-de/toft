@@ -24,7 +24,7 @@ from toft.core.redact import holds_unmistakable_credential
 from toft.dispatch import Handler, Outcome, Request
 from toft_dataset import locking, refs
 from toft_dataset.catalog import Change, DatasetCatalog, Key, contract_unreadable, key_of
-from toft_dataset.handlers import DatasetHandler, Locating
+from toft_dataset.handlers import DatasetHandler, Locating, delta_engine
 from toft_dataset.params import AnnotateParams, ContractParams, ContractRulesParams
 from toft_dataset.rulesets import (
     MAX_RULES_BYTES,
@@ -97,8 +97,10 @@ class Contract(DatasetHandler):
         lakes[found.ref.name] = found.lake_id  # for a rule that names the table itself
         with locking.changing(found):  # no write goes on under the rules it replaces
             refs.require_table(found)  # a drop may have ended since
+            version = delta_engine().newest_version(found)  # by its log's names: none is opened
             with DatasetCatalog.for_tenant(self.context.tenant) as cat:
-                change = cat.set_rules(key_of(found), rules, _now(), lakes=lakes)
+                key, now = key_of(found), _now()
+                change = cat.set_rules(key, rules, now, lakes=lakes, version=version)
         return Outcome(
             report={
                 "table": found.ref.name,
@@ -171,8 +173,8 @@ class ContractRules(DatasetHandler):
         if entry is not None and entry.unreadable is not None:  # no write goes on unchecked
             raise contract_unreadable(ref.name)
         if entry is None or entry.rules is None:
-            return Outcome(report={"rules": [], "lakes": {}}, metrics={"rules": 0})
-        report = {"rules": entry.rules, "lakes": entry.lakes}
+            return Outcome(report={"rules": [], "lakes": {}, "id": None}, metrics={"rules": 0})
+        report = {"rules": entry.rules, "lakes": entry.lakes, "id": entry.contract_id}
         return Outcome(report=report, metrics={"rules": len(entry.rules)})
 
 

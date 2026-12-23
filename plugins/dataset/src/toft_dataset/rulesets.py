@@ -142,10 +142,12 @@ def given_rules(
 class Tested:
     """The rules a write or a check tests a table by (a contract's: none when the table has no
     contract), and where each relationship rule's other table is, by the rule's `to` (None: a
-    warn-level rule's that is not there, so the rule cannot run)."""
+    warn-level rule's that is not there, so the rule cannot run). `contract_id`: the
+    contract's, when they are one."""
 
     rules: list[dict[str, Any]]
     targets: Mapping[str, refs.Located | None]
+    contract_id: str | None = None
 
     @property
     def levels(self) -> list[Classification]:
@@ -162,7 +164,8 @@ def contract_of(
     CONTRACT_UNREADABLE when what is stored is damaged, so no write goes on unchecked."""
     asked = ask("dataset.contract_rules", table=ref.name, lake_id=lake_id, stamp=stamp)
     rules = list(asked["rules"])
-    return Tested(rules, contract_targets(ask, ref, lake_id, rules, asked["lakes"]))
+    targets = contract_targets(ask, ref, lake_id, rules, asked["lakes"])
+    return Tested(rules, targets, asked["id"])
 
 
 def relationship_targets(

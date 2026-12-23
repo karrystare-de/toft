@@ -20,6 +20,7 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 | `dataset.contract_rules` | main | S0 | Read a lake table's contract rules, for a write or a check (none when it has none). |
 | `dataset.doctor` | main | S0 | Test the lakes: their folders, notes and contracts, and lake_table artifacts. |
 | `dataset.drop` | main | S1 | Drop a lake table: move its folder, every version, to the trash and archive its artifact. |
+| `dataset.facts` | main | S0 | Tell of lake tables what a list of them shows, a part at a time. |
 | `dataset.fetch_all` | main | S0 | Fetch every row as one table, up to `max_rows`. |
 | `dataset.fetch_many` | main | S0 | Open a cursor and fetch its first `size` rows; use it from one thread for the rest. |
 | `dataset.fetch_one` | main | S0 | Fetch the first row as a one-row table, then close the source. |
@@ -79,7 +80,7 @@ the write runs in the job's runtime, as a child its plan granted:
 toft dataset fetch-all sales.raw --to sales.orders
 toft dataset fetch-all sales.changes --to sales.orders --mode merge --keys id
 toft dataset tables --lake sales
-toft dataset show sales.orders            # version, rows, columns, level, note, contract
+toft dataset show sales.orders            # version, who wrote it, rows, columns, note, contract
 toft dataset history sales.orders         # each commit with the run that made it
 toft dataset drop sales.orders            # to the trash; prints its restore command
 toft dataset restore TRASH_ID
@@ -408,7 +409,9 @@ that column). A table whose files can't be read is `TABLE_UNREADABLE`, and named
 ### Notes and contracts
 
 A **note** says what a table is; a **contract** is the rules every write to it must keep, the
-same rules as `check`'s. `toft dataset show` says both.
+same rules as `check`'s. `toft dataset show` says both, and whether the write that made the
+newest version tested its rows by the contract the table has now (`tested`): not one that was set
+since, and not a version another tool made. `toft dataset check` then tests them.
 
 ```sh
 toft dataset annotate sales.orders "The web shop's orders, loaded nightly."

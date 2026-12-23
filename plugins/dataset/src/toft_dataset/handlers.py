@@ -29,7 +29,7 @@ from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import shared_file
 from toft_dataset import locking, refs
-from toft_dataset.catalog import DatasetCatalog, contract_unreadable, key_of
+from toft_dataset.catalog import NO_ENTRY, DatasetCatalog, contract_unreadable, key_of, mark_of
 from toft_dataset.params import (
     HistoryParams,
     RowsParams,
@@ -79,6 +79,16 @@ class Locating(Asking):
     def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
         found = self._context.dispatch("storage.path", scope=scope, relative=relative, write=write)
         return found.value
+
+
+class Reading(Locating):
+    """`Locating` for an operation that only reads (`reads_only`): what it asks leaves no run
+    where the call itself leaves none, so a page may ask for it."""
+
+    def path(self, scope: str, relative: str = "", *, write: bool = False) -> ScopedPath:
+        if write:
+            return super().path(scope, relative, write=True)
+        return self._context.dispatch("storage.read_path", scope=scope, relative=relative).value
 
 
 class Planning:
@@ -702,28 +712,34 @@ def _target(params: WriteParams) -> refs.TableRef:
 
 
 class Show(DatasetHandler):
-    """Show a lake table: version, rows, files, columns, level, artifact, note and contract."""
+    """Show a lake table: version, rows, files, columns, level, artifact, note and contract.
+
+    `at`, `operation` and `run_id` say when the version was made, how, and by which toft run
+    (none: another tool made it, or the log no longer says). A contract's `tested` says whether
+    the write that made it tested its rows by the contract the table has now."""
 
     name = "dataset.show"
     params_cls = TableParams
+    reads_only = True
     history_keys = ("table", "version", "rows")
     tables = {"columns": {"name": str, "type": str}}  # a notebook's to_arrow(), typed
 
     def on_handle(self, request: Request) -> Outcome:
-        ask = Locating(self.context)
+        ask = Reading(self.context)
         found = refs.find_table(ask, refs.parse_table(request.params.table))
+        stamp = delta_engine().stamp(found)  # first: a write from here on makes another
         facts = delta_engine().describe(found)
         catalog = DatasetCatalog.existing(self.context.tenant)
         entry = None
         if catalog is not None:
             with catalog:
                 entry = catalog.entry(key_of(found))
-        rules = [] if entry is None or entry.rules is None else entry.rules
-        contract: dict[str, Any] = {"count": len(rules), "rules": rules}
+        contract = (entry or NO_ENTRY).told(facts)
         warnings: tuple[Issue, ...] = ()
-        if entry is not None and entry.unreadable is not None:  # and how to put it right
-            contract = {"unreadable": True}
+        if contract.get("unreadable"):  # and how to put it right
             warnings = (Issue.from_error(contract_unreadable(found.ref.name)),)
+        else:
+            contract["rules"] = [] if entry is None or entry.rules is None else entry.rules
         return Outcome(
             report={
                 "table": found.ref.name,
@@ -734,6 +750,7 @@ class Show(DatasetHandler):
                 "artifact_id": refs.artifact_id(ask, found.ref),
                 "note": None if entry is None else entry.note,
                 "contract": contract,
+                "mark": mark_of(stamp, entry),
             },
             warnings=warnings,
         )
@@ -744,6 +761,7 @@ class History(DatasetHandler):
 
     name = "dataset.history"
     params_cls = HistoryParams
+    reads_only = True
     history_keys = ("table",)
     tables = {"versions": {"version": int, "at": str, "operation": str, "rows": int, "run_id": str}}
 
@@ -758,7 +776,7 @@ class History(DatasetHandler):
             )
         ref = refs.parse_table(p.table)
         refs.no_version(ref, "history lists every version of the table")
-        found = refs.find_table(Locating(self.context), ref)
+        found = refs.find_table(Reading(self.context), ref)
         versions = delta_engine().history(found, p.limit)
         return Outcome(
             report={"table": found.ref.name, "versions": versions},

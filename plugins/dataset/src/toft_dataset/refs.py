@@ -18,7 +18,7 @@ from typing import Any, NamedTuple, Protocol
 from toft.core.classification import Classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.names import RESERVED_TEXT, TENANT_NAME_RULE, is_reserved
-from toft.core.scoped_paths import ScopedPath
+from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 
 DELTA_LOG = "_delta_log"
@@ -189,15 +189,16 @@ def visible_lakes(ask: Locator) -> list[VisibleLake]:
     """The active lakes with their folders: one `storage.list(kind="lake")` and one read
     `storage.path` per lake. The plan and the runtime make the same calls; no scratch
     database, nothing kept between calls."""
-    return [_with_folder(ask, row) for row in active_lakes(ask)]
+    return [with_folder(ask, row) for row in active_lakes(ask)]
 
 
 def visible_lake(ask: Locator, alias: str) -> VisibleLake:
     """The lake `alias` with its folder; LAKE_NOT_FOUND when there is none."""
-    return _with_folder(ask, find_lake(lakes(ask), alias))
+    return with_folder(ask, find_lake(lakes(ask), alias))
 
 
-def _with_folder(ask: Locator, row: Mapping[str, Any]) -> VisibleLake:
+def with_folder(ask: Locator, row: Mapping[str, Any]) -> VisibleLake:
+    """The lake of a `storage.list` row, with its folder."""
     return VisibleLake(str(row["alias"]), _lake(row), ask.path(str(row["name"])))
 
 
@@ -237,13 +238,14 @@ def entries(lake_root: ScopedPath) -> list[Entry]:
     """What the lake's folder holds, by name, each judged on its own: one bad entry hides no
     other. An OSError when the folder itself can't be listed. The listing and one look inside
     a folder settle nearly all; a scoped path's checks (`is_table`), which resolve the whole
-    path each time, are kept for a link, an odd name and a damaged one: a lake may hold
-    thousands of tables."""
-    with os.scandir(lake_root.os_path_to_read()) as found:
-        return [_entry(lake_root, e) for e in sorted(found, key=lambda e: e.name)]
+    path each time (1 ms a table), are kept for a link, an odd name and a damaged one: a lake
+    may hold thousands of tables."""
+    root = lake_root.os_path_to_read()
+    with os.scandir(root) as found:
+        return [_entry(lake_root, root, e) for e in sorted(found, key=lambda e: e.name)]
 
 
-def _entry(lake_root: ScopedPath, entry: os.DirEntry[str]) -> Entry:
+def _entry(lake_root: ScopedPath, root: ReadOnlyPath, entry: os.DirEntry[str]) -> Entry:
     name = entry.name
     linked = entry.is_symlink() or entry.is_junction()
     folder = not linked and entry.is_dir(follow_symlinks=False)
@@ -251,20 +253,21 @@ def _entry(lake_root: ScopedPath, entry: os.DirEntry[str]) -> Entry:
         return Entry(name, folder, False)
     try:
         path = lake_root / name
-        plain = _plainly_a_table(path) if folder else None
+        plain = _plainly_a_table(root / name) if folder else None
         return Entry(name, folder, is_table(path) if plain is None else plain)
     except (HandlerError, OSError) as exc:
         return Entry(name, folder, False, exc)
 
 
-def _plainly_a_table(path: ScopedPath) -> bool | None:
+def _plainly_a_table(folder: ReadOnlyPath) -> bool | None:
     """Whether a folder that is no link holds a Delta log; None when `is_table` must say, as
-    the log is a link itself or the name is no table's."""
+    the log is a link itself or the name is no table's. `folder` was just listed in the lake's
+    real folder: it is looked at, and nothing in it is opened."""
     try:
-        log = os.lstat((path / DELTA_LOG).os_path_itself())
+        log = (folder / DELTA_LOG).lstat()
     except (FileNotFoundError, NotADirectoryError):
         return False
-    if not is_table_name(path.name) or getattr(log, "st_reparse_tag", 0):
+    if not is_table_name(folder.name) or getattr(log, "st_reparse_tag", 0):
         return None
     return True if stat.S_ISDIR(log.st_mode) else None
 

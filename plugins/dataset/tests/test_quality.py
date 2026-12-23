@@ -619,6 +619,25 @@ def test_a_failed_check_keeps_no_value_in_run_history(t):
     assert runs.report["runs"] and SENTINEL not in as_json(runs)
 
 
+def test_run_history_keeps_which_contract_a_check_was_of_and_at_which_version(t):
+    """It is how a page that shows the table finds the newest check of what it shows."""
+    few, many = {"type": "row_count", "min": 1}, {"type": "row_count", "min": 9}
+    trial = check(t, rules=[many])
+    assert trial.report["checked_as"] is None  # other rules than the table's own
+    for rule, passes in ((few, True), (many, False)):
+        ok(t.dispatch("dataset.contract", table="sales.people", rules=[rule]))
+        now = ok(t.read("dataset.show", table="sales.people")).report["contract"]["checked_as"]
+        res = t.dispatch("dataset.check", table="sales.people")
+        assert (res.ok, res.report["checked_as"]) == (passes, now)
+        found = ok(t.read("runs.latest", operations=["dataset.check"], key="checked_as")).report
+        newest = found["latest"][0]
+        assert (newest["value"], newest["run_id"]) == (now, res.run_id)
+    ok(write(t, "sales.people", pa.concat_tables([people()] * 3), mode="overwrite"))
+    later = ok(t.read("dataset.show", table="sales.people")).report["contract"]["checked_as"]
+    contract_id = now.partition("@")[0]
+    assert (now, later) == (f"{contract_id}@0", f"{contract_id}@1")
+
+
 def test_run_history_keeps_each_rule_s_kind_column_and_level_not_what_it_binds(t):
     """Every bind value is dropped (the design): a rule's values, bounds, expression and SQL
     are kept as how many, never as given; and so is its name, which may hold one."""

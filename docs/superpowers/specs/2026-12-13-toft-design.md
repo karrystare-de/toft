@@ -3049,7 +3049,7 @@ to select which package to install")*.
 | Plugin | Features (dependencies) | Runs in a runtime | Runs in main | Catalog, scope | Artifact types |
 |---|---|---|---|---|---|
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
-| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
+| dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, facts, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
 | query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
@@ -3797,6 +3797,17 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   contract's `stamp` (see "Contracts") *(ticket 34's review)*.
 - `show` reads the note and the contract from the catalog itself, as it runs in main
   *(ticket 34: debox planned a hidden `entry` operation, which nothing needs here)*.
+- `facts(tables, marks=[])`: S0, hidden, reads only. What a list of tables shows of each: what
+  `show` does, with the columns' names alone, the note's first 300 characters and the number of
+  the contract's rules. It opens a table's log only when its `mark` is another than the one
+  given, stops after 0.3 s with what is `left` to ask for, and gives a table it can't tell of its
+  own error *(ticket 69)*.
+- **Which contract was checked.** A contract has an id of its own each time it is set, and keeps
+  the table's newest version then. So a read can say whether a write tested it (a run of toft's
+  made a later version), and `check`, when it checks the table's own contract, keeps
+  `checked_as` in run history (the contract's id and the version it read): the newest check of
+  what a table is now is found by it, and one of older rows or of other rules is not taken for
+  it *(ticket 69)*.
 - `drop(table, dry_run=False)`: waits for the table's writes and holds off new ones (see
   "Contracts"), then `storage.trash` as owner,
   then tags the
@@ -4168,7 +4179,11 @@ docs.
   and the `version` read, and `source_classification` gives them the lake's level.
   `dataset.show(table)` reports `table`, `lake`, `scope`, `version`, `rows`, `files`, `bytes`,
   `columns` (`name`, `type`), `level` and `artifact_id`, from the Delta log; it never reports
-  a file's minimum and maximum values. `dataset.history(table, limit=50)` reports `versions`
+  a file's minimum and maximum values. `rows` is null when a file's rows are not in the log.
+  It also says when, how and by which run the version was made (`at`, `operation`, `run_id`;
+  `outside` when its commit names no run of toft's), whether that write tested the contract the
+  table has now (`contract.tested`), and a `mark` that is another once the table, its note or
+  its contract is *(ticket 69)*. `dataset.history(table, limit=50)` reports `versions`
   (`version`, `at`, `operation`, `rows` written, `run_id`), newest first, never an operation's
   parameters, which can hold values.
 - **In core and storage.** `FetchHandler.source_classification(params)` sets the level of what

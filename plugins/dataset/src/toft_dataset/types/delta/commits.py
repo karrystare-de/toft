@@ -49,6 +49,37 @@ def newest(folder: ScopedPath) -> int:
     return max((int(commit[1]) for commit in found if commit), default=-1)
 
 
+def stamp(folder: ScopedPath) -> str:
+    """The table's newest version and when its entry was written, by the log's folder alone;
+    "" when it has none. A table made anew in another's place has another."""
+    try:
+        with os.scandir((folder / DELTA_LOG).os_path_to_read()) as listing:
+            commits = (entry for entry in listing if _COMMIT.fullmatch(entry.name))
+            newest = max(commits, key=lambda entry: entry.name, default=None)
+            if newest is None:
+                return ""
+            return f"{int(newest.name[:20])}.{newest.stat(follow_symlinks=False).st_mtime_ns}"
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+
+
+def info(folder: ScopedPath, version: int) -> dict[str, Any] | None:
+    """What the commit of `version` says of itself, which may be nothing; None when its log
+    entry is not there. A log that can't be read is an OSError or a ValueError."""
+    log = (folder / DELTA_LOG).os_path_to_read()
+    try:
+        (entry,) = log.glob(f"{version:020}.json")  # not by a path of its own: see `made_by`
+    except ValueError:
+        return None
+    with entry.open(encoding="utf-8") as lines:
+        for line in lines:
+            if '"commitInfo"' in line and isinstance(said := json.loads(line), dict):
+                found = said.get("commitInfo")
+                if isinstance(found, dict):
+                    return found
+    return {}
+
+
 def has_none(folder: ScopedPath) -> bool:
     """Whether the table's log names no version, as a first write that was killed leaves it."""
     names = [path.name for path in (folder / DELTA_LOG).iterdir()]

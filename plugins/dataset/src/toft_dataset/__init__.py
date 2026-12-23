@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
 from toft.dispatch.fetch import LAKE_TABLE
-from toft_dataset import contracts, doctor, handlers, manage, quality
+from toft_dataset import contracts, doctor, facts, handlers, manage, quality
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.facade import DatasetFacade
 
@@ -18,6 +18,7 @@ MODULE = ModuleSpec(
     (
         *handlers.HANDLERS,
         *manage.HANDLERS,
+        *facts.HANDLERS,
         *quality.HANDLERS,
         *contracts.HANDLERS,
         *doctor.HANDLERS,

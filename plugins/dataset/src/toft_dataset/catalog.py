@@ -9,6 +9,7 @@ note nor a contract is removed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ from typing import Any, NamedTuple
 from toft.core import rules as core_rules
 from toft.core.catalog import Catalog, Row
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import new_id
 from toft_dataset.refs import Located
 
 MIGRATIONS = (
@@ -53,13 +55,52 @@ class Entry:
     """A table's note and its contract's rules (None when it has none, or when they can't be
     read: `unreadable` then says why, by the error's type or code only). `lakes`: the lake of
     each table its relationship rules name (`alias.table`) when it was set, by its scope id,
-    as the alias may be another lake's since."""
+    as the alias may be another lake's since. `contract_id` is another each time a contract is
+    set, and `set_at` the table's newest version then: later ones were written under it.
+    `digest` is another when the note or the stored contract is."""
 
     note: str | None
     rules: list[dict[str, Any]] | None
     updated_at: str
     unreadable: str | None = None
     lakes: dict[str, str] = field(default_factory=dict)
+    contract_id: str | None = None
+    set_at: int | None = None
+    digest: str = ""
+
+    def told(self, made: Mapping[str, Any]) -> dict[str, Any]:
+        """What a read of the version `made` (as `tables.describe` tells it) says of the
+        contract: how many rules, `checked_as` (what a `dataset.check` of this contract at this
+        version keeps in run history), and `tested`: whether the write that made the version
+        tested its rows by it, as every write of toft's does."""
+        if self.unreadable is not None:
+            return {"unreadable": True}
+        if self.rules is None:
+            return {"count": 0}
+        if made["run_id"] is None:  # nobody tested what another tool wrote
+            tested = False
+        elif self.set_at is None:  # set before a contract kept that
+            tested = (made["at"] or "") > self.updated_at
+        else:
+            tested = made["version"] > self.set_at
+        return {
+            "count": len(self.rules),
+            "checked_as": checked_as(self.contract_id, made["version"]),
+            "tested": tested,
+        }
+
+
+NO_ENTRY = Entry(None, None, "")
+
+
+def checked_as(contract_id: str | None, version: int) -> str | None:
+    """A contract at a version of its table, as `dataset.check` keeps it in run history."""
+    return None if contract_id is None else f"{contract_id}@{version}"
+
+
+def mark_of(stamp: str, entry: Entry | None) -> str:
+    """What is another once the table (its log's `stamp`), its note or its contract is."""
+    return f"{stamp}.{entry.digest}" if entry is not None else stamp
 
 
 @dataclass(frozen=True)
@@ -113,10 +154,13 @@ class DatasetCatalog(Catalog):
         now: str,
         *,
         lakes: Mapping[str, str] | None = None,
+        version: int | None = None,
     ) -> Change:
         """Replace the table's contract (None removes it) and the `lakes` its rules name, a
-        damaged one too: that is how it is put right. Its note stays."""
-        kept = None if rules is None else json.dumps({"rules": rules, "lakes": dict(lakes or {})})
+        damaged one too: that is how it is put right. Its note stays. `version`: the table's
+        newest one, which no write has tested by these rules."""
+        contract = {"id": new_id(), "set_at": version, "lakes": dict(lakes or {}), "rules": rules}
+        kept = None if rules is None else json.dumps(contract)
         with self.transaction():
             row = self._live(key)
             note = None if row is None else row["note"]
@@ -170,18 +214,28 @@ def _read(row: Row) -> Entry:
     other text (not JSON, `null`, a rule no contract keeps) is `unreadable`, never no
     contract. A lake that is missing from `lakes` is no lake's: its rule finds no table."""
     note, stored, at = row["note"], row["rules_json"], row["updated_at"]
+    digest = hashlib.sha256(json.dumps([note, stored]).encode()).hexdigest()[:16]
     if stored is None:
-        return Entry(note, None, at)
+        return Entry(note, None, at, digest=digest)
     try:
         kept = json.loads(stored)
         kept = kept if isinstance(kept, dict) else {}  # what holds no rules: INVALID_RULES
         rules = core_rules.load_rules(kept.get("rules"), stored=True)
-        lakes = kept.get("lakes")
-        return Entry(note, rules, at, lakes=lakes if isinstance(lakes, dict) else {})
+        lakes, contract_id, version = kept.get("lakes"), kept.get("id"), kept.get("set_at")
+        return Entry(
+            note,
+            rules,
+            at,
+            lakes=lakes if isinstance(lakes, dict) else {},
+            # one set before a contract had an id goes by when its entry was last changed
+            contract_id=contract_id if isinstance(contract_id, str) else at,
+            set_at=version if isinstance(version, int) else None,
+            digest=digest,
+        )
     except ValueError as exc:  # not JSON
-        return Entry(note, None, at, type(exc).__name__)
+        return Entry(note, None, at, type(exc).__name__, digest=digest)
     except HandlerError as exc:  # rules no contract keeps
-        return Entry(note, None, at, exc.code)
+        return Entry(note, None, at, exc.code, digest=digest)
 
 
 def contract_unreadable(table: str) -> HandlerError:

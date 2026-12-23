@@ -30,6 +30,10 @@ class LatestParams(Params):
         default=None,
         metadata={"help": "The param that tells a run that kept nothing under the key."},
     )
+    dry_runs: bool = field(
+        default=True,
+        metadata={"help": "False leaves out the runs that were called with `dry_run`."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -80,8 +84,9 @@ def _newest(cat: RunCatalog, operation: str, p: LatestParams) -> Iterator[tuple[
         "SELECT kept, CASE WHEN kept IS NULL THEN CAST(json_extract(params_json, ?) AS TEXT) END"
         " AS given, max(id) AS id FROM (SELECT id, params_json, CAST(CASE WHEN"
         " json_valid(result_json) THEN json_extract(result_json, ?) END AS TEXT) AS kept"
-        " FROM runs WHERE operation = ? ORDER BY id DESC LIMIT ?) GROUP BY 1, 2",
-        (f"$.{p.param or p.key}", f"$.report.{p.key}", operation, LOOKED_AT),
+        " FROM runs WHERE operation = ? ORDER BY id DESC LIMIT ?)"
+        " WHERE ? OR json_extract(params_json, '$.dry_run') IS NOT 1 GROUP BY 1, 2",
+        (f"$.{p.param or p.key}", f"$.report.{p.key}", operation, LOOKED_AT, p.dry_runs),
     )
     return ((row["kept"], row["given"] if p.param else None, row["id"]) for row in rows)
 

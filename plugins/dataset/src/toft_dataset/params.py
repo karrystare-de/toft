@@ -42,6 +42,18 @@ class TableParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class FactsParams(Params):
+    tables: list[str] = field(metadata={"help": "Lake tables, each as alias.table."})
+    marks: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "The `mark` you have of each, in the same order: one that is still its is "
+            "told to be the same, and is not opened."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class RowsParams(Params):
     """What the fetch verbs read: one lake table, at its latest version or at `@N`, or one
     SELECT over every active lake's tables. Exactly one of the two, refused otherwise as the

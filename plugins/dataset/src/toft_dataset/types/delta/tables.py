@@ -460,22 +460,49 @@ def _parts(dataset: pads.FileSystemDataset) -> Iterator[pads.FileSystemDataset]:
         yield part(files)
 
 
+def stamp(found: Located) -> str:
+    """What is another once the table is written, or made anew in its place (`commits.stamp`)."""
+    try:
+        return commits.stamp(found.path)
+    except OSError as exc:
+        raise damage.why_unopened(found, exc) from None
+
+
 def describe(found: Located) -> dict[str, Any]:
-    """Version, rows, files, bytes and columns, from the Delta log (no data file is read).
-    The add actions also hold each file's min and max values: never report those."""
+    """Version, rows, files, bytes and columns, from the Delta log (no data file is read), and
+    what the version's commit says of itself. `rows` is None when a file's rows are not in the
+    log, as another tool may leave them out. The add actions also hold each file's min and max
+    values: never report those."""
     import pyarrow as pa
     import pyarrow.compute as pc
 
     table = open_table(found)
     files = pa.table(table.get_add_actions(flatten=True))
     schema = _schema(table)
+    counts = files.column("num_records") if "num_records" in files.column_names else None
+    known = files.num_rows == 0 or (counts is not None and not counts.null_count)
     return {
         "version": table.version(),
-        "rows": int(pc.sum(files.column("num_records")).as_py() or 0),
+        **_commit(found, table),
+        "rows": (int(pc.sum(counts).as_py() or 0) if files.num_rows else 0) if known else None,
         "files": files.num_rows,
         "bytes": int(pc.sum(files.column("size_bytes")).as_py() or 0),
         "columns": [{"name": f.name, "type": str(f.type)} for f in schema],
     }
+
+
+def _commit(found: Located, table: Any) -> dict[str, Any]:
+    """When, how and by which run the version `table` is at was made. None of these when its
+    log entry was cleaned up, as a checkpoint keeps no commit; `outside`: it is there, and names
+    no run of toft's."""
+    version = table.version()
+    try:  # deltalake tells of the newest commits only, whichever version it opened
+        info = commits.info(found.path, version)
+    except (OSError, ValueError) as exc:
+        raise damage.why_unopened(found, exc) from None
+    made = _told_by({**(info or {}), "version": version})
+    told = {key: made[key] for key in ("at", "operation", "run_id")}
+    return {**told, "outside": info is not None and made["run_id"] is None}
 
 
 def history(found: Located, limit: int) -> list[dict[str, Any]]:

@@ -216,6 +216,8 @@ def test_show_says_a_table_s_note_and_contract_whatever_the_version(t):
     assert after["contract"] == {
         "count": 1,
         "rules": [{"type": "unique", "columns": ["id"], "level": "error"}],
+        "checked_as": after["contract"]["checked_as"],  # test_facts.py and test_jobs_quality.py
+        "tested": False,
     }
     assert shown(t, "sales.orders@0")["note"] == "The web shop's orders."  # every version's
 
