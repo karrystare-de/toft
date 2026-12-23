@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import shlex
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -316,6 +318,31 @@ def test_a_dry_run_is_shown_as_one_and_may_be_made_a_real_one(browser, s):
     assert SEEN[-1][1].dry_run is True
     ended(browser, begin(browser, f"runs/{run}/rerun", "k2", dry_run=None)["started"])
     assert SEEN[-1][1].dry_run is False
+
+
+def test_a_kept_value_the_operation_takes_no_longer_is_said_as_its_form_opens(browser, s):
+    first = ordered(s, count=3, if_exists="fail")
+    s.dispatch(
+        "runs.preset_save", name="pens", operation="shop.order", params={"name": "pens"}
+    ).raise_for_error()
+    with closing(sqlite3.connect(toft_home() / "tenants/acme/catalogs/runs.sqlite")) as con:
+        for table in ("runs", "presets"):
+            con.execute(
+                f"UPDATE {table} SET params_json = replace(params_json, '\"fail\"', '\"fial\"')"
+            )
+        con.commit()
+    for path in (f"runs/{first}/rerun", "presets/pens/run"):
+        form = got(browser, path)
+        assert form["values"]["if_exists"] == "fial"
+        (wrong,) = form["wrong"]
+        assert wrong["field"] == "if_exists" and "not one of its choices" in wrong["message"]
+        assert "Did you mean fail?" in wrong["hint"]
+        SEEN.clear()
+        assert begin(browser, path)["problems"][0]["field"] == "if_exists" and SEEN == []
+        begun = begin(browser, path, "k2", if_exists="fail")
+        assert ended(browser, begun["started"])["status"] == "success"
+    (listed,) = got(browser, "presets")["presets"]
+    assert listed["wrong"] == {"if_exists": "fial"}
 
 
 def test_a_preset_saved_again_while_its_form_was_open_is_not_run(browser, s):

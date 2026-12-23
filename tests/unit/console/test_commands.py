@@ -315,7 +315,7 @@ def test_a_value_of_any_json_is_typed_and_read_as_the_command_line_reads_it(type
         said = begin(browser, "lookups.set", "k1", asks, name="greeting", **typed).json()
         assert ended(browser, said["started"])["status"] == "success"
     with Session("acme") as s:
-        assert s.read("lookups.get", name="greeting").report["value"] == kept
+        assert s.dispatch("lookups.get", name="greeting").report["value"] == kept
 
 
 def test_a_value_is_read_as_the_command_lines_words(start):

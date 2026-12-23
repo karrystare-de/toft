@@ -66,7 +66,7 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
             ErrorCategory.NOT_FOUND,
             "UNKNOWN_OPERATION",
             "a level has no operation of that name",
-            f"{near} Pick one with Ctrl+K; toft --help lists every command.".lstrip(),
+            f"{near} Pick one in Tools, or with Ctrl+K.".lstrip(),
         )
     if (why := why_not(info)) is not None:
         group, _, verb = name.partition(".")

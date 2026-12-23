@@ -42,6 +42,8 @@ export interface Dropped { field: string; why: string; badge: string; left: stri
 export interface Made extends Form {
   values: Record<string, Value>
   again: Dropped[]
+  /** What is wrong with a value that it takes no longer. */
+  wrong: Problem[]
   /** Params the operation has gained since: they have their default. */
   added: string[]
   /** When the preset it shows was saved: one that was saved again since is not run by it. */

@@ -454,9 +454,9 @@ aside.commands { width: 280px; gap: 4px; }
 /* tools */
 .tool-search { flex: 1 1 320px; max-width: 620px; height: 40px; font-size: 14px; }
 .preset-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
-.preset-cards .card { gap: 6px; }
-.preset-cards .card > .row { margin-top: auto; flex-wrap: nowrap; }
-.preset-cards .named { flex-wrap: wrap; overflow-wrap: anywhere; }
+.preset { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; }
+.preset > .row { margin-top: auto; flex-wrap: nowrap; }
+.preset .named { flex-wrap: wrap; overflow-wrap: anywhere; }
 .lately .chip { max-width: 100%; }
 .dot:is(.ran-success) { background: var(--good); }
 .dot:is(.ran-failed) { background: var(--bad); }

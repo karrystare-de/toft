@@ -108,7 +108,8 @@ def preset_form(asked: Asked) -> Report:
 def _form(info: OperationInfo, kept: Report) -> Report:
     """The operation's form; `values`: each param that is kept and not its default, as the form
     types it; `again`: those to give again, why, and what is left of each; `added`: those the
-    operation has gained since; `saved_at`: when the preset it shows was saved."""
+    operation has gained since; `wrong`: what is wrong with a value it takes no longer;
+    `saved_at`: when the preset it shows was saved."""
     given = [f for f in describe(info.params_cls) if spell.said(f, kept["params"])]
     values = {f.name: typed(f, kept["params"][f.name]) for f in given}
     again = [_again(each) for each in kept["asks_for"]]
@@ -118,7 +119,13 @@ def _form(info: OperationInfo, kept: Report) -> Report:
     hidden = {one["field"] for one in again if one["why"] == Why.SECRET}
     for field in form["fields"]:  # a block with a secret in it is typed hidden as a whole
         field["secret"] = field["secret"] or field["name"] in hidden
-    made = {"values": values, "again": again, "added": kept["added"]}
+    given = {f.name: f for f in given}
+    wrong = [  # what the operation takes may have changed since the call was kept
+        problem_said(p, given[p.field], kept["params"][p.field])
+        for p in problems_in(info.params_cls, kept["params"])
+        if p.field in given
+    ]
+    made = {"values": values, "again": again, "added": kept["added"], "wrong": wrong}
     return {**form, **made, "saved_at": kept.get("saved_at")}
 
 

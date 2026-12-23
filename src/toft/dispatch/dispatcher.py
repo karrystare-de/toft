@@ -528,6 +528,10 @@ class Dispatcher:
         with self._lock:
             return [_operation_info(h) for _, h in sorted(self._ops.items())]
 
+    def operation(self, name: str) -> OperationInfo:
+        """The record of one operation; UNKNOWN_OPERATION, with a close name, for none."""
+        return _operation_info(self.handler_for(name))
+
     def executor_module(self) -> str | None:
         """The name of the module whose spec provides the executor, if any."""
         with self._lock:

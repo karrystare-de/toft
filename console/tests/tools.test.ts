@@ -219,6 +219,16 @@ describe('the presets to run', () => {
     expect(card(page, 'three').textContent).toContain('you give x, y and z')
     expect(card(page, 'half').textContent).toContain('not saved whole')
   })
+  it('with a value that is taken no longer say which', async () => {
+    const [one] = REAL.tools.presets.presets
+    const page = await list({ [`${LEVEL}/presets`]: { presets: [{ ...one, asks_for: ['text'], wrong: { kind: 'attic', tags: ['a', 'b'] } }] } })
+    expect(card(page, 'folders').textContent).toContain('you give text · kind: attic is taken no longer · tags: a, b is taken no longer')
+    expect(card(page, 'folders').textContent).toContain('Fill in…')
+    page.answers[`${LEVEL}/presets`] = { presets: [{ ...one, wrong: { kind: 'attic' } }] }
+    await later(6000)
+    expect(card(page, 'folders').textContent).not.toContain('needs nothing more')
+    expect(card(page, 'folders').textContent).toContain('Fill in…')
+  })
   it('of personal are copied from their card, which gives the focus back', async () => {
     const saved = { name: 'folders', id: 'P2', operation: 'storage.list', asks_for: [] }
     const page = await list({ [`${LEVEL}/presets/personal%3Afolders`]: { ...REAL.preset, name: 'personal:folders', description: 'Mine.' }, [`POST ${LEVEL}/presets`]: saved })

@@ -65,6 +65,8 @@ export interface PresetLine {
   tags: string[]
   /** What it asks for each time; null for one that can't run now. */
   asks_for: string[] | null
+  /** The params whose value the operation takes no longer, with that value. */
+  wrong: Record<string, unknown>
   /** Its last run at this level: none of personal's, seen from a tenant. */
   last_status: string | null
   last_run_at: string | null

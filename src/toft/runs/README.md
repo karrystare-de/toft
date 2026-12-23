@@ -42,6 +42,7 @@ stands in that tenant's history (see the tenants README); shell completion recor
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
 | `handed_by`, `handed_to` | A saved query's `fetch_many` is two runs, neither the other's child: `query.fetch_many`, which finds the SQL, and the `db.fetch_many` it opens, whose id is the cursor. Each names the other here, and the second is `about` what the first was asked for. |
 | `rerun_of` | The run whose call this one made again (`runs rerun`); empty for any other. |
+| `preset` | The id of the preset whose call it is (`runs preset_run`): `runs presets` says from it when each last ran. Empty for any other run, and for one older than this was kept. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
 | `opened_by`, `notebook` | What opened that session: `notebook`, `script`, `cli` or `console`; and a notebook's file name, never its folder. Empty for a run older than this was kept. |
 | `runtime` | The runtime it ran in; empty for a run in main. `runs show` and `runs list --wide` give it as `runs_in`, with `main` for main. |
@@ -138,6 +139,9 @@ operation's. In Python, a param of the call with the name of one of these goes i
   `INVALID_PARAMS`, an operation there is not gets the closest name. `@last` is saved as the name
   it stands for then. A preset of `runs.rerun` or `runs.preset_run` is refused: save the call
   itself.
+- **A saved value may stop being one the operation takes**: another toft has other choices. Then
+  `presets` has it under `wrong`, `preset_show` says what is taken now (`PRESET_VALUE_REFUSED`), and
+  the console shows it on its field. Another value for one run is enough; so is saving it again.
 - **It is an artifact** of the type `preset`: `artifacts find --type preset` and Ctrl+K have it, tags
   and links work on it, Tab completes its name, and `@last` is the last one. To take one away, archive
   it: `toft artifacts set_status ID archived` (`preset_show` gives the id); its name is free then.
@@ -235,7 +239,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.rerun RUN_ID` | its operation's | Makes a run's call again as a new run (see "Run it again"). `--confirm` says yes to what the call deletes, stops or replaces; the operation's own flags after RUN_ID give or change a param. |
 | `runs.preset_save NAME OPERATION` | S1 | Keeps a call under a name; the operation's own flags after OPERATION. `--description`, `--if-exists overwrite`. |
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
-| `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
+| `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now), each param whose saved value the operation takes no longer (`wrong`) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
 | `runs.latest(operations, key, param=None)` | S0, hidden | For each value that the runs of these operations kept under `key`, the newest of those runs, and the operation it is a child of: when each saved query last ran, in one read. With `param`, also the newest run of each value of that param among those that kept nothing under `key` (cancelled as they began, failed, or made by an older toft), apart in `by_param`. It looks at the newest 3,000 runs of each operation, so it takes under 0.1 s over 200,000; `since` says from when on that was, and is null when it was all of them. |
 | `runs.kept` | S0, hidden | What is kept of a run's or a preset's call, for a terminal or a form that asks for the rest; it holds what `runs show` does. With `operation` and `params`: what would be kept of a call that was not made. |
@@ -310,6 +314,7 @@ latest run ids and `@last-run`.
 | `PRESET_NOT_FOUND` | No preset has that name; the closest one is named. | `toft runs presets`. |
 | `PRESET_EXISTS` | The name is taken. | Another name, or `--if-exists overwrite`. |
 | `PRESET_CHANGED` | The preset was saved again after the time the call gave (`saved_at`), so it may make another call. | `toft runs preset_show NAME`, then run what it calls now; in the console, reload the page. |
+| `PRESET_VALUE_REFUSED` | A warning: a value the preset has is one its operation takes no longer. | What it takes now; give another with the run, or save the preset again. |
 | `PERSONAL_NOT_COPIED` | Personal's preset was run in a tenant. | Save it in the tenant first. |
 | `SECRET_IN_TEXT` | A preset's name or description holds a secret or a bound value of its call. | Leave it out. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |

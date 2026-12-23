@@ -30,7 +30,15 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.kept import CONFIRM, Kept, given_again, left_out, marks, other_types
-from toft.core.params import Params, parse, parse_part, sanitize, secret_values
+from toft.core.params import (
+    Params,
+    Problem,
+    parse,
+    parse_part,
+    problems_in,
+    sanitize,
+    secret_values,
+)
 from toft.core.personal import (
     PERSONAL,
     LevelName,
@@ -339,6 +347,7 @@ LINE = {
     "description": str,
     "tags": list,
     "asks_for": list,
+    "wrong": dict,
     "last_status": str,
     "last_run_at": str,
     "last_run": str,
@@ -467,23 +476,38 @@ class ListPresets(Handler):
                 "last_run_at": last.started_at if last is not None else None,
                 "last_run": last.id if last is not None else None,
             }
-            rows.append({**line(at), "asks_for": self._asks_for(at), **ran})
+            rows.append({**line(at), **self._takes(at), **ran})
         return Outcome(report={"presets": rows}, warnings=tuple(warnings))
 
-    def _asks_for(self, at: PresetAt) -> list[str] | None:
-        """The params it asks for each time; None for one that can't run now, whatever it is
-        given: `runs.preset_show` says why."""
+    def _takes(self, at: PresetAt) -> Report:
+        """What a run of it has to be given: the params it asks for each time (`asks_for`; None
+        for one that can't run now, whatever it is given: `runs.preset_show` says why), and those
+        whose value the operation takes no longer (`wrong`)."""
         if at.row is None:
-            return None
+            return {"asks_for": None, "wrong": {}}
         try:
-            return [each["field"] for each in asks_for(call_of(self.context, at))]
+            kept, wrong = call_of(self.context, at)
         except HandlerError:
-            return None
+            return {"asks_for": None, "wrong": {}}
+        return {"asks_for": [each["field"] for each in asks_for(kept)], "wrong": _values(wrong)}
 
 
-def call_of(context: HandlerContext, at: PresetAt) -> Kept:
-    """The call a preset makes, as its operation takes it now; what refuses it otherwise."""
-    return kept_params(refuse_operation(context, at.source.operation, at.source.what), at.source)
+def call_of(context: HandlerContext, at: PresetAt) -> tuple[Kept, dict[str, tuple[Any, Problem]]]:
+    """The call a preset makes, as its operation takes it now, and each value it takes no longer
+    (`kind: attic`), with what is wrong with it; what refuses the call otherwise."""
+    info = refuse_operation(context, at.source.operation, at.source.what)
+    kept = kept_params(info, at.source)
+    wrong = [p for p in problems_in(info.params_cls, kept.params) if p.field in kept.params]
+    return kept, {p.field: (kept.params[p.field], p) for p in wrong}
+
+
+def _short(value: Any) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 80 else f"{text[:80]}..."
+
+
+def _values(wrong: Mapping[str, tuple[Any, Problem]]) -> Report:
+    return {name: value for name, (value, _) in wrong.items()}
 
 
 def line(at: PresetAt) -> Report:
@@ -516,10 +540,22 @@ class PresetShow(Handler):
         shown = {**line(at), "params": at.params, **dry(at.params or {})}
         shown.pop("about")
         try:
-            shown["asks_for"] = asks_for(call_of(self.context, at))
+            kept, wrong = call_of(self.context, at)
         except HandlerError as exc:  # it can't run now; what it keeps is still worth showing
             return Outcome(report=shown, warnings=(Issue.from_error(exc),))
-        return Outcome(report=shown)
+        shown |= {"asks_for": asks_for(kept), "wrong": _values(wrong)}
+        name = at.artifact.name.shown
+        warnings = tuple(
+            Issue(
+                "PRESET_VALUE_REFUSED",
+                f"{at.source.what} has `{_short(value)}` for `{given}`, which "
+                f"{at.source.operation} takes no longer",
+                f"{problem.fix} Give another for one run: toft runs preset_run {name} "
+                f"--{given.replace('_', '-')} ...; or save the preset again.",
+            )
+            for given, (value, problem) in wrong.items()
+        )
+        return Outcome(report=shown, warnings=warnings)
 
 
 @dataclass(frozen=True, kw_only=True)

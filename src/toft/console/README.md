@@ -513,7 +513,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
 | `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. |
 | `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
-| `UNKNOWN_OPERATION` | Pick one in Tools, or with Ctrl+K. |
+| `UNKNOWN_OPERATION` | Pick one in Tools, or with Ctrl+K; the hint has the closest name. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
 | `CONSOLE_BUSY` | Other large texts are being read. The page sends its own again by itself. |
 | `HOLDS_LINK` | The document holds a link that lets a browser in here. Open that link, which uses it up, and then the document. |

@@ -17,6 +17,7 @@ from toft import modules
 from toft.artifacts.changes import Describe
 from toft.contracts import ErrorCategory
 from toft.core.errors import HandlerError
+from toft.dispatch import Dispatcher
 from toft.runs import catalog as runs_catalog
 from toft.runs.catalog import RunCatalog
 from toft.session import TenantCommands
@@ -400,12 +401,51 @@ def test_the_list_says_what_each_asks_for(home, s):
     ok(save(s, "whole"))
     ok(save(s, "login", "shop.sign_in", given={"user": "me"}))
     ok(save(s, "secret", given={"name": "pens", "token": MARK}))
+    every = {"name": "x", "count": 2, "note": "n", "sizes": [1], "login": {"user": "me"},
+             "file": os.path.abspath("orders.csv"), "dry_run": True}  # fmt: skip
+    ok(save(s, "every", given=every))
     assert {p["name"]: p["asks_for"] for p in listed(s)} == {
-        "whole": [], "login": ["password"], "secret": ["token"],
+        "whole": [], "login": ["password"], "secret": ["token"], "every": [],
     }  # fmt: skip
+    assert not any(p["wrong"] for p in listed(s))
     # one that can't run now is no reason to list none: preset_show says why
     edit(home, "UPDATE presets SET operation = 'shop.gone' WHERE operation = 'shop.sign_in'")
     assert {p["name"]: p["asks_for"] for p in listed(s)}["login"] is None
+
+
+def test_a_long_list_looks_no_longer_for_each_operation_than_a_short_one(s, monkeypatch):
+    """Each preset's operation was found in a list of them all, made anew each time: 500 presets
+    took 2 seconds."""
+    lists = []
+    made = Dispatcher.operations
+    monkeypatch.setattr(Dispatcher, "operations", lambda self: lists.append(1) or made(self))
+    counts = []
+    for many in (1, 12):
+        for at in range(many):
+            ok(save(s, f"p{at}", if_exists="overwrite"))
+        lists.clear()
+        assert len(listed(s)) == many
+        counts.append(len(lists))
+    assert counts[0] == counts[1] <= 1
+
+
+def test_a_value_the_operation_takes_no_longer_is_said_by_the_list_and_by_show(home, s):
+    ok(save(s))
+    ok(save(s, "whole", given={"name": "ink", "if_exists": "overwrite"}))
+    changed = """UPDATE presets SET params_json = replace(params_json, 'overwrite', 'attic')"""
+    edit(home, changed)
+    assert {p["name"]: p["wrong"] for p in listed(s)} == {
+        "pens": {}, "whole": {"if_exists": "attic"},
+    }  # fmt: skip
+    shown = s.dispatch("runs.preset_show", name="whole")
+    assert ok(shown)["wrong"] == {"if_exists": "attic"} and shown.report["asks_for"] == []
+    (warning,) = shown.warnings
+    assert warning.code == "PRESET_VALUE_REFUSED"
+    assert "`if_exists`" in warning.message and "`attic`" in warning.message
+    assert "fail" in warning.hint and "runs preset_run whole --if-exists" in warning.hint
+    # another value for one run is enough, as for any param
+    assert err(run(s, "whole")).code == "INVALID_PARAMS"
+    ok(run(s, "whole", params={"if_exists": "fail"}))
 
 
 def test_the_list_says_when_each_last_ran_and_how_it_went(s):

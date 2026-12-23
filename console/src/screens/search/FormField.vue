@@ -23,6 +23,8 @@ const box = useTemplateRef('box')
 const EMPTY = "''"
 const isEmpty = computed(() => !props.field.secret && texts.value.some((text) => [EMPTY, '""'].includes(text.trim())))
 const texts = computed(() => (Array.isArray(value.value) ? value.value : [value.value]))
+/** A kept value that is one of its choices no longer: it shows until another is picked. */
+const isLost = computed(() => props.field.kind === 'choice' && ![...props.field.choices, '', EMPTY].includes(String(value.value)))
 const long = ref(false) // a text that takes more than one line
 function set(at: number, text: string): void {
   value.value = Array.isArray(value.value) ? value.value.map((one, place) => (place === at ? text : one)) : text
@@ -99,6 +101,7 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
       <select v-if="field.kind === 'choice'" :id="`${id}-0`" :value="value" :aria-describedby="describedBy" :aria-invalid="!!problem" @change="value = ($event.target as HTMLSelectElement).value">
         <option value="">{{ field.default === null ? (field.required ? 'Pick one' : 'not given') : `${visible(field.default)} (default)` }}</option>
         <option v-for="choice in field.choices" :key="choice" :value="choice || EMPTY">{{ visible(choice) || 'an empty text' }}</option>
+        <option v-if="isLost" :value="value">{{ visible(String(value)) }} (taken no longer)</option>
       </select>
       <label v-else-if="field.kind === 'flag'" class="check">
         <input :id="`${id}-0`" type="checkbox" :checked="value !== ''" :aria-describedby="describedBy" @change="value = ($event.target as HTMLInputElement).checked ? 'yes' : ''">on

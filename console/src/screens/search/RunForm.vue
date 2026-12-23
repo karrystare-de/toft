@@ -12,7 +12,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
-import { visible } from '../../text'
+import { saidOf, visible } from '../../text'
 import { useKept } from '../../visits'
 import CallResult from './CallResult.vue'
 import {
@@ -86,10 +86,6 @@ const box = useTemplateRef('box')
 /** What is filled in under Options: it runs with the rest, so it is seen, or said while they are closed. */
 const held = computed(() => Object.entries(shownOf(others.value, given(others.value, values.value)))
   .map(([name, value]) => `${name} is ${saidOf(value)}`))
-function saidOf(value: unknown): string {
-  const text = value === true ? 'on' : [value].flat().join(', ')
-  return text.length > 60 ? `${text.slice(0, 60)}…` : text
-}
 const more = ref(held.value.length > 0)
 /** Say each problem on its field, and take the reader to the first: not from a field that is typed
  * in, when nobody pressed for it (`later`). */
@@ -101,7 +97,8 @@ async function show(found: Problem[], later = false): Promise<void> {
   if (later && document.activeElement?.matches('input, select, textarea')) return
   box.value?.querySelector('.param.wrong')?.querySelector<HTMLElement>('input, select, textarea')?.focus()
 }
-if (props.found?.length) void show(props.found)
+const known = props.found ?? made.value?.wrong ?? []
+if (known.length && !asLeft.value) void show(known)
 /** A change of the form takes a question back: what is confirmed is what the form shows. */
 function changed(field: Field): void {
   asks.value = null
