@@ -3946,8 +3946,8 @@ docs.
   table's folder, by its path in the log or behind a link (45 ms for 1,000 files). A path's place
   is worked out as deltalake does it: a table that deltalake reads whole is never refused for its
   names (it keeps the `:` of a partition column's name in the log, and escapes it on Windows'
-  disk). A read that fails all the same opens the files to see
-  why. Each cause is `TABLE_UNREADABLE` with a message, a category and a hint of its own: missing,
+  disk). Its merge can't take such a path, so that is `TABLE_NOT_WRITTEN`. A read that fails all
+  the same opens the files to see why. Each cause is `TABLE_UNREADABLE` with a message, a category and a hint of its own: missing,
   another size than the log says, unreadable (`EXTERNAL`), held open by another program
   (`RESOURCE`), not to be read by you (`PERMISSION`). The error counts files and names none, as a
   partition's folder holds its value. What no look explains is told by the exception's type, and
@@ -3959,6 +3959,16 @@ docs.
   Whether a table is there is toft's own look too, on every system the same one: a folder that
   may not be looked into is `TABLE_UNREADABLE`, never `TABLE_NOT_FOUND`, and so is a write where
   a file has the name of the table's folder or of its log's.
+  A read keeps the table it opened to its end. When files are missing and the table is no longer
+  there, or another one is (its Delta id tells), it is `TABLE_GONE`, and its files are in the
+  trash; missing files of a version that is not the newest may have gone with a vacuum, and the
+  hint says so.
+  deltalake takes a log entry of no bytes for a version that changed nothing, and gives fewer
+  rows. So the sizes of the entries a version is made of are looked at as it is opened, in one
+  listing (20 to 30 ms for 5,000), and an empty one is `TABLE_UNREADABLE`. One that a checkpoint
+  took in is needed by `history` only.
+  A log that names no version is what a killed first write leaves: the next write makes the
+  table, and a contract it has is tested on the new rows alone.
   A log's file that can't be opened is told in the same way. Of an older version, `@N`, whose log
   entries are there, a damaged one is `TABLE_UNREADABLE`, and only one that is gone is
   `TABLE_VERSION_NOT_FOUND`.

@@ -132,11 +132,13 @@ def version_made_by(found: Located, run_id: str, *, after: int) -> int | None:
 
 def unreadable(found: Located) -> HandlerError | None:
     """What a read of the table would fail with before it opens a data file (`open_whole`), for
-    `dataset.doctor --deep`; None when nothing is wrong with it so far."""
+    `dataset.doctor --deep`; None when nothing is wrong with it so far, or when it was dropped
+    meanwhile."""
     try:
         open_whole(found)
     except HandlerError as exc:
-        return exc
+        dropped = exc.code == "TABLE_NOT_FOUND" and not is_there(found)
+        return None if dropped or exc.code == "TABLE_GONE" else exc
     except Exception as exc:  # a boundary: whatever it raised is the finding, by its type
         return damage.why_unopened(found, exc)
     return None

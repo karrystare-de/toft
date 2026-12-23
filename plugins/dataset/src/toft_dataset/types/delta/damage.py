@@ -34,9 +34,7 @@ _OLDER = (
 )
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")  # how one begins, and `order:id=1/part-0.parquet`
 _WINDOWS = sys.platform == "win32"
-_LINK = (
-    0x20000000  # the bit of Windows' reparse tag that says it leads elsewhere: a link, a junction
-)
+_LINK = 0x20000000  # in Windows' reparse tag: it leads elsewhere, as a link or a junction does
 
 
 @dataclass(frozen=True)
@@ -226,6 +224,11 @@ def refuse_emptied(found: Located, version: int, since: int | None = None) -> No
 def why_unopened(found: Located, exc: BaseException) -> HandlerError:
     """The error for a Delta log that `exc` kept from being read."""
     name, kind = found.ref.name, type(exc).__name__
+    try:
+        if not is_there(found):
+            return _gone(found)
+    except HandlerError as known:
+        return known
     faults = set(_log_faults(found))
     if _LOCKED in faults:
         return HandlerError(
@@ -260,7 +263,7 @@ def _worst(
     type of what ended the read."""
     fault = next(fault for fault in _WORST_FIRST if fault in faults)
     count, name = faults[fault], found.ref.name
-    old = fault is _MISSING and table.version() < commits.newest(found.path)
+    old = fault is _MISSING and _is_old(found, table)
     # a file that is gone is counted; the others are what a look could tell
     some = f"{count} data files" if count > 1 else "1 data file" if fault is _MISSING else None
     why = f" ({kind})" if fault is _DAMAGED and kind is not None else ""
@@ -271,6 +274,14 @@ def _worst(
         f"{fault.one if count == 1 else fault.more}{why}",
         (_VACUUMED if old else fault.hint).format(name=name, scope=found.scope),
     )
+
+
+def _is_old(found: Located, table: Any) -> bool:
+    """Whether the table has a newer version than the opened one, as far as its log can be seen."""
+    try:
+        return table.version() < commits.newest(found.path)
+    except OSError:
+        return False
 
 
 def _files(found: Located, table: Any) -> list[tuple[str, str | None, int | None]]:

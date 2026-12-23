@@ -4,7 +4,7 @@ the table it had opened, and leaves nothing behind."""
 from __future__ import annotations
 
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import deltalake
@@ -14,7 +14,7 @@ import pytest
 from toft.core.errors import ErrorCategory
 from toft.session import Session
 from toft.testing import act_before
-from toft_dataset.types.delta import tables
+from toft_dataset.types.delta import commits, tables
 
 from .conftest import contract, drop, error, lake_folder, ok, rows, shown, with_ids, write
 from .damage import (
@@ -22,9 +22,11 @@ from .damage import (
     MISSING,
     READS,
     READS_ALL,
+    WINDOWS,
     before,
     ended,
     files,
+    held,
     merge,
     nothing_left,
     says,
@@ -71,6 +73,56 @@ def test_a_table_dropped_as_it_is_read_is_not_said_to_be_changed_outside_toft(
         shutil.rmtree(folder, ignore_errors=True)
         folder.with_name(".gone").rename(folder)
     assert shown(one_file, "sales.t")["version"] == 0
+
+
+def once_before(patch: pytest.MonkeyPatch, name: str, act: Callable[[], Any]) -> None:
+    """Run `act` right before the first look at the log by this function of `commits`."""
+    real, waiting = getattr(commits, name), [act]
+
+    def acting(*args: Any, **kwargs: Any) -> Any:
+        if waiting:
+            waiting.pop()()
+        return real(*args, **kwargs)
+
+    patch.setattr(commits, name, acting)
+
+
+@pytest.mark.parametrize("verb", ["fetch_one", "show", "stats", "history"])
+def test_a_table_dropped_before_its_log_is_looked_at_is_gone_too(one_file, monkeypatch, verb):
+    once_before(monkeypatch, "emptied", lambda: dropped(one_file))
+    is_gone(verb, one_file.dispatch(f"dataset.{verb}", table="sales.t"))
+
+
+@pytest.mark.parametrize("gone", ["as it is opened", "once it was opened"])
+def test_the_doctor_finds_no_fault_with_a_table_dropped_meanwhile(one_file, monkeypatch, gone):
+    if gone == "once it was opened":
+        before(monkeypatch, MOMENTS["opened"], lambda: dropped(one_file))
+    else:
+        real = tables.open_whole
+
+        def late(found: Any) -> Any:
+            if found.ref.table == "t":
+                dropped(one_file)
+            return real(found)
+
+        monkeypatch.setattr(tables, "open_whole", late)
+    res = ok(one_file.dispatch("dataset.doctor", deep=True))
+    assert not [w for w in res.warnings if w.code == "BAD_TABLE"]
+
+
+@WINDOWS
+def test_a_log_locked_as_a_missing_file_is_told_of_is_no_bug(one_file, monkeypatch):
+    """Whether the version is an old one is asked of the log then, which can't be looked at."""
+    undo: list[Any] = []
+    files(one_file)[0].unlink()
+    log = lake_folder(one_file) / "t" / "_delta_log"
+    once_before(monkeypatch, "newest", lambda: undo.append(held(log)))
+    try:
+        res = one_file.dispatch("dataset.fetch_all", table="sales.t")
+    finally:
+        for let_go in undo:
+            let_go()
+    assert undo and error(res).message == "1 data file of sales.t (version 0) is missing"
 
 
 @pytest.mark.parametrize("change", [dropped, replaced])
