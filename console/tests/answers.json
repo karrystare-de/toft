@@ -3262,6 +3262,904 @@
       "warnings": []
     }
   },
+  "lakes": {
+    "list": {
+      "lakes": [
+        {
+          "alias": "sales",
+          "scope": "sales",
+          "personal": false,
+          "archived": false,
+          "classification": "confidential",
+          "purpose": "What the reports read.",
+          "tables": [
+            {
+              "table": "sales.checked",
+              "artifact_id": "01K00000000000000000000060"
+            },
+            {
+              "table": "sales.customers",
+              "artifact_id": "01K00000000000000000000056"
+            },
+            {
+              "table": "sales.loose",
+              "artifact_id": "01K00000000000000000000062"
+            },
+            {
+              "table": "sales.odd",
+              "artifact_id": "01K00000000000000000000064"
+            },
+            {
+              "table": "sales.orders",
+              "artifact_id": "01K00000000000000000000054"
+            },
+            {
+              "table": "sales.returns",
+              "artifact_id": "01K00000000000000000000058"
+            }
+          ]
+        },
+        {
+          "alias": "spare",
+          "scope": "spare",
+          "personal": false,
+          "archived": false,
+          "classification": "internal",
+          "purpose": null,
+          "tables": []
+        },
+        {
+          "alias": "personal:mine",
+          "scope": "mine",
+          "personal": true,
+          "archived": false,
+          "classification": "internal",
+          "purpose": null,
+          "tables": [
+            {
+              "table": "personal:mine.budget",
+              "artifact_id": "01K00000000000000000000053"
+            }
+          ]
+        }
+      ],
+      "more": 0,
+      "warnings": []
+    },
+    "facts": {
+      "tables": [
+        {
+          "table": "sales.checked",
+          "mark": "1.2.3",
+          "version": 0,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000059",
+          "outside": false,
+          "rows": 3,
+          "files": 1,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 3,
+            "id": "01K00000000000000000000070",
+            "checked_as": "01K00000000000000000000070@0",
+            "tested": false
+          },
+          "problem": null
+        },
+        {
+          "table": "sales.customers",
+          "mark": "1.2.3",
+          "version": 0,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000055",
+          "outside": false,
+          "rows": 3,
+          "files": 1,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 1,
+            "id": "01K00000000000000000000066",
+            "checked_as": "01K00000000000000000000066@0",
+            "tested": false
+          },
+          "problem": null
+        },
+        {
+          "table": "sales.loose",
+          "mark": "1.2.3",
+          "version": 0,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000061",
+          "outside": false,
+          "rows": 3,
+          "files": 1,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 0
+          },
+          "problem": null
+        },
+        {
+          "table": "sales.odd",
+          "mark": "1.2.3",
+          "version": 1,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": null,
+          "outside": true,
+          "rows": 4,
+          "files": 2,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 0
+          },
+          "problem": null
+        },
+        {
+          "table": "sales.orders",
+          "mark": "1.2.3",
+          "version": 1,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000068",
+          "outside": false,
+          "rows": 4,
+          "files": 2,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": "The web shop's <b>orders</b>. One row an order.",
+          "contract": {
+            "count": 1,
+            "id": "01K00000000000000000000065",
+            "checked_as": "01K00000000000000000000065@1",
+            "tested": true
+          },
+          "problem": null
+        },
+        {
+          "table": "sales.returns",
+          "mark": "1.2.3",
+          "version": 0,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000057",
+          "outside": false,
+          "rows": 3,
+          "files": 1,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 1,
+            "id": "01K00000000000000000000067",
+            "checked_as": "01K00000000000000000000067@0",
+            "tested": false
+          },
+          "problem": null
+        },
+        {
+          "table": "personal:mine.budget",
+          "mark": "1.2.3",
+          "version": 0,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "run_id": "01K00000000000000000000052",
+          "outside": false,
+          "rows": 1,
+          "files": 1,
+          "bytes": 2048,
+          "columns": [
+            "id",
+            "status"
+          ],
+          "more_columns": 0,
+          "note": null,
+          "contract": {
+            "count": 0
+          },
+          "problem": null
+        }
+      ],
+      "left": [],
+      "warnings": []
+    },
+    "last": {
+      "writes": {
+        "sales.orders": {
+          "run_id": "01K00000000000000000000068",
+          "operation": "dataset.write",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null,
+          "refused": false
+        },
+        "sales.odd": {
+          "run_id": "01K00000000000000000000063",
+          "operation": "dataset.write",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null,
+          "refused": false
+        },
+        "sales.loose": {
+          "run_id": "01K00000000000000000000061",
+          "operation": "dataset.write",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null,
+          "refused": false
+        },
+        "sales.checked": {
+          "run_id": "01K00000000000000000000059",
+          "operation": "dataset.write",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null,
+          "refused": false
+        },
+        "sales.returns": {
+          "run_id": "01K00000000000000000000057",
+          "operation": "dataset.write",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null,
+          "refused": false
+        },
+        "sales.customers": {
+          "run_id": "01K00000000000000000000055",
+          "operation": "dataset.write",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null,
+          "refused": false
+        }
+      },
+      "checks": {
+        "01K00000000000000000000070@0": {
+          "run_id": "01K00000000000000000000071",
+          "operation": "dataset.check",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null
+        }
+      },
+      "warnings": []
+    },
+    "count": {
+      "lakes": 2,
+      "tables": 6,
+      "warnings": []
+    },
+    "table": {
+      "sales.checked": {
+        "table": "sales.checked",
+        "lake": "sales",
+        "scope": "sales",
+        "version": 0,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "operation": "WRITE",
+        "run_id": "01K00000000000000000000059",
+        "outside": false,
+        "rows": 3,
+        "files": 1,
+        "bytes": 2048,
+        "columns": [
+          {
+            "name": "id",
+            "type": "int64"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "level": "harbor",
+        "artifact_id": "01K00000000000000000000060",
+        "note": null,
+        "contract": {
+          "count": 3,
+          "id": "01K00000000000000000000070",
+          "checked_as": "01K00000000000000000000070@0",
+          "tested": false,
+          "rules": [
+            {
+              "place": 1,
+              "type": "unique",
+              "name": "one row an order",
+              "level": "error",
+              "holds": "id: no value twice"
+            },
+            {
+              "place": 2,
+              "type": "accepted_values",
+              "name": null,
+              "level": "error",
+              "holds": "status is one of open"
+            },
+            {
+              "place": 3,
+              "type": "row_count",
+              "name": null,
+              "level": "warn",
+              "holds": "at most 2 rows"
+            }
+          ],
+          "text": "[\n  {\n    \"type\": \"unique\",\n    \"columns\": [\n      \"id\"\n    ],\n    \"name\": \"one row an order\",\n    \"level\": \"error\"\n  },\n  {\n    \"type\": \"accepted_values\",\n    \"column\": \"status\",\n    \"values\": [\n      \"open\"\n    ],\n    \"level\": \"error\"\n  },\n  {\n    \"type\": \"row_count\",\n    \"max\": 2,\n    \"level\": \"warn\"\n  }\n]"
+        },
+        "mark": "1.2.3",
+        "classification": "confidential",
+        "more_columns": 0,
+        "warnings": []
+      },
+      "sales.customers": {
+        "table": "sales.customers",
+        "lake": "sales",
+        "scope": "sales",
+        "version": 0,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "operation": "WRITE",
+        "run_id": "01K00000000000000000000055",
+        "outside": false,
+        "rows": 3,
+        "files": 1,
+        "bytes": 2048,
+        "columns": [
+          {
+            "name": "id",
+            "type": "int64"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "level": "harbor",
+        "artifact_id": "01K00000000000000000000056",
+        "note": null,
+        "contract": {
+          "count": 1,
+          "id": "01K00000000000000000000066",
+          "checked_as": "01K00000000000000000000066@0",
+          "tested": false,
+          "rules": [
+            {
+              "place": 1,
+              "type": "unique",
+              "name": "one row an order",
+              "level": "error",
+              "holds": "id: no value twice"
+            }
+          ],
+          "text": "[\n  {\n    \"type\": \"unique\",\n    \"columns\": [\n      \"id\"\n    ],\n    \"name\": \"one row an order\",\n    \"level\": \"error\"\n  }\n]"
+        },
+        "mark": "1.2.3",
+        "classification": "confidential",
+        "more_columns": 0,
+        "warnings": []
+      },
+      "sales.loose": {
+        "table": "sales.loose",
+        "lake": "sales",
+        "scope": "sales",
+        "version": 0,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "operation": "WRITE",
+        "run_id": "01K00000000000000000000061",
+        "outside": false,
+        "rows": 3,
+        "files": 1,
+        "bytes": 2048,
+        "columns": [
+          {
+            "name": "id",
+            "type": "int64"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "level": "harbor",
+        "artifact_id": "01K00000000000000000000062",
+        "note": null,
+        "contract": {
+          "count": 0,
+          "rules": [],
+          "text": ""
+        },
+        "mark": "1.2.3",
+        "classification": "confidential",
+        "more_columns": 0,
+        "warnings": []
+      },
+      "sales.odd": {
+        "table": "sales.odd",
+        "lake": "sales",
+        "scope": "sales",
+        "version": 1,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "operation": "WRITE",
+        "run_id": null,
+        "outside": true,
+        "rows": 4,
+        "files": 2,
+        "bytes": 2048,
+        "columns": [
+          {
+            "name": "id",
+            "type": "int64"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "level": "harbor",
+        "artifact_id": "01K00000000000000000000064",
+        "note": null,
+        "contract": {
+          "count": 0,
+          "rules": [],
+          "text": ""
+        },
+        "mark": "1.2.3",
+        "classification": "confidential",
+        "more_columns": 0,
+        "warnings": []
+      },
+      "sales.orders": {
+        "table": "sales.orders",
+        "lake": "sales",
+        "scope": "sales",
+        "version": 1,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "operation": "WRITE",
+        "run_id": "01K00000000000000000000068",
+        "outside": false,
+        "rows": 4,
+        "files": 2,
+        "bytes": 2048,
+        "columns": [
+          {
+            "name": "id",
+            "type": "int64"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "level": "harbor",
+        "artifact_id": "01K00000000000000000000054",
+        "note": "The web shop's <b>orders</b>. One row an order.",
+        "contract": {
+          "count": 1,
+          "id": "01K00000000000000000000065",
+          "checked_as": "01K00000000000000000000065@1",
+          "tested": true,
+          "rules": [
+            {
+              "place": 1,
+              "type": "unique",
+              "name": "one row an order",
+              "level": "error",
+              "holds": "id: no value twice"
+            }
+          ],
+          "text": "[\n  {\n    \"type\": \"unique\",\n    \"columns\": [\n      \"id\"\n    ],\n    \"name\": \"one row an order\",\n    \"level\": \"error\"\n  }\n]"
+        },
+        "mark": "1.2.3",
+        "classification": "confidential",
+        "more_columns": 0,
+        "warnings": []
+      },
+      "sales.returns": {
+        "table": "sales.returns",
+        "lake": "sales",
+        "scope": "sales",
+        "version": 0,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "operation": "WRITE",
+        "run_id": "01K00000000000000000000057",
+        "outside": false,
+        "rows": 3,
+        "files": 1,
+        "bytes": 2048,
+        "columns": [
+          {
+            "name": "id",
+            "type": "int64"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "level": "harbor",
+        "artifact_id": "01K00000000000000000000058",
+        "note": null,
+        "contract": {
+          "count": 1,
+          "id": "01K00000000000000000000067",
+          "checked_as": "01K00000000000000000000067@0",
+          "tested": false,
+          "rules": [
+            {
+              "place": 1,
+              "type": "unique",
+              "name": "one row an order",
+              "level": "error",
+              "holds": "id: no value twice"
+            }
+          ],
+          "text": "[\n  {\n    \"type\": \"unique\",\n    \"columns\": [\n      \"id\"\n    ],\n    \"name\": \"one row an order\",\n    \"level\": \"error\"\n  }\n]"
+        },
+        "mark": "1.2.3",
+        "classification": "confidential",
+        "more_columns": 0,
+        "warnings": []
+      },
+      "personal:mine.budget": {
+        "table": "personal:mine.budget",
+        "lake": "mine",
+        "scope": "mine",
+        "version": 0,
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "operation": "WRITE",
+        "run_id": "01K00000000000000000000052",
+        "outside": false,
+        "rows": 1,
+        "files": 1,
+        "bytes": 2048,
+        "columns": [
+          {
+            "name": "id",
+            "type": "int64"
+          },
+          {
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "level": "personal",
+        "artifact_id": "01K00000000000000000000053",
+        "note": null,
+        "contract": {
+          "count": 0,
+          "rules": [],
+          "text": ""
+        },
+        "mark": "1.2.3",
+        "classification": "internal",
+        "more_columns": 0,
+        "warnings": []
+      }
+    },
+    "history": {
+      "versions": [
+        {
+          "version": 1,
+          "at": "2026-12-22T14:00:00.000+00:00",
+          "operation": "WRITE",
+          "rows": 1,
+          "run_id": "01K00000000000000000000068"
+        }
+      ],
+      "more": true,
+      "warnings": []
+    },
+    "links": {
+      "links": [
+        {
+          "id": "01K00000000000000000000069",
+          "type": "scope",
+          "name": "reports",
+          "status": "active",
+          "link": "depends_on",
+          "out": false
+        }
+      ],
+      "level": "harbor",
+      "warnings": []
+    },
+    "gone": {
+      "error": {
+        "code": "TABLE_NOT_FOUND",
+        "message": "lake 'sales' has no table 'gone'",
+        "hint": "Lake 'sales' holds: checked, customers, loose, odd, orders, returns."
+      }
+    },
+    "noted": {
+      "table": "sales.loose",
+      "note": "What nobody asked for.",
+      "updated_at": "2026-12-22T14:00:00.000+00:00",
+      "warnings": []
+    },
+    "note_conflict": {
+      "error": {
+        "code": "NOTE_CHANGED",
+        "message": "sales.orders has another note by now than the one you read: nothing was changed",
+        "hint": "Read it again (toft dataset show sales.orders), then change what is there now."
+      }
+    },
+    "begun": {
+      "problems": [],
+      "asks": [],
+      "started": "2026-12-22 14:00:00",
+      "warnings": []
+    },
+    "summary": {
+      "operation": "dataset.stats",
+      "ended": true,
+      "run_id": "01K00000000000000000000072",
+      "status": "success",
+      "errors": [],
+      "version": 1,
+      "columns": [
+        {
+          "name": "id",
+          "type": "BIGINT",
+          "rows": 4,
+          "nulls": 0,
+          "distinct": 4,
+          "min": "1",
+          "max": "4"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR",
+          "rows": 4,
+          "nulls": 3,
+          "distinct": 1,
+          "min": "open",
+          "max": "open"
+        }
+      ],
+      "verdicts": null,
+      "warnings": []
+    },
+    "checked": {
+      "operation": "dataset.check",
+      "ended": true,
+      "run_id": "01K00000000000000000000071",
+      "status": "success",
+      "errors": [],
+      "version": 0,
+      "columns": null,
+      "verdicts": [
+        {
+          "place": 1,
+          "type": "unique",
+          "name": "one row an order",
+          "level": "error",
+          "passed": true,
+          "violations": 0,
+          "detail": null,
+          "sample": {
+            "columns": [],
+            "rows": []
+          }
+        },
+        {
+          "place": 2,
+          "type": "accepted_values",
+          "name": null,
+          "level": "error",
+          "passed": true,
+          "violations": 0,
+          "detail": null,
+          "sample": {
+            "columns": [],
+            "rows": []
+          }
+        },
+        {
+          "place": 3,
+          "type": "row_count",
+          "name": null,
+          "level": "warn",
+          "passed": false,
+          "violations": 1,
+          "detail": "3 rows, max 2",
+          "sample": {
+            "columns": [
+              "rows"
+            ],
+            "rows": [
+              [
+                "3"
+              ]
+            ]
+          }
+        }
+      ],
+      "warnings": [
+        {
+          "code": "RULE_WARNING",
+          "message": "warn rule failed: rule 3 (row_count): 3 rows",
+          "hint": "A warn-level rule does not fail the call; the report's `verdicts` hold its sample rows."
+        }
+      ]
+    },
+    "contract_form": {
+      "name": "dataset.contract",
+      "usage": "toft dataset contract TABLE",
+      "help": "Set a lake table's contract: quality rules every write to the table must keep.",
+      "about": "The rules (inline, or a TOML file of [[rules]] tables in a scope, as dataset check takes\nthem) replace the whole contract; `clear=True` removes it. Every write then checks the\ntable as it would be after the write, and writes nothing when an error-level rule fails\n(CONTRACT_FAILED); a failed warn-level rule is a CONTRACT_WARNING. A write under way keeps\nthe contract it began with, so a change waits for it, then is refused (TABLE_BUSY, naming\nthe write's run). The rules are validated now, and a relationship rule's other table must\nbe there. A column the table does not have is not looked for: try the rules first, with\n`toft dataset check TABLE --rules ...`.",
+      "tier": "S1",
+      "does": "loses",
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "table",
+          "flag": "TABLE",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "help": "A lake table: alias.table (e.g. sales.orders).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": true,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "rules",
+          "flag": "--rules",
+          "kind": "list",
+          "required": false,
+          "default": null,
+          "help": "The rules, as a JSON list (e.g. '[{\"type\": \"not_null\", \"column\": \"id\"}]'). Not with rules_file.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "rules_scope",
+          "flag": "--rules-scope",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The scope that holds the rules file (with rules_file).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": true,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "rules_file",
+          "flag": "--rules-file",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "A TOML file of [[rules]] tables, as a path inside rules_scope (e.g. rules/orders.toml). Not with rules.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "clear",
+          "flag": "--clear",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "Remove the table's contract: its writes are checked no more. Not with rules.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "replaces",
+          "flag": "--replaces",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "The id of the contract you replace, as dataset show says it (\"\" for none): when the table has another by now, nothing changes (CONTRACT_REPLACED).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "warnings": []
+    },
+    "set": {
+      "operation": "dataset.contract",
+      "ended": true,
+      "run_id": "01K00000000000000000000073",
+      "status": "success",
+      "report": {
+        "table": "sales.loose",
+        "rules": 1,
+        "replaced": false,
+        "cleared": false,
+        "id": "01K00000000000000000000074"
+      },
+      "cut": {},
+      "errors": [],
+      "warnings": []
+    },
+    "refused": {
+      "operation": "dataset.contract",
+      "ended": true,
+      "run_id": "01K00000000000000000000075",
+      "status": "failed",
+      "report": {},
+      "cut": {},
+      "errors": [
+        {
+          "code": "INVALID_RULES",
+          "message": "rule 1: its type is not a rule type",
+          "hint": "Did you mean `unique`? The types are not_null, unique, accepted_values, range, relationship, freshness, sql, row_count, columns, expect.",
+          "field": null
+        }
+      ],
+      "warnings": []
+    }
+  },
   "tasks": {
     "found": {
       "tasks": [
@@ -3279,7 +4177,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000052",
+          "id": "01K00000000000000000000076",
           "level": "tenant",
           "read_only": false
         },
@@ -3297,7 +4195,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000084",
           "level": "tenant",
           "read_only": false
         },
@@ -3315,7 +4213,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000055",
+          "id": "01K00000000000000000000079",
           "level": "tenant",
           "read_only": false
         },
@@ -3333,7 +4231,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000061",
+          "id": "personal:01K00000000000000000000085",
           "level": "personal",
           "read_only": true
         },
@@ -3348,10 +4246,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000055",
+          "parent_id": "01K00000000000000000000079",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000057",
+          "id": "01K00000000000000000000081",
           "level": "tenant",
           "read_only": false
         },
@@ -3366,10 +4264,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000061",
+          "parent_id": "personal:01K00000000000000000000085",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000062",
+          "id": "personal:01K00000000000000000000086",
           "level": "personal",
           "read_only": true
         },
@@ -3387,7 +4285,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000054",
+          "id": "01K00000000000000000000078",
           "level": "tenant",
           "read_only": false
         },
@@ -3402,10 +4300,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000055",
+          "parent_id": "01K00000000000000000000079",
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000056",
+          "id": "01K00000000000000000000080",
           "level": "tenant",
           "read_only": false
         }
@@ -3445,7 +4343,7 @@
     },
     "page": {
       "waiting": {
-        "id": "01K00000000000000000000052",
+        "id": "01K00000000000000000000076",
         "title": "Reply about <b>retention</b>",
         "status": "waiting",
         "due": "2026-12-01",
@@ -3471,7 +4369,7 @@
         "warnings": []
       },
       "repeats_and_is_done": {
-        "id": "01K00000000000000000000054",
+        "id": "01K00000000000000000000078",
         "title": "Patch the runtimes",
         "status": "done",
         "due": "2031-01-06",
@@ -3489,7 +4387,7 @@
         "subtasks": [],
         "previous": null,
         "next": {
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000084",
           "title": "Patch the runtimes",
           "due": "2031-01-13",
           "status": "open"
@@ -3506,7 +4404,7 @@
         "warnings": []
       },
       "with_subtasks": {
-        "id": "01K00000000000000000000055",
+        "id": "01K00000000000000000000079",
         "title": "Compare the engines",
         "status": "open",
         "due": "2031-02-03",
@@ -3519,7 +4417,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "01K00000000000000000000056",
+            "id": "01K00000000000000000000080",
             "title": "Write the queries",
             "due": "2031-01-20",
             "status": "done",
@@ -3527,7 +4425,7 @@
             "repeats": null
           },
           {
-            "id": "01K00000000000000000000057",
+            "id": "01K00000000000000000000081",
             "title": "Run them",
             "due": null,
             "status": "open",
@@ -3546,7 +4444,7 @@
             "end_type": "scope",
             "name": "sales",
             "status": "active",
-            "link_id": "01K00000000000000000000058",
+            "link_id": "01K00000000000000000000082",
             "written_by": "owner",
             "created_at": "2026-12-22T14:00:00.000+00:00"
           }
@@ -3562,7 +4460,7 @@
         "warnings": []
       },
       "subtask": {
-        "id": "01K00000000000000000000056",
+        "id": "01K00000000000000000000080",
         "title": "Write the queries",
         "status": "done",
         "due": "2031-01-20",
@@ -3573,7 +4471,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "01K00000000000000000000055",
+          "id": "01K00000000000000000000079",
           "title": "Compare the engines"
         },
         "subtasks": [],
@@ -3591,7 +4489,7 @@
         "warnings": []
       },
       "personal": {
-        "id": "personal:01K00000000000000000000061",
+        "id": "personal:01K00000000000000000000085",
         "title": "personal:Buy a gift",
         "status": "open",
         "due": "2031-12-20",
@@ -3604,7 +4502,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "personal:01K00000000000000000000062",
+            "id": "personal:01K00000000000000000000086",
             "title": "personal:Wrap it",
             "due": null,
             "status": "open",
@@ -3626,7 +4524,7 @@
         "warnings": []
       },
       "personal_subtask": {
-        "id": "personal:01K00000000000000000000062",
+        "id": "personal:01K00000000000000000000086",
         "title": "personal:Wrap it",
         "status": "open",
         "due": null,
@@ -3637,7 +4535,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "personal:01K00000000000000000000061",
+          "id": "personal:01K00000000000000000000085",
           "title": "personal:Buy a gift"
         },
         "subtasks": [],
@@ -3663,7 +4561,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000052",
+          "id": "01K00000000000000000000076",
           "title": "Reply about <b>retention</b>",
           "was": "open",
           "status": "waiting",
@@ -3673,7 +4571,7 @@
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000053",
+      "undo": "01K00000000000000000000077",
       "warnings": []
     },
     "dry": {
@@ -3684,7 +4582,7 @@
       "dry_run": true,
       "tasks": [
         {
-          "id": "01K00000000000000000000054",
+          "id": "01K00000000000000000000078",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
@@ -3694,7 +4592,7 @@
           "subtasks_open": 0
         },
         {
-          "id": "01K00000000000000000000056",
+          "id": "01K00000000000000000000080",
           "title": "Write the queries",
           "was": "done",
           "status": "done",
@@ -3714,21 +4612,21 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000054",
+          "id": "01K00000000000000000000078",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
           "changes": true,
-          "next_id": "01K00000000000000000000060",
+          "next_id": "01K00000000000000000000084",
           "next_due": "2031-01-13",
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000059",
+      "undo": "01K00000000000000000000083",
       "warnings": []
     },
     "renamed": {
-      "id": "01K00000000000000000000055",
+      "id": "01K00000000000000000000079",
       "title": "Compare both engines",
       "status": "open",
       "due": "2031-02-03",
@@ -3736,7 +4634,7 @@
       "repeats": null,
       "waiting_for": null,
       "changed": true,
-      "undo": "01K00000000000000000000063",
+      "undo": "01K00000000000000000000087",
       "warnings": []
     },
     "refused": {
@@ -3773,6 +4671,15 @@
         "status": "archived",
         "created_at": "2026-12-22T14:00:00.000+00:00",
         "archived_at": "2026-12-22T14:00:00.000+00:00",
+        "personal": false,
+        "word_count": 0
+      },
+      {
+        "name": "harbor",
+        "display_name": null,
+        "status": "active",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": null,
         "personal": false,
         "word_count": 0
       },
@@ -3823,7 +4730,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000064",
+      "undo": "01K00000000000000000000088",
       "warnings": []
     },
     "personal": {
@@ -3848,7 +4755,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000064",
+    "undo": "01K00000000000000000000088",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -3863,9 +4770,9 @@
     "added": 0,
     "removed": 3,
     "setting": "promote_words",
-    "undone": "01K00000000000000000000064",
+    "undone": "01K00000000000000000000088",
     "edit": 2,
-    "undo": "01K00000000000000000000069",
+    "undo": "01K00000000000000000000093",
     "warnings": []
   },
   "words_refused": {
@@ -3890,7 +4797,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000065",
+    "run_id": "01K00000000000000000000089",
     "warnings": []
   },
   "tenant_refused": {
@@ -3908,7 +4815,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000068",
+    "run_id": "01K00000000000000000000092",
     "warnings": []
   },
   "archived_tasks": {
@@ -3928,7 +4835,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000066",
+          "id": "01K00000000000000000000090",
           "level": "tenant",
           "read_only": true
         },
@@ -3946,7 +4853,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000061",
+          "id": "personal:01K00000000000000000000085",
           "level": "personal",
           "read_only": true
         },
@@ -3961,10 +4868,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Hand over the ledger",
-          "parent_id": "01K00000000000000000000066",
+          "parent_id": "01K00000000000000000000090",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000067",
+          "id": "01K00000000000000000000091",
           "level": "tenant",
           "read_only": true
         },
@@ -3979,10 +4886,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000061",
+          "parent_id": "personal:01K00000000000000000000085",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000062",
+          "id": "personal:01K00000000000000000000086",
           "level": "personal",
           "read_only": true
         }
@@ -4011,7 +4918,7 @@
       "warnings": []
     },
     "page": {
-      "id": "01K00000000000000000000066",
+      "id": "01K00000000000000000000090",
       "title": "Hand over the ledger",
       "status": "open",
       "due": "2026-12-01",
@@ -4028,7 +4935,7 @@
       "part_of": null,
       "subtasks": [
         {
-          "id": "01K00000000000000000000067",
+          "id": "01K00000000000000000000091",
           "title": "Write the letter",
           "due": null,
           "status": "open",

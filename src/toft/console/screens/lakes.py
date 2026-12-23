@@ -41,7 +41,7 @@ SKIPPED = 10  # entries of the lakes that are no table, each with a warning
 COLUMNS = 5000  # columns of a table's page
 HOLDS_MAX = 500  # characters of what a rule asks for, in words
 SAMPLE = 20  # rows that break a rule, of each rule
-SIZES = (50, 200, 500)  # rows at a time
+ROWS = 50  # at a time
 BODY = 7 * 1024 * 1024  # a contract may hold 1 MiB, which JSON may write six times as long
 JOBS = {"summary": "dataset.stats", "check": "dataset.check"}
 
@@ -164,8 +164,13 @@ def _texts_of(asked: Asked, name: str) -> list[str]:
 
 
 def table(asked: Asked) -> Report:
-    """A table as it is now: what `dataset.show` says, but where its folder is."""
+    """A table as it is now: what `dataset.show` says; only that it is the `same` when it has the
+    `mark` that the page knows, as a long log takes long to read again."""
     read, level, name = reached(asked, asked.path["table"])
+    if mark := str(asked.given.get("mark", "")):
+        (told,) = read("dataset.facts", tables=[name], marks=[mark])["tables"]
+        if told.get("same"):
+            return {"same": True}
     shown = read("dataset.show", table=name)
     columns, contract = shown["columns"], dict(shown["contract"])
     rules = contract.pop("rules", None)
@@ -368,12 +373,9 @@ def _cell(value: Any) -> str | None:
 
 
 def rows(asked: Action) -> Report:
-    """Open a cursor on the table's rows, `size` at a time."""
+    """Open a cursor on the table's rows, `ROWS` at a time."""
     _, level, name = reached(asked, asked.path["table"])
-    size = asked.given.get("size")
-    if size not in SIZES:
-        raise invalid("a look at the rows needs a `size`", "Reload the page.")
-    params = {"table": name, "size": size}
+    params = {"table": name, "size": ROWS}
     theirs = level != asked.level
     cursor = asked.open("dataset.fetch_many", params, _once(asked), None, personal=theirs)
     return begun(started=cursor)
@@ -400,13 +402,13 @@ ROUTES: Sequence[Route] = (
     Route("GET", "lakes/last", last, apart=True),
     Route("POST", "lakes/facts", facts, takes=("tables", "marks"), apart=True),
     Route("GET", "lakes/answer/{started_id}", answer),
-    Route("GET", TABLE, table, apart=True, exact=True),
+    Route("GET", TABLE, table, takes=("mark",), apart=True, exact=True),
     Route("GET", f"{TABLE}/history", history, takes=("limit",), apart=True),
     Route("GET", f"{TABLE}/links", links, takes=("artifact",), apart=True),
     Route("POST", f"{TABLE}/note", annotate, takes=("note", "was")),
     Route("POST", f"{TABLE}/contract", contract,
           takes=(*_RULES, "clear", "replaces", "once"), body=BODY),
-    Route("POST", f"{TABLE}/rows", rows, takes=("size", "once")),
+    Route("POST", f"{TABLE}/rows", rows, takes=("once",)),
     Route("GET", f"{TABLE}/job/{{job}}", ready, apart=True),
     Route("POST", f"{TABLE}/job/{{job}}", job, takes=("once",)),
 )  # fmt: skip

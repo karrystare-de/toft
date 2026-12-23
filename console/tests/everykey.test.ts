@@ -19,6 +19,12 @@ const [scope] = REAL.storage.scopes.scopes
 const many = { ...REAL.storage.scopes, scopes: Array.from({ length: 120 }, (_, at) => ({ ...scope, id: `S${at}`, name: `s${at}` })) }
 const lots = { ...TASKS, tasks: Array.from({ length: 30 }, (_, at) => ({ ...TASKS.tasks[at % TASKS.tasks.length], id: `T${at}`, due: '2026-12-01', status: 'open' })), counts: { acme: { ...TASKS.counts.acme, done: 40 } } }
 const weekly = { ...taskOf('repeats_and_is_done'), id: 'W', repeat: 'FREQ=WEEKLY;BYDAY=MO;COUNT=6', status: 'waiting' }
+const TABLE = '/api/levels/acme/lakes/table/sales.returns'
+const returns = { ...REAL.lakes.table['sales.returns'], level: 'acme', columns: Array.from({ length: 30 }, (_, at) => ({ name: `c${at}`, type: 'string' })) }
+const LAKES: Answers = {
+  '/api/levels/acme/lakes': REAL.lakes.list, 'POST /api/levels/acme/lakes/facts': REAL.lakes.facts, '/api/levels/acme/lakes/last': REAL.lakes.last,
+  [TABLE]: returns, [`${TABLE}/history`]: { ...REAL.lakes.history, more: true }, [`${TABLE}/links`]: REAL.lakes.links,
+}
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; answers: Answers }> = {
@@ -72,6 +78,8 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: `artifacts/personal%3AA`,
     answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
   },
+  lakes: { at: 'lakes?show=kept', answers: LAKES },
+  'lakes/:name': { at: 'lakes/sales.returns', answers: LAKES },
   queries: {
     at: 'queries?tag=sales',
     answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },
@@ -100,6 +108,7 @@ const addresses = [
   ...SCREENS.flatMap((screen) => (screen.pages ?? [screen]).map(({ path }) => ({
     path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, answers: SAMPLES[path]?.answers ?? {},
   }))),
+  ...['contract', 'history', 'rows'].map((tab) => ({ path: 'lakes/:name', address: `/l/acme/lakes/sales.returns?tab=${tab}`, answers: LAKES })),
   { path: GLOBAL.path, address: '/global', answers: {} },
 ]
 

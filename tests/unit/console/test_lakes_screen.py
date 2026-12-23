@@ -227,6 +227,8 @@ def test_a_table_shows_what_it_holds_and_looking_is_no_run(page):
     assert said["columns"] == [{"name": "id", "type": "int64"}, {"name": "name", "type": "string"}]
     assert (said["level"], said["classification"]) == ("acme", "internal")
     assert said["contract"] == {"count": 0, "rules": [], "text": ""}
+    assert page.get(f"{ORDERS}?mark={said['mark']}").json() == {"same": True, "warnings": []}
+    assert page.get(f"{ORDERS}?mark=old").json() == said
     versions = page.get(f"{ORDERS}/history").json()
     assert [v["run_id"] for v in versions["versions"]] == [said["run_id"]]
     assert page.get(f"{ORDERS}/links?artifact={said['artifact_id']}").json()["links"] == []
@@ -374,6 +376,17 @@ def test_a_refused_contract_says_why_and_changes_nothing(page, given, code):
     assert shown(page)["contract"]["id"] == kept
 
 
+def test_the_form_that_sets_a_contract_never_replaces_one_that_its_page_did_not_show(page):
+    kept = put(page, rules=json.dumps(UNIQUE))["report"]["id"]
+    params = {"table": "sales.orders", "replaces": "", "rules": json.dumps(UNIQUE)}
+    asked = {"params": params, "once": "9"}
+    start = f"{ACME}commands/dataset.contract/start"
+    asks = page.post(start, asked).json()["asks"]
+    said = ended(page, page.post(start, {**asked, "confirmed": asks}).json(), "started")
+    assert said["errors"][0]["code"] == "CONTRACT_REPLACED"
+    assert shown(page)["contract"]["id"] == kept
+
+
 # -- its jobs --------------------------------------------------------------------------------------
 
 
@@ -442,12 +455,12 @@ def test_the_answer_of_a_job_that_the_console_let_go_of_says_where_its_run_is(pa
 
 
 def test_the_rows_come_from_a_cursor(page):
-    begun = page.post(f"{ORDERS}/rows", {"size": 50, "once": "1"}).json()
+    begun = page.post(f"{ORDERS}/rows", {"once": "1"}).json()
     at = f"{ACME}cursors/{begun['started']}"
     now = until(lambda: said if (said := page.get(at).json())["state"] == "ended" else None)
     assert (now["how"], now["rows"]) == ("done", 3)
     assert now["batch"]["rows"][0] == ["0", "name 0"]
-    assert page.post(f"{ORDERS}/rows", {"size": 7, "once": "2"}).error["code"] == "INVALID_REQUEST"
+    assert page.post(f"{ORDERS}/rows", {}).error["code"] == "INVALID_REQUEST"
 
 
 # -- personal's, from a tenant ---------------------------------------------------------------------
@@ -472,7 +485,7 @@ def test_a_job_and_the_rows_of_personals_table_are_runs_of_the_tenant(page):
     before = len(runs("personal"))
     said = ended(page, do(page, "summary", BUDGET))
     assert said["status"] == "success" and said["columns"][0]["rows"] == 2
-    begun = page.post(f"{ACME}lakes/table/{BUDGET}/rows", {"size": 50, "once": "9"}).json()
+    begun = page.post(f"{ACME}lakes/table/{BUDGET}/rows", {"once": "9"}).json()
     at = f"{ACME}cursors/{begun['started']}"
     now = until(lambda: one if (one := page.get(at).json())["state"] == "ended" else None)
     assert now["rows"] == 2 and now["error"] is None

@@ -28,23 +28,24 @@ const title = computed(() => {
   if (!total.value) return 'No rows'
   return total.value === 1 ? 'The only row' : `All ${many.value}`
 })
-const what = computed(() => (props.now.ran.rev === null ? 'the edited text' : `rev ${props.now.ran.rev}`))
-const AGAIN = 'Run it again to read on from the start.'
-const SAID: Record<string, string> = {
+const isTable = computed(() => props.now.ran.what === 'table')
+const redo = computed(() => (isTable.value ? 'Read them again' : 'Run it again'))
+const again = computed(() => `${redo.value} to read on from the start.`)
+const said = computed((): Record<string, string> => ({
   done: 'That was the last batch: the cursor is closed.',
-  closed: `You closed the cursor. ${AGAIN}`,
-  cancelled: `You cancelled a batch, and its cursor is closed. ${AGAIN}`,
-  left: `The cursor closed when you left the page. ${AGAIN}`,
+  closed: `You closed the cursor. ${again.value}`,
+  cancelled: `You cancelled a batch, and its cursor is closed. ${again.value}`,
+  left: `The cursor closed when you left the page. ${again.value}`,
   stopped: 'The console stopped, and closed the cursor.',
   failed: 'The rows above came before it failed: there may be more.',
-}
+}))
 const foot = computed(() => {
   const { state, how, ran } = props.now
   if (state === 'open') return 'There are more. The cursor stays open while you are on this page, and closes when you leave.'
   if (state === 'reading') return `Reading the next ${ran.size} rows…`
-  if (state === 'ended' && props.now.gone) return 'Its query was not here any more, so its cursor was closed. The rows stay until you leave the page.'
-  if (how === 'idle') return `Closed after ${lasting(props.now.idle)} without a look. ${AGAIN}`
-  return SAID[how ?? ''] ?? 'Closing the cursor…'
+  if (state === 'ended' && props.now.gone) return `Its ${ran.what} was not here any more, so its cursor was closed. The rows stay until you leave the page.`
+  if (how === 'idle') return `Closed after ${lasting(props.now.idle)} without a look. ${again.value}`
+  return said.value[how ?? ''] ?? 'Closing the cursor…'
 })
 /** Whether the first batch takes longer than a query on a runtime that is there. */
 const slow = ref(false)
@@ -66,20 +67,20 @@ const openRun = () => router.push(pageIn(props.level, 'runs', props.now.runId ??
     <div class="row">
       <h2 aria-live="polite">{{ title }}</h2>
       <span class="muted small grow">
-        <template v-if="now.state === 'opening'">Reading the first {{ now.ran.size }} rows from {{ visible(now.ran.profile) }}, {{ what }}.</template>
-        <template v-else>from {{ visible(now.ran.profile) }}, {{ what }}<span v-if="now.at" :title="wholeMoment(now.at.toISOString())">, read {{ startedAt(now.at.toISOString()) }}</span></template>
+        <template v-if="now.state === 'opening'">Reading the first {{ now.ran.size }} rows from {{ visible(now.ran.from) }}.</template>
+        <template v-else>from {{ visible(now.ran.from) }}<span v-if="now.at" :title="wholeMoment(now.at.toISOString())">, read {{ startedAt(now.at.toISOString()) }}</span></template>
       </span>
       <KeyButton v-if="now.runId" keys="Alt+O" @press="openRun">Open the run</KeyButton>
       <KeyButton v-if="now.state === 'opening'" keys="Alt+C" @press="emit('end')">Cancel</KeyButton>
     </div>
     <p v-if="now.unreached" class="problem" role="alert">{{ visible(now.unreached.message) }}: it is asked again. {{ visible(now.unreached.hint ?? '') }}</p>
     <ErrorBox v-if="now.error" :issue="now.error" />
-    <p v-if="slow" class="muted small">The first run in a level also makes its runtime, which may take a minute.</p>
-    <p v-if="!now.at && now.state === 'ended' && !now.error" class="muted">It read nothing. Run it again to start over.</p>
+    <p v-if="slow && !isTable" class="muted small">The first run in a level also makes its runtime, which may take a minute.</p>
+    <p v-if="!now.at && now.state === 'ended' && !now.error" class="muted">It read nothing. {{ redo }} to start over.</p>
     <template v-if="now.at">
-      <p v-if="!now.rows.length && now.how === 'done'" class="muted">The query ran, and no row fits it. Its columns:</p>
+      <p v-if="!now.rows.length && now.how === 'done'" class="muted">{{ isTable ? 'The table holds no rows.' : 'The query ran, and no row fits it.' }} Its columns:</p>
       <DataGrid :label="`Rows of ${visible(name)}`" :columns="now.columns" :rows="now.rows" :before="now.before" :whole="whole" />
-      <p v-if="now.before" class="small"><b>The page keeps the last {{ number(KEPT) }} rows:</b> the first {{ number(now.before) }} are gone from it. Run it again to see them.</p>
+      <p v-if="now.before" class="small"><b>The page keeps the last {{ number(KEPT) }} rows:</b> the first {{ number(now.before) }} are gone from it. {{ redo }} to see them.</p>
       <div class="row">
         <span class="muted small grow">{{ foot }}</span>
         <KeyButton v-if="now.state !== 'ended'" keys="Alt+C" @press="emit('end')">{{ now.state === 'open' ? 'Close the cursor' : 'Cancel' }}</KeyButton>

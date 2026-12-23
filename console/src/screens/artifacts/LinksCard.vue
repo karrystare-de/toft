@@ -24,7 +24,7 @@ const sides = computed(() => [
 const nameOf = (link: Link) => link.name || link.id
 /** Where the other end opens: a run on screen 28, an artifact on its page. */
 const addressOf = (link: Link) =>
-  link.id.startsWith('run:') ? pageIn(props.level, 'runs', link.id.slice(4)) : openIn(props.level, { id: link.id, type: link.end_type })
+  link.id.startsWith('run:') ? pageIn(props.level, 'runs', link.id.slice(4)) : openIn(props.level, { ...link, type: link.end_type })
 const personal = computed(() => props.artifact.id.startsWith('personal:'))
 /** Whether the owner may remove it here: a link is of its source's level, so a tenant's own link
  * to one of personal's is, and personal's own is not. */

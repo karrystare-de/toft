@@ -6,6 +6,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { ago, startedAt, wholeMoment } from '../../time'
+import { madeBy } from '../runs/filters'
 import type { LastRun } from './shapes'
 
 defineProps<{
@@ -14,9 +15,6 @@ defineProps<{
   /** Since when the history was looked at; null: all of it was. */
   since: string | null
 }>()
-const OPENERS: Record<string, string> = { console: 'the console', notebook: 'a notebook', script: 'a script', cli: 'the CLI' }
-const by = ({ parent_operation: parent, opened_by: opener }: LastRun) =>
-  parent ? `by ${visible(parent)}` : opener ? `from ${OPENERS[opener] ?? visible(opener)}` : ''
 </script>
 
 <template>
@@ -25,7 +23,7 @@ const by = ({ parent_operation: parent, opened_by: opener }: LastRun) =>
       <RouterLink :to="pageIn(level, 'runs', run.run_id)" :title="wholeMoment(run.started_at)">{{ ago(run.started_at) }}</RouterLink>
       <StatusPill v-if="run.status !== 'success'" :status="run.status" />
     </div>
-    <div class="muted small">{{ by(run) }}</div>
+    <div class="muted small">{{ visible(madeBy(run)) }}</div>
   </template>
   <span v-else class="muted">{{ since ? `no run since ${startedAt(since)}` : 'no run yet' }}</span>
 </template>

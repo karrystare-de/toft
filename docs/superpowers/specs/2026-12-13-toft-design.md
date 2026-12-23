@@ -4185,8 +4185,9 @@ docs.
   `columns` (`name`, `type`), `level` and `artifact_id`, from the Delta log; it never reports
   a file's minimum and maximum values. `rows` is null when a file's rows are not in the log.
   It also says when, how and by which run the version was made (`at`, `operation`, `run_id`;
-  `outside` when its commit names no run of toft's), and whether that write tested the contract
-  the table has now (`contract.tested`, `contract.id`) *(ticket 69)*. `dataset.history(table, limit=50)` reports `versions`
+  `outside` when its commit names no run of toft's), whether that write tested the contract the
+  table has now (`contract.tested`), and a `mark` that is another once the table, its note or
+  its contract is, so a page asks for it all again only then *(ticket 69)*. `dataset.history(table, limit=50)` reports `versions`
   (`version`, `at`, `operation`, `rows` written, `run_id`), newest first, never an operation's
   parameters, which can hold values.
 - **In core and storage.** `FetchHandler.source_classification(params)` sets the level of what

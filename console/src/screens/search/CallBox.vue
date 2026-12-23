@@ -3,9 +3,10 @@
 // second form of what an operation takes. The call goes on without the box: a notice says how it
 // ended, with Undo when it can be taken back, and `then` shows what there is now, wherever the
 // reader is by then: after the call, with how it ended, and after an Undo.
-import { onMounted, shallowRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { Failure, failureOf, get, inLevel, post } from '../../api'
+import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import { pageIn } from '../../levels'
 import { changed, tell, tellFailure } from '../../notices'
@@ -16,8 +17,16 @@ import { follow } from './started'
 
 const props = defineProps<{
   level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown
+  /** What the call is of, in place of its operation's name. */
+  title?: string
+  /** What goes with the call as it is, without a field for it. */
+  sent?: Record<string, string>
+  /** `then` offers an Undo that brings back what it loses: nothing is asked first. */
+  undone?: boolean
   /** The optional params that show at once; the others wait under Options. */
   shown?: string[]
+  /** The box stays until the call ended: what was typed is still there when it was refused. */
+  waits?: boolean
   /** What was done, in words, made of the call's report. */
   said?: (report: Record<string, unknown>) => string
 }>()
@@ -34,17 +43,34 @@ onMounted(async () => {
   }
 })
 
+const waiting = ref(false)
+const refused = shallowRef<Started['errors']>([])
+let left = false
+onBeforeUnmount(() => { left = true })
+
 const ended = ({ ended: over }: Started) => over
 async function started(id: string): Promise<void> {
-  const { level, operation, then, said } = props // the box is gone when it ends
+  const { level, operation, then, said, waits } = props // the box is gone when it ends
   emit('begun')
-  emit('done')
-  tell(`Started ${operation}.`)
+  if (waits) {
+    waiting.value = true
+    refused.value = []
+  } else {
+    emit('done')
+    tell(`Started ${operation}.`)
+  }
   let now: Started | undefined
   try {
     now = await follow(level, id, ended)
+    if (waits && !left) {
+      waiting.value = false
+      refused.value = now.errors ?? []
+      if (refused.value.length) return
+      emit('done')
+    }
     say(now, level, operation, then, said)
   } catch (error) {
+    waiting.value = false
     tellFailure(failureOf(error))
   }
   await then?.(now)
@@ -76,8 +102,9 @@ async function restore(level: string, trashId: string): Promise<void> {
 </script>
 
 <template>
-  <FormBox v-if="form" :title="visible(form.name)" @cancel="emit('done')">
+  <FormBox v-if="form" :title="visible(title ?? form.name)" @cancel="emit('done')">
     <p>{{ visible(form.help) }}</p>
-    <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :shown="shown" in-box @started="started" @cancel="emit('done')" />
+    <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :sent="sent" :undone="undone" :shown="shown" in-box :waits="waiting" @started="started" @cancel="emit('done')" />
+    <ErrorBox v-for="(issue, at) in refused" :key="at" :issue="issue" />
   </FormBox>
 </template>

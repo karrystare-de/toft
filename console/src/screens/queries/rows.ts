@@ -15,11 +15,10 @@ const UNREACHED = 5000 // after no answer
 /** How many runs this console's pages got to know: a list of last runs beside one is asked anew. */
 export const runsKnown = ref(0)
 
-/** What was run, to say it over its rows. */
+/** What was run, to say it over its rows: a query, or a look at a lake's table. */
 export interface Ran {
-  profile: string
-  /** The revision; null for an edited text. */
-  rev: number | null
+  from: string
+  what: 'query' | 'table'
   size: number
 }
 export interface Shown {
@@ -41,7 +40,7 @@ export interface Shown {
   at: Date | null
   /** Why the console said nothing the last time: it is asked again. */
   unreached: Issue | null
-  /** Whether this page closed it because its query was not here any more. */
+  /** Whether this page closed it because what it reads was not here any more. */
   gone: boolean
 }
 
@@ -127,12 +126,12 @@ export function useRows(level: () => string, left: () => void) {
     shown.value = { ...now, state: 'reading' }
     await say('next', { after: now.batches })
   }
-  /** Close it, or stop the batch or the close that is on its way. `noQuery`: nobody asked, but its
-   * query is not here any more. */
-  async function end(noQuery = false): Promise<void> {
+  /** Close it, or stop the batch or the close that is on its way. `isGone`: nobody asked, but what
+   * it reads is not here any more. */
+  async function end(isGone = false): Promise<void> {
     const now = shown.value
     if (!now || !live.value) return
-    if (noQuery) shown.value = { ...now, gone: true }
+    if (isGone) shown.value = { ...now, gone: true }
     await say('end', { why: now.state === 'open' ? 'closed' : 'cancelled' })
   }
   async function say(what: string, body: object): Promise<void> {
