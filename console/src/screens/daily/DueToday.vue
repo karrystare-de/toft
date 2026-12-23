@@ -1,0 +1,34 @@
+<script setup lang="ts">
+// The tasks that are late or due today: the level's and, in a tenant, personal's too.
+import { computed, shallowRef } from 'vue'
+import { RouterLink } from 'vue-router'
+import { get, inLevel } from '../../api'
+import LevelDot from '../../components/LevelDot.vue'
+import { pageIn, withQuery } from '../../levels'
+import { usePoll } from '../../poll'
+import DuePill from '../tasks/DuePill.vue'
+import { inOrder, isPersonals, type Task, titleOf } from '../tasks/tasks'
+
+const SHOWN = 8
+const props = defineProps<{ level: string; today: string }>()
+const said = shallowRef<{ tasks: Task[]; total: number } | null>(null)
+usePoll<{ tasks: Task[]; total: number }>({
+  ask: (signal) => get(inLevel(props.level, 'daily', 'due'), {}, signal),
+  got: (answer) => { said.value = answer },
+  every: () => 30_000,
+})
+const first = computed(() => [...said.value?.tasks ?? []].sort(inOrder).slice(0, SHOWN))
+</script>
+
+<template>
+  <section class="card">
+    <h2>Tasks due or carried over</h2>
+    <div v-for="task in first" :key="task.id" class="row tight">
+      <LevelDot v-if="isPersonals(task) && level !== 'personal'" personal />
+      <RouterLink class="grow" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
+      <DuePill :task="task" :today="today" />
+    </div>
+    <RouterLink v-if="said && said.total > first.length" class="small" :to="withQuery(pageIn(level, 'tasks'), { due: 'late' })">And {{ said.total - first.length }} more</RouterLink>
+    <p v-if="!first.length" class="muted small">{{ said ? 'Nothing is late or due today.' : 'Asking for the tasks…' }}</p>
+  </section>
+</template>

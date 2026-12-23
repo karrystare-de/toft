@@ -1,7 +1,7 @@
 // Screen 6: what is to do, on a board and in a list; cards moved with the mouse and with the keys;
 // and a change of several at once. The page's clock says Tuesday 22 December 2026.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { monday, monthDay, near, plus, wholeDay } from '../src/days'
+import { longDay, monday, monthDay, monthsOf, near, plus, shortDay, stripDay, wholeDay } from '../src/days'
 import { dueText, kindOf, partsOf, ruleOf, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, START } from './page'
@@ -74,6 +74,10 @@ describe('days', () => {
   it('have a week, which is of the year its Thursday is in', () => {
     const said = ['2026-12-21', '2027-01-03', '2027-01-04', '2024-12-30', '2026-01-01'].map(wholeDay)
     expect(said).toEqual(['Monday 21 Dec, week 52', 'Sunday 3 Jan, week 53', 'Monday 4 Jan, week 1', 'Monday 30 Dec, week 1', 'Thursday 1 Jan, week 1'])
+  })
+  it('are said whole, in short, and by the month they are in', () => {
+    expect([longDay('2026-12-04'), shortDay('2026-12-04', TODAY), shortDay('2025-12-04', TODAY), stripDay('2026-12-04')]).toEqual(['Friday 4 December 2026', 'Fri 4 Dec', 'Thu 4 Dec 2025', 'Fri 4'])
+    expect([monthsOf(['2026-12-30', '2026-12-31']), monthsOf(['2026-11-30', '2026-12-01'])]).toEqual(['December', 'November – December'])
   })
   it('go on over a month, a year and an hour that is left out', () => {
     expect([plus('2026-12-31', 1), plus('2028-02-28', 1), plus('2026-03-28', 2), monday('2027-01-03')]).toEqual(['2027-01-01', '2028-02-29', '2026-03-30', '2026-12-28'])

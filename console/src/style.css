@@ -395,6 +395,24 @@ aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px 
 .version { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); overflow-wrap: anywhere; cursor: pointer; }
 .version.on { border-color: var(--accent); }
 .version:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the daily log */
+.days { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.day { padding: 3px 10px; border-radius: 13px; border: 1px solid var(--line-strong); color: var(--ink); font-size: 12px; text-decoration: none; }
+a.day:hover { border-color: #9c9c95; }
+.day.none { border-color: transparent; color: #6a6c72; }
+.day[aria-current] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.day.none.shown { border: 1px dashed #9c9c95; }
+.days-note { margin-left: auto; }
+.carry { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid #f0d9b0; border-radius: 8px; background: #fcf6ea; }
+.carry > b { color: #6b3a00; }
+.carry label { display: flex; align-items: flex-start; gap: 8px; padding-left: 12px; overflow-wrap: anywhere; cursor: pointer; }
+.carry label.under { padding-left: 36px; }
+.day-log { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.day-log > article { flex: 999 1 460px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.day-log > aside { flex: 1 1 260px; max-width: 330px; padding: 0; border: 0; background: none; display: flex; flex-direction: column; gap: 12px; }
+.day-head { gap: 6px 14px; padding: 8px 14px; border-bottom: 1px solid var(--line-soft); font-size: 12.5px; }
+.day-log .card { overflow-wrap: anywhere; }
+
 .diff { max-height: 420px; overflow: auto; padding: 10px 0; border: 1px solid var(--line); border-radius: 8px; font: 12.5px/1.7 var(--mono); }
 .diff-line { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 10px; padding: 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-line.is-added { background: #e9f6ee; color: #145a31; }

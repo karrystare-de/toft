@@ -4,13 +4,14 @@
 import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
+import type { Carried, Day, Started as LogStarted } from '../src/screens/daily/shapes'
 import type { Aside, Diff, Document, Drafted, Found as Documents, Named, Renamed, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told as RowsTold } from '../src/screens/queries/shapes'
 import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
-import type { Counts as TaskCounts, Found as Tasks, StatusSet, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { Counts as TaskCounts, Found as Tasks, StatusSet, Task, Updated, Whole } from '../src/screens/tasks/tasks'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
@@ -80,6 +81,21 @@ interface Real {
     renamed: Renamed & Warned
     reworded: Drafted & Warned
   }
+  daily: {
+    none: Day & Warned
+    before: Day & Warned
+    started: LogStarted & Warned
+    offered: Day & Warned
+    carried: Carried & Warned
+    answered: Day & Warned
+    merged: Drafted & Warned
+    earlier: Day & Warned
+    left: Carried & Warned
+    undone: { removed: number; stay: number } & Warned
+    refused: { error: Issue }
+    log: Document & Warned
+  }
+  due: Told<{ tasks: Task[]; total: number }> & Warned
   storage: {
     scopes: Scopes & Warned
     scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>
