@@ -49,6 +49,7 @@ reaches its facades, as the returned `Session` does (`s.<group>`).
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import html
@@ -59,7 +60,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -1267,20 +1268,22 @@ class _HistoryOfNamed:
 
     A command leaves no run where there is no history it belongs to: one that names no tenant
     (`tenant.list`), or a tenant that is not there (its error lists the others, which no history
-    may hold) or that `TOFT_TENANT` keeps out of reach. A create belongs to the tenant it made,
-    so its run is written once it made one: refused, it leaves none, also in the tenant that has
-    the name it wanted."""
+    may hold), or while `TOFT_TENANT` is set any tenant but that one: personal can be seen from
+    there, and not written in. A create belongs to the tenant it made, so its run is written once
+    it made one: refused, it leaves none, also in the tenant that has the name it wanted. A read's
+    is written at its end too, in one go: to open and close the history takes longer than all
+    the rest of a read."""
 
     def __init__(self, history: Callable[[TenantContext], RunStore]) -> None:
         self._history = history
         # building one opens nothing; a log's size is asked for before a run names its tenant
         self.max_log_bytes = history(TenantContext.at(toft_home(), PERSONAL)).max_log_bytes
         self._of_run: dict[str, RunStore] = {}
-        self._creating: dict[str, tuple[RunStart, RunStore]] = {}
+        self._at_its_end: dict[str, tuple[RunStart, RunStore]] = {}
 
     def started(self, run: RunStart) -> None:
         name = run.params.get("name")
-        if run.module != TENANT_MODULE or not isinstance(name, str) or not _within_reach(name):
+        if run.module != TENANT_MODULE or not isinstance(name, str) or not _may_record(name):
             return
         home = toft_home()
         creates = run.operation == CREATE_TENANT
@@ -1288,10 +1291,13 @@ class _HistoryOfNamed:
             return
         store = self._history(TenantContext.at(home, name))
         run = dataclasses.replace(
-            run, tenant=name, level="personal" if name == PERSONAL else "tenant"
+            run,
+            tenant=name,
+            level="personal" if name == PERSONAL else "tenant",
+            started_at=run.started_at or datetime.now(UTC),
         )
-        if creates:
-            self._creating[run.run_id] = (run, store)
+        if creates or run.safety_tier == "S0":
+            self._at_its_end[run.run_id] = (run, store)
             return
         store.started(run)
         self._of_run[run.run_id] = store
@@ -1300,12 +1306,13 @@ class _HistoryOfNamed:
         self, result: ExecutionResult, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:
         # each is let go of last: the Dispatcher tries once more when it could not be written
-        if (made := self._creating.get(result.run_id)) is not None:
-            run, store = made
-            if result.ok:
-                store.started(run)
-                store.finished(result, log=log, at=at)
-            del self._creating[result.run_id]
+        if (whole := self._at_its_end.get(result.run_id)) is not None:
+            run, store = whole
+            if result.ok or run.operation != CREATE_TENANT:
+                with getattr(store, "kept_open", contextlib.nullcontext)():
+                    store.started(run)
+                    store.finished(result, log=log, at=at)
+            del self._at_its_end[result.run_id]
         elif (kept := self._of_run.get(result.run_id)) is not None:
             kept.finished(result, log=log, at=at)
             del self._of_run[result.run_id]
@@ -1313,16 +1320,16 @@ class _HistoryOfNamed:
     def cancelled(
         self, run_id: str, reason: str, *, log: RunLog | None = None, at: datetime | None = None
     ) -> None:
-        self._creating.pop(run_id, None)
+        self._at_its_end.pop(run_id, None)
         if (kept := self._of_run.pop(run_id, None)) is not None:
             kept.cancelled(run_id, reason, log=log, at=at)
 
 
-def _within_reach(name: str) -> bool:
-    """Whether the tenant commands of this process may reach tenant `name`: a name by the rule,
-    and while `TOFT_TENANT` is set, its tenant or personal alone."""
+def _may_record(name: str) -> bool:
+    """Whether a tenant command of this process may leave a run in tenant `name`: a name by the
+    rule, and while `TOFT_TENANT` is set, its tenant's alone."""
     locked = locked_tenant()
-    return TENANT_NAME.fullmatch(name) is not None and (not locked or name in (locked, PERSONAL))
+    return TENANT_NAME.fullmatch(name) is not None and (not locked or name == locked)
 
 
 class TenantCommands:

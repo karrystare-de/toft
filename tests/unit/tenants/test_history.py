@@ -138,9 +138,15 @@ def test_a_process_held_to_one_tenant_writes_in_no_others_history(commands, monk
     for operation in ("tenant.archive", "tenant.show", "tenant.settings"):
         assert commands.dispatch(operation, name="beta").errors[0].code == "TENANT_LOCKED"
     commands.dispatch("tenant.show", name="acme").raise_for_error()
+    # personal it may see, as a session in acme reads it: and change as little there
+    commands.dispatch("tenant.show", name="personal").raise_for_error()
+    assert commands.dispatch("tenant.archive", name="personal").errors
+    monkeypatch.setenv("TOFT_TENANT", "personal")
+    commands.dispatch("tenant.settings", name="personal").raise_for_error()
     monkeypatch.delenv("TOFT_TENANT")
     assert operations("beta") == ["tenant.create"]
     assert operations("acme") == ["tenant.create", "tenant.show"]
+    assert operations("personal") == ["tenant.settings"]
 
 
 def test_a_run_history_that_cannot_be_written_never_stops_a_tenant_command(commands):
