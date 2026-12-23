@@ -10,7 +10,7 @@ document updates every `[[ ]]` that names it.
 **Blocked by:** 47 Search and commands, and the Artifacts screen, 51 Documents, 111 The Knowledge
 home and the document page
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Documents", "Artifacts (module `artifacts`)", "Personal, tenant and global",
 "Console QoL", "What it is" (what is recorded), "Doctor"
