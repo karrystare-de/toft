@@ -137,6 +137,12 @@ describe('the start of the page', () => {
     await page.press('Alt+Z')
     expect(did(page)).toEqual([['tasks/late/update', { due: '2026-12-23' }], [`changes/${RUN}/undo`, {}]])
   })
+  it('leaves the box of one that could not be marked done as it was', async () => {
+    const page = await show(SOME, { [`POST ${TASKS}/status`]: refused(409, 'TASK_BUSY', 'busy', 'Try it again.') })
+    await tick(page, 'Mark done: Task late')
+    expect(notice(page)).toContain('Try it again.')
+    expect((page.the('input[type=checkbox]', 'Mark done: Task late') as HTMLInputElement).checked).toBe(false)
+  })
   it('says why nothing of Personal’s can be changed here', async () => {
     const page = await show()
     expect((page.the('input[type=checkbox]', 'Mark done: Task gift') as HTMLInputElement).disabled).toBe(true)
@@ -392,6 +398,14 @@ describe('the filters', () => {
     await page.press('Alt+X')
     expect(window.location.search).toBe('?show=list')
   })
+  it('leave each column the count of what it shows', async () => {
+    const page = await show(SOME, { [TASKS]: found(SOME, { done: 40 }) })
+    expect(column(page, 'Done').textContent).toContain('Done41')
+    await page.fill('Priority', 'high')
+    expect(column(page, 'Open').textContent).toContain('Open1')
+    expect(column(page, 'Done').textContent).toContain('Done0None matches.')
+    expect(page.all('.column button')).toEqual([])
+  })
   it('say how many each leaves', async () => {
     const page = await show()
     expect(page.all('.choices .choice').map((e) => (e.textContent ?? '').trim())).toEqual(['All7', 'Late4', 'Today1', 'This week2', 'No date1'])
@@ -407,6 +421,12 @@ describe('the filters', () => {
     expect(page.of('/tasks').at(-1)?.query).toEqual({})
     await page.type('Find a task', 'x')
     expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
+  })
+  it('that leave many show the first of them', async () => {
+    const page = await show(Array.from({ length: 60 }, (_, n) => task(`t${n}`)), {}, '?text=task')
+    expect(inColumn(page, 'Open')).toHaveLength(50)
+    await page.click(page.button('Show 10 more'))
+    expect(inColumn(page, 'Open')).toHaveLength(60)
   })
   it('hide Personal’s, also from the counts', async () => {
     const page = await show()

@@ -47,7 +47,7 @@ useTaskFocus(() => box.value)
         >
         <div class="grow">
           <RouterLink class="plain strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
-          <LevelDot v-if="task.read_only" personal read-only />
+          <template v-if="task.read_only">{{ ' ' }}<LevelDot personal read-only /></template>
           <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
         </div>
         <DuePill :task="task" :today="today" />
@@ -64,7 +64,7 @@ useTaskFocus(() => box.value)
       <div v-for="task in all.waits ? waits : waits.slice(0, FIRST)" :key="task.id" class="next">
         <div class="grow">
           <RouterLink class="plain strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
-          <LevelDot v-if="task.read_only" personal read-only />
+          <template v-if="task.read_only">{{ ' ' }}<LevelDot personal read-only /></template>
           <div class="muted small">{{ task.waiting_for ? `for ${visible(task.waiting_for)}` : 'It does not say for whom yet.' }}</div>
         </div>
       </div>

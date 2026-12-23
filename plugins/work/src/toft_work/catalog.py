@@ -14,10 +14,12 @@ from __future__ import annotations
 import json
 from collections.abc import Collection, Mapping
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Literal, get_args
 
+from toft.core.ages import stamp
 from toft.core.catalog import Catalog
+from toft_work import clock
 
 TaskStatus = Literal["open", "in_progress", "waiting", "done", "dropped"]
 Priority = Literal["high", "normal", "low"]
@@ -25,6 +27,7 @@ STATUSES: tuple[str, ...] = get_args(TaskStatus)
 PRIORITIES: tuple[str, ...] = get_args(Priority)
 CLOSED = ("done", "dropped")  # nothing is left to do
 CHANGES_KEPT = 100  # the last changes a level keeps, to undo
+UNDO_FOR = timedelta(hours=1)  # and for how long: what one replaced may be a secret by mistake
 
 MIGRATIONS = (
     f"""
@@ -275,11 +278,12 @@ class WorkCatalog(Catalog):
             (CHANGES_KEPT,),
         )
 
-    def forget_changes(self, before: str) -> None:
+    def forget_changes(self) -> None:
         """Drop the changes that can't be undone any more: what they replaced is kept for nothing
-        else. It waits for no writer when there are none."""
-        if self.one("SELECT 1 AS old FROM changes WHERE made_at <= ? LIMIT 1", (before,)):
-            self.execute("DELETE FROM changes WHERE made_at <= ?", (before,))
+        else. It waits for no writer when there are none, as a read does this too."""
+        old = (stamp(clock.now() - UNDO_FOR),)
+        if self.one("SELECT 1 AS old FROM changes WHERE made_at <= ? LIMIT 1", old):
+            self.execute("DELETE FROM changes WHERE made_at <= ?", old)
 
     def kept_change(self, run_id: str) -> ChangeRow | None:
         return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)

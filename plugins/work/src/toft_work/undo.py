@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import timedelta
 from typing import Any
 
 from toft.contracts import Issue
@@ -26,8 +25,6 @@ from toft_work.catalog import CHANGES_KEPT, ChangeRow, Journal, WorkCatalog
 from toft_work.params import UndoParams
 from toft_work.tasks import refuse_parent
 
-UNDO_FOR = timedelta(hours=1)
-
 
 @contextmanager
 def changing(catalog: WorkCatalog, request: Request[Any]) -> Iterator[Journal]:
@@ -35,7 +32,7 @@ def changing(catalog: WorkCatalog, request: Request[Any]) -> Iterator[Journal]:
     the call. Dispatch nothing in it: it holds the catalog's lock."""
     now = clock.now()
     with catalog.transaction():
-        catalog.forget_changes(stamp(now - UNDO_FOR))
+        catalog.forget_changes()
         catalog.journal = journal = Journal()
         try:
             yield journal
@@ -87,7 +84,7 @@ class Undo(WorkChange):
 
 
 def kept_change(catalog: WorkCatalog, run_id: str) -> ChangeRow:
-    catalog.forget_changes(stamp(clock.now() - UNDO_FOR))
+    catalog.forget_changes()
     kept = catalog.kept_change(run_id)
     if kept is None:
         raise HandlerError(

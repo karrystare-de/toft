@@ -12,7 +12,7 @@ from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome
 from toft.testing import inline_session
 
-from .conftest import listed, new, ok, refused, rows, show, titles
+from .conftest import listed, new, ok, refused, rows, show, tenant_command, titles
 
 
 def update(s, task, **given):
@@ -153,6 +153,25 @@ def test_a_change_can_be_undone_for_an_hour(s, clock):
     clock.set(2026, 12, 21, 10, 1)
     refused(s.dispatch("work.undo", run_id=run), "CHANGE_NOT_FOUND")
     assert rows("SELECT * FROM changes") == []
+
+
+@pytest.mark.parametrize("later", ["work.list", "work.create"])
+def test_the_next_use_after_the_hour_forgets_what_a_change_replaced(s, clock, later):
+    """A read too: a secret typed by mistake is gone though nothing is changed any more."""
+    ok(update(s, new(s, "x"), description="hunter2"))
+    clock.set(2026, 12, 21, 10, 1)
+    ok(s.dispatch(later, **({"title": "y"} if later == "work.create" else {})))
+    assert [r for r in rows("SELECT made_at FROM changes") if r[0] < "2026-12-21T09"] == []
+
+
+def test_an_archived_tenant_s_last_changes_wait(s, clock):
+    ok(update(s, new(s, "x"), description="hunter2"))
+    s.close()
+    tenant_command("tenant.archive", name="t")
+    clock.set(2026, 12, 21, 10, 1)
+    with inline_session(modules=(toft_work.MODULE,)) as archived:
+        assert titles(archived) == ["x"]
+    assert len(rows("SELECT * FROM changes")) == 2
 
 
 @dataclass(frozen=True, kw_only=True)

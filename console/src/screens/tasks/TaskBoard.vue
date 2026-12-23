@@ -45,18 +45,20 @@ const where = (task: Task): Status =>
   (byKeys.value?.id === task.id ? byKeys.value.to : moved.value.get(task.id)?.to ?? task.status)
 
 const MOST = 6 // cards in a column, until the reader asks for the others
+const MATCHES = 50 // the same of what a filter left: more of those are looked for
 const columns = computed(() => STATUSES.map((status) => {
   const all = props.tasks.filter((task) => where(task) === status).sort(inOrder)
   const shows = (task: Task, at: number) =>
-    !props.counts || props.whole.includes(status) || [byKeys.value?.id, last.value].includes(task.id)
-    || (isClosed(task) ? isLately(task) : all.length <= MOST || at < MOST - 1)
+    props.whole.includes(status) || [byKeys.value?.id, last.value].includes(task.id)
+    || (!props.counts ? at < MATCHES : isClosed(task) ? isLately(task) : all.length <= MOST || at < MOST - 1)
   const cards = all.filter(shows)
   // one that is being moved is still counted where it was
   const other = props.counts ? all.length - props.tasks.filter((task) => task.status === status).length : 0
   const count = Math.max(all.length, (props.counts?.[status] ?? 0) + other)
   const closed = status === 'done' || status === 'dropped'
   const left = props.whole.includes(status) ? 0 : count - cards.length
-  return { status, cards, count, left, more: `Show ${left.toLocaleString('en')} ${closed ? 'from before' : 'more, due later'}` }
+  const which = !props.counts ? 'more' : closed ? 'from before' : 'more, due later'
+  return { status, cards, count, left, more: `Show ${left.toLocaleString('en')} ${which}` }
 }))
 const EMPTY: Record<Status, string> = {
   open: 'Nothing is open.',
@@ -221,7 +223,7 @@ const line = computed(() => {
             <span><kbd>Enter</kbd> keeps it, <kbd>Esc</kbd> leaves it empty</span>
           </div>
         </template>
-        <span v-if="!column.cards.length" class="muted small">{{ column.count ? 'None in the last 7 days.' : EMPTY[column.status] }}</span>
+        <span v-if="!column.cards.length" class="muted small">{{ !counts ? 'None matches.' : column.count ? 'None in the last 7 days.' : EMPTY[column.status] }}</span>
         <div v-if="column.left > 0"><KeyButton alike small @press="emit('older', column.status)">{{ column.more }}<span class="hidden"> of {{ NAMES[column.status] }}</span></KeyButton></div>
       </div>
     </div>

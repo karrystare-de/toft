@@ -76,6 +76,8 @@ describe('a task’s page', () => {
     const next = await show({ ...task, id: 'N', status: 'open', next: null, previous: { id: 'P', title: 'x', due: '2026-12-21', status: 'done' } })
     expect(next.link('due yesterday').getAttribute('href')).toBe('/l/acme/tasks/P')
     expect(next.all('.done-note')).toEqual([])
+    close()
+    expect((await show({ ...task, status: 'dropped' })).the('.done-note', '').textContent).toContain('It was done once.')
   })
   it('shows its subtasks, and a subtask the task it is part of', async () => {
     const page = await show(parent)
@@ -352,6 +354,11 @@ describe('how it repeats', () => {
     await counted.click(chip(counted, 'Repeats', 'ends after some times'))
     await counted.fill('How many times', '6')
     await counted.press('Enter')
+    expect(on(counted, 'Repeats')).toContain('ends after some times')
+    await counted.click(chip(counted, 'Repeats', 'ends on a day'))
+    counted.answers[AT(waiting.id)] = rule('FREQ=DAILY;COUNT=7') // changed elsewhere: it shows what there is
+    await later(10_000)
+    expect(on(counted, 'Repeats')).toContain('ends after some times')
     await counted.click(chip(counted, 'Repeats', 'never ends'))
     expect(asked(counted)).toEqual(['FREQ=DAILY;COUNT=6', 'FREQ=DAILY'])
   })

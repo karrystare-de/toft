@@ -101,6 +101,7 @@ Plugin `toft-work` (import `toft_work`), module `work`.
 - **Levels.** A tenant lists personal's tasks too, as `personal:TITLE`, to read; changing one is
   `PERSONAL_READ_ONLY`. In an archived tenant tasks are read and never changed.
 - **What run history keeps** is ids, statuses, days and counts. No title, description or word on
-  what a task waits for is in a run, a log or an error's message. An hour after a change, what it
-  replaced is gone from the catalog too.
+  what a task waits for is in a run, a log or an error's message. What a change replaced is
+  kept for Undo, and leaves the catalog at the next use of the level's tasks after an hour, also
+  one that only reads.
 <!-- notes: end -->

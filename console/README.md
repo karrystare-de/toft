@@ -38,7 +38,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
 | `src/title.ts` | `useTitle`: the page's name, once it is known, for the browser's title and its tab. |
 | `src/counts.ts`, `src/time.ts` | What `runs.counts` says, and a filter's choices with how many each leaves; moments and today, in the reader's own time. |
-| `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime`. |
+| `src/days.ts` | A day (`2026-12-24`) without a time: how near it is in words, its week, and the days after it. |
+| `src/changes.ts` | `useChanges`: a page's changes, one at a time, each with an Undo by its run's id. `change` does nothing while one is made, so that a second press is none; `inTurn` waits for it, for what was typed or set down. What the notice says may come from the answer, and `refused` shows a refusal where it belongs, such as on its field. An operation whose report has no `undo` takes `attempt` and `changed` (`src/notices.ts`), and `useOneAtATime`. |
 | `src/copy.ts` | `copyText`: put a text on the clipboard, or say why the browser did not. |
 | `src/notices.ts` | `attempt` a change, then say it was `changed`, with its undo, and with what the reader may want next (`act`, `Alt+D`): the run that a re-run became. Its notice shows the answer's warnings too. |
 | `src/keys.ts`, `src/text.ts` | The keyboard; text of other programs. |
@@ -162,7 +163,8 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
   again goes back. A screen that offers an operation of its own uses a `CallBox`: the form over the
   page, `filled` with what the page knows, and `then` once the call has ended (the Storage screen's
-  Mark, Trash and fixes).
+  Mark, Trash and fixes). `shown` names the optional params that show at once, and `said` is what the
+  notice says of the answer (a new task).
 - **What is typed in a run form is not for the browser to remember**: its fields have
   `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's

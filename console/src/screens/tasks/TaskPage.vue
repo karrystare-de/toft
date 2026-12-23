@@ -129,7 +129,7 @@ const facts = computed(() => {
       </div>
       <div v-if="task.next" class="done-note">
         <span class="grow">
-          <b>{{ over ? `Done ${closedDay(task, today)}.` : 'It was done once.' }}</b> It repeats{{ task.repeats ? ` ${task.repeats}` : '' }}, so the next one is made already{{ task.next.due ? `: due ${near(task.next.due, today)}` : '' }}.
+          <b>{{ task.status === 'done' ? `Done ${closedDay(task, today)}.` : 'It was done once.' }}</b> It repeats{{ task.repeats ? ` ${task.repeats}` : '' }}, so the next one is made already{{ task.next.due ? `: due ${near(task.next.due, today)}` : '' }}.
         </span>
         <RouterLink class="button" :to="pageIn(level, 'tasks', task.next.id)">Open the next one</RouterLink>
       </div>

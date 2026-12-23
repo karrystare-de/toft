@@ -92,8 +92,11 @@ class Tasks:
 
     def catalog(self, *, personal: bool = False) -> WorkCatalog | None:
         """The level's catalog, or personal's read-only; None when it has none yet. The caller
-        closes it."""
-        return level_catalog(WorkCatalog, self.tenant, UPGRADE, personal=personal)
+        closes it. The level's own forgets the changes nobody can undo any more."""
+        catalog = level_catalog(WorkCatalog, self.tenant, UPGRADE, personal=personal)
+        if catalog is not None and not (personal or catalog.read_only or self.tenant.archived):
+            catalog.forget_changes()
+        return catalog
 
     def to_write(self) -> WorkCatalog:
         """The level's own catalog, made when it is missing. The caller closes it."""
