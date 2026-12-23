@@ -255,6 +255,21 @@ def test_leaving_closes_it_and_lets_go_of_its_rows_at_once(hold):
         held.at(id_)
 
 
+def test_the_rows_go_as_the_page_does_not_when_the_database_has_closed_the_cursor(hold):
+    source = Source(["x" * 1000], [2])
+    closes, close_cursor = threading.Event(), source.close_cursor
+    source.close_cursor = lambda id_: closes.wait(WAIT_S) and close_cursor(id_)
+    held = hold(source)
+    id_ = held.start()
+    held.when(id_, "open")
+    cursor = held.cursors.of("acme", id_)
+    assert cursor.cell(1, 0, 0) == "x" * 1000
+    cursor.end("left")
+    with pytest.raises(HandlerError):
+        cursor.cell(1, 0, 0)
+    closes.set()
+
+
 def test_a_cursor_nobody_asks_for_rows_closes_by_itself(hold):
     source = Source([1], [2])
     held = hold(source, look_s=0.05, tick_s=0.01)

@@ -543,6 +543,21 @@ it('production is asked about before each run, and says what was asked', async (
   await later(200)
   expect(cells(page)).toHaveLength(3)
 })
+it('what was asked about is what runs, though another revision is saved while the question waits', async () => {
+  let now = said.query.orders
+  const page = await edit({
+    ...served(said.rows.opened).answers, [ONE]: () => now,
+    [`POST ${ONE}/rows`]: ({ body }: Asked) => ((body as { confirmed?: string[] }).confirmed ? { ...said.begun, started: 'C' } : said.asks),
+  })
+  await page.fill('Profile', 'app-prod')
+  await page.fill(':region', 'EU')
+  await page.press('Ctrl+Enter')
+  now = { ...now, query: { ...now.query, rev: 3, latest: 3, sql: 'SELECT 3' } }
+  await later(11_000)
+  expect(await sqlIn(page)).toBe('SELECT 3')
+  await page.press('Enter')
+  expect(page.of('/rows', 'POST').map(({ body }) => (body as { rev: number }).rev)).toEqual([2, 2])
+})
 it('an edited text runs as it is, with the binds it names, and says that its run keeps it', async () => {
   const page = await edit(served(said.rows.opened).answers)
   await write(page, 'SELECT :day, :region')
