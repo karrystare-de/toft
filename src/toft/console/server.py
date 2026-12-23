@@ -32,7 +32,15 @@ from tornado.web import Application, RequestHandler, stream_request_body
 from toft import __version__
 from toft.console.doctors import Doctors
 from toft.console.guard import HERE, Guard, Refusal
-from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession, bug
+from toft.console.leaving import Leaving
+from toft.console.levels import (
+    Levels,
+    LevelSession,
+    OpenCommands,
+    OpenSession,
+    bug,
+    stopping,
+)
 from toft.console.pages import Pages
 from toft.console.screens import ROUTES, Action, Asked, Place, Route
 from toft.console.sizes import Sizes
@@ -90,7 +98,7 @@ class Limits:
     close_s: float = 10.0  # for the calls that run when the console stops
 
 
-def _nothing() -> None:
+def _nothing(*_: object) -> None:
     pass
 
 
@@ -159,6 +167,7 @@ class Console:
         limits: Limits = Limits(),  # noqa: B008  (frozen)
         routes: Sequence[Route] = ROUTES,
         tidy: Tidy | None = None,
+        unkept: Callable[[str, str, Issue], None] = _nothing,
     ) -> None:
         self.pages, self.selected, self.limits, self.routes = pages, selected, limits, routes
         self._socket = _listen()
@@ -172,6 +181,7 @@ class Console:
         self.environment = environment  # what every session of it was given, else None
         self.large = Room(limits.large)
         self.tidy = tidy  # what it does by itself once it answers
+        self.leaving = Leaving(open_session, unkept)
         self._open_reader = open_reader
         self.link_used: Callable[[], None] = _nothing
         self.answering: set[asyncio.Task[Any]] = set()  # the requests that have no answer yet
@@ -224,9 +234,12 @@ class Console:
                 await self._stopped.wait()
             finally:
                 server.stop()
+                by = time.monotonic() + self.limits.close_s
                 self.close()  # an interrupt awaits nothing more, so this waits here
                 if self.answering:
                     await asyncio.wait(self.answering, timeout=LAST_ANSWERS_S)
+                # a page that left just now has its text here only since then
+                self.leaving.closed(max(by, time.monotonic() + LAST_ANSWERS_S))
                 await server.close_all_connections()
 
     def stop(self) -> None:
@@ -240,9 +253,8 @@ class Console:
         """Close the socket and every session: `serve` does as it ends."""
         self._socket.close()
         by = time.monotonic() + self.limits.close_s
-        beside = (self.starts, self.sizes, self.doctors)
-        if self.tidy is not None:
-            self.tidy.stop()
+        tidy = [] if self.tidy is None else [self.tidy]
+        beside = (self.starts, self.sizes, self.doctors, *tidy)
         for one in beside:
             one.stop()
         self.levels.close(self.limits.close_s)
@@ -257,6 +269,7 @@ class Console:
             self.sizes,
             self.doctors,
             self.environment,
+            self.leaving,
             untidied=self.tidy.failed.get(level) if self.tidy is not None else None,
         )
 
@@ -373,6 +386,7 @@ class _Handler(RequestHandler):
     def initialize(self, console: Console) -> None:
         self.console = console
         self._body = bytearray()
+        self._read: dict[str, Any] | HandlerError | None = None  # what it gives, once read
 
     def set_default_headers(self) -> None:
         self.clear_header("Server")
@@ -460,7 +474,18 @@ class _Handler(RequestHandler):
             if self.request.method != "GET":
                 raise WRONG_METHOD
             return await self._start()
-        return await self._level(*self._route())
+        level, route, named = self._route()
+        if not route.insists:
+            return await self._level(level, route, named)
+        try:
+            return await self._level(level, route, named)
+        except asyncio.CancelledError:  # the console ended before the call did
+            self.console.leaving.lose(level, named["id"], stopping())
+            raise
+        except Exception as exc:
+            if await self._insisted(level, route, named, exc):
+                return {"kept": "later", "warnings": []}
+            raise
 
     def _route(self) -> tuple[str, Route, dict[str, str]]:
         """The level the request names, the route that takes it, and the values in its path."""
@@ -486,26 +511,63 @@ class _Handler(RequestHandler):
             "version": __version__,
         }
 
+    async def _insisted(
+        self, level: str, route: Route, named: dict[str, str], failed: Exception
+    ) -> bool:
+        """Whether the console does this again without the page, as it failed. What it can't do
+        is told, for the page is gone."""
+        leaving, why = self.console.leaving, failed
+        if not isinstance(why, HandlerError):
+            why = bug(failed)
+        try:
+            given = await self._given(route)
+        except HandlerError:  # nobody can tell what it holds
+            leaving.lose(level, named["id"], why)
+            return False
+        if not any(name in given for name in route.insists):
+            return False
+        return leaving.take(level, named["id"], self._work(level, route, named, given), why)
+
     async def _level(self, level: str, route: Route, named: dict[str, str]) -> dict[str, Any]:
-        if route.method == "GET":
-            given: dict[str, Any] = self._query()
-        elif len(self._body) > self.console.limits.body:  # the others are answered meanwhile
-            given = await asyncio.to_thread(self._fields)
-        else:
-            given = self._fields()
-        _refuse_unknown(given, route.takes)
-
-        def work(session: LevelSession) -> dict[str, Any]:
-            kind = Asked if route.method == "GET" else Action
-            asked = kind(session, named, given, self.console.place(level))
-            report = route.answer(asked)
-            return {**report, "warnings": [_shown(w) for w in asked.warnings]}
-
+        work = self._work(level, route, named, await self._given(route))
         levels = self.console.levels
         said = await (levels.ask if route.opens else levels.look)(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
             raise SAYS_LINK
         return said
+
+    async def _given(self, route: Route) -> dict[str, Any]:
+        """What the request gives besides its path, read once. A large one is read beside the
+        loop, so that others are answered; but Python reads JSON in one go, and holds them up
+        for as long as that takes (0.4 s for 60 MB)."""
+        if self._read is None:
+            try:
+                if route.method == "GET":
+                    self._read = self._query()
+                elif len(self._body) > self.console.limits.body:
+                    self._read = await asyncio.to_thread(self._fields)
+                else:
+                    self._read = self._fields()
+            except HandlerError as exc:
+                self._read = exc
+        if isinstance(self._read, HandlerError):
+            raise self._read
+        _refuse_unknown(self._read, route.takes)
+        return self._read
+
+    def _work(
+        self, level: str, route: Route, named: dict[str, str], given: dict[str, Any]
+    ) -> Callable[[LevelSession], dict[str, Any]]:
+        """What answers the request, in a session of the level. It may be done after the request
+        has ended, so it holds nothing of that."""
+        console, kind = self.console, Asked if route.method == "GET" else Action
+
+        def work(session: LevelSession) -> dict[str, Any]:
+            asked = kind(session, named, given, console.place(level))
+            report = route.answer(asked)
+            return {**report, "warnings": [_shown(w) for w in asked.warnings]}
+
+        return work
 
     def _query(self) -> dict[str, str]:
         try:

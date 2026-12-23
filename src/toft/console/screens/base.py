@@ -15,6 +15,7 @@ from typing import Any, Literal
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
 from toft.console.doctors import Doctors, Look, Tell
+from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenSession
 from toft.console.sizes import Sizes
 from toft.console.starts import Started, Starts
@@ -35,6 +36,7 @@ class Place:
     sizes: Sizes
     doctors: Doctors
     environment: str | None
+    leaving: Leaving
     untidied: Issue | None = None  # why `docs.gc` failed here as the console started
 
 
@@ -95,6 +97,11 @@ class Asked:
         return self._place.starts.of(self._place.level, started_id)
 
     @property
+    def leaving(self) -> Leaving:
+        """What pages left as they closed, and the console could not keep at once."""
+        return self._place.leaving
+
+    @property
     def untidied(self) -> Issue | None:
         return self._place.untidied
 
@@ -130,7 +137,10 @@ class Route:
     A GET that `opens` nothing is answered without a session of the level's own while it has
     none: what Global asks of every level. A POST that carries a text may be larger than any
     other request: `body` is how many bytes. A GET that is `exact` says a text that the page sends
-    back, so it is refused where another answer has the console's link taken out of it."""
+    back, so it is refused where another answer has the console's link taken out of it.
+
+    A POST that `insists` is sent once, by a page that closes: when it fails and gives one of those
+    names, the console does it again by itself (`Leaving`, by the path's `id`)."""
 
     method: Literal["GET", "POST"]
     path: str
@@ -139,6 +149,7 @@ class Route:
     opens: bool = True
     body: int = 0
     exact: bool = False
+    insists: tuple[str, ...] = ()
 
     def match(self, parts: list[str]) -> dict[str, str] | None:
         """The values of the path's `{name}` parts, when `parts` is this route's path."""

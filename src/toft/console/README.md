@@ -133,7 +133,12 @@ as open until they expire, or until **Finish now**.
   - a change of more than about 60 KB made in the last seconds, when you leave although the browser
     asks: it lets a closing page send no more. Of a longer text only what changed is sent then. If
     someone else changed the document in those same seconds, that alone is what is kept, as the
-    version `Kept aside: only what was typed last`.
+    version `Kept aside: only what was typed last`;
+  - what a page sent as it closed, when the console stops before the document can take it. While
+    another program holds the level's documents, or another call the level, the console tries again
+    by itself, and once more for up to 10 seconds as it stops. What is lost then, or was refused
+    for good (the document was deleted meanwhile, say), the terminal tells with the document's id,
+    and so does the document's page, until something is typed there again.
 - **Storage and Doctor** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -251,8 +256,10 @@ many more there are. Sizes and what Doctor found are in the console's memory onl
 stops.
 A request's body is at most 1 MiB and its headers 32 KiB; only one that carries a document's text
 may be larger, up to what 10,000,000 bytes take as JSON (a control character takes six), and all of
-those together hold 128 MiB at most: the next waits, and is `CONSOLE_BUSY` after 30 s, before it is
-read; a client has 15 s to send a request and as long to read the answer; 100 connections at once
+those together are 128 MiB at most: the next waits, and is `CONSOLE_BUSY` after 30 s, before it is
+read. That counts what is sent: the text read from it takes as much again for a moment, and more (a
+request of 60 MB took the console from 66 MB of memory to 242). While Python reads the JSON of one,
+the other requests wait, 0.4 s for 60 MB. A client has 15 s to send a request and as long to read the answer; 100 connections at once
 (`Limits` in `server.py`). A log comes in parts of 128 KiB, and the page holds about a million
 characters of it.
 
@@ -291,6 +298,8 @@ the lake named `counts`. A change of an artifact needs no route that takes it ba
 A route whose requests carry a long text says how long, `body=` in bytes; any other is refused past
 1 MiB before it is read. A `GET` whose answer the page sends back, as an editor does, is
 `exact=True`: it is the text as it is kept, or an error, never one with something taken out.
+A `POST` that a page sends as it closes, and hears no answer to, has `insists=` with the names of
+what only that request holds: the console does it again until it succeeds (`leaving.py`).
 
 A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
 of a level that has none.
@@ -378,6 +387,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
 | `CONSOLE_BUSY` | Other large texts are being read. The page sends its own again by itself. |
 | `HOLDS_LINK` | The document holds a link that lets a browser in here. Open that link, which uses it up, and then the document. |
+| `LAST_TEXT_WAITS` (a warning) | What was typed last on a page that was closed can't be written yet. Do what it says, and leave the console running: it tries again until it can. |
+| `LAST_TEXT_NOT_KEPT` (a warning) | It can't be kept at all. Look what is missing in the document, and type it again: then the warning goes. |
 | `TRASH_NOT_EMPTIED` (a warning) | Do what it says, then `toft docs gc` in that level. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
@@ -399,6 +410,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `sizes.py` | What each scope takes, counted beside the page. |
 | `doctors.py` | Doctor, run beside the page when the owner asks. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
+| `leaving.py` | What a page sent as it closed and could not be kept at once: tried again until it is. |
 | `tidy.py` | `docs.gc` as the console starts, in a thread of its own: looked at first, and a run only where something goes. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path. |

@@ -9,7 +9,6 @@ import http.client
 import json
 import socket
 import threading
-import time
 import zlib
 from contextlib import suppress
 from typing import Any
@@ -23,7 +22,7 @@ from toft.core.errors import ErrorCategory
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
 
-from .conftest import failed
+from .conftest import failed, until
 
 ACME = "/api/levels/acme/"
 D = "01JF3ZK8Q2N4V6W8Y0A2C4E6G8"
@@ -166,7 +165,7 @@ def test_large_requests_wait_for_their_turn_so_that_many_never_fill_the_memory(s
     mb = 1024 * 1024
     up = start(limits=Limits(large=5 * mb))
     first = _sending(up, 3 * mb)
-    _until(lambda: up.console.large.held == 3 * mb)
+    until(lambda: up.console.large.held == 3 * mb)
     done: list[int] = []
     second = threading.Thread(
         target=lambda: done.append(
@@ -174,13 +173,13 @@ def test_large_requests_wait_for_their_turn_so_that_many_never_fill_the_memory(s
         )
     )
     second.start()
-    _until(lambda: up.console.large.waiting == 1)
+    until(lambda: up.console.large.waiting == 1)
     assert up.browser.post(f"{ACME}documents/{D}/draft", WRITES).status == 200  # a small one: now
     assert done == [] and up.console.large.held == 3 * mb
     first.close()  # it went away, and leaves its room
     second.join(30)
     assert done == [200]
-    _until(lambda: up.console.large.held == 0)
+    until(lambda: up.console.large.held == 0)
 
 
 def test_room_that_is_given_in_the_moment_a_request_stops_waiting_is_free_again():
@@ -202,12 +201,12 @@ def test_a_large_request_that_waits_too_long_is_told_to_come_again(start):
     mb = 1024 * 1024
     up = start(limits=Limits(large=3 * mb, busy_s=0.2))
     with _sending(up, 3 * mb):
-        _until(lambda: up.console.large.held == 3 * mb)
+        until(lambda: up.console.large.held == 3 * mb)
         reply = up.browser.ask(
             "POST", f"{ACME}documents/{D}/draft", b"", content_length=str(2 * mb)
         )
         assert (reply.status, reply.error["code"]) == (503, "CONSOLE_BUSY")
-    _until(lambda: up.console.large.held == 0 and up.console.large.waiting == 0)
+    until(lambda: up.console.large.held == 0 and up.console.large.waiting == 0)
     assert up.browser.ask("POST", f"{ACME}documents/{D}/draft", _draft("x" * 2 * mb)).status == 200
 
 
@@ -224,13 +223,6 @@ def test_a_large_request_says_how_large_it_is(start):
         assert con.getresponse().status == 200
     con.close()
     assert up.calls == []
-
-
-def _until(true) -> None:
-    by = time.monotonic() + 30
-    while not true():
-        assert time.monotonic() < by, "it did not come to be"
-        time.sleep(0.01)
 
 
 def test_a_text_that_holds_the_consoles_link_says_what_is_wrong_with_it(start):

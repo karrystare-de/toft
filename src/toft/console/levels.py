@@ -16,6 +16,7 @@ than `busy_s` for its turn is LEVEL_BUSY, and was not done."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import queue
 import threading
 import time
@@ -140,8 +141,14 @@ class Worker[S: Calls]:
         return self._session
 
     def stop(self) -> None:
-        """Take no more work; close the session once the call that runs has ended."""
+        """Take no more work, and refuse what waits; close the session once the call that runs
+        has ended."""
         self._stopping = True
+        with contextlib.suppress(queue.Empty):
+            while True:
+                asked = self._asked.get_nowait()
+                if asked is not None and asked[0].set_running_or_notify_cancel():
+                    asked[0].set_exception(stopping())
         self._asked.put(None)
 
     def leave(self) -> None:

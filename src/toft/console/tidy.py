@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import functools
 import threading
-from collections.abc import Callable
-from contextlib import closing
+import time
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 
-from toft.console.levels import OpenCommands, OpenSession, bug
+from toft.console.levels import Calls, OpenCommands, OpenSession, bug
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
 from toft.core.terminal import unattended
@@ -36,19 +37,34 @@ class Tidy:
         self._open_session, self._tell = open_session, tell
         self.failed: dict[str, Issue] = {}
         self._stopped = False
+        self._session: Calls | None = None  # the one that is open now
         # a daemon: a level that keeps it waiting never keeps the process
         self._thread = threading.Thread(target=self._run, name="toft-console-tidy", daemon=True)
 
     def start(self) -> None:
         self._thread.start()
 
-    @property
-    def ended(self) -> bool:
-        return self._thread.ident is not None and not self._thread.is_alive()
-
     def stop(self) -> None:
         """Begin no other level."""
         self._stopped = True
+
+    def closed(self, by: float) -> None:
+        """Wait for it, at most until `by`; then close its session here, though its call still
+        runs (as `Worker.closed`)."""
+        if self._thread.ident is None:  # the console never answered
+            return
+        self._thread.join(max(0.0, by - time.monotonic()))
+        if self._thread.is_alive() and (session := self._session) is not None:
+            session.close()
+
+    @contextmanager
+    def _held[S: Calls](self, session: S) -> Iterator[S]:
+        with closing(session):
+            self._session = session
+            try:
+                yield session
+            finally:
+                self._session = None
 
     def _run(self) -> None:
         with unattended():
@@ -68,16 +84,16 @@ class Tidy:
             self._tell(level, issue)
 
     def _levels(self) -> list[str]:
-        with closing(self._open_commands()) as commands:
+        with self._held(self._open_commands()) as commands:
             listed = commands.dispatch("tenant.list").raise_for_error().report["tenants"]
         return [level["name"] for level in listed if level["status"] != "archived"]
 
     def _empty(self, level: str) -> Issue | None:
         """Delete them; why some stayed, when a warning says so."""
-        with closing(self._open_reader(level)) as looks:
+        with self._held(self._open_reader(level)) as looks:
             waiting = looks.dispatch(GC, dry_run=True).raise_for_error().report["deleted"]
-        if not waiting:
+        if not waiting or self._stopped:
             return None
-        with closing(self._open_session(level)) as session:
+        with self._held(self._open_session(level)) as session:
             done = session.dispatch(GC).raise_for_error()
         return next(iter(done.warnings), None)

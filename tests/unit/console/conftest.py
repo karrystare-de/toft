@@ -12,6 +12,7 @@ import functools
 import http.client
 import json
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -208,6 +209,14 @@ class Browser:
         return reply
 
 
+def until(true: Callable[[], object]) -> None:
+    """Wait for `true` to say so."""
+    by = time.monotonic() + START_S
+    while not true():
+        assert time.monotonic() < by, "it did not come to be"
+        time.sleep(0.01)
+
+
 type Tells = Callable[[str, Issue], None]
 
 
@@ -291,6 +300,7 @@ def start() -> Iterator[Callable[..., Setup]]:
             enter: bool = True,
             open_session: Callable[[str], Any] | None = None,
             tidies: bool | Tells = False,
+            tells: Callable[[str, str, Issue], None] = lambda level, id_, why: None,
             **fields: Any,
         ) -> Setup:
             opened: list[FakeSession] = []
@@ -311,6 +321,7 @@ def start() -> Iterator[Callable[..., Setup]]:
                 tidy=_tidy(tidies, **openers),
                 pages=fields.pop("pages", PAGES),
                 limits=limits or Limits(),
+                unkept=tells,
                 **fields,
             )
             stop = running_now.enter_context(running(console))

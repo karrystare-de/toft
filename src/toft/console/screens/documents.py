@@ -6,7 +6,8 @@ a request that may be as large as the longest text `docs` takes.
 
 No text that was typed is given up for another. One that `docs` refuses, since another came before
 it (DRAFT_STALE), is kept `aside`: a version of its own, under the text the document has. A page
-that closes gets no answer it could show, so what it leaves (`left`) is put there at once."""
+that closes gets no answer it could show, so what it leaves (`left`) is put there at once, or as
+soon as it can be."""
 
 from __future__ import annotations
 
@@ -53,6 +54,25 @@ def words(asked: Asked) -> Report:
 
 
 def document(asked: Asked) -> Report:
+    """The document, and what of the text that was typed last there is not in it."""
+    waits, lost = asked.leaving.of(asked.level, asked.path["id"])
+    typed = "what was typed last in this document, on a page that was closed,"
+    if waits is not None:
+        asked.warnings.append(
+            Issue(
+                "LAST_TEXT_WAITS",
+                f"{typed} is not kept yet ({waits.code}: {waits.message})",
+                f"{waits.hint or ''} The console tries again until it is.".strip(),
+            )
+        )
+    if lost is not None:
+        asked.warnings.append(
+            Issue(
+                "LAST_TEXT_NOT_KEPT",
+                f"{typed} could not be kept ({lost.code}: {lost.message})",
+                "Look what is missing, and type it again: then this goes.",
+            )
+        )
     return asked.read("docs.show", doc=asked.path["id"], **asked.given)
 
 
@@ -71,7 +91,9 @@ def new(asked: Action) -> Report:
 
 
 def draft(asked: Action) -> Report:
-    return asked.do("docs.draft", id=asked.path["id"], **asked.given)
+    done = asked.do("docs.draft", id=asked.path["id"], **asked.given)
+    asked.leaving.seen(asked.level, asked.path["id"])
+    return done
 
 
 def aside(asked: Action) -> Report:
@@ -89,7 +111,7 @@ def left(asked: Action) -> Report:
     """Keep what a page leaves as it closes as a version: the `text` it had, or of one too long to
     send then, the `pieces` that make it of the text there is; without either, the draft. When
     another text came before that, nobody can tell what the whole one was: what was typed is
-    kept alone."""
+    kept alone. It may be done twice (`Route.insists`): the second adds nothing."""
     id_, given = asked.path["id"], dict(asked.given)
     pieces, text = given.pop("pieces", None), given.pop("text", None)
     if pieces is not None or text is not None:
@@ -103,6 +125,11 @@ def left(asked: Action) -> Report:
         if not _drafted(asked, {**given, "text": text}):
             _aside(asked, text)
             return {"kept": "aside"}
+        try:
+            asked.do("docs.save", doc=id_)
+        except HandlerError:  # the text is the draft, which the next page keeps as a version
+            return {"kept": "draft"}
+        return {"kept": "latest"}
     asked.do("docs.save", doc=id_)
     return {"kept": "latest"}
 
@@ -193,7 +220,14 @@ ROUTES = (
     ),
     Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
     Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
-    Route("POST", "documents/{id}/left", left, takes=("pieces", *WRITING), body=BODY),
+    # a browser lets a closing page send no more than the console takes of any request
+    Route(
+        "POST",
+        "documents/{id}/left",
+        left,
+        takes=("pieces", *WRITING),
+        insists=("text", "pieces"),
+    ),
     _changing("save", ("name", "from_version", *WRITING), BODY),
     _changing("rename", ("to",)),
     _changing("set_kind", ("kind",)),

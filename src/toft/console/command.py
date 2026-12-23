@@ -22,6 +22,7 @@ from toft.console.levels import passing, reader
 from toft.console.run_script import refuse_checkout, toft_here
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.ids import is_id
 from toft.core.tenant import resolve_tenant, toft_home
 from toft.dispatch import OperationInfo, failed_result
 from toft.session import Session, TenantCommands
@@ -112,6 +113,7 @@ def _console(args: argparse.Namespace) -> Console:
         open_passing=lambda level: passing(level, environment),
         open_commands=TenantCommands,
         tidy=Tidy(TenantCommands, open_reader, open_session, _untidied),
+        unkept=_unkept,
         pages=pages.Pages.read(pages.WEB),
         selected=selected,
         toft=toft_here(),
@@ -126,6 +128,19 @@ def _untidied(level: str, why: Issue) -> None:
     print(
         f"warning: documents{of} whose 30 days in the trash are over were not deleted "
         f"({why.code}: {why.message}). {why.hint or ''} Then: {again}",
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _unkept(level: str, id_: str, why: Issue) -> None:
+    """Say in the terminal that what a page left as it closed is lost, and never what it said."""
+    # both as an address gave them
+    which = f"document {id_}" if is_id(id_) else "a document"
+    where = level if level.isprintable() else "a level"
+    print(
+        f"warning: what was typed last in {which} of {where}, on a page that was closed, could "
+        f"not be kept ({why.code}: {why.message}). Look what is missing there, and type it again.",
         file=sys.stderr,
         flush=True,
     )
