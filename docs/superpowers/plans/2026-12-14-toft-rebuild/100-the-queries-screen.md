@@ -7,7 +7,7 @@ through a query's rows.
 **Blocked by:** 46 The console, with Runs and jobs, 67 Mockups: lakes, queries, pipelines, tools, 72
 The query plugin
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "query (`toft-query`)", "The fetch verbs work like a DB-API cursor", "Personal, tenant
 and global", "Screens", "Console QoL"
