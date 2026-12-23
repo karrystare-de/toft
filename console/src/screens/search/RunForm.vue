@@ -17,7 +17,7 @@ import { useKept } from '../../visits'
 import CallResult from './CallResult.vue'
 import {
   about, type Begun, changes, DRY_RUN, type Dropped, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
-  nothing, type Problem, type Started, type Values,
+  nothing, type Problem, shownOf, type Started, type Values,
 } from './form'
 import FormField from './FormField.vue'
 import { useLeft } from './left'
@@ -83,7 +83,14 @@ const problems = ref<Problem[]>([])
 const problemOf = (field: Field) => problems.value.find((problem) => problem.field === field.name)
 const elsewhere = computed(() => problems.value.filter((problem) => !fields.value.some((field) => field.name === problem.field)))
 const box = useTemplateRef('box')
-const more = ref(others.value.some(({ name }) => props.filled?.[name])) // what is filled in is seen
+/** What is filled in under Options: it runs with the rest, so it is seen, or said while they are closed. */
+const held = computed(() => Object.entries(shownOf(others.value, given(others.value, values.value)))
+  .map(([name, value]) => `${name} is ${saidOf(value)}`))
+function saidOf(value: unknown): string {
+  const text = value === true ? 'on' : [value].flat().join(', ')
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text
+}
+const more = ref(held.value.length > 0)
 /** Say each problem on its field, and take the reader to the first: not from a field that is typed
  * in, when nobody pressed for it (`later`). */
 async function show(found: Problem[], later = false): Promise<void> {
@@ -219,7 +226,8 @@ const { failure: lost } = usePoll<Started | null>({
         :model-value="values[field.name] ?? nothing(field)" :again="again[field.name] ?? ''" @update:model-value="set(field, $event)" @update:again="setAgain(field, $event)"
       />
       <template v-if="others.length">
-        <div><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton></div>
+        <div><KeyButton v-if="first.length" keys="Alt+O" small :on="more" @press="more = !more">Options ({{ others.length }})</KeyButton>
+          <span v-if="held.length && !more && first.length" class="held small"> {{ visible(held.join(' · ')) }}</span></div>
         <template v-if="more || !first.length">
           <FormField
             v-for="field in others" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :given="open"

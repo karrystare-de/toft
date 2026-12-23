@@ -431,6 +431,54 @@ describe('what is typed in a form', () => {
     await page.click(page.all('.tool-groups a[href="/l/borealis/commands/storage.create"]')[0] as HTMLElement)
     expect(input(page, 'SCOPE').value).toBe('')
   })
+  it('is not in the form of another operation', async () => {
+    const page = await list({
+      [at('storage.create')]: formOf('storage.create'), [at('storage.trash')]: formOf('storage.trash'),
+      [`${LEVEL}/tools`]: { operations: [tool('storage.create'), tool('storage.trash')] },
+    }, '/l/acme/commands/storage.create')
+    await page.fill('scope', 'raw')
+    await leaveAndComeBack(page, 'storage.trash')
+    expect(input(page, 'SCOPE').value).toBe('')
+    expect(page.text).not.toContain('as you left it')
+    await leaveAndComeBack(page)
+    expect(input(page, 'SCOPE').value).toBe('raw')
+  })
+  it('is not in the form of a preset that was saved again since', async () => {
+    const run = `${LEVEL}/presets/folders/run`
+    const saved = (at: string, scope: string) => ({ ...formOf('storage.create'), values: { scope }, again: [], added: [], saved_at: at })
+    const page = await list({ [`${LEVEL}/presets/folders`]: REAL.preset, [run]: saved('2026-12-01T00:00:00Z', 'raw') })
+    const go = () => page.click(page.all('.preset-cards a[href="/l/acme/presets/folders"]')[0] as HTMLElement)
+    const back = () => page.click(page.the('nav a', 'Tools'))
+    await go()
+    await page.fill('scope', 'typed')
+    await back()
+    await go()
+    expect(input(page, 'SCOPE').value).toBe('typed')
+    await back()
+    page.answers[run] = saved('2026-12-02T00:00:00Z', 'landed')
+    await go()
+    expect(input(page, 'SCOPE').value).toBe('landed')
+    expect(page.text).not.toContain('as you left it')
+  })
+  it('under Options is seen by who comes back: it runs with the rest', async () => {
+    const page = await list({ [at('storage.create')]: formOf('storage.create') }, '/l/acme/commands/storage.create')
+    const options = () => page.button('Options')
+    const kind = () => page.all('.param').find((one) => one.textContent?.includes('--kind'))?.querySelector('select')
+    await page.fill('scope', 'raw')
+    expect(options().getAttribute('aria-pressed') ?? options().getAttribute('aria-expanded')).toBe('false')
+    await page.press('Alt+O')
+    const pick = kind() as HTMLSelectElement
+    pick.value = 'lake'
+    pick.dispatchEvent(new Event('change', { bubbles: true }))
+    await settled()
+    await leaveAndComeBack(page)
+    expect(kind()?.value).toBe('lake')
+    await page.press('Alt+O') // closed by hand, it says what is in it
+    expect(kind()).toBeUndefined()
+    expect(page.the('.run-form .held', '').textContent).toContain('kind is lake')
+    await page.press('Ctrl+Enter')
+    expect(sent(page).at(-1)?.params).toEqual({ scope: 'raw', kind: 'lake' })
+  })
   it('is kept no longer once it ran well, and is after a dry run or a failure', async () => {
     const answers = { [at('storage.create')]: { ...formOf('storage.create'), dry_run: true } }
     const page = await show('storage.create', { ...answers, [`${LEVEL}/started/S1`]: REAL.ended.refused })

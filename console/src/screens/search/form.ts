@@ -108,11 +108,14 @@ export function changes(form: Made, values: Values): Record<string, unknown> {
 }
 
 const HIDDEN = 'typed hidden'
+/** What was given, to be read: of a secret only that it was. */
+export const shownOf = (fields: readonly Field[], params: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(params).map(([name, value]) =>
+    [name, fields.some((field) => field.name === name && field.secret) ? HIDDEN : value]))
 /** What a call was asked for, as a question about it says it: `on` is the one value it was given,
  * when that says it all, else each param with its value. No secret. */
 export function about(fields: readonly Field[], params: Record<string, unknown>): { on: string; all: Record<string, unknown> } {
-  const all = Object.fromEntries(Object.entries(params).map(([name, value]) =>
-    [name, fields.some((field) => field.name === name && field.secret) ? HIDDEN : value]))
+  const all = shownOf(fields, params)
   const [only, ...others] = Object.values(all)
   const short = !others.length && typeof only === 'string' && only !== HIDDEN && only.length <= 80 && !only.includes('\n')
   return short ? { on: ` on ${only}`, all: {} } : { on: '', all }
