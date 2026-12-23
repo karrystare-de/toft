@@ -6823,8 +6823,9 @@ whatever ends it.
   is given is tried, so a wrong one is found before the restore.
 - **On another machine** nothing differs: the profiles come back with their ids, and the
   secrets under them. Runtimes are rebuilt from `runtime.toml` when they are next used.
-- **A power cut** is not a kill: catalogs, manifests and journals are flushed to disk, other
-  files only by the system. A file it cost is found by its SHA-256 when it is restored.
+- **A power cut** is not a kill: a backup's catalogs, secrets, settings, list of files and
+  manifest are flushed to disk before it gets its name, a restore's staged catalogs before the
+  first rename, and each state of its journal; other files only by the system. A file it cost is found by its SHA-256 when it is restored.
 
 ### Settled when it was built (ticket 79): where the code is
 

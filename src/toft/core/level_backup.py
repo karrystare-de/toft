@@ -50,6 +50,7 @@ from toft.core.level_copy import (
     catalog_names,
     damaged,
     disk_full,
+    flush,
     is_full,
     measure_files,
     migrate_catalogs,
@@ -530,6 +531,7 @@ class Level:
             copying.look()
         with open(making / LISTING, "x", encoding="ascii", newline="\n") as listing:
             copying.write(listing)
+        flush(making / LISTING)
         return self._manifest(
             holds,
             moment,
@@ -650,6 +652,7 @@ class Level:
         staged, files = folder / f".{LISTING}", reading.files()
         with open(staged, "w", encoding="ascii", newline="\n") as listing:
             reading.write(listing)
+        flush(staged)
         left_out += files.left_out
         digest, size = sha256_of(staged), _size(staged)
         os.replace(staged, folder / LISTING)

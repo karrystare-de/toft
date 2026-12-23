@@ -97,6 +97,12 @@ def damage_a_catalog(folder):
     (folder / "catalogs/lookups.sqlite").write_bytes(b"nonsense" * 100)
 
 
+def swap_a_catalog(folder):
+    """For another good one, which SQLite finds nothing wrong in."""
+    with closing(sqlite3.connect(folder / "catalogs/lookups.sqlite")) as con, con:
+        con.execute("UPDATE lookups SET value = '\"USD\"'")
+
+
 def lose_a_file(folder):
     (folder / "files/raw/one.txt").unlink()
 
@@ -113,7 +119,14 @@ def change_the_secrets(folder):
 
 @pytest.mark.parametrize(
     "damage",
-    [damage_a_file, damage_a_catalog, lose_a_file, cut_the_list_short, change_the_secrets],
+    [
+        damage_a_file,
+        damage_a_catalog,
+        swap_a_catalog,
+        lose_a_file,
+        cut_the_list_short,
+        change_the_secrets,
+    ],
 )
 def test_a_damaged_backup_restores_nothing(filled, name, damage):
     before = snapshot()

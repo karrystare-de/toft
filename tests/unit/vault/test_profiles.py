@@ -312,3 +312,12 @@ def test_profile_secret_never_in_output_or_runs(s):
         assert SECRET not in text
         assert all(SECRET not in f"{i.message} {i.hint}" for i in (*res.errors, *res.warnings))
     assert SECRET not in run_rows(s)
+
+
+def test_a_list_of_a_level_without_profiles_makes_no_catalog(s):
+    from toft.core.tenant import toft_home
+
+    listed = s.dispatch("vault.list")
+    assert ok(listed)["profiles"] == [] and listed.metrics["profiles"] == 0
+    failed(s.dispatch("vault.list", tag="no such one!"), "INVALID_NAME")
+    assert not list(toft_home().rglob("vault.sqlite"))

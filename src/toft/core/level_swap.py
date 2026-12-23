@@ -27,6 +27,7 @@ from typing import IO, Any, Self
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.interrupts import finishes
+from toft.core.level_copy import flush
 from toft.core.locks import try_lock, unlock, wait_for
 from toft.core.paths import (
     CATALOGS,
@@ -368,6 +369,8 @@ class Restore:
             if (self.root / FILES / store).is_dir() and _emptied(self.files / store):
                 moves.append(Move(f"{aside}/{FILES}/{store}", f"{FILES}/{store}", rebuilt=True))
         journal = replace(self._journal, state=State.MOVING, moves=tuple(moves))
+        for staged in self.catalogs.iterdir():  # the files' own hashes tell what a power cut cost
+            flush(staged)
         self._write(journal)
         refused = _forward(self.root, moves)
         if refused is not None:

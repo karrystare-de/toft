@@ -587,6 +587,12 @@ class ListProfiles(ProfileHandler):
         }
     }
 
+    def on_handle(self, request: Request[ListParams]) -> Outcome:
+        if VaultCatalog.existing(self.tenant) is None:  # a read makes no catalog
+            profiles.check_environment_name(request.params.tag)
+            return Outcome(report={"profiles": []}, metrics={"profiles": 0})
+        return super().on_handle(request)
+
     def run(self, cat: VaultCatalog, p: ListParams) -> Outcome:
         environment = profiles.check_environment_name(p.tag)
         rows = [

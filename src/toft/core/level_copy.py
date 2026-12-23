@@ -198,7 +198,7 @@ def _refuse_damaged(con: sqlite3.Connection) -> None:
 
 def _described(path: Path, version: int) -> CatalogCopy:
     """The catalog at `path`, one file now, flushed to disk."""
-    _flush(path)
+    flush(path)
     name, size = path.name.removesuffix(SUFFIX), path.stat().st_size
     return CatalogCopy(name=name, bytes=size, sha256=sha256_of(path), version=version)
 
@@ -1012,7 +1012,8 @@ def sha256_of(path: Path) -> str:
         return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
-def _flush(path: Path) -> None:
+def flush(path: Path) -> None:
+    """Have the file at `path` on the disk before whatever counts on it is written."""
     if catalog.SYNCHRONOUS != "OFF":
         with open(path, "r+b") as fh:
             os.fsync(fh.fileno())
