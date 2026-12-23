@@ -6,7 +6,8 @@ or completion of artifacts shows it and its title is free; its links stay, and l
 artifact until `docs.gc` deletes both. **Archiving** is the artifact's own status alone.
 
 Deleting marks the docs catalog first and restoring clears it last, so a call that stops halfway
-leaves the document in the trash, whole: `docs.doctor` finds it, and doing it again finishes it."""
+leaves the document in the trash, whole. `docs.doctor` finds one whose artifact is still active, and
+puts it all the way in the trash; restoring it again brings it all the way back."""
 
 from __future__ import annotations
 
@@ -184,14 +185,18 @@ class Gc(DocsChange):
         warnings: list[Issue] = []
         gone = 0
         with catalog:
-            for id_ in catalog.trashed(before=past_restoring()):
+            before = past_restoring()
+            for id_ in catalog.trashed_before(before):
                 if not dry_run:
+                    if id_ not in catalog.trashed_before(before):  # it is back meanwhile
+                        continue
                     # its artifact first: with its text still here, this can be done again
                     removed = self.context.dispatch("artifacts.remove", check=False, id=id_)
                     if not removed.ok and removed.errors[0].code != "ARTIFACT_NOT_FOUND":
                         warnings += removed.errors
                         continue
-                    catalog.delete([id_])
+                    if not catalog.delete_trashed(id_, before):
+                        continue
                 gone += 1
         return Outcome(report={"deleted": gone, "dry_run": dry_run}, warnings=tuple(warnings))
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
@@ -14,9 +15,10 @@ from toft.testing import inline_session
 from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, show, titles
 
 
-def sql(module: str, statement: str, *args: object) -> None:
+def sql(module: str, statement: str, *args: object, checks: bool = True) -> None:
     with closing(sqlite3.connect(catalog_file(module=module))) as con:
         con.execute("PRAGMA foreign_keys = ON")
+        con.execute(f"PRAGMA ignore_check_constraints = {not checks}")
         con.execute(statement, args)
         con.commit()
 
@@ -151,3 +153,50 @@ def test_personals_older_catalog_is_found_from_a_tenant(s, personal):
     assert [e.code for e in done.errors] == ["CATALOG_OUTDATED"]
     with inline_session("personal", modules=MODULES) as again:
         again.dispatch("docs.list")
+
+
+def test_a_document_whose_versions_are_gone_is_one_with_no_text(s, later):
+    id_ = new(s, "Half", kind="decision")
+    other = new(s, "Whole")
+    ok(s.dispatch("docs.draft", id=id_, text="typed", base=1))
+    sql("docs", "DELETE FROM versions WHERE document_id = ?", id_)
+    for operation in ("docs.show", "docs.versions", "docs.save", "docs.edit"):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("toft_docs.editing.at_terminal", lambda: True)
+            patch.setenv("EDITOR", sys.executable)
+            refused(s.dispatch(operation, doc="Half"), "DOCUMENT_UNFINISHED")
+    refused(s.dispatch("docs.draft", id=id_, text="x", base=1), "DOCUMENT_NOT_FOUND")
+    assert [w.code for w in s.dispatch("docs.list").warnings] == ["DOCUMENT_UNFINISHED"]
+    assert codes(s.dispatch("docs.doctor")) == ["DOCUMENT_UNFINISHED"]
+    mended(s)
+    assert (show(s, id_)["text"], show(s, id_)["draft"]) == ("typed", True)
+    assert "## Consequences" in show(s, id_, from_version=1)["text"]
+    assert show(s, other)["text"] == TEXT
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("fields", "[1]"), ("fields", "{"), ("fields", "7"), ("trashed_at", "not a date"),
+     ("trashed_at", "2026-99-99T00:00:00.000+00:00"), ("trashed_at", "12:00")],
+)  # fmt: skip
+def test_a_damaged_row_breaks_no_list_and_the_doctor_mends_it(s, column, value):
+    id_ = new(s, "Damaged", kind="decision")
+    whole = new(s, "Whole")
+    gone = new(s, "Gone")
+    ok(s.dispatch("docs.delete", doc=gone))
+    change = f"UPDATE documents SET {column} = ? WHERE id = ?"
+    with pytest.raises(sqlite3.IntegrityError):  # no other program puts one there
+        sql("docs", change, value, id_)
+    sql("docs", change, value, id_, checks=False)
+    assert "Whole" in titles(s.dispatch("docs.list"))
+    assert "Gone" in titles(s.dispatch("docs.list", status="trashed"))
+    assert show(s, whole)["text"] == TEXT and show(s, id_)["text"] == TEXT
+    trashed = column == "trashed_at"
+    assert show(s, id_)["status"] == ("trashed" if trashed else "active")
+    ok(s.dispatch("docs.gc"))  # it is not taken for one that was deleted long ago
+    assert "DOCUMENT_DAMAGED" in codes(s.dispatch("docs.doctor"))
+    mended(s)
+    shown = show(s, id_)
+    assert (shown["text"], shown["fields"]) == (TEXT, {"status": "proposed"})
+    if trashed:
+        assert ok(s.dispatch("docs.restore", doc=id_))["status"] == "active"

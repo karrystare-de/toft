@@ -7,6 +7,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+import toft_docs.trash
+from toft.dispatch.handler import HandlerContext
+from toft_docs.catalog import DocsCatalog
+
 from .conftest import TEXT, new, ok, refused, rows, show, titles
 
 
@@ -138,6 +142,43 @@ def test_gc_deletes_for_good_only_what_is_past_restoring(s, clock):
     assert rows("SELECT count(*) FROM versions WHERE document_id = ?", old) == [(0,)]
     assert show(s, keep)["status"] == "trashed"
     assert ok(s.dispatch("docs.gc"))["deleted"] == 0
+
+
+def test_gc_leaves_a_document_that_is_just_being_restored(s, clock, monkeypatch):
+    """A restore that began in the last moment it could is not overtaken by a gc in the first."""
+    id_ = new(s)
+    ok(s.dispatch("docs.delete", doc=id_))
+    clock(days=30, milliseconds=-20)
+    real = toft_docs.trash.activate
+
+    def slowly(*args):
+        real(*args)
+        clock(milliseconds=40)
+        assert ok(s.dispatch("docs.gc"))["deleted"] == 0
+
+    monkeypatch.setattr(toft_docs.trash, "activate", slowly)
+    ok(s.dispatch("docs.restore", doc=id_))
+    assert (show(s, id_)["text"], show(s, id_)["status"]) == (TEXT, "active")
+
+
+def test_gc_leaves_a_document_that_came_back_since_it_looked(s, clock, monkeypatch):
+    ids = [new(s, f"Doc {n}") for n in range(2)]
+    for id_ in ids:
+        ok(s.dispatch("docs.delete", doc=id_))
+    clock(days=31)
+    real = HandlerContext.dispatch
+
+    def dispatch(self, operation, **params):
+        done = real(self, operation, **params)
+        if operation == "artifacts.remove":  # the first is going: meanwhile the other is back
+            with DocsCatalog.for_tenant(s.context) as catalog:
+                catalog.set_trashed(next(i for i in ids if i != params["id"]), None)
+        return done
+
+    monkeypatch.setattr(HandlerContext, "dispatch", dispatch)
+    assert ok(s.dispatch("docs.gc"))["deleted"] == 1
+    assert len(rows("SELECT id FROM documents")) == 1
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
 
 
 def test_gc_on_a_level_with_no_document_makes_nothing(s):

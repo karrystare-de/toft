@@ -18,22 +18,27 @@ none of it for a statement that names only the columns before it."""
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from toft.core.catalog import Catalog
 
-# STRICT: a row put there by hand, with a text where a number goes, would break every listing
+# A row put there by another program, with a list where the fields go, would break what reads it.
+# So STRICT and these CHECKs; one that got past them (a damaged file) is read as if it had none,
+# and `docs.doctor` finds it (`damaged`).
+_FIELDS_OK = "CASE WHEN json_valid(fields) THEN json_type(fields) = 'object' ELSE FALSE END"
+_TRASHED_OK = """(trashed_at IS NULL OR (trashed_at LIKE '____-__-__T__:__:__%+00:00'
+    AND datetime(trashed_at) IS NOT NULL))"""
 MIGRATIONS = (
-    """
+    f"""
     CREATE TABLE documents (
         id TEXT NOT NULL PRIMARY KEY,
-        fields TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(fields)),
+        fields TEXT NOT NULL DEFAULT '{{}}' CHECK ({_FIELDS_OK}),
         edit INTEGER NOT NULL DEFAULT 1 CHECK (edit > 0),
         writer TEXT,
         number INTEGER,
-        trashed_at TEXT,
+        trashed_at TEXT CHECK ({_TRASHED_OK}),
         CHECK ((writer IS NULL) = (number IS NULL))
     ) STRICT;
     CREATE INDEX documents_trashed ON documents (trashed_at) WHERE trashed_at IS NOT NULL;
@@ -60,14 +65,16 @@ MIGRATIONS = (
 _DOCUMENT = """SELECT d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
     (SELECT max(version) FROM versions v WHERE v.document_id = d.id) AS latest,
     r.saved_at AS draft_at
-    FROM documents d LEFT JOIN drafts r ON r.document_id = d.id"""
+    FROM documents d LEFT JOIN drafts r ON r.document_id = d.id
+    WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
 _VERSION = "version, name, saved_at, bytes, added, removed"
 
 
 @dataclass(frozen=True, kw_only=True)
 class DocumentRow:
     """A document as the docs catalog keeps it: `latest` is its last version's number, and
-    `draft_at` when its draft was written (None: it has none)."""
+    `draft_at` when its draft was written (None: it has none). One without a version has no row
+    here: it is a document with no text."""
 
     id: str
     fields: Mapping[str, str]
@@ -92,8 +99,22 @@ class VersionRow:
     removed: int
 
 
+@dataclass(frozen=True)
+class Damaged:
+    """A document whose row holds what toft can't read: its kind's fields, or since when it is in
+    the trash."""
+
+    id: str
+    fields: bool
+    trashed_at: bool
+
+
 def _document(*, fields: str, **columns: Any) -> DocumentRow:
-    return DocumentRow(fields=json.loads(fields), **columns)
+    try:
+        read = json.loads(fields)
+    except ValueError:
+        read = None
+    return DocumentRow(fields=read if isinstance(read, dict) else {}, **columns)
 
 
 def size(text: str) -> int:
@@ -109,22 +130,31 @@ class DocsCatalog(Catalog):
     # -- reads -------------------------------------------------------------------------------
 
     def document(self, id_: str) -> DocumentRow | None:
-        return self.one(f"{_DOCUMENT} WHERE d.id = ?", (id_,), row=_document)
+        return self.one(f"{_DOCUMENT} AND d.id = ?", (id_,), row=_document)
 
     def documents(self, ids: Collection[str]) -> dict[str, DocumentRow]:
         """Those of `ids` there are, by their id."""
-        sql = f"{_DOCUMENT} WHERE d.id IN (SELECT value FROM json_each(?))"
+        sql = f"{_DOCUMENT} AND d.id IN (SELECT value FROM json_each(?))"
         return {d.id: d for d in self.query(sql, (json.dumps(list(ids)),), row=_document)}
 
-    def trashed(self, *, before: str | None = None) -> dict[str, str]:
-        """The documents in the trash (since `before`, or earlier), each with since when."""
+    def trashed(self) -> dict[str, str]:
+        """The documents in the trash, each with since when."""
         sql = "SELECT id, trashed_at FROM documents WHERE trashed_at IS NOT NULL"
-        rows = self.query(sql) if before is None else self.query(f"{sql} AND trashed_at <= ?",
-                                                                 (before,))  # fmt: skip
-        return {r["id"]: r["trashed_at"] for r in rows}
+        return {r["id"]: r["trashed_at"] for r in self.query(sql)}
+
+    def trashed_before(self, at: str) -> list[str]:
+        """The documents that were in the trash by `at`; none whose date can't be read."""
+        sql = f"SELECT id FROM documents WHERE trashed_at <= ? AND {_TRASHED_OK}"
+        return [r["id"] for r in self.query(sql, (at,))]
+
+    def damaged(self) -> list[Damaged]:
+        sql = f"""SELECT id, {_FIELDS_OK} AS fields, {_TRASHED_OK} AS trashed_at FROM documents
+            WHERE NOT ({_FIELDS_OK} AND {_TRASHED_OK})"""
+        return [Damaged(r["id"], not r["fields"], not r["trashed_at"]) for r in self.query(sql)]
 
     def ids(self) -> list[str]:
-        return [r["id"] for r in self.query("SELECT id FROM documents")]
+        """The documents with a text."""
+        return [r["id"] for r in self.query("SELECT DISTINCT document_id AS id FROM versions")]
 
     def text(self, id_: str, version: int) -> str | None:
         """Version `version`'s text, or None when there is none (nor could be: SQLite's
@@ -160,9 +190,11 @@ class DocsCatalog(Catalog):
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
     def add(self, id_: str, text: str, at: str, fields: Mapping[str, str] | None = None) -> None:
-        """A new document: its row, and `text` as its first version. Run it in a transaction."""
+        """A new document: its row (unless one is left of it), and `text` as its first version.
+        Run it in a transaction."""
         self.execute(
-            "INSERT INTO documents (id, fields) VALUES (?, ?)", (id_, json.dumps(fields or {}))
+            "INSERT INTO documents (id, fields) VALUES (?, ?) ON CONFLICT (id) DO NOTHING",
+            (id_, json.dumps(fields or {})),
         )
         self.add_version(id_, 1, text, at)
 
@@ -209,7 +241,19 @@ class DocsCatalog(Catalog):
         """Keep a document, its versions and its draft under another id."""
         self.execute("UPDATE documents SET id = ? WHERE id = ?", (to, id_))
 
-    def delete(self, ids: Sequence[str]) -> None:
-        """Delete documents for good, their versions and drafts with them."""
-        sql = "DELETE FROM documents WHERE id IN (SELECT value FROM json_each(?))"
-        self.execute(sql, (json.dumps(list(ids)),))
+    def mend(self, id_: str, at: str) -> None:
+        """Make a damaged row whole: no fields where there are none to read, and in the trash
+        since `at` where no date is."""
+        self.execute(
+            f"UPDATE documents SET fields = CASE WHEN {_FIELDS_OK} THEN fields ELSE '{{}}' END, "
+            f"trashed_at = CASE WHEN {_TRASHED_OK} THEN trashed_at ELSE ? END WHERE id = ?",
+            (at, id_),
+        )
+
+    def delete_trashed(self, id_: str, before: str) -> bool:
+        """Delete a document for good, its versions and its draft with it, if it was in the
+        trash by `before`; whether it was."""
+        sql = f"DELETE FROM documents WHERE id = ? AND trashed_at <= ? AND {_TRASHED_OK}"
+        self.execute(sql, (id_, before))
+        done = self.one("SELECT changes() AS documents")
+        return done is not None and done["documents"] > 0

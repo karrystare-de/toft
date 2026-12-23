@@ -6,10 +6,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from functools import partial
 
+from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft.core.personal import from_tenant
 from toft.dispatch import Outcome, Request, refuse_changes
 from toft.dispatch.doctor import DoctorNote, Finding, of_personal, report_of
+from toft_docs import clock
 from toft_docs.base import DocsHandler
 from toft_docs.catalog import DocsCatalog
 from toft_docs.documents import (
@@ -31,12 +33,13 @@ class Doctor(DocsHandler):
     """List what is out of step in the level's documents, each with its fix; --repair fixes it.
 
     DOCUMENT_UNFINISHED: a document has no text, as making it stopped halfway; repair gives it
-    its kind's template. DOCUMENT_UNREGISTERED: a text's artifact is gone, and its title with
-    it; repair lists it again as "Recovered document ID". DOCUMENT_TRASH_STALE: a document in
-    the trash is still listed as an artifact; repair takes it out. DOCUMENT_TEXT_UNSAVED: what
-    docs edit could not keep in a document is still in its file, for you to open. From a
-    tenant, also why personal's documents can't be read, such as CATALOG_OUTDATED. A document
-    past restoring is a note: docs gc deletes it."""
+    its kind's template. DOCUMENT_DAMAGED: a row holds what toft can't read, its kind's fields or
+    since when it is in the trash; repair makes it whole without them. DOCUMENT_UNREGISTERED: a
+    text's artifact is gone, and its title with it; repair lists it again as "Recovered document
+    ID". DOCUMENT_TRASH_STALE: a document in the trash is still listed as an artifact; repair
+    takes it out. DOCUMENT_TEXT_UNSAVED: what docs edit could not keep in a document is still in
+    its file, for you to open. From a tenant, also why personal's documents can't be read, such as
+    CATALOG_OUTDATED. A document past restoring is a note: docs gc deletes it."""
 
     name = "docs.doctor"
     params_cls = DoctorParams
@@ -56,11 +59,12 @@ class Doctor(DocsHandler):
         )  # fmt: skip
         artifacts = {one["id"]: one for one in found.report["artifacts"]}
         catalog = documents.catalog()
-        ids, trashed, past = [], {}, {}
+        ids, trashed, past, damaged = [], {}, set(), []
         if catalog is not None:
             with catalog:
                 ids, trashed = catalog.ids(), catalog.trashed()
-                past = catalog.trashed(before=past_restoring())
+                past = set(catalog.trashed_before(past_restoring()))
+                damaged = catalog.damaged()
         for id_ in sorted(artifacts.keys() - set(ids)):
             if not left_halfway(artifacts[id_]["created_at"]):
                 continue
@@ -78,6 +82,18 @@ class Doctor(DocsHandler):
                     REPAIR,
                     partial(recover, documents, id_, trashed=id_ in trashed),
                 )
+        for row in damaged:
+            unread = {
+                "its kind's fields": row.fields,
+                "since when it is in the trash": row.trashed_at,
+            }
+            yield Finding(
+                "DOCUMENT_DAMAGED",
+                f"the document {row.id} has a row toft can't read whole: "
+                + " and ".join(what for what, bad in unread.items() if bad),
+                f"{REPAIR} gives it its kind's first values, and 30 days from now in the trash",
+                partial(mend, documents, row.id),
+            )
         for id_ in trashed:
             if id_ in artifacts and artifacts[id_]["status"] == "active":
                 yield Finding(
@@ -101,7 +117,7 @@ class Doctor(DocsHandler):
         if catalog is None:
             return []
         with catalog:
-            past = len(catalog.trashed(before=past_restoring()))
+            past = len(catalog.trashed_before(past_restoring()))
         if not past:
             return []
         return [
@@ -111,6 +127,11 @@ class Doctor(DocsHandler):
                 "hint": "Delete them for good: toft docs gc",
             }
         ]
+
+
+def mend(documents: Documents, id_: str) -> None:
+    with documents.to_write() as catalog, catalog.transaction():
+        catalog.mend(id_, stamp(clock.now()))
 
 
 def recover(documents: Documents, id_: str, *, trashed: bool) -> None:

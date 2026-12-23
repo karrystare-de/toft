@@ -14,7 +14,7 @@ import dataclasses
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from toft.contracts import Issue
@@ -40,14 +40,19 @@ REPAIR = "toft docs doctor --repair"
 TITLE_MAX = 200  # an artifact's name is no longer
 TRASH_DAYS = 30  # how long a deleted document can be restored (the design)
 RENAME = "Give this one another title first: toft docs rename {id} NEW-TITLE"
+RESTORING_S = 3600  # far more than restoring one takes
 MAKING_S = 60  # far more than making a document takes
 EVERY = 2**31  # as a limit of artifacts, all there are: a limit never changes what a name means
 
 
 def restore_by(trashed_at: str) -> datetime:
     """Until when a document put in the trash then can be restored: 30 times 24 hours, in UTC,
-    so no clock change makes it more or less."""
-    return datetime.fromisoformat(trashed_at) + timedelta(days=TRASH_DAYS)
+    so no clock change makes it more or less. With no date to read (`DocsCatalog.damaged`), for
+    ever."""
+    try:
+        return datetime.fromisoformat(trashed_at).astimezone(UTC) + timedelta(days=TRASH_DAYS)
+    except (ValueError, OverflowError):
+        return datetime.max.replace(tzinfo=UTC)
 
 
 def left_halfway(created_at: str) -> bool:
@@ -57,8 +62,9 @@ def left_halfway(created_at: str) -> bool:
 
 
 def past_restoring() -> str:
-    """The stamp a document that was in the trash by then is past restoring at."""
-    return stamp(clock.now() - timedelta(days=TRASH_DAYS))
+    """The stamp a document that was in the trash by then can be deleted for good at: later than
+    it can be restored, so a restore that began in time ends first."""
+    return stamp(clock.now() - timedelta(days=TRASH_DAYS, seconds=RESTORING_S))
 
 
 @dataclass(frozen=True)
