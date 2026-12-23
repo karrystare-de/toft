@@ -92,4 +92,5 @@ def test_each_state_of_the_journal_is_flushed_before_it_counts(filled, disk):
         if what == "moved" and of[0] == "journal.json":
             assert ("flushed", of[1]) in disk.events[:at]
             written += 1
-    assert written == 4  # closed, then with the replaced level's name, moving, moved
+    # closed, then with the replaced level's name, the copy in the stage, moving, moved
+    assert written == 5

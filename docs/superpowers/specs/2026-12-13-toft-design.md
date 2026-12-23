@@ -6743,6 +6743,14 @@ whatever ends it.
   When the restorer is gone, the call takes the lock, undoes or finishes the restore by the
   journal, says so on stderr, and goes on. Each rename is made only when its source is there
   and its target is not, so a settle that is killed is settled again.
+- **A journal that toft did not write** (empty or zeros after a disk failed, a later toft's)
+  stops no level. The renames are also in `restore/new/journal.json`, written before the first of
+  them, and which of them are made the folders say. So with that copy the restore is finished;
+  without it nothing was renamed, and the level opens as it was. Only with both lost, and a folder
+  moved, does the level stay shut (`LEVEL_HALF_RESTORED`): the hint says which folders to move by
+  hand. Options: A, `toft backup doctor --repair`; B, the next call. **B**: each call opens the
+  level, so a repair that waits to be asked for could not run either. No journal, whatever it
+  says, has a folder in `replaced/` deleted that holds a level.
 - **A rename that is refused** (Windows: a program has a file of the level open) is tried
   for a few seconds, then every rename made so far is undone and the call is `LEVEL_IN_USE`:
   the old level, whole. When a settle can't rename either way, the journal stays and each call

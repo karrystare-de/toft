@@ -6,8 +6,10 @@ built (ticket 79): the restore").
   `restore/new/`. `close` closes the level to every other call, `swap` renames, `finish` opens
   it again. Leaving the `with` block in between puts the level back as it was.
 - `restore/journal.json` is there from `close` to `finish`, and says what a killed restore had
-  got to. `settle`, which `TenantContext.catalog_path` and `files_root` call, finishes or
-  undoes it. While its restorer lives, a call waits, then is LEVEL_BEING_RESTORED.
+  got to. A copy of it in the stage has the renames too, should a failing disk cost the first:
+  which of them are made, the folders themselves say. `settle`, which
+  `TenantContext.catalog_path` and `files_root` call, finishes or undoes it. While its restorer
+  lives, a call waits, then is LEVEL_BEING_RESTORED.
 - The level as it was goes to `replaced/<name>/`, and stays."""
 
 from __future__ import annotations
@@ -80,21 +82,23 @@ class Journal:
         return json.dumps(asdict(self), indent=2).encode()
 
     @classmethod
-    def read(cls, root: Path) -> Journal | None:
-        """The journal in `root`, or None when it can't be read: toft writes it whole, so
-        something else changed it."""
+    def read(cls, path: Path) -> Journal | None:
+        """The journal at `path`, or None for what toft did not write: it writes one whole, so a
+        failing disk or another program changed it."""
+        text = path.read_bytes()
         try:
-            found = json.loads((root / RESTORE / JOURNAL).read_bytes())
+            found = json.loads(text)
             moves = tuple(Move(**m) for m in found["moves"])
             read = cls(State(found["state"]), str(found["backup"]), str(found["replaced"]), moves)
-        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             return None
         named = [str(p) for m in moves for p in (m.source, m.target)]
-        inside = all(all(_PART.fullmatch(part) for part in path.split("/")) for path in named)
-        return read if inside else None
+        parts = [part for path in named for part in path.split("/")]
+        parts += [read.replaced] if read.replaced else []
+        return read if all(_PART.fullmatch(part) for part in parts) else None
 
-    def write(self, root: Path) -> None:
-        write_atomic(root / RESTORE / JOURNAL, self.text(), flush=True)
+    def write(self, path: Path) -> None:
+        write_atomic(path, self.text(), flush=True)
 
 
 # -- what every call meets ------------------------------------------------------------------------
@@ -138,9 +142,7 @@ def being_restored() -> HandlerError:
 
 def _settle(root: Path) -> None:
     """Finish or undo a restore whose process is gone, holding its lock."""
-    journal = Journal.read(root)
-    if journal is None:
-        raise _half_restored(root, "what it had got to can't be read")
+    journal = _journal_of(root)
     if journal.state is State.CLOSED:
         _reopen(root, journal)
     elif journal.state is State.MOVING and (refused := _forward(root, journal.moves)) is not None:
@@ -149,13 +151,53 @@ def _settle(root: Path) -> None:
         _reopen(root, journal)
         _say(f"a restore of {journal.backup} was cut short, and is undone: the level is as it was")
     else:
-        os.replace(root / RESTORE / JOURNAL, root / RESTORE / UNFINISHED)
+        _unfinish(root, journal)
         _say(
             f"a restore of {journal.backup} was cut short, and is finished but for its secrets "
             f"and settings: "
             f"run toft backup restore {journal.backup} again to put them back"
         )
     remove_folder(root / RESTORE / STAGE)
+
+
+def _journal_of(root: Path) -> Journal:
+    """The journal of a killed restore; when it is none toft wrote, its copy in the stage. The copy
+    is there before the first rename, so without one nothing is renamed: the level is as it was."""
+    at, copy = root / RESTORE / JOURNAL, root / RESTORE / STAGE / JOURNAL
+    try:
+        if (journal := Journal.read(at)) is not None:
+            return journal
+    except OSError as exc:  # a program has it open
+        raise _half_restored(root, f"its journal can't be opened ({type(exc).__name__})") from None
+    untouched = Journal(State.CLOSED, "")
+    try:
+        journal = Journal.read(copy)
+    except FileNotFoundError:
+        return untouched
+    except OSError:
+        journal = None
+    if journal is None and not (_folders(root) and _folders(copy.parent)):
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "LEVEL_HALF_RESTORED",
+            "a restore of this level was cut short while it moved folders, and neither its "
+            "journal nor the journal's copy can be read",
+            f"Nothing is lost. Move `catalogs` and `files` into {root} by hand, both from one "
+            f"place: {root / REPLACED} has the level as it was (the newest folder there), "
+            f"{copy.parent} the backup's. Then delete {at}.",
+        )
+    return journal or untouched
+
+
+def _folders(root: Path) -> bool:
+    return (root / CATALOGS).is_dir() and (root / FILES).is_dir()
+
+
+def _unfinish(root: Path, journal: Journal) -> None:
+    """Open the level though its secrets and settings are not all back, and note which backup has
+    them (`unfinished`)."""
+    journal.write(root / RESTORE / UNFINISHED)
+    (root / RESTORE / JOURNAL).unlink(missing_ok=True)
 
 
 def _say(line: str) -> None:
@@ -238,9 +280,13 @@ def rename_folder(source: Path, target: Path) -> None:
 
 
 def _reopen(root: Path, journal: Journal) -> None:
-    """The level is as it was: drop what was made for the restore, then its journal."""
-    if journal.replaced:
-        remove_folder(root / REPLACED / journal.replaced)
+    """The level is as it was: drop what was made for the restore, then its journal. A folder in
+    `replaced/` that has a level in it is no restore's to drop, whatever the journal says."""
+    names = [journal.replaced] if journal.replaced else [f.name for f in replaced(root)]
+    for name in names:
+        aside = root / REPLACED / name
+        if not any(os.path.lexists(aside / folder) for folder in (CATALOGS, FILES)):
+            remove_folder(aside)
     (root / RESTORE / JOURNAL).unlink(missing_ok=True)
 
 
@@ -371,12 +417,16 @@ class Restore:
         journal = replace(self._journal, state=State.MOVING, moves=tuple(moves))
         for staged in self.catalogs.iterdir():  # the files' own hashes tell what a power cut cost
             flush(staged)
+        copy = self.root / RESTORE / STAGE / JOURNAL
+        journal.write(copy)
         self._write(journal)
         refused = _forward(self.root, moves)
         if refused is not None:
             if not _back(self.root, moves):
                 self._journal = None  # it stays: the next call settles it
                 raise _half_restored(self.root, f"a rename is refused ({type(refused).__name__})")
+            with contextlib.suppress(OSError):  # with it alone, the renames would be made after all
+                copy.unlink()
             self._write(replace(journal, state=State.CLOSED, moves=()))
             raise HandlerError(
                 ErrorCategory.CONFLICT,
@@ -396,11 +446,12 @@ class Restore:
     def stop(self) -> None:
         """Open the level though its secrets and settings are not all back, and say so
         (`unfinished`)."""
-        os.replace(self.root / RESTORE / JOURNAL, self.root / RESTORE / UNFINISHED)
+        assert self._journal is not None
+        _unfinish(self.root, self._journal)
         self._journal = None
 
     def _write(self, journal: Journal) -> None:
-        journal.write(self.root)
+        journal.write(self.root / RESTORE / JOURNAL)
         self._journal = journal
 
 

@@ -313,11 +313,93 @@ def test_a_level_that_can_go_neither_way_is_said_and_mixed_by_nobody(level, monk
     ],
 )
 def test_a_journal_toft_did_not_write_moves_nothing(level, journal):
-    fill(level, {"restore/journal.json": journal})
+    fill(level, {"restore/journal.json": journal, "../outside/a.txt": "outside"})
+    assert held(level) == {**OLD, **STORE}
+    assert not (level / "restore/journal.json").exists()
+    assert (level / "../outside/a.txt").read_text() == "outside"
+
+
+# -- a journal a failing disk took -----------------------------------------------------------------
+
+GARBAGE = [b"", b"\0" * 300, b"{half", b'{"state": "verifying", "backup": "x", "moves": []}']
+
+
+@pytest.mark.parametrize("garbage", GARBAGE)
+@pytest.mark.parametrize("renamed", [0, 1, 2, 3, 4])
+def test_without_its_journal_a_killed_restore_is_finished_all_the_same(level, renamed, garbage):
+    half_moved(level, renamed)
+    (level / "restore/journal.json").write_bytes(garbage)
+    assert held(level) == {**NEW, **STORE}
+    assert level_swap.unfinished(level) == "acme-1"
+    assert sorted(p.name for p in (level / "restore").iterdir()) == ["lock", "unfinished.json"]
+    [aside] = level_swap.replaced(level)
+    assert (aside / "files/raw/since.txt").read_text() == "old"
+
+
+@pytest.mark.parametrize("garbage", GARBAGE)
+def test_without_its_journal_a_restore_killed_before_its_renames_is_undone(level, garbage):
+    restore = staged(level)
+    restore.close("acme-1")
+    restore.keep("acme-2-replaced", {"secrets.tftvault": b"sealed"})
+    level_swap._inside.reset(restore._token)
+    unlock(restore._lock)
+    (level / "restore/journal.json").write_bytes(garbage)
+    assert held(level) == {**OLD, **STORE}
+    assert level_swap.replaced(level) == [] and level_swap.unfinished(level) is None
+
+
+def test_a_refused_restore_is_not_made_after_all_when_its_journal_is_lost(level, monkeypatch):
+    """The owner was told that nothing was changed."""
+    with monkeypatch.context() as mp:
+        refusing(mp, "new/files")
+        with pytest.raises(HandlerError) as failed, staged(level) as restore:
+            restore.close("acme-1")
+            restore.keep("acme-2-replaced", {})
+            write, lost = restore._write, []
+
+            def losing(journal) -> None:
+                write(journal)
+                if journal.state is level_swap.State.CLOSED:
+                    (level / "restore/journal.json").write_bytes(b"")
+                    lost.append(journal)
+
+            mp.setattr(restore, "_write", losing)
+            restore.swap()
+    assert failed.value.code == "LEVEL_IN_USE" and lost
+    assert held(level) == {**OLD, **STORE}
+
+
+def test_with_the_copy_lost_too_the_hint_says_what_to_do_by_hand(level):
+    half_moved(level, 1)
+    for journal in ("restore/journal.json", "restore/new/journal.json"):
+        (level / journal).write_bytes(b"")
     with pytest.raises(HandlerError) as failed:
         held(level)
-    assert failed.value.code == "LEVEL_HALF_RESTORED"
-    assert (level / "catalogs").exists() and (level / "files").exists()
+    error = failed.value
+    assert error.code == "LEVEL_HALF_RESTORED" and not (level / "catalogs").exists()
+    for named in ("replaced", "restore/new", "restore/journal.json"):
+        assert str(level / named) in error.hint
+    (level / "replaced/acme-2-replaced/catalogs").rename(level / "catalogs")  # as it says
+    (level / "restore/journal.json").unlink()
+    assert held(level) == {**OLD, **STORE}
+
+
+def test_with_the_copy_lost_too_but_nothing_renamed_the_level_opens(level):
+    half_moved(level, 0)
+    for journal in ("restore/journal.json", "restore/new/journal.json"):
+        (level / journal).write_bytes(b"")
+    assert held(level) == {**OLD, **STORE}
+
+
+@pytest.mark.parametrize("name", ["acme-0-replaced", "../files", "..", "."])
+def test_a_journal_deletes_no_level_that_was_set_aside(level, name):
+    """Nor anything else, whatever it says the restore had made."""
+    fill(level, {"replaced/acme-0-replaced/catalogs/vault.sqlite": "older"})
+    journal = {"state": "closed", "backup": "acme-1", "replaced": name, "moves": []}
+    fill(level, {"restore/journal.json": json.dumps(journal)})
+    assert held(level) == {**OLD, **STORE}
+    kept = level / "replaced/acme-0-replaced/catalogs/vault.sqlite"
+    assert kept.read_text() == "older"
 
 
 # -- who else is there ----------------------------------------------------------------------------
@@ -371,4 +453,4 @@ def test_the_journal_is_read_as_it_was_written(level):
         restore.keep("personal-2026-12-20T0806-replaced", {})
         written = json.loads((level / "restore/journal.json").read_bytes())
         assert written["state"] == "closed"
-        assert level_swap.Journal.read(level) == restore._journal
+        assert level_swap.Journal.read(level / "restore/journal.json") == restore._journal
