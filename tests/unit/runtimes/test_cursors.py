@@ -241,6 +241,92 @@ def test_ctrl_c_during_a_batch_kills_the_worker_and_cancels_the_run(d, spawns):
     after()
 
 
+def in_a_thread(call) -> tuple[threading.Thread, list[str]]:
+    """`call` in a thread of its own, as the console makes it, and how it ended."""
+    ended: list[str] = []
+
+    def run() -> None:
+        try:
+            call()
+            ended.append("returned")
+        except BaseException as exc:
+            ended.append(type(exc).__name__)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread, ended
+
+
+def test_interrupt_ends_a_batch_that_another_thread_waits_for(d, spawns):
+    """As a Ctrl-C does in the main thread, which a signal can't reach any other from."""
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "cursor-hang"
+    cursor = opened(d)
+    thread, ended = in_a_thread(lambda: d.next_batch(cursor))
+    proc = spawns.started[-1]
+    assert proc.asked.wait(WAIT_S)
+    d.interrupt()
+    thread.join(WAIT_S)
+    assert ended == ["KeyboardInterrupt"]
+    assert proc.killed.is_set() and proc.gone
+    assert shown(d, cursor)["status"] == "cancelled"
+    after()
+
+
+def test_interrupt_ends_a_cursor_that_is_being_opened(d, spawns):
+    ok(d.dispatch("echo.say", text="first"))
+    spawns.mode = "until-killed"
+    began = threading.Event()
+    spawns.hook = began.set
+    thread, ended = in_a_thread(lambda: d.dispatch("echo.fetch_many", n=9, batch=2, size=2))
+    assert began.wait(WAIT_S)
+    d.interrupt()
+    thread.join(WAIT_S)
+    assert ended == ["KeyboardInterrupt"]
+    assert spawns.started[-1].gone
+    (run,) = ok(d.dispatch("runs.list", operation="echo.fetch_many"))["runs"]
+    assert run["status"] == "cancelled"
+    after()
+
+
+def test_after_an_interrupt_no_runtime_call_starts(d, spawns):
+    """The press may come before there is anything to stop: it is not lost."""
+    ok(d.dispatch("echo.say", text="first"))
+    started = len(spawns.started)
+    d.interrupt()
+    with pytest.raises(KeyboardInterrupt):
+        d.dispatch("echo.fetch_many", n=9, batch=2, size=2)
+    assert len(spawns.started) == started
+    ok(d.dispatch("runs.list"))  # what runs in main goes on: the session's own end needs it
+    after()
+
+
+def test_a_session_told_to_stop_between_two_batches_closes_without_a_word(d, spawns):
+    """As the console closes one that its owner cancelled: nobody pressed Ctrl-C here, so none is
+    raised, and nothing is left for a later sweep."""
+    ok(d.dispatch("echo.say", text="first"))
+    first, second = opened(d, register="early"), opened(d, n=8, register="early too")
+    d.release_cursor(first)  # one of them dropped, the other still held
+    d.interrupt()
+    assert d.close_cursors() == []
+    for cursor, proc in zip((first, second), spawns.started[1:], strict=True):
+        assert proc.killed.is_set() and proc.gone
+        assert shown(d, cursor)["status"] == "cancelled"
+    assert found(d) == []
+    after()
+
+
+def test_a_step_after_an_interrupt_drops_the_cursor_at_once(d, spawns):
+    ok(d.dispatch("echo.say", text="first"))
+    cursor = opened(d, register="early")
+    d.interrupt()
+    with pytest.raises(KeyboardInterrupt):
+        d.next_batch(cursor)
+    assert spawns.started[-1].gone and shown(d, cursor)["status"] == "cancelled"
+    assert found(d) == []
+    after()
+
+
 def test_a_request_answered_with_the_final_result_closes_the_cursor(d, spawns):
     """A worker that could not send a batch answers its request with the final result: the
     cursor closes, that result applied."""

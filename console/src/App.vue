@@ -120,4 +120,6 @@ async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promi
   </div>
   <SearchPalette v-if="searching && start" :level="known ? level : null" @close="searching = false" @open="openPicked" />
   <NoticeBar />
+  <!-- of which every field is, so that the browser keeps nothing typed in one: tests/fields.test.ts -->
+  <form id="nowhere" hidden novalidate autocomplete="off" @submit.prevent />
 </template>

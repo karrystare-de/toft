@@ -46,7 +46,7 @@ const cannot = computed(() => (making.value ? 'It is being made' : title.value.t
   <FormBox title="New document" @cancel="emit('cancel')">
     <div class="param">
       <div class="param-name"><label :for="titleId"><b>Title</b></label></div>
-      <div class="param-value"><input :id="titleId" v-model="title" type="text" maxlength="200" autocomplete="off"></div>
+      <div class="param-value"><input :id="titleId" v-model="title" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere"></div>
     </div>
     <div class="param">
       <div class="param-name"><label :for="kindId"><b>Kind</b></label></div>

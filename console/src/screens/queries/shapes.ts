@@ -1,0 +1,113 @@
+// What the server says of saved queries and of the rows they give (src/toft/console/screens/
+// queries.py and cursors.py).
+import type { Issue } from '../../api'
+
+export interface LastRun {
+  run_id: string
+  operation: string
+  status: string
+  started_at: string
+  opened_by: string | null
+  parent_operation: string | null
+}
+/** What a revision changed in the one before it: nothing is said of the first. */
+export interface Change {
+  added: number | null
+  removed: number | null
+  changed: string | null
+}
+export interface Line extends Change {
+  name: string
+  id: string
+  /** None of a query whose first save has not finished: a warning says what to do. */
+  engine: string | null
+  rev: number | null
+  description: string | null
+  tags: string[]
+  updated: string | null
+  /** Where a search matched its SQL (`**` around it). */
+  snippet?: string | null
+}
+/** The last run of each query that has one, by its id; and since when the history was looked at,
+ * when that was not all of it. */
+export interface LastRuns {
+  last: Record<string, LastRun>
+  since: string | null
+}
+export interface Library {
+  queries: Line[]
+  found: number
+  own: number
+  personal: number
+  tags: { tag: string; queries: number }[]
+}
+export interface Revision extends Change {
+  rev: number
+  saved_at: string
+  bytes: number
+}
+export interface Query {
+  name: string
+  id: string
+  engine: string
+  rev: number
+  latest: number
+  description: string | null
+  tags: string[]
+  saved_at: string
+  /** None when they can't be read: a warning says why. */
+  binds: string[] | null
+  sql: string | null
+  revisions: Revision[]
+  count: number
+}
+export interface Profile {
+  name: string
+  environment: string | null
+  classification: string
+  has_secret: boolean
+  production: boolean
+}
+export interface QueryAnswer {
+  query: Query
+  links: { id: string; type: string; end_type: string; name: string; status: string }[]
+  profiles: Profile[]
+}
+export interface Diff {
+  a: number
+  /** None for a text no revision holds. */
+  b: number | null
+  added: number
+  removed: number
+  coarse: boolean
+  diff: string
+  warnings?: Issue[]
+}
+
+export interface Column {
+  name: string
+  type: string
+  kind: string
+}
+/** A value as text; null for none; a long text cut, with how many characters it has. */
+export type Cell = string | null | { cut: string; size: number }
+export interface Told {
+  state: string
+  how: string | null
+  /** Seconds without a request for rows after which the server closes it. */
+  idle_s: number
+  error: Issue | null
+  run_id: string | null
+  batches: number
+  rows: number
+  batch: { number: number; columns: Column[]; rows: Cell[][] } | null
+}
+export interface BegunRows {
+  problems: { field: string; message: string; hint: string }[]
+  asks: string[]
+  started: string | null
+}
+
+export const ENGINES = ['oracle', 'postgres', 'sqlite'] as const
+/** A bind as the engine's SQL has it. */
+export const bindIn = (engine: string, name: string): string => (engine === 'postgres' ? `%(${name})s` : `:${name}`)

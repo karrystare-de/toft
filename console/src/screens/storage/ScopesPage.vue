@@ -60,7 +60,7 @@ const making = ref(false)
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />
-        <input ref="textBox" v-model="text" type="search" aria-label="Filter scopes" maxlength="200" placeholder="Filter scopes by name or purpose">
+        <input ref="textBox" v-model="text" type="search" aria-label="Filter scopes" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Filter scopes by name or purpose">
         <KeyHint keys="Alt+Q" />
       </label>
       <ChoiceRow v-for="[filter, called, keys] in FACETS" :key="filter" v-model="chosen[filter]!.value" :name="called" :keys="keys" :choices="choicesOf(filter, all, filters)" chips named />

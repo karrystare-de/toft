@@ -76,6 +76,8 @@ classified, and a temp scope, is `internal`. A reader rates the rows it reads by
 (files: a file's rows take `level`, a pattern's `scope_level`). A library that opens a path itself gets the path's read form
 (`os_path_to_read()`) or, where it may write, its write form (`os_path_to_write()`); see the
 core README, Paths. In a terminal, `toft storage path work/q3 raw/a.csv` prints the same report.
+A handler that says `reads_only = True` asks `storage.read_path(scope, relative="")`: the same path,
+never one to write, so what the console reads for a page is no run.
 
 The relative path takes `/` or `\` between names. It refuses, with `PATH_OUTSIDE_SCOPE`:
 

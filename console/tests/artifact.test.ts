@@ -32,6 +32,12 @@ describe('an artifact’s page', () => {
     expect(page.all('main .tag').map((e) => e.firstChild?.textContent?.trim())).toEqual(['#orders', '#orders/eu'])
     expect(document.title).toBe('sales · acme · toft')
   })
+  it('opens a query on its own page, while it has one', async () => {
+    const query = (status: string) => ({ ...linked, artifact: { ...linked.artifact, type: 'query', name: 'orders', status } })
+    expect((await show({ [AT]: query('active') })).link('Open the query').getAttribute('href')).toBe('/l/acme/queries/orders')
+    close()
+    expect((await show({ [AT]: query('archived') })).text).not.toContain('Open the query')
+  })
   it('shows its links both ways with their types, and one that is broken', async () => {
     const page = await show()
     const sides = page.all('.links').map((e) => e.querySelector('.choices-name')?.textContent)

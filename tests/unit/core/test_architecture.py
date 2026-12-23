@@ -486,26 +486,21 @@ def test_the_core_packages_and_the_roots_may_use_the_dispatcher(tmp_path, place)
     assert _find(tmp_path) == []
 
 
-RELEASES = (
-    "class Executor:\n"
-    "    def __init__(self, context):\n"
-    "        self._release = context.dispatcher.release_cursor\n"
-)
-
-
-def test_only_the_runtimes_executor_may_hand_main_a_cursor_to_release(tmp_path):
+@pytest.mark.parametrize("name", ["release_cursor", "interrupted"])
+def test_only_the_runtimes_executor_may_read_these_of_the_dispatcher(tmp_path, name):
     """`release_cursor` is the runtimes module's executor's way to main's release queue (its
-    idle watch): any other module, the runtimes module's other files and a plugin calling it
-    bypass context.dispatch."""
-    _main(tmp_path, "runtimes/executor.py", RELEASES)
-    _main(tmp_path, "runtimes/handlers.py", RELEASES)
-    _main(tmp_path, "a/executor.py", RELEASES)
-    _plugin(tmp_path, "p", "executor.py", RELEASES)
+    idle watch), and `interrupted` how its waits end: any other module, the runtimes module's
+    other files and a plugin using one bypass context.dispatch."""
+    keeps = f"class E:\n    def __init__(self, context):\n        x = context.dispatcher.{name}\n"
+    _main(tmp_path, "runtimes/executor.py", keeps)
+    _main(tmp_path, "runtimes/handlers.py", keeps)
+    _main(tmp_path, "a/executor.py", keeps)
+    _plugin(tmp_path, "p", "executor.py", keeps)
     found = _find(tmp_path)
     assert sorted(_where(found)) == [
-        "plugins/p/src/toft_p/executor.py:3: calls dispatcher.release_cursor",
-        "src/toft/a/executor.py:3: calls dispatcher.release_cursor",
-        "src/toft/runtimes/handlers.py:3: calls dispatcher.release_cursor",
+        f"plugins/p/src/toft_p/executor.py:3: calls dispatcher.{name}",
+        f"src/toft/a/executor.py:3: calls dispatcher.{name}",
+        f"src/toft/runtimes/handlers.py:3: calls dispatcher.{name}",
     ]
     assert all(v.rule is Rule.DISPATCH for v in found)
 

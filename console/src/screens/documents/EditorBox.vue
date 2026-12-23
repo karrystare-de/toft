@@ -2,9 +2,10 @@
 // The editor of a document, on its page. It is asked for when a document is opened, so the other
 // pages don't wait for it. What it does with the text is the keeper's (`keeper.ts`).
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { Failure } from '../../api'
+import { type Failure, failureOf } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import type { Editor, Place } from '../../editor/editor'
+import { openWhenLoaded } from '../../editor/load'
 import { useKey } from '../../keys'
 import { tell } from '../../notices'
 import { useKept } from '../../visits'
@@ -18,25 +19,19 @@ const leftOut = ref<string | null>(null)
 const open = ref(false)
 const place = shallowRef<Place | null>(null)
 useKept('place', place)
-let editor: Editor | undefined
+let editor: Editor | null = null
 
 onMounted(async () => {
   try {
-    const { openEditor } = await import('../../editor/editor')
-    if (!box.value) return // its page was left meanwhile
-    editor = openEditor({
+    editor = await openWhenLoaded(() => box.value && {
       box: box.value, text: props.keeper.text(), name: `Text of ${props.title}`, readOnly: props.readOnly,
       place: place.value ?? undefined, typed() { props.keeper.typed(); leftOut.value = editor?.leftOut() ?? null },
       follow: (target) => emit('follow', target),
     })
-  } catch {
-    failure.value = new Failure({
-      code: 'EDITOR_NOT_LOADED',
-      message: 'the editor could not be loaded, so the text does not show here',
-      hint: 'Reload the page. If the console was stopped, start it again with toft console.',
-    })
-    return
+  } catch (error) {
+    failure.value = failureOf(error)
   }
+  if (!editor) return
   const { text, show } = editor
   props.keeper.attach({ text, show: (other) => { show(other); leftOut.value = editor?.leftOut() ?? null } })
   leftOut.value = editor.leftOut()

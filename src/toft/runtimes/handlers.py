@@ -206,7 +206,7 @@ def runtime_row(cat: RuntimeCatalog, name: str) -> RuntimeRow:
     """Runtime `name`'s row; RUNTIME_NOT_FOUND with the closest name when it has none."""
     row = cat.get(name)
     if row is None:
-        raise not_found(cat, name)
+        raise not_found(cat.names(), name)
     return row
 
 

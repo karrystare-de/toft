@@ -1,5 +1,6 @@
 // The editor itself (`editor.ts`): what it leaves out for a text that would make each letter wait.
 import { Text } from '@codemirror/state'
+import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, keymap } from '@codemirror/view'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
@@ -99,6 +100,14 @@ describe('a section of a text', () => {
     expect(at(`${'# \t '.repeat(1_000_000)}\n${'# x\n'.repeat(200_000)}# Last`, 'last')).toBe('# Last')
     expect(performance.now() - began).toBeLessThan(2000)
   })
+})
+
+it.each([['find', openSearchPanel], ['go to a line', gotoLine]])('lets the browser keep nothing that is typed to %s', (_what, open) => {
+  const view = opened('one two')
+  open(view)
+  const fields = [...view.dom.querySelectorAll('input:not([type=checkbox])')]
+  expect(fields.length).toBeGreaterThan(0)
+  expect(new Set(fields.map((field) => field.getAttribute('autocomplete')))).toEqual(new Set(['one-time-code']))
 })
 
 it('shows another text also in one that is read-only', () => {

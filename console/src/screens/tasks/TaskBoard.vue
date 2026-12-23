@@ -219,7 +219,7 @@ const line = computed(() => {
           </RouterLink>
           <div v-if="asking === task.id && where(task) === 'waiting'" class="ask small">
             <label :for="`${how}-whom`">Waiting for what?</label>
-            <input :id="`${how}-whom`" v-model="whom" class="line" type="text" maxlength="200" placeholder="who, since when" autocomplete="off" @keydown.enter.stop.prevent="answer(true)" @keydown.esc.stop.prevent="answer(false)">
+            <input :id="`${how}-whom`" v-model="whom" class="line" type="text" maxlength="200" placeholder="who, since when" autocomplete="one-time-code" form="nowhere" @keydown.enter.stop.prevent="answer(true)" @keydown.esc.stop.prevent="answer(false)">
             <span><kbd>Enter</kbd> keeps it, <kbd>Esc</kbd> leaves it empty</span>
           </div>
         </template>

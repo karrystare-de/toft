@@ -72,7 +72,7 @@ async function copy(): Promise<void> {
       <div class="param-name"><label :for="id"><b>name</b></label><span class="muted small">required</span></div>
       <div class="param-value">
         <input
-          :id="id" ref="nameField" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="for example dunmore"
+          :id="id" ref="nameField" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" autocapitalize="none" spellcheck="false" placeholder="for example dunmore"
           :aria-invalid="!!wrongName" :aria-describedby="wrongName ? `${id}-wrong ${id}-help` : `${id}-help`"
         >
         <div v-if="wrongName" :id="`${id}-wrong`" class="stack">
@@ -86,7 +86,7 @@ async function copy(): Promise<void> {
       <div class="param-name"><label :for="`${id}-called`"><b>display_name</b></label><span class="muted small">optional</span></div>
       <div class="param-value">
         <input
-          :id="`${id}-called`" v-model="called" type="text" maxlength="200" autocomplete="one-time-code" spellcheck="false" placeholder="for example Dunmore Books"
+          :id="`${id}-called`" v-model="called" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="for example Dunmore Books"
           :aria-describedby="`${id}-called-help`"
         >
         <div :id="`${id}-called-help`" class="muted small">What the console calls it. The name itself when left out.</div>

@@ -11,6 +11,8 @@ interface Poll<T> {
   got: (answer: T) => void
   /** Milliseconds until it is asked again; null: not until something changes. */
   every: () => number | null
+  /** Ask it again whenever the page is shown again, whatever `every` says. */
+  whenShown?: boolean
   /** Whether the server works on what it asks for, beside the question: it then rests no long time
    * after an answer that took one, such as the first of a level. */
   soon?: () => boolean
@@ -31,7 +33,7 @@ export const warned = shallowReactive(new Map<object, Issue[]>())
 
 /** Ask the server now and again while the component is on the page: never twice at once, and
  * not while nobody sees the page. */
-export function usePoll<T>({ ask, got, every, soon, key, own }: Poll<T>) {
+export function usePoll<T>({ ask, got, every, whenShown, soon, key, own }: Poll<T>) {
   const failure = shallowRef<Failure | null>(null)
   const warnings = shallowRef<Issue[]>([])
   let timer: number | undefined
@@ -75,7 +77,7 @@ export function usePoll<T>({ ask, got, every, soon, key, own }: Poll<T>) {
     }, rest)
   }
   const seen = () => {
-    if (!document.hidden && due) void now()
+    if (!document.hidden && (due || whenShown)) void now()
   }
 
   if (key) {

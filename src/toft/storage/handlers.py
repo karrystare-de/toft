@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from toft.contracts import Issue
 from toft.core.ages import parse_age
@@ -199,7 +199,8 @@ class GcParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
-class PathParams(Params):
+class ReadPathParams(Params):
+    write: ClassVar[bool] = False
     scope: str = field(metadata=SCOPE_FIELD)
     relative: str = field(
         default="",
@@ -209,6 +210,10 @@ class PathParams(Params):
             "complete": "scope_path",
         },
     )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PathParams(ReadPathParams):
     write: bool = field(
         default=False,
         metadata={
@@ -491,7 +496,7 @@ class ResolvePath(StorageHandler):
     safety_tier = "S0"  # a read; a path to write is refused below where the tenant is
 
     def on_handle(self, request: Request) -> Outcome:
-        p: PathParams = request.params
+        p: PathParams | ReadPathParams = request.params
         who = self.requester(request)
         theirs = personal_part(p.scope) if from_tenant(self.tenant) else None
         if request.caller is not None and who.reserved.get(theirs or "") == request.caller:
@@ -525,7 +530,9 @@ class ResolvePath(StorageHandler):
         report = _where(row.name, row.kind, strictest(row.classification), path, folder)
         return Outcome(report=report, value=path, warnings=warnings)
 
-    def in_personal(self, scope: str, p: PathParams, who: scopes.Requester) -> Outcome:
+    def in_personal(
+        self, scope: str, p: PathParams | ReadPathParams, who: scopes.Requester
+    ) -> Outcome:
         """The calling module's own scope of personal, read from a tenant: for what the module
         shows the tenant of personal's (a saved query's SQL). Any other scope of personal's
         stays INVALID_NAME, so a param that names a scope never takes personal's files into
@@ -540,13 +547,27 @@ class ResolvePath(StorageHandler):
         level = strictest(row.classification)
         return Outcome(report=_where(PREFIX + row.name, row.kind, level, path, folder), value=path)
 
-    def in_temp(self, held: TempRow, p: PathParams, request: Request) -> tuple[ScopedPath, Path]:
+    def in_temp(
+        self, held: TempRow, p: PathParams | ReadPathParams, request: Request
+    ) -> tuple[ScopedPath, Path]:
         """A path in a temp scope, and its folder: only for the module it was made for, in its
         session."""
         if request.caller is None:
             raise scopes.temp_managed(held.name, "a path in")
         temp.check_use(held, request.caller, self.context.dispatcher.session_id)
         return temp.scoped(self.tenant, held, p.relative, writable=p.write)
+
+
+class ResolveReadPath(ResolvePath):
+    """`storage.path` for an operation that only reads (`reads_only`): never a path to write, so
+    it says that it only reads too, and a page that asks for the operation leaves no run of
+    either."""
+
+    name = "storage.read_path"
+    params_cls = ReadPathParams
+    reads_only = True
+    hidden = True
+    child_only = True
 
 
 def _where(
@@ -900,7 +921,19 @@ class SyncArtifact(StorageHandler):
         return Outcome(report={"id": row.id, "scope": row.name, "done": done}, artifacts=(row.id,))
 
 
-HANDLERS = (Create, Show, ListScopes, Mark, Rename, Move, Trash, Restore, Gc, ResolvePath)
+HANDLERS = (
+    Create,
+    Show,
+    ListScopes,
+    Mark,
+    Rename,
+    Move,
+    Trash,
+    Restore,
+    Gc,
+    ResolvePath,
+    ResolveReadPath,
+)
 HANDLERS += (TrashList,)
 HANDLERS += (TempCreate, TempDiscard, TempHold, TempSweep, TempFinish, TempRelease)
 HANDLERS += (TempTakeOver,)

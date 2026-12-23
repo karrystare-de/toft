@@ -1,0 +1,574 @@
+"""Screen 21, Queries (ticket 100), as its page asks for it: the library is read without a run, a
+save is one, and rows come from a cursor whose rows, bound values and SQL go nowhere else."""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from collections.abc import Callable, Iterator
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft import modules
+from toft.console import cursors as cursors_module
+from toft.console.screens import queries
+from toft.core.errors import ErrorCategory
+from toft.core.tenant import toft_home
+from toft.session import Session
+from toft.testing import add_profile, inline_session
+
+from .conftest import Browser, failed, make_tenants, over_own_sessions
+
+ACME = "/api/levels/acme/"
+WAIT_S = 30
+ORDERS = "SELECT id, region, amount FROM orders WHERE region = :region ORDER BY id"
+LINE = {"engine": "sqlite", "rev": 1, "description": None, "tags": [], "updated": "2026-12-18",
+        "added": None, "removed": None, "changed": None}  # fmt: skip
+
+
+def line(name: str, **fields: Any) -> dict[str, Any]:
+    return {**LINE, "name": name, "id": f"id-{name}", **fields}
+
+
+# -- what the page reads ---------------------------------------------------------------------------
+
+
+def test_the_library_is_read_with_recording_off(start):
+    answers = {
+        "query.list": {"queries": [line("a", tags=["x", "y"]), line("b", tags=["x"]),
+                                   line("personal:c")]},
+    }  # fmt: skip
+    up = start(answers)
+    said = up.browser.get(ACME + "queries").json()
+    assert {how for how, *_ in up.calls} == {"read"}
+    assert [q["name"] for q in said["queries"]] == ["a", "b", "personal:c"]
+    assert (said["found"], said["own"], said["personal"]) == (3, 2, 1)
+    assert said["tags"] == [{"tag": "x", "queries": 2}, {"tag": "y", "queries": 1}]
+
+
+def ran(value: str, run_id: str, status: str = "success") -> dict[str, Any]:
+    return {"value": value, "run_id": run_id, "operation": "query.fetch_many", "status": status,
+            "started_at": "2026-12-22T09:00:00+00:00", "opened_by": "console",
+            "parent_operation": None}  # fmt: skip
+
+
+def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(start):
+    """A run that was cancelled as it opened, or that an older toft made, kept the name alone. One
+    from before the query was made is another's, that had the name then."""
+    listed = [line("a", id="Q2"), line("b", id="Q2"), line("c", id="Q2"), line("personal:d")]
+    listed = [{**row, "id": f"{row['id']}-{row['name']}"} for row in listed]
+    answers = {
+        "query.list": {"queries": listed},
+        "runs.latest": {
+            "latest": [ran("Q2-a", "R1"), ran("Q2-b", "R3")],
+            "by_param": [
+                ran("a", "R2", "cancelled"), ran("b", "R2"), ran("c", "P9"), ran("d", "R9"),
+            ],
+            "since": "2026-12-01T00:00:00+00:00",
+        },
+    }  # fmt: skip
+    up = start(answers)
+    said = up.browser.get(ACME + "queries/last").json()
+    assert {how for how, *_ in up.calls} == {"read"}
+    found = {query: (run["run_id"], run["status"]) for query, run in said["last"].items()}
+    assert found == {"Q2-a": ("R2", "cancelled"), "Q2-b": ("R3", "success")}
+    assert said["since"] == "2026-12-01T00:00:00+00:00"
+
+
+def test_a_search_and_a_tag_leave_those_that_have_both(start):
+    answers = {
+        "query.list": {"queries": [line("a", tags=["x"]), line("b"), line("c", tags=["x"])]},
+        "query.search": {"queries": [line("c", tags=["x"], snippet="**region**"),
+                                     line("b", snippet=None)]},
+    }  # fmt: skip
+    up = start(answers)
+    said = up.browser.get(ACME + "queries?text=region&tag=x").json()
+    assert [(q["name"], q["snippet"]) for q in said["queries"]] == [("c", "**region**")]
+    assert said["tags"] == [{"tag": "x", "queries": 2}]  # of all there are, whatever is searched
+
+
+def test_the_library_gives_a_part_and_says_how_many_there_are(start):
+    answers = {"query.list": {"queries": [line(f"q{i:04}") for i in range(300)]}}
+    up = start(answers)
+    said = up.browser.get(ACME + "queries").json()
+    assert (len(said["queries"]), said["found"]) == (50, 300)
+    assert len(up.browser.get(ACME + "queries?limit=200").json()["queries"]) == 200
+
+
+def test_an_edited_text_is_compared_and_read_for_its_binds_by_the_plugin_with_recording_off(start):
+    compared = {"name": "a", "a": 1, "b": None, "added": 1, "removed": 0, "coarse": False,
+                "diff": "+x"}  # fmt: skip
+    up = start({"query.compare": compared, "query.binds": {"binds": ["x"]}})
+    edit = {"sql": "SELECT :x"}
+    assert up.browser.post(ACME + "query/a/compare", {**edit, "rev": 1}).json()["diff"] == "+x"
+    said = up.browser.post(ACME + "queries/binds", {**edit, "engine": "sqlite"}).json()
+    assert said["binds"] == ["x"]
+    assert [call[:2] for call in up.calls] == [("read", "query.compare"), ("read", "query.binds")]
+
+
+def test_a_query_is_offered_the_profiles_on_its_engine_alone(start):
+    row = {"environment": None, "classification": "internal", "has_secret": False}
+    answers = {
+        "query.show": {"name": "a", "id": "id-a", "engine": "postgres"},
+        "artifacts.related": {"links": []},
+        "vault.list": {"profiles": [
+            {**row, "name": "pg", "platform": "postgres"},
+            {**row, "name": "ora", "platform": "oracle"},
+            {**row, "name": "files", "platform": "sftp"},
+            {**row, "name": "live", "platform": "postgres", "environment": "prod"},
+        ]},
+    }  # fmt: skip
+    said = start(answers).browser.get(ACME + "query/a").json()
+    assert [(p["name"], p["production"]) for p in said["profiles"]] == [
+        ("pg", False), ("live", True)
+    ]  # fmt: skip
+
+
+def test_global_gets_a_number_and_no_name(start):
+    up = start({"query.list": {"queries": [line("a"), line("personal:b")]}})
+    assert up.browser.get(ACME + "queries/count").json() == {"queries": 1, "warnings": []}
+
+
+# -- over toft's own sessions ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def orders(tmp_path) -> Path:
+    path = tmp_path / "data" / "app.db"
+    path.parent.mkdir()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE orders (id INTEGER, region TEXT, amount REAL)")
+        rows = [(2**53 + 1 + i, "EU" if i % 2 else "US", i / 4) for i in range(600)]
+        db.executemany("INSERT INTO orders VALUES (?, ?, ?)", rows)
+    return path
+
+
+@pytest.fixture
+def page(orders) -> Iterator[Browser]:
+    """A browser in a console over sessions whose runtime calls run in this process, on tenant
+    acme with the profiles `local` and `shop-prod` (of the environment prod) on `orders`."""
+
+    def session(level: str, environment: str | None = None) -> Any:
+        return inline_session(level, environment=environment)
+
+    with session("acme") as s:
+        add_profile(s, "local", "sqlite", settings={"path": str(orders)})
+        add_profile(s, "shop-prod", "sqlite", settings={"path": str(orders)}, environment="prod")
+    with over_own_sessions(session, open_in=session) as browser:
+        yield browser
+
+
+def save(page: Browser, name: str = "orders", sql: str = ORDERS, after: int = 0, **more: Any):
+    body = {"sql": sql, "engine": "sqlite", "after": after, **more}
+    return page.post(f"{ACME}query/{name}/save", body)
+
+
+def run(page: Browser, name: str = "orders", **given: Any) -> dict[str, Any]:
+    body = {"profile": "local", "size": 200, "once": "1", **given}
+    body["binds"] = [
+        {"name": n, "kind": kind, "value": value} for n, kind, value in body.pop("values", [])
+    ]
+    reply = page.post(f"{ACME}query/{name}/rows", body)
+    assert reply.status == 200, reply.text
+    return reply.json()
+
+
+def when(page: Browser, cursor: str, *states: str, have: int = 0) -> dict[str, Any]:
+    by = time.monotonic() + WAIT_S
+    while (now := page.get(f"{ACME}cursors/{cursor}?have={have}").json())["state"] not in states:
+        assert time.monotonic() < by, now
+        time.sleep(0.005)
+    return now
+
+
+def runs(page: Browser) -> list[dict[str, Any]]:
+    with inline_session("acme") as s:
+        return s.read("runs.list", all=True, limit=200).report["runs"]
+
+
+EU = [("region", "text", "EU")]
+
+
+def test_a_query_is_saved_shown_compared_and_renamed(page):
+    assert save(page).json()["rev"] == 1
+    second = ORDERS.replace("region = :region", "region = :region AND amount > :least")
+    saved = save(page, sql=second, after=1).json()
+    assert (saved["rev"], saved["binds"]) == (2, ["region", "least"])
+    before = len(runs(page))
+    shown = page.get(ACME + "query/orders").json()
+    assert shown["query"]["sql"] == second and shown["query"]["latest"] == 2
+    assert [r["rev"] for r in shown["query"]["revisions"]] == [2, 1]
+    assert shown["query"]["revisions"][0]["added"] == 1
+    assert [p["name"] for p in shown["profiles"]] == ["local", "shop-prod"]
+    assert [p["production"] for p in shown["profiles"]] == [False, True]
+    assert page.get(ACME + "query/orders?rev=1").json()["query"]["sql"] == ORDERS
+    diff = page.get(ACME + "query/orders/diff?a=1&b=2").json()
+    assert (diff["added"], diff["removed"]) == (1, 1) and "AND amount" in diff["diff"]
+    edited = page.post(ACME + "query/orders/compare", {"rev": 2, "sql": second + "\n-- x"}).json()
+    assert (edited["a"], edited["b"], edited["added"]) == (2, None, 2)
+    assert len(page.get(ACME + "queries").json()["queries"]) == 1
+    assert len(runs(page)) == before  # none of these is a run
+    assert page.post(ACME + "query/orders/rename", {"to": "orders-eu"}).json()["name"]
+    assert page.get(ACME + "query/orders").error["code"] == "QUERY_NOT_FOUND"
+    assert page.get(ACME + "query/orders-eu").status == 200
+
+
+def test_a_text_as_large_as_a_query_takes_is_saved_compared_and_run(page):
+    """JSON writes some letters in six bytes that are one or two of the text."""
+    (query,) = (spec for spec in modules.MODULES if spec.name == "query")
+    most = query.config_cls().max_text_bytes
+    assert most == queries.SQL_MAX
+    sql = "SELECT 1 AS a -- "
+    sql += "\x7f" * (most - len(sql))
+    assert save(page, sql=sql).status == 200
+    assert page.get(ACME + "query/orders").json()["query"]["sql"] == sql
+    assert page.post(ACME + "query/orders/compare", {"rev": 1, "sql": sql}).status == 200
+    assert page.post(ACME + "queries/binds", {"sql": sql, "engine": "sqlite"}).status == 200
+    begun = run(page, sql=sql)
+    assert begun["started"], begun
+
+
+def test_a_text_that_holds_a_link_into_the_console_is_not_shown_with_the_link_taken_out(page):
+    """The page sends back what it shows: it would save the text without it."""
+    with inline_session("acme") as s:
+        sql = f"SELECT '{page.console.link}'"
+        s.dispatch("query.save", name="q", sql=sql, engine="sqlite").raise_for_error()
+    assert page.get(ACME + "query/q").error["code"] == "HOLDS_LINK"
+
+
+def test_a_save_over_another_editors_is_refused_and_says_so(page):
+    save(page)
+    save(page, sql="SELECT 1 AS theirs", after=1)
+    error = save(page, sql="SELECT 2 AS mine", after=1).error
+    assert error["code"] == "QUERY_CHANGED" and error["hint"]
+    assert save(page, sql="SELECT 2", after=0).error["code"] == "QUERY_EXISTS"
+    body = {"sql": "SELECT 2", "engine": "sqlite"}
+    assert page.post(ACME + "query/orders/save", body).error["code"] == "INVALID_REQUEST"
+
+
+def test_the_rows_of_a_query_come_batch_by_batch_to_the_last_digit(page):
+    save(page)
+    began = run(page, values=EU, size=200)
+    assert (began["problems"], began["asks"]) == ([], [])
+    cursor = began["started"]
+    now = when(page, cursor, "open")
+    batch = now["batch"]
+    assert [c["name"] for c in batch["columns"]] == ["id", "region", "amount"]
+    assert batch["rows"][0] == ["9007199254740994", "EU", "0.25"] and now["rows"] == 200
+    assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
+    now = when(page, cursor, "ended", have=1)
+    assert (now["rows"], now["how"], len(now["batch"]["rows"])) == (300, "done", 100)
+
+
+def test_the_library_says_how_the_last_run_of_a_query_went(page):
+    save(page)
+    save(page, "never")
+    when(page, run(page, values=EU, size=50)["started"], "open")
+    ids = {q["name"]: q["id"] for q in page.get(ACME + "queries").json()["queries"]}
+    said = page.get(ACME + "queries/last").json()
+    assert list(said["last"]) == [ids["orders"]] and said["since"] is None
+    last = said["last"][ids["orders"]]
+    assert (last["operation"], last["status"]) == ("query.fetch_many", "success")
+    assert last["opened_by"] and "value" not in last
+    # one that failed before it found its query's id
+    when(page, run(page, values=EU, profile="gone", once="2")["started"], "ended")
+    assert page.get(ACME + "queries/last").json()["last"][ids["orders"]]["status"] == "failed"
+
+
+def test_an_edited_text_runs_as_it_is_and_saves_nothing(page):
+    save(page)
+    sql = "SELECT count(*) AS n, :x AS x FROM orders"
+    assert page.post(ACME + "queries/binds", {"sql": sql, "engine": "sqlite"}).json()["binds"] == [
+        "x"
+    ]
+    now = when(page, run(page, sql=sql, values=[("x", "null", "")])["started"], "ended")
+    assert now["how"] == "done" and now["batch"]["rows"] == [["600", None]]
+    assert page.get(ACME + "query/orders").json()["query"]["latest"] == 1
+
+
+@pytest.mark.parametrize("edited", [True, False])
+def test_the_databases_own_screen_stands_before_every_run(page, edited):
+    save(page, sql="WITH x AS (SELECT 1 AS a) SELECT a FROM x")
+    write = "DELETE FROM orders"
+    if edited:
+        now = when(page, run(page, sql=write)["started"], "ended")
+        assert (now["how"], now["error"]["code"]) == ("failed", "READ_ONLY_SQL")
+        assert now["error"]["hint"] and "orders" not in now["error"]["message"]
+        assert now["run_id"]  # for a person to open it
+    else:  # one that a hand put in the file: it is not the text that was saved
+        file = next((toft_home() / "tenants/acme/files/query").rglob("1.sql"))
+        file.write_text(write, encoding="utf-8")
+        now = when(page, run(page)["started"], "ended")
+        assert (now["how"], now["error"]["code"]) == ("failed", "QUERY_CORRUPT")
+
+
+def test_a_production_profile_asks_first_and_reads_in_its_own_environment(page):
+    save(page)
+    asks = run(page, profile="shop-prod", values=EU)["asks"]
+    assert len(asks) == 1 and "production" in asks[0]
+    assert run(page, profile="shop-prod", values=EU, confirmed=["yes"])["asks"] == asks
+    cursor = run(page, profile="shop-prod", values=EU, confirmed=asks)["started"]
+    assert when(page, cursor, "open")["rows"] == 200
+    with inline_session("acme") as s:
+        found = s.read("runs.list", all=True, wide=True, operation="query.fetch_many").report
+    assert [r["environment"] for r in found["runs"]] == ["prod"]
+    assert page.get(ACME + "query/orders").status == 200  # the console itself stays in none
+
+
+@pytest.mark.parametrize(
+    ("kind", "typed", "shown"),
+    [
+        ("text", "", ""),
+        ("text", "007", "007"),
+        ("number", " 42 ", "42"),
+        ("number", "9007199254740993", "9007199254740993"),
+        ("number", "-0.5", "-0.5"),
+        ("yes_no", "true", "1"),
+        ("null", "", None),
+    ],
+)
+def test_a_bind_is_what_its_kind_says(page, kind, typed, shown):
+    save(page, sql="SELECT :v AS v")
+    now = when(page, run(page, values=[("v", kind, typed)])["started"], "ended")
+    assert now["batch"]["rows"] == [[shown]]
+
+
+@pytest.mark.parametrize(
+    ("kind", "typed"),
+    [("number", "4x2"), ("number", ""), ("number", "NaN"), ("number", "0.12345678901234567890"),
+     ("number", "١٢"), ("yes_no", "maybe")],
+)  # fmt: skip
+def test_a_value_that_is_none_of_its_kind_is_refused_on_its_field(page, kind, typed):
+    save(page, sql="SELECT :v AS v")
+    said = run(page, values=[("v", kind, typed)])
+    assert said["started"] is None
+    (problem,) = said["problems"]
+    assert problem["field"] == "v" and problem["hint"]
+    assert not typed or typed not in problem["message"] + problem["hint"]
+
+
+def test_binds_that_are_not_the_querys_are_refused_by_name(page):
+    save(page)
+    now = when(page, run(page, values=[("other", "text", "hidden-value")])["started"], "ended")
+    assert now["error"]["code"] == "BIND_MISMATCH" and "region" in now["error"]["message"]
+    assert "hidden-value" not in str(now)
+
+
+def test_a_query_of_personals_shows_and_runs_not(page):
+    with inline_session("personal") as s:
+        s.dispatch("query.save", name="mine", sql="SELECT 1", engine="sqlite").raise_for_error()
+    listed = page.get(ACME + "queries").json()
+    assert [q["name"] for q in listed["queries"]] == ["personal:mine"] and listed["personal"] == 1
+    shown = page.get(ACME + "query/personal:mine").json()
+    assert shown["query"]["sql"] == "SELECT 1" and shown["profiles"] == []
+    now = when(page, run(page, "personal:mine")["started"], "ended")
+    assert now["error"]["code"] == "PERSONAL_NOT_COPIED"
+    assert save(page, "personal:mine", sql="SELECT 2", after=1).status != 200
+
+
+def test_leaving_closes_the_cursor_and_lets_go_of_its_rows(page):
+    save(page)
+    cursor = run(page, values=EU, size=50)["started"]
+    when(page, cursor, "open")
+    assert page.post(f"{ACME}cursors/{cursor}/end", {"why": "left"}).status == 200
+    assert page.get(f"{ACME}cursors/{cursor}").error["code"] == "ROWS_NOT_FOUND"
+    assert page.post(f"{ACME}cursors/{cursor}/end", {"why": "left"}).status == 404  # twice
+    assert page.get(f"/api/levels/personal/cursors/{cursor}").status == 404
+    by = time.monotonic() + WAIT_S  # and its run ends well
+    while "running" in (found := {run["status"] for run in runs(page)}):
+        assert time.monotonic() < by
+        time.sleep(0.01)
+    assert found == {"success"}
+
+
+def test_a_reason_or_a_place_that_is_none_is_refused(page):
+    save(page)
+    cursor = run(page, values=EU, size=50)["started"]
+    when(page, cursor, "open")
+    at = f"{ACME}cursors/{cursor}"
+    assert page.post(f"{at}/end", {"why": "done"}).error["code"] == "INVALID_REQUEST"
+    assert page.post(f"{at}/next", {"after": "x"}).error["code"] == "INVALID_REQUEST"
+    assert page.get(f"{at}?have=-1").error["code"] == "INVALID_REQUEST"
+    assert page.get(f"{at}/cell?batch=1&row=0&column=0").error["code"] == "CELL_NOT_KEPT"
+
+
+def test_a_cut_cell_is_read_whole(page):
+    save(page, sql="SELECT printf('%.*c', 5000, 'x') AS long")
+    cursor = run(page)["started"]
+    cell = when(page, cursor, "ended")["batch"]["rows"][0][0]
+    assert cell["size"] == 5000 and len(cell["cut"]) < 1000
+    whole = page.get(f"{ACME}cursors/{cursor}/cell?batch=1&row=0&column=0").json()["text"]
+    assert whole == "x" * 5000
+
+
+def test_a_busy_level_holds_back_no_cursor(page, monkeypatch):
+    """The routes of a cursor are answered beside the level's session: here it answers nothing."""
+    save(page)
+    cursor = run(page, values=EU, size=50)["started"]
+    when(page, cursor, "open")
+    from toft.console.levels import Levels
+
+    def busy(*_: Any, **__: Any) -> Any:
+        raise AssertionError("a cursor's route waited for the level's session")
+
+    monkeypatch.setattr(Levels, "ask", busy)
+    monkeypatch.setattr(Levels, "look", busy)
+    assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
+    assert when(page, cursor, "open", have=1)["rows"] == 100
+    assert page.post(f"{ACME}cursors/{cursor}/end", {"why": "closed"}).status == 200
+    assert when(page, cursor, "ended")["how"] == "closed"
+
+
+def archive(page: Browser, back: bool = False) -> None:
+    assert page.post(f"/api/tenants/acme/{'unarchive' if back else 'archive'}").status == 200
+
+
+def left_open(page: Browser) -> list[str]:
+    """The runs that go on, once every cursor has ended, and what a session left in temp but the
+    lock of the one that the level itself has open."""
+    temp = toft_home() / "tenants" / "acme" / "temp"
+
+    def now() -> list[str]:
+        files = sorted(p.relative_to(temp).as_posix() for p in temp.rglob("*") if p.is_file())
+        locks = [name for name in files if name.startswith("sessions/")]
+        going = [r["operation"] for r in runs(page) if r["status"] == "running"]
+        return [*going, *locks[1:], *(name for name in files if name not in locks)]
+
+    by = time.monotonic() + WAIT_S
+    while now() and time.monotonic() < by:
+        time.sleep(0.01)
+    return now()
+
+
+def test_a_cursor_that_is_open_as_its_tenant_is_archived_goes_on_to_its_end(page):
+    """Its session began in an active tenant, so its run ends in the history as any other."""
+    save(page)
+    cursor = run(page, values=EU, size=200)["started"]
+    when(page, cursor, "open")
+    archive(page)
+    assert page.get(ACME + "query/orders").json()["query"]["rev"] == 1  # in the level's new session
+    assert save(page, sql="SELECT 2", after=1).error["code"] == "TENANT_ARCHIVED"
+    assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
+    now = when(page, cursor, "ended", have=1)
+    assert (now["how"], now["error"], now["rows"]) == ("done", None, 300)
+    assert len(now["batch"]["rows"]) == 100
+    assert left_open(page) == []
+    assert runs(page)[0]["status"] == "success"
+
+
+@pytest.mark.parametrize("why", ["done", "closed", "left"])
+def test_an_archived_tenants_query_runs_to_its_end_and_leaves_nothing(page, why):
+    save(page)
+    archive(page)
+    cursor = run(page, values=EU, size=500 if why == "done" else 50)["started"]
+    if why != "done":
+        when(page, cursor, "open")
+        assert page.post(f"{ACME}cursors/{cursor}/end", {"why": why}).status == 200
+    if why != "left":
+        now = when(page, cursor, "ended")
+        assert (now["how"], now["error"]) == (why, None)
+    assert left_open(page) == []
+    assert runs(page)[0]["status"] == "success"
+    archive(page, back=True)
+    assert save(page, sql="SELECT 2", after=1).status == 200
+
+
+def test_an_archived_tenant_with_no_runtime_for_a_profile_says_so_before_a_run(orders):
+    make_tenants("acme")
+    with over_own_sessions() as browser:
+        with Session("acme") as s:
+            add_profile(s, "local", "sqlite", settings={"path": str(orders)})
+        ready = f"{ACME}queries/ready?profile=local"
+        said = browser.get(ready).json()
+        assert (said["refused"], said["warnings"]) == (None, [])  # a run makes one
+        archive(browser)
+        before = browser.get(ACME + "runs?all=1").json()["runs"]
+        said = browser.get(ready).json()
+        assert said["refused"]["code"] == "TENANT_ARCHIVED"
+        assert "no runtime for it yet" in said["refused"]["message"]
+        assert said["refused"]["hint"] == "toft tenant unarchive acme"
+        assert said["warnings"] == []  # the button says it
+        assert browser.get(ACME + "runs?all=1").json()["runs"] == before
+
+
+# -- what is kept, and where -----------------------------------------------------------------------
+
+LITERAL, BOUND, ROW = "typed-literal-71", "bound-value-72", "row-value-73"
+
+
+def everything(folder: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(folder).as_posix(): p.read_bytes()
+        for p in folder.rglob("*")
+        if p.is_file() and p.suffix != ".lock"
+    }
+
+
+def test_a_run_of_edited_sql_keeps_its_text_and_never_a_bound_value_or_a_row(page, orders):
+    """The owner's rule (2026-12-22): run history keeps the SQL as typed, and binds never."""
+    with closing(sqlite3.connect(orders)) as db, db:
+        db.execute("INSERT INTO orders VALUES (1, ?, 1)", (ROW,))
+    save(page)
+    sql = f"SELECT region, '{LITERAL}' AS a, :b AS b FROM orders WHERE id = 1"
+    now = when(page, run(page, sql=sql, values=[("b", "text", BOUND)])["started"], "ended")
+    assert now["batch"]["rows"] == [[ROW, LITERAL, BOUND]]
+    with inline_session("acme") as s:
+        params = s.read("runs.show", run_id=now["run_id"]).report["params"]
+    assert params["sql"] == sql
+    held = everything(toft_home())
+    assert [n for n, data in held.items() if BOUND.encode() in data or ROW.encode() in data] == []
+    kept = {n.partition(".sqlite")[0] for n, data in held.items() if LITERAL.encode() in data}
+    assert kept == {"tenants/acme/catalogs/runs"}
+
+
+def test_an_error_of_the_database_quotes_neither_the_text_nor_a_value(page, capfd):
+    save(page)
+    sql = f"SELECT '{LITERAL}' AS a, :b AS b FROM no_such_table"
+    now = when(page, run(page, sql=sql, values=[("b", "text", BOUND)])["started"], "ended")
+    assert now["how"] == "failed"
+    out, err = capfd.readouterr()
+    for text in (str(now), out, err):
+        assert LITERAL not in text and BOUND not in text
+
+
+# -- two pages, many queries -----------------------------------------------------------------------
+
+
+def test_too_many_cursors_say_how_to_go_on(page, monkeypatch):
+    monkeypatch.setattr(cursors_module, "AT_ONCE", 1)
+    save(page)
+    first = run(page, values=EU, size=50)["started"]
+    when(page, first, "open")
+    body = {"profile": "local", "size": 50, "once": "2",
+            "binds": [{"name": "region", "kind": "text", "value": "EU"}]}  # fmt: skip
+    error = page.post(ACME + "query/orders/rows", body).error
+    assert error["code"] == "TOO_MANY_CURSORS" and error["hint"]
+
+
+def test_five_thousand_queries_are_listed_in_a_fraction_of_a_second(start):
+    queries = [line(f"q{i:05}", tags=["a", f"t{i % 9}"]) for i in range(5000)]
+    latest = [{"value": f"id-q{i:05}", "run_id": "R", "operation": "query.fetch_many",
+               "status": "success", "started_at": "2026-12-22", "opened_by": None,
+               "parent_operation": None} for i in range(5000)]  # fmt: skip
+    up = start({"query.list": {"queries": queries}, "runs.latest": {"latest": latest}})
+    up.browser.get(ACME + "queries")
+    began = time.perf_counter()
+    reply = up.browser.get(ACME + "queries")
+    assert time.perf_counter() - began < 0.5 and len(reply.body) < 100_000
+
+
+def test_a_profile_that_is_gone_or_has_no_secret_is_an_error_that_says_so(start):
+    refused: Callable[..., Any] = lambda _, **__: failed(  # noqa: E731
+        "db.fetch_many", "SECRET_MISSING", ErrorCategory.NOT_FOUND
+    )
+    up = start({"vault.list": {"profiles": []}, "db.fetch_many": refused})
+    body = {"profile": "erp", "sql": "SELECT 1", "size": 50, "once": "1", "binds": []}
+    cursor = up.browser.post(ACME + "query/q/rows", body).json()["started"]
+    by = time.monotonic() + WAIT_S
+    while (now := up.browser.get(f"{ACME}cursors/{cursor}").json())["state"] != "ended":
+        assert time.monotonic() < by
+        time.sleep(0.005)
+    assert (now["how"], now["error"]["code"]) == ("failed", "SECRET_MISSING")

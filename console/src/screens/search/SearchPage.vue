@@ -145,7 +145,7 @@ const under = (hit: Hit) => {
     </div>
     <label class="field big">
       <ShapeIcon shape="search" />
-      <input ref="textBox" v-model="text" type="search" aria-label="Search everything" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Search names, descriptions, tags and the text of documents; start with > for operations only">
+      <input ref="textBox" v-model="text" type="search" aria-label="Search everything" maxlength="500" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Search names, descriptions, tags and the text of documents; start with > for operations only">
       <KeyHint keys="Alt+Q" />
     </label>
     <div class="muted small" role="status">{{ said }}</div>
