@@ -18,6 +18,8 @@ export interface Line {
   restore_by: string | null
   level: string
 }
+/** Its title without its level, which stands beside it. */
+export const titleOf = ({ title }: { title: string }): string => title.replace(/^personal:/, '')
 export interface Found { documents: Line[]; more: boolean }
 
 /** One document, and its text. */

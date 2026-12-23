@@ -63,6 +63,8 @@ export interface State {
   draft: boolean
 }
 export interface Keeper {
+  /** New for each: what tells its texts from another page's. */
+  readonly writer: string
   readonly state: State
   readonly level: string
   readonly id: string
@@ -76,7 +78,7 @@ export interface Keeper {
   /** What the document is now: its text is shown if it is a newer one, and nothing here waits.
    * True when it took the place of the one in the editor. */
   seen: (now: Document) => boolean
-  /** Send what there is; it throws a `Failure` when that is not kept. */
+  /** Have all there is kept, in a version; it throws a `Failure` when that can't be. */
   flush: () => Promise<void>
   keepVersion: (name?: string) => Promise<Saved>
   /** Try again now. */
@@ -88,6 +90,8 @@ export interface Keeper {
   leave: () => void
   /** Let the text go. */
   drop: () => void
+  /** Whether all it had is kept, or let go, after its page was left. */
+  ended: () => boolean
   hurry: () => void
   /** What to send as the browser's page closes: null when nothing is to be kept; and whether all
    * of it would come through. */
@@ -134,7 +138,7 @@ interface Keeping {
   level: string
   document: Document
   /** Seconds without a change after which a version is kept. */
-  versionAfter: number
+  versionAfter: () => number
 }
 export function keepText({ level, document: first, versionAfter }: Keeping): Keeper {
   const { id } = first
@@ -154,6 +158,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   let typedAt = 0
   let owed = false // whether what was typed here is in no version yet
   let left = false
+  let dropped = false
   let stuck = false // until the text is another one
   let tries = 0
   let pace = DRAFT_AFTER
@@ -282,6 +287,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
   /** Nothing is on its way: say how things stand, and when the next thing is due. */
   function rest() {
     clearTimeout(timer)
+    if (dropped) return
     const after = (ms: number, version: 'none' | 'owed') => {
       timer = window.setTimeout(() => void send(version).catch(() => {}), Math.max(ms, 0))
     }
@@ -299,7 +305,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       after(left ? 0 : changedAt + pace - Date.now(), left ? 'owed' : 'none')
     } else {
       state.phase = 'kept'
-      if (owed) after(left ? 0 : typedAt + 1000 * versionAfter - Date.now(), 'owed')
+      if (owed) after(left ? 0 : typedAt + 1000 * versionAfter() - Date.now(), 'owed')
       else if (left) me.drop()
     }
   }
@@ -316,8 +322,9 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     ({ code: failure?.code ?? '', message: `“${title}” ${what}: ${failure?.message}`, hint: failure?.hint })
 
   const me: Keeper & { left: () => boolean } = {
-    state, level, id, text,
+    writer, state, level, id, text,
     left: () => left,
+    ended: () => dropped,
     edit: () => known.edit,
     attach(given) {
       editor = given
@@ -343,7 +350,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       editor?.show(now.text)
       return true
     },
-    async flush() { await send('none') },
+    async flush() { await send('owed') },
     keepVersion: async (name) => (await send('asked', name)) as Saved,
     async again() {
       stuck = false
@@ -381,12 +388,14 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
       }
     }),
     leave() {
+      if (left) return
       last = text()
       editor = null
       left = true
       if (!turns) rest()
     },
     drop() {
+      dropped = true
       clearTimeout(timer)
       failing.delete(me)
       keepers.delete(me)

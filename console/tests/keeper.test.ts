@@ -103,7 +103,7 @@ const neverAnswers = () => new Promise<undefined>((_, reject) => {
 const later = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 function open(): Keeper {
-  const keeper = findKeeper('acme', 'D') ?? keepText({ level: 'acme', document: server.shown(), versionAfter: 60 })
+  const keeper = findKeeper('acme', 'D') ?? keepText({ level: 'acme', document: server.shown(), versionAfter: () => 60 })
   text = keeper.text()
   keeper.attach({ text: () => text, show: (other) => { text = other } })
   return keeper
@@ -320,8 +320,8 @@ it('a text that is the one it was made from is no other, whoever wrote it again'
 })
 
 it('two pages on one document: neither takes the place of the other’s text', async () => {
-  const a = keepText({ level: 'acme', document: server.shown(), versionAfter: 60 })
-  const b = keepText({ level: 'acme', document: server.shown(), versionAfter: 60 })
+  const a = keepText({ level: 'acme', document: server.shown(), versionAfter: () => 60 })
+  const b = keepText({ level: 'acme', document: server.shown(), versionAfter: () => 60 })
   const texts = { a: 'one', b: 'one' }
   a.attach({ text: () => texts.a, show: (other) => { texts.a = other } })
   b.attach({ text: () => texts.b, show: (other) => { texts.b = other } })

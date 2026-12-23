@@ -1,0 +1,58 @@
+<script setup lang="ts">
+// What was typed and the document does not take: why, and what can be done with it. It stays in
+// the editor all the while, and is sent again by itself.
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { inLevel, post } from '../../api'
+import ConfirmBox from '../../components/ConfirmBox.vue'
+import ErrorBox from '../../components/ErrorBox.vue'
+import KeyButton from '../../components/KeyButton.vue'
+import { pageIn } from '../../levels'
+import { attempt, tell } from '../../notices'
+import type { Keeper } from './keeper'
+
+const props = defineProps<{ keeper: Keeper; title: string; kind: string }>()
+const emit = defineEmits<{ dropped: [] }>()
+const router = useRouter()
+const failure = computed(() => props.keeper.state.failure)
+const trying = ref(false)
+const dropping = ref(false)
+/** Where another document would do: of a level that takes none, there is no use in one. */
+const isDocument = computed(() => failure.value?.code.startsWith('DOCUMENT_') ?? false)
+
+async function again(): Promise<void> {
+  trying.value = true
+  await props.keeper.again().catch(() => {}) // the box says why, as before
+  trying.value = false
+}
+async function copy(): Promise<void> {
+  if (await attempt(() => navigator.clipboard.writeText(props.keeper.text()))) tell('Copied the text.')
+}
+async function keepAsNew(): Promise<void> {
+  const title = `${props.title} (kept ${new Date().toLocaleString('sv').slice(0, 16)})`
+  let id = ''
+  const done = await attempt(async () => {
+    ({ id } = await post<{ id: string }>(inLevel(props.keeper.level, 'documents', 'new'), { title, kind: props.kind, text: props.keeper.text() }))
+  })
+  if (!done) return
+  props.keeper.drop()
+  tell(`Kept the text as “${title}” (docs.new).`)
+  await router.push(pageIn(props.keeper.level, 'documents', id))
+}
+</script>
+
+<template>
+  <div v-if="failure" class="unkept">
+    <ErrorBox :issue="failure" />
+    <p>What you typed is not in the document yet. It stays here, and is sent again by itself until it is.</p>
+    <div class="row">
+      <KeyButton keys="Alt+S" :unavailable="trying ? 'It is being sent' : null" @press="again">Send it now</KeyButton>
+      <KeyButton keys="Alt+Y" @press="copy">Copy the text</KeyButton>
+      <KeyButton v-if="isDocument" keys="Alt+N" @press="keepAsNew">Keep it as a new document</KeyButton>
+      <KeyButton keys="Alt+B" look="danger" @press="dropping = true">Let it go…</KeyButton>
+    </div>
+    <ConfirmBox v-if="dropping" title="Let go of what you typed?" keep="Keep it" act="Let it go" danger @keep="dropping = false" @act="emit('dropped')">
+      It is in no version and no draft: it would be gone.
+    </ConfirmBox>
+  </div>
+</template>

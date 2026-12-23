@@ -4,6 +4,7 @@
 import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
+import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
@@ -39,6 +40,24 @@ interface Real {
   presets: { presets: PresetLine[] } & Warned
   preset: Preset & Warned
   saved: Saved_ & Warned
+  documents: {
+    made: { id: string; title: string }
+    saved: Kept
+    drafted: Drafted
+    aside: Aside
+    fielded: { fields: Record<string, string> }
+    kinded: { was: string; edit: number }
+    deleted: { restore_by: string }
+    words: DocumentWords & Warned
+    list: Documents & Warned
+    trash: Documents & Warned
+    document: Document & Warned
+    same: Document & Warned
+    trashed: Document & Warned
+    versions: Versions & Warned
+    diff: Diff & Warned
+    stale: { error: Issue }
+  }
 }
 export const REAL: Real = answers
 /** What they hold that JSON can't say the type of: one of a few words. */

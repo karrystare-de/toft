@@ -1,0 +1,377 @@
+// The Knowledge home and the document page (screens 9 and 10), with the server's own answers.
+import { EditorView } from '@codemirror/view'
+import { afterEach, expect, it, vi } from 'vitest'
+import { diffLines, MOST_LINES } from '../src/screens/documents/diff'
+import { keepers } from '../src/screens/documents/keeper'
+import type { Document } from '../src/screens/documents/shapes'
+import { artifactOf, REAL } from './answers'
+import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
+
+const { documents: DOCS } = REAL
+const AT = '/api/levels/acme/documents'
+const ID = DOCS.document.id
+const OLD = DOCS.trashed.id
+const TEXT = '# Keep\r\n\nFor seven years.'
+let now: Document & { text: string }
+
+/** A server of one document, which it takes texts of; `more` answers besides or instead. */
+function served(more: Answers = {}): Answers {
+  now = { ...DOCS.document, text: TEXT }
+  const about = () => ({ edit: now.edit, draft: now.draft, draft_at: null, latest: now.latest })
+  const take = (body: { text?: string }) => {
+    if (body.text === undefined || body.text === now.text) return
+    now = { ...now, text: body.text, edit: now.edit + 1, draft: true }
+  }
+  return {
+    [AT]: DOCS.list,
+    [`${AT}/words`]: DOCS.words,
+    [`${AT}/${ID}`]: ({ query }: Asked) => (query.unless_edit === String(now.edit) ? { ...now, text: null } : now),
+    [`${AT}/${ID}/versions`]: DOCS.versions,
+    [`${AT}/${ID}/diff`]: DOCS.diff,
+    [`POST ${AT}/${ID}/draft`]: ({ body }: Asked) => { take(body as object); return { ...DOCS.drafted, ...about() } },
+    [`POST ${AT}/${ID}/save`]: ({ body }: Asked) => {
+      const { from_version, name = null, ...text } = body as { from_version?: number; name?: string }
+      take(from_version ? { text: `the text of ${from_version}\n` } : text)
+      now = { ...now, latest: now.latest + (now.draft ? 1 : 0), draft: false }
+      return { ...DOCS.saved, ...about(), version: now.latest, name }
+    },
+    [`POST /api/levels/acme/artifacts/${ID}/visit`]: {},
+    [`/api/levels/acme/artifacts/${ID}`]: { ...artifactOf('linked'), artifact: { ...artifactOf('linked').artifact, id: ID, type: 'document' } },
+    ...more,
+  }
+}
+const editor = (page: ShownPage): EditorView => {
+  const view = EditorView.findFromDOM(page.all('.editor')[0]?.shadowRoot?.querySelector('.cm-content') as HTMLElement)
+  if (!view) throw new Error(`no editor: ${page.text}`)
+  return view
+}
+/** The page of the document, with its editor there. */
+async function show(more: Answers = {}, id = ID, level = 'acme'): Promise<ShownPage> {
+  const page = await open(`/l/${level}/documents/${encodeURIComponent(id)}`, served(more))
+  await vi.waitFor(async () => { await settled(); editor(page) }, { timeout: 5000 })
+  return page
+}
+async function type(page: ShownPage, text: string): Promise<void> {
+  const { state } = editor(page)
+  editor(page).dispatch({ changes: { from: state.doc.length, insert: text }, userEvent: 'input.type' })
+  await settled()
+}
+const posted = (page: ShownPage, what: string) => page.of(`${ID}/${what}`, 'POST').map(({ body }) => body as Record<string, unknown>)
+
+afterEach(async () => {
+  for (const keeper of [...keepers]) keeper.drop()
+  close()
+  expect(keepers.size).toBe(0)
+  expect([window.localStorage.length, window.sessionStorage.length]).toEqual([0, 0])
+})
+
+// -- the home ----------------------------------------------------------------------------------
+
+const COUNTS = { counts: [
+  { filter: 'total', value: null, artifacts: 2 }, { filter: 'kind', value: 'decision', artifacts: 1 }, { filter: 'kind', value: 'concept', artifacts: 1 },
+  { filter: 'level', value: 'tenant', artifacts: 1 }, { filter: 'level', value: 'personal', artifacts: 1 }, { filter: 'tag', value: 'orders', artifacts: 1 },
+] }
+const home = (at = '', more: Answers = {}) => open(`/l/acme/knowledge${at}`, served({ '/api/levels/acme/artifacts/counts': COUNTS, ...more }))
+
+it('lists the documents of the level, and personal’s read-only beside them', async () => {
+  const page = await home()
+  expect(page.all('tbody tr').map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+    expect.stringMatching(/^Keep <b>orders<\/b> ?decision ?accepted ?#orders ?0/),
+    expect.stringMatching(/read-only here ?Slowly changing ?concept/),
+  ])
+  expect(page.text).toContain('1 document in acme, plus 1 from Personal (read-only here).')
+  expect(page.text).toContain('2 of 2 shown')
+  expect(page.the('td a', 'Slowly changing').getAttribute('href')).toBe(`/l/acme/documents/personal%3A${DOCS.list.documents[1]?.id.slice(9)}`)
+  await page.click(page.the('.choice', 'decision').querySelector('input') as HTMLElement)
+  await page.click(page.button('#orders'))
+  await page.click(page.button('Title'))
+  await page.type('Filter documents', 'keep')
+  expect(page.of('/documents').at(-1)?.query).toMatchObject({ kind: 'decision', tags: 'orders', sort: 'title', title: 'keep' })
+  expect(new URLSearchParams(window.location.search).get('kind')).toBe('decision') // back finds it again
+  await page.click(page.button('Clear filters'))
+  expect(page.of('/documents').at(-1)?.query).toEqual({ limit: '50' })
+})
+
+it('makes a new one of a kind, and opens it with the cursor in its text', async () => {
+  const page = await home('', { [`POST ${AT}/new`]: { ...DOCS.made, id: ID }, [`POST ${AT}/${ID}/delete`]: DOCS.deleted })
+  await page.press('Alt+N')
+  expect(page.the('dialog', 'New document').textContent).toContain('Its template fills the page: Notes.')
+  await page.fill('Title', '  Keep orders ')
+  await page.fill('Kind', 'decision')
+  expect(page.the('dialog', 'New document').textContent).toContain('Context · Options · Decision · Consequences')
+  await page.press('Enter')
+  expect(page.of('/new', 'POST').map(({ body }) => body)).toEqual([{ title: 'Keep orders', kind: 'decision' }])
+  expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
+  await vi.waitFor(async () => { await settled(); expect(editor(page).hasFocus || document.activeElement?.className).toBeTruthy() })
+  expect(document.activeElement?.className).toBe('editor')
+  await page.click(page.button('Undo'))
+  expect(posted(page, 'delete')).toEqual([{}])
+})
+
+it('says in the form why one was not made, and keeps what was typed', async () => {
+  const page = await home('', { [`POST ${AT}/new`]: refused(409, 'ARTIFACT_EXISTS', 'a document has that title', 'Take another.') })
+  await page.press('Alt+N')
+  await page.fill('Title', 'Twice')
+  await page.press('Enter')
+  expect(page.the('dialog', 'New document').textContent).toContain('a document has that title')
+  expect((page.all('dialog input')[0] as HTMLInputElement).value).toBe('Twice')
+})
+
+it('shows the trash, says when each goes for good, and brings one back', async () => {
+  const page = await home('?status=trashed', { [AT]: DOCS.trash, [`POST ${AT}/${OLD}/restore`]: {}, [`POST ${AT}/${OLD}/delete`]: {} })
+  expect(page.text).toContain('2027-01-21')
+  const asked = page.of('/documents').length
+  await page.click(page.button('Restore'))
+  await page.click(page.button('Restore')) // twice: the second does nothing
+  expect(page.of(`${OLD}/restore`, 'POST').length).toBe(1)
+  expect(page.of('/documents').length).toBeGreaterThan(asked)
+  await page.press('Alt+Z')
+  expect(page.of(`${OLD}/delete`, 'POST').length).toBe(1)
+})
+
+it('is not offered at the global level, and says which levels have one', async () => {
+  for (const path of ['knowledge', 'documents']) {
+    const page = await open(`/global/${path}`, { '/api/levels/acme/artifacts/counts': COUNTS })
+    expect(page.text).toContain('The knowledge base belongs to a level')
+    expect(page.the('a', 'acme').textContent).toContain('2 documents')
+    expect(page.asked.filter(({ path: asked }) => asked.includes('/documents'))).toEqual([])
+    close()
+  }
+  await open('/l/acme/knowledge')
+})
+
+it('offers no change on an archived tenant, and opens what is there', async () => {
+  const levels = START.levels.map((one) => (one.name === 'acme' ? { ...one, status: 'archived' } : one))
+  const page = await home('', { '/api/start': { ...START, levels } })
+  expect(page.button('New document').getAttribute('aria-disabled')).toBe('true')
+  expect(page.all('tbody tr').length).toBe(2)
+})
+
+// -- the page ----------------------------------------------------------------------------------
+
+it('shows the text as it is kept, and nothing of it is recorded', async () => {
+  const page = await show()
+  expect(editor(page).state.doc.lines).toBe(3)
+  expect(page.of(ID)[0]?.query).toEqual({})
+  await later(10_000)
+  expect(page.of(ID).at(-1)?.query).toEqual({ unless_edit: '5' })
+  expect(page.asked.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([`/api/levels/acme/artifacts/${ID}/visit`])
+  expect(page.text).toContain('Version 5')
+})
+
+it('keeps what is typed as a draft, and as a version after a pause', async () => {
+  const page = await show()
+  await type(page, ' More.')
+  expect(page.text).toContain('it is saved in a moment')
+  await later(2500)
+  expect(posted(page, 'draft')).toEqual([{ text: `${TEXT} More.`, base: 5, writer: expect.any(String), number: 1 }])
+  expect(page.text).toContain('a version is kept when you pause')
+  expect(posted(page, 'save')).toEqual([])
+  await later(61_000)
+  expect(posted(page, 'save').length).toBe(1)
+  expect(page.text).toContain('it is version 6')
+})
+
+it('keeps a version under a name with Ctrl+S, or without one', async () => {
+  const page = await show()
+  await type(page, '!')
+  await page.press('Ctrl+S', page.all('.editor')[0])
+  await page.fill('Name this version, or leave it empty', 'first')
+  await page.press('Enter')
+  expect(posted(page, 'save')).toMatchObject([{ text: `${TEXT}!`, name: 'first' }])
+  expect(page.text).toContain('Kept version 6 “first” (docs.save).')
+  await page.press('Ctrl+S')
+  await page.press('Enter')
+  expect(posted(page, 'save').at(-1)).not.toHaveProperty('name')
+})
+
+it('keeps a version as the page is left, and nothing when nothing was typed', async () => {
+  const page = await show()
+  await type(page, '!')
+  await page.click(page.link('Knowledge base'))
+  await settled()
+  expect([posted(page, 'draft').length, posted(page, 'save').length, keepers.size]).toEqual([1, 1, 0])
+  close()
+  const other = await show()
+  await other.click(other.link('Knowledge base'))
+  await later(100_000)
+  expect(other.asked.filter(({ method, path }) => method === 'POST' && !path.endsWith('/visit'))).toEqual([])
+})
+
+it('shows a text the document does not take, with what to do, and keeps it in the editor', async () => {
+  let gone = true
+  const no = () => refused(409, 'DOCUMENT_TRASHED', 'that document is in the trash', 'Restore it first.')
+  const answers = served()
+  const taken = answers[`POST ${AT}/${ID}/draft`] as (asked: Asked) => unknown
+  const page = await show({ [`POST ${AT}/${ID}/draft`]: (asked: Asked) => (gone ? no() : taken(asked)), [`POST ${AT}/new`]: { ...DOCS.made, id: OLD }, [`${AT}/${OLD}`]: DOCS.trashed, [`${AT}/${OLD}/versions`]: DOCS.versions })
+  await type(page, ' More.')
+  await later(2500)
+  const box = page.the('.unkept', 'not in the document yet')
+  expect(box.textContent).toContain('that document is in the trash')
+  expect(editor(page).state.doc.toString()).toContain('More.')
+  gone = false
+  await page.press('Alt+S')
+  expect(page.all('.unkept')).toEqual([])
+  expect(now.text).toBe(`${TEXT} More.`)
+  gone = true
+  await type(page, ' Again.')
+  await later(2500)
+  await page.press('Alt+N')
+  expect(page.of('/new', 'POST').map(({ body }) => body)).toEqual([{ title: expect.stringMatching(/^Keep <b>orders<\/b> \(kept 2026-12-2\d \d\d:\d\d\)$/), kind: 'decision', text: `${TEXT} More. Again.` }])
+  expect(window.location.pathname).toBe(`/l/acme/documents/${OLD}`)
+})
+
+it('asks before it lets go of what was typed', async () => {
+  const page = await show({ [`POST ${AT}/${ID}/draft`]: refused(500, 'DISK_FULL', 'the disk is full', 'Make room.') })
+  await type(page, ' More.')
+  await later(2500)
+  await page.press('Alt+B')
+  await later(600)
+  await page.press('Enter', page.the('dialog', 'Let go of what you typed?'))
+  await vi.waitFor(async () => { await settled(); expect(editor(page).state.doc.toString()).not.toContain('More.') })
+  expect(page.all('.unkept')).toEqual([])
+})
+
+it('shows both texts when another was written meanwhile, and goes on with the one that is chosen', async () => {
+  const page = await show({
+    [`POST ${AT}/${ID}/draft`]: () => { now = { ...now, text: 'theirs', edit: 9 }; return Response.json(DOCS.stale, { status: 409 }) },
+    [`POST ${AT}/${ID}/aside`]: () => { now = { ...now, edit: 11 }; return { mine: 7, theirs: 8, edit: 11 } },
+  })
+  await type(page, ' mine')
+  await later(2500)
+  const box = page.the('.unkept', 'changed elsewhere while you typed')
+  expect(box.textContent).toContain('your text is version 7, and the document holds the other one, version 8')
+  expect(posted(page, 'aside')).toEqual([{ text: `${TEXT} mine` }])
+  expect(editor(page).state.doc.toString()).toContain('mine')
+  await page.press('Alt+S')
+  expect(page.of('/diff').at(-1)?.query).toMatchObject({ a: '7', b: '8', context: '0' })
+  await page.press('Escape')
+  await page.press('Alt+N')
+  expect(editor(page).state.doc.toString()).toBe('theirs')
+  expect(page.all('.unkept')).toEqual([])
+})
+
+it('shows a text that was written elsewhere, and says so', async () => {
+  const page = await show()
+  now = { ...now, text: 'theirs', edit: 6 }
+  await later(5500)
+  expect(editor(page).state.doc.toString()).toBe('theirs')
+  expect(page.text).toContain('was changed elsewhere: this is its text now')
+  await later(20_000)
+  expect(page.text).toContain('Changed elsewhere, and shown here as it is now')
+  expect(posted(page, 'draft')).toEqual([])
+})
+
+it('changes its title, kind, fields and place, each with its Undo', async () => {
+  const answers = Object.fromEntries(['rename', 'fields', 'archive', 'unarchive', 'delete', 'restore'].map((what) => [`POST ${AT}/${ID}/${what}`, {}]))
+  const page = await show({ ...answers, [`POST ${AT}/${ID}/kind`]: { ...DOCS.kinded, was: 'decision', edit: 5 } })
+  const rest = () => later(500) // two quick presses are one
+  await page.press('Alt+M')
+  await page.press('Alt+R')
+  await page.fill('Its title', 'Kept')
+  await page.press('Enter')
+  await page.press('Alt+Z')
+  expect(posted(page, 'rename')).toEqual([{ to: 'Kept' }, { to: 'Keep <b>orders</b>' }])
+  await rest()
+  await type(page, '!') // not sent yet: it is kept before the kind changes
+  await page.fill('Kind', 'idea')
+  await page.press('Alt+K')
+  expect(page.asked.filter(({ path }) => /(draft|kind)$/.test(path)).map(({ path }) => path.split('/').at(-1))).toEqual(['draft', 'kind'])
+  await page.press('Alt+Z')
+  expect(posted(page, 'kind')).toEqual([{ kind: 'idea' }, { kind: 'decision' }])
+  await rest()
+  await page.fill('Kind', 'decision')
+  await page.fill('Status', 'rejected')
+  await page.press('Alt+F')
+  await page.press('Alt+Z')
+  expect(posted(page, 'fields')).toEqual([{ fields: { status: 'rejected' } }, { fields: { status: 'accepted' } }])
+  await rest()
+  await page.press('Alt+M')
+  await page.press('E')
+  await page.press('Alt+Z')
+  await rest()
+  await page.press('Alt+M')
+  await page.press('Alt+X')
+  await page.press('Alt+Z')
+  expect(['archive', 'unarchive', 'delete', 'restore'].map((what) => posted(page, what).length)).toEqual([1, 1, 1, 1])
+})
+
+it('compares two versions, only the lines that changed, and brings the older one back', async () => {
+  const page = await show()
+  const box = (version: number) => page.the('.version input', `Version ${version}`)
+  await page.click(box(5))
+  await page.click(box(3))
+  await page.click(box(2)) // the third takes the place of the first
+  await page.press('Alt+P')
+  expect(page.of('/diff')[0]?.query).toEqual({ a: '2', b: '3', context: '0' })
+  expect(page.all('.diff > *').map((line) => line.textContent)).toEqual([
+    'Line 1', '−removed: # Keep', '+added: # KeepCR', 'Line 3', '−removed: For five years.', '+added: For seven years.no newline',
+  ])
+  expect(page.the('dialog', 'Version 2').textContent).toContain('differ only in how they end')
+  await page.press('Alt+R')
+  expect(posted(page, 'save')).toEqual([{ from_version: 2 }])
+  expect(editor(page).state.doc.toString()).toBe('the text of 2\n')
+  expect(page.text).not.toContain('was changed elsewhere')
+  await page.press('Alt+Z')
+  expect(posted(page, 'save').at(-1)).toEqual({ from_version: 5 })
+})
+
+it('shows personal’s read-only in a tenant', async () => {
+  const id = 'personal:P'
+  const page = await show({ [`${AT}/${encodeURIComponent(id)}`]: { ...DOCS.document, id, level: 'personal', title: 'personal:Slowly changing', read_only: true }, [`${AT}/${encodeURIComponent(id)}/versions`]: DOCS.versions }, id)
+  expect(page.text).toContain('Personal · read-only in acme.')
+  expect(page.the('h1', 'Slowly changing').textContent).toBe('Slowly changing')
+  expect(editor(page).state.readOnly).toBe(true)
+  expect(page.button('Save version').getAttribute('aria-disabled')).toBe('true')
+  expect(page.link('Open in Personal').getAttribute('href')).toBe('/l/personal/documents/P')
+})
+
+it('shows one in the trash, which can be read and brought back under another title', async () => {
+  const page = await show({ [`${AT}/${OLD}`]: DOCS.trashed, [`${AT}/${OLD}/versions`]: DOCS.versions, [`POST ${AT}/${OLD}/restore`]: {} }, OLD)
+  expect(page.text).toContain('In the trash. It can be restored until 2027-01-21')
+  expect(editor(page).state.readOnly).toBe(true)
+  await page.press('Alt+X')
+  await page.fill('Another title for it', 'New plan')
+  await page.press('Enter')
+  expect(page.of(`${OLD}/restore`, 'POST').map(({ body }) => body)).toEqual([{ as_: 'New plan' }])
+})
+
+it('says so when it is gone, and still shows what was typed and not kept', async () => {
+  const gone = refused(404, 'DOCUMENT_NOT_FOUND', 'there is no such document', 'See toft docs list.')
+  let isGone = false
+  const page = await show({ [`${AT}/${ID}`]: ({ query }: Asked) => (isGone ? gone : query.unless_edit ? { ...now, text: null } : now), [`POST ${AT}/${ID}/draft`]: () => gone })
+  isGone = true
+  await type(page, ' More.')
+  await later(6000)
+  expect(page.text).toContain('This document is not here any more')
+  expect(page.the('.unkept', 'there is no such document')).toBeTruthy()
+  expect(editor(page).state.doc.toString()).toContain('More.')
+})
+
+it('puts no text of a document in an address, the history, or the notices', async () => {
+  const page = await show()
+  await type(page, ' MARKER77')
+  await later(70_000)
+  await page.click(page.link('Knowledge base'))
+  expect(page.asked.map(({ path, query }) => path + JSON.stringify(query)).join()).not.toContain('MARKER77')
+  expect(JSON.stringify([window.history.state, window.location.href])).not.toContain('MARKER77')
+  expect(page.shown).not.toContain('MARKER77')
+})
+
+it('opens the document that was changed last from the navigation, and documents from a search', async () => {
+  const page = await open('/l/acme/documents', served())
+  expect(window.location.pathname).toBe(`/l/acme/documents/${ID}`)
+  await page.click(page.button('Links'))
+  expect(page.the('section.card', 'From this')).toBeTruthy()
+})
+
+// -- a diff ------------------------------------------------------------------------------------
+
+it('reads a diff: long lines cut, and no more lines than a reader looks at', () => {
+  const long = 'x'.repeat(5000)
+  const many = Array.from({ length: MOST_LINES + 5 }, (_, i) => `+${i}`).join('\n')
+  const { lines, more } = diffLines(`--- a\n+++ b\n@@ -1 +1,9 @@\n-${long}\n${many}\n`)
+  expect(lines[1]?.text).toMatch(/^x{2000}… \(5000 letters\)$/)
+  expect([lines.length, more]).toEqual([MOST_LINES, 7])
+  expect(diffLines('--- a\n+++ b\n@@ -0,0 +1 @@\n+--- x\n').lines).toEqual([{ sign: '@', text: 'Line 1' }, { sign: '+', text: '--- x' }])
+})

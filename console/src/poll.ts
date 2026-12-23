@@ -33,9 +33,11 @@ export function usePoll<T>({ ask, got, every, key, own }: Poll<T>) {
   let timer: number | undefined
   let asked: AbortController | undefined
   let due = false // it was time while the page was hidden
+  let gone = false // its component: an Undo may still come after it
   const me = {}
 
   async function now(): Promise<void> {
+    if (gone) return
     clearTimeout(timer)
     asked?.abort()
     due = false
@@ -80,6 +82,7 @@ export function usePoll<T>({ ask, got, every, key, own }: Poll<T>) {
     void now()
   })
   onBeforeUnmount(() => {
+    gone = true
     document.removeEventListener('visibilitychange', seen)
     clearTimeout(timer)
     asked?.abort()

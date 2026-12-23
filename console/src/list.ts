@@ -112,7 +112,7 @@ export function useSortedList<Row, Question>({ question, ask, every }: {
   const shown = shallowRef<{ of: string; limit: number; page: Page<Row> } | null>(null)
   useKept('sorted', shown)
   watch(said, (now) => { limit.value = shown.value?.of === now ? shown.value.limit : PAGE }, { immediate: true })
-  const { failure } = usePoll({
+  const { failure, now } = usePoll({
     ask: async (signal) => {
       const [of, upTo] = [said(), limit.value]
       return { of, limit: upTo, page: await ask(question(), upTo, signal) }
@@ -126,6 +126,8 @@ export function useSortedList<Row, Question>({ question, ask, every }: {
     rows: computed(() => shown.value?.page.rows ?? []),
     more: computed(() => !!shown.value?.page.more),
     failure,
+    /** Ask again at once, after a change. */
+    now,
     loading, // nothing has come yet for the question
     loadingMore: computed(() => !loading.value && shown.value?.limit !== limit.value),
     /** Whether it shows as many as one list does. */

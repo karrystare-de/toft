@@ -28,6 +28,8 @@ export interface Editor {
   show: (text: string) => void
   fix: (readOnly: boolean) => void
   focus: () => void
+  /** What it leaves out for this text, as the page says it; null when nothing. */
+  leftOut: () => string | null
   place: () => Place
   close: () => void
 }
@@ -46,8 +48,7 @@ interface Opening {
 }
 
 const LONG_LINE = 50_000 // letters: past it, a line's signs take the browser too long to find
-/** What the editor leaves out for `text`, as the page says it; null when nothing. */
-export function leftOut(text: string): string | null {
+function leftOut(text: string): string | null {
   let from = 0
   while (from <= text.length) {
     const end = text.indexOf('\n', from)
@@ -75,7 +76,8 @@ const keys = keymap.of([
 
 export function openEditor({ box, text, name, readOnly, place, typed, more = [] }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
-  const fixed = new Compartment()
+  const [fixed, marks] = [new Compartment(), new Compartment()]
+  let without = leftOut(text)
   const fixedBy = (on: boolean) => [EditorState.readOnly.of(on), EditorView.contentAttributes.of({ 'aria-readonly': String(on) })]
   let own = true // whether a change is the reader's
   const { doc, own: ends } = opening(text)
@@ -87,10 +89,10 @@ export function openEditor({ box, text, name, readOnly, place, typed, more = [] 
       doc,
       selection: { anchor: within(place?.cursor ?? 0) },
       extensions: [
-        exact(ends), history(), keys, look, leftOut(text) === null ? marked() : [],
+        exact(ends), history(), keys, look, marks.of(without === null ? marked() : []),
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
         highlightSelectionMatches(), search({ top: true }), EditorView.lineWrapping,
-        EditorView.contentAttributes.of({ 'aria-label': name }),
+        EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
         EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
         fixed.of(fixedBy(readOnly)), more,
       ],
@@ -102,13 +104,15 @@ export function openEditor({ box, text, name, readOnly, place, typed, more = [] 
     show(other) {
       own = false
       try {
-        view.dispatch(showing(view.state, other))
+        without = leftOut(other)
+        view.dispatch(showing(view.state, other), { effects: marks.reconfigure(without === null ? marked() : []) })
       } finally {
         own = true
       }
     },
     fix: (on) => { view.dispatch({ effects: fixed.reconfigure(fixedBy(on)) }) },
     focus: () => { view.focus() },
+    leftOut: () => without,
     place: () => ({
       cursor: view.state.selection.main.head,
       top: view.lineBlockAtHeight(view.scrollDOM.getBoundingClientRect().top - view.documentTop).from,
