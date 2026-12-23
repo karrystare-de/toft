@@ -17,12 +17,16 @@ from typing import Any
 import pytest
 
 from toft.contracts import Issue
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.testing import ctrl_c, ctrl_c_at
+from toft.core.ids import new_id
+from toft.dispatch import Handler, ModuleSpec, Outcome
+from toft.testing import ctrl_c, ctrl_c_at, inline_session
 from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.saved import SavedPipelines
 
 from .conftest import ok, real_session, refused
+from .operations import document
 from .running import Look, Numbers, chain, ids, lake_files, run
 from .test_runner_failures import nothing_left, run_and_be_killed, scope_folders
 
@@ -149,8 +153,8 @@ AFTER_ITS_COMMIT = ("writing", "finished", "run_went_on", "_link")
 @pytest.mark.parametrize("within", AFTER_ITS_COMMIT)
 def test_a_write_committed_as_ctrl_c_arrives_is_the_run_s_and_linked_to_it(lakes, within):
     ok(run(lakes, LAKE, write("sales.a")))
-    files = [Path(f) for f in lake_files(lakes)]
-    (first,) = [f for f in files if f.name == f"{0:020}.json" and "a" in f.parts]
+    log = Path("a", "_delta_log", f"{0:020}.json")
+    (first,) = [f for f in map(Path, lake_files(lakes)) if f.match(str(log))]
     second, once = first.with_name(f"{1:020}.json"), itertools.count()
 
     def committed() -> bool:
@@ -227,6 +231,36 @@ def test_one_killed_as_it_is_planned_is_a_run_too(lakes):
     with real_session() as s:
         assert finish_dead_sessions(s) == []
         assert past(s)[0]["status"] == "interrupted" and past(s)[0]["finished_at"]
+
+
+def test_one_that_had_ended_is_not_ended_again(lakes):
+    """Its process was killed as run history was told, so that has it `interrupted`."""
+    run_and_be_killed(chain(LAKE, write("sales.a")), "end")
+    (kept,) = past(lakes)
+    assert kept["status"] == "success" and kept["finished_at"]
+    with real_session() as s:
+        assert finish_dead_sessions(s) == []
+        shown = ok(s.dispatch("runs.show", run_id=kept["run_id"]))
+        assert shown["status"] == "interrupted" and past(s) == [kept]
+
+
+def test_only_the_run_itself_and_run_history_write_the_index(s, tmp_path):
+    ok(s.dispatch("pipeline.save", document=document("p")))
+    of = ok(s.dispatch("pipeline.show", name="p"))["id"]
+
+    class Meddles(Handler):
+        """Another module, which would say how a run went."""
+
+        name, module, safety_tier = "other.meddles", "other", "S1"
+
+        def on_handle(self, request: Any) -> Outcome:
+            told = {"run": new_id(), "status": "success", "pipeline": of, "rev": 1}
+            res = self.context.dispatch("pipeline.record_run", check=False, **told)
+            return Outcome(report={"code": res.errors[0].code if res.errors else None})
+
+    with inline_session(modules=(ModuleSpec("other", ModuleConfig, (Meddles,)),)) as other:
+        assert ok(other.dispatch("other.meddles"))["code"] == "NOT_FOR_CALLER"
+    assert past(s) == []
 
 
 def test_one_killed_before_its_pipeline_was_known_is_said_and_is_in_history_alone(lakes):

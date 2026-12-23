@@ -777,7 +777,9 @@ class _TableRows:
         self._read: dict[str, Any] = {}  # the table and version read, for the report
 
     def plan(self, ask: refs.Locator) -> None:
-        refs.find_table(ask, self.ref)
+        found = refs.find_table(ask, self.ref)
+        if self.ref.version is not None:  # one that is not there refuses the call before it runs
+            delta_engine().open_table(found)
 
     def planned_level(self, ask: Ask) -> Classification:
         return refs.lake_of(ask, self.ref).level

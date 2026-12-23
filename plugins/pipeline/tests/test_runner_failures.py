@@ -197,6 +197,10 @@ def test_a_failure_names_its_step_and_keeps_nothing(lakes, steps, failed, code):
     [
         ((LAKE, write("sales.a"), ("lake", {"table": "sales.gone"})), "s3", "TABLE_NOT_FOUND"),
         ((LAKE, write("sales.a"), write("nolake.t")), "s3", "LAKE_NOT_FOUND"),
+        (
+            (LAKE, write("sales.a"), ("lake", {"table": "sales.orders@99"})),
+            *("s3", "TABLE_VERSION_NOT_FOUND"),
+        ),
     ],
 )
 def test_what_main_can_know_of_a_step_refuses_the_run_before_its_first(lakes, steps, step, code):
@@ -215,6 +219,9 @@ def test_a_table_the_pipeline_makes_is_taken_from_the_step_that_does(lakes):
     assert error.message.startswith("step `s3` (lake): ")
     assert "step `s2` (write) writes that table" in error.hint and "['s2']" in error.hint
     ok(run(lakes, *steps[:2], write("sales.copy")))
+    steps = (LAKE, write("sales.new"), ("lake", {"table": "sales.new@1"}), write("sales.copy"))
+    error = refused(run(lakes, *steps), "TABLE_VERSION_NOT_FOUND")  # the one it would make
+    assert "step `s2` (write) writes that table" in error.hint
 
 
 def test_the_columns_a_filter_can_t_find_are_named_with_the_close_one(lakes):
@@ -383,8 +390,8 @@ def test_ctrl_c_pressed_all_the_while_a_run_cleans_up_leaves_nothing(lakes):
     }
 
 
-# what it runs, and where its process is killed: in a `look` step, as the run is planned, or as
-# its document is loaded
+# what it runs, and where its process is killed: in a `look` step, as the run is planned, as its
+# document is loaded, or as run history is told of its end
 KILLED = """
 import json, os, sys
 from pathlib import Path
@@ -393,6 +400,7 @@ sys.path.insert(0, sys.argv[1])
 import running
 from toft import modules
 from toft.core.config import ModuleConfig
+from toft.runs.catalog import RunHistory
 from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.testing import MemorySecrets
@@ -409,6 +417,11 @@ def killed(*args, **kwargs):
 at = sys.argv[3] if len(sys.argv) > 3 else "look"
 if at == "look":
     running.Look.act = killed
+elif at == "end":
+    real = RunHistory.finished
+    def finished(self, result, **more):
+        killed() if result.operation == "pipeline.run" else real(self, result, **more)
+    RunHistory.finished = finished
 elif at == "plan":
     running.Numbers.planned_classification = killed
 configs = {

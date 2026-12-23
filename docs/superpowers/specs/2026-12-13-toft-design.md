@@ -6309,7 +6309,8 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
     The run goes by the answers its plan heard: the document, the names and the lookups as they
     were then, whatever is saved, renamed or set meanwhile.
   - **What main can know refuses a real run before its first step:** a table or a lake that is
-    not there, and rows too strict for their lake. So a step can't read a table that an earlier
+    not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
+    step can't read a table that an earlier
     step of the same run makes, and takes that step's rows instead. A dry run is for finding all
     that is wrong, so there it is that step's finding.
   - **A write is planned with the level of its rows,** which each source's plan says

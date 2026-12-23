@@ -340,8 +340,9 @@ main: no runtime starts. Run history holds one run, with a child run for each re
   plan had, they are not written (`LEVEL_NOT_PLANNED`): run it again.
 - **`toft runtimes explain pipeline.run`** shows that plan, by names and never values, and runs
   nothing.
-- **What main can know is refused before the first step,** so nothing is written: a table or a
-  lake that is not there, rows too strict for the lake they go to. A step can't read a table
+- **What main can know is refused before the first step,** so nothing is written: a lake, a table
+  or a version of it (`sales.orders@99`) that is not there, rows too strict for the lake they go
+  to. A step can't read a table
   that an earlier step of the same run makes: take that step's rows as its input.
 - **`lookup('NAME')` in an expression** is a value of the lookups plugin, read as the run is
   planned: one text, number, true or false. Its name is written in the document, never made from

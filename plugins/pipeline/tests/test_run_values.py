@@ -7,15 +7,17 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from typing import Any
 
 import pytest
 
 from toft.contracts import ExecutionResult
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 
 from .conftest import ok, refused
-from .running import chain, ids, orders
+from .running import Look, chain, ids, orders, run
 
 MARKER = "SECRET123-of-a-run"
 LAKE = ("lake", {"table": "sales.orders"})
@@ -96,6 +98,22 @@ def test_no_run_of_a_pipeline_writes_a_variable_s_value_anywhere(lakes, caplog, 
     assert everywhere(MARKER) == []
 
 
+def test_a_value_that_a_step_s_own_code_says_is_taken_out_of_history(lakes):
+    """`vars` are bound values: whatever quotes one, the Dispatcher takes it out."""
+
+    def says(folder: Any) -> None:
+        print(f"wrote {MARKER}", file=sys.stderr)
+        raise HandlerError(ErrorCategory.EXTERNAL, "SAID_SO", f"no room for {MARKER}", "Ask.")
+
+    Look.act = says
+    res = run(lakes, LAKE, ("filter", {"expr": "note != :v"}), ("look", {}), vars={"v": MARKER})
+    assert res.errors[0].code == "SAID_SO"
+    log = ok(lakes.dispatch("runs.log", run_id=res.run_id))["log"]
+    shown = text_of(lakes.dispatch("runs.show", run_id=res.run_id))
+    assert "wrote <redacted>" in log and "no room for <redacted>" in shown
+    assert everywhere(MARKER) == []
+
+
 def test_a_re_run_takes_the_values_again_and_keeps_none(lakes):
     kept_as(lakes, "good", "id > :least", least=None)
     first = lakes.dispatch("pipeline.run", name="good", vars={"least": 4})
@@ -126,8 +144,8 @@ def test_a_text_written_in_the_document_is_kept_with_it_and_not_in_run_history(l
     assert MARKER in json.dumps(ok(lakes.dispatch("pipeline.diff", name="own", a=1, b=2)))
     assert MARKER not in text_of(res)
     runs = ok(lakes.dispatch("runs.list", limit=200))["runs"]
-    for run in runs:
-        assert MARKER not in text_of(lakes.dispatch("runs.show", run_id=run["run_id"])), run
+    for past in runs:
+        assert MARKER not in text_of(lakes.dispatch("runs.show", run_id=past["run_id"])), past
     assert {p.rsplit("catalogs", 1)[-1].strip("\\/") for p in everywhere(MARKER)} <= {
         "pipeline.sqlite",
         "pipeline.sqlite-wal",
