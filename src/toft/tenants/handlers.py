@@ -132,6 +132,7 @@ class Archive(_TenantHandler):
 
     name = "tenant.archive"
     safety_tier = "S1"
+    history_keys = ("already",)
 
     def on_handle(self, request: Request) -> Outcome:
         name = request.params.name
@@ -153,6 +154,7 @@ class Unarchive(_TenantHandler):
 
     name = "tenant.unarchive"
     safety_tier = "S1"
+    history_keys = ("already",)
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome(report=service.set_archived(toft_home(), request.params.name, False))

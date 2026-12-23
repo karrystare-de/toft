@@ -31,7 +31,7 @@ const page = ({ name }: Tenant) => pageIn(props.level ?? null, 'tenants', name)
               <LevelDot :personal="one.personal" />
               <span>
                 <RouterLink class="strong" :to="page(one)">{{ visible(calledOf(one)) }}</RouterLink>
-                <span class="mono muted under"><br>{{ visible(one.name) }}</span>
+                <span class="mono muted under">{{ visible(one.name) }}</span>
               </span>
             </span>
           </td>

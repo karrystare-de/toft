@@ -1,13 +1,24 @@
 // Where the focus goes when what had it is taken from the page: never nowhere, as a keyboard and a
 // screen reader go on from it.
-import { nextTick } from 'vue'
+import { nextTick, watch, type WatchSource } from 'vue'
 import { type Router, START_LOCATION } from 'vue-router'
 import type { Visit } from './visits'
 
 const lost = (): boolean => !document.activeElement?.isConnected || document.activeElement === document.body
+type Focusable = Pick<HTMLElement, 'focus'>
 /** Give the focus to `to`, when nothing has it, without scrolling to it. */
-export function focusIfLost(to: HTMLElement | null | undefined): void {
+export function focusIfLost(to: Focusable | null | undefined): void {
   if (lost()) to?.focus({ preventScroll: true })
+}
+
+/** When what shows because of `what` is made anew without the thing that `had` the focus, whoever
+ * changed it, the focus goes to what `to` names. */
+export function followLost(what: WatchSource, to: (had: Element) => Focusable | null | undefined): void {
+  watch(what, async () => {
+    const had = document.activeElement
+    await nextTick()
+    if (had && !had.isConnected) focusIfLost(to(had))
+  })
 }
 
 const LEFT_BY = 'the link it was left by'

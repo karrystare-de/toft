@@ -7,6 +7,7 @@ import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
+import { followLost } from '../../focus'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
@@ -33,14 +34,17 @@ const isNew = computed(() => 'new' in route.query && active.value && !tenant.val
 
 const { archive, bringBack, making } = useArchiving(now)
 const asking = ref(false)
+const archiveButton = useTemplateRef('archiveButton')
+// what an archived tenant has no button for may have had it
+followLost(tenants, () => archiveButton.value)
 const words = useTemplateRef('words')
 </script>
 
 <template>
   <section class="page">
-    <nav class="crumbs" aria-label="Where this is">
+    <div class="crumbs">
       <RouterLink :to="pageIn(level ?? null, 'tenants')">Tenants and settings</RouterLink><span>›</span><span>{{ shown }}</span>
-    </nav>
+    </div>
     <EmptyState v-if="!tenant" :title="tenants ? `There is no tenant ${shown}` : failure ? 'The tenants can’t be shown now' : 'Asking for the tenant…'">
       <RouterLink v-if="tenants" :to="pageIn(level ?? null, 'tenants')">See the tenants there are</RouterLink>
     </EmptyState>
@@ -56,7 +60,7 @@ const words = useTemplateRef('words')
           <div class="muted">{{ said }}</div>
         </div>
         <!-- one button for both, so the focus stays on it -->
-        <KeyButton v-if="level && !tenant.personal" keys="Alt+R" :look="active ? 'danger' : 'plain'" :unavailable="making" @press="active ? (asking = true) : bringBack(tenant)">
+        <KeyButton v-if="level && !tenant.personal" ref="archiveButton" keys="Alt+R" :look="active ? 'danger' : 'plain'" :unavailable="making" @press="active ? (asking = true) : bringBack(tenant)">
           {{ active ? 'Archive' : 'Bring back' }}
         </KeyButton>
       </div>
@@ -64,19 +68,19 @@ const words = useTemplateRef('words')
       <section v-if="isNew" class="card" aria-label="What to do first">
         <span><b>{{ visible(calledOf(tenant)) }} is made, and empty.</b> Three things to do first:</span>
         <ol class="steps">
-          <li>
+          <li><div class="row">
             <span class="grow"><b>Add a profile</b> <span class="muted">Where its first system is, and who logs in.</span></span>
             <RouterLink class="button small" :to="pageIn(name, 'vault')">Open the vault</RouterLink>
-          </li>
-          <li>
+          </div></li>
+          <li><div class="row">
             <span class="grow"><b>Give it a word list</b> <span class="muted">So that promote knows what is theirs, from the first day.</span></span>
             <KeyButton v-if="own" alike small @press="words?.edit()">Add the words</KeyButton>
             <RouterLink v-else class="button small" :to="pageIn(name, 'tenants', name)">Add the words in {{ shown }}</RouterLink>
-          </li>
-          <li>
+          </div></li>
+          <li><div class="row">
             <span class="grow"><b>Start a notebook</b> <span class="muted">The first call makes what it needs.</span></span>
             <RouterLink class="button small" :to="pageIn(name, 'notebooks')">Open Notebooks</RouterLink>
-          </li>
+          </div></li>
         </ol>
       </section>
       <div class="cards">

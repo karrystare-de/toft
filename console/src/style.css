@@ -251,13 +251,16 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 .group > .row { gap: 8px; }
 .none { padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--white); color: #4a4c52; }
 .tenants { min-width: 720px; table-layout: fixed; }
-.tenants th:nth-child(1) { width: 32%; }
-.tenants th:nth-child(5) { width: 230px; }
+.tenants th:nth-child(1) { width: 28%; }
+.tenants th:nth-child(2), .tenants th:nth-child(3) { width: 12%; }
+.tenants th:nth-child(5) { width: 220px; }
 .tenants .row { flex-wrap: nowrap; }
+.tenants .under { display: block; }
+.cards .stack > .card { flex: none; }
+.row.apart { justify-content: space-between; }
 .lacking, .warn { color: #8a4b00; }
 .words { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; }
-.steps li > * { vertical-align: middle; }
 .changed-meanwhile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 12px; }
 
 /* search */

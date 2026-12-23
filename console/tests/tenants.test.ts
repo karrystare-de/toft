@@ -131,6 +131,7 @@ describe('archiving', () => {
     await page.press('Alt+Z')
     expect(page.of('/acme/unarchive', 'POST')).toHaveLength(1)
     expect(groupOf(page, 'Active').textContent).toContain('Acme Retail')
+    expect(document.activeElement).toBe(rowOf(page, 'acme').querySelector('a'))
   })
   it('says when it can’t be told what still runs', async () => {
     const page = await open('/l/personal/tenants', { ...server().answers, '/api/levels/acme/runs/counts': refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait.') })
@@ -213,8 +214,9 @@ describe('a new tenant', () => {
     await page.press('Ctrl+Enter')
     const field = page.the('dialog input[aria-invalid=true]', '') as HTMLInputElement
     expect(document.getElementById(field.getAttribute('aria-describedby')?.split(' ')[0] ?? '')?.textContent).toContain('INVALID_NAME')
-    await page.click(page.button('Use dunmore-books_2'))
+    await pressOn(page, 'button', 'Use dunmore-books_2')
     expect(field.value).toBe('dunmore-books_2')
+    expect(document.activeElement).toBe(field)
     expect(page.all('dialog [role=alert]')).toEqual([])
   })
   it('that is there already, and archived, says to bring that back', async () => {
@@ -298,6 +300,25 @@ describe('the word list', () => {
     expect(page.of('/settings/words', 'POST')).toEqual([])
     expect(page.text).toContain("Nothing was changed in acme's word list")
     expect(page.all('textarea')).toEqual([])
+  })
+  it('that an Undo, or another page, makes empty leaves the focus where words are added', async () => {
+    const { answers, world } = server()
+    const page = await open('/l/acme/tenants/acme', answers)
+    page.the('main button', 'Edit').focus()
+    world.set([])
+    await later(16_000)
+    expect(focused()).toContain('Add the first words')
+    world.set(['x'])
+    await later(16_000)
+    expect(focused()).toContain('Edit')
+  })
+  it('has no Edit in an archived tenant: the focus it had goes to Bring back', async () => {
+    const page = await open('/l/acme/tenants/acme', server().answers)
+    page.the('main button', 'Edit').focus()
+    await page.press('Alt+R')
+    await moment()
+    await page.press('Enter')
+    expect(focused()).toContain('Bring back')
   })
   it('starts with the first words, and keeps the focus when that is left', async () => {
     const { answers } = server([])

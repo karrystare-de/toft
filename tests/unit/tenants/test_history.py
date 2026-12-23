@@ -67,6 +67,10 @@ def test_a_tenants_life_stands_in_its_own_history(commands):
     assert {(r["tenant"], r["level"], r["status"], r["opened_by"]) for r in kept} == {
         ("acme", "tenant", "success", "cli")
     }
+    commands.dispatch("tenant.unarchive", name="acme").raise_for_error()
+    assert [r["result"]["report"] for r in runs("acme")[1:]] == [
+        {"already": False}, {"already": False}, {"already": True},
+    ]  # fmt: skip
     assert operations("beta") == ["tenant.create"]
     assert operations("personal") == []  # the first tenant's create made it: personal says nothing
     home = toft_home()

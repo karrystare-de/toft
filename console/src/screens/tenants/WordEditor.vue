@@ -93,10 +93,12 @@ async function save(): Promise<void> {
     <p v-if="short.length" class="warn small">
       {{ quoted(short) }} {{ short.length === 1 ? 'is short: it is' : 'are short: they are' }} inside many other words, so expect findings that are none.
     </p>
-    <div class="row">
-      <span :id="`${id}-help`" class="grow small muted">{{ counted(words.length, 'word') }}. The list you save takes the place of the one there is.</span>
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="save">Save the list</KeyButton>
+    <div class="row apart">
+      <span :id="`${id}-help`" class="small muted">{{ counted(words.length, 'word') }}. The list you save takes the place of the one there is.</span>
+      <div class="row">
+        <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
+        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="save">Save the list</KeyButton>
+      </div>
     </div>
   </div>
 </template>

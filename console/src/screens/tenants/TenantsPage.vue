@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Every tenant, active and archived, and personal: make one, archive one that is finished, and
 // bring it back. Global shows the same, and changes nothing.
-import { nextTick, ref, shallowRef, useTemplateRef } from 'vue'
+import { ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
-import { focusIfLost } from '../../focus'
+import { followLost } from '../../focus'
 import { pageIn, withQuery } from '../../levels'
 import { changed } from '../../notices'
 import ArchiveBox from './ArchiveBox.vue'
@@ -21,17 +21,15 @@ const { archive, bringBack, making } = useArchiving(now)
 
 const asking = shallowRef<Tenant | null>(null)
 const box = useTemplateRef('box')
-/** The row of a tenant that was archived or brought back is in another table, and the button that
- * did it is gone. */
-async function follow({ name }: Tenant, done: Promise<unknown>): Promise<void> {
-  await done
-  await nextTick()
+// the row of a tenant that was archived or brought back, here or elsewhere, is in another table
+followLost(tenants, (had) => {
+  const name = had.closest<HTMLElement>('[data-tenant]')?.dataset.tenant
   const row = [...box.value?.querySelectorAll<HTMLElement>('[data-tenant]') ?? []].find((one) => one.dataset.tenant === name)
-  focusIfLost(row?.querySelector('a'))
-}
+  return row?.querySelector('a')
+})
 function archiveIt(tenant: Tenant): void {
   asking.value = null
-  void follow(tenant, archive(tenant))
+  void archive(tenant)
 }
 
 const adding = ref(false)
@@ -66,7 +64,7 @@ async function made(tenant: Changed): Promise<void> {
       </section>
       <section class="group" aria-label="Archived">
         <div class="row tight"><h2>Archived</h2><span class="muted small">Finished: everything can be read, nothing can be changed</span></div>
-        <TenantTable v-if="archived.length" :level="level" of="Tenant" :tenants="archived" :making="making" @back="follow($event, bringBack($event))" />
+        <TenantTable v-if="archived.length" :level="level" of="Tenant" :tenants="archived" :making="making" @back="bringBack" />
         <p v-else class="none">Nothing archived. When the work for a tenant is done, archive it: it stays readable, and can be brought back.</p>
       </section>
       <section v-if="mine.length" class="group" aria-label="Your own level">

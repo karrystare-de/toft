@@ -69,6 +69,9 @@ let gone = false // the reader went on: a notice's button takes them back first
 onBeforeUnmount(() => { gone = true })
 const { of, busy, start: rerun, done: rerunDone } = useRerun()
 const archived = computed(() => notActive(props.level))
+/** Why nothing makes the call again, from a preset or a command either: history has a tenant command
+ * only to say that it was made. */
+const never = computed(() => (run.value?.module === 'tenant' ? run.value.no_rerun ?? null : null))
 const cannotRerun = computed(() => {
   if (running.value) return 'It is still running: wait for it to end, or cancel it'
   if (run.value?.no_rerun) return run.value.no_rerun
@@ -120,8 +123,8 @@ async function copy(): Promise<void> {
         </div>
         <KeyButton v-if="running && run.job" keys="Alt+C" look="danger" @press="asking = true">Cancel job</KeyButton>
         <KeyButton keys="Alt+R" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
-        <KeyButton keys="Alt+P" :unavailable="archived" @press="saving = true">Save as preset</KeyButton>
-        <KeyButton keys="Alt+G" :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
+        <KeyButton keys="Alt+P" :unavailable="never ?? archived" @press="saving = true">Save as preset</KeyButton>
+        <KeyButton keys="Alt+G" :unavailable="never ?? (copying ? 'It is being copied' : null)" @press="copy">Copy as command</KeyButton>
       </div>
       <RerunRun v-if="of" :level="level" :run-id="of" @done="rerunDone" />
       <SavePreset

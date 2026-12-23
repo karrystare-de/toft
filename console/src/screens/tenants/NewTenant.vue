@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Make a tenant: a name for good, and what to call it. What a name may be is the server's to say.
-import { computed, ref, shallowRef, useId } from 'vue'
+import { computed, ref, shallowRef, useId, useTemplateRef } from 'vue'
 import { type Failure, failureOf, get, type Issue, post } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
@@ -48,6 +48,12 @@ const wouldDo = computed(() => {
   const text = name.value.trim().normalize('NFD').toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '').replace(/^[_-]+/, '').slice(0, 100)
   return text && text !== name.value.trim() && !props.tenants.some((one) => one.name === text) ? text : null
 })
+const nameField = useTemplateRef('nameField')
+function use(text: string): void {
+  name.value = text
+  refused.value = null
+  nameField.value?.focus() // its button is gone
+}
 
 const copied = ref<string | null>(null)
 const notCopied = shallowRef<Failure | null>(null)
@@ -70,12 +76,12 @@ async function copy(): Promise<void> {
       <div class="param-name"><label :for="id"><b>name</b></label><span class="muted small">required</span></div>
       <div class="param-value">
         <input
-          :id="id" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="for example dunmore"
+          :id="id" ref="nameField" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" placeholder="for example dunmore"
           :aria-invalid="!!wrongName" :aria-describedby="wrongName ? `${id}-wrong ${id}-help` : `${id}-help`"
         >
         <div v-if="wrongName" :id="`${id}-wrong`" class="stack">
           <ErrorBox :issue="wrongName" />
-          <span v-if="wouldDo" class="row tight">This would do: <KeyButton alike small @press="name = wouldDo ?? ''; refused = null">Use {{ wouldDo }}</KeyButton></span>
+          <span v-if="wouldDo" class="row tight">This would do: <KeyButton alike small @press="use(wouldDo)">Use {{ wouldDo }}</KeyButton></span>
         </div>
         <div :id="`${id}-help`" class="muted small">Short, and for good: a tenant can’t be renamed.</div>
       </div>
@@ -93,11 +99,12 @@ async function copy(): Promise<void> {
     <ErrorBox v-if="refused && !wrongName" :issue="refused" />
     <ErrorBox v-if="notCopied" :issue="notCopied" />
     <p v-if="copied" class="small" role="status">Copied, for bash or PowerShell: <code>{{ visible(copied) }}</code></p>
-    <div class="row">
+    <div class="row apart">
       <KeyButton keys="Alt+G" @press="copy">Copy as command</KeyButton>
-      <span class="grow" />
-      <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
-      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="make">Make it</KeyButton>
+      <div class="row">
+        <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
+        <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="make">Make it</KeyButton>
+      </div>
     </div>
   </FormBox>
 </template>

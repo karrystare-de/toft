@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router'
 import { get, inLevel, post, warningsIn } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { followLost } from '../../focus'
 import { changed, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -32,6 +33,7 @@ async function again(): Promise<void> {
 const editing = ref(false)
 const edit = () => { if (settings.value && isActive(props.tenant)) editing.value = true }
 const editButton = useTemplateRef('editButton')
+followLost(settings, () => editButton.value) // the one for the first words is not the one for more
 async function close(): Promise<void> {
   editing.value = false
   await nextTick()
