@@ -11,7 +11,8 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from .running import run_over
+from .conftest import ok, refused
+from .running import Look, Numbers, run, run_over
 from .stepping import SECRET, all_refuse, both_refuse, refusal, same
 
 LEFT = pa.table({"id": [3, 1, None, 2, 1], "v": ["c", "a", "z", "b", "a2"]})
@@ -530,3 +531,64 @@ def test_keys_of_other_types_than_the_table_s_are_refused(lakes):
     for error in both_refuse(lakes, tables, "lookup", column="cc", value="name"):
         assert error.message.endswith("`column` compares VARCHAR with BIGINT")
     assert refusal(lambda: lakes.pipeline.lookup(CODES, NAMES, NAMES, column="cc", **FROM_TABLE))
+
+
+# -- what a run warns of -----------------------------------------------------------------------
+
+
+def joined(s: Any, how: str, left: list[Any], right: list[Any]) -> Any:
+    Numbers.held = (pa.table({"k": left}), pa.table({"k": right}))
+    sources = ({"id": f"t{n}", "op": "numbers", "args": {"n": n}, "inputs": []} for n in (1, 2))
+    step = {"id": "both", "op": "join", "inputs": ["t1", "t2"], "args": {"on": ["k"], "how": how}}
+    try:
+        return run(s, *sources, step, ("look", {}))
+    finally:
+        Numbers.held = ()
+
+
+def test_a_join_of_keys_that_are_in_both_inputs_twice_is_a_warning(lakes):
+    """3 x 3 rows and more than both inputs have. It may be meant, so the run goes on."""
+    for how in ("inner", "left", "full"):
+        res = joined(lakes, how, [1, 1, 1], [1, 1, 1])
+        (warning,) = res.warnings
+        assert res.ok and warning.code == "ROWS_MULTIPLIED" and "`on`" in warning.hint
+        assert warning.message.startswith("step `both` (join): it made 9 rows of 3 and 3: ")
+    for how, left, right in (
+        ("inner", [1, 2], [1, 1, 1, 2, 2]),
+        ("left", [1, 2, 3], [1, 1, 1, 1]),
+        ("full", [1, 2], [3, 4]),
+        ("full", [1, 1, 1], [1, 2]),
+        ("semi", [1, 1, 1], [1, 1, 1]),
+        ("anti", [], []),
+    ):
+        assert joined(lakes, how, left, right).warnings == ()
+
+
+def test_a_dry_run_that_cut_the_table_to_look_in_says_so_for_a_missing_key(lakes):
+    """A real run finds the key: the dry run must not advise to add it."""
+    steps = [
+        {"id": "all", "op": "lake", "args": {"table": "sales.orders"}, "inputs": []},
+        {"id": "last", "op": "sort", "args": {"by": ["id"], "descending": True}, "inputs": ["all"]},
+        {"id": "own", "op": "numbers", "args": {"n": 1}, "inputs": []},
+        {
+            "id": "found",
+            "op": "lookup",
+            "inputs": ["own", "last"],
+            "args": {"column": "id", "value": "amount", "to": "got"},
+        },
+        {"id": "seen", "op": "look", "args": {}, "inputs": ["found"]},
+    ]
+    Numbers.held = (pa.table({"id": [1, 5]}),)
+    ok(run(lakes, *steps))
+    assert Look.seen[-1].table["got"].to_pylist() == [1.0, 5.0]
+    res = run(lakes, *steps, dry_run=True, rows=2)
+    assert res.ok, res.errors
+    assert Look.seen[-1].table["got"].to_pylist() == [1.0, None]
+    warning = next(w for w in res.warnings if w.code == "LOOKUP_MISSING")
+    assert (
+        warning.message.startswith("step `found` (lookup): ") and "first 2 rows" in warning.message
+    )
+    assert "reads the whole table" in warning.hint
+    Numbers.held = (pa.table({"id": [1, 7]}),)
+    refused(run(lakes, *steps), "LOOKUP_MISSING")
+    refused(run(lakes, *steps, dry_run=True, rows=100), "LOOKUP_MISSING")

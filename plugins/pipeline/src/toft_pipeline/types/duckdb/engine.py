@@ -18,6 +18,7 @@ import itertools
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +26,7 @@ from toft.core.arrow import structs
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
-from toft.core.rules import json_safe
+from toft.core.rules import Verdict, evaluate, json_safe
 from toft.core.scoped_paths import ScopedPath
 from toft.core.sql import (
     RaisedError,
@@ -38,6 +39,7 @@ from toft.core.sql import (
     sql_error,
 )
 from toft_pipeline._common import views
+from toft_pipeline.ops import Check
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -153,6 +155,10 @@ class StepFiles:
                         raise
         raise AssertionError  # the count never ends
 
+    def verdicts(self, check: Check, inputs: Sequence[str]) -> list[Verdict]:
+        """Whether the rows of a check's one input keep each of its rules."""
+        return self._over(inputs, lambda con: verdicts(con, check))
+
     def show(self, step: str, file: str) -> dict[str, str]:
         """Take `file` as `step`'s; its columns with their DuckDB types, in order."""
         import pyarrow.parquet as pq
@@ -261,6 +267,61 @@ def inner_kinds(kind: Any) -> list[tuple[str, Any]]:
     return kind.children if kind.id in ("struct", "map") else []
 
 
+def verdicts(con: Stoppable[Any], check: Check) -> list[Verdict]:
+    """Whether the rows of the one input on `con` keep each of the check's rules."""
+    (view,) = views(1)
+    return evaluate(_Rules(con), view, check.rules, datetime.now(UTC), sample=check.sample)
+
+
+class _Rules:
+    """The connection rules are tested on, which tells apart the failures that are no rule's."""
+
+    def __init__(self, con: Stoppable[Any]) -> None:
+        self._con = con
+        self.extract_statements = con.extract_statements
+
+    @property
+    def description(self) -> Sequence[Sequence[Any]]:
+        return self._con.description
+
+    def execute(self, sql: str, /, *parameters: Any) -> _Rules:
+        with _no_query_s():
+            self._con.execute(sql, *parameters)
+        return self
+
+    def fetchall(self) -> Sequence[Sequence[Any]]:
+        with _no_query_s():
+            return self._con.fetchall()
+
+    def fetchone(self) -> Sequence[Any] | None:
+        with _no_query_s():
+            return self._con.fetchone()
+
+
+@contextmanager
+def _no_query_s() -> Iterator[None]:
+    """Tell a failure that is no fault of the query in words of its own: a spill file that another
+    program held, and memory that ran out."""
+    import duckdb
+
+    try:
+        yield
+    except duckdb.IOException as exc:
+        if not str(exc).startswith(_HELD):
+            raise
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            SPILL_FILE_IN_USE,
+            "another program held one of DuckDB's temp files open, so the query was stopped",
+            "Run the pipeline again. If it goes on, have your virus scanner or backup program "
+            "leave out toft's temp folder (TOFT_HOME, tenants/<tenant>/temp).",
+        ) from None
+    except duckdb.OutOfMemoryException as exc:
+        error = sql_error(exc, "")
+        error.hint = MORE_MEMORY
+        raise error from None
+
+
 def ran(
     con: Stoppable[Any],
     sql: str,
@@ -272,21 +333,11 @@ def ran(
     import duckdb
 
     try:
-        cursor = con.execute(sql, dict(bound))
-        return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
+        with _no_query_s():
+            cursor = con.execute(sql, dict(bound))
+            return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
     except duckdb.Error as exc:
-        if isinstance(exc, duckdb.IOException) and str(exc).startswith(_HELD):
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                SPILL_FILE_IN_USE,
-                "another program held one of DuckDB's temp files open, so the query was stopped",
-                "Run the pipeline again. If it goes on, have your virus scanner or backup program "
-                "leave out toft's temp folder (TOFT_HOME, tenants/<tenant>/temp).",
-            ) from None
-        error = sql_error(exc, sql, bound.values(), raises)
-        if isinstance(exc, duckdb.OutOfMemoryException):
-            error.hint = MORE_MEMORY
-        raise error from None
+        raise sql_error(exc, sql, bound.values(), raises) from None
 
 
 def read_names(schema: pa.Schema, whose: str) -> list[str]:

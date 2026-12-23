@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from toft.contracts import Issue, Status
+from toft.core import rules as core_rules
 from toft.core.classification import Classification, check_classification, strictest
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -39,17 +40,13 @@ from toft_dataset.rulesets import (
     UNABLE,
     Tested,
     contract_of,
-    failed_rules,
-    rule_places,
     try_rules,
     verdict_counts,
-    warned_rules,
 )
 
 if TYPE_CHECKING:
     import pyarrow as pa
 
-    from toft.core import rules as core_rules
     from toft.dispatch import Planner
 
 # A value's level is its producer's: an operation that writes its rows says so (fetch_all's
@@ -297,7 +294,7 @@ class Write(DatasetHandler):
                     fits = delta.fit_for_write(found, rows.schema, p.mode, scratch, p.keys)
                 if write.contract.rules:
                     version, verdicts = self._tested(write, rows, fits, scratch)
-                    if failed_rules(verdicts):
+                    if core_rules.failed_rules(verdicts):
                         return _contract_failed(p, found.ref, version, verdicts)
                 done = self._commit(write, rows, fits, nulls, there=first.version > 0)
                 if done is not None:
@@ -483,7 +480,7 @@ def _contract_failed(
 ) -> Outcome:
     """CONTRACT_FAILED, returned so the verdicts stay in the report: nothing was written, and
     `version` is the table's (None: it has none yet)."""
-    failed = failed_rules(verdicts)
+    failed = core_rules.failed_rules(verdicts)
     name, n = ref.name, len(failed)
     return Outcome(
         status=Status.FAILED,
@@ -499,7 +496,7 @@ def _contract_failed(
             Issue(
                 "CONTRACT_FAILED",
                 f"{n} contract rule{'s' * (n != 1)} failed on {name}: "
-                f"{rule_places(verdicts, failed)}",
+                f"{core_rules.rule_places(verdicts, failed)}",
                 "Nothing was written. The report's `verdicts` hold every rule's result and up "
                 "to `sample_rows` violating rows each (--json; from Python, OperationError's "
                 f".result.report). Check the table as it is now: toft dataset check {name}. "
@@ -531,13 +528,14 @@ def _contract_warnings(
     return tuple(
         Issue(
             "CONTRACT_WARNING",
-            f"a warn-level rule of {ref.name}'s contract failed: {rule_places(verdicts, [v])}",
+            f"a warn-level rule of {ref.name}'s contract failed: "
+            f"{core_rules.rule_places(verdicts, [v])}",
             f"It was not tested, and stopped no write. {try_rules(ref.name)}"
             if v.detail == UNABLE
             else "A warn-level rule does not stop a write; the report's `verdicts` hold its "
             "sample rows.",
         )
-        for v in warned_rules(verdicts)
+        for v in core_rules.warned_rules(verdicts)
     )
 
 

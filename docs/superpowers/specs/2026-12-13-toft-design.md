@@ -6207,6 +6207,14 @@ example.
   missing does; neither error says the key.
 - **DuckDB reads a `sql` step's text when it runs.** Main saves a pipeline without DuckDB, so there
   only a blank text is refused.
+- **A check hands its input's rows on.** A rule of level error that they break fails the step
+  (`CHECK_FAILED`), so no later step runs and none writes; a rule of level warn is a
+  `CHECK_WARNING`. A rule that can't be tested on them fails the step whatever its level: a check
+  has no table of its own to keep, as a contract has. Errors name a rule by its place and type.
+- **A dry run that cut a lookup's table warns of a missing key,** and gives null: the real run,
+  which reads the whole table, may have it.
+- **A join that makes more rows than both its inputs have** is a `ROWS_MULTIPLIED` warning: that
+  comes only of a key that is in each of them more than once.
 
 ### Execution
 
@@ -6266,8 +6274,8 @@ example.
     - **A query runs on a thread of its own,** so Ctrl-C stops it within a second, however often
       it is pressed (`toft.core.sql.Stoppable`). dataset's queries (`fetch_*(sql=)`, a write's
       contract, `check`, `stats`, `reconcile`) run the same way.
-    - **A refused write in a dry run is a finding.** The steps after it still run, on the rows
-      the write was given: a failed contract, a level (`CLASSIFICATION_BLOCKED`), other columns
+    - **A refused write in a dry run is a finding,** and so is a check that rows break. The steps
+      after it still run, on the rows the write was given: a failed contract, a level (`CLASSIFICATION_BLOCKED`), other columns
       (`SCHEMA_MISMATCH`) or a lake that isn't there changed nothing, whichever it is. The dry
       run ends as failed. A step of another kind that fails has no rows to go on with, so the
       run stops there.
@@ -6275,8 +6283,8 @@ example.
       cap is named in a `FIRST_ROWS_ONLY` warning, and `first_rows` stands beside each step and
       each verdict on its rows: a contract with `row_count` fails on 1,000 rows of 3,000.
     - **The report's rows stand apart.** `steps` and `writes` hold no row and no rule's own
-      text, so run history may keep them; a dry run's `samples` and each contract's `verdicts`
-      hold rows, and it never does.
+      text, so run history may keep them; a dry run's `samples` and the `verdicts` of each check
+      and contract hold rows, and it never does.
     - **A write that fails after its commit was written.** `dataset.write` then answers
       `partial`, with the table, the version and the rows; the report and the error list it as
       committed, and the run stops.

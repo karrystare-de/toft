@@ -522,6 +522,44 @@ def label(place: int, rule: Mapping[str, Any]) -> str:
     return rule.get("name") or f"{place}:{rule['type']}"
 
 
+# -- verdicts in words -------------------------------------------------------------------------
+
+_SHOWN = 5  # the failed rules a message names; the report's verdicts hold them all
+
+
+def failed_rules(verdicts: Sequence[Verdict]) -> list[Verdict]:
+    """The error-level rules that failed: a check fails on them."""
+    return [v for v in verdicts if v.level is RuleLevel.ERROR and not v.passed]
+
+
+def warned_rules(verdicts: Sequence[Verdict]) -> list[Verdict]:
+    """The warn-level rules that failed: a warning each."""
+    return [v for v in verdicts if v.level is RuleLevel.WARN and not v.passed]
+
+
+def rule_places(verdicts: Sequence[Verdict], picked: Sequence[Verdict]) -> str:
+    """`picked` of a call's `verdicts` (the first few), as a message names them: by place and
+    kind, with a count (`rule 2 (unique): 3 violations`). Run history keeps messages, and a
+    rule's name, bound or list may hold a value, so none is repeated."""
+    places = {id(v): n for n, v in enumerate(verdicts, 1)}
+    shown = [f"rule {places[id(v)]} ({v.type}): {_count(v)}" for v in picked[:_SHOWN]]
+    return _few(shown, len(picked))
+
+
+def _count(verdict: Verdict) -> str:
+    """How far off a verdict is, in counts, or that the rule cannot run: a row_count rule's
+    `detail` is `<n> rows, <its bound>`, and the bound is the rule's."""
+    if verdict.detail is not None:
+        return verdict.detail.partition(",")[0]
+    return f"{verdict.violations} violation{'s' * (verdict.violations != 1)}"
+
+
+def _few(shown: Sequence[str], count: int) -> str:
+    """The first of `count` things, and how many more there are."""
+    more = count - len(shown)
+    return "; ".join(shown) + (f"; and {more} more" if more > 0 else "")
+
+
 class RuleNotRun(HandlerError):
     """A rule `evaluate` could not run. The message names it (`_who`), and may repeat its SQL
     or expression in the database's words. A caller that must keep nothing of the rule's own (a

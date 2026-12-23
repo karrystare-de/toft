@@ -225,8 +225,9 @@ refused, and nothing is overwritten that you didn't name.
 ```
 
 - **A join of a key that several rows of both inputs have** gives each pair of them, so a key
-  that is there 1,000 times in both makes a million rows. `dedupe` the side that should have
-  one of each.
+  that is there 1,000 times in both makes a million rows. A run warns (`ROWS_MULTIPLIED`) of a join
+  that makes more rows than its two inputs have together. `dedupe` the side that should have one of
+  each.
 - **A null key equals nothing,** not even another null: such a row has no match in a join, and a
   lookup gives it null.
 - **Keys are compared as what they are.** A text with a number, or a whole number with a `DOUBLE`,
@@ -240,7 +241,8 @@ refused, and nothing is overwritten that you didn't name.
   no entry for a source key". The key is never said. `on_missing="null"` gives such a row null, and
   a `filter` then shows which they are. A key that is in the second input twice fails too
   (`LOOKUP_KEY_TWICE`), once a row looks it up. So do two keys of a `mapping` that are one in the
-  column's type, as `"1"` and `"01"` are for a whole number.
+  column's type, as `"1"` and `"01"` are for a whole number. In a dry run that read only the first
+  rows of the second input, a missing key is a warning and gives null: a real run reads it whole.
 
 *Your own SQL.*
 
@@ -259,15 +261,15 @@ refused, and nothing is overwritten that you didn't name.
   `SELECT` is `READ_ONLY_SQL`. DuckDB reads the query when the step runs, not when the pipeline is
   saved.
 - **Give each column that is calculated a name:** `count(*) AS orders`. One without is
-  `COLUMN_NOT_NAMED`, `select count(*) from input` too: DuckDB would call it by its text, with the values written in it, and a
-  column's name goes to run history and to the lake.
+  `COLUMN_NOT_NAMED`, `select count(*) from input` too: DuckDB would call it by its text, with the
+  values written in it, and a column's name goes to run history and to the lake.
 - **It takes no variable yet.** End it with `ORDER BY` when the order of the rows matters.
 
 *Checks.*
 
 | Step | Args | What it does |
 |---|---|---|
-| `check` | `rules` | Tests its input against rules, as `toft.dataset.check` does, and gives the same verdicts. All of its rules but `relationship`, as a step sees no other table: `join` with `how="anti"` finds the rows with no match. So far it runs as a direct function: a pipeline with a `check` can be saved, and a run of it is `STEP_NOT_RUNNABLE`. |
+| `check` | `rules` | Tests its input against rules, as `toft.dataset.check` does, and gives the same verdicts. All of its rules but `relationship`, as a step sees no other table: `join` with `how="anti"` finds the rows with no match. The rows go on as they are. |
 
 ```pycon
 >>> found = pl.check(
@@ -276,6 +278,21 @@ refused, and nothing is overwritten that you didn't name.
 >>> [(verdict["type"], verdict["passed"], verdict["violations"]) for verdict in found]
 [('not_null', False, 1), ('row_count', True, 0)]
 ```
+
+In a pipeline it stands between two steps, and the second takes the same rows:
+
+```pycon
+>>> rules = [{"type": "not_null", "column": "id"}, {"type": "row_count", "min": 1, "level": "warn"}]
+>>> p = pl.Pipeline("checked").lake("sales.orders").check(rules).write("sales.checked")
+```
+
+- **A rule that the rows break stops the run** (`CHECK_FAILED`) before any later step, so nothing
+  after it is written. The error names each such rule by its place and type, with a count; the
+  report's `verdicts` have the rest, with some of the rows that break it.
+- **One of `level="warn"`** is a `CHECK_WARNING`, and the run goes on.
+- **A rule that can't be tested on the rows** fails the run too, whatever its level: a `sql` rule
+  that names no such column, a value no cast takes. The message keeps back what repeats the rule's
+  own text, which may hold a value: `pl.check(table, rules)` says it.
 
 **Building a pipeline.** There are three ways, and they make the same document:
 
@@ -613,11 +630,11 @@ of which three are kept, its run gives this report:
   | Key | What it holds |
   |---|---|
   | `id`, `rev`, `sha256` | The pipeline and the revision that ran; null for a document that was never saved. |
-  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the contract rules its write failed: each rule's place in the contract, type, level and number of violations. |
+  | `steps` | Each step that ran: how many rows it made (a write: how many it wrote), their columns with their DuckDB types, its seconds, its error, and as `findings` the rules its rows break, a check's own or those of a write's contract: each rule's place there, type, level and number of violations. |
   | `failed` | The id of the first step that failed. |
   | `writes` | Each committed write: its step, table, version and rows. In a dry run, those it would have made. |
   | `samples` | In a dry run, the first five rows of each step, by its id, with long values cut. |
-  | `verdicts` | All that each write's contract said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
+  | `verdicts` | All that each check and each write's contract said, passed or not, with the rule's name and up to `sample_rows` rows that broke it. |
 
   Only `samples` and `verdicts` hold rows, and neither is kept: run history has the revision and
   what failed, and `toft pipeline runs` has `steps` (without their columns) and `writes`.
@@ -627,12 +644,13 @@ of which three are kept, its run gives this report:
   - **It says what it left out.** A `FIRST_ROWS_ONLY` warning names each source of which it read
     `rows` rows and no more (one of exactly that many too, as nothing says it has no more), and
     `first_rows` stands beside each step and each verdict whose rows come from one.
-  - **A contract can come out otherwise on those rows.** `row_count` with `min=2000` fails a
+  - **A check or a contract can come out otherwise on those rows.** `row_count` with `min=2000` fails a
     source of 3,000 rows of which 1,000 were read, and `unique` can pass where the whole has a
     double. The error says so. Give the dry run `rows` above the source's count to be sure.
-  - **It goes on after a write that is refused,** whatever refused it: a contract, a level,
-    other columns, no such lake. The write changed nothing, and the steps after it take the rows
-    it was given. So one dry run finds every such fault, and it ends as failed.
+  - **It goes on after a check that rows break, and after a write that is refused,** whatever
+    refused it: a contract, a level, other columns, no such lake. The write changed nothing, and
+    the steps after it take the rows it was given. So one dry run finds every such fault, and it
+    ends as failed.
 - **Levels.** A step's rows are as strict as its strictest input, and so is the report. A write
   into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is read. Write to a lake that
   holds that level, or let this one run do it: `--allow-classification restricted`, or
@@ -714,7 +732,7 @@ How it runs is one of three functions: an SQL op's `select` gives a SELECT over 
 a check's `check` gives the rules to test its input against, and a source's or a write's `call`
 gives the operation to dispatch and its params. Another kind's function is `INVALID_OP`. An op
 with none can be saved, and not run yet, and so can one of a kind the runner does not know
-(`python`, `check` and `slice`); a direct function runs a check already.
+(`python` and `slice`).
 
 The docstring of its `Params` class is the op's help. In a direct function its inputs' views are
 called `input`, or `input_1`, `input_2` when it takes several; in a run, by their steps' ids. So a

@@ -43,7 +43,6 @@ from toft_pipeline.validation import expressions, read_args, variable_kinds
 type Ask = Callable[..., Mapping[str, Any]]
 
 LAKE_WRITE = "dataset.write"
-_RUNNABLE = (OpKind.SOURCE, OpKind.SQL, OpKind.WRITE)
 _NO_TABLE = ("TABLE_NOT_FOUND",)
 # what a variable may be given: what JSON has for one value, and what a notebook has beside it
 _ONE_VALUE = (str, bool, int, float, Decimal, dt.date, dt.time, type(None))
@@ -104,9 +103,9 @@ class Runnable:
         self, inputs: Sequence[StepFile], level: Classification | str | None = None
     ) -> StepFile:
         """What the steps after it are told of its rows. A source's are at the `level` it gives;
-        an SQL step's are as strict as its strictest input, which they name; a write's are the
-        ones it was given."""
-        if self.op.kind is OpKind.WRITE:
+        an SQL step's are as strict as its strictest input, which they name; a check's and a
+        write's are the ones it was given."""
+        if self.op.kind in (OpKind.CHECK, OpKind.WRITE):
             return inputs[0]
         file = file_name(self.id)
         if self.op.kind is OpKind.SOURCE:
@@ -299,7 +298,7 @@ def ready(run: Asked, ask: Ask) -> Ready:
 def _runnable(step: Step) -> Runnable:
     op = OPS[step.op]
     made = Runnable(step, op, read_args(op, step.args))
-    if op.kind not in _RUNNABLE or (op.select is None and op.call is None):
+    if not op.can_run:
         raise HandlerError(
             ErrorCategory.UNSUPPORTED,
             "STEP_NOT_RUNNABLE",

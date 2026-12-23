@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
 from itertools import starmap
 from typing import Any
 
@@ -21,7 +20,7 @@ from toft.core.arrow import holds, is_list_view, no_file_holds, retyped
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
-from toft.core.rules import Verdict, evaluate
+from toft.core.rules import Verdict
 from toft.core.sql import Stoppable, ident, sandboxed, sql_error
 from toft_pipeline._common import views
 from toft_pipeline.ops import Check, Input
@@ -71,7 +70,6 @@ class Tables:
 
     def __init__(self, con: Stoppable[Any], tables: Mapping[str, pa.Table]) -> None:
         self._con = con
-        self._views = tuple(tables)
         self.inputs = tuple(starmap(self._register, tables.items()))  # as the op is told of them
 
     def _register(self, view: str, table: pa.Table) -> Input:
@@ -123,8 +121,7 @@ class Tables:
 
     def verdicts(self, check: Check) -> list[Verdict]:
         """Whether the one table keeps each of the check's rules."""
-        (view,) = self._views
-        return evaluate(self._con, view, check.rules, datetime.now(UTC), sample=check.sample)
+        return engine.verdicts(self._con, check)
 
 
 # -- what a file makes of a column -------------------------------------------------------------

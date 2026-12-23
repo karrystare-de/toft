@@ -66,4 +66,5 @@ limits", "Quality rules", "SQL"
     document is meant to be given when it runs: say so when it is not, or say in the README what
     comes of it.
   - Built: the `sql` step has that test, and `test_steps_levels.py` tests the level of every step.
-    The README's `filter` says what a null variable does, and how to keep the rows then.
+    A null variable is ticket 85's `VARIABLE_NOT_GIVEN`, or a `NULL_VARIABLE` warning when it is
+    given as null.

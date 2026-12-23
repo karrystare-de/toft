@@ -36,15 +36,12 @@ from toft_dataset.rulesets import (
     UNABLE,
     Tested,
     contract_of,
-    failed_rules,
     given_rules,
     relationship_targets,
-    rule_places,
     rules_forms,
     rules_in_file,
     try_rules,
     verdict_counts,
-    warned_rules,
 )
 
 if TYPE_CHECKING:
@@ -280,17 +277,18 @@ def _outcome(
     """The verdicts as an outcome: FAILED (returned, so the report stays) when an error-level
     rule failed, a warning for each failed warn-level rule. A message names a rule by its
     place and kind (`rule_places`)."""
-    errors, warned = failed_rules(verdicts), warned_rules(verdicts)
+    errors, warned = core_rules.failed_rules(verdicts), core_rules.warned_rules(verdicts)
     return Outcome(
         status=Status.FAILED if errors else Status.SUCCESS,
         report={"table": table, "version": version, "verdicts": [v.to_dict() for v in verdicts]},
         warnings=tuple(
             _warning(
-                rule_places(verdicts, [v]), try_rules(table) if v.detail == UNABLE else _SAMPLES
+                core_rules.rule_places(verdicts, [v]),
+                try_rules(table) if v.detail == UNABLE else _SAMPLES,
             )
             for v in warned
         ),
-        errors=(_failure(len(errors), rule_places(verdicts, errors)),) if errors else (),
+        errors=(_failure(len(errors), core_rules.rule_places(verdicts, errors)),) if errors else (),
         metrics=verdict_counts(verdicts),
         classification=level,
     )
