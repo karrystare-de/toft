@@ -41,6 +41,7 @@ class _Left:
         self.level, self.id, self.keep, self.why = level, id_, keep, why
         self.session: LevelSession | None = None
         self.thread: threading.Thread | None = None
+        self.now = threading.Event()  # it rests no longer: it is tried at once
 
 
 class Leaving:
@@ -69,18 +70,22 @@ class Leaving:
         )
         with self._lock:
             self._waiting.add(left)
+            if self._stopping.is_set():
+                left.now.set()
         left.thread.start()
         return True
 
     @contextmanager
     def held(self, level: str) -> Iterator[None]:
         """Try nothing of `level` in this block, for a call that must have it to itself. What was
-        left there before is kept first: LAST_TEXT_WAITS when that takes too long."""
+        left there before is tried at once, and kept first: LAST_TEXT_WAITS when it can't be."""
 
         def waits() -> list[_Left]:
             return [one for one in self._waiting if one.level == level]
 
         with self._lock:
+            for left in waits():
+                left.now.set()
             if not self._lock.wait_for(lambda: not waits(), HOLD_S):
                 raise _waits(waits()[0])
             self._held.add(level)
@@ -115,7 +120,10 @@ class Leaving:
     def _insist(self, left: _Left) -> None:
         with unattended():
             for pause in itertools.chain(PAUSES, itertools.repeat(PAUSES[-1])):
-                if self._stopping.wait(pause):
+                left.now.wait(pause)
+                left.now.clear()
+                if self._stopping.is_set():  # asked after the clear: `closed` sets it first
+                    left.now.set()
                     time.sleep(LAST_PAUSE)
                 with self._lock:
                     if left not in self._waiting:  # there was no time left (`closed`)
@@ -156,6 +164,8 @@ class Leaving:
         self._stopping.set()
         with self._lock:
             self._closed, waiting = True, list(self._waiting)
+            for left in waiting:
+                left.now.set()
         for left in waiting:
             assert left.thread is not None  # it has one before it waits
             left.thread.join(max(0.0, by - time.monotonic()))

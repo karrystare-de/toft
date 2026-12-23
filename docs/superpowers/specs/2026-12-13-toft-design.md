@@ -6751,8 +6751,8 @@ whatever ends it.
 - **What a closing page left** *(ticket 111)* is in the console's memory while the level is
   busy, and is tried again in a session of its own. In a restore that would be in the way, or
   the text would be kept in the level that is replaced a moment later. So a call that has the
-  level to itself first waits until what was left is kept (10 s, else it is `LAST_TEXT_WAITS`
-  and nothing was changed), and what is left while it runs is kept after it, in the restored
+  level to itself first has what was left tried at once, and waits until it is kept (10 s, else
+  it is `LAST_TEXT_WAITS` and nothing was changed), and what is left while it runs is kept after it, in the restored
   level: as a version `Kept aside`, or not at all when that level has no such document, which
   the terminal and the page tell. The `docs.gc` that the console starts with is in no level
   meanwhile either. A backup holds up none of this: it only reads the catalogs.

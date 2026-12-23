@@ -352,6 +352,19 @@ def test_a_restore_waits_until_what_a_closed_page_left_is_kept(start, soon):
     assert ended(up.browser, started)["errors"] == [] and order == ["kept", "restored"]
 
 
+def test_a_restore_has_a_text_tried_again_at_once_that_rests_long_by_now(start, monkeypatch):
+    monkeypatch.setattr(leaving, "PAUSES", (0.01, 60.0))
+    answers: dict[str, Any] = {"docs.draft": BUSY, "docs.save": SAVED, "backup.restore": {}}
+    up = start(answers)
+    assert up.browser.post(f"{AT}/left", LEFT).json()["kept"] == "later"
+    until(lambda: len([c for c in up.calls if c[1] == "docs.draft"]) > 1 or None)
+    answers["docs.draft"] = KEPT
+    params = {"name": "acme-1", "passphrase": PASSPHRASE}
+    asks = begin(up.browser, "backup.restore", params)["asks"]
+    started = begin(up.browser, "backup.restore", params, confirmed=asks)["started"]
+    assert ended(up.browser, started)["errors"] == []
+
+
 def test_a_restore_that_would_give_up_a_text_is_not_made(start, soon, monkeypatch):
     monkeypatch.setattr(leaving, "HOLD_S", 0.2)
     up = start({"docs.draft": BUSY, "docs.save": SAVED, "backup.restore": {}})
