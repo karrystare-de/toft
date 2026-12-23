@@ -346,6 +346,69 @@ def process_watch() -> Iterator[Callable[[int], ProcessWatch]]:
         w.end()
 
 
+def started_by(pid: int) -> list[int]:
+    """The processes that running process `pid` started and that still run, and those they
+    started: how a test finds a worker whose pid nobody was told."""
+    parents = _windows_parents() if sys.platform == "win32" else _posix_parents()
+    found, look = [], [pid]
+    while look:
+        parent = look.pop()
+        children = [p for p, its in parents.items() if its == parent and _is_child(p, parent)]
+        found += children
+        look += children
+    return found
+
+
+def _is_child(pid: int, parent: int) -> bool:
+    """Whether `parent` is the very process that started `pid`. Windows keeps the id of a
+    parent that is gone, which a later process may have by now."""
+    if sys.platform != "win32":  # a process whose parent is gone has another
+        return True
+    born, parents = started_at(pid), started_at(parent)
+    return born is not None and parents is not None and int(parents) <= int(born)
+
+
+def _posix_parents() -> dict[int, int]:
+    """Each process's parent."""
+    listed = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, check=True)
+    return {int(pid): int(parent) for pid, parent in map(bytes.split, listed.stdout.splitlines())}
+
+
+def _windows_parents() -> dict[int, int]:
+    """Each process's parent, as Windows keeps it, but no console's host: that is Windows'
+    own, and ends with the process it serves."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snap = wintypes.HANDLE(k32.CreateToolhelp32Snapshot(0x2, 0))  # TH32CS_SNAPPROCESS
+    entry = Entry()
+    entry.dwSize = ctypes.sizeof(entry)
+    parents = {}
+    more = k32.Process32FirstW(snap, ctypes.byref(entry))
+    while more:
+        if entry.szExeFile.lower() != "conhost.exe":
+            parents[entry.th32ProcessID] = entry.th32ParentProcessID
+        more = k32.Process32NextW(snap, ctypes.byref(entry))
+    k32.CloseHandle(snap)
+    return parents
+
+
 # -- jobs: the grant record main writes as a job starts, and a stand-in for main -------------
 
 

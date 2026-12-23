@@ -15,8 +15,8 @@ of the job object it runs in.
   runtime's worker does: `storage.procs` starts it in a session of its own), else the
   process (`kill_group`). Nothing is ended unless the process that runs with the pid is the
   one named.
-- `kernel32()` (Windows): toft's one set of kernel32 bindings, for this module and
-  `storage.procs`.
+- `kernel32()` (Windows): toft's one set of kernel32 bindings, for this module,
+  `storage.procs` and `storage.job_objects`.
 
 A job's worker is named this way in its grant record (the `sessions` catalog), so any
 session, or the CLI, can tell whether it still runs and cancel it.
@@ -172,16 +172,16 @@ def kernel32() -> Any:
 
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     handle, dword, flag = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+    pointer, wide = wintypes.LPVOID, wintypes.LPCWSTR
     declared: dict[str, tuple[Any, tuple[Any, ...]]] = {
         "OpenProcess": (handle, (dword, flag, dword)),
         "GetExitCodeProcess": (flag, (handle, ctypes.POINTER(dword))),
         "GetProcessTimes": (flag, (handle, *[ctypes.POINTER(wintypes.FILETIME)] * 4)),
         "TerminateProcess": (flag, (handle, wintypes.UINT)),
         "WaitForSingleObject": (dword, (handle, dword)),
-        "OpenJobObjectW": (handle, (dword, flag, wintypes.LPCWSTR)),
-        "CreateJobObjectW": (handle, (wintypes.LPVOID, wintypes.LPCWSTR)),
-        "SetInformationJobObject": (flag, (handle, ctypes.c_int, wintypes.LPVOID, dword)),
-        "AssignProcessToJobObject": (flag, (handle, handle)),
+        "OpenJobObjectW": (handle, (dword, flag, wide)),
+        "CreateJobObjectW": (handle, (pointer, wide)),
+        "SetInformationJobObject": (flag, (handle, ctypes.c_int, pointer, dword)),
         "TerminateJobObject": (flag, (handle, wintypes.UINT)),
         "CloseHandle": (flag, (handle,)),
         "GetCurrentProcess": (handle, ()),
@@ -189,11 +189,19 @@ def kernel32() -> Any:
             flag,
             (handle, handle, handle, ctypes.POINTER(handle), dword, flag, dword),
         ),
-        "CreateToolhelp32Snapshot": (handle, (dword, dword)),
-        "Thread32First": (flag, (handle, wintypes.LPVOID)),
-        "Thread32Next": (flag, (handle, wintypes.LPVOID)),
-        "OpenThread": (handle, (dword, flag, dword)),
-        "ResumeThread": (dword, (handle,)),
+        "InitializeProcThreadAttributeList": (
+            flag,
+            (pointer, dword, dword, ctypes.POINTER(ctypes.c_size_t)),
+        ),
+        "UpdateProcThreadAttribute": (
+            flag,
+            (pointer, dword, ctypes.c_size_t, pointer, ctypes.c_size_t, pointer, pointer),
+        ),
+        "DeleteProcThreadAttributeList": (None, (pointer,)),
+        "CreateProcessW": (
+            flag,
+            (wide, wintypes.LPWSTR, pointer, pointer, flag, dword, pointer, wide, pointer, pointer),
+        ),
     }
     for name, (restype, argtypes) in declared.items():
         function = getattr(k32, name)

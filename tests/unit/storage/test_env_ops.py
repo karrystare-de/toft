@@ -1528,8 +1528,7 @@ def test_env_spawn_starts_the_python_in_a_session_of_its_own(d, uv, main_python)
 @pytest.mark.skipif(os.name != "nt", reason="Windows: the creation flags")
 def test_env_spawn_starts_the_python_in_a_process_group_of_its_own(d, uv, main_python, monkeypatch):
     """Windows sends a console's Ctrl+C to every process of the console's group: the
-    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP). It starts
-    suspended, to join its job first (`procs`), and runs once resumed."""
+    runtime's Python starts in a group of its own (CREATE_NEW_PROCESS_GROUP), and runs."""
     make_envs(d)
     ok(rt(d, "env_add", scope=DEV, features=["echo"]))
     temp = temp_scope(d)
@@ -1547,7 +1546,7 @@ def test_env_spawn_starts_the_python_in_a_process_group_of_its_own(d, uv, main_p
     proc.communicate(timeout=60)
     (kwargs,) = started
     assert kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
-    assert proc.returncode == 0  # resumed: it ran
+    assert proc.returncode == 0
 
 
 def test_env_spawn_of_a_temp_scope_that_is_gone(d, uv, home, main_python):
