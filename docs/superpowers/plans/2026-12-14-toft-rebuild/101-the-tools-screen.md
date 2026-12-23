@@ -6,7 +6,7 @@ list, each with a run form built from its typed params, and the presets saved fo
 **Blocked by:** 46 The console, with Runs and jobs, 67 Mockups: lakes, queries, pipelines, tools, 68
 Re-run and presets, 78 The toolkit plugin
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "How toft runs a kit", "The toolkit plugin (`toft-toolkit`)", "Catalogs", "Screens",
 "Console QoL"
