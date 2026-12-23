@@ -43,7 +43,7 @@ _FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 _TRUE = {"true", "yes", "1"}
 _FALSE = {"false", "no", "0"}
 # Fields whose values are bound into a statement: never recorded.
-_BIND_FIELDS = ("binds", "values")
+BIND_FIELDS = ("binds", "values")
 
 # The types a params field may have: what the CLI, the facade and run history all handle.
 _SCALARS = (str, int, float, bool, type(None))
@@ -64,6 +64,7 @@ GLOBAL_FLAG_NAMES = ("json", "tenant", "environment", "help", "version")
 MAX_NESTING = 100
 _TOO_DEEP = f"lists or mappings nested deeper than {MAX_NESTING}"
 _HOLDERS = (Config, Mapping, list, tuple, set, frozenset)
+_NOTHING: tuple[Any, ...] = ([], (), {}, set())  # an empty list, tuple, mapping or set
 _LEAVES = frozenset(_SCALARS)  # by exact type: a much cheaper test than against Mapping
 
 
@@ -579,7 +580,8 @@ def _read(
 
 
 def sanitize(params: Params, scrub: Callable[[str], str] | None = None) -> dict[str, Any]:
-    """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
+    """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>' (None and
+    an empty list or mapping stay: they say that none was given), an
     `unrecorded` field by how many items it holds, and the value of each key that names a
     secret (`is_secret_name`) at any depth of its mappings, nested configs (kept as mappings),
     lists and tuples. `scrub` rewrites each text that is kept (a run's history passes
@@ -613,7 +615,7 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
             counted = _bound_counted(value, frozenset(f.metadata["bound_keys"]))
             kept[f.name] = _walk(counted, False, hidden, scrub)
         else:
-            secret = bool(f.metadata.get("secret")) or f.name in _BIND_FIELDS
+            secret = bool(f.metadata.get("secret")) or f.name in BIND_FIELDS
             kept[f.name] = _walk(value, secret, hidden, scrub)
     return kept, hidden
 
@@ -681,7 +683,8 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
         walked = scrub(value) if isinstance(value, str) else value
     else:
         walked = value
-    return REDACTED if hide else walked
+    # that nothing was given is no secret, and a re-run then has nothing to ask for
+    return REDACTED if hide and value is not None and value not in _NOTHING else walked
 
 
 def bind_outside_paths[P: Params](
