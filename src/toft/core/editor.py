@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.programs import find_in, find_on_path
 
 EVERY_S = 2.0  # how often `run_editor` calls `meanwhile`
 # editors that hand the file to a window and end at once, unless they are told to wait
@@ -53,10 +53,13 @@ def _words(given: str) -> list[str]:
 
 
 def _program(name: str) -> str | None:
-    """The program `name` is, on PATH; None for one only in the folder toft runs in, where
-    Windows looks first: a folder from elsewhere may hold a `code.cmd` of its own."""
-    found = shutil.which(name.strip('"')) if name else None
-    return found if found is not None and Path(found).is_absolute() else None
+    """The program `name` is: on PATH, or in the folder it names."""
+    folder, name = os.path.split(name.strip('"'))
+    if not name:
+        return None
+    if not folder:
+        return find_on_path(name, os.environ.get("PATH", ""))
+    return find_in(folder, name) if os.path.isabs(folder) else None
 
 
 def run_editor(

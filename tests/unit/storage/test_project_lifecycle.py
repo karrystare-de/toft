@@ -24,6 +24,7 @@ import pytest
 
 from toft.artifacts import MODULE as ARTIFACTS
 from toft.cli.main import main
+from toft.core.programs import find_on_path
 from toft.core.tenant import TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
 from toft.storage import MODULE as STORAGE
@@ -808,7 +809,7 @@ def test_open_hands_vs_code_no_part_of_main_s_venv(d, project, code, under_uv_ru
     assert not [n for n in env if n.upper() in ("VIRTUAL_ENV", "UV") or n.upper()[:3] == "UV_"]
     folders = env[projects.path_key(env)].split(os.pathsep)
     assert os.path.normcase(SCRIPTS) not in map(os.path.normcase, folders)
-    launcher = lifecycle.find_on_path("toft", env[projects.path_key(env)])
+    launcher = find_on_path("toft", env[projects.path_key(env)])
     assert launcher is not None
     held = os.listdir(os.path.dirname(launcher))
     assert [Path(n).stem.lower() for n in held] == ["toft"], held
@@ -825,7 +826,7 @@ def test_open_keeps_a_toft_the_owner_put_on_path(
     monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + str(tools))
     ok(d.dispatch("storage.open", scope="p"))
     env = code.launches[0]["env"]
-    found = lifecycle.find_on_path("toft", env[projects.path_key(env)])
+    found = find_on_path("toft", env[projects.path_key(env)])
     assert found is not None and os.path.dirname(found) == str(tools)
 
 

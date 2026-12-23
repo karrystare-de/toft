@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -64,18 +65,36 @@ def test_an_editor_that_would_not_wait_for_its_window_is_told_to(
     assert editor.find_editor()[1:] == options
 
 
-def test_a_program_in_the_folder_toft_runs_in_is_no_editor(programs, tmp_path, monkeypatch):
-    """Windows looks there before PATH: a downloaded folder could hold a `code.cmd`."""
+@pytest.fixture
+def here(tmp_path, monkeypatch):
+    """The folder toft runs in, with a program `nice` of its own. Windows looks there before
+    PATH, unless this variable says not to: a downloaded folder could hold a `code.cmd`."""
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    folder = tmp_path / "here"
+    folder.mkdir()
+    for name in ("nice.cmd", "nice"):
+        (folder / name).write_text("", encoding="utf-8")
+        (folder / name).chmod(0o755)
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def test_a_program_in_the_folder_toft_runs_in_is_no_editor(programs, here, monkeypatch):
     programs("vim")
-    here = tmp_path / "here"
-    here.mkdir()
-    (here / "nice.cmd").write_text("", encoding="utf-8")
-    (here / "nice").write_text("", encoding="utf-8")
-    monkeypatch.chdir(here)
-    monkeypatch.setenv("EDITOR", "nice")
-    with pytest.raises(HandlerError) as refused:
-        editor.find_editor()
-    assert refused.value.code == "NO_EDITOR"
+    for given in ("nice", "./nice", "nice --wait"):
+        monkeypatch.setenv("EDITOR", given)
+        with pytest.raises(HandlerError) as refused:
+            editor.find_editor()
+        assert refused.value.code == "NO_EDITOR"
+
+
+def test_an_editor_on_path_is_found_beside_one_of_that_name_where_toft_runs(
+    programs, here, monkeypatch
+):
+    folder = programs("nice")
+    monkeypatch.setenv("EDITOR", "nice -n")
+    program, option = editor.find_editor()
+    assert Path(program).parent == folder and option == "-n"
 
 
 def test_the_editor_runs_until_it_ends_and_is_looked_at_meanwhile(tmp_path, monkeypatch):
