@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from toft import modules
-from toft.console.levels import reader
+from toft.console.levels import passing, reader
 from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.contracts import ExecutionResult, Issue, Status
@@ -66,6 +66,8 @@ NOTHING: Mapping[str, Answer] = {
     "runs.list": {"runs": []},
     "runs.counts": {"counts": [{"filter": "total", "value": None, "runs": 0}]},
     "sessions.list": {"sessions": []},
+    "storage.list": {"scopes": []},
+    "storage.trash_list": {"trash": []},
 }
 
 
@@ -131,6 +133,16 @@ class FakeSession:
 
     def read(self, operation: str, /, **params: Any) -> ExecutionResult:
         return self._answer("read", operation, params)
+
+    @property
+    def personal(self) -> FakeSession:
+        """Personal, as the level reaches it: answered by the answers named `personal:...`."""
+        named = {
+            name.removeprefix("personal:"): answer
+            for name, answer in self.answers.items()
+            if name.startswith("personal:")
+        }
+        return FakeSession(self.level, named, self.calls)
 
     def operations(self) -> list[OperationInfo]:
         return [o for o in _infos() if not (o.hidden or o.child_only) and o.needs_tenant]
@@ -278,6 +290,7 @@ def start() -> Iterator[Callable[..., Setup]]:
             console = Console(
                 open_session=open_session or open_fake,
                 open_reader=fields.pop("open_reader", open_session or open_fake),
+                open_passing=fields.pop("open_passing", open_session or open_fake),
                 open_commands=lambda: commands,
                 pages=fields.pop("pages", PAGES),
                 limits=limits or Limits(),
@@ -304,6 +317,7 @@ def over_own_sessions(
     console = Console(
         open_session=open_session,
         open_reader=lambda level: reader(level, None),
+        open_passing=lambda level: passing(level, None),
         open_commands=lambda: TenantCommands(opened_by="console"),
         pages=PAGES,
         **fields,

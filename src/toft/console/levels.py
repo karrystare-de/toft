@@ -31,11 +31,13 @@ from toft.core.terminal import unattended
 from toft.dispatch import OperationInfo
 from toft.session import Session
 
+STOPPING = "CONSOLE_STOPPING"
+
 
 def stopping() -> HandlerError:
     return HandlerError(
         ErrorCategory.RESOURCE,
-        "CONSOLE_STOPPING",
+        STOPPING,
         "the console is stopping, so this was not done",
         "Start it again with toft console (or run.bat, run.sh), then do it again.",
     )
@@ -52,12 +54,14 @@ def bug(exc: BaseException | None) -> HandlerError:
     )
 
 
-class Calls(Protocol):
+class Reads(Protocol):
+    def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+
+class Calls(Reads, Protocol):
     """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
 
     def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult: ...
-
-    def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
 
     def close(self) -> None: ...
 
@@ -66,6 +70,11 @@ class LevelSession(Calls, Protocol):
     @property
     def token(self) -> str | None: ...
 
+    @property
+    def personal(self) -> Reads:
+        """Personal, as the level reaches it: read-only from a tenant."""
+        ...
+
     def operations(self) -> list[OperationInfo]: ...
 
 
@@ -73,6 +82,12 @@ def reader(level: str, environment: str | None) -> Session:
     """A session that keeps no record of itself, so it finishes no expired session either, and
     sweeps nothing: what it reads leaves the level as it was."""
     return Session(level, environment, record=False, runs=False, opened_by="console")
+
+
+def passing(level: str, environment: str | None) -> Session:
+    """A session as a command of the terminal has one: its runs are in history, itself is not.
+    What `toft doctor` finds and does in one, the console's Doctor does in this."""
+    return Session(level, environment, record=False, opened_by="console")
 
 
 type OpenSession = Callable[[str], LevelSession]

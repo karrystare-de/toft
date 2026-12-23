@@ -30,8 +30,9 @@ CI builds the page again and fails when it is not what is committed.
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
+| `src/size.ts` | `humanSize`: bytes as the command line writes them. |
 | `src/filters.ts` | `useFilters`: a list screen's filters, kept in the address, and typed text that waits for a pause. |
-| `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows. |
+| `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens by part of their name. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
 | `src/visits.ts` | `useKept`: what the browser's back and forward give a page at once, so the reader's place in it holds. A list's rows are kept by `useList`. |
@@ -161,7 +162,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
   and over the page (`in-box`) for a run again. There is no second one. What a call is made again
   with comes from the server beside the form (`values`, `again`), and only what was changed or given
-  again goes back.
+  again goes back. A screen that offers an operation of its own uses a `CallBox`: the form over the
+  page, `filled` with what the page knows, and `then` once the call has ended (the Storage screen's
+  Mark, Trash and fixes).
 - **What is typed in a run form is not for the browser to remember**: its fields have
   `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
 - **What a level alone may show is in the memory of the component that shows it**: a tenant's promote

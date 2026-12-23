@@ -1701,7 +1701,7 @@
       "help": "List the scopes, by kind, status or group, with when each last changed.",
       "about": "",
       "tier": "S0",
-      "does": "keeps",
+      "does": "reads",
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -1939,6 +1939,414 @@
       }
     ]
   },
+  "storage": {
+    "scopes": {
+      "scopes": [
+        {
+          "id": "01K00000000000000000000040",
+          "name": "erp",
+          "kind": "lake",
+          "status": "open",
+          "classification": null,
+          "alias": "erp",
+          "owner": "dataset",
+          "purpose": null,
+          "artifact_type": "lake",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 16,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        {
+          "id": "01K00000000000000000000035",
+          "name": "kept",
+          "kind": "folder",
+          "status": "open",
+          "classification": null,
+          "alias": null,
+          "owner": null,
+          "purpose": null,
+          "artifact_type": "scope",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": {
+            "code": "SCOPE_FOLDER_MISSING",
+            "message": "the folder of scope 'kept' is missing",
+            "hint": "Put it back where it was (toft storage show kept says where), or make an empty one there; if the scope is gone for good, trash it: toft storage trash kept"
+          }
+        },
+        {
+          "id": "01K00000000000000000000003",
+          "name": "raw",
+          "kind": "folder",
+          "status": "open",
+          "classification": null,
+          "alias": null,
+          "owner": null,
+          "purpose": null,
+          "artifact_type": "scope",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        {
+          "id": "01K00000000000000000000020",
+          "name": "sales",
+          "kind": "folder",
+          "status": "open",
+          "classification": null,
+          "alias": null,
+          "owner": null,
+          "purpose": "What the <b>sales</b> reports are made of.",
+          "artifact_type": "scope",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 6,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        {
+          "id": "01K00000000000000000000006",
+          "name": "scratch",
+          "kind": "folder",
+          "status": "open",
+          "classification": null,
+          "alias": null,
+          "owner": null,
+          "purpose": null,
+          "artifact_type": "scope",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        {
+          "id": "01K00000000000000000000041",
+          "name": "../outside",
+          "kind": "temp",
+          "status": "open",
+          "classification": null,
+          "alias": null,
+          "owner": "storage",
+          "purpose": null,
+          "artifact_type": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "discard_problem": "TEMP_BAD_NAME",
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        {
+          "id": "01K00000000000000000000042",
+          "name": "copy-01k",
+          "kind": "temp",
+          "status": "open",
+          "classification": null,
+          "alias": null,
+          "owner": "storage",
+          "purpose": null,
+          "artifact_type": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "discard_problem": null,
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        }
+      ],
+      "personal": [
+        {
+          "id": "01K00000000000000000000018",
+          "name": "snippets",
+          "kind": "folder",
+          "status": "open",
+          "classification": null,
+          "alias": null,
+          "owner": null,
+          "purpose": null,
+          "artifact_type": "scope",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        }
+      ],
+      "trash": {
+        "entries": 1,
+        "bytes": 0,
+        "oldest": "2026-12-22T14:00:00.000+00:00"
+      },
+      "left": 0,
+      "warnings": []
+    },
+    "scope": {
+      "sales": {
+        "scope": {
+          "id": "01K00000000000000000000020",
+          "name": "sales",
+          "kind": "folder",
+          "status": "open",
+          "alias": null,
+          "classification": null,
+          "purpose": "What the <b>sales</b> reports are made of.",
+          "owner": null,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "scoped_path": "sales:",
+          "bytes": 6,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        "level": "acme",
+        "left": 0,
+        "warnings": []
+      },
+      "erp": {
+        "scope": {
+          "id": "01K00000000000000000000040",
+          "name": "erp",
+          "kind": "lake",
+          "status": "open",
+          "alias": "erp",
+          "classification": null,
+          "purpose": null,
+          "owner": "dataset",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "scoped_path": "erp:",
+          "bytes": 16,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        "level": "acme",
+        "left": 0,
+        "warnings": []
+      },
+      "personal:snippets": {
+        "scope": {
+          "id": "01K00000000000000000000018",
+          "name": "snippets",
+          "kind": "folder",
+          "status": "open",
+          "alias": null,
+          "classification": null,
+          "purpose": null,
+          "owner": null,
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "scoped_path": "snippets:",
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        "level": "personal",
+        "left": 0,
+        "warnings": []
+      },
+      "../outside": {
+        "scope": {
+          "id": "01K00000000000000000000041",
+          "name": "../outside",
+          "kind": "temp",
+          "status": "open",
+          "alias": null,
+          "classification": null,
+          "purpose": null,
+          "owner": "storage",
+          "created_at": "2026-12-22T14:00:00.000+00:00",
+          "updated_at": "2026-12-22T14:00:00.000+00:00",
+          "made_for": "runtimes",
+          "session_id": null,
+          "discard_failed": "2026-12-22T14:00:00.000+00:00",
+          "discard_problem": "TEMP_BAD_NAME",
+          "scoped_path": "../outside:",
+          "fix": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000041', from the scopes table of /home/me/toft/storage.sqlite.",
+          "bytes": 0,
+          "sized_at": "2026-12-22T14:00:00.000+00:00",
+          "size_problem": null
+        },
+        "level": "acme",
+        "left": 0,
+        "warnings": []
+      }
+    },
+    "files": {
+      "top": {
+        "scope": "sales",
+        "dir": "",
+        "entries": [
+          {
+            "name": "2026",
+            "kind": "folder",
+            "bytes": null,
+            "entries": 1,
+            "modified": "2026-12-22T14:00:00.000+00:00",
+            "why": null
+          },
+          {
+            "name": "(img src-x onerror-alert(1)).csv",
+            "kind": "file",
+            "bytes": 1,
+            "entries": null,
+            "modified": "2026-12-22T14:00:00.000+00:00",
+            "why": null
+          },
+          {
+            "name": "orders.csv",
+            "kind": "file",
+            "bytes": 5,
+            "entries": null,
+            "modified": "2026-12-22T14:00:00.000+00:00",
+            "why": null
+          }
+        ],
+        "total": 3,
+        "more": false,
+        "warnings": []
+      },
+      "empty": {
+        "scope": "sales",
+        "dir": "2026/q3",
+        "entries": [],
+        "total": 0,
+        "more": false,
+        "warnings": []
+      },
+      "gone": {
+        "error": {
+          "code": "SCOPE_FOLDER_MISSING",
+          "message": "the folder of scope 'kept' is missing",
+          "hint": "Put it back where it was (toft storage show kept says where), or make an empty one there; if the scope is gone for good, trash it: toft storage trash kept"
+        }
+      }
+    },
+    "used": {
+      "scopes": 7,
+      "bytes": 22,
+      "left": 0,
+      "warnings": []
+    },
+    "doctor": {
+      "look": {
+        "at": "2026-12-22T14:00:00.000+00:00",
+        "going": false,
+        "doctors": [
+          {
+            "operation": "artifacts.doctor",
+            "seconds": null,
+            "state": "found",
+            "issues": [
+              {
+                "kind": "warning",
+                "code": "ARTIFACT_MISSING",
+                "message": "scope scratch has no artifact",
+                "hint": "toft artifacts doctor --repair",
+                "fixes": [
+                  {
+                    "command": "toft --tenant acme artifacts doctor --repair",
+                    "operation": "artifacts.doctor",
+                    "level": "acme",
+                    "values": {
+                      "repair": "yes"
+                    },
+                    "fill": [],
+                    "only_answers": false,
+                    "changes": true,
+                    "folder": false,
+                    "checkout": false
+                  }
+                ]
+              },
+              {
+                "kind": "warning",
+                "code": "ARTIFACT_LINKS_BROKEN",
+                "message": "sales supports 01K00000000000000000000030, which is gone",
+                "hint": "toft artifacts unlink 01K00000000000000000000029; or fix all: toft artifacts doctor --repair",
+                "fixes": [
+                  {
+                    "command": "toft --tenant acme artifacts unlink 01K00000000000000000000029",
+                    "operation": "artifacts.unlink",
+                    "level": "acme",
+                    "values": {
+                      "link_id": "01K00000000000000000000029"
+                    },
+                    "fill": [],
+                    "only_answers": false,
+                    "changes": true,
+                    "folder": false,
+                    "checkout": false
+                  },
+                  {
+                    "command": "toft --tenant acme artifacts doctor --repair",
+                    "operation": "artifacts.doctor",
+                    "level": "acme",
+                    "values": {
+                      "repair": "yes"
+                    },
+                    "fill": [],
+                    "only_answers": false,
+                    "changes": true,
+                    "folder": false,
+                    "checkout": false
+                  }
+                ]
+              }
+            ],
+            "more": 0
+          },
+          {
+            "operation": "storage.doctor",
+            "seconds": null,
+            "state": "found",
+            "issues": [
+              {
+                "kind": "warning",
+                "code": "TEMP_BAD_NAME",
+                "message": "temp scope '../outside' was kept: its row names it the way toft never names one, so nothing was deleted for it",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000041', from the scopes table of /home/me/toft/storage.sqlite.",
+                "fixes": []
+              },
+              {
+                "kind": "warning",
+                "code": "TEMP_BAD_NAME",
+                "message": "temp scope 'copy-01k' was kept: its row names it the way toft never names one, so nothing was deleted for it",
+                "hint": "toft never names a temp scope like this, so it deletes nothing for it: remove its row, the temp scope whose id is '01K00000000000000000000042', from the scopes table of /home/me/toft/storage.sqlite.",
+                "fixes": []
+              },
+              {
+                "kind": "warning",
+                "code": "LAKE_TOML_DRIFT",
+                "message": "erp/lake.toml is missing or does not match the lake's scope",
+                "hint": "Rewrite it: toft storage mark erp --alias erp",
+                "fixes": [
+                  {
+                    "command": "toft --tenant acme storage mark --alias erp erp",
+                    "operation": "storage.mark",
+                    "level": "acme",
+                    "values": {
+                      "scope": "erp",
+                      "alias": "erp"
+                    },
+                    "fill": [],
+                    "only_answers": false,
+                    "changes": true,
+                    "folder": false,
+                    "checkout": false
+                  }
+                ]
+              }
+            ],
+            "more": 0
+          }
+        ]
+      },
+      "warnings": []
+    },
+    "no_look": {
+      "look": null,
+      "warnings": []
+    }
+  },
   "tenants": {
     "tenants": [
       {
@@ -1997,7 +2405,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000040",
+      "undo": "01K00000000000000000000043",
       "warnings": []
     },
     "personal": {
@@ -2022,7 +2430,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000040",
+    "undo": "01K00000000000000000000043",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -2036,9 +2444,9 @@
     "word_count": 0,
     "added": 0,
     "removed": 3,
-    "undone": "01K00000000000000000000040",
+    "undone": "01K00000000000000000000043",
     "edit": 2,
-    "undo": "01K00000000000000000000041",
+    "undo": "01K00000000000000000000044",
     "warnings": []
   },
   "words_refused": {
@@ -2063,7 +2471,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000042",
+    "run_id": "01K00000000000000000000045",
     "warnings": []
   },
   "tenant_refused": {
@@ -2081,7 +2489,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000043",
+    "run_id": "01K00000000000000000000046",
     "warnings": []
   },
   "tenant_command": {

@@ -6,13 +6,16 @@ import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { artifactOf, formOf, madeOf, REAL } from './answers'
+import { artifactOf, formOf, LOOK, madeOf, REAL } from './answers'
 import { type Answers, close, open, refused, row, settled } from './page'
 
 afterEach(close)
 const RUNS = '/api/levels/acme/runs'
 const linked = artifactOf('linked')
 const personal = { ...linked, artifact: { ...linked.artifact, id: 'personal:A' } } // with every button
+const STORAGE = '/api/levels/acme/storage'
+const [scope] = REAL.storage.scopes.scopes
+const many = { ...REAL.storage.scopes, scopes: Array.from({ length: 120 }, (_, at) => ({ ...scope, id: `S${at}`, name: `s${at}` })) }
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
 const SAMPLES: Record<string, { at: string; answers: Answers }> = {
@@ -60,6 +63,13 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
   'tenants/:name': {
     at: 'tenants/acme?new=yes',
     answers: { '/api/tenants': REAL.tenants, '/api/levels/acme/settings': REAL.settings.set },
+  },
+  storage: { at: 'storage?text=s', answers: { [`${STORAGE}/scopes`]: many } },
+  'storage/usage': { at: 'storage/usage', answers: { [`${STORAGE}/scopes`]: REAL.storage.scopes } },
+  'storage/doctor': { at: 'storage/doctor', answers: { [`${STORAGE}/doctor`]: { look: { ...LOOK, doctors: LOOK.doctors.map((each) => ({ ...each, issues: Array.from({ length: 30 }, () => each.issues).flat() })) } } } },
+  'storage/scopes/:scope': {
+    at: 'storage/scopes/sales?name=o',
+    answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
 }
 const SCREENS = GROUPS.flatMap((group) => group.screens)

@@ -278,7 +278,7 @@ describe('the ready-made views', () => {
   })
 })
 
-it('broken links alone are a filter, which a view keeps, and where their button leads until Doctor is built', async () => {
+it('broken links alone are a filter, which a view keeps, and their button leads to what Doctor found of them', async () => {
   const page = await list('?type=scope')
   await page.press('Alt+B')
   expect(asked(page)).toMatchObject({ type: 'scope', broken: 'true' })
@@ -289,7 +289,7 @@ it('broken links alone are a filter, which a view keeps, and where their button 
   expect(page.of('/views/save', 'POST')[0]?.body).toMatchObject({ filter: { type: 'scope', broken: 'true', level: 'all' } })
   await page.press('Alt+B')
   expect(location.search).toBe('?type=scope')
-  expect(page.link('Broken links in Doctor').getAttribute('href')).toBe('/l/acme/artifacts?broken=true')
+  expect(page.link('Broken links in Doctor').getAttribute('href')).toBe('/l/acme/storage/doctor?of=artifacts')
 })
 
 it('in Global says how many each level has, and never a name', async () => {

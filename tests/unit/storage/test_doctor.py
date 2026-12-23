@@ -148,6 +148,23 @@ def test_each_kept_temp_scope_is_a_finding_with_its_problem_and_fix(d, home, mon
     assert len(catalog_rows(home)) == 2
 
 
+def test_the_list_and_show_say_which_temp_scope_stayed_and_how_it_goes(d, monkeypatch):
+    d.register(RUNTIMES)
+    busy, fine = make(d), make(d)
+    (Path(busy["path"]) / "value.arrow").write_bytes(b"ARROW1")
+    with monkeypatch.context() as m:
+        m.setattr(ScopedPath, "unlink", refusing(32))
+        by(d, "runtimes", "storage.temp_discard", scope=busy["scope"])
+    listed = ok(d.dispatch("storage.list", kind="temp"))["scopes"]
+    assert {r["name"]: r["discard_problem"] for r in listed} == {
+        busy["scope"]: "TEMP_BUSY", fine["scope"]: None,
+    }  # fmt: skip
+    (kept,) = doctor(d).report["temp_kept"]
+    assert ok(d.dispatch("storage.show", scope=busy["scope"]))["fix"] == kept["fix"]
+    assert "fix" not in ok(d.dispatch("storage.show", scope=fine["scope"]))
+    assert "discard_problem" not in ok(d.dispatch("storage.list", kind="folder"))
+
+
 def test_a_row_naming_no_folder_has_a_fix_with_its_id_and_no_path(d, home):
     d.register(RUNTIMES)
     make(d)

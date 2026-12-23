@@ -101,7 +101,7 @@ def _form(info: OperationInfo, kept: Report) -> Report:
     types it; `again`: those to give again, why, and what is left of each; `added`: those the
     operation has gained since; `saved_at`: when the preset it shows was saved."""
     given = [f for f in describe(info.params_cls) if spell.said(f, kept["params"])]
-    values = {f.name: _typed(f, kept["params"][f.name]) for f in given}
+    values = {f.name: typed(f, kept["params"][f.name]) for f in given}
     again = [_again(each) for each in kept["asks_for"]]
     # a text to put right is changed where it stands: a long one is not typed again
     values |= {one["field"]: one["left"] for one in again if one["marked"]}
@@ -125,7 +125,7 @@ def _again(each: Mapping[str, Any]) -> Report:
     }  # fmt: skip
 
 
-def _typed(f: FieldInfo, value: Any) -> Any:
+def typed(f: FieldInfo, value: Any) -> Any:
     """`value` as a form has it: a text, one for each value of a list, or `yes`. One that no
     text is read back as is shown as JSON: it stays as it is until the field is changed."""
     if isinstance(value, bool) and (choices_of(f) or kind_of(f) == "flag"):

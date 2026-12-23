@@ -109,6 +109,33 @@ as open until they expire, or until **Finish now**.
   tenant's page has its **promote word list**, in the tenant's own level only: any other level has how
   many words there are. When another page or a terminal changed the list while you typed, nothing is
   saved until you say whether to bring that into yours. Global shows the same and changes nothing.
+- **Storage and Doctor** (screen 33) lists the level's scopes, each with its kind, status,
+  classification, owner and size; filter by those, or by part of a name or a purpose. A module's
+  scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
+  after its own. A temp scope that toft could not remove says why, with the fix.
+- **A scope's page** browses its folders and files with their size and time, and how many entries a
+  folder has (it stops at 1,000): 50 of a folder at first, and up to 1,000 with **More of this
+  folder**. To find one among more, type part of its name. **Mark**, **Copy in**, **New folder** and
+  **Trash** open the operation's form, filled in: a copy goes into the folder that shows. What went
+  to the trash comes back with **Undo**; a whole scope takes you back to the list. What is in a temp
+  scope does not show: it is its call's own.
+- **Usage** says what the level takes: by kind, the biggest scopes, and the trash, which **Empty
+  trash** empties. Sizes are counted beside the page, one scope after another, and show as they
+  come. A size is kept until you press **Count again**, or change the scope from here, and the page
+  says how old it is. One that is not all of it says so: a folder could not be read. On Windows a
+  file that a program still writes counts as large as it was when it was last closed.
+- **Doctor** runs every module's doctor when you press **Run Doctor** (`Alt`+`R`), as `toft doctor`
+  does and with the same code, and shows each finding with its code, what is wrong and the commands
+  that fix it. **Copy** gives the command as it shows, for bash and PowerShell alike; **Run…** opens
+  its form, and Doctor looks again when it has ended: also when a look runs already, once that one
+  is over. The cards stay meanwhile, each until its doctor has looked again, and the one whose fix
+  you ran says how it goes. A fix that can be taken back has **Undo**. A command that does nothing
+  but answer (`toft storage show erp`, a dry run) has no Run: a terminal shows the answer. A word in
+  capitals (`NAME`) is yours to put in. A finding whose command can't be made out still shows, with
+  its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
+  runs by itself. What the last look found stands beside the screen in the navigation.
+- **In an archived tenant** nothing can be changed. The pages say so with the command that ends it
+  (`toft tenant unarchive NAME`), and offer no command that it would refuse.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.
@@ -118,7 +145,7 @@ as open until they expire, or until **Finish now**.
 
 What changes something is a recorded run, with **the console** as what started it. So is every
 call you start from a form, also one that only reads, as the same command would be. Search as you
-type is not. What the page only reads (a list, a run, a log that is followed) is read with
+type is not. Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is followed) is read with
 recording off (`Session.read`), so looking around adds nothing to `toft runs list`. Reading does
 count as use: a level's session does not expire while its page is open.
 
@@ -186,6 +213,10 @@ may keep a history of it: it holds what run history shows, and never what histor
 One request at a time in each level: the next waits its turn, and after 30 s is `LEVEL_BUSY`.
 Levels do not wait for each other. A call started from a form has a session of its own and holds
 up nothing: 20 may run at once, and the answers of the last 50 that ended are kept (`starts.py`).
+Sizes and Doctor hold up nothing either: each has a session of its own for each level, and four
+levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
+many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
+stops.
 A request's body is at most 1 MiB and its headers 32 KiB; a client has 15 s to send a request and
 as long to read the answer; 100 connections at once (`Limits` in
 `server.py`). A log comes in parts of 128 KiB, and the page holds about a million characters of it.
@@ -288,6 +319,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
 | `GET …/started/ID` | how a started call goes, and its answer |
+| `GET …/storage/scopes` | `storage.list`, `storage.trash_list`, and the sizes known so far |
+| `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |
+| `GET …/storage/used` | `storage.list` and `storage.trash_list`: how many scopes and bytes, for Global |
+| `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
+| `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
 
 It is for the console's own page, which is built with it, and changes with it.
 
@@ -305,6 +341,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
+| `PATH_OUTSIDE_SCOPE` | An address was changed by hand to lead out of its scope. Go back to the scope's page. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
 | `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |
@@ -319,6 +356,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
 | `guard.py` | Which requests are answered, the link and the cookie. |
 | `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
+| `sizes.py` | What each scope takes, counted beside the page. |
+| `doctors.py` | Doctor, run beside the page when the owner asks. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path. |

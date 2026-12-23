@@ -110,6 +110,9 @@ chosen they are `skipped`, and the hint says how to choose one (in `--json`,
 `{"operation", "status": "skipped", "message", "hint"}`: a doctor that never ran has no run). Doctors only read: a doctor
 that can fix what it finds takes a param for it (`toft artifacts doctor --repair`).
 
+The console's Doctor tab runs the same doctors through the same code (`doctor.examine`), so it finds
+what this command finds.
+
 ## `toft console`
 
 `toft console` starts toft's web app on `127.0.0.1` and opens it in the browser; Ctrl-C stops it
