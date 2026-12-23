@@ -88,7 +88,7 @@ describe('an artifact’s page', () => {
     expect(page.all('main h1')).toEqual([])
     expect(page.link('Search for its name').getAttribute('href')).toBe('/l/acme/search')
     await page.click(page.link('Search for its name'))
-    expect(window.history.state.text).toBe('sales')
+    expect(window.history.state.typed).toEqual({ text: 'sales' })
   })
 })
 

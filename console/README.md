@@ -36,8 +36,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them. |
-| `src/filters.ts` | `useFilters`: a list screen's filters, kept in the address, and typed text that waits for a pause. |
-| `src/looking.ts` | What the Search page looks for: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` leads there; `placeOf` is where a page is, with it, for a tab and the page beside. |
+| `src/filters.ts` | `useFilters(picked, typed)`: a list screen's filters. Those picked from a list are in the address; those typed are in none (`looking.ts`), and `typing` waits for a pause. |
+| `src/looking.ts` | What is typed on a page to look for something: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` and `filteredBy` lead to a page with it; `placeOf` is where a page is, with it, for a tab and the page beside. `tests/everykey.test.ts` types in every field of every screen, and looks for it in the addresses. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens by part of their name. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |
@@ -95,7 +95,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
    rows and place:
 
    ```ts
-   const { filters, filtered, clear, one, typing } = useFilters(['text', 'type'])
+   const { filters, filtered, clear, one, typing } = useFilters(['type'], ['text'])
    const text = typing('text') // v-model of a text field; one('type') of a ChoiceRow
    const { rows, more, loadOlder } = useList<Row, typeof filters.value>({
      question: () => filters.value,

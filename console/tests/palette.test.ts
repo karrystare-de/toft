@@ -281,7 +281,7 @@ it('shows what one of the two searches found, and that the other’s is missing'
   expect(page.the('.palette-besides', '').textContent).toContain('without the documents that say it in their text')
   expect(page.the('.palette-besides', '').textContent).toContain('toft docs doctor --repair')
   close()
-  const whole = await open('/l/acme/search', answers, 'plan')
+  const whole = await open('/l/acme/search', answers, { text: 'plan' })
   expect(whole.the('.result', 'Plan')).toBeTruthy()
   expect(whole.text).toContain('without the documents that say it in their text')
 })
@@ -314,7 +314,7 @@ it('in Global says how many match in each level, never which, and asks for no na
   expect(page.of('/search/matches').map((a) => a.query.level)).toEqual(['personal', 'tenant', 'tenant'])
   await page.press('ArrowDown')
   await page.press('Enter')
-  expect([at(), window.history.state.text]).toEqual(['/l/acme/search', 'orders'])
+  expect([at(), window.history.state.typed]).toEqual(['/l/acme/search', { text: 'orders' }])
 })
 
 it('in Global, opens a level’s page there also when it was asked for beside', async () => {

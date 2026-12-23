@@ -6870,8 +6870,9 @@ package's contents.
   filters for kind, tag, level, stage and date. It holds the last version of each text, not its
   draft, so a draft stays a change of one row *(call, ticket 52)*. A damaged index stops no save:
   the save warns, and `docs.doctor` makes the index again. A text on a damaged page hides no other
-  document, and `docs.doctor` names it. The console keeps what is searched for out of every address:
-  it may be words of a text.
+  document, and `docs.doctor` names it. The console keeps what is typed to look
+  for something out of every address, on every screen: it may be words of a text. A filter picked
+  from a list is in the address.
 - **Links.** `[[name]]` links to any artifact by name and `[[name#heading]]` to a section;
   saving a document keeps its `mentions` links in step (see "Artifacts"). Renaming a document
   puts its new title in every text of its level that links to it, each as a new version, and

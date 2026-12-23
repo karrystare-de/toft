@@ -13,7 +13,7 @@ import ShapeIcon from '../components/ShapeIcon.vue'
 import WarningList from '../components/WarningList.vue'
 import { screensLike, type Way } from '../goto'
 import { useKey, useOwnKeys } from '../keys'
-import { labelOf, pageIn, start, withQuery } from '../levels'
+import { labelOf, pageIn, start } from '../levels'
 import { lookingFor, type Place } from '../looking'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { usePicker } from '../picker'
@@ -21,7 +21,7 @@ import { usePoll } from '../poll'
 import { visible } from '../text'
 import { openIn } from '../screens/artifacts/address'
 import type { Hits, Saved } from '../screens/artifacts/shapes'
-import { queryOf } from '../screens/artifacts/views'
+import { placeOfView } from '../screens/artifacts/views'
 import { askOperations, lookedFor, matching, onlyOperations, type Operation } from '../screens/search/operations'
 
 const props = defineProps<{ level: string | null }>()
@@ -128,7 +128,7 @@ const groups = computed<Group[]>(() => {
       picks: [
         ...views.filter((view) => view.pinned).map((view) => ({
           key: `view ${view.name}`, label: plain(view.name), hint: 'saved view',
-          to: withQuery(pageIn(level, 'artifacts'), queryOf(view, level)),
+          to: placeOfView(view, level),
         })),
         ...pins.map((one) => artifactPick('pin', one)),
       ],

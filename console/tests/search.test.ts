@@ -1,7 +1,7 @@
 // Screen 4: search on a page of its own, with filters, and the operations that match too.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, later, open, refused, settled } from './page'
+import { addressesSeen, type Answers, type Asked, close, later, open, refused, settled } from './page'
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
@@ -9,7 +9,7 @@ const [FIRST] = REAL.search.artifacts
 const hit = (name: string, more = {}) => ({ ...FIRST, id: `ID-${name}`, name, snippet: '', ...more })
 const ANSWERS: Answers = { [`${LEVEL}/search`]: REAL.search, [`${LEVEL}/commands`]: { operations: REAL.operations } }
 type Page = Awaited<ReturnType<typeof open>>
-const search = (text = '', more: Answers = {}, filters = '') => open(`/l/acme/search${filters}`, { ...ANSWERS, ...more }, text)
+const search = (text = '', more: Answers = {}, filters = '') => open(`/l/acme/search${filters}`, { ...ANSWERS, ...more }, { text })
 const names = (page: Page) => page.all('.result-name').map((e) => e.textContent)
 const operations = (page: Page) => page.all('.commands a').map((e) => e.getAttribute('href')?.split('/').pop())
 const looked = () => document.querySelector<HTMLInputElement>('main input[type=search]')?.value
@@ -128,24 +128,12 @@ describe('the search page', () => {
 
 describe('what is searched', () => {
   const WORDS = 'zebra crossing'
-  /** Every address the page was at, wrote or leads to. */
-  function addresses(): () => string {
-    const been: string[] = []
-    for (const how of ['pushState', 'replaceState'] as const) {
-      const real = window.history[how].bind(window.history)
-      vi.spyOn(window.history, how).mockImplementation((state, title, url) => {
-        been.push(String(url ?? ''), JSON.stringify([state?.current, state?.back, state?.forward]))
-        real(state, title, url)
-      })
-    }
-    return () => [...been, location.href, document.title, ...[...document.querySelectorAll('a[href]')].map((a) => (a as HTMLAnchorElement).href)].join('\n')
-  }
   afterEach(() => { vi.restoreAllMocks() })
   const FOUND = { [`${LEVEL}/search`]: ({ query }: Asked) => ({ artifacts: query.text ? [hit(`of ${query.text}`), hit('b', { type: 'lake' })] : [], more: false }) }
 
   it('is in no address, whichever way it is searched', async () => {
     const page = await search('', FOUND)
-    const all = addresses()
+    const all = addressesSeen()
     await page.type('Search everything', WORDS)
     expect(names(page)).toEqual([`of ${WORDS}`, 'b'])
     await page.click(page.the('[aria-label=Filters] [aria-label=Type] label', 'lake'))
@@ -181,7 +169,7 @@ describe('what is searched', () => {
     expect([looked(), names(page)]).toEqual(['orders', ['of orders', 'b']])
     const { state } = window.history
     close()
-    const again = await open(location.pathname, { ...ANSWERS, ...FOUND }, state.text)
+    const again = await open(location.pathname, { ...ANSWERS, ...FOUND }, state.typed)
     expect([looked(), names(again)]).toEqual(['orders', ['of orders', 'b']])
   })
   it('stays when a filter is cleared, and goes when it is cleared itself', async () => {
@@ -189,7 +177,7 @@ describe('what is searched', () => {
     await page.press('Alt+X')
     expect([location.search, looked()]).toEqual(['', 'x'])
     await page.type('Search everything', '')
-    expect([looked(), names(page), window.history.state.text]).toEqual(['', [], ''])
+    expect([looked(), names(page), window.history.state.typed]).toEqual(['', [], {}])
   })
 })
 

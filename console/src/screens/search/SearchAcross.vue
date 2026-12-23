@@ -10,7 +10,7 @@ import { pageIn } from '../../levels'
 import { lookingFor } from '../../looking'
 import AcrossLevels from '../../shell/AcrossLevels.vue'
 
-const { filters, typing } = useFilters(['text'], { search: true })
+const { filters, typing } = useFilters([], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())

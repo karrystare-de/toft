@@ -50,10 +50,10 @@ as open until they expire, or until **Finish now**.
   move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
-  best 200 matches, and its filters count those. What you search for is in no address, as it may be
-  words of a text that is yours alone: it is kept with the page's step in the browser's history, so
-  back, forward and a reload find it again, and a bookmark opens the page empty. The filters are in
-  the address.
+  best 200 matches, and its filters count those. What you type to look for something is in
+  no address, here and on every other screen, as it may be words of a text that is yours alone. It
+  is kept with the page's step in the browser's history, so back, forward and a reload find it
+  again, and a bookmark opens the page without it. The filters you pick are in the address.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
   names, each beside the flag or the word it is there (`--kind`, `SCOPE`). A wrong or missing
   value is said on its field with its fix, and nothing starts until every value is valid. A field
@@ -97,9 +97,8 @@ as open until they expire, or until **Finish now**.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
   status, where a run ran, module, environment, what started it and when; or type part of an
   operation, of what it was about, or of a run id. Text with `=` is a param that run history
-  keeps, as `toft runs list --where` takes it: `table=sales.orders`. Filters are in the address,
-  so back, forward and a reload keep them; back and forward keep the older runs you loaded and
-  your place in them too.
+  keeps, as `toft runs list --where` takes it: `table=sales.orders`. Back, forward and a reload
+  keep the filters; back and forward keep the older runs you loaded and your place in them too.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
   follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,

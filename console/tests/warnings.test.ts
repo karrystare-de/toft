@@ -24,7 +24,7 @@ const SAID = 'CATALOG_OUTDATED personal’s artifacts are of an older toft How t
 
 it.each(['artifacts', `artifacts/${ID}`, 'search', 'commands/storage.create', 'runs', 'sessions'])(
   'are shown on %s, once', async (address) => {
-    const page = await open(`/l/acme/${address}`, ANSWERS, address === 'search' ? 'sales' : '')
+    const page = await open(`/l/acme/${address}`, ANSWERS, address === 'search' ? { text: 'sales' } : {})
     await later(500)
     expect(shown(page)).toEqual([SAID])
     expect(page.the('.warnings', '').closest('[role=status]')).not.toBeNull()
@@ -58,7 +58,7 @@ it('are shown in Ctrl+K, which covers the page', async () => {
 })
 
 it.each(['a page', 'Ctrl+K'])('are said with a level’s count in Global: 0 would be untrue (%s)', async (where) => {
-  const page = await (where === 'a page' ? open('/global/search', ANSWERS, 'sales') : open('/global', ANSWERS))
+  const page = await (where === 'a page' ? open('/global/search', ANSWERS, { text: 'sales' }) : open('/global', ANSWERS))
   if (where === 'Ctrl+K') {
     await page.press('Ctrl+K')
     await page.fill('Search and commands', 'sales')

@@ -243,7 +243,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   one of 5 MB: a search as it is typed takes 0.1 s, and 0.3 s for words that all of them hold; a
   save about as long as before there was an index (0.12-0.19 s), and of the text of 5 MB 0.9-1.8 s
   instead of 0.6-1 s; a draft no longer than before. The first call after an upgrade makes the
-  index: 2.6 s, once.
+  index: 1.4-2.6 s, once. `toft docs doctor --repair` links 1,600 documents that have no links yet
+  in 4 s.
 
   A text of 10 MB took 0.07 s to draft and 0.5 s to save. When every line of it moved, a save took
   1.7 to 10 s: it counts the lines that differ.
