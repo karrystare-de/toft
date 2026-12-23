@@ -107,7 +107,7 @@ NEEDS_NO_QUESTION |= dict.fromkeys(
         "dataset.tables", "db.list", "db.probe", "db.show", "files.show", "httpapi.probe",
         "lookups.get", "lookups.list", "lookups.search", "mail.list", "mail.probe",
         "notebook.doctor", "notebook.list", "runtimes.doctor",
-        "runtimes.explain", "runtimes.list", "runtimes.plugins",
+        "runtimes.list", "runtimes.plugins",
         "runtimes.show", "storage.doctor", "storage.outdated",
         "storage.project_status", "storage.search",
         "transfer.list", "transfer.probe", "vault.doctor",
