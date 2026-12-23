@@ -85,13 +85,23 @@ in `plugins/pipeline/src/toft_pipeline/saved.py`).
   C is built. An artifact with no revision has to be possible anyway, since a process can die
   there, and it is listed and completed already. What makes a save fail (a full disk, a busy or
   damaged catalog) would often make B's undo fail too. The cost: a first save that failed leaves
-  its name in the list. Its error says so and how to complete it, and the README how to drop it.
+  its name in the list. The list says so, and so does the refusal of the save that made the name,
+  with how to complete it. The README says how to drop it.
   B can still be added later: nothing C keeps is in its way.
 - **What the plugins share** is `NamedArtifacts.for_save` in `toft.dispatch.named`: the artifact of
   a name, found or registered, and the hint when a first save fails. `describe` beside it changes
-  the description after the save, where a failure is a warning, as the text is kept already. A bad
-  description is still refused first: its rule moved, unchanged, from the artifacts module to
-  `toft.core.descriptions`.
+  the description after the save, where a failure is a warning, as the text is kept already. It
+  compares with what the description is then, so of two saves at once the last description given
+  wins, whichever text is the latest. A bad description is refused before anything is written, and
+  now also before `ENGINE_MISMATCH` and before a name that looks like a secret. Its rule moved,
+  unchanged, from the artifacts module to `toft.core.descriptions`.
+- **Two renames of one query, or one pipeline, at once** both reported success once the lock was
+  gone from `query.rename` (`pipeline.rename` never had one). `artifacts.rename` takes the name its
+  caller found the artifact by (`expected`) and looks at it in its own write, so the second gets
+  the plugin's not-found refusal. With two processes, 25 of 25 rounds end so; in the review, which
+  found it, 23 of 25 had reported two successes.
+- **On a slowed disk a save can end with the warning `RUN_NOT_RECORDED`:** run history is one
+  catalog for all of them, and it is busy then itself. The save is kept all the same.
 - **What keeps it so: a refusal when it happens** (`DISPATCH_IN_TRANSACTION`), in
   `Dispatcher._child`. A rule of `scripts/architecture.py` reads one file at a time, so it misses a
   call through another file, a base class or a callback, and the one found below is of that kind.
