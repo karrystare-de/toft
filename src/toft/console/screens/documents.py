@@ -75,19 +75,14 @@ def draft(asked: Action) -> Report:
 
 
 def aside(asked: Action) -> Report:
-    """Keep a text as a version, and then the one the document had as the last again."""
-    now = asked.read("docs.show", doc=asked.path["id"])
-    return _aside(asked, str(asked.given.get("text", "")), now)
+    """Keep a text as a version, before the one the document has."""
+    return _aside(asked, asked.given.get("text"))
 
 
-def _aside(asked: Action, text: str, now: Report, name: str = ASIDE) -> Report:
-    if text == now["text"]:
-        return {"mine": now["latest"], "theirs": now["latest"], "edit": now["edit"]}
-    id_ = asked.path["id"]
-    mine = asked.do("docs.save", doc=id_, text=text, name=name)["version"]
-    # what it had is the version before, also when that was a draft: a save keeps one first
-    theirs = asked.do("docs.save", doc=id_, from_version=mine - 1)
-    return {"mine": mine, "theirs": theirs["version"], "edit": theirs["edit"]}
+def _aside(asked: Action, text: Any, name: str = ASIDE) -> Report:
+    kept = asked.do("docs.save", doc=asked.path["id"], text=text, name=name, aside=True)
+    mine = kept["version"]
+    return {"mine": mine, "theirs": kept.get("latest", mine), "edit": kept["edit"]}
 
 
 def left(asked: Action) -> Report:
@@ -103,10 +98,10 @@ def left(asked: Action) -> Report:
             (text, typed), given["base"] = _whole(now["text"], pieces), now["edit"]
             if text is None:
                 if typed:
-                    _aside(asked, typed, now, PART)
+                    _aside(asked, typed, PART)
                 return {"kept": "part" if typed else "none"}
         if not _drafted(asked, {**given, "text": text}):
-            _aside(asked, str(text), now)
+            _aside(asked, text)
             return {"kept": "aside"}
     asked.do("docs.save", doc=id_)
     return {"kept": "latest"}

@@ -322,7 +322,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
-| `POST …/documents/ID/aside` | `docs.save` twice: a text that another one came before, as a version, then the document's own again |
+| `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
 | `POST …/documents/ID/left` | `docs.draft`, `docs.save`: what a closing page had, whole (`text`) or only what changed (`pieces`) |
 
 It is for the console's own page, which is built with it, and changes with it.

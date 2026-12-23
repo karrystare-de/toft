@@ -112,6 +112,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   `unless_edit`): it gets the text only when that is another one.
   A `save` with a text and neither, as you type it, always goes through; a draft that it would
   replace is kept as a version of its own first (`draft_kept_as`).
+  With `aside` it replaces nothing: it is a version before the document's own text, which is kept
+  as the last one (`latest`) in the same change. The same text and name again adds nothing.
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
   version. Each save on the way is the draft within 2 seconds. An editor with a window has to wait
   for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its own

@@ -74,6 +74,8 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
         (f"documents/{D}/save", {**WRITES, "name": "first"}, "docs.save",
          {"doc": D, **WRITES, "name": "first"}),
         (f"documents/{D}/save", {"from_version": 2}, "docs.save", {"doc": D, "from_version": 2}),
+        (f"documents/{D}/aside", {"text": "mine"}, "docs.save",
+         {"doc": D, "text": "mine", "name": "Kept aside", "aside": True}),
         (f"documents/{D}/rename", {"to": "U"}, "docs.rename", {"doc": D, "to": "U"}),
         (f"documents/{D}/kind", {"kind": "note"}, "docs.set_kind", {"doc": D, "kind": "note"}),
         (f"documents/{D}/fields", {"fields": {"stage": "designed"}}, "docs.set_fields",
@@ -85,7 +87,7 @@ def test_what_the_page_reads_is_dispatched_with_recording_off(start, target, cal
     ],
 )  # fmt: skip
 def test_what_changes_something_is_a_dispatch(start, target, body, operation, params):
-    up = start()
+    up = start({"docs.save": {"version": 2, "edit": 4}})
     assert up.browser.post(ACME + target, body).status == 200
     assert up.session("acme").calls == [("dispatch", operation, params)]
 
@@ -399,7 +401,9 @@ def test_a_text_kept_aside_is_a_version_and_the_documents_text_stays(real):
     made = new(real, text="one")
     at = f"{ACME}documents/{made['id']}"
     aside = ok(real.post(f"{at}/aside", {"text": "mine"}))
-    assert (aside["mine"], aside["theirs"]) == (2, 3)
+    assert (aside["mine"], aside["theirs"], aside["edit"]) == (2, 3, made["edit"])
+    again = ok(real.post(f"{at}/aside", {"text": "mine"}))  # its answer was lost
+    assert again == aside
     ok(real.post(f"{at}/draft", {**WRITES, "text": "their draft", "base": aside["edit"]}))
     aside = ok(real.post(f"{at}/aside", {"text": "mine again"}))
     assert (aside["mine"], aside["theirs"]) == (5, 6)
