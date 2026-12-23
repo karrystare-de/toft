@@ -30,7 +30,7 @@ from toft.core.sql import ident, single_select, sql_error
 from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
-from toft_dataset.types.delta import damage, tables
+from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
 if TYPE_CHECKING:
@@ -95,17 +95,16 @@ def connected(spill: ScopedPath) -> Iterator[core_sql.Stoppable[Any]]:
         yield con
 
 
-def _register(con: Lake, found: Located, name: str) -> int:
+def _register(con: Lake, found: Located, name: str) -> tables.Whole:
     """The table at its version (`@N`, else the latest) as view `name`, every data file it
-    names there (`damage.refuse_lost_files`); that version."""
-    table = tables.open_table(found)
-    damage.refuse_lost_files(found, table)
-    con.register(name, tables.to_filter(found, table))
-    return table.version()
+    names there."""
+    read = tables.open_whole(found)
+    con.register(name, tables.to_filter(read))
+    return read
 
 
 @contextmanager
-def _blaming(*read: Located) -> Iterator[None]:
+def _blaming(*tables_read: tables.Whole) -> Iterator[None]:
     """Queries of these tables' views. When a failed scan ends one, the table whose files can't
     be read says so (`tables.refuse_damaged_files`); DuckDB's error may be the query's own
     fault, so it stands when every row of them can be read."""
@@ -113,8 +112,8 @@ def _blaming(*read: Located) -> Iterator[None]:
         yield
     except HandlerError as exc:
         if SCAN_FAILED in exc.message:
-            for found in read:
-                tables.refuse_damaged_files(found)
+            for read in tables_read:
+                tables.refuse_damaged_files(read)
         raise
 
 
@@ -128,16 +127,17 @@ def stats(found: Located, *, spill: ScopedPath) -> tuple[int, list[dict[str, Any
     import pyarrow as pa
 
     db = duckdb()
-    with _blaming(found), connected(spill) as con:
-        version = _register(con, found, DATA)
-        try:
-            cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
-            names = [d[0] for d in cursor.description]
-            summary = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
-            nulls = _null_counts(con, [c["column_name"] for c in summary])
-        except (db.Error, pa.ArrowException, OSError) as exc:
-            raise sql_error(exc, "") from None
-        return version, core_rules.json_safe([_column(c, nulls) for c in summary])
+    with connected(spill) as con:
+        read = _register(con, found, DATA)
+        with _blaming(read):
+            try:
+                cursor = con.execute(f"SUMMARIZE SELECT * FROM {ident(DATA)}")
+                names = [d[0] for d in cursor.description]
+                summary = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+                nulls = _null_counts(con, [c["column_name"] for c in summary])
+            except (db.Error, pa.ArrowException, OSError) as exc:
+                raise sql_error(exc, "") from None
+        return read.version, core_rules.json_safe([_column(c, nulls) for c in summary])
 
 
 def _null_counts(con: Connection, columns: Sequence[str]) -> dict[str, int]:
@@ -180,33 +180,34 @@ def check(
     per rule. A `sql` rule sees `data` and the targets' views, no other table of any lake.
     `kept`: the rules are the table's contract."""
     with connected(spill) as con:
-        version = _register(con, found, DATA)
+        read = _register(con, found, DATA)
         if kept:
-            return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
-        views = _targets(con, targets)
-        with _blaming(found, *(targets[to] for to in views)):
+            return read.version, _verdicts(con, found, rules, targets, read, now=now, sample=sample)
+        views, others = _targets(con, targets)
+        with _blaming(read, *others):
             verdicts = core_rules.evaluate(con, DATA, rules, now, sample=sample, views=views)
-        return version, verdicts
+        return read.version, verdicts
 
 
 def _targets(
     con: Lake, targets: Mapping[str, Located | None], optional: Container[str] = ()
-) -> dict[str, str]:
+) -> tuple[dict[str, str], list[tables.Whole]]:
     """Each relationship target registered, by the rule's `to`: its view's name, `__to_N` in
-    the order the rules name them. One that is not there has none, and nor has an `optional`
-    one that can't be read: a rule that needs it cannot run."""
+    the order the rules name them; and those tables. One that is not there has none, and nor has
+    an `optional` one that can't be read: a rule that needs it cannot run."""
     views: dict[str, str] = {}
+    opened: list[tables.Whole] = []
     for n, (to, target) in enumerate(targets.items()):
         if target is None:
             continue
         try:
-            _register(con, target, f"__to_{n}")
+            opened.append(_register(con, target, f"__to_{n}"))
         except HandlerError:
             if to not in optional:
                 raise
         else:
             views[to] = f"__to_{n}"
-    return views
+    return views, opened
 
 
 def contract(
@@ -232,21 +233,23 @@ def contract(
     with connected(spill) as con:
         con.register(added, new)
         rows, version = f"SELECT * FROM {ident(added)}", None
-        read = tables.exists(found) and mode != "overwrite"
-        if read:
-            version = _register(con, found, current)
+        read: tables.Whole | None = None
+        there = tables.has_version(found)
+        if there and mode != "overwrite":
+            read = _register(con, found, current)
+            version = read.version
             rows = (
                 _merged(current, added, keys)
                 if mode == "merge"
                 else f"SELECT * FROM {ident(current)} UNION ALL BY NAME {rows}"
             )
-        elif tables.exists(found):  # its rows go: a missing data file is no reason to refuse
+        elif there:  # its rows go: a missing data file is no reason to refuse
             version = tables.open_table(found).version()
         try:
             con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
         except db.Error as exc:
             raise sql_error(exc, "") from None
-        return version, _verdicts(con, found, rules, targets, now=now, sample=sample, read=read)
+        return version, _verdicts(con, found, rules, targets, read, now=now, sample=sample)
 
 
 def _merged(current: str, added: str, keys: Sequence[str]) -> str:
@@ -284,10 +287,10 @@ def _verdicts(
     found: Located,
     rules: Sequence[Mapping[str, Any]],
     targets: Mapping[str, Located | None],
+    read: tables.Whole | None,
     *,
     now: datetime,
     sample: int,
-    read: bool = True,
 ) -> list[core_rules.Verdict]:
     """The verdicts of `found`'s own contract over view `data`, which a relationship rule that
     names the table itself reads too. One that cannot run is named by its place, and refuses
@@ -295,13 +298,13 @@ def _verdicts(
     has its rows (`read`) and one of its files is damaged."""
 
     def unable(exc: core_rules.RuleNotRun) -> core_rules.Verdict:
-        if read and SCAN_FAILED in exc.safe:
-            tables.refuse_damaged_files(found)
+        if read is not None and SCAN_FAILED in exc.safe:
+            tables.refuse_damaged_files(read)
         return rule_cannot_run(exc, found.ref.name)
 
     needed = {r["to"] for r in rules if "to" in r and r["level"] == core_rules.RuleLevel.ERROR}
-    views = _targets(con, targets, optional=targets.keys() - needed)
-    with _blaming(*(targets[to] for to in views)):
+    views, others = _targets(con, targets, optional=targets.keys() - needed)
+    with _blaming(*others):
         return core_rules.evaluate(
             con,
             DATA,
@@ -328,9 +331,9 @@ def reconcile(
     """The two tables, each at its version, as views `__left` and `__right` (so one table
     at two versions works), compared: both versions and the comparison."""
     with connected(spill) as con:
-        left_version = _register(con, left, reconcile_sql.LEFT)
-        right_version = _register(con, right, reconcile_sql.RIGHT)
-        with _blaming(left, right):
+        lefts = _register(con, left, reconcile_sql.LEFT)
+        rights = _register(con, right, reconcile_sql.RIGHT)
+        with _blaming(lefts, rights):
             got = reconcile_sql.compare(
                 con,
                 keys=keys,
@@ -340,7 +343,7 @@ def reconcile(
                 tolerance=tolerance,
                 sample=sample,
             )
-        return left_version, right_version, got
+        return lefts.version, rights.version, got
 
 
 class Query:
@@ -358,7 +361,7 @@ class Query:
         self.size = size
         self.versions: dict[str, int] = {}  # "alias.table": the version its view reads
         self.skipped: list[Issue] = []
-        self._made: dict[str, Located] = {}  # what each view is registered as: its table
+        self._made: dict[str, tables.Whole] = {}  # what each view is registered as: its table
 
     def batches(self) -> Iterator[pa.RecordBatch]:
         """The rows in batches of up to `size`; one empty batch with the columns when there
@@ -406,10 +409,8 @@ class Query:
         """What is wrong with the table whose files `exc` says could not be read; None when it
         says nothing of the kind."""
         named = _SCAN_OF.search(str(exc))
-        found = self._made.get(named[1]) if named else None
-        if found is None:
-            return None
-        return tables.why_unread(found, self.versions[found.ref.name], exc)
+        read = self._made.get(named[1]) if named else None
+        return None if read is None else read.why_unread(exc)
 
     def _views(self, con: Lake) -> list[TableRef]:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
@@ -427,8 +428,8 @@ class Query:
             con.execute(f"CREATE SCHEMA {ident(alias)}")
         for n, table in enumerate(found):
             try:
-                self.versions[table.ref.name] = _view(con, table, f"__lake_{n}")
-                self._made[f"__lake_{n}"] = table
+                read = self._made[f"__lake_{n}"] = _view(con, table, f"__lake_{n}")
+                self.versions[table.ref.name] = read.version
             except unreadable as exc:
                 self.skipped.append(_skipped(table.ref, exc))
                 continue
@@ -436,12 +437,12 @@ class Query:
         return sorted(made, key=lambda ref: (ref.alias, ref.table))
 
 
-def _view(con: Lake, found: Located, registered: str) -> int:
+def _view(con: Lake, found: Located, registered: str) -> tables.Whole:
     """The table's latest version as view "<alias>"."<table>", over the Arrow dataset
-    registered as `registered`; its version."""
-    version = _register(con, found, registered)
+    registered as `registered`."""
+    read = _register(con, found, registered)
     con.execute(f"CREATE VIEW {_name(found.ref)} AS SELECT * FROM {ident(registered)}")
-    return version
+    return read
 
 
 def _unreadable() -> tuple[type[BaseException], ...]:

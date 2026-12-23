@@ -167,7 +167,7 @@ how many files, and never which: a file's name can hold a value of the table.
 
 | What the message says | Category | What to do |
 |---|---|---|
-| `2 data files of sales.orders (version 3) are missing` | `EXTERNAL` | Put them back from a backup, or read an older version |
+| `2 data files of sales.orders (version 3) are missing` | `EXTERNAL` | Put them back from a backup, or read another version. Those of an older version may have gone with a vacuum: read the newest |
 | `... does not have the size its log says` (cut short, empty, or written over) | `EXTERNAL` | The same |
 | `... can't be read (ArrowInvalid)` (no Parquet, a damaged page, other types) | `EXTERNAL` | The same |
 | `... is held open by another program` (Windows) | `RESOURCE` | Close that program, and run it again |
@@ -175,6 +175,7 @@ how many files, and never which: a file's name can hold a value of the table.
 | `the log of sales.orders ... names 1 data file outside the table's folder` | `EXTERNAL` | Put the table back from a backup |
 | `... is behind a link that leads out of the table's folder` | `EXTERNAL` | Put the folder itself back where the link is |
 | `the Delta log of sales.orders could not be read (DeltaError)`, or is held open, or may not be read | as above | The same for the files in `_delta_log` |
+| `the Delta log of sales.orders has an entry of no bytes (...json): what version 3 wrote is lost with it` | `EXTERNAL` | Put that file back from a backup. The versions below 3 can still be read |
 
 ```sh
 toft dataset history sales.orders            # its versions
@@ -184,9 +185,9 @@ toft dataset fetch-all sales.orders@2        # an older one may still be whole
 - **When it is seen.** A read looks at the name and the size of each file its version has before
   it reads one: 0.05 s for 1,000 files. What that can't tell comes up as the file is read, so
   `fetch_many` may have given rows by then: its cursor ends with the error.
-- **What goes on.** An append and an overwrite read no data file, unless the table has a contract,
-  so they still go through; and so do `show`, `history`, `annotate` and other tables. A read needs
-  only its own version's files.
+- **What goes on.** An overwrite reads no data file, and nor does an append to a table with no
+  contract, so they still go through; and so do `show`, `history`, `annotate` and other tables. A
+  read needs only its own version's files.
 - **With `sql=`,** a table with a file missing, or of another size, is left out with a
   `TABLE_SKIPPED` warning. Any other damage fails the query that reads the file, not one that
   reads other tables or whose filter leaves the file out.
@@ -195,12 +196,14 @@ toft dataset fetch-all sales.orders@2        # an older one may still be whole
   changed in a file that is still good Parquet are not seen at all, and a column that the file
   lacks reads as null, as Delta has it. A log whose newest entries are gone reads as the version
   before them. toft keeps no checksum: keep a backup.
-- **`TABLE_GONE`** is a table that was dropped while a cursor read it.
+- **`TABLE_GONE`** is a table that was dropped, or replaced by a new one, while it was read. Its
+  files are in the trash (`toft storage trash-list`).
 - **A file with the name of the table's folder, or of its `_delta_log`,** is no table: a read is
   `TABLE_NOT_FOUND`, and a write `TABLE_UNREADABLE`, which says to move the file away.
 - **An empty `_delta_log`** is what a first write leaves that was killed: a read is
-  `TABLE_NOT_FOUND` and says so, and the next write makes the table, at version 0. If the table
-  had rows, put its folder back from a backup before you write to it.
+  `TABLE_NOT_FOUND` and says so, and the next write makes the table, at version 0. A contract the
+  table has holds for that write. If the table had rows, put its folder back from a backup before
+  you write to it.
 - **A feature toft can't read** (deletion vectors, column mapping), which another tool turned on,
   is `TABLE_UNREADABLE` too, and says so.
 

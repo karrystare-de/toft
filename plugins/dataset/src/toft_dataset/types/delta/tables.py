@@ -104,14 +104,15 @@ def _write_form(path: ScopedPath) -> str:
     return str(path.os_path_to_write())
 
 
-def exists(found: Located) -> bool:
-    """Whether the table is there (`refs.is_there`)."""
-    return is_there(found)
-
-
 def newest_version(found: Located) -> int:
     """The table's newest version, by its log's names alone; -1 when there is no table."""
     return commits.newest(found.path)
+
+
+def has_version(found: Located) -> bool:
+    """Whether the table is there with a version to read. A log with none in it is there, and
+    the next write makes the table."""
+    return is_there(found) and not commits.has_none(found.path)
 
 
 def version_made_by(found: Located, run_id: str, *, after: int) -> int | None:
@@ -138,9 +139,9 @@ def open_table(found: Located) -> Any:
     minutes)."""
     dl = deltalake()
     ref = found.ref
-    table = _opened(found, _read_form(found.path))
+    table = _latest(found, _read_form(found.path))
     if table is None:
-        raise _no_version(found) if exists(found) else table_not_found(ref, found.lake_root)
+        raise _no_version(found) if is_there(found) else table_not_found(ref, found.lake_root)
     newest = table.version()
     if ref.version is None or ref.version == newest:
         damage.refuse_emptied(found, newest)
@@ -184,10 +185,10 @@ def _no_version(found: Located) -> HandlerError:
     )
 
 
-def _opened(found: Located, path: str) -> Any | None:
+def _latest(found: Located, path: str) -> Any | None:
     """The table in the folder `path`, at its latest version; None when it holds none. A log
     that can't be read is TABLE_UNREADABLE (`damage.why_unopened`)."""
-    if not exists(found):  # deltalake's word for a file there is not the same on every system
+    if not is_there(found):  # deltalake's word for a file there is not the same on every system
         return None
     dl = deltalake()
     try:
@@ -198,23 +199,43 @@ def _opened(found: Located, path: str) -> Any | None:
         raise damage.why_unopened(found, exc) from None
 
 
-def refuse_damaged_files(found: Located) -> None:
+@dataclass(frozen=True)
+class Whole:
+    """A table at the version it was opened at, all of whose files were there then. A read keeps
+    it to the end: what is found to be wrong is then of that version, whatever is there now."""
+
+    found: Located
+    table: Any  # deltalake's
+
+    @property
+    def version(self) -> int:
+        return self.table.version()
+
+    def why_unread(self, exc: BaseException) -> HandlerError:
+        """The error for a read of it that `exc` ended."""
+        return damage.why_unread(self.found, self.table, exc)
+
+
+def open_whole(found: Located) -> Whole:
+    """The table at its version (`@N`) or the latest, its files looked for (none is opened):
+    `open_table`, then `damage.refuse_lost_files`."""
+    table = open_table(found)
+    damage.refuse_lost_files(found, table)
+    return Whole(found, table)
+
+
+def refuse_damaged_files(read: Whole) -> None:
     """TABLE_UNREADABLE when a row of the table can't be read. It reads them all, so it is for a
     call that failed, to say why: what the engines say of a damaged file names no table, and it
     can hold values."""
-    for _ in read_batches(found, READ_ROWS)[1]:
+    damage.refuse_lost_files(read.found, read.table)
+    for _ in read_batches(read, READ_ROWS):
         pass
 
 
-def why_unread(found: Located, version: int, exc: BaseException) -> HandlerError:
-    """The error for a read of the table's `version` that `exc` ended (`damage.why_unread`)."""
-    table = open_table(replace(found, ref=replace(found.ref, version=version)))
-    return damage.why_unread(found, table, exc)
-
-
-def _dataset(found: Located, table: Any) -> pads.FileSystemDataset:
-    """The opened table's files as an Arrow dataset, for a table that `refuse_lost_files` let
-    through. TABLE_UNREADABLE when it uses a feature of Delta that Arrow does not read.
+def _dataset(read: Whole) -> pads.FileSystemDataset:
+    """The table's files as an Arrow dataset. TABLE_UNREADABLE when it uses a feature of Delta
+    that Arrow does not read.
 
     Arrow's threads read on after a scan is dropped, and let go of its bytes after its last
     row. deltalake has them read through Python, which ends a thread that asks for it once the
@@ -225,14 +246,14 @@ def _dataset(found: Located, table: Any) -> pads.FileSystemDataset:
 
     folder = None  # deltalake's own way
     if sys.platform != "win32":
-        folder = pafs.SubTreeFileSystem(_read_form(found.path), pafs.LocalFileSystem())
+        folder = pafs.SubTreeFileSystem(_read_form(read.found.path), pafs.LocalFileSystem())
     try:
-        return table.to_pyarrow_dataset(filesystem=folder)
+        return read.table.to_pyarrow_dataset(filesystem=folder)
     except deltalake().exceptions.DeltaError as exc:
-        raise damage.unsupported(found, exc) from None
+        raise damage.unsupported(read.found, exc) from None
 
 
-def to_filter(found: Located, table: Any) -> pads.Dataset:
+def to_filter(read: Whole) -> pads.Dataset:
     """The table's files as an Arrow dataset, for a query that filters them.
 
     deltalake tells Arrow each file's smallest and largest values from the Delta log, so that a
@@ -242,7 +263,7 @@ def to_filter(found: Located, table: Any) -> pads.Dataset:
     file itself says, which it reads right. (Of a struct's fields deltalake says nothing.)"""
     import pyarrow.dataset as pads
 
-    given = _dataset(found, table)
+    given = _dataset(read)
     if all(_exact_in_json(field.type) for field in given.schema):
         return given
 
@@ -319,27 +340,22 @@ def parquet_rows(file: ScopedPath) -> Iterator[pa.RecordBatchReader]:
         yield pa.RecordBatchReader.from_batches(rows.schema_arrow, rows.iter_batches(READ_ROWS))
 
 
-def read_batches(found: Located, size: int) -> tuple[int, Iterator[pa.RecordBatch]]:
-    """The version read (the latest, or `@N`) and its rows in batches of up to `size`,
-    one empty batch when it has none. The table is opened and its files looked for now
-    (`refuse_lost_files`); they are opened as they are read, and one that can't be then ends
-    the rows with TABLE_UNREADABLE (`damage.why_unread`)."""
-    table = open_table(found)
-    damage.refuse_lost_files(found, table)
-    return table.version(), _told(found, table, _batches(_dataset(found, table), size))
+def read_batches(read: Whole, size: int) -> Iterator[pa.RecordBatch]:
+    """The table's rows in batches of up to `size`, one empty batch when it has none. Its files
+    are opened as they are read, and one that can't be then ends the rows with TABLE_UNREADABLE
+    (`damage.why_unread`)."""
+    return _told(read, _batches(_dataset(read), size))
 
 
-def _told(
-    found: Located, table: Any, batches: Iterator[pa.RecordBatch]
-) -> Iterator[pa.RecordBatch]:
-    """`batches` of the opened table, a failed read of a file told by what is wrong with it."""
+def _told(read: Whole, batches: Iterator[pa.RecordBatch]) -> Iterator[pa.RecordBatch]:
+    """`batches` of the table, a failed read of a file told by what is wrong with it."""
     import pyarrow as pa
 
     try:
         yield from batches
         return
     except (OSError, pa.ArrowException) as exc:
-        failed = damage.why_unread(found, table, exc)
+        failed = read.why_unread(exc)
     raise failed  # out here, or it would keep the read's own error, and with it the open files
 
 
@@ -530,7 +546,7 @@ def unchanged(found: Located, seen: Writable) -> bool:
 
 def _now(found: Located) -> tuple[str, int] | None:
     """The table's `_identity` as it is now; None when there is no table."""
-    table = _opened(found, _read_form(found.path))
+    table = _latest(found, _read_form(found.path))
     return None if table is None else _identity(table)
 
 
@@ -575,7 +591,7 @@ def write(
     try:
         return _write(found, table, data, mode=mode, run_id=run_id, batch_rows=batch_rows)
     except _Beaten as beaten:
-        if table is not None and not exists(found):
+        if table is not None and not is_there(found):
             raise table_gone(found) from None
         first = beaten.rows
         rows = first.once_more() if table is None and mode == "append" else None
@@ -784,7 +800,7 @@ def _why_not(
         return _stream_failed(pieces.failed)
     if not _from_the_writer(exc):
         return None
-    if before is not None and not exists(found):
+    if before is not None and not is_there(found):
         return table_gone(found)
     if isinstance(exc, dl.exceptions.SchemaMismatchError):
         return schema_mismatch(found, _schema(open_table(found)), given)
@@ -812,7 +828,7 @@ def _why_not(
         )
     elif merging:
         try:
-            refuse_damaged_files(found)
+            refuse_damaged_files(open_whole(found))
         except HandlerError as damaged:
             return damaged
         hint = (
@@ -949,7 +965,7 @@ def _remove_made(found: Located, made: bool) -> str | None:
     first write's), is left: toft never removes what it may not have written. What kept an
     empty one (the OS, or a link at its name) comes back as a sentence for the error's hint;
     None when nothing is left to say."""
-    if not made or exists(found):
+    if not made or is_there(found):
         return None
     try:
         found.path.rmdir()
@@ -988,7 +1004,7 @@ def _schema(table: Any) -> pa.Schema:
 def _existing(found: Located, path: str) -> Any | None:
     """The table a write goes to, or None when it has none yet (the write makes it): in that
     case TABLE_UNREADABLE if a file is in its place."""
-    table = _opened(found, path)
+    table = _latest(found, path)
     if table is None:
         for place, what in ((found.path, "folder"), (found.path / DELTA_LOG, "Delta log")):
             if place.is_file():

@@ -16,13 +16,13 @@ from toft.core.errors import ErrorCategory
 from toft.session import Session
 from toft.testing import folder_link
 
-from .conftest import error, lake_folder, ok, write
+from .conftest import contract, error, lake_folder, ok, rows, write
+from .damage import READS, READS_ALL, files, in_the_lake, merge
 
 WINDOWS = sys.platform == "win32"
 SIGNS = [c for c in map(chr, range(32, 127)) if not c.isalnum()]
 BEYOND = ["é", "e\u0301", "日", "😀", "\u00a0", "\u2028", "ı"]
 NOT_IN_A_NAME = '"*<>?|' if WINDOWS else ""  # deltalake can't make a folder of that name there
-READS_ALL = {"type": "sql", "sql": "SELECT * FROM data WHERE length(note) + id < 0"}
 
 
 def partitioned(s: Session, rows: pa.Table, by: list[str]) -> Path:
@@ -33,16 +33,22 @@ def partitioned(s: Session, rows: pa.Table, by: list[str]) -> Path:
     return folder
 
 
-def reads_whole(s: Session, rows: pa.Table) -> None:
+def reads_whole(s: Session, held: pa.Table) -> None:
     """Every way to read sales.t finds all of its rows."""
     order = [("id", "ascending")]
     whole = ok(s.dispatch("dataset.fetch_all", table="sales.t")).value.combine_chunks()
-    assert whole.sort_by(order).select(rows.column_names).to_pylist() == rows.to_pylist()
+    assert whole.sort_by(order).select(held.column_names).to_pylist() == held.to_pylist()
     ok(s.dispatch("dataset.fetch_one", table="sales.t"))
     counted = ok(s.dispatch("dataset.fetch_all", sql="SELECT count(note) AS n FROM sales.t"))
-    assert counted.value.to_pylist() == [{"n": rows.num_rows}] and counted.warnings == ()
+    assert counted.value.to_pylist() == [{"n": held.num_rows}] and counted.warnings == ()
     ok(s.dispatch("dataset.stats", table="sales.t"))
-    ok(s.dispatch("dataset.check", table="sales.t", rules=[READS_ALL]))
+    ok(
+        s.dispatch(
+            "dataset.check",
+            table="sales.t",
+            rules=[{"type": "sql", "sql": "SELECT * FROM data WHERE length(note) + id < 0"}],
+        )
+    )
     ok(s.dispatch("dataset.reconcile", left="sales.t", right="sales.t", keys=["id"]))
 
 
@@ -138,3 +144,40 @@ def test_a_link_that_stays_in_the_table_s_folder_is_followed(s):
     (folder / "p=a").rename(folder / "moved")
     folder_link(folder / "p=a", folder / "moved", "junction" if WINDOWS else "symlink")
     reads_whole(s, rows)
+
+
+# -- a log that names one ----------------------------------------------------------------------
+
+OUTSIDE = {
+    "..": lambda file: "../outside.parquet",
+    "an escaped ..": lambda file: "%2E%2E/outside.parquet",
+    "a backslash": lambda file: "..%5Coutside.parquet",
+    "both": lambda file: "a/%2E%2E%5C%2E%2E%5Coutside.parquet",
+    "a URL": lambda file: file.as_uri(),
+    "a whole path": lambda file: file.as_posix(),
+    "another computer": lambda file: "//localhost/outside.parquet",
+}
+
+
+@pytest.mark.parametrize("name", OUTSIDE.values(), ids=OUTSIDE)
+def test_a_file_outside_the_table_s_folder_is_never_read_or_merged(s, name):
+    """A log changed outside toft may name one. deltalake's merge would read some of these."""
+    ok(write(s, "sales.good", rows(5)))
+    ok(write(s, "sales.t", rows(5)))
+    folder, (file,) = lake_folder(s), files(s)
+    outside = folder / "outside.parquet"
+    shutil.copy(file, outside)
+    log = folder / "t" / "_delta_log" / f"{0:020}.json"
+    text = log.read_text(encoding="utf-8")
+    log.write_text(text.replace(file.name, name(outside)), encoding="utf-8")
+    was = in_the_lake(folder), outside.read_bytes()
+    for read in (*READS.values(), lambda s: merge(s, dry_run=True)):
+        e = error(read(s))
+        assert (e.code, e.category) == ("TABLE_UNREADABLE", ErrorCategory.EXTERNAL)
+        assert (
+            e.message
+            == "the log of sales.t (version 0) names 1 data file outside the table's folder"
+        )
+    ok(contract(s, "sales.t", rules=READS_ALL))
+    assert "outside the table's folder" in error(write(s, "sales.t", rows(1))).message
+    assert (in_the_lake(folder), outside.read_bytes()) == was

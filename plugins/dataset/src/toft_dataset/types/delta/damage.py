@@ -64,6 +64,12 @@ _MISSING = _Fault(
     "The table's folder was changed outside toft: put its files back from a backup, "
     "or read a version whose files are all there (toft dataset history {name}).",
 )
+_VACUUMED = (  # the hint of an older version's missing files
+    "A vacuum takes away the files that only older versions have (the dataset README says how to "
+    "run one): read the newest version, toft dataset fetch-all {name}, or another that toft "
+    "dataset history {name} lists. If nobody ran one, the table's folder was changed outside "
+    "toft: put its files back from a backup."
+)
 _RESIZED = _Fault(
     ErrorCategory.EXTERNAL,
     "does not have the size its log says",
@@ -109,10 +115,14 @@ def refuse_lost_files(found: Located, table: Any) -> None:
     folder = _Folder(found.path)
     seen = [(path, folder.seen(name, size)) for path, name, size in files if name is not None]
     faults = Counter(fault for _, fault in seen if fault is not None)
-    if faults[_MISSING] and (away := [p for p, f in seen if f is _MISSING and _like_a_place(p)]):
-        raise _outside(found, table, len(away))
-    if faults:
-        raise _worst(found, table, faults)
+    if not faults:
+        return
+    if faults[_MISSING]:
+        if not is_there(found) or commits.is_another(found.path, table):
+            raise _gone(found)
+        if away := [path for path, fault in seen if fault is _MISSING and _like_a_place(path)]:
+            raise _outside(found, table, len(away))
+    raise _worst(found, table, faults)
 
 
 def refuse_unmergeable(found: Located, table: Any) -> None:
@@ -142,25 +152,30 @@ def _outside(found: Located, table: Any, count: int) -> HandlerError:
     )
 
 
+def _gone(found: Located) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "TABLE_GONE",
+        f"{found.ref.name} was dropped or replaced while it was read",
+        "Run it again to read the table that has its name now, if there is one. The one that was "
+        "read is in the trash, if toft dropped it: toft storage trash-list shows it, and toft "
+        "dataset restore TRASH_ID brings it back.",
+    )
+
+
 def why_unread(found: Located, table: Any, exc: BaseException) -> HandlerError:
     """The error for a read of the opened version that `exc` ended. What no look at the files
     explains is told by the exception's type: a damaged page, or what is over by now."""
     name, kind = found.ref.name, type(exc).__name__
     try:
         if not is_there(found):
-            return HandlerError(
-                ErrorCategory.CONFLICT,
-                "TABLE_GONE",
-                f"{name} was dropped while it was read",
-                "Bring it back with toft dataset restore TRASH_ID (toft storage trash-list shows "
-                "the dropped tables), then read it again.",
-            )
+            return _gone(found)
         refuse_lost_files(found, table)
     except HandlerError as known:
         return known
     root = found.path.os_path_to_read()
     names = (name for _, name, _ in _files(found, table) if name is not None)
-    faults = Counter(filter(None, (_opened(root / name) for name in names)))
+    faults = Counter(filter(None, (_footer_fault(root / name) for name in names)))
     if faults:
         return _worst(found, table, faults, kind)
     version = f"{name} (version {table.version()})"
@@ -240,6 +255,7 @@ def _worst(
     type of what ended the read."""
     fault = next(fault for fault in _WORST_FIRST if fault in faults)
     count, name = faults[fault], found.ref.name
+    old = fault is _MISSING and table.version() < commits.newest(found.path)
     # a file that is gone is counted; the others are what a look could tell
     some = f"{count} data files" if count > 1 else "1 data file" if fault is _MISSING else None
     why = f" ({kind})" if fault is _DAMAGED and kind is not None else ""
@@ -248,7 +264,7 @@ def _worst(
         UNREADABLE,
         f"{some or 'a data file'} of {name} (version {table.version()}) "
         f"{fault.one if count == 1 else fault.more}{why}",
-        fault.hint.format(name=name, scope=found.scope),
+        (_VACUUMED if old else fault.hint).format(name=name, scope=found.scope),
     )
 
 
@@ -335,7 +351,7 @@ def _holds_a_link(folder: ScopedPath) -> bool:
         return True
 
 
-def _opened(file: ReadOnlyPath) -> _Fault | None:
+def _footer_fault(file: ReadOnlyPath) -> _Fault | None:
     """What is wrong with a data file by its first byte and its footer."""
     import pyarrow as pa
     import pyarrow.parquet as pq

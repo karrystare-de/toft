@@ -49,6 +49,12 @@ def newest(folder: ScopedPath) -> int:
     return max((int(commit[1]) for commit in found if commit), default=-1)
 
 
+def has_none(folder: ScopedPath) -> bool:
+    """Whether the table's log names no version, as a first write that was killed leaves it."""
+    names = [path.name for path in (folder / DELTA_LOG).iterdir()]
+    return not any(_COMMIT.fullmatch(name) or _CHECKPOINT.fullmatch(name) for name in names)
+
+
 def gone(folder: ScopedPath, version: int) -> int | None:
     """The newest log entry that is not there, of those the older version `version` is made of:
     its own and those before it, back to a checkpoint. None when they are all there."""
@@ -76,6 +82,19 @@ def _checkpoint(names: Iterable[str], version: int) -> int:
     """The newest checkpoint at or before `version`, which needs no entry up to it; -1: none."""
     whole = (int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name)
     return max((v for v in whole if v <= version), default=-1)
+
+
+def is_another(folder: ScopedPath, table: Any) -> bool:
+    """Whether the table in `folder` is not the one that was opened as `table`, but a new one in
+    its place. False when its log can't be read."""
+    from deltalake import DeltaTable
+    from deltalake.exceptions import DeltaError
+
+    try:
+        now = DeltaTable(str(folder.os_path_to_read()))
+    except (DeltaError, OSError):
+        return False
+    return now.metadata().id != table.metadata().id
 
 
 def made_by(folder: ScopedPath, run_id: str, *, after: int) -> int | None:
