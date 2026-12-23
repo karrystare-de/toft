@@ -30,6 +30,7 @@ from toft.core.catalog import Catalog
 _FIELDS_OK = "CASE WHEN json_valid(fields) THEN json_type(fields) = 'object' ELSE FALSE END"
 _TRASHED_OK = """(trashed_at IS NULL OR (trashed_at LIKE '____-__-__T__:__:__%+00:00'
     AND datetime(trashed_at) IS NOT NULL))"""
+_PAST = f"trashed_at <= ? AND {_TRASHED_OK}"
 MIGRATIONS = (
     f"""
     CREATE TABLE documents (
@@ -144,8 +145,12 @@ class DocsCatalog(Catalog):
 
     def trashed_before(self, at: str) -> list[str]:
         """The documents that were in the trash by `at`; none whose date can't be read."""
-        sql = f"SELECT id FROM documents WHERE trashed_at <= ? AND {_TRASHED_OK}"
-        return [r["id"] for r in self.query(sql, (at,))]
+        return [r["id"] for r in self.query(f"SELECT id FROM documents WHERE {_PAST}", (at,))]
+
+    def was_trashed_before(self, id_: str, at: str) -> bool:
+        """Whether `trashed_before` still says so of one."""
+        sql = f"SELECT id FROM documents WHERE {_PAST} AND id = ?"
+        return self.one(sql, (at, id_)) is not None
 
     def damaged(self) -> list[Damaged]:
         sql = f"""SELECT id, {_FIELDS_OK} AS fields, {_TRASHED_OK} AS trashed_at FROM documents
@@ -253,7 +258,6 @@ class DocsCatalog(Catalog):
     def delete_trashed(self, id_: str, before: str) -> bool:
         """Delete a document for good, its versions and its draft with it, if it was in the
         trash by `before`; whether it was."""
-        sql = f"DELETE FROM documents WHERE id = ? AND trashed_at <= ? AND {_TRASHED_OK}"
-        self.execute(sql, (id_, before))
+        self.execute(f"DELETE FROM documents WHERE {_PAST} AND id = ?", (before, id_))
         done = self.one("SELECT changes() AS documents")
         return done is not None and done["documents"] > 0

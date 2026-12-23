@@ -188,7 +188,7 @@ class Gc(DocsChange):
             before = past_restoring()
             for id_ in catalog.trashed_before(before):
                 if not dry_run:
-                    if id_ not in catalog.trashed_before(before):  # it is back meanwhile
+                    if not catalog.was_trashed_before(id_, before):  # it is back meanwhile
                         continue
                     # its artifact first: with its text still here, this can be done again
                     removed = self.context.dispatch("artifacts.remove", check=False, id=id_)

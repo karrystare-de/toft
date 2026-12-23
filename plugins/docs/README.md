@@ -160,27 +160,26 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   deleted document took is used again for the next ones.
 
   How long a call takes hardly depends on how many documents there are: a level of 20 is about as
-  fast as one of 10,000. Measured on one Windows 11 desktop with 10,000 documents and texts of
-  about 4 KB: first with little else running (20 versions of each document, a catalog of 1.05 GB),
-  then while test runs kept every core busy.
+  fast as one of 10,000. Measured twice on one Windows 11 desktop, with 10,000 documents and texts
+  of about 4 KB; the higher figure is from a run while other programs kept every core busy:
 
-  | Call | Quiet | Busy |
-  |---|---|---|
-  | `docs.list` | 32 ms | 82 ms |
-  | `docs.show` | 10 ms | 45 ms |
-  | `docs.draft` | 14 ms | 53 ms |
-  | `docs.save`, a new version | 97 ms | 381 ms |
-  | `docs.diff` | 7 ms | 50 ms |
+  | Call | Time |
+  |---|---|
+  | `docs.list` | 32-82 ms |
+  | `docs.show` | 10-45 ms |
+  | `docs.draft` | 14-53 ms |
+  | `docs.save`, a new version | 97-381 ms |
+  | `docs.diff` | 7-50 ms |
 
-  A text of 10 MB took 0.07 s to draft and 0.5 s to save when it was quiet. When every line of it
-  moved, a save took 1.7 s, and 10 s on the busy machine: it counts the lines that differ.
+  A text of 10 MB took 0.07 s to draft and 0.5 s to save. When every line of it moved, a save took
+  1.7 to 10 s: it counts the lines that differ.
 - **Doctor.** `toft docs doctor` (and `toft doctor`, which runs it) lists what is out of step
   between a level's documents and their artifacts, each with its fix, and `--repair` fixes it:
   - `DOCUMENT_UNFINISHED`: a document has no text, as making it stopped halfway. Repair gives it
     its kind's template; `docs new` with its title gives it the text you want;
   - `DOCUMENT_DAMAGED`: a document's row holds what toft can't read (another program wrote it, or
     the disk did): its kind's fields, or since when it is in the trash. Lists go on without them,
-    and `gc` leaves it. Repair gives it its kind's first values, and 30 days from now in
+    and `gc` leaves it. Repair gives it the fields a new one has, or 30 days from now in
     the trash;
   - `DOCUMENT_UNREGISTERED`: a text's artifact is gone, and its title with it. Repair lists it
     again as `Recovered document ID`;

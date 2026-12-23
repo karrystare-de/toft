@@ -83,15 +83,15 @@ class Doctor(DocsHandler):
                     partial(recover, documents, id_, trashed=id_ in trashed),
                 )
         for row in damaged:
-            unread = {
-                "its kind's fields": row.fields,
-                "since when it is in the trash": row.trashed_at,
-            }
+            damage = (  # what is wrong, what mends it
+                (row.fields, "its kind's fields", "the fields a new one has"),
+                (row.trashed_at, "since when it is in the trash", "30 days from now there"),
+            )
+            unread, instead = zip(*((what, fix) for bad, what, fix in damage if bad), strict=True)
             yield Finding(
                 "DOCUMENT_DAMAGED",
-                f"the document {row.id} has a row toft can't read whole: "
-                + " and ".join(what for what, bad in unread.items() if bad),
-                f"{REPAIR} gives it its kind's first values, and 30 days from now in the trash",
+                f"the document {row.id} has a row toft can't read whole: " + " and ".join(unread),
+                f"{REPAIR} gives it {' and '.join(instead)}",
                 partial(mend, documents, row.id),
             )
         for id_ in trashed:
