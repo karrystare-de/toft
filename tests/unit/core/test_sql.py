@@ -21,13 +21,16 @@ import pytest
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.sql import (
+    RaisedError,
     Stoppable,
     ident,
     literal,
+    names_written,
     sandbox_statements,
     sandboxed,
     single_select,
     sql_error,
+    without_end,
 )
 from toft.testing import ctrl_c, ctrl_c_at
 
@@ -37,6 +40,7 @@ from .conftest import (
     ConversionException,
     FakeCursor,
     FakeStatement,
+    InvalidInputException,
     OutOfMemoryException,
     ParserException,
     PermissionException,
@@ -205,6 +209,38 @@ def test_a_select_duckdb_cannot_serialize_is_refused():
     assert e.code == "READ_ONLY_SQL" and "could not be read" in e.message
 
 
+def test_a_query_ends_without_what_a_bracket_can_t_hold():
+    assert without_end("select 1 ;\n; ") == "select 1" and without_end(" ; ") == ""
+    assert without_end("select ';' as a; select 2") == "select ';' as a; select 2"
+
+
+def test_the_names_a_query_writes_are_its_own_and_none_of_its_constants():
+    def fake(sql: str) -> Any:
+        entry = {
+            "class": "FUNCTION",
+            "alias": "",
+            "function_name": "concat",
+            "children": [
+                {"class": "COLUMN_REF", "alias": "", "column_names": ["o", "Status"]},
+                {
+                    "class": "CONSTANT",
+                    "alias": "",
+                    "value": {"type": {"id": "VARCHAR"}, "value": SENTINEL},
+                },
+            ],
+        }
+        named = {"class": "CONSTANT", "alias": "Fixed", "value": {"value": SENTINEL}}
+        node = {"type": "SELECT_NODE", "select_list": [entry, named]}
+        return FakeCursor(
+            [(json.dumps({"error": False, "statements": [{"node": node}]}),)], ["json"]
+        )
+
+    con = FakeConnection("SELECT")
+    con.execute = lambda sql, parameters=(): fake(sql)
+    names = names_written(con, "SELECT ...")
+    assert {"o", "status", "concat", "fixed"} <= names and SENTINEL.casefold() not in names
+
+
 def test_a_dynamic_pivot_is_told_to_list_its_values():
     """DuckDB runs a PIVOT whose values it must find first as several statements (MULTI);
     one that lists them is a SELECT."""
@@ -275,6 +311,26 @@ def test_errors_about_the_sql_text_keep_their_message(exc, kept):
     e = sql_error(exc, "SELECT 1")
     assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT)
     assert e.message == kept and e.hint
+
+
+def test_an_error_toft_s_own_sql_raises_keeps_its_words_and_no_other_does():
+    own = RaisedError("BY_ZERO", "`x`: it's a division by zero", "Write safe_divide(a, b).")
+    assert own.sql == "error('`x`: it''s a division by zero')"
+    e = sql_error(InvalidInputException(f"Invalid Input Error: {own.message}"), "", raises=[own])
+    assert (e.code, e.message, e.hint) == (own.code, own.message, own.hint)
+    for words in (f"{own.message} {SENTINEL}", SENTINEL):
+        other = sql_error(InvalidInputException(f"Invalid Input Error: {words}"), "", raises=[own])
+        assert other.code == "SQL_ERROR" and SENTINEL not in other.message
+
+
+def test_types_a_calculation_does_not_take_are_said_without_every_type_it_does():
+    exc = BinderException(
+        "Binder Error: No function matches the given name and argument types '+(VARCHAR, DATE)'. "
+        'You might need to add explicit type casts.\n\tCandidate functions:\n\t"+"(x TINYINT, /)'
+    )
+    e = sql_error(exc, "SELECT a + b")
+    assert "'+(VARCHAR, DATE)'" in e.message and "TINYINT" not in e.message
+    assert "concat" in e.hint
 
 
 def test_the_sandbox_refusal_is_hinted_and_quotes_nothing():

@@ -175,7 +175,8 @@ def _read(row: Row) -> Entry:
     try:
         kept = json.loads(stored)
         kept = kept if isinstance(kept, dict) else {}  # what holds no rules: INVALID_RULES
-        rules, lakes = core_rules.load_rules(kept.get("rules")), kept.get("lakes")
+        rules = core_rules.load_rules(kept.get("rules"), stored=True)
+        lakes = kept.get("lakes")
         return Entry(note, rules, at, lakes=lakes if isinstance(lakes, dict) else {})
     except ValueError as exc:  # not JSON
         return Entry(note, None, at, type(exc).__name__)

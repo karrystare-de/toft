@@ -27,8 +27,8 @@ from toft_pipeline.saved import SavedPipelines
 
 from .conftest import ok, real_session, refused
 from .operations import document
-from .running import Look, Numbers, chain, ids, lake_files, run
-from .test_runner_failures import nothing_left, run_and_be_killed, scope_folders
+from .running import Look, Numbers, chain, ids, lake_files, orders, run
+from .test_runner_failures import MARKER, nothing_left, run_and_be_killed, s_json, scope_folders
 
 LAKE = ("lake", {"table": "sales.orders"})
 BROKEN = ("raw", {"sql": "SELECT nope FROM {0}"})
@@ -143,6 +143,66 @@ def test_a_run_that_is_stopped_is_kept_once_as_cancelled(lakes):
     assert kept["status"] == "cancelled" and kept["finished_at"]
     assert [step["id"] for step in kept["steps"]] == ["s1", "s2"]
     assert linked(lakes, "sales.a") == [f"run:{kept['run_id']}"]
+
+
+# a value in the rows, and in a rule's name, bound and SQL
+TOLD = {"type": "accepted_values", "column": "note", "values": [f"{MARKER}-b"], "name": MARKER}
+SLOW = {
+    "type": "sql",
+    "sql": f"SELECT i, '{MARKER}' AS m FROM range(100000000000) t(i) WHERE i % 1000003 = 7",
+}
+
+
+def checked_between_two_writes(s: Any, *rules: Any) -> Any:
+    s.dispatch(
+        "dataset.write", orders(3, note=MARKER), table="sales.orders", mode="overwrite"
+    ).raise_for_error()
+    return run(s, LAKE, write("sales.a"), ("check", {"rules": [*rules]}), write("sales.b"))
+
+
+def the_first_write_alone(s: Any) -> dict[str, Any]:
+    """The run in the index: it has the first write, and neither it nor run history has a value."""
+    (kept,) = past(s)
+    assert kept["writes"] == [{"step": "s2", "table": "sales.a", "version": 0, "rows": 3}]
+    assert [(step["id"], step["error"]) for step in kept["steps"][:2]] == [
+        ("s1", None),
+        ("s2", None),
+    ]
+    assert ids(s, "sales.a") == [0, 1, 2] and linked(s, "sales.a") == [f"run:{kept['run_id']}"]
+    refused(s.dispatch("dataset.show", table="sales.b"), "TABLE_NOT_FOUND")
+    assert MARKER not in json.dumps(kept) + s_json(s, kept["run_id"]) and nothing_left(s)
+    return kept
+
+
+def test_a_run_stopped_as_it_checks_rows_is_kept_with_what_it_wrote(lakes):
+    def testing_a_rule() -> bool:
+        here = sys._current_frames()[threading.main_thread().ident or 0]
+        running = {frame.f_code.co_name for frame, _ in traceback.walk_stack(here)}
+        return {"_check", "evaluate", "_run"} <= running
+
+    with ctrl_c(testing_a_rule) as stopped:
+        checked_between_two_writes(lakes, SLOW, TOLD)
+    assert stopped.after < 15  # seconds, on a loaded machine
+    kept = the_first_write_alone(lakes)
+    assert kept["status"] == "cancelled" and kept["finished_at"] and len(kept["steps"]) == 2
+    shown = ok(lakes.dispatch("runs.show", run_id=kept["run_id"]))
+    assert shown["status"] == "cancelled"
+
+
+def test_a_run_that_a_check_fails_is_kept_with_what_it_wrote(lakes):
+    res = checked_between_two_writes(lakes, {**TOLD, "level": "warn"}, TOLD)
+    refused(res, "CHECK_FAILED")
+    assert [warning.code for warning in res.warnings] == ["CHECK_WARNING"]
+    assert MARKER in json.dumps(res.to_dict()["report"]["verdicts"])  # here, and nowhere else
+    kept = the_first_write_alone(lakes)
+    assert (kept["status"], kept["error"]["code"]) == ("failed", "CHECK_FAILED")
+    checked = kept["steps"][2]
+    assert (checked["id"], checked["error"]) == ("s3", {"code": "CHECK_FAILED"})
+    found = {"type": "accepted_values", "violations": 3}
+    assert checked["findings"] == [
+        {"rule": 1, "level": "warn", **found},
+        {"rule": 2, "level": "error", **found},
+    ]
 
 
 # once the table has its new version: as the write lets the table go, as its own run is recorded,

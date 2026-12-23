@@ -6256,8 +6256,20 @@ recorded run.
   - **hashing:** md5, sha256;
   - **JSON:** `json_get`, `to_json`, `parse_json`;
   - **lists:** contains (`list_contains`), length (`len`), distinct (`list_distinct`), slice.
-- The language has no arithmetic operators (`+ - * /`); ticket 86 asks the owner whether its
-  `map` and `add` steps need them.
+- **Arithmetic: `+ - * /` and `-x`** *(owner, 2026-12-23: "Add arithmetic", asked by ticket 86)*,
+  and not `%`, `//` or `**`: the question named only these four. An `expect` rule has them too.
+  - **The types are DuckDB's:** `/` always gives a DOUBLE, `0.1` is an exact decimal, a date takes
+    a whole number of days, and text, booleans and lists are refused.
+  - **A stored contract keeps its meaning.** New text with a number of more digits than Python
+    keeps is refused; in a contract that was stored before, it is read as it was then, or every
+    write of its table would stop. For the same reason the calls stay DuckDB's own.
+  - **Nothing is another number in silence** *(calls, ticket 86)*. A division by zero is
+    `DIVISION_BY_ZERO`, whose hint is `safe_divide`, where DuckDB gives an infinite number or NaN.
+    An overflow is `NUMBER_OVERFLOW`, of a DOUBLE as of a whole number, a decimal or a date.
+    Neither names a value. A null operand gives null, whatever the others are.
+  - **Toft's own SQL raises them** with DuckDB's `error('...')`, and `Compiled.raises` lists
+    what it may raise, so `sql_error` keeps those words and no others: a query a person wrote can
+    raise any text, a row's value too.
 - **A lookup** is `lookup('vat_rate')`: the one value kept under that name, bound like a
   variable's. The name is a text literal, so a run's plan knows every lookup it reads. Only a
   pipeline's step may name one; a mapping's values are the `lookup` step's (ticket 86)
@@ -6277,15 +6289,51 @@ Every step is also a direct function.
 | Columns | `select`, `drop`, `rename`, `map`/`add` (expressions), `cast`, `reorder` |
 | Cleaning | `trim` (all text or named columns), `blank_to_null`, `fill_null`, `standardize_case`, `dedupe(keys, keep="first"\|"last", order_by)`, `drop_empty_rows` |
 | Rows | `filter(expr)`, `sort`, `limit`, `top_n(n, by, per=keys)`, `sample` |
-| Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, table or inline mapping, on_missing=error\|null)` |
+| Combining | `join(left, right, on, how=inner\|left\|full\|anti\|semi)`, `union(by_name=True)`, `lookup(column, mapping, on_missing=error\|null)`, or `lookup(input, table, column=..., key=..., value=...)` with a second input to look in |
 | Shape | `group_by(keys).agg(...)` with `rollup=True` / `cube=True` / `grouping_sets=[...]` and a `level` column, `pivot`, `unpivot`, `explode(list column)` |
 | Analytics | `window` with `row_number`, `rank`, `dense_rank`, `lag`/`lead`, `first`/`last`, cumulative `sum`/`count`/`min`/`max`/`product`, moving average; `ratio_to_total(col, per)`; `pct_change(col, order_by, per)`; geometric mean (`geomean`), compound growth (`cagr`) |
 | JSON | `json_flatten(col, prefix)`, `json_explode(col, path)` |
 | XML | `xml_get(col, path)`, `xml_explode(col, path, fields)`: parsed in Python with `defusedxml`; paths are an XPath subset (element steps, `//`, `@attr`, `text()`) |
-| Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
-| Checks | the ten rules (see "Quality rules"), each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
+| Escape hatch | `sql("select ... from input")`; inputs are visible as views by step id, and as `input`, or `input_1`, `input_2` when there are several; only one `SELECT` statement is allowed, using the old statement-type check (`toft.core.sql`) |
+| Checks | the rules of "Quality rules" but `relationship`, which reads another table, each `level="error"\|"warn"` (an error stops the run); they are compiled by `toft.core.rules` and run on the step's Parquet with the run's DuckDB, in the run's process (main or the pipeline's runtime), with no dataset call |
 | Slices and variables | `slice(name, from_=step or table, where=expr, columns=[...], offset=, length=, distinct=True)`: an operation that cuts rows and columns out of its input and **stores the result under `name`, not in the step chain**. One column gives a variable: a distinct list (the usual case, for example the customer ids touched today) or a scalar. Later steps use it as `filter("id in :ids")`, or `:ids` in a `sql` step. A list compiles to a subquery over its Parquet file, and a scalar to a bound parameter. Several columns give a temporary table, visible by `name` to later `sql`, `join` and `lookup` steps for the rest of the run. `var(name, value)` sets a constant. Any variable can be overridden with `p.run(name=value)` |
 | Writes | `write(table, mode=append\|overwrite\|merge, keys=...)` through `dataset.write`; `merge` is a Delta upsert by keys |
+
+**Settled when it was built *(ticket 86, calls)*.** The plugin's README has each step's args and an
+example.
+- **`rename` maps `{old: new}`,** all at once, so two columns may swap names.
+- **Every step keeps its input's order** unless it gives one of its own, and of rows that tie the
+  one that came in first is first. DuckDB keeps an order through a scan and a projection only, so
+  a join, a `dedupe` or a sort numbers the rows and puts them in order again. `sample` picks by a
+  hash of that number, as DuckDB's own samples differ from run to run on several threads.
+- **What DuckDB would settle by a cast is refused:** a join, a lookup or a union of a text with a
+  number, and a join of a whole number with a DOUBLE.
+- **A step gives the right value or an error, never another value.** Where columns of two types make
+  one, its type keeps the most places of any, and a number that does not fit fails the step:
+  DuckDB's own type for a DECIMAL(38,0) with a DECIMAL(10,2) rounds 19.99 to 20. A value given to
+  `fill_null` or to a lookup's mapping is one the column holds with all its digits. The `cast`
+  step reads the whole of a text: an offset is taken in UTC, and a text with more than a moment
+  in it, such as `PM`, is none. `steps/types.py` has these rules once.
+- **An input's id never hides another's place:** a step called `input_2` is refused as the first
+  input of a `sql` step, as the same query would read other rows there than in a direct function.
+- **A mapping has no order.** The document keeps its keys sorted, so `map` and `add` put new columns
+  in the order of their names, in a direct function too; `select` gives another.
+- **A name is never made twice or made up.** A step that would make two columns of one name, in any
+  case, is refused as the pipeline is saved where its columns are known. A column that is
+  calculated has a name somebody wrote (`COLUMN_NOT_NAMED`): DuckDB calls `status || 'x'` by its
+  text, and a PIVOT's columns by the rows' values, and names go to run history and to a lake.
+- **A lookup's null key gives null.** A key that is in the table twice fails, as one that is
+  missing does; neither error says the key.
+- **DuckDB reads a `sql` step's text when it runs.** Main saves a pipeline without DuckDB, so there
+  only a blank text is refused.
+- **A check hands its input's rows on.** A rule of level error that they break fails the step
+  (`CHECK_FAILED`), so no later step runs and none writes; a rule of level warn is a
+  `CHECK_WARNING`. A rule that can't be tested on them fails the step whatever its level: a check
+  has no table of its own to keep, as a contract has. Errors name a rule by its place and type.
+- **A dry run that cut a lookup's table warns of a missing key,** and gives null: the real run,
+  which reads the whole table, may have it.
+- **A join that makes more rows than both its inputs have** is a `ROWS_MULTIPLIED` warning: that
+  comes only of a key that is in each of them more than once.
 
 ### Execution
 
@@ -6345,8 +6393,8 @@ Every step is also a direct function.
     - **A query runs on a thread of its own,** so Ctrl-C stops it within a second, however often
       it is pressed (`toft.core.sql.Stoppable`). dataset's queries (`fetch_*(sql=)`, a write's
       contract, `check`, `stats`, `reconcile`) run the same way.
-    - **A refused write in a dry run is a finding.** The steps after it still run, on the rows
-      the write was given: a failed contract, a level (`CLASSIFICATION_BLOCKED`), other columns
+    - **A refused write in a dry run is a finding,** and so is a check that rows break. The steps
+      after it still run, on the rows the write was given: a failed contract, a level (`CLASSIFICATION_BLOCKED`), other columns
       (`SCHEMA_MISMATCH`) or a lake that isn't there changed nothing, whichever it is. The dry
       run ends as failed. A step of another kind that fails has no rows to go on with, so the
       run stops there.
@@ -6354,8 +6402,8 @@ Every step is also a direct function.
       cap is named in a `FIRST_ROWS_ONLY` warning, and `first_rows` stands beside each step and
       each verdict on its rows: a contract with `row_count` fails on 1,000 rows of 3,000.
     - **The report's rows stand apart.** `steps` and `writes` hold no row and no rule's own
-      text, so run history may keep them; a dry run's `samples` and each contract's `verdicts`
-      hold rows, and it never does.
+      text, so run history may keep them; a dry run's `samples` and the `verdicts` of each check
+      and contract hold rows, and it never does.
     - **A write that fails after its commit was written.** `dataset.write` then answers
       `partial`, with the table, the version and the rows; the report and the error list it as
       committed, and the run stops.
@@ -6506,7 +6554,7 @@ can, otherwise in their own runtime.
 - **An op and an operation may share a name** (`rename`): called with a param that only the
   operation has, or with nothing when that needs nothing, it is the operation, and else the op.
 - **A check's findings are `Rows`,** as `dataset.check` gives its verdicts. A `relationship` rule
-  is refused: there is no lake to find its other table in.
+  is refused, in a pipeline too *(ticket 86)*: a step sees no table but its input.
 - **Its DuckDB takes the session's `PipelineConfig`,** which the session gives the plugin's face
   (`Facade.module_config`).
 

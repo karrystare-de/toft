@@ -21,8 +21,9 @@ from itertools import takewhile
 from typing import Any
 
 from toft.core.config import Config
-from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, help_lines, parameters
+from toft_pipeline._common import bad_args
 from toft_pipeline.ops import STEP_ID, Op
 from toft_pipeline.validation import takes
 
@@ -81,7 +82,7 @@ def read_call(
     if late:
         if op.max_inputs is not None and len(inputs) >= op.max_inputs:
             refuse_count(op, len(inputs) + late, on)
-        raise bad_call(
+        raise bad_args(
             "a table or a handle comes after an arg, or is one",
             f"Give it first: {usage(op, on)}.",
         )
@@ -91,13 +92,13 @@ def read_call(
         inputs, rest = (*inputs, rest[0]), rest[1:]
     if len(rest) > len(names):
         most = f"{len(names)} arg{'s' if len(names) > 1 else ''} at most" if names else "no args"
-        raise bad_call(
+        raise bad_args(
             f"it takes {most}, and was given {len(rest)}", f"Call it so: {usage(op, on)}."
         )
     args = dict(zip(names, rest, strict=False))
     twice = sorted(args.keys() & named.keys())
     if twice:
-        raise bad_call(f"`{twice[0]}` was given twice", f"Give it once: {usage(op, on)}.")
+        raise bad_args(f"`{twice[0]}` was given twice", f"Give it once: {usage(op, on)}.")
     args |= named
     name = args.pop(STEP_ID, None)
     return OpCall(inputs, {key: _as_json(value) for key, value in args.items()}, name)
@@ -126,7 +127,7 @@ def refuse_count(op: Op, count: int, on: WorksOn | None) -> None:
     """Refuse a call that gives `op` a number of inputs it does not take."""
     most = op.max_inputs
     if count < op.min_inputs or (most is not None and count > most):
-        raise bad_call(
+        raise bad_args(
             f"it takes {takes(op)}, and was given {count}", f"Call it so: {usage(op, on)}."
         )
 
@@ -165,10 +166,6 @@ def usage(op: Op, on: WorksOn | None) -> str:
         rows = [f"{on.holds}_1", f"{on.holds}_2", "..."]
     args = [f.name if f.required else f"{f.name}=..." for f in _args(op)]
     return f"{op.name}({', '.join([*rows, *args])})"
-
-
-def bad_call(what: str, hint: str) -> HandlerError:
-    return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", what, hint)
 
 
 @contextmanager
