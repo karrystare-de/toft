@@ -4,21 +4,23 @@ step fails."""
 
 from __future__ import annotations
 
-import json
+import itertools
 import os
-import subprocess
-import sys
+import signal
 import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.testing import ctrl_c
+from toft_pipeline.catalog import PipelineCatalog
 
 from .conftest import ok, real_session, refused
-from .running import Look, chain, lake_files, run
-from .test_runner_failures import KILLED, scope_folders
+from .running import Look, Numbers, chain, ids, lake_files, run
+from .test_runner_failures import run_and_be_killed, scope_folders
 
 LAKE = ("lake", {"table": "sales.orders"})
 BROKEN = ("raw", {"sql": "SELECT nope FROM {0}"})
@@ -41,6 +43,16 @@ def linked(s: Any, table: str) -> list[str]:
 def held_by(s: Any, kept: dict[str, Any]) -> str:
     """The token of the session a run was in."""
     return ok(s.dispatch("runs.show", run_id=kept["run_id"]))["session_id"]
+
+
+def finish_dead_sessions(s: Any) -> list[Issue]:
+    """Finish the sessions of killed processes: what that warns of."""
+    warned: list[Issue] = []
+    for held in ok(s.dispatch("sessions.list"))["sessions"]:
+        if held["pid"] != os.getpid():
+            done = s.dispatch("sessions.finish", token=held["token"]).raise_for_error()
+            warned += done.warnings
+    return warned
 
 
 def test_a_run_is_kept_with_what_its_steps_did_and_wrote(lakes):
@@ -140,10 +152,7 @@ def test_a_run_that_is_going_shows_what_it_did_so_far(lakes):
 
 
 def test_a_run_whose_process_is_killed_is_ended_once_as_its_session_is_finished(lakes):
-    document = chain(LAKE, write("sales.a"), ("look", {}), write("sales.b"))
-    argv = [sys.executable, "-c", KILLED, str(Path(__file__).parent), json.dumps(document)]
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=180)
-    assert done.returncode == 9, done.stderr
+    run_and_be_killed(chain(LAKE, write("sales.a"), ("look", {}), write("sales.b")))
     # nobody takes it for one that is running, though nothing has ended it yet
     (kept,) = past(lakes)
     assert (kept["status"], kept["finished_at"]) == ("interrupted", None)
@@ -151,13 +160,59 @@ def test_a_run_whose_process_is_killed_is_ended_once_as_its_session_is_finished(
     assert [w["table"] for w in kept["writes"]] == ["sales.a"]
     assert linked(lakes, "sales.a") == [f"run:{kept['run_id']}"]
     with real_session() as s:
-        for held in ok(s.dispatch("sessions.list"))["sessions"]:
-            if held["pid"] != os.getpid():
-                ok(s.dispatch("sessions.finish", token=held["token"]))
+        assert finish_dead_sessions(s) == []
         (ended,) = past(s)
         assert ended == {**kept, "finished_at": ended["finished_at"]} and ended["finished_at"]
         refused(s.dispatch("sessions.finish", token=held_by(s, kept)), "SESSION_NOT_OPEN")
     assert past(lakes) == [ended]  # nothing ends it again
+
+
+def test_one_killed_as_it_is_planned_is_a_run_too(lakes):
+    """Its plan asks about each table, which takes its time. The list must not go on showing the
+    success before it."""
+    before = run(lakes, ("numbers", {"n": 3}), write("sales.a"))
+    ok(before)
+    run_and_be_killed(chain(("numbers", {"n": 3}), write("sales.a")), "plan")
+    newest, first = past(lakes)
+    assert first["run_id"] == before.run_id != newest["run_id"]
+    assert (newest["status"], newest["steps"], newest["finished_at"]) == ("interrupted", [], None)
+    assert ok(lakes.dispatch("pipeline.list"))["pipelines"][0]["last_status"] == "interrupted"
+    with real_session() as s:
+        assert finish_dead_sessions(s) == []
+        assert past(s)[0]["status"] == "interrupted" and past(s)[0]["finished_at"]
+
+
+def test_one_killed_before_its_pipeline_was_known_is_said_and_is_in_history_alone(lakes):
+    """Nothing knew which pipeline it was: what finishes its session says so."""
+    run_and_be_killed(chain(LAKE, write("sales.a")), "load")
+    with real_session() as s:
+        (warning,) = finish_dead_sessions(s)
+        (left,) = [
+            r["run_id"]
+            for r in ok(s.dispatch("runs.list", operation="pipeline.run"))["runs"]
+            if r["status"] == "interrupted"
+        ]
+        assert warning.code == "RUN_NOT_INDEXED" and left in warning.message
+        assert f"toft runs show {left}" in warning.hint
+        assert past(s) == []
+
+
+def test_a_dry_run_that_is_killed_is_no_run_and_nothing_is_said_of_it(lakes):
+    run_and_be_killed(chain(LAKE, ("look", {})), "look", "dry")
+    with real_session() as s:
+        assert finish_dead_sessions(s) == [] and past(s) == []
+
+
+def test_one_stopped_as_it_is_planned_is_kept(lakes, monkeypatch):
+    def stopped(params: Any, ask: Any) -> None:
+        signal.raise_signal(signal.SIGINT)
+
+    ok(lakes.dispatch("pipeline.save", document=chain(("numbers", {"n": 3}), write("sales.a"))))
+    monkeypatch.setattr(Numbers, "planned_classification", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        lakes.dispatch("pipeline.run", name="p")
+    (kept,) = past(lakes)
+    assert (kept["status"], kept["steps"]) == ("cancelled", []) and kept["finished_at"]
 
 
 def test_two_runs_of_one_pipeline_at_once_are_two(lakes):
@@ -195,9 +250,6 @@ def test_only_toft_ends_a_run(lakes):
 
 
 def test_an_index_that_can_t_be_written_is_a_warning_and_stops_no_step(lakes, monkeypatch):
-    from toft.core.errors import ErrorCategory, HandlerError
-    from toft_pipeline.catalog import PipelineCatalog
-
     def full(*args: Any, **kwargs: Any) -> None:
         raise HandlerError(ErrorCategory.EXTERNAL, "CATALOG_BUSY", "it is in use", "Wait.")
 
@@ -209,6 +261,26 @@ def test_an_index_that_can_t_be_written_is_a_warning_and_stops_no_step(lakes, mo
     assert [w.code for w in res.warnings] == ["STEPS_NOT_KEPT"]  # once, not once a step
     (kept,) = past(lakes)
     assert (kept["status"], kept["steps"]) == ("success", [])
+
+
+def test_a_start_that_can_t_be_written_is_a_warning_and_the_run_is_kept_all_the_same(
+    lakes, monkeypatch
+):
+    ok(lakes.dispatch("pipeline.save", document=chain(LAKE, write("sales.a"))))
+    real, tries = PipelineCatalog.start_run, itertools.count()
+
+    def busy(self: Any, *given: Any) -> None:
+        if next(tries) == 0:
+            raise HandlerError(ErrorCategory.EXTERNAL, "CATALOG_BUSY", "it is in use", "Wait.")
+        real(self, *given)
+
+    monkeypatch.setattr(PipelineCatalog, "start_run", busy)
+    res = lakes.dispatch("pipeline.run", name="p")
+    assert res.status == "success" and [w.code for w in res.warnings] == ["START_NOT_RECORDED"]
+    assert ids(lakes, "sales.a") == list(range(6))
+    (kept,) = past(lakes)
+    assert (kept["run_id"], kept["status"]) == (res.run_id, "success")
+    assert [step["id"] for step in kept["steps"]] == ["s1", "s2"]
 
 
 def test_a_run_from_before_the_index_held_steps_is_still_shown(s, tmp_path):

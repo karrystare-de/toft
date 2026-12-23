@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import functools
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from toft.contracts import Issue
@@ -25,6 +26,7 @@ from toft.runs import presets
 from toft.runs.again import Rerun
 from toft.runs.catalog import (
     RUNNING,
+    LeftRun,
     RunCatalog,
     RunHistory,
     RunRow,
@@ -177,27 +179,29 @@ class SessionFinished(Handler):
             return Outcome(report={"session": p.session, "interrupted": 0})
         with cat:
             ended = end_session(cat, p.session, utc_now(), p.keep)
-        told = [self._tell(run, operation) for run, operation in ended]  # the catalog is closed
         return Outcome(
             report={"session": p.session, "interrupted": len(ended)},
-            warnings=[why for why in told if why is not None],
+            warnings=[why for run in ended for why in self._tell(run)],  # the catalog is closed
         )
 
-    def _tell(self, run: str, operation: str) -> Issue | None:
-        """Have the operation that `operation` ends with write that `run` was interrupted: its
-        own process was gone before it could. A problem doing so, as a warning."""
-        cls = self._operations.get(operation)  # none: its plugin is not installed now
-        if cls is None or cls.ends_with is None:
-            return None
-        done = self.context.dispatch(cls.ends_with, check=False, run=run, status="interrupted")
+    def _tell(self, run: LeftRun) -> Sequence[Issue]:
+        """Have the operation that a run's own ends with write that it was interrupted: its
+        process was gone before it could. What that warns of, or a problem doing so, as
+        warnings. A dry run has no end to write (`Planner.at_end`)."""
+        cls = self._operations.get(run.operation)  # none: its plugin is not installed now
+        if cls is None or cls.ends_with is None or run.dry_run:
+            return ()
+        done = self.context.dispatch(cls.ends_with, check=False, run=run.id, status="interrupted")
         if done.ok:
-            return None
+            return done.warnings
         why = ", ".join(dict.fromkeys(e.code for e in done.errors))
-        return Issue(
-            "END_NOT_RECORDED",
-            f"{cls.ends_with} did not write that run {run} was interrupted ({why})",
-            f"Run history has it: toft runs show {run}. `toft doctor` looks at the tenant's "
-            "catalogs.",
+        return (
+            Issue(
+                "END_NOT_RECORDED",
+                f"{cls.ends_with} did not write that run {run.id} was interrupted ({why})",
+                f"Run history has it: toft runs show {run.id}. `toft doctor` looks at the "
+                "tenant's catalogs.",
+            ),
         )
 
     @functools.cached_property

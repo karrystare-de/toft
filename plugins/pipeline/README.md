@@ -17,7 +17,7 @@ Plugin `toft-pipeline` (import `toft_pipeline`), module `pipeline`.
 | `pipeline.diff` | main | S0 | Compare two revisions of a pipeline: what changed in its document from A to B. |
 | `pipeline.list` | main | S0 | List the pipelines by name, each with its latest revision and its last run. |
 | `pipeline.load` | main | S0 | Load a pipeline's document, the latest or another revision, once it is fit to run. |
-| `pipeline.record_run` | main | S0 | Write in the run index how a run ended, once. |
+| `pipeline.record_run` | main | S0 | Write in the run index that a run began, or how it ended, once. |
 | `pipeline.rename` | main | S1 | Give a pipeline another name; its revisions, runs, tags and links stay with it. |
 | `pipeline.run` | main | S1 | Run a saved pipeline: each step in order, as one recorded run. |
 | `pipeline.runs` | main | S0 | List a pipeline's real runs, the newest first, each with what its steps did and wrote. |
@@ -354,14 +354,18 @@ the revision, how each ended, what each step did and what was written. A listing
 pipeline's last run.
 
 - **Each real run is there once,** however it ends: one that its plan refused, one that fails at
-  its first step, one that is stopped. One that is going shows the steps it did so far. One whose
-  process was killed is `interrupted`.
+  its first step, one that is stopped. It is there as soon as toft has read the document, before
+  it looks at a table. One that is going shows the steps it did so far. One whose process was
+  killed is `interrupted`.
+- **One stopped or killed before that** is in run history alone (`toft runs list --operation
+  pipeline.run`): toft did not know yet which pipeline it was, and it did nothing. What finishes
+  the session of a killed one warns of it (`RUN_NOT_INDEXED`).
 - **A dry run is not there.** Run history has it, with `dry_run` true. Nor is a call with a
   mistyped name, revision or variable, which is no run of the pipeline.
 - **Each lake table it wrote is linked to the run** (`produced_by`), as soon as it is written: so
   the link is there when a later step fails (`toft artifacts related TABLE`).
-- **What can't be written of this** is a warning (`STEPS_NOT_KEPT`, `RUN_NOT_LINKED`,
-  `END_NOT_RECORDED`), and the run goes on.
+- **What can't be written of this** is a warning (`START_NOT_RECORDED`, `STEPS_NOT_KEPT`,
+  `RUN_NOT_LINKED`, `END_NOT_RECORDED`), and the run goes on.
 
 This document reads `sales.orders`, keeps its big orders since a day, and replaces `sales.big`
 with them:

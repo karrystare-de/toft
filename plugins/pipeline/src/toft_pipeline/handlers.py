@@ -3,8 +3,9 @@
 `pipeline.run` is planned as a job is (`Handler.planned_in_main`): its plan reads the document
 and names each call its steps will make, so what an explain shows is all it can do, and what
 refuses one of them refuses the run before it reads a row (`toft_pipeline.plan`). It then runs the
-steps (`toft_pipeline.runner`). A real run has a row in the run index from its start, which
-`pipeline.record_run` ends once, however the run ends; a dry run has none.
+steps (`toft_pipeline.runner`). A real run has a row in the run index as soon as its plan knows
+which revision it is, before it asks about a table: `pipeline.record_run` writes it, and ends it
+once, however the run ends. A dry run has none.
 
 A save, a rename and a real run name the pipeline's artifact on their run, which `@last` reads.
 Ported from debox dc3289409f21, `debox.pipelines.handlers`."""
@@ -21,7 +22,7 @@ from toft.core.search import check_limit
 from toft.dispatch import Handler, HandlerContext, Outcome, Planner, Request
 from toft.dispatch.dispatcher import refuse_unless_caller
 from toft_pipeline import report
-from toft_pipeline.catalog import PipelineCatalog
+from toft_pipeline.catalog import RUNNING, PipelineCatalog
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.params import (
     DiffParams,
@@ -33,7 +34,7 @@ from toft_pipeline.params import (
     SaveParams,
     ShowParams,
 )
-from toft_pipeline.plan import Asked, Ready, asked, plan_steps, produced_by, ready
+from toft_pipeline.plan import Ready, asked, plan_steps, produced_by, ready
 from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SavedPipelines, ignored
 
@@ -236,7 +237,6 @@ class Run(PipelineHandler):
             return dataclasses.replace(done, report={**revision, **done.report})
         assert what.id is not None  # the params run a document only with dry_run
         kept = _Kept(self.context, request.run_id, run)
-        kept.start(what)
         done = run_pipeline(self.context, request, run, step_done=kept.step_done)
         return dataclasses.replace(
             done, report={**revision, **done.report}, artifacts=(what.id, *done.artifacts)
@@ -249,15 +249,10 @@ class _Kept:
     fails. Nothing it can't keep stops the run: that is a warning."""
 
     def __init__(self, context: HandlerContext, run_id: str, run: Ready) -> None:
-        self.context, self.run_id = context, run_id
+        self.context, self.run_id, self.asked = context, run_id, run.asked
         self.tables = {step.id: step.lake_table for step in run.steps}
         self.linked: set[str] = set()
         self.behind = False  # whether it has said that the index can't be written
-
-    def start(self, what: Asked) -> None:
-        assert what.id is not None and what.rev is not None
-        with self._catalog() as catalog:
-            catalog.start_run(self.run_id, what.id, what.rev)
 
     def step_done(
         self, steps: Sequence[report.StepLine], writes: Sequence[report.Write]
@@ -271,8 +266,12 @@ class _Kept:
         for line in lines:
             del line["columns"]  # a wide table's are most of it, and its lake has them
         try:
-            with self._catalog() as catalog:
-                catalog.run_went_on(self.run_id, lines, [write.to_dict() for write in writes])
+            with PipelineCatalog.for_tenant(self.context.tenant) as catalog:
+                wrote = [write.to_dict() for write in writes]
+                if not catalog.run_went_on(self.run_id, lines, wrote):  # its start was not written
+                    assert self.asked.id is not None and self.asked.rev is not None
+                    catalog.start_run(self.run_id, self.asked.id, self.asked.rev)
+                    catalog.run_went_on(self.run_id, lines, wrote)
         except HandlerError as exc:
             if self.behind:
                 return ()
@@ -301,15 +300,14 @@ class _Kept:
             ),
         )
 
-    def _catalog(self) -> PipelineCatalog:
-        return PipelineCatalog.for_tenant(self.context.tenant)
-
 
 class RecordRun(PipelineHandler):
-    """Write in the run index how a run ended, once.
+    """Write in the run index that a run began, or how it ended, once.
 
-    The Dispatcher runs it as each real run ends; the runs module, for one whose process was
-    killed. A run that its plan refused has no row yet, so it gets one here."""
+    The Dispatcher runs it as each real run is known to be one, and as it ends; the runs module,
+    for one whose process was killed. A run whose start could not be written gets its row as it
+    ends. Of one that was killed before anything knew its pipeline there is nothing to write,
+    which is a warning."""
 
     name = RECORD_RUN
     params_cls = RecordRunParams
@@ -329,8 +327,23 @@ class RecordRun(PipelineHandler):
         with PipelineCatalog.for_tenant(self.context.tenant) as catalog:
             if p.pipeline is not None and p.rev is not None:
                 catalog.start_run(p.run, p.pipeline, p.rev)
+            if p.status == RUNNING:
+                return Outcome(report={"run": p.run, "recorded": True})
             ended = catalog.end_run(p.run, p.status, _ended_by(request.value))
-        return Outcome(report={"run": p.run, "recorded": ended})
+            known = ended or catalog.run(p.run) is not None
+        return Outcome(
+            report={"run": p.run, "recorded": ended}, warnings=() if known else (_unknown(p.run),)
+        )
+
+
+def _unknown(run: str) -> Issue:
+    return Issue(
+        "RUN_NOT_INDEXED",
+        f"run {run} of a pipeline ended before toft knew which pipeline it was: `toft pipeline "
+        "runs` does not list it",
+        f"Run history has it, with the name it was called with: toft runs show {run}. It wrote "
+        "nothing.",
+    )
 
 
 def _ended_by(result: Any) -> Mapping[str, Any] | None:

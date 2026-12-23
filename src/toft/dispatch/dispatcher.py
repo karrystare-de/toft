@@ -29,7 +29,8 @@
 - An operation in main may be `planned_in_main`: its call is planned first, as a job's is, and
   its handler then runs in a temp scope of its own and is held to that plan (`_Frame.bounds`,
   the same `Grants` a ticket gives). When the plan said so (`Planner.at_end`), the operation it
-  `ends_with` is run once as the call ends, whatever ended it.
+  `ends_with` is run there and then, with the status `running`, and once more as the call ends,
+  whatever ended it.
 - Cursors (fetch_many): a call that leaves a cursor open is one run, `running` until the
   cursor closes; its id is the run's. `next_batch` and `close_cursor` go to the executor
   inside that run (its log, its secrets, its effects' parent) and are no runs of their own;
@@ -70,6 +71,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import logging
 import math
 import queue
@@ -141,6 +143,7 @@ logger = logging.getLogger("toft.dispatch")
 MAX_DEPTH = 8  # child dispatch nesting; deeper means a cycle
 SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
 RUNS_IN: tuple[str, ...] = get_args(RunsIn)
+RUNNING = "running"  # the status of a call that has not ended, for the operation it ends with
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
 RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
@@ -978,6 +981,8 @@ class Dispatcher:
         run_id, operation = request.run_id, request.operation
         notes: list[Issue] = []  # what went wrong around the call, though not in it
         ending = Ending()  # what its plan says its end is told, when it says so
+        if cls.ends_with is not None:
+            ending.begin = functools.partial(self._begin, cls, request, ending, notes)
         try:
             run = interruptible(self._run) if at_once else self._run
             outcome = run(cls, request, notes, ending)
@@ -998,7 +1003,26 @@ class Dispatcher:
             raise
         if notes:
             result = dataclasses.replace(result, warnings=(*result.warnings, *notes))
-        return _noted(result, self._end(cls, request, ending, result))
+        return _noted(result, *self._end(cls, request, ending, result))
+
+    def _begin(
+        self, cls: type[Handler], request: Request, ending: Ending, notes: list[Issue]
+    ) -> None:
+        """Tell the operation `cls` ends with that the call began, as its plan says what that is
+        told (`Planner.at_end`): from here on a call whose process is killed is known to it. A
+        problem doing so is one of the call's `notes`, and the call goes on: its end is written
+        all the same."""
+        done = self._tell(cls, request, ending, RUNNING, None)
+        notes.extend(done.warnings)
+        if not done.ok:
+            notes.append(
+                Issue(
+                    "START_NOT_RECORDED",
+                    f"{cls.ends_with} did not write that {cls.name} began ({_codes(done)})",
+                    f"The call goes on, and its end is written as any other's. Its own record is "
+                    f"there: toft runs show {request.run_id}.",
+                )
+            )
 
     def _end(
         self,
@@ -1006,36 +1030,44 @@ class Dispatcher:
         request: Request,
         ending: Ending,
         result: ExecutionResult | None,
-    ) -> Issue | None:
-        """Run the operation `cls` ends with, once, when the call's plan said to: with what it
-        gave, the run, how it ended (`result`; None: it was stopped) and the result as JSON,
-        its texts redacted with the call's secrets. A problem doing so, as a warning: the call
-        did what it did. Ctrl-C waits for it (`_dispatch` finishes)."""
+    ) -> Sequence[Issue]:
+        """Tell the operation `cls` ends with how the call ended, once, when its plan said to:
+        with `result` as JSON, its texts redacted with the call's secrets (None: it was stopped).
+        A problem doing so, as a warning: the call did what it did."""
         if cls.ends_with is None or ending.params is None:
-            return None
-        frame = self._frame.get()
-        secrets = frame.secrets if frame is not None else frozenset()
+            return ()
         given, status = None, "cancelled"
         if result is not None:
+            frame = self._frame.get()
+            secrets = frame.secrets if frame is not None else frozenset()
             given = _plain(result.to_dict(), Scrubber(secrets).scrub)
             status = result.status.value
-        done = self._dispatch(
+        done = self._tell(cls, request, ending, status, given)
+        if done.ok:
+            return done.warnings
+        return (
+            Issue(
+                "END_NOT_RECORDED",
+                f"{cls.name} ran, but {cls.ends_with} did not write how it ended ({_codes(done)})",
+                f"What the run did stands, and so does its own record: toft runs show "
+                f"{request.run_id}. `toft doctor` looks at the tenant's catalogs.",
+            ),
+        )
+
+    def _tell(
+        self, cls: type[Handler], request: Request, ending: Ending, status: str, value: Any
+    ) -> ExecutionResult:
+        """Run the operation `cls` ends with: what the call's plan gave for it, the run, its
+        `status` and a value. Ctrl-C waits for it (`_dispatch` finishes)."""
+        assert cls.ends_with is not None and ending.params is not None
+        return self._dispatch(
             cls.ends_with,
-            given,
+            value,
             caller=cls.module,
             parent_run_id=request.run_id,
             from_cli=False,
             raw={**ending.params, "run": request.run_id, "status": status},
             at_once=False,
-        )
-        if done.ok:
-            return None
-        why = ", ".join(dict.fromkeys(e.code for e in done.errors))
-        return Issue(
-            "END_NOT_RECORDED",
-            f"{cls.name} ran, but {cls.ends_with} did not write how it ended ({why})",
-            f"What the run did stands, and so does its own record: toft runs show "
-            f"{request.run_id}. `toft doctor` looks at the tenant's catalogs.",
         )
 
     def _run_planned(
@@ -1057,12 +1089,19 @@ class Dispatcher:
         with own_temp(context, request) as temp:
             folder = str(temp.folder.placed().folder)
             bounds = Grants.from_plan(plan, cls.name, request.caller, folder)
-            frame = self._frame.get()
-            assert frame is not None  # `_dispatch` runs every call in one
-            with self._in(cls.module, dataclasses.replace(frame, bounds=bounds)):
-                outcome = handler.handle(dataclasses.replace(request, planned=bounds.planned))
+            outcome = self._held_to(bounds, handler, request)
         notes.extend(temp.left)
         return outcome
+
+    @finishes  # so that Ctrl-C leaves no frame of a call that is over, which would hold the next
+    def _held_to(self, bounds: Grants, handler: Handler, request: Request) -> Outcome:
+        """Run `handler` with nothing granted but what `bounds` names. Ctrl-C stops the handler
+        at once, and waits for the rest."""
+        frame = self._frame.get()
+        assert frame is not None  # `_dispatch` runs every call in one
+        with self._in(handler.module, dataclasses.replace(frame, bounds=bounds)):
+            planned = dataclasses.replace(request, planned=bounds.planned)
+            return interruptible(handler.handle)(planned)
 
     def _run(
         self, cls: type[Handler], request: Request, notes: list[Issue], ending: Ending
@@ -1720,9 +1759,15 @@ def _cursor_in_child(cls: type[Handler]) -> HandlerError:
     )
 
 
-def _noted(result: ExecutionResult, note: Issue | None) -> ExecutionResult:
-    """`result` with `note` (a problem recording its run) added to its warnings."""
-    return dataclasses.replace(result, warnings=(*result.warnings, note)) if note else result
+def _noted(result: ExecutionResult, *notes: Issue | None) -> ExecutionResult:
+    """`result` with `notes` (each a problem recording its run) added to its warnings."""
+    found = [note for note in notes if note is not None]
+    return dataclasses.replace(result, warnings=(*result.warnings, *found)) if found else result
+
+
+def _codes(failed: ExecutionResult) -> str:
+    """The code of each of its errors, once: what a warning says of it."""
+    return ", ".join(dict.fromkeys(error.code for error in failed.errors))
 
 
 def _granted(
