@@ -122,8 +122,14 @@ class Family(StrEnum):
 
 _FAMILY_PREFIXES = (
     ("bool", Family.BOOLEAN),
+    ("interval", None),  # and not the integer it begins like
     ("int", Family.INTEGER),
     ("uint", Family.INTEGER),
+    ("ubigint", Family.INTEGER),
+    ("usmallint", Family.INTEGER),
+    ("utinyint", Family.INTEGER),
+    ("hugeint", Family.INTEGER),
+    ("uhugeint", Family.INTEGER),
     ("bigint", Family.INTEGER),
     ("smallint", Family.INTEGER),
     ("tinyint", Family.INTEGER),
@@ -157,8 +163,11 @@ _UNIT_HINT = "Ages look like 7d, 12h, 30m or 90s (at most 5 digits: write 604800
 
 
 def family(type_name: Any) -> Family | None:
-    """A column type's family (`DECIMAL(12,2)` is decimal), None when it has none."""
+    """A column type's family (`DECIMAL(12,2)` is decimal), None when it has none, as a list
+    (`BIGINT[]`) and an interval have."""
     t = str(type_name or "").lower()
+    if t.endswith("]"):
+        return None
     for prefix, fam in _FAMILY_PREFIXES:
         if t.startswith(prefix):
             return fam

@@ -192,6 +192,9 @@ def test_an_unknown_function_names_the_allowed_ones():
 def test_family_names_a_type_s_family_or_none():
     assert family("DECIMAL(12,2)") is Family.DECIMAL and family("VARCHAR") is Family.STRING
     assert family(None) is None and family("STRUCT") is None
+    for whole in ("BIGINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "HUGEINT", "UHUGEINT"):
+        assert family(whole) is Family.INTEGER
+    assert family("INTERVAL") is None and family("BIGINT[]") is None and family("DATE[3]") is None
     assert "integer" in Family and "other" not in Family
 
 
