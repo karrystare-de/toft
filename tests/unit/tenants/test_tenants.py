@@ -253,16 +253,27 @@ def test_archive_and_unarchive_set_the_status_and_say_when_nothing_changed(tenan
     assert stored(toft_home())["acme"]["status"] == "active"
 
 
+def test_archiving_says_that_the_secrets_stay_in_the_keyring(tenants, create):
+    create("acme")
+    (warned,) = tenants.dispatch("tenant.archive", name="acme").raise_for_error().warnings
+    assert warned.code == "SECRETS_STAY" and "OS keyring" in warned.message
+    assert "toft --tenant acme vault archive PROFILE" in warned.hint
+    assert tenants.dispatch("tenant.archive", name="acme").warnings == ()  # it was done before
+    assert tenants.dispatch("tenant.unarchive", name="acme").warnings == ()
+
+
 def test_the_tenant_commands_are_a_managing_module():
     assert MODULE in modules.MANAGING and MODULE.name == "tenant"
     ops = {h.name: h for h in MODULE.handlers}
-    assert set(ops) == {f"tenant.{op}" for op in ("create", "list", "show", "archive", "unarchive")}
     assert {n: h.safety_tier for n, h in ops.items()} == {
         "tenant.create": "S1",
         "tenant.list": "S0",
         "tenant.show": "S0",
         "tenant.archive": "S1",
         "tenant.unarchive": "S1",
+        "tenant.settings": "S0",
+        "tenant.set_promote_words": "S1",
+        "tenant.undo_settings": "S1",
     }
     assert all(h.__doc__.splitlines()[0].endswith(".") for h in ops.values())  # their help
 

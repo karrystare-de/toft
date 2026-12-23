@@ -1,16 +1,21 @@
 """The tenant commands: the only operations without a tenant context. They run on a
 Dispatcher with no tenant (`needs_tenant = False`) and are refused on a tenant's, so a session
-in one tenant cannot see, archive or make another."""
+in one tenant cannot see, archive or make another. Only a tenant's own settings can be read and
+changed in its session too: the console does it there, so that no other level's session ever
+holds a tenant's promote words."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
 from toft.dispatch import Handler, HandlerContext, Outcome, Request
-from toft.tenants import service
+from toft.tenants import service, settings
+
+SECRETS_STAY = "SECRETS_STAY"  # what archiving warns of
 
 _NAME = {"help": "The tenant's name.", "positional": True, "complete": "tenant"}
 
@@ -30,6 +35,41 @@ class CreateParams(Params):
     )
     display_name: str | None = field(
         default=None, metadata={"help": "A name to show for it, such as `Acme Corp`."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class SetPromoteWordsParams(NameParams):
+    words: list[str] = field(
+        metadata={
+            "help": "The words, names and codes that give the tenant away, in place of the list "
+            'there is: one each, quoted when it has a space ("Acme Retail"); - reads one a line '
+            "from stdin, and '[]' clears the list.",
+            "positional": True,
+            "unrecorded": True,  # run history says how many there were, never one of them
+            "piped": True,
+        }
+    )
+    base: int | None = field(
+        default=None,
+        metadata={
+            "help": "The `edit` of the list yours was made from (tenant settings gives it): "
+            "refused when the list was changed since. Left out: replaces whatever is there."
+        },
+    )
+    dry_run: bool = field(
+        default=False, metadata={"help": "Only say how many words would come and go."}
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class UndoSettingsParams(NameParams):
+    run_id: str = field(
+        metadata={
+            "help": "The run that made the last change: its whole id (`undo` in tenant settings, "
+            "or in the change's report).",
+            "positional": True,
+        }
     )
 
 
@@ -67,6 +107,7 @@ class ListTenants(_TenantHandler):
     name = "tenant.list"
     params_cls = Params
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome(report={"tenants": service.list_tenants(toft_home())})
@@ -77,19 +118,34 @@ class Show(_TenantHandler):
 
     name = "tenant.show"
     safety_tier = "S0"
+    reads_only = True
 
     def on_handle(self, request: Request) -> Outcome:
         return Outcome(report=service.show(toft_home(), request.params.name))
 
 
 class Archive(_TenantHandler):
-    """Archive a tenant: sessions opened in it from now on can read but not change it."""
+    """Archive a tenant: sessions opened in it from now on can read but not change it.
+
+    What still runs in it runs to its end: `toft --tenant NAME runs list --status running` shows
+    it. The secrets of its profiles stay in the OS keyring."""
 
     name = "tenant.archive"
     safety_tier = "S1"
 
     def on_handle(self, request: Request) -> Outcome:
-        return Outcome(report=service.set_archived(toft_home(), request.params.name, True))
+        name = request.params.name
+        report = service.set_archived(toft_home(), name, True)
+        return Outcome(report=report, warnings=() if report["already"] else (_secrets_stay(name),))
+
+
+def _secrets_stay(name: str) -> Issue:
+    return Issue(
+        SECRETS_STAY,
+        f"the secrets of {name}'s profiles, if it has any, stay in the OS keyring",
+        f"When you are done with them for good: toft tenant unarchive {name}, archive each profile "
+        f"(toft --tenant {name} vault archive PROFILE), then archive {name} again.",
+    )
 
 
 class Unarchive(_TenantHandler):
@@ -102,4 +158,93 @@ class Unarchive(_TenantHandler):
         return Outcome(report=service.set_archived(toft_home(), request.params.name, False))
 
 
-HANDLERS = (Create, ListTenants, Show, Archive, Unarchive)
+class _SettingsHandler(_TenantHandler):
+    """An operation on one tenant's settings: on a Dispatcher with no tenant, and in that
+    tenant's own session, which reaches no other tenant's."""
+
+    def on_init(self, context: HandlerContext) -> None:
+        pass  # which tenant it is for is in the call's params
+
+    def on_handle(self, request: Request) -> Outcome:
+        here, name = self.context.tenant, request.params.name
+        if here is not None and here.name != name:
+            # before the lookup, so not even whether there is such a tenant comes out
+            raise HandlerError(
+                ErrorCategory.PERMISSION,
+                "TENANT_COMMAND_IN_TENANT",
+                f"a session in {here.name} reaches the settings of {here.name} alone",
+                f"Pass {here.name}, or run it on its own, outside a session: toft "
+                f"{self.name.replace('.', ' ', 1).replace('_', '-')} NAME",
+            )
+        return self.run(request)
+
+    def run(self, request: Request) -> Outcome:
+        raise NotImplementedError
+
+
+class Settings(_SettingsHandler):
+    """Show a tenant's settings: the promote word list, which promote looks for in your work."""
+
+    name = "tenant.settings"
+    safety_tier = "S0"
+    reads_only = True
+    history_keys = ("word_count",)
+
+    def run(self, request: Request) -> Outcome:
+        return Outcome(report=settings.show(toft_home(), request.params.name))
+
+
+class SetPromoteWords(_SettingsHandler):
+    """Replace a tenant's promote word list: its companies, systems, hosts and codes.
+
+    Promote looks for each in any case and inside longer words. What the list held can be put
+    back for an hour (`tenant undo-settings`)."""
+
+    name = "tenant.set_promote_words"
+    params_cls = SetPromoteWordsParams
+    safety_tier = "S1"
+    history_keys = ("word_count", "added", "removed", "changed", "dry_run")
+
+    def run(self, request: Request) -> Outcome:
+        p = request.params
+        report, warnings = settings.set_words(
+            toft_home(),
+            p.name,
+            p.words,
+            base=p.base,
+            dry_run=p.dry_run,
+            run_id=request.run_id,
+            operation=self.name,
+        )
+        return Outcome(report=report, warnings=warnings)
+
+
+class UndoSettings(_SettingsHandler):
+    """Undo the last change of a tenant's settings, within an hour of it.
+
+    It is refused once a later change came, and can be undone itself."""
+
+    name = "tenant.undo_settings"
+    params_cls = UndoSettingsParams
+    safety_tier = "S1"
+    history_keys = ("word_count", "added", "removed", "undone")
+
+    def run(self, request: Request) -> Outcome:
+        p = request.params
+        undone = p.run_id.strip().upper()
+        report = settings.undo(
+            toft_home(), p.name, undone, run_id=request.run_id, operation=self.name
+        )
+        return Outcome(report=report)
+
+
+HANDLERS = (
+    Create,
+    ListTenants,
+    Show,
+    Archive,
+    Unarchive,
+    Settings,
+    SetPromoteWords,
+    UndoSettings,
+)

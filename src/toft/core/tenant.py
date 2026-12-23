@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Self
@@ -168,11 +168,31 @@ class TenantRecord:
         return self.status is TenantStatus.ARCHIVED
 
 
-class TenantCatalog(Catalog):
-    """The tenant list, and every statement on it: one file for the whole home,
-    `TOFT_HOME/tenants.sqlite`. It sets no `Catalog.NAME`, so `for_tenant` refuses it: no
-    tenant holds a copy."""
+@dataclass(frozen=True)
+class SettingRecord:
+    """One setting of a tenant. `value` is JSON, and so is `replaced`: what the last change took
+    the place of, kept for a while so that it can be undone (else None). `edit` counts the
+    changes, and `run_id` is the run that made the last one."""
 
+    tenant: str
+    name: str
+    value: str
+    edit: int
+    changed_at: str
+    run_id: str
+    replaced: str | None
+
+
+REPLACED_KEPT = timedelta(hours=1)  # how long a setting keeps what its last change replaced
+
+
+class TenantCatalog(Catalog):
+    """The tenant list with each tenant's settings, and every statement on them: one file for
+    the whole home, `TOFT_HOME/tenants.sqlite`. It sets no `Catalog.NAME`, so `for_tenant`
+    refuses it: no tenant holds a copy. What a setting held before is overwritten on disk
+    (`SECURE_DELETE`, `empty_log`): a promote word taken off the list is gone."""
+
+    SECURE_DELETE = True
     MIGRATIONS = (
         """CREATE TABLE tenants (
             name TEXT PRIMARY KEY,
@@ -180,6 +200,16 @@ class TenantCatalog(Catalog):
             status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
             created_at TEXT NOT NULL,
             archived_at TEXT
+        )""",
+        """CREATE TABLE settings (
+            tenant TEXT NOT NULL REFERENCES tenants (name),
+            name TEXT NOT NULL,
+            value TEXT NOT NULL,
+            edit INTEGER NOT NULL CHECK (edit > 0),
+            changed_at TEXT NOT NULL,
+            run_id TEXT NOT NULL,
+            replaced TEXT,
+            PRIMARY KEY (tenant, name)
         )""",
     )
     COLUMNS = "name, display_name, status, created_at, archived_at"
@@ -223,9 +253,56 @@ class TenantCatalog(Catalog):
             (status.value, _now() if archived else None, name),
         )
 
+    # -- settings -----------------------------------------------------------------------------
+
+    def setting(self, tenant: str, name: str) -> SettingRecord | None:
+        return self.one(
+            "SELECT * FROM settings WHERE tenant = ? AND name = ?",
+            (tenant, name),
+            row=SettingRecord,
+        )
+
+    def setting_sizes(self, name: str) -> dict[str, int]:
+        """How many values setting `name` holds in each tenant that has it, never which: a list
+        of tenants says how many promote words each has."""
+        rows = self.query(
+            "SELECT tenant, json_array_length(value) AS size FROM settings WHERE name = ?", (name,)
+        )
+        return {row["tenant"]: row["size"] for row in rows}
+
+    def keep_setting(
+        self, tenant: str, name: str, value: str, *, replaced: str, edit: int, run_id: str
+    ) -> None:
+        """Write a setting's record, changed now by run `run_id`."""
+        self.execute(
+            "INSERT INTO settings (tenant, name, value, edit, changed_at, run_id, replaced) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (tenant, name) DO UPDATE SET "
+            "value = excluded.value, edit = excluded.edit, changed_at = excluded.changed_at, "
+            "run_id = excluded.run_id, replaced = excluded.replaced",
+            (tenant, name, value, edit, _now(), run_id, replaced),
+        )
+
+    def forget_replaced(self) -> None:
+        """Erase what changes older than `REPLACED_KEPT` replaced: it is kept to undo them, and
+        for nothing else. It waits for no writer when there is none, as a read does this too."""
+        old = (_iso(datetime.now(UTC) - REPLACED_KEPT),)
+        stale = "replaced IS NOT NULL AND changed_at <= ?"
+        if self.one(f"SELECT 1 FROM settings WHERE {stale} LIMIT 1", old):
+            self.execute(f"UPDATE settings SET replaced = NULL WHERE {stale}", old)
+            self.empty_log()
+
+    def empty_log(self) -> None:
+        """Fold SQLite's write-ahead log into the file and empty it: it still holds what a
+        change overwrote."""
+        self.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
 
 def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return _iso(datetime.now(UTC))
+
+
+def _iso(moment: datetime) -> str:
+    return moment.isoformat(timespec="seconds")
 
 
 def read_tenants(home: Path) -> list[TenantRecord]:

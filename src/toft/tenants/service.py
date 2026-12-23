@@ -5,6 +5,8 @@ The handlers pass `TOFT_HOME` in. A lookup never makes the list, nor `TOFT_HOME`
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,17 +22,18 @@ from toft.core.tenant import (
     default_tenant,
     locked_out,
     locked_tenant,
-    read_tenants,
     tenant_not_found,
 )
 
 type Report = dict[str, Any]
 
+PROMOTE_WORDS = "promote_words"  # the setting that holds a tenant's promote word list
+
 
 def create(home: Path, name: str, display_name: str | None = None) -> Report:
     """Make tenant `name`: its folders and its row. On a home without personal, personal is
     made first, the same way. A name that is taken, reserved or breaks the rule is refused."""
-    _reachable(name)
+    reachable(name)
     validate_tenant_name(name)
     if name == PERSONAL:
         raise _reserved()
@@ -51,35 +54,45 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
 def list_tenants(home: Path) -> list[Report]:
     """Every tenant, personal first, or while `TOFT_TENANT` is set its tenant and personal.
     `current` marks the tenant toft takes when none is named."""
-    records = read_tenants(home)
+    catalog = TenantCatalog.existing(home)
+    if catalog is None:
+        return []
+    with catalog:
+        catalog.forget_replaced()
+        records, sizes = catalog.records(), catalog.setting_sizes(PROMOTE_WORDS)
     current = default_tenant(records)
     locked = locked_tenant()
     if locked:
         records = [r for r in records if r.name in (locked, PERSONAL)]
-    return [{**_report(home, r), "current": r.name == current} for r in records]
+    return [
+        {**_report(home, r), "word_count": sizes.get(r.name, 0), "current": r.name == current}
+        for r in records
+    ]
 
 
 def show(home: Path, name: str) -> Report:
-    _reachable(name)
-    with _existing(home, name) as catalog:
-        return _report(home, _find(catalog, name))
+    """Tenant `name`, with how many promote words it has: which they are is in its settings."""
+    reachable(name)
+    with opened(home, name) as catalog:
+        report = _report(home, find(catalog, name))
+        return {**report, "word_count": catalog.setting_sizes(PROMOTE_WORDS).get(name, 0)}
 
 
 def set_archived(home: Path, name: str, archived: bool) -> Report:
     """Archive or unarchive tenant `name`. When it already is, nothing changes and the report
     says `already`. Personal is never archived."""
-    _reachable(name)
+    reachable(name)
     if archived and name == PERSONAL:
         raise _personal_not_archivable()
-    with _existing(home, name) as catalog, catalog.transaction():
-        record = _find(catalog, name)
+    with opened(home, name) as catalog, catalog.transaction():
+        record = find(catalog, name)
         if record.archived == archived:
             return {**_report(home, record), "already": True}
         catalog.set_archived(name, archived)
-        return {**_report(home, _find(catalog, name)), "already": False}
+        return {**_report(home, find(catalog, name)), "already": False}
 
 
-def _reachable(name: str) -> None:
+def reachable(name: str) -> None:
     """TENANT_LOCKED for any tenant but the one `TOFT_TENANT` names and personal, while it is
     set: checked before the lookup, so not even whether `name` exists comes out."""
     locked = locked_tenant()
@@ -91,15 +104,18 @@ def _reachable(name: str) -> None:
         )
 
 
-def _existing(home: Path, name: str) -> TenantCatalog:
-    """The tenant list, to look `name` up in; TENANT_NOT_FOUND when there is none yet."""
+@contextmanager
+def opened(home: Path, name: str) -> Iterator[TenantCatalog]:
+    """The tenant list, open to look `name` up in; TENANT_NOT_FOUND when there is none yet."""
     catalog = TenantCatalog.existing(home)
     if catalog is None:
         raise tenant_not_found(name, [])
-    return catalog
+    with catalog:
+        catalog.forget_replaced()
+        yield catalog
 
 
-def _find(catalog: TenantCatalog, name: str) -> TenantRecord:
+def find(catalog: TenantCatalog, name: str) -> TenantRecord:
     record = catalog.record(name)
     if record is None:
         raise tenant_not_found(name, [r.name for r in catalog.records()])
@@ -112,7 +128,7 @@ def _add(catalog: TenantCatalog, home: Path, name: str, display_name: str | None
     for folder in (home / TENANTS, *TenantContext.at(home, name).folders.values()):
         _make_folder(home, folder)
     catalog.add(name, display_name)
-    return _find(catalog, name)
+    return find(catalog, name)
 
 
 def _make_folder(home: Path, folder: Path) -> None:

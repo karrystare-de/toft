@@ -50,6 +50,9 @@ CASES: dict[str, dict[str, Any] | str] = {
     "runs.show": {"run_id": "{run}"},
     "sessions.list": {},
     "sessions.running_job": "a child of runs.show and runs.log",
+    "tenant.list": {},
+    "tenant.settings": {"name": "acme"},
+    "tenant.show": {"name": "acme"},
     "toolkit.list": {"kind": "utility", "ready": True},
 }
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
@@ -61,6 +64,8 @@ def level(start_job) -> Iterator[dict[str, str]]:
     and a draft, a job that runs and an open session; the ids that CASES name."""
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
+        words = {"name": "acme", "words": ["Contoso"]}
+        commands.dispatch("tenant.set_promote_words", **words).raise_for_error()
     with Session("acme", opened_by="script") as s:
         made = s.dispatch("storage.create", scope="raw", kind="folder").raise_for_error()
         s.dispatch("artifacts.tag", id=made.artifacts[0], tags=["star"]).raise_for_error()
@@ -105,7 +110,8 @@ def test_each_operation_that_says_it_only_reads_has_a_case_here():
 
 @pytest.mark.parametrize("operation", [n for n, given in CASES.items() if isinstance(given, dict)])
 def test_it_changes_nothing(level, operation):
-    acme = TenantContext.at(toft_home(), "acme")
+    # the tenant commands run without a tenant, as the console calls them
+    acme = TenantContext.at(toft_home(), "acme") if MARKED[operation].needs_tenant else None
     with Dispatcher(acme, {}, NullRunStore(), session_id=new_id()) as d:
         for spec in MODULES:
             d.register(spec)

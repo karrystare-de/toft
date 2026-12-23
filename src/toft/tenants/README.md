@@ -14,7 +14,8 @@ Everything toft keeps is under `TOFT_HOME` (`.toft` in your user folder when it 
 
 ```
 TOFT_HOME/
-  tenants.sqlite            # the tenant list: name, display name, status, created, archived
+  tenants.sqlite            # the tenant list: name, display name, status, created, archived,
+                            #   and each tenant's settings
   tenants/personal/         # your own level, laid out like a tenant
   tenants/<tenant>/
     catalogs/               # one SQLite catalog per module that keeps records
@@ -69,6 +70,9 @@ the only employer tenant.
 | `tenant.show(name)` | S0 | One tenant: status, display name, when it was created and archived, its folder. |
 | `tenant.archive(name)` | S1 | Sessions opened in it from now on can read but not change it. |
 | `tenant.unarchive(name)` | S1 | Makes it writable again. |
+| `tenant.settings(name)` | S0 | The tenant's settings: its promote word list, when it was last changed, and the run whose change can still be undone. |
+| `tenant.set_promote_words(name, words, base=None, dry_run=False)` | S1 | Replaces the promote word list. |
+| `tenant.undo_settings(name, run_id)` | S1 | Takes back the last change of the settings, within an hour of it. |
 
 Archiving or unarchiving a tenant that already is changes nothing; the report says
 `already: True`. An archived tenant still runs its `S0` operations (reads); the Dispatcher
@@ -81,7 +85,64 @@ them when asked in a terminal, and Tab completes them; `--tenant` completes the 
 
 The tenant commands are the only operations without a tenant context: they run on a
 Dispatcher with no tenant, as the CLI's `toft tenant ...` does. A session in a tenant cannot
-run them (`TENANT_COMMAND_IN_TENANT`), so it cannot see, archive or make another tenant.
+run them (`TENANT_COMMAND_IN_TENANT`), so it cannot see, archive or make another tenant. It
+reaches its own settings alone: the last three commands, with its own name.
+
+**Archiving stops what comes after it.** A session that is open already, and the calls it makes,
+go on as they began until it closes: they may still write. The console opens its own session of
+that level again, so its pages change nothing from then on. A job runs to its end. When its session
+has closed by then, another session finishes it, which knows that the tenant is archived: the run
+is `partial` with `TENANT_ARCHIVED`, and what the job made is not kept. Wait for a job you need. Archiving leaves the tenant's secrets in the OS
+keyring: archive its profiles first (`toft --tenant NAME vault archive PROFILE`) when you are done
+with them for good.
+
+## Settings: the promote word list
+
+A tenant's **settings** are records in the tenant list, changed only through these commands. There
+is no settings file. The first setting is the **promote word list**: the companies, systems, hosts
+and codes that give the employer away. Promote looks for each one in what you take to personal, in
+any case and inside longer words.
+
+```sh
+toft tenant set-promote-words acme "Acme Retail" ORA7 legacy-dw   # replaces the whole list
+toft tenant set-promote-words acme - < words.txt                  # one a line, from a file
+toft tenant set-promote-words acme ORA7 --dry-run                 # how many would come and go
+toft tenant settings acme                                         # the list, and how to undo
+toft tenant undo-settings acme RUN_ID                             # `undo` in what they printed
+toft tenant set-promote-words acme '[]'                           # clears it
+```
+
+- **What a word is.** Up to 200 characters, spaces inside it included; a list holds up to 1,000.
+  Each is trimmed, an empty one is dropped, and one given twice in another case is kept once
+  (`repeated` says how many). One that shows nothing in part (a zero-width space, a control
+  character), is too long or looks like a secret is `INVALID_WORD`, which names its place, never
+  the word. One under three characters is kept with a warning (`WORD_SHORT`): it is inside many
+  other words.
+- **The words stay in their tenant.** Only `tenant.settings` gives them. Every other answer, each
+  error, warning and run says how many there are (`word_count` in `tenant list` and `tenant show`)
+  or a word's place. Personal has none, as nothing is promoted out of it
+  (`PERSONAL_HAS_NO_WORDS`).
+- **Undo.** The list that the last change replaced is kept in the tenant's record for an hour, then
+  the next tenant command erases it from the disk. An undo is a change too, so it can be undone.
+  Once another change came, it is `CHANGED_SINCE`.
+- **Two at once.** `edit` counts the changes. Pass the one your list was made from as `--base`: when
+  the list was changed since, yours is refused (`CHANGED_SINCE`) and nothing is lost. The console
+  always does.
+
+An older toft can't open a tenant list that has settings: it says to upgrade (`CATALOG_TOO_NEW`).
+
+## In run history
+
+A tenant command stands in the run history of the tenant it names, as if that tenant's own session
+had made it: `tenant.create` is its first run, and `toft --tenant acme runs list` shows when it was
+archived and brought back. Personal's own (`tenant show personal`) stand in personal's. These leave
+no run, as there is no history they belong to:
+
+- `tenant list`, which is about no one tenant;
+- a command that names a tenant there is none of, and a `tenant create` that was refused;
+- one that `TOFT_TENANT` keeps from its tenant.
+
+A run of `tenant.set_promote_words` keeps how many words were given, never one of them.
 
 ## Which tenant a call runs in
 
@@ -117,8 +178,14 @@ to a tenant: every tenant may read it. A personal session reaches no tenant's fo
 | `TENANT_FOLDER_BLOCKED` | A link or a file is where one of the tenant's folders goes. | Move it aside, then create the tenant again. |
 | `TENANT_NOT_FOUND` | No tenant has that name. | The closest name and every tenant, or `toft tenant create NAME`. |
 | `PERSONAL_NOT_ARCHIVABLE` | `tenant.archive personal`. | Personal is never archived. |
+| `PERSONAL_HAS_NO_WORDS` | Personal's promote word list set or undone. | Set the words of the tenant you promote from. |
+| `INVALID_WORD` | A word that can't be kept, or that no text would ever match. | What to do about it, by the word's place. |
+| `TOO_MANY_WORDS` | More than 1,000 words. | Keep the words that give the tenant away. |
+| `CHANGED_SINCE` | The settings were changed since `--base`, or since the change to undo. | Read them as they are now: `toft tenant settings NAME`. |
+| `CHANGE_NOT_FOUND` | The change to undo is over an hour old, or was undone. | Set the words as you want them now. |
+| `TENANT_ARCHIVED` | The settings of an archived tenant changed or undone. | `toft tenant unarchive NAME`. |
 | `TENANT_REQUIRED` | No tenant named, and not exactly one active employer tenant. | The tenants, `toft tenant unarchive NAME` when all are archived, or `toft tenant create NAME`. |
-| `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant). | Run it on its own, with no tenant: `toft tenant list`. |
+| `TENANT_COMMAND_IN_TENANT` | A tenant command on a tenant's Dispatcher (a session in a tenant), or another tenant's settings there. | Run it on its own, with no tenant: `toft tenant list`. |
 | `TENANT_LOCKED` | A tenant other than a set `TOFT_TENANT` (and, for the tenant commands, personal). | Leave it out, or start a new process; for the tenant commands, unset `TOFT_TENANT`. |
 | `OTHER_TENANT_PATH` | A path in another tenant's folder. | Open a session in that tenant. |
 

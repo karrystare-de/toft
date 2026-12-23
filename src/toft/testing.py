@@ -74,6 +74,7 @@ from toft.dispatch import (
     Handler,
     HandlerContext,
     ModuleSpec,
+    NullRunStore,
     Outcome,
     Plan,
     Planner,
@@ -92,7 +93,8 @@ from toft.dispatch.fetch import Ask
 from toft.dispatch.files import ReadOptions
 from toft.dispatch.http import Failure, Sent, TransportFailed
 from toft.dispatch.jobs import grants_for, write_result
-from toft.session import Session, TenantCommands
+from toft.session import Session
+from toft.tenants import MODULE as TENANTS
 
 EXECUTOR_MODULE = "runtimes"
 VAULT_MODULE = "vault"
@@ -661,13 +663,22 @@ def inline_session(
     specs = _with_modules(managing, modules)  # before the tenant: a refusal leaves none
     configs = _with_memory_store(dict(configs), specs)
     if tenant not in {r.name for r in read_tenants(toft_home())}:
-        TenantCommands().dispatch("tenant.create", name=tenant).raise_for_error()
+        make_tenants(tenant)
 
     def executor(context: HandlerContext) -> InlineExecutor:
         return InlineExecutor(context, specs)
 
     runtimes = ModuleSpec(EXECUTOR_MODULE, ModuleConfig, (InlineExplain,), executor=executor)
     return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
+
+
+def make_tenants(*names: str) -> None:
+    """Create tenants (personal with the first), as `toft tenant create` does, but for the run it
+    leaves in the new tenant's history: a test then finds there the runs of its own calls alone."""
+    with Dispatcher(None, {}, NullRunStore()) as commands:
+        commands.register(TENANTS)
+        for name in names:
+            commands.dispatch("tenant.create", name=name).raise_for_error()
 
 
 def plan_of(session: Session, operation: str, *, dry_run: bool = False, **params: Any) -> Plan:

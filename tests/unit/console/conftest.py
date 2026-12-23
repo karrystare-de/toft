@@ -39,6 +39,7 @@ from toft.dispatch import (
 from toft.session import Session, TenantCommands, operations
 from toft.sessions import MODULE as SESSIONS
 from toft.storage import MODULE as STORAGE
+from toft.testing import make_tenants
 
 START_S = 30  # the longest a test waits for a console to start, answer or stop
 
@@ -294,12 +295,6 @@ def start() -> Iterator[Callable[..., Setup]]:
 # -- over toft's own sessions ----------------------------------------------------------------------
 
 
-def make_tenants(*names: str) -> None:
-    with TenantCommands() as commands:
-        for name in names:
-            commands.dispatch("tenant.create", name=name).raise_for_error()
-
-
 @contextlib.contextmanager
 def over_own_sessions(
     open_session: Callable[[str], Session] = lambda level: Session(level, opened_by="console"),
@@ -309,7 +304,7 @@ def over_own_sessions(
     console = Console(
         open_session=open_session,
         open_reader=lambda level: reader(level, None),
-        open_commands=TenantCommands,
+        open_commands=lambda: TenantCommands(opened_by="console"),
         pages=PAGES,
         **fields,
     )

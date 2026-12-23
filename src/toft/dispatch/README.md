@@ -265,7 +265,7 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   (`ExecutionResult.executor_keys` names them, and `ExecutionResult.own_report()` leaves them
   out, so a listing still shows as a table) and history keeps them too
   (`EXECUTOR_HISTORY_KEYS`, `Placement`'s fields).
-  `NullRunStore` records nothing (the tenant commands, shell completion). A store that fails
+  `NullRunStore` records nothing (shell completion). A store that fails
   never fails the call: the result gets a `RUN_NOT_RECORDED` warning, after `finished` is
   tried twice.
 - **A call's log.** While a recorded call runs, what it writes to `sys.stderr` still reaches

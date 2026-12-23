@@ -215,7 +215,7 @@ class RunStore(Protocol):
 
 class NullRunStore:
     """Records nothing and keeps no log: a Dispatcher's store where no run history is kept
-    (the tenant commands, shell completion)."""
+    (shell completion)."""
 
     max_log_bytes = 0
 

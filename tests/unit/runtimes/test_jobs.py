@@ -340,6 +340,20 @@ def test_a_session_finishes_a_job_whose_main_is_gone_once(make_d, d, gone, tmp_p
     assert "the job said this" in ok(first.dispatch("runs.log", run_id=job.run_id))["log"]
 
 
+def test_a_job_that_ends_in_a_tenant_archived_meanwhile_is_finished_and_writes_no_more(
+    make_d, d, gone, tmp_path
+):
+    """The session that takes its end knows the tenant as it is now. The session that started
+    it, still open, would have written it: it goes on as the tenant was."""
+    job = orphan(d, gone, tmp_path / "job")
+    later = make_d(archived=True)
+    assert collect(later) == [row_of(job, "partial")]
+    run = shown(later, job.run_id)
+    assert run["status"] == "partial"
+    assert [e["code"] for e in run["result"]["errors"]] == ["TENANT_ARCHIVED"]
+    assert found(later) == [] and a_job(job.ticket_id).status is JobStatus.DONE
+
+
 def test_a_kept_result_for_another_ticket_applies_nothing(make_d, d, gone, tmp_path):
     job = orphan(d, gone, tmp_path / "job", effects=(Effect(GRANT),), ticket_id=new_id())
     assert collect(make_d()) == [row_of(job, "failed")]
