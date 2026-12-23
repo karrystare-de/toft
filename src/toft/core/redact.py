@@ -109,6 +109,11 @@ TOKENS: Mapping[str, tuple[tuple[str, ...], str]] = {
     "Stripe": (("sk_live_", "sk_test_", "rk_live_", "rk_test_"), r"[A-Za-z0-9]{16,255}"),
     "Google": (("AIza",), r"[A-Za-z0-9_-]{35}"),
     "Databricks": (("dapi",), r"[0-9a-f]{32}(?:-\d{1,2})?"),
+    "Slack, a hook": (
+        ("hooks.slack.com/services/",),
+        r"[A-Z0-9]{8,14}/[A-Z0-9]{8,14}/[A-Za-z0-9]{16,40}",
+    ),
+    "Hugging Face": (("hf_",), r"[A-Za-z0-9]{30,64}"),
     "SendGrid": (("SG.",), r"[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{32,64}"),
 }
 _TOKENS = tuple(

@@ -193,6 +193,8 @@ JWT = "eyJ" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxIn0." + "c2lnbmF0dXJlLXNpZ25hd
         "AI" + "za" + "SyA1-" + "b2C3_" * 6,  # Google
         "da" + "pi" + "0a1b2c3d" * 4,  # Databricks
         "da" + "pi" + "0a1b2c3d" * 4 + "-2",
+        "hooks.slack.com" + "/services/T0A1B2C3D/B0A1B2C3D4/" + "a1B2" * 6,
+        "h" + "f_" + "a1B2" * 8,
         "S" + "G." + "a1B2c3D4e5F6g7H8i9J0kL" + "." + "m1N2" * 10 + "o3P",  # SendGrid
     ],
 )

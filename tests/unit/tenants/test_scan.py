@@ -41,7 +41,7 @@ def found(text: str, *words: str, own: tuple[str, ...] = (), code: bool = False)
     ("word", "text", "matched"),
     [
         ("Kestrel", "ask KESTREL first", "KESTREL"),
-        ("ORA7", "select * from t@ora7link", "ora7"),
+        ("ORA7", "select * from t_ora7link", "ora7"),
         ("acme", "class AcmeOrders:", "Acme"),
         ("Acme Retail", "for Acme\nRetail only", "Acme\nRetail"),
         ("Acme Retail", "-- of Acme\n-- Retail", "Acme\n-- Retail"),
@@ -57,6 +57,22 @@ def found(text: str, *words: str, own: tuple[str, ...] = (), code: bool = False)
         ("Straße", "STRASSE 7", "STRASSE"),
         ("ORA7", "OR\u200bA7", "OR\u200bA7"),  # a zero-width space from a chat
         ("ORA7", "ＯＲＡ７", "ＯＲＡ７"),
+        ("Nestlé", r"b = 'Nestl\xe9'", r"Nestl\xe9"),
+        ("Nestlé", r"b'Nestl\xc3\xa9'", r"Nestl\xc3\xa9"),
+        ("Nestlé", r'"Nestl\U000000e9"', r"Nestl\U000000e9"),
+        ("Nestlé", r"'Nestl\u{e9}'", r"Nestl\u{e9}"),
+        ("Nestlé", r'"{\"for\": \"Nestl\\u00e9\"}"', r"Nestl\\u00e9"),
+        ("Nestlé", "Nestl&eacute; dw", "Nestl&eacute;"),
+        ("Acme Retail", "Acme&nbsp;Retail", "Acme&nbsp;Retail"),
+        ("Acme Retail", "&#65;cme&#x20;Retail", "&#65;cme&#x20;Retail"),
+        ("Acme Retail", "| Acme<br>Retail |", "Acme<br>Retail"),
+        ("Acme Retail", "?for=Acme%2520Retail", "Acme%2520Retail"),
+        ("Acme Retail", "?for=Acme%252520Retail", "Acme%252520Retail"),
+        ("Acme Retail", "of Ac-\nme Retail", "Ac-\nme Retail"),
+        ("Acme Retail", "-- of Acme Re-\n-- tail", "Acme Re-\n-- tail"),
+        ("Acme & Co", "by Acme &amp; Co now", "Acme &amp; Co"),
+        ("Acme Retail", "Ac**me** Retail", "Ac**me** Retail"),
+        ("Nestlé", r'"Nestl\303\251.sql"', r"Nestl\303\251"),
         ("東京電力", "は東京電力の", "東京電力"),
         ("C&A", "at C&A now", "C&A"),
         ("ab", "a table", "ab"),
@@ -136,10 +152,35 @@ def test_a_name_of_two_letters_is_looked_for_as_a_word_alone_and_it_says_so() ->
         ("is dbprod01:1521 up", "host:1:dbprod01"),
         (r"copy \\files01\share\x.csv", "host:1:files01"),
         ("nas.local has it", "host:1:nas.local"),
+        *(
+            (f"on {name} now", f"host:1:{name}")
+            for name in (
+                "db.corpmail.pl",
+                "intra.corpmail.it",
+                "corpmail.info",
+                "corpmail.shop",
+                "corpmail.app",
+                "corpmail.at",
+                "www.corpmail.bank",
+                "db.corpmail.id",
+                "corpmail.co.uk",
+                "a.b.corpmail.city",
+                "corpmail.gmbh",
+                "xn--crpmail-q4a.de",
+            )
+        ),
+        ("oradb:1521/x is up", "host:1:oradb"),
+        ("ORADB7:1434", "host:1:ORADB7"),
+        ("sftpsrv:22, mailsrv:587", "host:1:sftpsrv host:1:mailsrv"),
+        ("ssh ann@oradb", "host:1:oradb"),
+        ("SELECT * FROM orders@ORADB7", "host:1:ORADB7"),
+        ("is fd12::7 up", "ip:1:fd12::7"),
+        ("[fdab::beef]:80", "ip:1:fdab::beef"),
+        ("at fe80::1ff:fe23", "ip:1:fe80::1ff:fe23"),
     ],
 )
 def test_an_address_is_found_with_its_line(text: str, expected: str) -> None:
-    assert found(text) == [expected]
+    assert " ".join(found(text)) == expected
 
 
 @pytest.mark.parametrize(
@@ -162,6 +203,14 @@ def test_an_address_is_found_with_its_line(text: str, expected: str) -> None:
         "git@github.com:x/y.git",
         "chapter 1.2.3, table 4.5",
         "sum(l.amt * x.eur_rate) as e.g. this, i.e. that",
+        "main.py, readme.md, build.sh, lib.rs, query.pl, main.tf, a.zip and libx.so",
+        "SELECT o.id, o.at, c.name, c.city, o.date, dw.orders.id, dw.customer.phone FROM o",
+        "self.it, log.info, df.info, cls.app and self.app",
+        "line:22, page:110, port:5432, row:143 and step:25",
+        "actions/checkout@v4, node@latest, uses: x@main and @dataclass",
+        "@types/node@18 and icon@2x and user@host",
+        "a::b, dead::beef, std::move, x::date and 12::30",
+        "raw.data, orders.total and toft.core.name",
     ],
 )
 def test_what_only_looks_like_an_address_is_left(text: str) -> None:
@@ -194,6 +243,8 @@ def test_the_words_put_in_an_address_s_place_are_not_found_again(place: str, ins
         "url = self.api.net",
         "self.assertEqual(a.b.de, 1)",
         "def f(host: str, server: Server) -> None: ...",
+        "x = a@b + left@right",
+        "return row.info, page.link, response.app",
     ],
 )
 def test_code_that_names_an_address_holds_none(text: str) -> None:
@@ -231,6 +282,140 @@ def test_a_credential_says_its_kind_and_is_covered() -> None:
     ]
     assert got.text == "a\nIts password: ‹password, covered›\n"
     assert PW not in repr(got)
+
+
+@pytest.mark.parametrize("host", ["files.corpmail.de", "10.20.30.40", "oradb", "[fd12::7]"])
+@pytest.mark.parametrize("before", ["sftp ", "", "from `", "scp x.csv "])
+def test_the_password_of_a_login_is_covered_and_its_host_is_a_finding(
+    host: str, before: str
+) -> None:
+    got = scan(f"{before}etl:{PW}@{host}:/in")
+    assert got.text == f"{before}etl:‹password, covered›@{host}:/in"
+    assert [(f.kind.value, f.matched) for f in got.findings] == [
+        ("credential", "password"),
+        ("ip" if host[-1] in "0]" else "host", host.strip("[]")),
+    ]
+
+
+def test_the_password_of_a_login_may_hold_any_mark_and_is_covered_elsewhere() -> None:
+    odd = f"{PW}@x:y/&{PW[::-1]}"
+    got = scan(f"etl:{odd}@oradb\nthen {odd}")
+    assert got.text == "etl:‹password, covered›@oradb\nthen ‹password, covered›"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "mailto:ann.lee@example.com", "Contact:ann@example.com", "at 10:30@noon",
+        "python:3.12@sha256:0a1b2c3d4e5f", "npm:@types/node@18",
+        "jdbc:oracle:thin:@localhost:1521:x",
+        "user:password@host", "etl:${PW}@localhost", "a:b@localhost",
+    ],
+)  # fmt: skip
+def test_what_only_looks_like_a_login_is_none(text: str) -> None:
+    assert found(text) == []
+
+
+# a password's name and its value, whatever stands between them; all of it is covered
+BETWEEN = [
+    "**Password:** {}", "**Password**: {}", "__Password__ : {}", "`password`: {}",
+    "`password`: `{}`",
+    "| password | {} |", "| **Password** | `{}` | x |", "password | {}",
+    "| user | password | host |\n|---|:---:|---|\n| ann | {} | x |", "pw: {}", "PW = {}", "* pw={}",
+    "db_pw: {}", "Passwort: {}", "Kennwort = {}", "Das Passwort lautet {}", "Passphrase: {}",
+    "password1 = '{}'", "DB_PASSWORD_PROD={}", "PASSWORD_OLD: {}", "dbpass={}", "userPassword: {}",
+    'cfg["password"] = "{}"', 'os.environ["DB_PASSWORD"] = "{}"', "password => '{}'",
+    "password := '{}'",
+    "password -> {}", "Password \u2192 {}", "Password \u2013 {}", "Password - {}", "password is {}",
+    "ALTER USER etl WITH PASSWORD '{}'", "CREATE ROLE x ENCRYPTED PASSWORD '{}'", "-- password {}",
+    "# old password was {}", "--password {}", "machine x login r password {}",
+    "<password>{}</password>", "<db:password type='x'> {} </db:password>",
+    '<add key="Password" value="{}"/>',
+    '{{"name": "DB_PASSWORD", "value": "{}"}}', "- name: DB_PASSWORD\n  value: {}",
+    "password:\n\n    {}", "**Password:**\n{}", "Password:\n```\n{}\n```", "Password (reader): {}",
+    "DB password for the reader: {}", "\u201cpassword\u201d: \u201c{}\u201d", "password%3D{}",
+    "Password\uff1a{}",
+    "password = (\n    '{}'\n)", 'password = """{}"""', 'password = os.getenv("X", "{}")',
+    'setPassword("{}")', "sshpass -p {} ssh x", "mysql -ureader -p{} shop", "curl -u reader:{} x",
+    "sqlplus reader/{}", "Password\u00a0: {}", "Pass\u00adword: {}", "password: |\n  {}",
+    '\\"password\\": \\"{}\\"', 'ConvertTo-SecureString "{}" -AsPlainText',
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "password", [PW, f"{PW[:5]}&x;{PW[5:]}", f"{PW[:6]}-#!{PW[6:]}"], ids=["plain", "marks", "more"]
+)
+@pytest.mark.parametrize("between", BETWEEN)
+def test_a_password_is_found_whatever_stands_between_it_and_its_name(
+    between: str, password: str
+) -> None:
+    got = scan(between.format(password))
+    assert [f.kind.value for f in got.findings] == ["credential"], got.text
+    assert password[-5:] not in got.text and password[:5] not in got.text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'os.environ["DB_PASSWORD"] = "{}"', 'cfg["password"] = "{}"', "password1 = '{}'",
+        'pw = "{}"',
+        "# old password was {}", 'cur.execute("ALTER USER x WITH PASSWORD \'{}\'")',
+        'password = """{}"""',
+        'password = os.getenv("X", "{}")', "password = (\n    '{}'\n)", 'def f(password="{}"):',
+        "ALTER USER x WITH PASSWORD '{}'", 'pw = cfg.get("X") or "{}"', 'token = env.X || "{}"',
+        'connect(user="a", password="{}")', 'keyring.set_password("svc", "ann", "{}")',
+        "x = 'etl:{}@oradb'",
+    ],
+)  # fmt: skip
+def test_a_password_in_code_is_found(line: str) -> None:
+    got = scan(line.format(PW), code=True)
+    assert FindingKind.CREDENTIAL in [f.kind for f in got.findings] and PW not in got.text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: string", "| password | varchar(30) |", "| password | CHAR | yes |", "password:",
+        "password: <your password>", "**Password:** `<your password>`", "password = ${{PW}}",
+        "pw: ''",
+        "| password | |", "| user | password |\n|---|---|\n| ann | `<from the vault>` |",
+        "The password is kept in the vault.",
+        "A password policy, a password manager, the password field.",
+        "| password | The password of the login, never written here |", "Password - see the vault",
+        "password_length: 12", "PASSWORD_FILE=/run/secrets/x", "passwords: never here",
+        "secretary: Ann",
+        "tokenizer: cl100k", "max_tokens = 4096", "token_type: bearer", "bypass: yes1234",
+        "pass: 12, fail: 3",
+        "<password></password>", "toft vault add <password> <host>", "GRANT x WITH PASSWORD :pw",
+        "password sha256 and token utf8", '["user", "password", "name"]', "--password -",
+        "--password $PW",
+        "has_password: true", "SELECT password, host1 FROM users", "WHERE password = :pw",
+    ],
+)  # fmt: skip
+def test_a_password_that_is_only_named_is_none(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password: str",
+        "def f(password: str | None = None):",
+        'password = cfg["password"]',
+        'password=getpass.getpass("Password: ")',
+        'os.environ["DB_PASSWORD"]',
+        "password1 = password2",
+        'raise ValueError("the password is wrong")',
+        "if password_old == password_new:",
+        "self.pw = pw",
+        'fields = ("user", "password", "host")',
+        "pw = keyring.get_password(service, user)",
+        '{"password": password, "token": token}',
+        "token = next(tokens)",
+    ],
+)
+def test_code_that_names_a_password_holds_none(text: str) -> None:
+    assert found(text, code=True) == []
 
 
 def test_a_credential_that_stands_elsewhere_too_is_covered_there() -> None:
@@ -271,6 +456,28 @@ def test_a_cover_left_in_a_copy_is_a_finding() -> None:
     assert found("‹access token, covered›") == ["credential:1:access token"]
 
 
+# -- what it can't read ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "unread"),
+    [
+        ("![the flow](flow.png)", "a picture"),
+        ('<img src="flow.png">', "a picture"),
+        ("x = data:image/png;base64,iVBORw0KGgo=", "a picture"),
+        (base64.b64encode(bytes(range(90))).decode(), "a long encoded text"),
+        ("H\u0430lden Mills", "a letter that only looks like a Latin one"),
+    ],
+)
+def test_what_it_can_not_read_is_told(text: str, unread: str) -> None:
+    assert scan(f"a\n{text}\n").unread == (unread,)
+
+
+def test_what_it_can_read_is_not_told_as_unread() -> None:
+    text = "sha256:" + "0a1b" * 16 + " \u0394t, \u041c\u043e\u0441\u043a\u0432\u0430 and [x](y.md)"
+    assert scan(text).unread == ()
+
+
 # -- places, sizes ------------------------------------------------------------------------------
 
 
@@ -306,6 +513,35 @@ def test_a_hostile_text_takes_no_longer_than_its_length(unit: str) -> None:
     start = time.perf_counter()
     scan(unit * (100_000 // len(unit)), "ab cd", own=("ab",))
     assert time.perf_counter() - start < 15  # squared, it would be minutes
+
+
+JS = "function f(e,t){return e.x(1,{a:t.a,b:!0})};"
+
+
+@pytest.mark.parametrize(
+    "unit", [JS * 20 + "o={token:t.token,password:'x1y2z3a'};", "a log's line; "]
+)
+def test_five_million_characters_in_one_line_take_seconds(unit: str) -> None:
+    """A page that was built has all its code in one line."""
+    text = (unit * (5_000_000 // len(unit) + 1))[:5_000_000]
+    start = time.process_time()
+    scan(text, "Acme Retail", own=("acme",), code=True)
+    assert time.process_time() - start < 5
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "user=ab token: abc12def34 status ok; ", r'{\"id\":1,\"token\":\"abc12def34\"}, ',
+        "password: a|", "host=host user=password ", "pass_", "password 'a", "a@", "etl:x@", "a.",
+        "password,password\n", "password|x\n---|---\n", "password:\n", "http://a:", "\\x41&amp;%41",
+    ],
+)  # fmt: skip
+def test_a_text_made_to_be_slow_takes_no_longer_than_its_length(unit: str) -> None:
+    text = (unit * (500_000 // len(unit) + 1))[:500_000]
+    start = time.process_time()
+    scan(text, "Acme Retail", own=("acme",))
+    assert time.process_time() - start < 15  # squared, it would be hours
 
 
 def test_what_toft_wrote_is_passed_by_and_what_stands_beside_it_is_not() -> None:

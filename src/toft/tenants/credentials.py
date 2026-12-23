@@ -1,94 +1,39 @@
 """Where a text holds a credential, and of what kind, for whoever covers it and says so (promote's
-scan). It looks for what `toft.core.redact` takes out of a log (`sights`), so a shape that one
-learns the other knows too, and for more: a value on the line after its name, a token cut by a
-line break, one that is URL-encoded, a password after a type (`password: str = "x"`) or after
-Oracle's `identified by`.
+scan). It looks for what `toft.core.redact` takes out of a log by its shape (`sights`), so a shape
+that one learns the other knows too; for what stands after a secret's name, whatever is between
+them (`toft.tenants.named`); and for what only a person writes: a login with its password before
+a host (`etl:x@files01`), a token cut by a line break, one that is URL-encoded, a password after
+`identified by` or a command's `-p`.
 
 Hiding too much costs a log nothing. Here each credential is a thing the owner has to change, so
-what only names one is none: a placeholder (`:pw`, `${PW}`, `{password}`), a word where a random
-token would be (`a basic understanding`), a path with an `@` (`actions/checkout@v4`). In `code`
-(a language where a bare word is a variable) a name, a call and a type are none either
-(`password=cfg.password`), as a password there stands in quotes. After the name of a token, a key
-or a secret, words are none (`token: the unit of a text`), as nobody is given a word for one;
-after a password's they are. What is in doubt is one."""
+what only names one is none: a placeholder, a word where a random token would be (`a basic
+understanding`), a path with an `@` (`actions/checkout@v4`); `toft.tenants.values` says which."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
-from enum import StrEnum
 from urllib.parse import unquote
 
-from toft.core.descriptions import secret_shaped
 from toft.core.private_keys import PUTTY_KEY
 from toft.core.redact import Shape, Sight, is_random, is_secret_name, pairs, sights
-from toft.tenants.rewritten import Rewritten, rewritten, unescaped
-
-
-class Kind(StrEnum):
-    """What a credential is, in the words a person reads."""
-
-    PASSWORD = "password"
-    TOKEN = "access token"
-    KEY = "key"
-    SECRET = "secret"
-    PRIVATE_KEY = "private key"
-    CONNECTION = "connection string"
-
-
-@dataclass(frozen=True, order=True)
-class Credential:
-    """A credential in a text: from `start` to `end`. It holds none of it."""
-
-    start: int
-    end: int
-    kind: Kind
-
-
-# what stands where a secret would, and is none: nothing, `:name`, `${NAME}`, `{name}`, `$NAME`,
-# `%s`, `%(name)s`, `<your password>`, `***`, `...`, `?`
-_PLACEHOLDER = re.compile(
-    r"(?::[A-Za-z]\w*|\$?\{[^{}]*\}\}?|\$?\{\{[^{}]*\}\}|\$[A-Za-z_]\w*|\$\([^()]*\)|%s|%\(\w+\)s"
-    r"|%\w+%|<[^<>]*>|\*+|\.{2,}|…|\?|&\w+)?",
+from toft.tenants.addresses import is_tag
+from toft.tenants.named import named_secrets
+from toft.tenants.rewritten import Rewritten, unescaped
+from toft.tenants.values import (
+    LEAST,
+    MOST,
+    Credential,
+    Kind,
+    Told,
+    looks_secret,
+    placeholder,
+    said_in_code,
+    stands_for_one,
+    value_at,
+    words,
 )
-_TEMPLATED = re.compile(r"\$?\{\{[^{}\n]{0,200}\}\}")  # a placeholder with spaces in it
-_SCHEME = re.compile(r"(?:bearer|basic|token|digest|negotiate|ntlm)\b[ \t]*", re.IGNORECASE)
-# a name in code, or what is made of one: `cfg.password`, `os.environ[`, `getpass.getpass(`. A
-# digit makes it a password somebody forgot the quotes of, unless it is a secret's name.
-_REFERENCE = re.compile(r"[A-Za-z_]+(?:\.[A-Za-z_]+)*(?:[(\[].*)?", re.DOTALL)
-_NOTHING = re.compile(r"[\d.]{1,4}|[+|]?|[(\[{].*", re.DOTALL)  # a short number, an expression
-_CLOSING = ")]},:+|`.;"
-# words, and nothing else: `the unit of a text`, `vault.secret`, `basic`
-_WORDS = re.compile(
-    r"[A-Za-z][a-z]{0,15}(?:(?:[ ,;:'’()]{1,3}|\.)[A-Za-z][a-z]{0,15}){0,40}[ .!?)`]{0,3}"
-)
-_QUOTED_NAME = re.compile(r"`[A-Za-z_.=()]{0,60}`")
-_LEAST = 3  # nobody's credential is shorter
-_COMMENT = re.compile(r"#|//|--|^[ \t]*\*")
-# a type after a name, in a text about code too: `password: str`, `token: string | null = None`
-_TYPE = re.compile(
-    r"(?:optional\[)?(?:str|bytes|string|any|secretstr|none|null|undefined|true|false)\]?"
-    r"(?:[ \t]*\|[ \t]*\w+)*(?=[ \t]*(?:[=,)}`]|\r?\n|\Z))",
-    re.IGNORECASE,
-)
-# after a name with a type in code, and before what it is set to: `password: str | None = "x"`
-_TYPED = re.compile(
-    r"""(?P<name>[\w.-]{1,64})[ \t]*:[ \t]*[\w.\[\]|, \t]{1,80}?[ \t]=[ \t]*(?=["'])"""
-)
-_IDENTIFIED = re.compile(r"\bidentified[ \t]+by[ \t]+(?:values[ \t]+)?(?=\S)", re.IGNORECASE)
-_LITERAL = re.compile(r"""[rbfu]{0,2}(?:"([^"\n]{0,1024})"|'([^'\n]{0,1024})')""", re.IGNORECASE)
-_BARE = re.compile(r"""[^\s,;"'<>]{1,1024}""")
-# a secret's name (or its scheme) that ends a line, and the next line of one word
-_NEXT_LINE = re.compile(
-    r"""(?<![\w.-])(?P<name>[\w.-]{1,64})["']?[ \t]*[:=][ \t]*"""
-    r"""(?P<scheme>(?:bearer|basic|token)[ \t]*)?\\?\r?\n(?:[ \t]*\r?\n)?[ \t>|#*-]*"""
-    r"""(?P<value>[^\s"']{4,1024})[ \t]*(?=\r?\n|\Z)""",
-    re.IGNORECASE,
-)
-_KEY_NAME = re.compile(r"key\Z", re.IGNORECASE)
-_PASSWORD_NAME = re.compile(r"pass(?:word|wd|phrase)?\Z|pwd\Z", re.IGNORECASE)
-_SECRET_WORD = re.compile(r"secret|credential", re.IGNORECASE)
+
 # an address after the login of a URL, or after Oracle's: `git@github.com`, `checkout@v4`
 _AUTHORITY = re.compile(r"[^:/]+://(?P<login>[^/?#]*)@")
 _PATH_PASSWORD = re.compile(r"://[^/:@\[]*:(?!\d{0,5}/)[^@]+@")
@@ -96,15 +41,45 @@ _VERSION = re.compile(
     r"@(?:v?\d+(?:\.\d+)*(?:[-+.]\w+)*|sha256:.*|[0-9a-f]{7,64}|latest|main|master)\Z"
 )
 _HERE = re.compile(r"(?:localhost|127\.0\.0\.1|::1|\.)?", re.IGNORECASE)
+# before a password that no name tells of: a word (in lower case) that each has, and what it is
+_COMMANDS = tuple(
+    (word, told, re.compile(before, re.IGNORECASE))
+    for word, told, before in (
+        ("identified", Told.ALL, r"\bidentified[ \t]+by[ \t]+(?:values[ \t]+)?(?=\S)"),
+        ("sshpass", Told.ALL, r"\bsshpass[ \t]+-p[ \t]*(?=\S)"),
+        (
+            "mysql",
+            Told.ALL,
+            r"\b(?:mysql|mysqldump|mysqladmin)\b[^\n|;]{0,200}?[ \t]-p(?=\S)",
+        ),
+        (
+            "curl",
+            Told.ALL,
+            r"\bcurl\b[^\n|;]{0,300}?[ \t](?:-u|--user|--proxy-user)[ \t=]?[\"']?"
+            r"[^\s:\"']{1,64}:(?=\S)",
+        ),
+        (
+            "securestring",
+            Told.ALL,
+            r"\bConvertTo-SecureString[ \t]+(?:-String[ \t]+)?(?=[\"'])",
+        ),
+        (
+            "sqlplus",
+            Told.LITTLE,
+            r"\bsqlplus\b[^\n/]{0,80}?[ \t][\"']?[\w$#]{1,64}/(?=\S)",
+        ),
+    )
+)
 _HOST_KEYS = {"host", "hostaddr", "server", "data source", "dsn"}
-# a line break inside what may be one long word
-_CUT = re.compile(r"(?<=[\w/+=.~-]{4})\r?\n[ \t]*(?=[\w/+=.~-]{4})")
+# a line break, and what one long word that it cuts may be made of
+_LINE_BREAK = re.compile(r"\r?\n[ \t]*")
+_IN_A_TOKEN = re.compile(r"[\w/+=.~-]{4}")
 
 
 def credentials(text: str, *, code: bool = False) -> list[Credential]:
     """Every credential in `text`, in order; no two overlap."""
-    found = [*_plain(text, code), *_next_line(text, code), *_putty(text)]
-    joined = rewritten(text, _CUT, lambda m: "")
+    found = [*_plain(text, code), *_putty(text)]
+    joined = Rewritten.of(text, _cuts(text))
     if joined.text != text:
         whole = (one for one in sights(joined.text) if one.shape in (Shape.TOKEN, Shape.BEARER))
         found += _there(joined, (c for s in whole for c in _of(joined.text, s, code)))
@@ -131,8 +106,16 @@ def secrets_of(text: str, one: Credential) -> Iterator[tuple[str, Kind]]:
     else:
         found = [here.partition("/")[2].rpartition("@")[0]]
     for password in found:
-        if not _PLACEHOLDER.fullmatch(password):
+        if not placeholder(password):
             yield password, Kind.PASSWORD
+
+
+def _cuts(text: str) -> Iterator[tuple[int, int, str]]:
+    for m in _LINE_BREAK.finditer(text):
+        if _IN_A_TOKEN.match(text, max(0, m.start() - 4), m.start()) and _IN_A_TOKEN.match(
+            text, m.end()
+        ):
+            yield *m.span(), ""
 
 
 def _there(seen: Rewritten, found: Iterable[Credential]) -> Iterator[Credential]:
@@ -156,15 +139,13 @@ def apart(found: Iterable[Credential]) -> list[Credential]:
 def _plain(text: str, code: bool) -> Iterator[Credential]:
     for sight in sights(text):
         yield from _of(text, sight, code)
-    for m in _TYPED.finditer(text):
-        if is_secret_name(m["name"]):
-            yield from _literal(text, m.end(), _kind(m["name"]))
-    for m in _IDENTIFIED.finditer(text):
-        written = _LITERAL.match(text, m.end())
-        if written is not None:
-            yield from _literal(text, m.end(), Kind.PASSWORD)
-        elif (bare := _BARE.match(text, m.end())) and _written(bare[0]):
-            yield Credential(bare.start(), bare.end(), Kind.PASSWORD)
+    yield from named_secrets(text, code=code)
+    yield from _logins(text, code)
+    low = text.lower()
+    for word, told, before in _COMMANDS:
+        for m in before.finditer(text) if word in low else ():
+            if (one := value_at(text, m.end(), Kind.PASSWORD, told=told)) is not None:
+                yield one
 
 
 def _of(text: str, sight: Sight, code: bool) -> Iterator[Credential]:
@@ -190,7 +171,7 @@ def _of(text: str, sight: Sight, code: bool) -> Iterator[Credential]:
             if _connects(here, code):
                 yield Credential(sight.first, sight.last, Kind.CONNECTION)
         case Shape.NAMED:
-            yield from _value(text, sight, code)
+            pass  # `named_secrets` finds more of them
 
 
 def _logs_in(url: str) -> bool:
@@ -205,7 +186,7 @@ def _logs_in(url: str) -> bool:
 def _written(password: str) -> bool:
     """Whether a connection string's password is one, and not what stands for any
     (`user/password@host`)."""
-    return not (_PLACEHOLDER.fullmatch(password) or is_secret_name(password) or password == "pw")
+    return not (placeholder(password) or is_secret_name(password) or password == "pw")
 
 
 def _connects(text: str, code: bool) -> bool:
@@ -215,122 +196,71 @@ def _connects(text: str, code: bool) -> bool:
     if code and any(value.endswith((",", ")")) for _, value in found):
         return False
     values = [(key, _bare(value)) for key, value in found]
-    if any(is_secret_name(key) and not _PLACEHOLDER.fullmatch(value) for key, value in values):
+    if any(is_secret_name(key) and not placeholder(value) for key, value in values):
         return True
-    away = [v for k, v in values if k in _HOST_KEYS and not _none(v, code)]
+    away = [v for k, v in values if k in _HOST_KEYS and not stands_for_one(v, code=code)]
     if any(not _HERE.fullmatch(value) for value in away):
         return True
-    return not away and not all(_none(v, code) or v.isdecimal() for _, v in values)
+    return not away and not all(stands_for_one(v, code=code) or v.isdecimal() for _, v in values)
 
 
 def _bare(value: str) -> str:
     return value[1:-1] if value[:1] in ("'", '"', "{") and len(value) > 1 else value
 
 
-def _none(value: str, code: bool) -> bool:
-    """Whether `value` is a placeholder, or in code no value itself: a name, a call, a type."""
-    if _PLACEHOLDER.fullmatch(value):
-        return True
-    if not code:
+# -- a login before a host ------------------------------------------------------------------------
+
+_WORD_MAX = 400  # characters of a login that are looked at
+_ENDS_WORD = frozenset(" \t\r\n\"'`<>\\\u2039\u203a")
+_LOGIN = re.compile(r"(?<![\w.$+-])(?P<user>[\w.$+-]{1,64}):(?P<password>.+)\Z", re.DOTALL)
+_AT_HOST = re.compile(
+    r"\[[0-9A-Fa-f:.]{2,45}\]|(?=\w*[^\W\d])[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}"
+    r"|\d{1,3}(?:\.\d{1,3}){3}"
+)
+# what stands before an address, or before another thing with an `@`, and is no user
+_NO_USER = words(
+    "mailto mail email e-mail to cc bcc from contact kontakt reply-to sip sips xmpp im acct author "
+    "by jdbc npm docker git github gitlab uses image pkg file http https ssh sftp ftp"
+)
+
+
+def _logins(text: str, code: bool) -> Iterator[Credential]:
+    """The password of each `user:password@host`: only it, so that the host is found by itself."""
+    at, done = text.find("@"), 0
+    while at >= 0:
+        start = max(done, at - _WORD_MAX)
+        word = at
+        while word > start and text[word - 1] not in _ENDS_WORD:
+            word -= 1
+        done = at + 1
+        last = at  # a password may hold an `@` itself: the last one is before the host
+        while (more := text.find("@", last + 1, last + 1 + MOST)) >= 0 and (
+            _ENDS_WORD.isdisjoint(text[last:more])
+        ):
+            last, done = more, more + 1
+        login = _LOGIN.search(text, word, last) if ":" in text[word:last] else None
+        host = _AT_HOST.match(text, last + 1) if login is not None else None
+        if login is not None and host is not None and _is_login(text, login, host, code):
+            yield Credential(*login.span("password"), Kind.PASSWORD)
+        at = text.find("@", done)
+
+
+def _is_login(text: str, login: re.Match[str], host: re.Match[str], code: bool) -> bool:
+    user, password = login["user"], login["password"]
+    if user.lower() in _NO_USER or password.startswith("//") or password[-1] == ":":
+        return False  # `https://` has a rule of its own, `jdbc:oracle:thin:@` no password
+    if len(password) < LEAST or not _written(password) or user.isdecimal():
         return False
-    said = value.rstrip(_CLOSING)
-    return bool(_NOTHING.fullmatch(said) or _REFERENCE.fullmatch(said)) or is_secret_name(
-        said.rstrip("0123456789")
-    )
-
-
-def _value(text: str, sight: Sight, code: bool) -> Iterator[Credential]:
-    """What stands after a secret's name."""
-    kind, first, last = _kind(sight.name), sight.first, sight.last
-    quoted = first > 0 and text[first - 1] in "\"'" and text[last : last + 1] == text[first - 1]
-    if not quoted:
-        after = _LITERAL.match(text, first)
-        if after is None and text[first] in "=>~":  # a comparison: `password == "x"`
-            first = next((n for n in range(first, last) if text[n] not in "=>~"), last)
-            first += len(text[first : first + 80]) - len(text[first : first + 80].lstrip(" \t"))
-            after = _LITERAL.match(text, first)
-            if after is None:
-                bare = _BARE.match(text, first)
-                if bare is None:
-                    return
-                last = bare.end()
-        if after is not None:  # `f"..."`: the scrubber saw the `f` alone
-            yield from _literal(text, first, kind)
-            return
-    if _TYPE.match(text, first) or _TEMPLATED.match(text, first):
-        return
-    line = text.rfind("\n", 0, sight.start) + 1
-    if code and not quoted and not _COMMENT.search(text, line, sight.start):
-        if _none(text[first:last], code=True):
-            return
-    else:
-        shown = text[first:last]
-        if scheme := _SCHEME.match(shown):
-            shown, first = shown[scheme.end() :], first + scheme.end()
-        if _PLACEHOLDER.fullmatch(shown):
-            return
-        if not quoted and text[first - 1] in " \t":
-            last = _rest_of_line(text, last)
-    if not _says_nothing(text[first:last], kind):
-        yield Credential(first, last, kind)
-
-
-def _says_nothing(value: str, kind: Kind) -> bool:
-    """Whether what stands after a secret's name is too short, or stands for a value; or, but
-    for a password, is words or a name in code."""
-    said = value.strip("`").rstrip(_CLOSING)
-    if len(said) < _LEAST or _PLACEHOLDER.fullmatch(said):
-        return True
-    if kind is Kind.PASSWORD:
+    if is_tag(host[0]) and host[0].count(".") != 3:
         return False
-    return bool(_WORDS.fullmatch(_QUOTED_NAME.sub("a", value)) or _REFERENCE.fullmatch(said))
-
-
-def _rest_of_line(text: str, at: int) -> int:
-    """Where the line ends for a value that begins after a space (`password: correct horse`): a
-    passphrase has spaces too. At `at` when another thing follows it (`;`, a table's `|`)."""
-    if text[at : at + 1] not in (" ", "\t"):
-        return at
-    end = re.compile(r"[ \t]*(?:\||\r?\n|\Z)").search(text, at)
-    return end.start() if end else len(text)
-
-
-def _literal(text: str, at: int, kind: Kind) -> Iterator[Credential]:
-    """The text in the quotes at `at`, unless it is a placeholder."""
-    m = _LITERAL.match(text, at)
-    if m is None:
-        return
-    group = 1 if m[1] is not None else 2
-    start, end = m.span(group)
-    if scheme := _SCHEME.match(text, start, end):
-        start = scheme.end()
-    said = text[start:end]
-    if not _PLACEHOLDER.fullmatch(said) and not _says_nothing(said, kind):
-        yield Credential(start, end, kind)
-
-
-def _next_line(text: str, code: bool) -> Iterator[Credential]:
-    """A value alone on the line after its name, when it looks like a secret."""
-    at = 0
-    while (m := _NEXT_LINE.search(text, at)) is not None:
-        at = m.start("value")  # it may be a name with a value of its own
-        value = m["value"]
-        mixed = len(value) > 5 and any(map(str.isdigit, value)) and any(map(str.isalpha, value))
-        if not is_secret_name(m["name"]) or _none(value, code):
-            continue
-        if mixed or secret_shaped(value):
-            start = m.start("scheme") if m["scheme"] else at
-            yield Credential(start, m.end("value"), _kind(m["name"]))
+    if looks_secret(password):
+        return True
+    if code and not said_in_code(text, login.start()):
+        return False
+    # `Ansprechpartner:ann@example.com`
+    return not (user[:1].isupper() and user[1:].islower() and "." in host[0])
 
 
 def _putty(text: str) -> Iterator[Credential]:
     for m in PUTTY_KEY.finditer(text):
         yield Credential(m.start(), m.end(), Kind.PRIVATE_KEY)
-
-
-def _kind(name: str) -> Kind:
-    if _PASSWORD_NAME.search(name):
-        return Kind.PASSWORD
-    if _SECRET_WORD.search(name):
-        return Kind.SECRET
-    return Kind.KEY if _KEY_NAME.search(name) else Kind.TOKEN

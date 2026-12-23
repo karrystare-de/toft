@@ -881,11 +881,16 @@ Promote copies something the owner wrote from a tenant to personal.
   same call scanned: the last saved version of each thing, with the owner's changes, which come with
   the call and are kept nowhere. The scan reads every text that goes along (a project's files and
   their names, the description, the tags, the copy's name), however a word is written there: in
-  another case or with other accents, apart by a space, a dash or nothing, or as a URL or a string
-  in code has it. The original is scanned with it, so a credential known there is found in the copy
-  too, and is covered in both before anything is told.
+  another case or with other accents, apart by a space, a dash or nothing, or as a URL, HTML or a
+  string in code has it. The original is scanned with it, so a credential known there is found in the
+  copy too, and is covered in both before anything is told.
+- **One rule for a password** *(call, ticket 95)*: a word for one, then its value, whatever stands
+  between them (`**Password:** x`, a table's cell, `cfg["password"] = "x"`), and `user:x@host`. The
+  scan leans to finding: a false finding costs a click, a miss a password. A type, a placeholder, a
+  variable and an empty value are none.
 - **What it can't know** *(call, ticket 95)*: a person's name, a figure, a rule only that employer
-  has. The dry run says so, and to read each copy once.
+  has. The README says so, and to read each copy once. What it can't read (a picture, a long text in
+  base64, a letter that only looks like a Latin one) is a note on the thing that holds it.
 - **The owner confirms.** `tenant.promote(items)` is a dry run by default, in a terminal and in
   the console: it lists what would be copied and every finding. The copy needs
   `confirm=True`. Only the owner's own call promotes: no job, module or plugin does.

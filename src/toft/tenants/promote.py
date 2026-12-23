@@ -442,6 +442,19 @@ class _Batch:
                     one.scanned[part] = scanned
                 case "note":
                     one.notes.append(scanned.text)
+        for one in self.going:
+            one.notes += _unread(one.scanned)
+
+
+def _unread(scanned: Mapping[str, Scanned]) -> Iterator[str]:
+    """What the parts of a copy hold that the owner has to look at, as no scan reads it."""
+    where: dict[str, list[str]] = {}
+    for part, one in scanned.items():
+        for what in one.unread:
+            where.setdefault(what, []).append(part)
+    for what, (first, *more) in where.items():
+        holds = f" and {len(more):,} more hold" if more else " holds"
+        yield f"Its {first}{holds} {what}, which the scan can't read: look at it."
 
 
 def _text(part: Part, text: str) -> Text:

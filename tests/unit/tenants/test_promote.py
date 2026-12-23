@@ -240,6 +240,23 @@ def test_every_part_of_a_thing_is_looked_through(s):
     assert report["found"] == "1 email address, 1 IP address, 1 hostname, 5 words of the list"
 
 
+def test_what_the_scan_can_not_read_is_said_of_the_thing(s):
+    note(s, text="# Rules\n\n![the plan](plan.png)\n")
+    note(s, "Plain", "# Rules\n")
+    project(s, **{"a.md": "![x](a.png)\n", "b.md": "![x](b.png)\n", "c.md": "H\u0430lden\n"})
+    copies = looked(s, "document:Order rules", "document:Plain", "project:work/fx")["copies"]
+    said = {one["original"]: [n for n in one["notes"] if "read" in n] for one in copies.values()}
+    assert said == {
+        "Order rules": ["Its text holds a picture, which the scan can't read: look at it."],
+        "Plain": [],
+        "work/fx": [
+            "Its a.md and 1 more hold a picture, which the scan can't read: look at it.",
+            "Its c.md holds a letter that only looks like a Latin one, which the scan can't read: "
+            "look at it.",
+        ],
+    }
+
+
 def test_the_display_name_is_looked_for_as_the_name_is():
     tenant_command("tenant.create", name="nwt", display_name="Nordwind Handel")
     with inline_session("nwt") as s:

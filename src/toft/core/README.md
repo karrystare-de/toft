@@ -291,9 +291,9 @@ value `sanitize` leaves out) and what a handler marked secret. One pass replaces
   a number or an age behind it is one too (`password1`, `DB_PASSWORD_PROD`, `PASSWORD_OLD`),
   and `dbpass`;
 - a token known by its shape, anywhere: GitHub's (`ghp_...`, `github_pat_...`), GitLab's,
-  Slack's (`xoxb-...`), an AWS access key id (`AKIA...`), npm's, PyPI's, Stripe's, Google's,
-  Databricks', SendGrid's, a JWT (`eyJ...`) and an `sk-...` API key. They are one table,
-  `redact.TOKENS`: a new one is a line there;
+  Slack's (`xoxb-...`, and the URL of a hook), an AWS access key id (`AKIA...`), npm's, PyPI's,
+  Stripe's, Google's, Databricks', SendGrid's, Hugging Face's, a JWT (`eyJ...`) and an `sk-...`
+  API key. They are one table, `redact.TOKENS`: a new one is a line there;
 - a private key's block, from its `-----BEGIN` line to its `-----END` line;
 - a connection string, whole, by `<connection string>`: a URL with user info (to the last `@`
   before the host, so a password holding `@`, `/` or `:` goes too), Oracle's

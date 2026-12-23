@@ -23,8 +23,10 @@ from enum import StrEnum
 
 from toft.core.redact import REDACT_MIN, Scrubber, is_secret_name
 from toft.tenants.addresses import Address, addresses
-from toft.tenants.credentials import Credential, Kind, apart, credentials, secrets_of
+from toft.tenants.credentials import apart, credentials, secrets_of
 from toft.tenants.rewritten import Place, Rewritten, unescaped
+from toft.tenants.unread import unread
+from toft.tenants.values import Credential, Kind
 from toft.tenants.wanted import folded, pattern_of, places_of, short_of
 
 
@@ -78,17 +80,20 @@ class Finding:
 @dataclass(frozen=True)
 class Scanned:
     """A text with its credentials covered, what is in it, in order (of more than
-    `MOST_FINDINGS`, the first), and how much there is of each kind."""
+    `MOST_FINDINGS`, the first), how much there is of each kind, and what is in it that no scan
+    reads: a picture, say."""
 
     text: str
     findings: tuple[Finding, ...]
     counts: Mapping[FindingKind, int]
+    unread: tuple[str, ...] = ()
 
     @property
     def count(self) -> int:
         return sum(self.counts.values())
 
 
+MOST_TIMES = 20  # that a password stands in the texts which is a word of them
 MOST_FINDINGS = 1000  # of one text: nobody reads more, and the first ones have to go anyway
 
 _BREAK = re.compile(r"\r\n|\r|\n")
@@ -131,7 +136,7 @@ class Scanner:
             _finding(text, starts, one, next(covered) if one[2] is FindingKind.CREDENTIAL else None)
             for one in taken[:MOST_FINDINGS]
         ]
-        return Scanned(text, tuple(found), Counter(kind for _, _, kind in taken))
+        return Scanned(text, tuple(found), Counter(kind for _, _, kind in taken), unread(text))
 
     def _looked(self, text: str, code: bool) -> Iterator[tuple[FindingKind, list[Place]]]:
         """Everything but credentials, what is most telling first."""
@@ -248,9 +253,14 @@ class _Again:
                         continue
                     if not _COVER.search(secret):
                         kinds.setdefault(secret, kind)
-        # a password that is a word is only covered as a word
-        words = sorted((s for s in kinds if _LETTERS.fullmatch(s)), key=len, reverse=True)
-        alone = re.compile(rf"(?<!\w)(?:{'|'.join(words)})(?!\w)") if words else None
+        # a password that is a word is only covered as a word, and not one of every page: where
+        # it is said that often, it tells of nothing
+        words = {s for s in kinds if _LETTERS.fullmatch(s)}
+        if words:
+            said = Counter(w for t in texts for w in _LETTERS.findall(t.text) if w in words)
+            words = {s for s in words if said[s] <= MOST_TIMES}
+        longest = sorted(words, key=len, reverse=True)
+        alone = re.compile(rf"(?<!\w)(?:{'|'.join(longest)})(?!\w)") if words else None
         return cls(kinds, Scrubber(s for s in kinds if not _LETTERS.fullmatch(s)), alone)
 
     def places(self, text: str) -> Iterator[Credential]:

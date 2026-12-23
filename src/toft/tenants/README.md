@@ -199,17 +199,32 @@ toft --tenant acme tenant promote query:orders "document:Order rules" \
 
 | Kind | What it is |
 |---|---|
-| `word` | A word of the promote word list, in any case, inside longer words (`KESTREL_DW`), with other accents, or as a URL or a string in code writes it. |
+| `word` | A word of the promote word list, in any case, inside longer words (`KESTREL_DW`), with other accents, in bold, with a hyphen where a line ends, or as a URL, HTML or a string in code writes it (`Nestl%C3%A9`, `Nestl&eacute;`, `Nestl\xe9`). |
 | `tenant` | The tenant's name and its display name, the same way. A name of one or two characters only as a word of its own (the warning `SHORT_TENANT_NAME`). |
-| `credential` | A key, a token, a password or a connection string with one. Only its kind is told (`a password`), also in what you edited: its text is in no answer, run or log. |
-| `email`, `ip`, `host` | Email addresses, IP addresses (never this machine's, nor those kept for examples) and hostnames (never `example.com` and the like, nor well-known public sites). |
+| `credential` | A key, a token, a password or a connection string with one. A password is what stands with a word for one (`password`, `pwd`, `pw`, `pass`, `passphrase`, `secret`, `token`, `apikey`, `passwort`, `kennwort`, also inside a longer name), whatever is between them: `**Password:** x`, a table's cell, `cfg["password"] = "x"`, `<password>x</password>`, `user:x@host`. Only its kind is told (`a password`), also in what you edited: its text is in no answer, run or log. |
+| `email`, `ip`, `host` | Email addresses, IP addresses (never this machine's, nor those kept for examples) and hostnames: any name that ends as one on the internet or in an office does (`db.halde.shop`, `srv.corp`), and a bare one with a user or a port of a database, SFTP or mail (`ann@oradb`, `oradb:1521`). Never `example.com` and the like, nor well-known public sites. |
 
 It reads every text that would be copied: the SQL, a pipeline's steps, a preset's params, each file
 of a project and the files' names, the description, the tags and the name of the copy.
 
-**It can't know everything.** A person's name, a figure, a rule only that employer has: the scan
-does not see those. Read each copy once before you confirm. With an empty word list it looks for the
-tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
+It leans to finding: a password missed is worse than one click for a false one. `password: string`,
+`<your password>`, `${DB_PASSWORD}` and an empty value are none.
+
+**It can't know everything.** Read each copy once before you confirm. It does not see:
+
+- a person's name, a figure, or a rule that only that employer has;
+- what is in a picture, a long text in base64, or a word with a letter of another alphabet that only
+  looks like a Latin one. A note says so of each thing that holds one: `Its text holds a picture,
+  which the scan can't read: look at it.`;
+- a password that nothing says is one: `Login: ann / x`, `connect("ann", "x")`, a bare key of 40
+  letters. Once it stands anywhere in the call with its name, it is found everywhere (one that is an
+  ordinary word, only where the texts hold it at most 20 times);
+- a hostname that is one bare word in a sentence (`runs on ORADB07`), and an address split up or
+  written in another way (`10[.]20[.]30[.]40`, `ann (at) halde`);
+- a word put together by code (`"Hal" + "den"`), or shortened (`HM`).
+
+Put such words in the tenant's list: a word there is found wherever it stands. With an empty list the
+scan looks for the tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
 
 ### What the copy has, and what stays
 
