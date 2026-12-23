@@ -147,9 +147,9 @@ _DID_NOT_FIT = (
     "column with exclude, or narrow it in the table; if it is a measure, leave it out."
 )
 _NOT_READ = (
-    "A table's data could not be read: a data file damaged or changed outside toft (put the "
-    "table back from a backup), or the runtime out of memory or disk (free disk space for the "
-    "runtime's temp folder, or compare fewer columns with exclude)."
+    "Every row of both tables can be read, so the runtime was likely out of memory or disk: free "
+    "disk space for the runtime's temp folder, or compare fewer columns with exclude. Then run it "
+    "again."
 )
 
 

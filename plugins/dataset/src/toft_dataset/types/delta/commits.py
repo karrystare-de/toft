@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import time
 import unicodedata
@@ -36,6 +37,7 @@ NO_VALUE = "__HIVE_DEFAULT_PARTITION__"  # a partition folder's name for null
 CLOCKS_S = 3600.0  # the most a file system's clock may be behind this computer's
 TRIES = 50  # an append's commits, each on a table that changed again: a few ms apart
 _COMMIT = re.compile(r"(\d{20})\.json")
+_CHECKPOINT = re.compile(r"(\d{20})\.checkpoint\..*parquet")  # in one file, or in parts
 
 
 def newest(folder: ScopedPath) -> int:
@@ -45,6 +47,54 @@ def newest(folder: ScopedPath) -> int:
     except (FileNotFoundError, NotADirectoryError):
         return -1
     return max((int(commit[1]) for commit in found if commit), default=-1)
+
+
+def has_none(folder: ScopedPath) -> bool:
+    """Whether the table's log names no version, as a first write that was killed leaves it."""
+    names = [path.name for path in (folder / DELTA_LOG).iterdir()]
+    return not any(_COMMIT.fullmatch(name) or _CHECKPOINT.fullmatch(name) for name in names)
+
+
+def gone(folder: ScopedPath, version: int) -> int | None:
+    """The newest log entry that is not there, of those the older version `version` is made of:
+    its own and those before it, back to a checkpoint. None when they are all there."""
+    names = [path.name for path in (folder / DELTA_LOG).iterdir()]
+    entries = {int(name[1]) for name in map(_COMMIT.fullmatch, names) if name}
+    since = _checkpoint(names, version)
+    return next((v for v in range(version, since, -1) if v not in entries), None)
+
+
+def emptied(folder: ScopedPath, version: int, since: int | None = None) -> int | None:
+    """The newest log entry of no bytes, of those `version` is made of, or of those later than
+    `since`; None when there is none. deltalake takes one for a version that changed nothing."""
+    log = (folder / DELTA_LOG).os_path_to_read()
+    with os.scandir(log) as listing:
+        entries = {entry.name: entry for entry in listing}
+    first = _checkpoint(entries, version) if since is None else since
+    found = {int(name[1]): name[0] for name in map(_COMMIT.fullmatch, entries) if name}
+    empty = (v for v in found if first < v <= version and not entries[found[v]].stat().st_size)
+    # a listing may tell the size a file had before it was closed: the file itself has the word
+    sure = (v for v in empty if not (log / found[v]).stat().st_size)
+    return max(sure, default=None)
+
+
+def _checkpoint(names: Iterable[str], version: int) -> int:
+    """The newest checkpoint at or before `version`, which needs no entry up to it; -1: none."""
+    whole = (int(name[1]) for name in map(_CHECKPOINT.fullmatch, names) if name)
+    return max((v for v in whole if v <= version), default=-1)
+
+
+def is_another(folder: ScopedPath, table: Any) -> bool:
+    """Whether the table in `folder` is not the one that was opened as `table`, but a new one in
+    its place. False when its log can't be read."""
+    from deltalake import DeltaTable
+    from deltalake.exceptions import DeltaError
+
+    try:
+        now = DeltaTable(str(folder.os_path_to_read()))
+    except (DeltaError, OSError):
+        return False
+    return now.metadata().id != table.metadata().id
 
 
 def made_by(folder: ScopedPath, run_id: str, *, after: int) -> int | None:
