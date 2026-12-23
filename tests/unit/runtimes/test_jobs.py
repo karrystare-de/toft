@@ -15,7 +15,7 @@ import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import pytest
 
@@ -62,6 +62,16 @@ def wait_for_a_running_job() -> JobRecord:
         time.sleep(0.05)
     (job,) = jobs
     return job
+
+
+def wait_until_it_says(log: IO[bytes], words: str) -> None:
+    """Read a running job's `log` on, until its call has said `words`."""
+    deadline = time.monotonic() + WAIT_S
+    read = b""
+    while words.encode() not in read:
+        assert time.monotonic() < deadline, f"the job never said {words!r}"
+        time.sleep(0.05)
+        read += log.read()
 
 
 def in_a_thread(
@@ -210,6 +220,8 @@ def test_a_log_open_as_its_job_ends_keeps_no_temp_scope(make_d, d, spawns):
     thread, box = in_a_thread(d, "echo.wait", name="never", say="hello", seconds=WAIT_S)
     job = wait_for_a_running_job()
     with open_log(job.temp_folder) as log:
+        # a worker still starting may be ended (STOP_WAIT_S) before it can say it was told to stop
+        wait_until_it_says(log, "hello")
         ok(make_d().dispatch("runs.cancel", run_id=job.run_id))
         thread.join(WAIT_S)
         assert not thread.is_alive() and not box["res"].warnings
