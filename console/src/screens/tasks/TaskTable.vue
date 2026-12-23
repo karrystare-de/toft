@@ -9,7 +9,7 @@ import { near } from '../../days'
 import { pageIn } from '../../levels'
 import { visible } from '../../text'
 import { useTaskFocus } from './focus'
-import { dueText, inOrder, kindOf, lower, many, type Status, STATUSES, type StatusSet, type Task, titleOf } from './tasks'
+import { dueText, inOrder, isPersonals, kindOf, lower, many, partOf, type Status, STATUSES, type StatusSet, type Task, titleOf } from './tasks'
 import TaskPill from './TaskPill.vue'
 
 const props = defineProps<{
@@ -73,7 +73,7 @@ const whatOf = (one: StatusSet['tasks'][number]) =>
     ? `${lower(one.was)} → ${lower(one.status)}${one.next_due ? `, and makes the next one, due ${near(one.next_due, props.today)}` : ''}`
     : `stays: it is ${lower(one.status)} already`)
 const about = (task: Task) => [
-  task.part_of && `part of ${visible(task.part_of)}`,
+  partOf(task),
   task.subtasks && `${task.subtasks_done} of ${task.subtasks} subtasks done`,
   task.status === 'waiting' && task.waiting_for && `for ${visible(task.waiting_for)}`,
 ].filter(Boolean).join(' · ')
@@ -115,7 +115,7 @@ useTaskFocus(() => box.value)
             <td class="tick"><input type="checkbox" :checked="picked.has(task.id) && !fixed(task)" :disabled="!!fixed(task)" :title="fixed(task) ?? undefined" :aria-label="`Select ${titleOf(task)}`" @change="pick(task)"></td>
             <td>
               <div class="named">
-                <LevelDot :personal="task.level === 'personal'" :read-only="task.read_only" />
+                <LevelDot :personal="task.level === 'personal'" :read-only="isPersonals(task)" />
                 <RouterLink class="strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
               </div>
               <div v-if="about(task)" class="muted under">{{ about(task) }}</div>

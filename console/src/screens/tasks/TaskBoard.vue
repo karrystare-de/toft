@@ -12,7 +12,7 @@ import { tell } from '../../notices'
 import { visible } from '../../text'
 import DuePill from './DuePill.vue'
 import { useTaskFocus } from './focus'
-import { closedDay, dueText, inOrder, isClosed, isLately, lower, NAMES, type Status, STATUSES, type Task, titleOf } from './tasks'
+import { closedDay, dueText, inOrder, isClosed, isLately, isPersonals, lower, NAMES, partOf, type Status, STATUSES, type Task, titleOf } from './tasks'
 
 const props = defineProps<{
   level: string; tasks: Task[]; today: string
@@ -203,7 +203,7 @@ const line = computed(() => {
             class="task-card" :class="{ 'is-fixed': fixed(task), held: byKeys?.id === task.id, ended: ended(task) }" :to="pageIn(level, 'tasks', task.id)" :data-task="task.id"
             :aria-label="said(task)" :aria-describedby="stopped ? undefined : how" :draggable="!fixed(task)" @keydown="pressed($event, task)" @dragstart="start($event, task)" @dragend="putBack"
           >
-            <span class="row tight top"><span class="grow strong">{{ titleOf(task) }}</span><span v-if="task.read_only" class="lock" title="Personal: read-only in a tenant"><ShapeIcon shape="lock" /></span></span>
+            <span class="row tight top"><span class="grow strong">{{ titleOf(task) }}</span><span v-if="isPersonals(task)" class="lock" title="Personal: read-only in a tenant"><ShapeIcon shape="lock" /></span></span>
             <span v-if="ended(task)" class="muted small">{{ lower(task.status) }} {{ closedDay(task, today) }}</span>
             <template v-else>
               <span v-if="task.waiting_for && where(task) === 'waiting'" class="waits small">for {{ visible(task.waiting_for) }}</span>
@@ -214,7 +214,7 @@ const line = computed(() => {
                 <span v-if="task.repeats">↻ {{ task.repeats }}</span>
                 <span v-if="task.subtasks">{{ task.subtasks_done }} of {{ task.subtasks }} subtasks</span>
               </span>
-              <span v-if="task.part_of" class="muted small">part of {{ visible(task.part_of) }}</span>
+              <span v-if="task.part_of" class="muted small">{{ partOf(task) }}</span>
             </template>
           </RouterLink>
           <div v-if="asking === task.id && where(task) === 'waiting'" class="ask small">

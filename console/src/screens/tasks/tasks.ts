@@ -1,6 +1,7 @@
 // What the console says of tasks (src/toft/console/screens/tasks.py), and how the page groups,
 // filters and says them: it holds every task there is to do, so none of it asks the server.
 import { daysTo, monday, monthDay, near, plus } from '../../days'
+import { labelOf, notActive } from '../../levels'
 import { visible } from '../../text'
 import { midnight } from '../../time'
 import type { Link } from '../artifacts/shapes'
@@ -78,9 +79,20 @@ export interface StatusSet {
 export interface Updated { title: string; due: string | null; repeats: string | null; undo?: string | null }
 
 export const many = (n: number, one: string, more = `${one}s`): string => `${n.toLocaleString('en')} ${n === 1 ? one : more}`
+/** Whether it is one of personal's, read from a tenant: its id says so. That it is `read_only` does
+ * not: so is each of an archived tenant's own. */
+export const isPersonals = ({ id }: { id: string }): boolean => id.startsWith('personal:')
 /** Its title without the level that a tenant sees before one of personal's: a dot and a lock say it. */
-export const titleOf = ({ title, read_only }: { title: string; read_only?: boolean }): string =>
-  visible(read_only ? title.replace(/^personal:/, '') : title)
+export const titleOf = ({ id, title }: { id: string; title: string }): string =>
+  visible(isPersonals({ id }) ? title.replace(/^personal:/, '') : title)
+export const partOf = ({ parent_id, part_of }: Pick<Task, 'parent_id' | 'part_of'>): string =>
+  (part_of ? `part of ${titleOf({ id: parent_id ?? '', title: part_of })}` : '')
+/** Why nothing of it can be changed at `level`; null while it can. */
+export function fixedAt(level: string, task: { id: string; read_only: boolean }): string | null {
+  const name = visible(labelOf(level))
+  if (isPersonals(task)) return `Personal’s is read-only in ${name}: open it in Personal`
+  return notActive(level) ?? (task.read_only ? `${name} takes no changes now` : null)
+}
 export const isClosed = ({ status }: { status: Status }): boolean => status === 'done' || status === 'dropped'
 
 type Dated = { status: Status; due: string | null }

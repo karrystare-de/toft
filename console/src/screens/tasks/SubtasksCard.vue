@@ -4,7 +4,6 @@ import { computed, ref, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import KeyButton from '../../components/KeyButton.vue'
 import { pageIn } from '../../levels'
-import { visible } from '../../text'
 import { useTaskFocus } from './focus'
 import { dueText, isClosed, kindOf, lower, many, titleOf, type Whole } from './tasks'
 
@@ -36,7 +35,6 @@ async function send(): Promise<void> {
   typed.value = ''
   if (!await props.add(title)) typed.value = [title, typed.value].filter(Boolean).join(' ')
 }
-const idOf = (sub: Sub) => (props.task.read_only && !sub.id.startsWith('personal:') ? `personal:${sub.id}` : sub.id)
 const box = useTemplateRef('box')
 useTaskFocus(() => box.value)
 </script>
@@ -49,10 +47,10 @@ useTaskFocus(() => box.value)
         type="checkbox" :checked="sub.status === 'done'" :disabled="!!fixed" :title="fixed ?? undefined" :aria-label="`${isClosed(sub) ? 'Open again' : 'Mark done'}: ${titleOf(sub)}`"
         @click.prevent="toggle(sub)"
       >
-      <RouterLink class="grow plain" :class="{ muted: isClosed(sub) }" :to="pageIn(level, 'tasks', idOf(sub))">{{ titleOf(sub) }}</RouterLink>
+      <RouterLink class="grow plain" :class="{ muted: isClosed(sub) }" :to="pageIn(level, 'tasks', sub.id)">{{ titleOf(sub) }}</RouterLink>
       <span class="small" :class="kindOf(sub, today) === 'late' ? 'high' : 'muted'">{{ about(sub) }}</span>
     </div>
-    <p v-if="task.part_of" class="muted">Subtasks go one level deep. To split this one, add subtasks to “{{ visible(task.part_of.title) }}”.</p>
+    <p v-if="task.part_of" class="muted">Subtasks go one level deep. To split this one, add subtasks to “{{ titleOf(task.part_of) }}”.</p>
     <div v-else-if="!fixed" class="row">
       <input ref="field" v-model="typed" type="text" class="line grow" aria-label="Add a subtask" placeholder="Add a subtask, Enter saves" maxlength="200" autocomplete="off" @keydown.enter.prevent="send">
       <KeyButton keys="Alt+S" @press="send">Add</KeyButton>

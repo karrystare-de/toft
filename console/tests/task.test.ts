@@ -108,13 +108,28 @@ describe('a task’s page', () => {
     expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
     expect(field(page, 'Due').readOnly).toBe(true)
     expect(did(page)).toEqual([])
+    const to = (id = '') => `/l/acme/tasks/${encodeURIComponent(id)}`
+    expect(page.link('Wrap it').getAttribute('href')).toBe(to(task.subtasks[0]?.id))
+    expect(task.subtasks[0]?.id).toMatch(/^personal:/)
+    expect(page.all('main .lock')).toHaveLength(1)
+    expect(page.all('main .sub').map((e) => e.textContent)).toEqual(['Wrap it'])
+    close()
+    const part = await show(taskOf('personal_subtask'))
+    expect(part.link('Buy a gift').getAttribute('href')).toBe(to(task.id))
+    expect(part.text).toContain('add subtasks to “Buy a gift”')
   })
-  it('of an archived level changes nothing, and says how to', async () => {
-    const levels = START.levels.map((level) => (level.name === 'acme' ? { ...level, status: 'archived' } : level))
-    const page = await show(waiting, { '/api/start': { ...START, levels } })
-    expect(page.text).toContain('toft tenant unarchive acme')
-    await page.press('Alt+M')
-    expect(did(page)).toEqual([])
+  it('of an archived tenant is its own, changes nothing, and says how to', async () => {
+    const { page: task } = REAL.archived_tasks
+    const levels = [...START.levels, { ...START.levels[1], name: 'gamma', status: 'archived' }]
+    const page = await open(`/l/gamma/tasks/${task.id}`, { '/api/start': { ...START, levels }, [`/api/levels/gamma/tasks/${task.id}`]: task })
+    expect(page.text).toContain('gamma is archived: nothing in it can be changed until you run toft tenant unarchive gamma')
+    expect(page.the('main', '').textContent).not.toContain('Personal')
+    expect(page.all('main .lock')).toEqual([])
+    expect(page.the('dl', '').textContent).toContain('Levelgamma')
+    expect(page.link('Write the letter').getAttribute('href')).toBe(`/l/gamma/tasks/${task.subtasks[0]?.id}`)
+    for (const keys of ['Alt+M', 'Alt+E', 'Alt+I', 'Alt+L', 'Alt+S']) await page.press(keys)
+    expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
+    expect(page.asked.filter((a) => a.method === 'POST')).toEqual([])
   })
   it('that is archived itself says where it is made active again', async () => {
     const page = await show({ ...waiting, archived: true })

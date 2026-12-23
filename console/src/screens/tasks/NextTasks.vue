@@ -9,7 +9,7 @@ import { notActive, pageIn } from '../../levels'
 import { visible } from '../../text'
 import DuePill from './DuePill.vue'
 import { useTaskFocus } from './focus'
-import { inOrder, isClosed, kindOf, type Task, titleOf } from './tasks'
+import { inOrder, isClosed, isPersonals, kindOf, partOf, type Task, titleOf } from './tasks'
 
 const props = defineProps<{
   level: string; tasks: Task[]; today: string
@@ -31,7 +31,7 @@ const line = computed(() => {
 })
 const after = computed(() => left.value.find((task) => task.status !== 'waiting' && !task.parent_id && !!task.due && task.due > props.today))
 const about = (task: Task) =>
-  [task.part_of && `part of ${visible(task.part_of)}`, task.repeats && `repeats ${task.repeats}`].filter(Boolean).join(' · ')
+  [partOf(task), task.repeats && `repeats ${task.repeats}`].filter(Boolean).join(' · ')
 const box = useTemplateRef('box')
 useTaskFocus(() => box.value)
 </script>
@@ -47,7 +47,7 @@ useTaskFocus(() => box.value)
         >
         <div class="grow">
           <RouterLink class="plain strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
-          <template v-if="task.read_only">{{ ' ' }}<LevelDot personal read-only /></template>
+          <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal read-only /></template>
           <div v-if="about(task)" class="muted small">{{ about(task) }}</div>
         </div>
         <DuePill :task="task" :today="today" />
@@ -64,7 +64,7 @@ useTaskFocus(() => box.value)
       <div v-for="task in all.waits ? waits : waits.slice(0, FIRST)" :key="task.id" class="next">
         <div class="grow">
           <RouterLink class="plain strong" :to="pageIn(level, 'tasks', task.id)">{{ titleOf(task) }}</RouterLink>
-          <template v-if="task.read_only">{{ ' ' }}<LevelDot personal read-only /></template>
+          <template v-if="isPersonals(task)">{{ ' ' }}<LevelDot personal read-only /></template>
           <div class="muted small">{{ task.waiting_for ? `for ${visible(task.waiting_for)}` : 'It does not say for whom yet.' }}</div>
         </div>
       </div>

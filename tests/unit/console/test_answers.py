@@ -169,7 +169,8 @@ def made_again(browser: Browser) -> dict[str, Any]:
 
 
 def tenants_of(browser: Browser) -> dict[str, Any]:
-    """What is said of the tenants, one of them archived, and of a tenant's own settings."""
+    """What is said of the tenants, one of them archived, of a tenant's own settings, and of the
+    tasks of the archived one."""
     at = "/api/levels/acme/settings"
 
     def get(path: str) -> Any:
@@ -181,6 +182,13 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
     never = get(at)
     given = {"words": ["Acme Retail", "ORA7", "ora7", "x1"], "base": 0}
     saved = post(f"{at}/words", given)
+    made = post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"})
+    refused = post("/api/tenants", {"name": "Gamma Sons"})
+    tasks = "/api/levels/gamma/tasks"
+    late = {"title": "Hand over the ledger", "due": "2026-12-01", "repeat": "weekly"}
+    task = post(f"{tasks}/create", late)["id"]
+    post(f"{tasks}/create", {"title": "Write the letter", "parent": task})
+    archived = post("/api/tenants/gamma/archive")
     return {
         "tenants": get("/api/tenants"),
         "settings": {
@@ -192,9 +200,10 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
         "words_undone": post(f"{at}/undo", {"run_id": saved["undo"]}),
         "words_refused": post(f"{at}/words", given),
         "word_refused": post(f"{at}/words", {"words": ["Acme", "or\x00a7"], "base": 2}),
-        "tenant_made": post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"}),
-        "tenant_refused": post("/api/tenants", {"name": "Gamma Sons"}),
-        "tenant_archived": post("/api/tenants/gamma/archive"),
+        "tenant_made": made,
+        "tenant_refused": refused,
+        "tenant_archived": archived,
+        "archived_tasks": {"found": get(tasks), "page": get(f"{tasks}/{task}")},
         "tenant_command": get("/api/tenants/command?name=gamma"),
     }
 
@@ -311,12 +320,15 @@ def tasks_of(browser: Browser) -> dict[str, Any]:
     done = post("/status", status="done", tasks=[patch])
     with Session("personal", opened_by="script") as mine:
         gift = mine.dispatch("work.create", title="Buy a gift", due="2031-12-20").report["id"]
+        mine.dispatch("work.create", title="Wrap it", parent=gift).raise_for_error()
+        wrap = mine.dispatch("work.show", task="Wrap it").report["id"]
     return {
         "found": get(),
         "counts": get("/counts"),
         "page": {name: get(f"/{task}") for name, task in (
             ("waiting", late), ("repeats_and_is_done", patch), ("with_subtasks", parent),
             ("subtask", first), ("personal", f"personal:{gift}"),
+            ("personal_subtask", f"personal:{wrap}"),
         )},
         "waits": waits,
         "dry": dry,

@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { monday, monthDay, near, plus, wholeDay } from '../src/days'
 import { dueText, kindOf, partsOf, ruleOf, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
+import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, settled, START } from './page'
 
 afterEach(close)
@@ -366,17 +367,30 @@ describe('the board', () => {
     expect(inColumn(page, 'In progress')).toContain('today')
     expect(at()).toBe('today')
   })
-  it('of an archived level moves nothing, and says so', async () => {
-    const levels = START.levels.map((level) => (level.name === 'acme' ? { ...level, status: 'archived' } : level))
-    const page = await show(SOME, { '/api/start': { ...START, levels } })
-    expect(page.text).toContain('acme is archived: nothing in it can be changed until you run toft tenant unarchive acme')
+  it('of an archived tenant has its own tasks beside Personal’s, moves none, and says so', async () => {
+    const { found: said } = REAL.archived_tasks
+    const [own, gift] = ['Hand over the ledger', 'Buy a gift'].map((title) => said.tasks.find((one) => one.title.endsWith(title))?.id ?? '')
+    if (!own || !gift) throw new Error('it has both')
+    const levels = [...START.levels, { ...START.levels[1], name: 'gamma', status: 'archived' }]
+    const page = await open('/l/gamma/tasks', { '/api/start': { ...START, levels }, '/api/levels/gamma/tasks': said })
+    expect(page.text).toContain('gamma is archived: nothing in it can be changed until you run toft tenant unarchive gamma')
     expect(page.text).not.toContain('Drag a card')
-    card(page, 'today').focus()
+    const next = page.the('section[aria-label=Next]', '')
+    expect(next.textContent).toContain('Hand over the ledger')
+    expect([...next.querySelectorAll('.lock')]).toEqual([])
+    expect(next.querySelector('input')?.title).toContain('gamma is archived')
+    const locked = () => page.all('main .lock').map((e) => e.closest('[data-task]')?.getAttribute('data-task'))
+    expect(locked()).toEqual([gift])
+    card(page, own).focus()
     await page.press(' ')
     expect(page.all('.moving')).toEqual([])
     await page.press('Alt+N')
     expect(page.all('dialog')).toEqual([])
-    expect(did(page)).toEqual([])
+    await page.click(page.the('button', 'List'))
+    expect(locked()).toEqual([gift])
+    await page.click(page.the('label.check', 'Personal').querySelector('input') as HTMLElement)
+    expect(rows(page)).toEqual([own])
+    expect(page.asked.filter((a) => a.method === 'POST')).toEqual([])
   })
 })
 

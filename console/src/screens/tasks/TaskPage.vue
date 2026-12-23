@@ -10,7 +10,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import { near } from '../../days'
-import { labelOf, notActive, pageIn } from '../../levels'
+import { labelOf, pageIn } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -25,7 +25,7 @@ import TouchedBy from '../artifacts/TouchedBy.vue'
 import { useWords } from '../artifacts/words'
 import DuePill from './DuePill.vue'
 import SubtasksCard from './SubtasksCard.vue'
-import { closedDay, isClosed, kindOf, saidOfNew, saidOfStatus, saidOfUpdate, type Status, type StatusSet, titleOf, type Updated, type Whole } from './tasks'
+import { closedDay, fixedAt, isClosed, isPersonals, kindOf, saidOfNew, saidOfStatus, saidOfUpdate, type Status, type StatusSet, titleOf, type Updated, type Whole } from './tasks'
 import TaskPill from './TaskPill.vue'
 import TaskSide from './TaskSide.vue'
 
@@ -50,11 +50,10 @@ const title = computed(() => (task.value ? titleOf(task.value) : ''))
 useTitle(() => title.value || undefined)
 const words = useWords(props.level)
 
-const personal = computed(() => !!task.value?.read_only)
+const personal = computed(() => !!task.value && isPersonals(task.value))
 const bare = computed(() => task.value?.id.replace(/^personal:/, '') ?? '')
 /** Why nothing of it can be changed here. */
-const fixed = computed(() =>
-  (personal.value ? `Personal’s is read-only in ${name.value}: open it in Personal` : notActive(props.level)))
+const fixed = computed(() => (task.value ? fixedAt(props.level, task.value) : null))
 
 const { change, inTurn, making } = useChanges(() => props.level, now)
 const setStatus = (id: string, to: Status) =>
@@ -107,7 +106,7 @@ const facts = computed(() => {
   <section class="page">
     <div class="crumbs">
       <RouterLink :to="pageIn(level, 'tasks')">Tasks</RouterLink><span>›</span>
-      <template v-if="task?.part_of"><RouterLink :to="pageIn(level, 'tasks', task.part_of.id)">{{ visible(task.part_of.title) }}</RouterLink><span>›</span></template>
+      <template v-if="task?.part_of"><RouterLink :to="pageIn(level, 'tasks', task.part_of.id)">{{ titleOf(task.part_of) }}</RouterLink><span>›</span></template>
       <span>{{ title || visible(id) }}</span>
     </div>
     <EmptyState v-if="gone" title="This task is not here any more">

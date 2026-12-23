@@ -24,8 +24,8 @@ import CallBox from '../search/CallBox.vue'
 import NextTasks from './NextTasks.vue'
 import TaskBoard from './TaskBoard.vue'
 import {
-  type Counts, DUE_NAMES, type Found, isClosed, isDue, isLately, many, PRIORITIES, saidOfNew, saidOfStatus, saidOfUpdate, type Status, STATUSES, type StatusSet, type Task, titleOf,
-  type Updated,
+  type Counts, DUE_NAMES, fixedAt, type Found, isClosed, isDue, isLately, isPersonals, many, PRIORITIES, saidOfNew,
+  saidOfStatus, saidOfUpdate, type Status, STATUSES, type StatusSet, type Task, titleOf, type Updated,
 } from './tasks'
 import TaskTable from './TaskTable.vue'
 
@@ -71,7 +71,7 @@ const withPersonal = computed(() => filters.value.personal !== 'no')
 const some = computed(() => {
   const words = text.value.trim().toLowerCase()
   return tasks.value.filter((task) =>
-    (withPersonal.value || !task.read_only) && (!words || titleOf(task).toLowerCase().includes(words)) && (!priority.value || task.priority === priority.value))
+    (withPersonal.value || !isPersonals(task)) && (!words || titleOf(task).toLowerCase().includes(words)) && (!priority.value || task.priority === priority.value))
 })
 const seen = computed(() => some.value.filter((task) => isDue(task, due.value, today.value)))
 const dues = computed(() => DUE_NAMES.map(([value, label]) => ({
@@ -96,9 +96,9 @@ const line = computed(() => {
   return `${wholeDay(today.value)} · ${many(own, 'open task')} in ${name.value}${theirs ? `, and ${theirs.toLocaleString('en')} of Personal’s, read-only here` : ''}.`
 })
 
-/** Why nothing in this level can be changed, and why nothing of a task can. */
+/** Why nothing in this level can be changed, and why a task can't. */
 const stopped = computed(() => notActive(props.level))
-const fixed = (task: Task) => (task.read_only ? `Personal’s is read-only in ${name.value}: open it in Personal` : stopped.value)
+const fixed = (task: Task) => fixedAt(props.level, task)
 const { change, inTurn, making } = useChanges(() => props.level, now)
 const said = (answer: StatusSet) => saidOfStatus(answer, today.value)
 const finish = (task: Task) => change(['tasks', 'status'], { status: 'done', tasks: [task.id] }, said)

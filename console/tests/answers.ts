@@ -54,6 +54,7 @@ interface Real {
   tenant_made: TenantChanged & Warned
   tenant_refused: { error: Issue }
   tenant_archived: TenantChanged & Warned
+  archived_tasks: { found: Told<Tasks> & Warned; page: Told<Whole> & Warned }
   tenant_command: { command: string } & Warned
   documents: {
     made: { id: string; title: string }
