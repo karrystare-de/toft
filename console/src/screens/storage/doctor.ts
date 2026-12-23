@@ -7,6 +7,7 @@ import { usePoll } from '../../poll'
 import { keepFound } from '../../shell/findings'
 import { useKept } from '../../visits'
 import { goesOn, howManyIn } from './look'
+import { touched } from './scopes'
 import type { Look } from './shapes'
 
 export function useLook(level: string) {
@@ -23,6 +24,7 @@ export function useLook(level: string) {
       known.value = true
     },
     every: () => (going.value ? 1000 : 15_000),
+    key: () => touched.value, // what a call that had the level to itself held up is asked again
     soon: () => going.value,
   })
   const { alone, making } = useOneAtATime()

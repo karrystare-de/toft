@@ -174,6 +174,27 @@ describe('restoring one', () => {
     expect(page.all('.note')).toHaveLength(0)
     expect(notice(page)).toContain('Restored acme from x')
   })
+  it('leaves nothing of what its level could not answer meanwhile', async () => {
+    let now: Partial<Started> = { ended: false }
+    const page = await open(AT, { ...restoring(), [`${LEVEL}/started/backup.restore`]: () => ({ operation: 'backup.restore', run_id: null, warnings: [], ...now }) })
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    const could = { ...page.answers }
+    for (const what of ['scopes', 'doctor', 'backups']) page.answers[`${LEVEL}/storage/${what}`] = refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.')
+    await page.press('Enter')
+    await later(16_000)
+    expect(page.all('[role=alert]').map((said) => said.textContent).join()).toContain('LEVEL_BUSY')
+    for (const what of ['scopes', 'doctor', 'backups']) delete page.answers[`${LEVEL}/storage/${what}`]
+    Object.assign(page.answers, could)
+    now = { ended: true, status: 'success', report: { name: 'x', replaced_level: 'y' }, errors: [] }
+    for (let tries = 0; tries < 60 && !page.shown.includes('Restored acme'); tries += 1) await later(100)
+    await later(500)
+    expect(page.shown).toContain('Restored acme')
+    expect(page.all('[role=alert]').map((said) => said.textContent)).toEqual([])
+  })
   it('shows who is in its way, and a passphrase that is wrong', async () => {
     const issue = { code: 'LEVEL_IN_USE', message: 'job 01X runs', hint: 'Wait for it.' }
     const wrong = { status: 'failed', report: {}, errors: [{ code: 'EXPORT_NOT_DECRYPTED', message: 'the passphrase is not the one', hint: 'Type it again.', field: null }] }
