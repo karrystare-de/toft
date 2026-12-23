@@ -560,8 +560,10 @@ files temp
   README says how a plugin declares them).
 - **The tenant list** is `TenantCatalog`, one file for the whole home,
   `TOFT_HOME/tenants.sqlite`: name, display name, status (`active` or `archived`), created
-  and archived times. Its statements are its methods (`records`, `record`, `add`,
-  `set_archived`); only the tenants module writes it. `read_tenants(home)` reads it, and
+  and archived times, and each tenant's settings (`SettingRecord`). Its statements are its methods
+  (`records`, `record`, `add`, `set_archived`; `setting`, `setting_sizes`, `keep_setting`,
+  `forget_replaced`, `empty_log`); only the tenants module writes it, and only it reads a setting's
+  value: any other reader asks for sizes. `read_tenants(home)` reads it, and
   makes nothing when there is none yet.
 - **`resolve_tenant(home, requested=None)`** gives the context a session runs in: the
   tenant named, then `TOFT_TENANT`, then the only employer tenant that is not archived

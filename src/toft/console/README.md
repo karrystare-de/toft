@@ -103,6 +103,12 @@ as open until they expire, or until **Finish now**.
 - **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
   what a dead kernel left. A session that is still open somewhere is left as it is
   (`SESSION_LIVE`): close it there.
+- **Tenants and settings** (screen 32) has every tenant, active and archived, and personal. Make one,
+  archive one that is finished, or bring it back: each is a run in that tenant's own history, and
+  **Undo** takes back an archive. It asks before it archives, and says how many runs still go. A
+  tenant's page has its **promote word list**, in the tenant's own level only: any other level has how
+  many words there are. When another page or a terminal changed the list while you typed, nothing is
+  saved until you say whether to bring that into yours. Global shows the same and changes nothing.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.
@@ -216,6 +222,9 @@ the lake named `counts`. A change of an artifact needs no route that takes it ba
 `undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
 (`screens/artifacts.py`), as `useChanges` does.
 
+A route with `of="tenants"` is of no level: it is asked at `/api/<path>`, and the tenant commands
+answer it (`screens/tenants.py`). What it `do`es is in the history of the tenant that it names.
+
 A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
 of a level that has none.
 
@@ -251,6 +260,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | Request | Operation |
 | --- | --- |
 | `GET /api/start` | `tenant.list`: the levels, and the one to open at |
+| `GET /api/tenants` | `tenant.list`: every tenant and personal, with how many promote words each has |
+| `POST /api/tenants`, `GET /api/tenants/command` | `tenant.create`; none: the same as a command |
+| `POST /api/tenants/NAME/archive`, `…/unarchive` | `tenant.archive`, `tenant.unarchive` |
+| `GET /api/levels/LEVEL/settings` | `tenant.settings`, of that level alone: the only answer with a promote word |
+| `POST …/settings/words`, `…/settings/undo` | `tenant.set_promote_words`, for the list as the page showed it (`base`); `tenant.undo_settings` |
 | `GET /api/levels/LEVEL/runs` | `runs.list`, 50 runs; `before=RUN_ID` for older ones |
 | `GET …/runs/counts` | `runs.counts` |
 | `GET …/runs/RUN_ID` | `runs.show`, `artifacts.named` |
@@ -304,7 +318,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `run_script.py` | What the run scripts ask: no home in the checkout, and hints with a command as the owner types it. |
 | `server.py` | The HTTP server (Tornado): one handler, which asks the guard first. |
 | `guard.py` | Which requests are answered, the link and the cookie. |
-| `levels.py` | A session and a thread for each level. |
+| `levels.py` | A session and a thread for each level, opened again when its tenant is archived or brought back; and the tenant commands. |
 | `starts.py` | The calls a page starts and does not wait for, each with its own session and thread. |
 | `screens/` | What each screen may ask: its routes. |
 | `pages.py` | The built page, read once at the start and answered by exact path. |

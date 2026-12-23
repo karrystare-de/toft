@@ -63,8 +63,9 @@ Arrow; a failure raises `OperationError` with its code, message and hint (see
 `s.dispatch("sessions.list")` returns the call's `ExecutionResult` without raising, and
 `s.read("sessions.list")` does it with recording off, for a read that is no work of yours (the
 console's page loads and polls: only an operation that says it changes nothing, else `NOT_A_READ`). The
-tenant commands have no facade: they run only without a tenant, from a terminal
-(`toft tenant list`).
+tenant commands have no facade: they run without a tenant, from a terminal (`toft tenant list`) or
+the console. A session reaches its own tenant's settings by name:
+`s.run("tenant.settings", name="acme")`.
 
 From a terminal, `toft sessions list` shows the open sessions. A CLI command runs in a
 session of its own that records nothing of itself (no token, never resumed:
@@ -220,7 +221,8 @@ toft.personal.sessions.list()  # reads personal's sessions catalog
 - A read of personal is a call of the tenant session: it fixes the tenant, moves the
   session's expiry and goes into the tenant's run history, never personal's.
 - A personal session, `toft.init(tenant="personal")`, reaches no tenant: every call runs in
-  personal, its `s.personal` is the session itself, and the tenant commands are refused.
+  personal, its `s.personal` is the session itself, and the tenant commands are refused, but for
+  personal's own settings.
 
 ## Calls that are running
 

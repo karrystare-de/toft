@@ -1034,10 +1034,20 @@ to one tenant, an environment, and the jobs it started.
 
 ### Tenants
 
-- `toft tenant create|list|show|archive|unarchive|settings`. These are the only operations
-  without a tenant context, and they own `TenantCatalog`.
+- `toft tenant create|list|show|archive|unarchive|settings|set-promote-words|undo-settings`.
+  These are the only operations without a tenant context, and they own `TenantCatalog`. The last
+  three also run in a session of the tenant they name, which reaches no other tenant's settings.
 - **Tenant settings** hold the promote word list. They are records in `TenantCatalog`, set
-  through operations, never a settings file.
+  through operations, never a settings file. The words show in that tenant alone: every other
+  answer, error and run has how many there are. What a change replaced stays in the record for an
+  hour, for Undo.
+- **In run history** *(call, ticket 94)* a tenant command stands with the tenant it names, reads
+  too: `create` is its first run. `tenant list`, a refused `create` and a tenant that is not there
+  leave none, as they belong to no history.
+- **Archiving** *(call, ticket 94)* stops what comes after it. An open session goes on as it began;
+  the console opens its own again. What still runs ends by itself, but a job whose session has
+  closed by then can't keep what it made (`partial`, `TENANT_ARCHIVED`). Its secrets stay in the
+  OS keyring.
 - `promote` and the global view's operations belong to `tenants` (see "Levels").
 
 ### The CLI

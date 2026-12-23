@@ -92,9 +92,13 @@ reaches its own settings alone: the last three commands, with its own name.
 go on as they began until it closes: they may still write. The console opens its own session of
 that level again, so its pages change nothing from then on. A job runs to its end. When its session
 has closed by then, another session finishes it, which knows that the tenant is archived: the run
-is `partial` with `TENANT_ARCHIVED`, and what the job made is not kept. Wait for a job you need. Archiving leaves the tenant's secrets in the OS
-keyring: archive its profiles first (`toft --tenant NAME vault archive PROFILE`) when you are done
-with them for good.
+is `partial` with `TENANT_ARCHIVED`, and what the job made is not kept. Wait for a job you need.
+
+Archiving leaves the tenant's secrets in the OS keyring, and says so (the warning `SECRETS_STAY`).
+Archive its profiles first (`toft --tenant NAME vault archive PROFILE`) when you are done with them
+for good.
+
+In the console all of this is **Tenants and settings** (screen 32).
 
 ## Settings: the promote word list
 
