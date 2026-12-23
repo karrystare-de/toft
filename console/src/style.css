@@ -401,7 +401,7 @@ aside.commands { width: 280px; gap: 4px; }
 .changes-sign { width: 1%; }
 .changes-text { white-space: pre-wrap; color: var(--ink); }
 .changes-gap td { padding: 4px 8px; background: var(--soft); color: var(--muted); font: 11.5px var(--mono); }
-.grid { position: relative; max-height: 460px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--white); font: 12px/26px var(--mono); }
+.grid { position: relative; max-height: 460px; overflow: auto; overflow-anchor: none; border: 1px solid var(--line); border-radius: 6px; background: var(--white); font: 12px/26px var(--mono); }
 .grid-all { position: relative; min-width: 100%; }
 .grid-head { position: sticky; top: 0; z-index: 3; height: 44px; border-bottom: 1px solid var(--line-strong); background: var(--soft); }
 .grid-row { position: absolute; left: 0; height: 26px; border-bottom: 1px solid var(--line-soft); }

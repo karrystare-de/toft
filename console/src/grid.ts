@@ -5,7 +5,7 @@ export const ROW = 26 // px, as style.css has it
 const AROUND = 6 // rows, above and below
 const CHAR = 7.3 // px, about, of the grid's letters
 const WIDEST = 46 // letters
-const SAMPLE = 100 // rows a column's width is taken from
+export const SAMPLE = 100 // rows a column's width is taken from
 
 /** The rows in sight, from the first to the one after the last. */
 export function rowsInSight(top: number, height: number, rows: number): [number, number] {
@@ -30,8 +30,8 @@ export function columnsInSight(left: number, width: number, starts: readonly num
   return [first, last]
 }
 
-/** A column's width, by its name and the texts of its first rows. */
+/** A column's width, by its name and the texts of its first rows (`SAMPLE`). */
 export function widthOf(head: string, texts: readonly string[]): number {
-  const longest = Math.max(head.length, 5, ...texts.slice(0, SAMPLE).map((text) => text.length))
+  const longest = Math.max(head.length, 5, ...texts.map((text) => text.length))
   return Math.round(Math.min(longest, WIDEST) * CHAR) + 22
 }

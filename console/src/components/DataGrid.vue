@@ -4,7 +4,7 @@
 // one that is cut. Only the cells in sight are drawn (`grid.ts`).
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from 'vue'
 import { failureOf } from '../api'
-import { columnsInSight, ROW, rowsInSight, startsOf, widthOf } from '../grid'
+import { columnsInSight, ROW, rowsInSight, SAMPLE, startsOf, widthOf } from '../grid'
 import { attempt, tell, tellFailure } from '../notices'
 import { visible } from '../text'
 import FormBox from './FormBox.vue'
@@ -49,11 +49,11 @@ const said = (cell: GridCell | undefined): string => {
   return typeof cell === 'string' ? visible(cell).replace(/\n/g, ' ⏎ ') : `${visible(cell.cut).replace(/\n/g, ' ⏎ ')}…`
 }
 // by the first rows that came, and kept: a column that moves under the reader's eye is no help
-const sample = computed(() => [props.columns, props.rows.length > 0] as const)
 const widths = ref<number[]>([])
-watch(sample, () => {
+watch([() => props.columns, () => props.rows.length > 0], () => {
+  const first = props.rows.slice(0, SAMPLE)
   widths.value = props.columns.map((column, at) =>
-    widthOf(visible(column.name).length > column.type.length ? visible(column.name) : column.type, props.rows.map((row) => said(row[at]))))
+    widthOf(visible(column.name).length > column.type.length ? visible(column.name) : column.type, first.map((row) => said(row[at]))))
 }, { immediate: true })
 const numbers = computed(() => Math.max(34, String((props.before ?? 0) + props.rows.length).length * 8 + 16)) // px
 const starts = computed(() => startsOf(widths.value))
@@ -69,9 +69,16 @@ const rowsShown = computed(() => {
 const left = (column: number) => `${numbers.value + (starts.value[column] ?? 0)}px`
 const width = (column: number) => `${widths.value[column] ?? 0}px`
 
-/** The cell with the focus. It stays on its row when rows before it go. */
+/** The cell with the focus. It stays on its row, and the row where it is in sight, when rows before
+ * it go. */
 const at = ref({ row: 0, column: 0 })
-watch(() => props.before ?? 0, (now, was) => { at.value = { ...at.value, row: Math.max(0, at.value.row - (now - was)) } })
+watch(() => props.before ?? 0, async (now, was) => {
+  const top = Math.max(0, scrolled.value.top - (now - was) * ROW)
+  at.value = { ...at.value, row: Math.max(0, at.value.row - (now - was)) }
+  scrolled.value = { ...scrolled.value, top }
+  await nextTick()
+  if (box.value) box.value.scrollTop = top
+})
 watch(() => props.rows.length, (now) => { at.value = { ...at.value, row: Math.min(at.value.row, Math.max(0, now - 1)) } })
 const cellId = (row: number, column: number) => `${id}-${row}-${column}`
 const drawn = computed(() =>
