@@ -13,9 +13,11 @@ from toft_backup.handlers import not_finished
 
 
 class Doctor(BackupHandler):
-    """List what is wrong with the level's backups: the folder they go to, a restore that ended
-    before its secrets were back, a backup that can't be read, and what a backup or a prune cut
-    short left behind."""
+    """List what is wrong with the level's backups, each with its fix.
+
+    A folder that is no place for backups (in a git worktree, say), a restore that ended before
+    its secrets were back, a backup that can't be read, and what a backup or a prune that was
+    cut short left behind."""
 
     name = "backup.doctor"
     reads_only = True

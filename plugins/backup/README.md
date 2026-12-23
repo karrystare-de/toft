@@ -16,7 +16,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 |---|---|---|---|
 | `backup.create` | main | S1 | Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase. |
 | `backup.delete` | main | S2 | Delete one backup of the level, or the level as it was before a restore. |
-| `backup.doctor` | main | S0 | List what is wrong with the level's backups: the folder they go to, a restore that ended |
+| `backup.doctor` | main | S0 | List what is wrong with the level's backups, each with its fix. |
 | `backup.list` | main | S0 | List the level's backups, newest first: when each was made, its size and what it holds. |
 | `backup.prune` | main | S2 | Delete the level's oldest backups, and keep the newest ones (`keep_last`, 10). |
 | `backup.restore` | main | S2 | Put the level back as a backup has it: its catalogs, its files and its secrets. |
