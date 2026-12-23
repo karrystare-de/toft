@@ -19,15 +19,15 @@ import pytest
 from toft.cli.flags import flag
 from toft.console import starts
 from toft.console.screens import commands
-from toft.console.screens.fields import error_said
+from toft.console.screens.fields import choices_of, error_said, kind_of
 from toft.console.server import Limits
 from toft.contracts import Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.params import MAX_NESTING, cli_value, describe
+from toft.core.params import MAX_NESTING, cli_value, describe, problems_in
 from toft.core.tenant import toft_home
 from toft.dispatch import OperationInfo
 from toft.session import Session, operations
-from toft.testing import MemorySecrets
+from toft.testing import MemorySecrets, make_tenants
 from toft.vault.configs import VaultConfig
 
 from ..conftest import opens
@@ -274,6 +274,48 @@ def test_a_form_never_speaks_of_flags_or_of_code(start, info: OperationInfo):
         words = f"{problem['message']}. {problem['hint']}"
         assert not NO_FORM.search(words), words
         assert problem["message"] and problem["hint"].endswith(".")
+
+
+@pytest.mark.parametrize("info", OFFERED, ids=lambda o: o.name)
+def test_a_field_offers_every_value_its_param_takes(info: OperationInfo):
+    """One to pick from has a param that takes nothing else, and each of its values is one; any
+    other is typed."""
+    for f in describe(info.params_cls):
+
+        def wrong(typed: Any, name: str = f.name) -> bool:
+            problems = problems_in(info.params_cls, {name: typed}, from_cli=True)
+            return any(p.field == name for p in problems)
+
+        kind, choices = kind_of(f), choices_of(f)
+        if kind == "flag":
+            choices = ["yes", "no"]
+        assert not [each for each in choices if wrong(each)], f.name
+        if kind in ("flag", "choice"):
+            assert wrong("some other text"), f"{f.name} takes more than its {kind} offers"
+
+
+@pytest.mark.parametrize(
+    ("typed", "kept"),
+    [
+        ({"data": ["hello"]}, "hello"),
+        ({"data": ["yes"]}, "yes"),
+        ({"data": ["007"]}, "007"),
+        ({"data": ["a", "b"]}, ["a", "b"]),
+        ({"data": ['{"704": "VND"}'], "json_value": "yes"}, {"704": "VND"}),
+        ({"data": ["12"], "json_value": "yes"}, 12),
+    ],
+)
+def test_a_value_of_any_json_is_typed_and_read_as_the_command_line_reads_it(typed, kept):
+    make_tenants("acme")
+    with over_own_sessions() as browser:
+        form = browser.get(f"{ACME}commands/lookups.set").json()
+        (field,) = (f for f in form["fields"] if f["name"] == "data")
+        assert field["kind"] == "list" and field["choices"] == []
+        asks = begin(browser, "lookups.set", name="greeting", **typed).json()["asks"]
+        said = begin(browser, "lookups.set", "k1", asks, name="greeting", **typed).json()
+        assert ended(browser, said["started"])["status"] == "success"
+    with Session("acme") as s:
+        assert s.read("lookups.get", name="greeting").report["value"] == kept
 
 
 def test_a_value_is_read_as_the_command_lines_words(start):
