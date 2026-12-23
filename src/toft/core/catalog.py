@@ -188,14 +188,24 @@ class Catalog:
         tenant's `temp/` and whatever runs as they are, so a catalog with rows about those
         takes them from `today`, and settles what a backup can't know. Nothing, by default."""
 
-    def take_rows(self, today: Self, table: str, where: str = "1", args: Sequence[Any] = ()) -> int:
-        """Copy the rows of `today`'s `table` that `where` picks into this catalog, each in
-        place of one with its key; how many."""
+    def take_rows(
+        self,
+        today: Self,
+        table: str,
+        where: str = "1",
+        args: Sequence[Any] = (),
+        *,
+        over: bool = True,
+    ) -> int:
+        """Copy the rows of `today`'s `table` that `where` picks into this catalog; how many it
+        picks. A row with the key of one that is here takes its place, or, not `over`, is left
+        out."""
+        how = "REPLACE" if over else "IGNORE"
         rows = [dict(row) for row in today.query(f"SELECT * FROM {table} WHERE {where}", args)]
         for row in rows:
             columns, marks = ", ".join(row.keys()), ", ".join("?" * len(row.keys()))
             self.execute(
-                f"INSERT OR REPLACE INTO {table} ({columns}) VALUES ({marks})", tuple(row.values())
+                f"INSERT OR {how} INTO {table} ({columns}) VALUES ({marks})", tuple(row.values())
             )
         return len(rows)
 

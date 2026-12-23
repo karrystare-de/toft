@@ -6744,8 +6744,9 @@ whatever ends it.
   level again after `sessions.sqlite` itself was damaged, move that file aside first, as
   `CATALOG_CORRUPT` says: no session opens on a damaged one, so none can restore.
 - **What describes `temp/` stays today's.** `temp/` is left alone, so the rows about it must
-  match it: the trash and the temp scopes (storage), the sessions and their running jobs
-  (sessions). Each catalog class says so itself (`Catalog.carry_over(today)`), on the staged
+  match it: the trash and the temp scopes (storage), the notes and contracts of the tables in the
+  trash (dataset), the sessions and their running jobs (sessions). A table that is live in the
+  backup keeps its own note, though one of its name was dropped since. Each catalog class says so itself (`Catalog.carry_over(today)`), on the staged
   copy, before the swap. `ModuleSpec.catalog` names each module's class; a catalog no installed
   module has is put back as it is, with a warning (`CATALOG_OF_NO_MODULE`). One of today's that
   can't be read hands nothing over (`CATALOG_NOT_CARRIED_OVER`): it may be why the level is
@@ -6763,6 +6764,16 @@ whatever ends it.
   own `carry_over`. **B** *(call)*: it is in the stage, so a kill leaves both ended or neither,
   while A is a call after the swap. Without the plugin the index goes back with the run still
   `running`, as with A.
+- **No undo reaches over a restore** *(call, with ticket 57)*. The artifacts and the work catalog
+  keep what the owner's last changes replaced, for an hour. A: hand it over with the rest, since
+  the catalogs are of one moment and know the same changes. B: erase it. **B**: what one replaced
+  may be a secret typed by mistake, which is kept for an hour and not for as long as a backup (as
+  with the settings). A change of tasks that the backup caught halfway (`begun`) stays, as its
+  other half is in the artifacts catalog of the same moment: `work.doctor` ends it. Today's
+  half-done ones, and the undo of today's, are in the level as it was.
+- **No catalog is forgotten.** `tests/unit/test_module_catalogs.py` reads every catalog's tables
+  and columns, and fails for one that has rows about the trash, temp scopes, sessions, jobs,
+  processes, runs or undos and no `carry_over`.
 - **The restore's own run** began in the history it replaces, so `carry_over` hands over the
   running runs of this very process (by its pid and its start: a pid is used again), and the
   restore ends in the new history. When today's history can't be read, that one run is in

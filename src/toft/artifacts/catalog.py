@@ -16,7 +16,7 @@ import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, get_args
+from typing import Any, Literal, Self, get_args
 
 from toft.artifacts.fields import has_tags
 from toft.core.ages import stamp
@@ -746,6 +746,11 @@ class ArtifactCatalog(IndexedCatalog):
         )
 
     # -- the owner's last changes, for undo -----------------------------------------------------
+
+    def carry_over(self, today: Self | None) -> None:
+        """No change made before a restore can be undone after it: what one replaced is kept for
+        an hour, and not for as long as a backup."""
+        self.execute("DELETE FROM changes")
 
     def keep_change(self, run_id: str, operation: str, artifact: str, what: Journal) -> None:
         """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`."""

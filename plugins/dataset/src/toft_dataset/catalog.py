@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Self
 
 from toft.core import rules as core_rules
 from toft.core.catalog import Catalog, Row
@@ -84,6 +84,16 @@ class Change:
 class DatasetCatalog(Catalog):
     NAME = "dataset"
     MIGRATIONS = MIGRATIONS
+
+    def carry_over(self, today: Self | None) -> None:
+        """The trash stays today's in a restore, and so do the entries of the tables in it, which
+        `dataset.restore` makes live again. A table that is live in the backup keeps its own,
+        though one of its name was dropped since: a table has one row."""
+        if today is None:
+            return
+        with self.transaction():
+            self.execute("DELETE FROM entries WHERE trash_id IS NOT NULL")
+            self.take_rows(today, "entries", "trash_id IS NOT NULL", over=False)
 
     def entry(self, key: Key) -> Entry | None:
         """The table's entry; None when it has none, or only a dropped table's."""

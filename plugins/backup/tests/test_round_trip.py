@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from .conftest import PASSPHRASE, SECRET, back_up, level, ok, restore, tree, write
+import pyarrow as pa
+
+from .conftest import PASSPHRASE, SECRET, back_up, failed, level, ok, restore, tree, write
 
 
 def test_the_level_is_as_it_was_its_secrets_back(filled, secrets):
@@ -48,3 +50,52 @@ def test_a_restore_is_in_the_history_it_brings_back(filled):
     assert by_id[done.run_id]["status"] == "success"
     made = [r for r in runs if r["operation"] == "backup.create"]
     assert [r["status"] for r in made] == ["interrupted"]  # the backup caught itself running
+
+
+def test_tasks_come_back_as_they_were_and_no_later_change_can_be_undone(filled):
+    """One that repeats, its subtask, and the next one that is made when it is done."""
+
+    def make(title: str, **more) -> str:
+        return filled.dispatch("work.create", title=title, **more).raise_for_error().artifacts[0]
+
+    def tasks() -> dict[str, dict]:
+        """Each task, whole, by its id."""
+        listed = ok(filled.dispatch("work.list", status="all"))["tasks"]
+        return {t["id"]: ok(filled.dispatch("work.show", task=t["id"])) for t in listed}
+
+    task = make("Load raw", due="2027-01-04", repeat="weekly", description="from the mail")
+    subtask = make("Ask for it", parent=task)
+    noted = filled.dispatch("work.update", task=subtask, description="by phone").raise_for_error()
+    before = tasks()
+    name = back_up(filled)
+    done = filled.dispatch("work.set_status", status="done", tasks=[task]).raise_for_error()
+    ok(filled.dispatch("work.update", task=subtask, title="Asked"))
+    later = make("Made later")
+    assert len(tasks()) == 3  # the next one, and the one made later
+    ok(restore(filled, name))
+    assert tasks() == before and task in before and later not in before
+    for run in (noted, done):  # one the backup knew, and one of the level as it was
+        failed(filled.dispatch("work.undo", run_id=run.run_id), "CHANGE_NOT_FOUND")
+    assert filled.dispatch("work.doctor").warnings == ()
+    # and it goes on from there: done once more, it makes its next one
+    ok(filled.dispatch("work.set_status", status="done", tasks=[task]))
+    assert len(tasks()) == 2
+
+
+def test_a_table_dropped_since_comes_out_of_the_trash_with_its_note_and_contract(s):
+    """The trash is no part of a restore, so what other catalogs know of it isn't either."""
+    rows = pa.table({"id": pa.array([1, 2], pa.int64())})
+    none = pa.table({"id": pa.array([None], pa.int64())})
+    ok(s.dispatch("storage.create", scope="sales", kind="lake"))
+    name = back_up(s)
+    ok(s.dispatch("dataset.write", rows, table="sales.late"))
+    ok(s.dispatch("dataset.annotate", table="sales.late", note="made late"))
+    rules = [{"type": "not_null", "column": "id"}]
+    ok(s.dispatch("dataset.contract", table="sales.late", rules=rules))
+    trashed = ok(s.dispatch("dataset.drop", table="sales.late"))["trash_id"]
+    ok(restore(s, name))
+    ok(s.dispatch("dataset.restore", trash_id=trashed))
+    shown = ok(s.dispatch("dataset.show", table="sales.late"))
+    assert shown["note"] == "made late" and shown["contract"]
+    refused = s.dispatch("dataset.write", none, table="sales.late", mode="append")
+    assert not refused.ok, refused.report

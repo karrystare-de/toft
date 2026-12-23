@@ -9,11 +9,14 @@ from pathlib import Path
 
 import pytest
 
+from toft.artifacts.catalog import ArtifactCatalog
 from toft.core import level_copy
 from toft.core.processes import own_start
 from toft.runs.catalog import RunCatalog, RunRow, status_of
 from toft.sessions.catalog import SessionsCatalog
 from toft.storage.catalog import StorageCatalog
+from toft_dataset.catalog import DatasetCatalog, Key
+from toft_work.catalog import Left, WorkCatalog
 
 AT = "2026-12-20T08:05:00+00:00"
 GONE = 2**22 + 1  # no process has this pid
@@ -164,3 +167,77 @@ def test_a_backup_of_a_toft_that_kept_no_start_of_a_run_s_process(tmp_path):
         old, restore = stage.query("SELECT * FROM runs ORDER BY id", row=RunRow)
         assert (status_of(old), old.process_started) == ("interrupted", None)
         assert status_of(restore) == "running"
+
+
+# -- a change that can be undone, and one that stopped halfway ----------------------------------
+
+
+@pytest.mark.parametrize("cls", [ArtifactCatalog, WorkCatalog])
+def test_no_change_made_before_a_restore_can_be_undone_after_it(tmp_path, cls):
+    """What one replaced may be a secret typed by mistake, and is kept for an hour: no backup
+    brings it back."""
+    with cls(tmp_path / "then.sqlite") as then, cls(tmp_path / "now.sqlite") as now:
+        for catalog, run in ((then, "run-then"), (now, "run-now")):
+            columns = "run_id, operation, made_at, what"
+            values = f"'{run}', 'x.change', '{AT}', '{{}}'"
+            if cls is ArtifactCatalog:
+                columns, values = f"{columns}, artifact", f"{values}, 'a'"
+            catalog.execute(f"INSERT INTO changes ({columns}) VALUES ({values})")
+        then.carry_over(now)
+        assert ids(then, "changes", "run_id") == []
+        assert ids(now, "changes", "run_id") == ["run-now"]  # the level as it was keeps its own
+        now.carry_over(None)
+        assert ids(now, "changes", "run_id") == []
+
+
+def test_a_change_of_tasks_that_a_backup_caught_halfway_is_still_to_be_ended(tmp_path):
+    """Its other half is in the artifacts catalog of the same moment; today's half-done one has
+    its other half in the level as it was."""
+    with (
+        WorkCatalog(tmp_path / "then.sqlite") as then,
+        WorkCatalog(tmp_path / "now.sqlite") as now,
+    ):
+        then.begin("run-then", AT, Left(making=["Made halfway"]))
+        now.begin("run-now", AT, Left(making=["Today's"]))
+        then.carry_over(now)
+        assert [row.run_id for row in then.begun()] == ["run-then"]
+
+
+# -- a table that lies in the trash ---------------------------------------------------------------
+
+
+def entry(catalog: DatasetCatalog, folder: str, note: str, *, trash: str | None = None) -> None:
+    catalog.set_note(Key("lake", folder), note, AT)
+    if trash is not None:
+        catalog.mark(Key("lake", folder), trash)
+
+
+def notes(catalog: DatasetCatalog) -> dict[str, tuple[str | None, str | None]]:
+    return {row.key.folder: (row.entry.note, row.trash_id) for row in catalog.entries()}
+
+
+def test_the_notes_and_contracts_of_dropped_tables_are_today_s_as_the_trash_is(tmp_path):
+    with (
+        DatasetCatalog(tmp_path / "then.sqlite") as then,
+        DatasetCatalog(tmp_path / "now.sqlite") as now,
+    ):
+        entry(then, "live", "of the backup")
+        entry(then, "emptied", "gone from the trash since", trash="t-then")
+        entry(then, "dropped", "live in the backup")
+        entry(now, "live", "of today")
+        entry(now, "dropped", "as it was dropped", trash="t-1")
+        entry(now, "late", "made and dropped since", trash="t-2")
+        then.carry_over(now)
+        assert notes(then) == {
+            "live": ("of the backup", None),
+            # a live table's own stay its own, though one of its name lies in the trash
+            "dropped": ("live in the backup", None),
+            "late": ("made and dropped since", "t-2"),
+        }
+
+
+def test_dropped_tables_stay_when_today_s_catalog_can_t_be_read(tmp_path):
+    with DatasetCatalog(tmp_path / "then.sqlite") as then:
+        entry(then, "dropped", "noted", trash="t-then")
+        then.carry_over(None)
+        assert notes(then) == {"dropped": ("noted", "t-then")}
