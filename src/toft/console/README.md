@@ -200,6 +200,28 @@ as open until they expire, or until **Finish now**.
   minutes without a request for rows: the rows stay on the page, and running it again starts over.
   `Alt`+`C` also cancels a query that takes too long. To keep the rows of a large one, write them to
   a lake table: `toft query fetch_all NAME PROFILE --to TABLE`.
+- **Lakes** (screen 19) lists the level's lakes, and personal's beside them, read-only in a tenant,
+  with each table: the first sentence of its note, when it was last written and from where, its rows,
+  and whether you can trust them. **Need a look** shows those you can't yet: the last write was
+  refused or failed, a check found rows that break a rule, a program outside toft wrote the table, or
+  its contract is newer than its rows. The search (`Alt`+`Q`) finds part of a table's name, of its
+  note or of a column's name. What the lakes hold shows a moment after their names. A lake shows 50
+  tables at first, and more with **More tables**.
+- **A table's page** has its note, its columns, its contract, its history and its rows, and what it is
+  linked to. Nothing on it shows a file's own smallest and largest values, or what an operation was
+  given. **Edit the note** (`Alt`+`W`) and **Set other rules** (`Alt`+`R`) change only the note or the
+  contract that you saw: when it was changed meanwhile, what you typed stays and the page says so.
+  Each has an **Undo**, which is a run of its own. A contract that is refused says why in its form, and
+  nothing changes.
+- **Jobs of a table.** **Summarize columns** (`Alt`+`S`) finds the nulls, the distinct values (about),
+  the smallest and the largest of each column, and **Check now** (`Alt`+`K`) tests the rows by the
+  contract and shows some that break it. Each reads the whole table in a job, whose log shows while it
+  runs; it goes on when you leave the page, and `Alt`+`C` cancels it. **What they find is in the
+  console's memory only**: it is there when you come back to the table, and gone when you reload the
+  page, when 50 other started calls have ended since, or when the console stops. Run history keeps
+  which rules held and how many rows broke each, and never a value.
+- **A table's rows** come 50 at a time, when you press **Read the first 50 rows** (`Ctrl`+`Enter`): that
+  is a run, as every fetch is. They come from a cursor, as a query's do.
 - **Storage and Doctor** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -240,7 +262,7 @@ as open until they expire, or until **Finish now**.
 What changes something is a recorded run, with **the console** as what started it. So is every call
 you start from a form, also one that only reads, as the same command would be. Search as you type is
 not, nor is following a link. Doctor is: each doctor is a run, as `toft doctor` makes it. What the
-page only reads (a list, a run, a log that is followed) is read with recording off (`Session.read`),
+page only reads (a list, a run, a log that is followed, a lake's tables) is read with recording off (`Session.read`),
 so looking around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while
 each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
 while its page is open.
@@ -330,7 +352,10 @@ up nothing: 20 may run at once, and the answers of the last 50 that ended are ke
 Sizes and Doctor hold up nothing either: each has a session of its own for each level, and four
 levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
 many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
-stops. Eight cursors are open at once at most (`TOO_MANY_CURSORS`), each in a session of its own, and
+stops. What may take long to read, a lake table or its history, is asked in a session of its own that only
+reads, six at once in all levels: a table with thousands of versions holds up nothing else. A list of
+lakes has 5,000 tables at most and a table's page 5,000 columns, and both say how many more there are.
+Eight cursors are open at once at most (`TOO_MANY_CURSORS`), each in a session of its own, and
 the console keeps up to 32 MB of the long cells of each (`cursors.py`).
 A request's body is at most 1 MiB and its headers 32 KiB; only one that carries a document's text
 or a query's SQL may be larger, up to what 10,000,000 bytes and 1,000,000 take as JSON (a control
@@ -349,13 +374,14 @@ A screen has two parts, and one line in a table ties it to the navigation.
 their `ROUTES`, and add those to `ROUTES` in `screens/__init__.py`:
 
 ```python
-"""Screen 19, Lakes: list the lakes, tag one."""
+"""Screen 25, Notebooks: list the notebooks, tag one."""
 
 from toft.console.screens.base import Action, Asked, Report, Route
 
 
 def find(asked: Asked) -> Report:
-    return {"lakes": asked.read("artifacts.find", type="lake", **asked.given)["artifacts"]}
+    found = asked.read("artifacts.find", type="notebook", **asked.given)
+    return {"notebooks": found["artifacts"]}
 
 
 def tag(asked: Action) -> Report:
@@ -363,13 +389,13 @@ def tag(asked: Action) -> Report:
 
 
 ROUTES = (
-    Route("GET", "lakes", find, takes=("text",)),
-    Route("POST", "lakes/{id}/tag", tag, takes=("tags",)),
+    Route("GET", "notebooks", find, takes=("tags",)),
+    Route("POST", "notebooks/{id}/tag", tag, takes=("tags",)),
 )
 ```
 
-The first route that fits an address answers it: `lakes/counts` goes before `lakes/{id}`, or it is
-the lake named `counts`. A change of an artifact needs no route that takes it back: its report's
+The first route that fits an address answers it: `notebooks/counts` goes before `notebooks/{id}`, or
+it is the notebook named `counts`. A change of an artifact needs no route that takes it back: its report's
 `undo` is its run's id, which the page gives to `POST …/changes/RUN_ID/undo`
 (`screens/artifacts.py`), as `useChanges` does.
 
@@ -386,6 +412,11 @@ A screen that shows rows opens a cursor with `Action.open` and gives the page it
 asks `cursors/ID` (`screens/cursors.py`), whichever screen it is of. Such a route is `beside=True`: it
 asks only what the console itself holds, so it is answered while the level is busy. Who closes the
 cursor, and when, is in the design ("The Queries screen's cursor").
+
+A route that only reads and may take long, such as a lake table with thousands of versions, is
+`apart=True`: a reader of its own answers it, beside the level's session (`Levels.apart`). It
+records no run and changes nothing, also where it is a `POST` because its question is too long for an
+address.
 
 A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
 of a level that has none.
@@ -471,6 +502,15 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
 | `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
 | `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/lakes`, `…/lakes/count` | `storage.list`, `dataset.tables`: the lakes with their tables' names, and personal's; how many, for Global |
+| `POST …/lakes/facts` | `dataset.facts`: what the list says of up to 500 tables, only of those that changed since their `marks`. It reads, and is no run |
+| `GET …/lakes/last` | `runs.latest`: the last write of each table, and the last check of each contract |
+| `GET …/lakes/table/TABLE` | `dataset.show`; with its `mark`, nothing while the table is as it was. Personal's is `personal:TABLE` |
+| `GET …/lakes/table/TABLE/history`, `…/links` | `dataset.history`; `artifacts.graph` |
+| `POST …/lakes/table/TABLE/note`, `…/contract` | `dataset.annotate`, in the place of the note that was read (`was`); `dataset.contract`, of the contract that was (`replaces`) |
+| `POST …/lakes/table/TABLE/job/summary`, `…/job/check` | `dataset.stats`, `dataset.check`, each a started job; a `GET` says why an archived tenant can't start it (`runtimes.explain`) |
+| `GET …/lakes/answer/ID` | how that job goes, and what it found |
+| `POST …/lakes/table/TABLE/rows` | `dataset.fetch_many`, in a session and a thread of its own |
 | `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `artifacts.related` and `vault.list`; `query.diff` |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |

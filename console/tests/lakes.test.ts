@@ -390,9 +390,11 @@ describe('the note', () => {
     expect(page.text).toContain('has another note by now')
     expect(page.text).toContain('The note was changed since you began. It says now: Theirs.')
     expect(page.the('textarea', 'Note')).toHaveProperty('value', 'Mine.')
-    await page.press('Ctrl+Enter')
-    expect(kept.note).toBe('Theirs.')
     await later(1000) // one press at a time
+    await page.press('Ctrl+Enter')
+    expect(page.of('/note', 'POST')).toHaveLength(1) // it is not asked for what it would refuse
+    expect(notice.value).toMatchObject({ text: 'The note was changed since you began' })
+    expect(kept.note).toBe('Theirs.')
     await page.press('Alt+Y')
     expect(kept.note).toBe('Mine.')
     await page.press('Alt+Z')
@@ -523,6 +525,18 @@ describe('the columns', () => {
     expect(page.of('/runs/JOB/cancel', 'POST')).toHaveLength(1)
     expect(notice.value?.text).toContain('it only read, so nothing changed')
   })
+  it('are summarized once by two presses at once, and say once what the job warns of', async () => {
+    const warnings = [{ code: 'STILL_THERE', message: 'the log is long', hint: 'Run gc.' }]
+    const { more, end } = jobs(ORDERS.table, 'summary', { ...said.summary, warnings })
+    const page = await show(ORDERS, more)
+    const button = page.button('Summarize columns')
+    button.click()
+    button.click()
+    await later(100)
+    expect(page.of('/job/summary', 'POST')).toHaveLength(1)
+    await end()
+    expect(page.text.split('the log is long')).toHaveLength(2)
+  })
   it('say on the button why an archived tenant can’t summarize them', async () => {
     const page = await show(ORDERS, { '/api/start': archived, [`${pathOf(ORDERS.table)}/job/summary`]: { refused: { code: 'TENANT_ARCHIVED', message: 'it has no runtime', hint: 'Unarchive it.' } } })
     expect(textOf(page.button('Summarize columns'))).toContain('it has no runtime (Unarchive it.)')
@@ -563,6 +577,17 @@ describe('the contract', () => {
     expect(rowsOf(page, 'Rules')[2]).toContain('1 violation3 rows, max 2')
     expect(page.the('section[aria-label^=Rows]', 'rule 3').querySelector('[role=grid]')).toBeTruthy()
     expect(page.text).toContain('run history keeps the counts, never the rows')
+  })
+  it('no longer shows how its rules went once they are others', async () => {
+    const { more, end } = jobs(CHECKED.table, 'check', { ...said.checked, version: 0 })
+    const page = await show(CHECKED, more, '?tab=contract')
+    await page.press('Alt+K')
+    await end()
+    expect(rowsOf(page, 'Rules')[2]).toContain('1 violation')
+    page.answers[pathOf(CHECKED.table)] = { ...CHECKED, mark: 'another', contract: { ...CHECKED.contract, id: 'NEW', checked_as: 'NEW@0' } }
+    await later(10_000)
+    expect(rowsOf(page, 'Rules')[2]).toBe('3row_countat most 2 rowswarn–')
+    expect(page.text).toContain('was of an earlier version or of other rules')
   })
   it('a check that finds a broken rule is what it found, and no error of the job', async () => {
     const failed = { ...said.checked, status: 'failed', errors: [{ code: 'RULE_FAILED', message: 'one failed', hint: 'Look.' }] }
@@ -766,6 +791,6 @@ it('one tab takes the place of another in the address, and the focus stays where
   expect(window.location.search).toBe('?tab=contract')
   page.button('Set other rules').focus()
   await page.click(page.link('History'))
-  expect(textOf(document.activeElement)).toContain('History')
+  expect(document.activeElement).toBe(page.link('History'))
   expect(start.value?.levels).toHaveLength(3)
 })

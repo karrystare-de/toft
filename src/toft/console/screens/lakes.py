@@ -29,7 +29,7 @@ from toft.console.screens.base import (
     of_personal,
     reached,
 )
-from toft.console.screens.commands import ONCE_MAX, begun, redacted
+from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.commands import started as how_it_goes
 from toft.console.screens.fields import invalid
 from toft.contracts import Issue
@@ -324,7 +324,8 @@ def _job(name: str) -> str:
 
 def answer(asked: Asked) -> Report:
     """How a job of a table goes, and what it found once it ended: a summary's columns, or how
-    each rule went. The console holds the last answers alone: STARTED_NOT_FOUND for another."""
+    each rule went. The console holds the last answers alone: STARTED_NOT_FOUND for another. What
+    a job sends back has its secrets hidden already."""
     said = how_it_goes(asked)
     said = {key: value for key, value in said.items() if key not in ("report", "cut")}
     result = asked.started(asked.path["started_id"]).result
@@ -334,7 +335,7 @@ def answer(asked: Asked) -> Report:
         found["columns"] = [_summary(row) for row in report["columns"][:COLUMNS]]
     if "verdicts" in report:
         found["verdicts"] = [_verdict(n, row) for n, row in enumerate(report["verdicts"], 1)]
-    return {**said, **redacted(found)}
+    return {**said, **found}
 
 
 def _summary(row: Mapping[str, Any]) -> Report:

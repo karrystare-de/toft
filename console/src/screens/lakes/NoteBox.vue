@@ -61,7 +61,7 @@ const save = (was: string) => alone(async () => {
     const since = draftOf(level, table)
     keepDraft(level, table, since && since.text !== text ? { text: since.text, was: kept } : null)
     changed(kept ? `Kept the note of ${visible(table)} (dataset.annotate).` : `Cleared the note of ${visible(table)} (dataset.annotate).`, async () => {
-      await put(was, kept).finally(() => emit('now'))
+      try { emit('now', await put(was, kept) || null) } catch (error) { emit('now'); throw error }
     })
     emit('now', kept || null)
   } catch (error) {
