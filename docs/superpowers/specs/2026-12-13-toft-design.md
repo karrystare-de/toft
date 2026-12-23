@@ -6179,8 +6179,10 @@ Every step is also a direct function.
       file is closed, a scan reads on until it holds 1 GiB that nobody has taken, and deltalake
       queues what it is given. So a lake read scans a table some 32 MiB of row groups at a time,
       two at once, and a write reads a step's file about 16 MiB at a time and waits for the
-      writer. A dataset scanner over a step's file does neither: a step in Python needs the same
-      care.
+      writer. As it waits it hands deltalake batches of no rows: deltalake reads the rows on the
+      threads it writes them with, so a wait that kept its thread could stop the writer it
+      waited for. A dataset scanner over a step's file does neither: a step in Python needs the
+      same care.
     - **Each SQL step gets a DuckDB of its own,** which may open its declared inputs' files, its
       own and its spill files (`allowed_paths`). A step's level comes from its inputs, so free SQL
       must reach no others; on one connection for the run a query could find the other steps'
