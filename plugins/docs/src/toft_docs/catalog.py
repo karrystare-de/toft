@@ -12,6 +12,10 @@ from (`base`), so one that never saw the newest text can't put its own in its pl
 `writer` and `number` are who wrote the current text and which of its texts that was: one that
 arrives after a later one is late, and is dropped (`toft_docs.writing`).
 
+`daily_logs` says which document is a day's log: one a day, whatever its title is by now. A
+document that is deleted for good takes its day's row with it, and one in the trash keeps it, until
+that day's log is made again.
+
 Each text is the last column of its table: SQLite keeps a long one apart from its row, and reads
 none of it for a statement that names only the columns before it."""
 
@@ -62,6 +66,14 @@ MIGRATIONS = (
         text TEXT NOT NULL
     ) STRICT;
     """,
+    # the document that is each day's log (`toft_docs.daily`)
+    """
+    CREATE TABLE daily_logs (
+        day TEXT NOT NULL PRIMARY KEY CHECK (day IS date(day)),
+        document_id TEXT NOT NULL UNIQUE
+            REFERENCES documents (id) ON UPDATE CASCADE ON DELETE CASCADE
+    ) STRICT;
+    """,
 )
 _ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
     (SELECT max(version) FROM versions v WHERE v.document_id = d.id) AS latest,
@@ -72,6 +84,10 @@ _FROM = """FROM documents d LEFT JOIN drafts r ON r.document_id = d.id
     WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
 _DOCUMENT = f"SELECT {_ROW} {_FROM}"
 _VERSION = "version, name, saved_at, bytes, added, removed"
+# another program may have deleted a document and left its day's row: that day has no log
+_LOGS = """SELECT l.day, l.document_id, d.trashed_at FROM daily_logs l
+    JOIN documents d ON d.id = l.document_id
+    WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -109,6 +125,15 @@ class VersionRow:
     bytes: int
     added: int
     removed: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class DayRow:
+    """A day's log: its document, and since when that is in the trash."""
+
+    day: str
+    document_id: str
+    trashed_at: str | None
 
 
 @dataclass(frozen=True)
@@ -207,6 +232,27 @@ class DocsCatalog(Catalog):
         row = self.one("SELECT count(*) AS n FROM versions WHERE document_id = ?", (id_,))
         return 0 if row is None else row["n"]
 
+    def log_of(self, day: str) -> DayRow | None:
+        """The log of a day, also one in the trash."""
+        return self.one(f"{_LOGS} AND l.day = ?", (day,), row=DayRow)
+
+    def day_of(self, id_: str) -> str | None:
+        """The day whose log a document is."""
+        row = self.one("SELECT day FROM daily_logs WHERE document_id = ?", (id_,))
+        return None if row is None else row["day"]
+
+    def logs_between(self, first: str, last: str) -> dict[str, str]:
+        """The documents that are the logs of these days, by the day; none in the trash."""
+        sql = f"{_LOGS} AND d.trashed_at IS NULL AND l.day BETWEEN ? AND ? ORDER BY l.day"
+        return {r.day: r.document_id for r in self.query(sql, (first, last), row=DayRow)}
+
+    def log_beside(self, day: str, *, after: bool) -> DayRow | None:
+        """The log of the nearest day after `day`, or before it, that has one; none in the
+        trash."""
+        beside = "> ? ORDER BY l.day" if after else "< ? ORDER BY l.day DESC"
+        sql = f"{_LOGS} AND d.trashed_at IS NULL AND l.day {beside} LIMIT 1"
+        return self.one(sql, (day,), row=DayRow)
+
     # -- writes: each a caller's transaction, or one of its own ------------------------------
 
     def add(self, id_: str, text: str, at: str, fields: Mapping[str, str] | None = None) -> None:
@@ -256,6 +302,14 @@ class DocsCatalog(Catalog):
 
     def set_trashed(self, id_: str, at: str | None) -> None:
         self.execute("UPDATE documents SET trashed_at = ? WHERE id = ?", (at, id_))
+
+    def set_log(self, day: str, id_: str) -> None:
+        """Make a document, which is no day's log yet, the one of `day`."""
+        self.execute(
+            "INSERT INTO daily_logs (day, document_id) VALUES (?, ?) "
+            "ON CONFLICT (day) DO UPDATE SET document_id = excluded.document_id",
+            (day, id_),
+        )
 
     def rekey(self, id_: str, to: str) -> None:
         """Keep a document, its versions and its draft under another id."""

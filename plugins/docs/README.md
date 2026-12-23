@@ -16,6 +16,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 |---|---|---|---|
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
+| `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
+| `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
+| `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
 | `docs.diff` | main | S0 | Compare two versions of a document, or its last version with the one before it. |
 | `docs.doctor` | main | S0 | List what is out of step in the level's documents, each with its fix; --repair fixes it. |
