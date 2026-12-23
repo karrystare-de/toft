@@ -29,6 +29,7 @@ AWKWARD = [
     "\\u0041", "--%", "--escaped", "^caret^", "a=b", "=", "x`ny", "\x1b[31m",
     "-I/foo", "--text=-I/foo", "x=-b/foo", "@-b/foo", "_/foo", "x=_/foo", "a -b/c", "a-b/c",
     "=~/x", "@~/x", "select total/100::numeric from t", "a/b::int", "raw/x:.y", "a/b:c/d",
+    ".:.%PATH%", "a\n:.b", "\\:.", "a:.b", ";:..",
     "-a.txt", "-p3.12", "-x:", "-x:y", "--a.b", "--a:b", "-1.50", "-1", "1.50", "10kb", "0x10",
 ]  # fmt: skip
 
@@ -78,6 +79,7 @@ def _run(shell: str, line: str, tmp_path: Path) -> list[str]:
 
 ODD = "'\"$`%!\\/ \n\t-=,;&|<>^(){}[]@#~*?:.é日😀’“a1Z_"
 FLAGS = "--//aI1_=:.,@~+ é"  # what Git Bash and PowerShell read flags and paths by
+LISTS = ':.:.\\\n;%"/a~'  # and lists of paths, where an escape's own backslash counts
 
 
 def random_words(seed: int, n: int, of: str = ODD) -> list[str]:
@@ -88,7 +90,7 @@ def random_words(seed: int, n: int, of: str = ODD) -> list[str]:
 @pytest.mark.parametrize("shell", shells())
 def test_each_shell_gives_the_program_the_words_that_were_written(shell, tmp_path):
     assert heard(shell, AWKWARD, tmp_path) == AWKWARD
-    for words in (random_words(68, 300), random_words(4, 800, FLAGS)):
+    for words in (random_words(68, 300), random_words(4, 800, FLAGS), random_words(5, 400, LISTS)):
         assert heard(shell, words, tmp_path) == words
 
 

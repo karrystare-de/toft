@@ -96,9 +96,9 @@ def _by_number(c: str) -> str:
 def _rewritten(word: str) -> set[int]:
     """The characters of `word` by which Git Bash may take it for a path of its own, and give a
     Windows program another word: a `/` that follows no name (`a/b`, `C:/x`) becomes
-    `C:/Program Files/Git/`, and in a word with a `/` the `:` of `a/b:.c` a `;`, as in a list of
-    paths."""
-    if not WINDOWS or "/" not in word:
+    `C:/Program Files/Git/`, and the `:` of `a/b:.c` a `;`, as in a list of paths. That one is
+    escaped in every word, as the backslash of any escape makes it one."""
+    if not WINDOWS:
         return set()
     drive = re.match(r"[A-Za-z]:/", word) is not None
     paths = {
