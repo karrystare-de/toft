@@ -30,9 +30,9 @@ against the grant record, through the normal gates."""
 from __future__ import annotations
 
 import codecs
-import contextlib
 import dataclasses
 import json
+import logging
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -61,6 +61,8 @@ RESULT_FILE = "result.json"
 STOP_FILE = "stop"
 UNSENT_FILE = "unsent"
 
+log = logging.getLogger("toft.jobs")
+
 
 def write_result(temp: ScopedPath, payload: bytes) -> None:
     """Keep the result frame's `payload` in the job's temp scope: staged, then moved into
@@ -86,8 +88,10 @@ def read_result(folder: str) -> RuntimeResult | None:
 def mark_unsent(temp: ScopedPath) -> None:
     """Say in the job's temp scope that its worker has no ticket yet. Where that can't be
     written the job goes on: one that never begins then ends as lost, which says less."""
-    with contextlib.suppress(OSError, HandlerError):
+    try:
         (temp / UNSENT_FILE).write_bytes(b"")
+    except (OSError, HandlerError) as exc:
+        log.debug("a job starts without its %s: %s", UNSENT_FILE, type(exc).__name__)
 
 
 def begin(temp: ScopedPath) -> None:

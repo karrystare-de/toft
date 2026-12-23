@@ -80,6 +80,16 @@ def test_a_job_begins_only_once_its_ticket_is_whole(start_worker, make_ticket):
     assert worker.exit_code() == 0
 
 
+def test_a_job_goes_on_where_unsent_can_not_be_made(make_ticket, caplog):
+    """The file only makes a later message say more: a scope that can't have it stops no job.
+    The log says so, for who looks for it."""
+    ticket = make_ticket("probe.job", {"wait": False}, deferred=(DeferredGrant(KEEP),))
+    (Path(ticket.temp) / UNSENT_FILE).mkdir()  # no file can be made there
+    with caplog.at_level("DEBUG"):
+        mark_unsent(ticket_temp(ticket))
+    assert [r.levelname for r in caplog.records if r.name == "toft.jobs"] == ["DEBUG"]
+
+
 def served(ticket: Ticket) -> RuntimeResult:
     """The result of `ticket`, run by a worker in this process."""
     sent, got = io.BytesIO(), Kept()
