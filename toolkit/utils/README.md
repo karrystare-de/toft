@@ -49,6 +49,7 @@ Each field says the rest in its `metadata`:
 | `choices` | Params | `False`: a `Literal` field takes any text on the command line, and `process` says what it takes |
 | `command_line` | Params | `False`: no argument of its own; `prepare` or a program fills it in |
 | `by_hand` | Params | a function of the given values that fills the field in when it is not given; its docstring says how, for the README |
+| `unrecorded` | Params | it holds data, not what to do with it: toft's run history keeps how many it was given, never the values |
 | `range` | both | `(low, high)`: a `.env` value outside it is `BAD_SETTING`, naming the key and the range |
 | `seconds` | both | a `.env` value is a number of seconds above 0 |
 | `secret` | Config | never shown: scrubbed from every message |
@@ -123,6 +124,27 @@ found = csvdoctor.process(csvdoctor.Config(), params)
 print(f"{found['rows']} rows, {found['broken_total']} broken")
 ```
 
+### `[tool.kit.interface]`: what toft reads without the script
+
+toft lists every kit as an operation (`toft toolkit csvdoctor`), and imports a kit's script
+only when that kit is described or run. So a kit with `process` says in its `pyproject.toml`
+what the list needs, and a kit without it has no such table:
+
+```toml
+[tool.kit.interface]
+writes = "fix"
+platform = "csvdoctor"
+settings = { fallback = "codec" }
+```
+
+| Key | Means |
+|---|---|
+| `writes` | `true`: a run writes files (an `output` or `output_dir` field). The name of a yes/no field (`"fix"`): it writes only with that field, which toft sets when it is told where the files go. Left out: it writes none |
+| `platform` | the platform of the vault profiles that fill `Config` (`toft vault add NAME --platform csvdoctor`): the kit's own name, or another's when its profiles serve this kit too. Left out only when `Config` has no fields |
+| `settings` | `Config` field = the profile's setting, for each whose names differ |
+
+The kit contract holds the table to the script.
+
 The kits with this interface are csvdoctor, filecrypt, fixedwidth, jsonflatten, netpath,
 pdftools, regextest, splitfile and xmltable; their READMEs list each field under "Use it
 from Python". The rest still use `work(ctx)` (step 3 below) until they gain it.
@@ -171,7 +193,10 @@ from Python". The rest still use `work(ctx)` (step 3 below) until they gain it.
 
    The sample utility in `toolkit/tests/kit_samples.py` shows all of these.
 4. **Write `.env`** with a comment above each key and empty values.
-5. **Add a row** to the Utilities table in [`../README.md`](../README.md).
+5. **Add a row** to the Utilities table in [`../README.md`](../README.md), and give toft what it
+   reads: `[tool.kit.interface]` (above) in the kit's `pyproject.toml`, and its extra of the
+   toolkit plugin and its line in `toolkit/kits.json`, with
+   `uv run --no-project python scripts/gen_kit_extras.py && uv lock` from the repository's root.
 6. **Add notes** to `UTIL_NOTES` in `template/readme_notes.py`, then run
    `uv run python template/gen_readmes.py`.
 7. **Write tests** in `<name>/tests/test_<name>.py` with real inputs: call

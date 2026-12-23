@@ -15,3 +15,7 @@ script = "filecrypt.py"
 kind = "utility"
 shape = "oneshot"
 tags = ["utility", "security", "encryption", "files"]
+
+[tool.kit.interface]
+writes = true
+platform = "filecrypt"

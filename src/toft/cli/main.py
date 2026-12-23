@@ -15,8 +15,9 @@ import signal
 import sys
 import threading
 import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -66,6 +67,7 @@ from toft.dispatch.files import split_dir_name
 from toft.session import operations
 
 PREFIX = "p_"  # argparse dest of a field, so fields never clash with the global flags
+MOST_CHOICES = 40  # an error lists at most so many: with more, only the help does
 REST = "rest_of_operation"  # argparse dest of the words after a `params_of` field's operation
 
 
@@ -93,23 +95,41 @@ class _Formatter(argparse.HelpFormatter):
 class Parser(argparse.ArgumentParser):
     """argparse's parser, which never takes an abbreviated flag (`--colo` is no `--color`:
     a typo must not run a command) and says how to fix an error instead of printing usage.
-    `own` is the command whose help the hint names (default: this parser's own)."""
+    `own` is the command whose help the hint names (default: this parser's own). `fill` adds
+    its arguments when it first parses: an operation's params are read (a kit's from its
+    script) only for the command typed."""
 
-    def __init__(self, *args: Any, own: str | None = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        own: str | None = None,
+        fill: Callable[[Parser], None] | None = None,
+        **kwargs: Any,
+    ) -> None:
         kwargs.setdefault("allow_abbrev", False)
         kwargs.setdefault("formatter_class", _Formatter)
         super().__init__(*args, **kwargs)
         self.own = own
+        self._unfilled = fill
+
+    def parse_known_args(self, args: Any = None, namespace: Any = None) -> Any:
+        fill, self._unfilled = self._unfilled, None
+        if fill is not None:
+            fill(self)
+        return super().parse_known_args(args, namespace)
 
     def error(self, message: str) -> NoReturn:
         hint = f"Run: {self.own or self.prog} --help"
         m = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
         if m and not message.startswith("argument -"):  # a sub-command: its name is no value
-            near = difflib.get_close_matches(m[1], re.findall(r"[\w.-]+", m[2]), n=1)
+            choices = re.findall(r"[\w.-]+", m[2])
+            near = difflib.get_close_matches(m[1], choices, n=1)
             if near:
                 hint = f"Did you mean `{near[0]}`? {hint}"
             moved = moved_hint(f"{self.prog.rpartition(' ')[2]}.{m[1].replace('-', '_')}")
             hint = moved or hint  # its old name: where it went, not a close one
+            if len(choices) > MOST_CHOICES:  # the toolkit has one for each kit
+                message = f"{message[: m.start()]}invalid choice: '{m[1]}' (of {len(choices)})"
         raise ArgError(_without_values(message), hint)
 
 
@@ -183,8 +203,9 @@ def _unrecognized(
 
 def passed_on(info: OperationInfo | None) -> FieldInfo | None:
     """The operation's `rest` field: the words it passes on to a tool, if it has one."""
-    fields = describe(info.params_cls) if info is not None else ()
-    return next((f for f in fields if f.rest), None)
+    if info is None or info.late:  # a late operation (a kit's) never passes words on
+        return None
+    return next((f for f in describe(info.params_cls) if f.rest), None)
 
 
 def split_passed(argv: Sequence[str]) -> tuple[list[str], list[str] | None]:
@@ -286,11 +307,28 @@ def _add_field(p: argparse.ArgumentParser, f: FieldInfo, *, nested: bool = True)
 
 
 def _fill(op: argparse.ArgumentParser, info: OperationInfo, *, nested: bool = True) -> None:
-    """An operation's parser: its defaults, the global flags it takes, one argument a field."""
+    """An operation's parser: its defaults, the global flags it takes, one argument a field.
+    Params that can't be read (a kit's script without its interface) leave `refused`: why, for
+    its help to say and `main` to answer with."""
     op.set_defaults(info=info)
     add_globals(op, top=False, shown=globals_of([info]))
-    for f in describe(info.params_cls):
+    try:
+        fields = describe(info.params_cls)
+    except HandlerError as exc:
+        op.set_defaults(refused=exc)
+        op.epilog = f"{exc.message}. {exc.hint}".replace("%", "%%")
+        return
+    for f in fields:
         _add_field(op, f, nested=nested)
+
+
+def _group_help(members: Mapping[str, OperationInfo]) -> str:
+    """A command group's operations by name; those with late params (one for each kit) are
+    counted, as they may be many."""
+    named = sorted(name for name, info in members.items() if not info.late)
+    late = len(members) - len(named)
+    more = f" and {late} more" if late else ""
+    return ", ".join(named) + more
 
 
 def build_parser(ops: list[OperationInfo]) -> Parser:
@@ -299,7 +337,7 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
     add_globals(parser, top=True)
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     for group, members in sorted(command_groups(ops).items()):
-        gp = sub.add_parser(group, help=", ".join(sorted(members)))
+        gp = sub.add_parser(group, help=_group_help(members))
         gp.set_defaults(group_parser=gp)
         add_globals(gp, top=False, shown=globals_of(members.values()))
         opsub = gp.add_subparsers(dest="op", metavar="OPERATION")
@@ -307,8 +345,13 @@ def build_parser(ops: list[OperationInfo]) -> Parser:
             dashed = [name.replace("_", "-")] if "_" in name else []  # `fetch-many` works too
             # argparse fills %(...)s in a listed help, not in a description without %(prog)
             listed = info.help.replace("%", "%%")
-            op = opsub.add_parser(name, aliases=dashed, help=listed, description=info.help)
-            _fill(op, info)
+            opsub.add_parser(
+                name,
+                aliases=dashed,
+                help=listed,
+                description=info.help,
+                fill=partial(_fill, info=info),
+            )
     for command in TOP_COMMANDS:
         added = sub.add_parser(command.name, help=command.help, description=command.help)
         command.add_arguments(added)  # it may say more in its description
@@ -643,6 +686,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser = build_parser(ops)
         try:
             args, extra = _parse(parser, argv)
+            if (refused := getattr(args, "refused", None)) is not None:
+                return render(failed_result(args.info.name, refused), as_json=args.json)
             if extra:
                 _unknown_args(args, extra, ops)
         except ArgError as exc:

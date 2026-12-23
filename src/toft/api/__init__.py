@@ -26,7 +26,7 @@ from toft.api.rows import (
     visible,
 )
 from toft.contracts import ExecutionResult
-from toft.core.errors import with_names
+from toft.core.errors import HandlerError, with_names
 from toft.core.params import describe, help_lines, parameters
 from toft.dispatch import OperationInfo, Returns, moved_hint
 from toft.dispatch.fetch import WRITE_TO
@@ -141,7 +141,7 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     method.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
         signature, return_annotation=_returns(info, writes)
     )
-    head = info.help or operation
+    head = _head(info)
     if writes:  # fetch_all(to=): what facade_result gives back for each
         head += (
             "\n\nReturns the rows (a pyarrow.Table); with `to`, the write's report (an Item) "
@@ -163,6 +163,40 @@ def _returns(info: OperationInfo, writes: bool) -> Any:
     return Item | Rows
 
 
+def _head(info: OperationInfo) -> str:
+    return info.help or info.name
+
+
+class LateMethod:
+    """The method of an operation with late params (a kit's, which its script holds): calling
+    it, Tab and the group's repr read none of them; its signature and docstring (`?`) do. Ones
+    that can't be read say why there, and the call says it too."""
+
+    def __init__(self, info: OperationInfo, run: Run) -> None:
+        self._info, self._run = info, run
+        self.__name__ = self.__qualname__ = method_name(info.name)
+
+    def __call__(self, **params: Any) -> Any:
+        return self._run(self._info.name, **params)
+
+    def __repr__(self) -> str:
+        return f"<{self._info.name}: {_head(self._info)}>"
+
+    @property
+    def __signature__(self) -> inspect.Signature:
+        try:
+            return inspect.signature(facade_method(self._info, self._run))
+        except HandlerError:
+            return inspect.Signature([inspect.Parameter("params", inspect.Parameter.VAR_KEYWORD)])
+
+    @property
+    def __doc__(self) -> str:  # type: ignore[override]
+        try:
+            return facade_method(self._info, self._run).__doc__ or ""
+        except HandlerError as exc:
+            return f"{_head(self._info)}\n\n{exc.message}. {exc.hint}"
+
+
 class Facade:
     """The operations of one command group, as methods: `s.sessions.list()`. A method runs its
     operation through the session: it returns `Item` or `Rows`, raises `OperationError` (code,
@@ -179,7 +213,10 @@ class Facade:
         module_config: ModuleConfig | None = None,
     ) -> None:
         self.module_config = module_config
-        methods = {method_name(o.name): facade_method(o, run) for o in ops}
+        methods = {
+            method_name(o.name): LateMethod(o, run) if o.late else facade_method(o, run)
+            for o in ops
+        }
         self.__dict__.update(methods)
         self._group = group
         self._names = sorted(methods)
@@ -207,6 +244,9 @@ class Facade:
         lines = [f"{self._group}:"]
         for name in self._names:
             method = getattr(self, name)
+            if isinstance(method, LateMethod):
+                lines.append(f"  {name}(...)  {_head(method._info)}")
+                continue
             head = (method.__doc__ or "").splitlines()[0]
             shown = inspect.signature(method).replace(return_annotation=inspect.Signature.empty)
             lines.append(f"  {name}{shown}  {head}")

@@ -21,7 +21,15 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
-from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
+from toft.dispatch import (
+    Dispatcher,
+    Handler,
+    LateParams,
+    ModuleSpec,
+    NullRunStore,
+    Outcome,
+    Request,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -201,3 +209,44 @@ def test_a_call_with_nothing_in_python_above_it_keeps_its_result(stacklevel):
         _thread.start_new_thread(method, ())
         assert given.get(timeout=30) is WARNED
     assert [str(w.message) for w in seen] == ["CAREFUL: look out (hint: Look first.)"]
+
+
+def _late(params: type[Params] | HandlerError, reads: list[str]) -> Facade:
+    def load() -> type[Params]:
+        reads.append("read")
+        if isinstance(params, HandlerError):
+            raise params
+        return params
+
+    kit = _op("kit", LateParams(load))  # type: ignore[arg-type]
+    with Dispatcher(None, {}, NullRunStore()) as d:
+        d.register(ModuleSpec("kw", ModuleConfig, (kit, _op("list"))))
+        return Facade("kw", d.operations(), lambda operation, **params: (operation, params))
+
+
+def test_a_late_operation_is_listed_and_called_without_its_params_being_read():
+    """Its call goes to the session, which reads them; Tab and the group's repr never do."""
+    reads: list[str] = []
+    kw = _late(SayParams, reads)
+
+    assert dir(kw) == ["kit", "list"]
+    assert "kit(...)  Do kit." in repr(kw)
+    assert kw.kit(text="hi") == ("kw.kit", {"text": "hi"})
+    assert (kw.kit.__name__, reads) == ("kit", [])
+
+
+def test_a_late_operations_help_reads_its_params():
+    reads: list[str] = []
+    kit = _late(SayParams, reads).kit
+
+    assert list(inspect.signature(kit).parameters) == ["text", "times", "mode", "token"]
+    assert "text: What to say." in (inspect.getdoc(kit) or "")
+    assert reads == ["read"]
+
+
+def test_a_late_operation_whose_params_cannot_be_read_says_so_in_its_help():
+    refused = HandlerError(ErrorCategory.UNSUPPORTED, "KIT_NOT_READY", "no interface", "Wait.")
+    kit = _late(refused, []).kit
+
+    assert inspect.getdoc(kit) == "Do kit.\n\nno interface. Wait."
+    assert str(inspect.signature(kit)) == "(**params)"

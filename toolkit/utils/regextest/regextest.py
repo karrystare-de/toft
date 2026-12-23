@@ -1181,8 +1181,10 @@ class Params:
         default="", metadata={"positional": True, "help": "Python regular expression"}
     )
     lines: tuple[str, ...] | None = field(
-        default=None, metadata={"positional": True, "help": "sample lines (or --file, or stdin)"}
-    )
+        default=None,
+        metadata={"positional": True, "unrecorded": True,
+                  "help": "sample lines (or --file, or stdin)"},
+    )  # fmt: skip
     file: Path | None = field(
         default=None, metadata={"file": "input", "help": "read sample lines from this file"}
     )

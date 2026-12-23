@@ -7,7 +7,7 @@ from typing import NamedTuple
 # how main and a runtime get a driver main runs as well (deltalake, duckdb: ADR 0004)
 IN_MAIN_OR_A_RUNTIME = (
     "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-    "uv sync --all-packages --all-extras); a runtime with the `dataset` feature "
+    "uv sync --all-packages --extra all); a runtime with the `dataset` feature "
     "(toft runtimes install RUNTIME dataset)."
 )
 

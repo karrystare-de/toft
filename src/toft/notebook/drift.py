@@ -3,8 +3,8 @@
 installed version the lock does not hold, each the lock does not hold at all, and each the
 lock says main needs that is missing, with the `uv sync` command that puts main back as it
 was installed: the workspace's other packages when they are there (`--all-packages`), the
-extras that are, and the dev group unless none of it is. `uv sync` also removes what the lock
-does not hold.
+extras that are (`--extra all` for all of them), and the dev group unless none of it is.
+`uv sync` also removes what the lock does not hold.
 
 What main needs follows the lock's dependencies from toft, its installed extras and dev
 group, on every platform: a dependency with a marker (one platform's, one Python's) is not
@@ -13,13 +13,16 @@ fork has its own), so a finding is never a guess."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from toft.core.packages import normal
 
 ROOT = "toft"  # the workspace's root package
+# the root's extra that names its others and every plugin's features (its pyproject.toml); a
+# kit's packages are in none of them, so main is never synced with --all-extras
+EVERY = "all"
 
 type Edge = tuple[str, frozenset[str]]  # a dependency: a package, with the extras asked of it
 
@@ -107,14 +110,19 @@ class Installed:
 
 def installed_parts(packages: Mapping[str, str], lock: Lock) -> Installed:
     """The workspace's other packages, the root's extras and its dev group, each counted as
-    installed when any of its own packages is (one package uninstalled leaves it there)."""
+    installed when any of its own packages is (one package uninstalled leaves it there).
+    `EVERY` was when a package only it brings is there: main's extras are in it too."""
     have = set(packages)
     root = lock.optional.get(ROOT, {})
+    named = [e for e in lock.extras if e != EVERY]
+    extras = [e for e in named if not root.get(e) or any(n in have for n, _ in root[e])]
+    if EVERY in lock.extras:
+        rest = [(ROOT, frozenset(named)), *((m, frozenset[str]()) for m in lock.members)]
+        only = _closure([(ROOT, frozenset({EVERY}))], lock) - _closure(rest, lock)
+        extras += [EVERY] if only & have else []
     return Installed(
         members=any(m in have for m in lock.members - {ROOT}),
-        extras=tuple(
-            e for e in lock.extras if not root.get(e) or any(n in have for n, _ in root[e])
-        ),
+        extras=tuple(extras),
         dev=any(n in have for n, _ in lock.dev),
     )
 
@@ -125,7 +133,12 @@ def needed(packages: Mapping[str, str], lock: Lock) -> set[str]:
     todo: list[Edge] = [(ROOT, frozenset(parts.extras))]
     todo += [(m, frozenset()) for m in sorted(lock.members) if parts.members]
     todo += sorted(lock.dev) if parts.dev else []
-    seen: set[Edge] = set()
+    return _closure(todo, lock)
+
+
+def _closure(edges: Iterable[Edge], lock: Lock) -> set[str]:
+    """The packages of the lock `edges` need, their own included, and those those need."""
+    todo, seen = list(edges), set[Edge]()
     while todo:
         edge = todo.pop()
         if edge in seen:
@@ -155,10 +168,8 @@ def sync_command(packages: Mapping[str, str], lock: Lock) -> str:
     words = ["uv", "sync"]
     if parts.members:
         words.append("--all-packages")
-    if parts.extras and len(parts.extras) == len(lock.extras):
-        words.append("--all-extras")
-    else:
-        words += [word for extra in parts.extras for word in ("--extra", extra)]
+    extras = (EVERY,) if EVERY in parts.extras else parts.extras
+    words += [word for extra in extras for word in ("--extra", extra)]
     if lock.dev and not parts.dev:
         words.append("--no-dev")
     return " ".join(words)
