@@ -1,0 +1,136 @@
+"""`work.undo`: take back one of the owner's last changes to tasks, and nothing else.
+
+Each change (`work.create`, `set_status`, `update`) keeps what it replaced in the level's catalog
+under its run's id (`changing`): the columns it set, the titles it gave, and the tasks it made.
+Undo holds that against what is there now, in one transaction, and puts it back: CHANGED_SINCE,
+with nothing changed, when a later change set the same thing or worked on a task it made. So
+undoing a repeating task's `done` takes the next one away again.
+
+The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
+typed by mistake. A change another module's operation asked for is that module's to take back."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
+from typing import Any
+
+from toft.contracts import Issue
+from toft.core.ages import stamp
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.dispatch import Outcome, Request
+from toft_work import clock
+from toft_work.base import WorkChange
+from toft_work.catalog import CHANGES_KEPT, ChangeRow, Journal, WorkCatalog
+from toft_work.params import UndoParams
+from toft_work.tasks import refuse_parent
+
+UNDO_FOR = timedelta(hours=1)
+
+
+@contextmanager
+def changing(catalog: WorkCatalog, request: Request[Any]) -> Iterator[Journal]:
+    """One transaction of `request`'s, with what it replaces kept for undo when the owner made
+    the call. Dispatch nothing in it: it holds the catalog's lock."""
+    now = clock.now()
+    with catalog.transaction():
+        catalog.forget_changes(stamp(now - UNDO_FOR))
+        catalog.journal = journal = Journal()
+        try:
+            yield journal
+        finally:
+            catalog.journal = None
+        if journal and request.caller is None:
+            catalog.keep_change(request.run_id, request.operation, stamp(now), journal)
+
+
+def undo_id(journal: Journal, request: Request[Any]) -> dict[str, str]:
+    """What a change's report says of undoing it: the run `work.undo` takes, if it is kept."""
+    return {"undo": request.run_id} if journal and request.caller is None else {}
+
+
+class Undo(WorkChange):
+    """Undo one of your last changes to tasks: a status, a date, a title, or a new task.
+
+    It takes back that change only, and is refused once a later one changed the same thing. A
+    repeating task's next one, made when it was done, goes with it."""
+
+    name = "work.undo"
+    params_cls = UndoParams
+    history_keys = ("undone", "run_id")
+
+    def on_handle(self, request: Request[UndoParams]) -> Outcome:
+        tasks, run_id = self.tasks, request.params.run_id.strip().upper()
+        with tasks.to_write() as catalog:
+            titles = kept_change(catalog, run_id).journal.titles
+            held = tasks.about(titles)  # another catalog's: read before this one is locked
+            if any(held.get(i, {}).get("name") != now for i, (_, now) in titles.items()):
+                raise changed_since("its title was changed again")
+            with catalog.transaction():
+                kept = kept_change(catalog, run_id)
+                what = kept.journal
+                take_back(catalog, what)
+                catalog.drop_change(run_id)
+        warnings: tuple[Issue, ...] = ()
+        for id_, (was, now) in titles.items():
+            try:
+                tasks.rename(id_, was, now)
+            except HandlerError as exc:  # someone renamed it just now: theirs stays
+                warnings += (Issue(exc.code, exc.message, exc.hint, exc.category),)
+        tasks.unregister(what.made)
+        back = list(dict.fromkeys((*what.rows, *what.titles)))
+        warnings += tasks.tell(back)
+        report = {"undone": kept.operation, "run_id": kept.run_id, "tasks": back,
+                  "removed": what.made}  # fmt: skip
+        return Outcome(report=report, warnings=warnings, artifacts=tuple(back))
+
+
+def kept_change(catalog: WorkCatalog, run_id: str) -> ChangeRow:
+    catalog.forget_changes(stamp(clock.now() - UNDO_FOR))
+    kept = catalog.kept_change(run_id)
+    if kept is None:
+        raise HandlerError(
+            ErrorCategory.NOT_FOUND,
+            "CHANGE_NOT_FOUND",
+            "no change to undo by that run here",
+            f"The last {CHANGES_KEPT} changes made to tasks can be undone, each once and for an "
+            "hour. A link's or a tag's is undone with toft artifacts undo RUN_ID.",
+        )
+    return kept
+
+
+def take_back(catalog: WorkCatalog, what: Journal) -> None:
+    """Put back what a change replaced; CHANGED_SINCE when a task isn't as the change left it."""
+    rows = catalog.tasks({*what.rows, *what.made})
+    for id_ in what.made:
+        row = rows.get(id_)
+        if row is None:
+            raise changed_since("the task it made is gone")
+        others = [sub for sub in catalog.subtasks(id_) if sub.id not in what.made]
+        if row.edit != 1 or others:
+            raise changed_since("the task it made was changed since")
+    for id_, columns in what.rows.items():
+        if (row := rows.get(id_)) is None:
+            raise changed_since("the task is gone")
+        if (parent := columns.get("parent_id", [None])[0]) is not None:
+            try:
+                refuse_parent(catalog, parent, id_)
+            except HandlerError:
+                raise changed_since("the tasks were moved again") from None
+        for column, (_, after) in columns.items():
+            if getattr(row, column) != after:
+                raise changed_since(f"its {column.removesuffix('_id').replace('_', ' ')} was "
+                                    "changed again")  # fmt: skip
+        catalog.change(row, **{column: before for column, (before, _) in columns.items()})
+    catalog.delete(what.made)
+
+
+def changed_since(why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "CHANGED_SINCE",
+        f"it can't be undone any more: {why}",
+        "Undo takes back one change and no later one, so nothing was changed. Change it as you "
+        "want it now.",
+    )

@@ -1,0 +1,288 @@
+"""`WorkCatalog`: a level's tasks (`catalogs/work.sqlite`), readable with any SQLite tool.
+
+A task is kept under its artifact's id. Its title and tags, its links and whether it waits in the
+inbox are the artifact's and are not repeated here, so the two never disagree. What is here: its
+status, its dates, its priority, how it repeats, what it waits for, its description, the task it is
+part of (`parent_id`, one level deep) and the task that was made when it was done (`next_id`).
+
+`edit` counts the changes to a task, so a change that was worked out from what a task held a moment
+ago is made only while it still holds that. `changes` keeps what the last changes replaced, for
+`work.undo` (`toft_work.undo`)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Collection, Mapping
+from dataclasses import asdict, dataclass, field, fields
+from datetime import date
+from typing import Any, Literal, get_args
+
+from toft.core.catalog import Catalog
+
+TaskStatus = Literal["open", "in_progress", "waiting", "done", "dropped"]
+Priority = Literal["high", "normal", "low"]
+STATUSES: tuple[str, ...] = get_args(TaskStatus)
+PRIORITIES: tuple[str, ...] = get_args(Priority)
+CLOSED = ("done", "dropped")  # nothing is left to do
+CHANGES_KEPT = 100  # the last changes a level keeps, to undo
+
+MIGRATIONS = (
+    f"""
+    CREATE TABLE tasks (
+        id TEXT NOT NULL PRIMARY KEY,
+        parent_id TEXT REFERENCES tasks (id) ON UPDATE CASCADE ON DELETE SET NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN {STATUSES}),
+        due TEXT CHECK (due IS date(due)),
+        priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN {PRIORITIES}),
+        repeat TEXT,
+        waiting_for TEXT,
+        description TEXT NOT NULL DEFAULT '',
+        closed_at TEXT,
+        next_id TEXT REFERENCES tasks (id) ON UPDATE CASCADE ON DELETE SET NULL,
+        edit INTEGER NOT NULL DEFAULT 1 CHECK (edit > 0),
+        CHECK ((status IN {CLOSED}) = (closed_at IS NOT NULL)),
+        CHECK (waiting_for IS NULL OR status = 'waiting'),
+        CHECK (parent_id IS NULL OR parent_id != id)
+    ) STRICT;
+    CREATE INDEX tasks_status ON tasks (status, due);
+    CREATE INDEX tasks_parent ON tasks (parent_id) WHERE parent_id IS NOT NULL;
+    CREATE INDEX tasks_next ON tasks (next_id) WHERE next_id IS NOT NULL;
+    CREATE TABLE changes (
+        run_id TEXT NOT NULL PRIMARY KEY,
+        operation TEXT NOT NULL,
+        made_at TEXT NOT NULL,
+        what TEXT NOT NULL
+    ) STRICT;
+    """,
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class TaskRow:
+    """A task as the work catalog keeps it: `due` a day (`2026-12-24`), `repeat` a rule in
+    `toft.core.repeats`' form, `closed_at` when it was done or dropped."""
+
+    id: str
+    parent_id: str | None = None
+    status: str = "open"
+    due: str | None = None
+    priority: str = "normal"
+    repeat: str | None = None
+    waiting_for: str | None = None
+    description: str = ""
+    closed_at: str | None = None
+    next_id: str | None = None
+    edit: int = 1
+
+    @property
+    def closed(self) -> bool:
+        return self.status in CLOSED
+
+
+COLUMNS = tuple(f.name for f in fields(TaskRow))
+_OF = ", ".join(f"t.{column}" for column in COLUMNS)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListedTask:
+    """A task as a list reads it: its row, and how many subtasks it has and how many are done."""
+
+    row: TaskRow
+    subtasks: int
+    subtasks_done: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class Wanted:
+    """What a list keeps: tasks of these statuses, due on or `after` a day and on or `before`
+    another (`dated` False: those with no due date), of a priority, among some ids, not among
+    others nor part of one, closed since a moment (those not closed always stay), and subtasks
+    too or whole tasks alone; `parent` for one task's subtasks. Each None takes every task."""
+
+    statuses: tuple[str, ...] = STATUSES
+    after: date | None = None
+    before: date | None = None
+    dated: bool | None = None
+    priority: str | None = None
+    among: Collection[str] | None = None
+    but: Collection[str] = ()
+    closed_since: str | None = None
+    subtasks: bool = False
+    parent: str | None = None
+
+    def where(self) -> tuple[str, tuple[Any, ...]]:
+        """The SQL condition on `tasks AS t`, and its values: each part is fixed text."""
+        among = None if self.among is None else json.dumps(list(self.among))
+        but = json.dumps(list(self.but)) if self.but else None
+        parts = [
+            ("t.status IN (SELECT value FROM json_each(?))", json.dumps(self.statuses)),
+            ("t.due >= ?", None if self.after is None else str(self.after)),
+            ("t.due <= ?", None if self.before is None else str(self.before)),
+            ("(t.due IS NOT NULL) = ?", None if self.dated is None else int(self.dated)),
+            ("t.priority = ?", self.priority),
+            ("t.id IN (SELECT value FROM json_each(?))", among),
+            ("t.id NOT IN (SELECT value FROM json_each(?))", but),
+            ("ifnull(t.parent_id, '') NOT IN (SELECT value FROM json_each(?))", but),
+            ("(t.closed_at IS NULL OR t.closed_at >= ?)", self.closed_since),
+            ("t.parent_id = ?", self.parent),
+        ]  # fmt: skip
+        kept = [(sql, value) for sql, value in parts if value is not None]
+        sql = " AND ".join(sql for sql, _ in kept)
+        if not self.subtasks and self.parent is None:
+            sql += " AND t.parent_id IS NULL"
+        return sql, tuple(value for _, value in kept)
+
+
+# what is left to do first, the soonest due and then the most pressing first; then what was
+# closed, the last one first
+_ORDER = f"""ORDER BY t.closed_at IS NOT NULL, t.closed_at DESC, t.due IS NULL, t.due,
+    CASE t.priority {" ".join(f"WHEN '{p}' THEN {at}" for at, p in enumerate(PRIORITIES))} END, t.id
+"""
+
+
+@dataclass
+class Journal:
+    """What a change replaced: per task each column it set, with its value before and after; each
+    title, before and after; and the tasks it made."""
+
+    rows: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    titles: dict[str, list[str]] = field(default_factory=dict)
+    made: list[str] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return bool(self.rows or self.titles or self.made)
+
+
+@dataclass(frozen=True)
+class ChangeRow:
+    """One of the last changes: the run that made it, and what it replaced (a `Journal`)."""
+
+    run_id: str
+    operation: str
+    made_at: str
+    what: str
+
+    @property
+    def journal(self) -> Journal:
+        return Journal(**json.loads(self.what))
+
+
+def _listed(found: Mapping[str, Any]) -> ListedTask:
+    counted = {name: found[name] for name in ("subtasks", "subtasks_done")}
+    return ListedTask(row=TaskRow(**{c: found[c] for c in COLUMNS}), **counted)
+
+
+class WorkCatalog(Catalog):
+    NAME = "work"
+    MIGRATIONS = MIGRATIONS
+    SECURE_DELETE = True  # a description that was replaced is gone from the file too
+    # what the call replaces, while one keeps it (`toft_work.undo`): `change` adds to it
+    journal: Journal | None = None
+
+    # -- reads -------------------------------------------------------------------------------
+
+    def task(self, id_: str) -> TaskRow | None:
+        return self.one(f"SELECT {_OF} FROM tasks t WHERE t.id = ?", (id_,), row=TaskRow)
+
+    def tasks(self, ids: Collection[str]) -> dict[str, TaskRow]:
+        """Those of `ids` there are, by their id."""
+        sql = f"SELECT {_OF} FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?))"
+        return {t.id: t for t in self.query(sql, (json.dumps(list(ids)),), row=TaskRow)}
+
+    def listed(self, wanted: Wanted, limit: int) -> list[ListedTask]:
+        """At most `limit` of the tasks `wanted` keeps, what is left to do first."""
+        where, values = wanted.where()
+        rows = self.query(
+            f"""SELECT {_OF},
+                (SELECT count(*) FROM tasks s WHERE s.parent_id = t.id) AS subtasks,
+                (SELECT count(*) FROM tasks s WHERE s.parent_id = t.id AND s.status = 'done')
+                    AS subtasks_done
+            FROM tasks t WHERE {where} {_ORDER} LIMIT ?""",
+            (*values, limit),
+        )
+        return [_listed(row) for row in rows]
+
+    def count(self, wanted: Wanted) -> dict[str, int]:
+        """How many of the tasks `wanted` keeps have each status."""
+        where, values = wanted.where()
+        rows = self.query(
+            f"SELECT t.status, count(*) AS n FROM tasks t WHERE {where} GROUP BY t.status", values
+        )
+        return dict.fromkeys(STATUSES, 0) | {row["status"]: row["n"] for row in rows}
+
+    def subtasks(self, parent: str) -> list[TaskRow]:
+        """A task's subtasks, in the order they were made."""
+        sql = f"SELECT {_OF} FROM tasks t WHERE t.parent_id = ? ORDER BY t.id"
+        return self.query(sql, (parent,), row=TaskRow)
+
+    def made_by(self, id_: str) -> TaskRow | None:
+        """The task that made this one when it was done."""
+        sql = f"SELECT {_OF} FROM tasks t WHERE t.next_id = ? ORDER BY t.id DESC LIMIT 1"
+        return self.one(sql, (id_,), row=TaskRow)
+
+    def ids(self) -> list[str]:
+        return [row["id"] for row in self.query("SELECT id FROM tasks ORDER BY id")]
+
+    def rules(self) -> dict[str, str]:
+        """Each task's repeat rule, as it is kept."""
+        sql = "SELECT id, repeat FROM tasks WHERE repeat IS NOT NULL ORDER BY id"
+        return {row["id"]: row["repeat"] for row in self.query(sql)}
+
+    # -- writes: each in its caller's transaction ----------------------------------------------
+
+    def add(self, row: TaskRow) -> None:
+        values = asdict(row)
+        marks = ", ".join("?" * len(values))
+        self.execute(
+            f"INSERT INTO tasks ({', '.join(values)}) VALUES ({marks})", tuple(values.values())
+        )
+        if self.journal is not None:
+            self.journal.made.append(row.id)
+
+    def change(self, row: TaskRow, **changes: Any) -> bool:
+        """Set `changes` (column: value) on the task that is `row` now; whether any is new."""
+        new = {name: value for name, value in changes.items() if getattr(row, name) != value}
+        if not new:
+            return False
+        if self.journal is not None:
+            kept = self.journal.rows.setdefault(row.id, {})
+            kept.update({name: [getattr(row, name), value] for name, value in new.items()})
+        sets = ", ".join(f"{column} = ?" for column in new)
+        self.execute(
+            f"UPDATE tasks SET {sets}, edit = edit + 1 WHERE id = ?", (*new.values(), row.id)
+        )
+        return True
+
+    def rekey(self, id_: str, to: str) -> None:
+        """Keep a task under another id; its subtasks and the task before it follow."""
+        self.execute("UPDATE tasks SET id = ? WHERE id = ?", (to, id_))
+
+    def delete(self, ids: Collection[str]) -> None:
+        sql = "DELETE FROM tasks WHERE id IN (SELECT value FROM json_each(?))"
+        self.execute(sql, (json.dumps(list(ids)),))
+
+    # -- the last changes, for undo --------------------------------------------------------------
+
+    def keep_change(self, run_id: str, operation: str, at: str, what: Journal) -> None:
+        """Keep what a change replaced, and drop the oldest past `CHANGES_KEPT`."""
+        self.execute(
+            "INSERT INTO changes (run_id, operation, made_at, what) VALUES (?, ?, ?, ?)",
+            (run_id, operation, at, json.dumps(asdict(what))),
+        )
+        self.execute(
+            "DELETE FROM changes WHERE run_id NOT IN "
+            "(SELECT run_id FROM changes ORDER BY run_id DESC LIMIT ?)",  # ids are in time's order
+            (CHANGES_KEPT,),
+        )
+
+    def forget_changes(self, before: str) -> None:
+        """Drop the changes that can't be undone any more: what they replaced is kept for nothing
+        else. It waits for no writer when there are none."""
+        if self.one("SELECT 1 AS old FROM changes WHERE made_at <= ? LIMIT 1", (before,)):
+            self.execute("DELETE FROM changes WHERE made_at <= ?", (before,))
+
+    def kept_change(self, run_id: str) -> ChangeRow | None:
+        return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)
+
+    def drop_change(self, run_id: str) -> None:
+        self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

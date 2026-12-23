@@ -1,0 +1,181 @@
+"""work.update and work.undo."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+
+import toft_work
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.dispatch import Handler, ModuleSpec, Outcome
+from toft.testing import inline_session
+
+from .conftest import listed, new, ok, refused, rows, show, titles
+
+
+def update(s, task, **given):
+    return s.dispatch("work.update", task=task, **given)
+
+
+def test_each_thing_a_task_says_can_be_changed_and_taken_away(s):
+    id_ = new(s, "x")
+    ok(update(s, id_, title="Call the bank", due="fri", priority="low", description="*Ask*"))
+    task = show(s, id_)
+    assert (task["title"], task["due"], task["priority"]) == ("Call the bank", "2026-12-25", "low")
+    assert task["description"] == "*Ask*"
+    ok(update(s, id_, due="none", description=""))
+    assert (show(s, id_)["due"], show(s, id_)["description"]) == (None, "")
+
+
+def test_nothing_new_is_refused_and_the_same_again_changes_nothing(s):
+    id_ = new(s, "x", due="today")
+    assert "--due" in refused(update(s, id_), "INVALID_PARAMS").hint
+    report = ok(update(s, id_, due="2026-12-21"))
+    assert report["changed"] is False and "undo" not in report
+
+
+def test_a_rule_is_set_changed_and_taken_away(s):
+    id_ = new(s, "x", due="24 Dec")
+    assert ok(update(s, id_, repeat="weekly"))["repeats"] == "every Thu"
+    ok(update(s, id_, due="fri"))  # this one alone: those after it stay on their day
+    assert show(s, id_)["repeat"] == "FREQ=WEEKLY;BYDAY=TH"
+    assert show(s, id_)["coming"][0] == "2026-12-31"
+    refused(update(s, id_, repeat="now and then"), "INVALID_PARAMS")
+    assert ok(update(s, id_, repeat="none"))["repeats"] is None
+    assert show(s, id_)["repeat"] is None
+
+
+def test_what_it_waits_for_goes_with_a_waiting_task_alone(s):
+    id_ = new(s, "x")
+    error = refused(update(s, id_, waiting_for="the DBA"), "TASK_NOT_WAITING")
+    assert f"toft work set-status waiting {id_} --waiting-for" in error.hint
+    ok(s.dispatch("work.set_status", status="waiting", tasks=[id_]))
+    ok(update(s, id_, waiting_for="the DBA"))
+    assert show(s, id_)["waiting_for"] == "the DBA"
+    ok(update(s, id_, waiting_for=""))
+    assert show(s, id_)["waiting_for"] is None
+
+
+def test_a_task_moves_under_another_and_out_again(s):
+    a, b, sub = new(s, "a"), new(s, "b"), new(s, "sub")
+    ok(update(s, sub, parent="a"))
+    ok(update(s, sub, parent="b"))
+    assert show(s, sub)["part_of"]["id"] == b and show(s, a)["subtasks"] == []
+    ok(update(s, sub, parent="none"))
+    assert show(s, sub)["part_of"] is None and len(listed(s)) == 3
+
+
+@pytest.mark.parametrize("to", ["sub", "a", "itself"])
+def test_a_move_that_makes_two_levels_is_refused(s, to):
+    a, b = new(s, "a"), new(s, "b")
+    sub = new(s, "sub", parent=a)
+    child, parent = {"sub": (b, sub), "a": (a, b), "itself": (b, b)}[to]
+    refused(update(s, child, parent=parent), "SUBTASK_DEPTH")
+    assert show(s, child)["part_of"] is None
+
+
+def test_a_title_that_can_t_be_had_changes_nothing_else(s):
+    id_ = new(s, "x")
+    refused(update(s, id_, title="two\nlines", due="today"), "INVALID_PARAMS")
+    refused(update(s, id_, title="better", due="someday"), "INVALID_PARAMS")
+    assert (show(s, id_)["title"], show(s, id_)["due"]) == ("x", None)
+
+
+def test_the_history_of_an_update_names_the_task_and_no_word_of_it(s):
+    id_ = new(s, "x")
+    ok(update(s, id_, title="Zebra", due="today"))
+    ((params, summary),) = rows(
+        "SELECT params_json, result_json FROM runs WHERE operation = 'work.update'", module="runs"
+    )
+    assert "Zebra" not in f"{params}{summary}" and id_ in f"{params}{summary}"
+
+
+def test_undo_puts_back_what_one_change_replaced(s):
+    id_ = new(s, "Call the bank", due="today", priority="high")
+    run = ok(update(s, id_, title="Call them", due="fri", priority="low"))["undo"]
+    report = ok(s.dispatch("work.undo", run_id=run))
+    assert (report["undone"], report["tasks"]) == ("work.update", [id_])
+    task = show(s, id_)
+    assert (task["title"], task["due"], task["priority"]) == ("Call the bank", "2026-12-21", "high")
+    refused(s.dispatch("work.undo", run_id=run), "CHANGE_NOT_FOUND")  # once
+
+
+def test_undo_leaves_what_another_change_set_and_is_refused_for_the_same_thing(s):
+    id_ = new(s, "x")
+    first = ok(update(s, id_, due="fri"))["undo"]
+    ok(update(s, id_, priority="high"))
+    ok(s.dispatch("work.undo", run_id=first))
+    assert (show(s, id_)["due"], show(s, id_)["priority"]) == (None, "high")
+    second = ok(update(s, id_, due="fri"))["undo"]
+    ok(update(s, id_, due="today"))
+    refused(s.dispatch("work.undo", run_id=second), "CHANGED_SINCE")
+    third = ok(update(s, id_, title="y"))["undo"]
+    ok(update(s, id_, title="z"))
+    refused(s.dispatch("work.undo", run_id=third), "CHANGED_SINCE")
+    assert (show(s, id_)["due"], show(s, id_)["title"]) == ("2026-12-21", "z")
+
+
+def test_undo_never_makes_two_levels(s):
+    a, b, sub = new(s, "a"), new(s, "b"), new(s, "sub", parent="a")
+    run = ok(update(s, sub, parent="none"))["undo"]
+    ok(update(s, b, parent=sub))
+    refused(s.dispatch("work.undo", run_id=run), "CHANGED_SINCE")
+    ok(update(s, b, parent="none"))
+    ok(update(s, a, parent=b))
+    refused(s.dispatch("work.undo", run_id=run), "CHANGED_SINCE")
+    ok(update(s, a, parent="none"))
+    ok(s.dispatch("work.undo", run_id=run))
+    assert show(s, sub)["part_of"]["id"] == a
+
+
+def test_undo_takes_a_new_task_away_and_only_while_it_is_new(s):
+    made = ok(s.dispatch("work.create", title="x"))
+    ok(s.dispatch("work.undo", run_id=made["undo"]))
+    assert titles(s, status="all") == [] == ok(s.dispatch("artifacts.find"))["artifacts"]
+    made = ok(s.dispatch("work.create", title="y"))
+    new(s, "sub", parent=made["id"])
+    refused(s.dispatch("work.undo", run_id=made["undo"]), "CHANGED_SINCE")
+
+
+def test_a_bulk_change_is_undone_as_one(s):
+    ids = [new(s, str(n)) for n in range(3)]
+    ok(s.dispatch("work.set_status", status="in_progress", tasks=ids[:1]))
+    run = ok(s.dispatch("work.set_status", status="done", tasks=ids))["undo"]
+    ok(s.dispatch("work.undo", run_id=run))
+    assert [show(s, id_)["status"] for id_ in ids] == ["in_progress", "open", "open"]
+
+
+def test_a_change_can_be_undone_for_an_hour(s, clock):
+    id_ = new(s, "x")
+    run = ok(update(s, id_, description="a secret typed by mistake"))["undo"]
+    clock.set(2026, 12, 21, 10, 1)
+    refused(s.dispatch("work.undo", run_id=run), "CHANGE_NOT_FOUND")
+    assert rows("SELECT * FROM changes") == []
+
+
+@dataclass(frozen=True, kw_only=True)
+class AskParams(Params):
+    pass
+
+
+class Ask(Handler):
+    """Another module's operation, which makes a task."""
+
+    name = "asker.ask"
+    params_cls = AskParams
+    safety_tier = "S1"
+    module = "asker"
+
+    def on_handle(self, request):
+        made = self.context.dispatch("work.create", title="Asked for")
+        return Outcome(report=dict(made.report))
+
+
+def test_a_change_another_module_asked_for_is_not_the_owner_s_to_undo(s):
+    asker = ModuleSpec("asker", ModuleConfig, (Ask,))
+    with inline_session(modules=(toft_work.MODULE, asker)) as asking:
+        report = ok(asking.dispatch("asker.ask"))
+    assert "undo" not in report and titles(s) == ["Asked for"]
+    assert rows("SELECT * FROM changes") == []

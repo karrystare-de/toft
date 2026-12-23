@@ -30,15 +30,16 @@ HANDLERS = (*_OWNERS, *_READS, *_SEARCH, *_GRAPH, *_CHANGES, *_UNDO, *_VIEWS, Do
 # lists its names
 LAST = frozenset(
     {"artifact", "scope", "project", "profile", "runtime", LAKE_TABLE, "query", "document"}
-    | {"preset"}
+    | {"preset", "work_task"}
 )
-BY_ID = frozenset({"artifact", "document"})  # their names are no key: an archived one's is free
+# their names are no key: an archived document's is free, and tasks share theirs
+BY_ID = frozenset({"artifact", "document", "work_task"})
 
 
 def last_artifact(dispatch: Callable[..., ExecutionResult], complete: str) -> str:
     """`@last`: the last artifact of the field's type this level's runs touched, archived
-    ones too (the operation refuses what it can't take), by id in an artifact or a document
-    field, by name in another; NO_ARTIFACTS when none did."""
+    ones too (the operation refuses what it can't take), by id in a field of `BY_ID`, by
+    name in another; NO_ARTIFACTS when none did."""
     found = dispatch("artifacts.recent", limit=1, of=complete).raise_for_error()
     rows = found.report["artifacts"]
     if not rows:
