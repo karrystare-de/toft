@@ -735,6 +735,14 @@ class Session(_Facades):
             if dispatcher is not None:
                 dispatcher.release_cursor(cursor_id)
 
+    def interrupt(self) -> None:
+        """End, from another thread, what this session waits for in a runtime, as Ctrl-C does
+        in a terminal (`Dispatcher.interrupt`): a cursor's batch, or its opening. For good, so
+        only for a session that is used for one thing and then closed."""
+        for dispatcher in (self._own, self._reader):
+            if dispatcher is not None:
+                dispatcher.interrupt()
+
     def _cursor_step(
         self, cursor_id: str, step: Callable[[Dispatcher], ExecutionResult]
     ) -> ExecutionResult:

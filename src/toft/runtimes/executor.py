@@ -162,6 +162,7 @@ class RuntimeExecutor:
         self._idle_s = cast(RuntimesConfig, context.config).cursor_idle_s
         # the idle watch's only way to main: a queue the Dispatcher drains at a safe point
         self._release = context.dispatcher.release_cursor
+        self._interrupted = context.dispatcher.interrupted
 
     def __repr__(self) -> str:
         return "RuntimeExecutor()"
@@ -284,7 +285,8 @@ class RuntimeExecutor:
         if spawned.value is None:  # a failed spawn raised already: it started nothing
             raise _no_process(ready.row.name)
         log = functools.partial(open_log, str(temp.path)) if outlives_main else None
-        return Worker(spawned.value, ready.row.name, log), dict(spawned.report)
+        worker = Worker(spawned.value, ready.row.name, log, interrupted=self._interrupted)
+        return worker, dict(spawned.report)
 
     # -- cursors -----------------------------------------------------------------------
 
