@@ -22,6 +22,7 @@ import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { openIn } from '../artifacts/address'
 import { tagsOf } from '../artifacts/filters'
 import type { Hit, Hits } from '../artifacts/shapes'
 import TagChips from '../artifacts/TagChips.vue'
@@ -165,7 +166,7 @@ const under = (hit: Hit) => {
           </div>
           <article v-for="hit in results" :key="hit.id" class="card result" :class="{ stale: waiting }">
             <div class="row tight">
-              <RouterLink class="result-name" :to="pageIn(props.level, 'artifacts', hit.id)"><MarkedText :pieces="marked(hit.name, words)" /></RouterLink>
+              <RouterLink class="result-name" :to="openIn(props.level, hit)"><MarkedText :pieces="marked(hit.name, words)" /></RouterLink>
               <span class="pill is-quiet">{{ visible(hit.kind ?? hit.type) }}</span>
               <StagePill v-if="hit.stage" :stage="hit.stage" />
               <span v-if="hit.status !== 'active'" class="pill" :class="`is-${hit.status}`">{{ visible(hit.status) }}</span>
