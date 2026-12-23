@@ -6,6 +6,7 @@ says that it is a job; what `echo.trip_ended` is told, it registers as an artifa
 from __future__ import annotations
 
 import json
+import signal
 from collections.abc import Callable
 from typing import Any
 
@@ -13,6 +14,7 @@ import pytest
 
 from toft.core.processes import Liveness, liveness
 from toft.dispatch.progress import read_progress
+from toft.storage.handlers import TempDiscard
 from toft.testing import ctrl_c, failed, finish_dead_sessions, ok
 
 from .executor_helpers import WAIT_S
@@ -75,6 +77,22 @@ def test_ctrl_c_has_its_job_stop_by_itself_and_say_how_far_it_got(create, proces
         assert told(s) == {**BEGAN, "cancelled": {"at": "home", "errors": []}}
         assert stop.after < 20
         assert left_in_temp() == NOTHING and jobs() == []
+
+
+def test_ctrl_c_after_its_job_is_done_still_says_how_far_it_got(create, process_watch, monkeypatch):
+    create("acme")
+    give_back = TempDiscard.on_handle
+
+    def on_handle(self: Any, request: Any) -> Any:
+        signal.raise_signal(signal.SIGINT)
+        return give_back(self, request)
+
+    with session() as s:
+        with monkeypatch.context() as m:
+            m.setattr(TempDiscard, "on_handle", on_handle)
+            with pytest.raises(KeyboardInterrupt):
+                s.dispatch(TRIP, name="t", seconds=0.0)
+        assert told(s) == {**BEGAN, "cancelled": {"at": "home", "errors": []}}
 
 
 def test_a_running_job_s_run_shows_how_far_it_got_though_its_kernel_is_gone(create, process_watch):

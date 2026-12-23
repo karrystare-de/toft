@@ -1697,9 +1697,9 @@ plugin's light part, and goes through the normal gates.
     writes its progress into its temp scope (`toft.dispatch.progress.write_progress`), and any session
     reads it while the job runs, as `runs.log` reads its log: `runs.show` has it as `progress`.
     It holds names, counts and codes, never a value or an error's message. As the call ends,
-    the operation it ends with gets the call's result. Of a job that left none (its worker
-    crashed, or it was cancelled) it gets the last progress in the result's `report`, so what was
-    done is known however the job ended.
+    the operation it ends with gets the call's result. Where there is none to tell (its worker
+    crashed, it was cancelled, or a Ctrl-C came while main gave the job's temp scope back) it gets
+    the last progress in the result's `report`, so what was done is known however the job ended.
   - **Its end is told once, by whoever ends it:** main, when it lives; the session that finishes
     the job when main is gone (`Dispatcher.finish_job`; the grant record keeps what `at_end` said,
     or nothing of it when it holds a secret, and a dry run is told of nowhere); and `runs.cancel`.

@@ -25,6 +25,8 @@ from toft.dispatch import (
     Planner,
     Request,
 )
+from toft.dispatch.progress import write_progress
+from toft.storage.handlers import TempDiscard
 from toft.testing import inline_session
 
 
@@ -301,6 +303,36 @@ def test_ctrl_c_waits_for_what_is_told_of_its_end_and_for_the_calls_that_makes(s
     assert kept == ["success"]
     (run,) = s.dispatch("runs.list", operation="port.trip").raise_for_error().report["runs"]
     assert run["status"] == "success"
+
+
+def test_ctrl_c_after_the_job_is_done_still_tells_what_it_did(s, monkeypatch):
+    """Its result is lost with the call, so what it wrote of its progress is all there is."""
+
+    def act(context: HandlerContext, request: Request) -> None:
+        write_progress(request, {"wrote": 1})
+
+    def on_handle(self: Handler, request: Request) -> Outcome:
+        signal.raise_signal(signal.SIGINT)
+        return give_back(self, request)
+
+    Trip.act = staticmethod(act)
+    give_back = TempDiscard.on_handle
+    with monkeypatch.context() as m:
+        m.setattr(TempDiscard, "on_handle", on_handle)
+        with pytest.raises(KeyboardInterrupt):
+            s.dispatch("port.trip", far=True)
+    assert told()[1:] == [("cancelled", "a", {"report": {"wrote": 1}})]
+
+
+def test_what_a_job_reports_stands_before_what_its_progress_said(s):
+    def act(context: HandlerContext, request: Request) -> str:
+        write_progress(request, {"made": "half", "looked": "half"})
+        return "all"
+
+    Trip.act = staticmethod(act)
+    res = s.dispatch("port.trip", far=True).raise_for_error()
+    report = told()[1][2]["report"]
+    assert (report["made"], report["looked"]) == ("all", res.report["looked"])
 
 
 def test_a_dry_run_is_a_job_too_that_nothing_is_told_of(s):

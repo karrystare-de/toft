@@ -178,10 +178,11 @@ class RuntimeExecutor:
         self._temps.drain()
         temp = self._temps.make(call)
         try:
-            outcome = self._run(call, temp)
-        except HandlerError as exc:  # failed: still report a temp scope left behind
+            try:
+                outcome = self._run(call, temp)
+            except HandlerError as exc:  # failed: still report a temp scope left behind
+                outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
             keep_progress(call, temp)
-            outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
         except BaseException:  # Ctrl-C or a bug: a temp scope left behind is logged
             keep_progress(call, temp)
             logged(self._temps.let_go(temp))
@@ -228,7 +229,6 @@ class RuntimeExecutor:
                 else:
                     outcome = self._job(call, ready, ticket, temp, said)
             except HandlerError as exc:
-                keep_progress(call, temp)
                 outcome = Outcome(Status.FAILED, errors=(Issue.from_error(exc),))
             warnings = (*ready.warnings, *said, *outcome.warnings)
             return dataclasses.replace(outcome, warnings=warnings, placement=placement)

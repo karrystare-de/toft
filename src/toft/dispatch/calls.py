@@ -213,9 +213,9 @@ def _configs(context: HandlerContext, call: RuntimeCall, plan: Plan) -> dict[str
 
 
 def keep_progress(call: RuntimeCall, temp: Temp) -> None:
-    """Before the temp scope goes of a job that left no result (its worker crashed, it was
-    stopped): what it last wrote of its progress, for the operation the call ends with. It is
-    all that says what was done."""
+    """Before the temp scope of a job goes: what it last wrote of its progress, for the operation
+    the call ends with. It is all that says what was done by a job that left no result (its worker
+    crashed, it was stopped), or whose result is lost: Ctrl-C came after it, as main cleaned up."""
     if call.ending is not None and call.tells_its_end:
         call.ending.progress = read_progress(str(temp.path))
 

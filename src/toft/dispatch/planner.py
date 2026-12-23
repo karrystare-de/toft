@@ -267,7 +267,7 @@ class Ending:
     writes that the call began, once `params` is known.
 
     Of a call that is a job its executor adds, before the job's temp scope goes, what the job
-    last wrote of its `progress` (`toft.dispatch.jobs.write_progress`), and that it was
+    last wrote of its `progress` (`toft.dispatch.progress.write_progress`), and that it was
     `cancelled` (`toft runs cancel`)."""
 
     params: dict[str, Any] | None = None

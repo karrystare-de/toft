@@ -717,8 +717,9 @@ can do, and what changes between the plan and the run can't make it do anything 
   kernel, and `toft runs cancel` ends it.
 - **How far such a job got** it says itself: `toft.dispatch.progress.write_progress(request, {...})`
   keeps the whole of it in the job's temp scope, as often as it likes. `toft runs show` has it as
-  `progress` while the job runs. When the job leaves no result, as its worker crashed or it was
-  stopped, the operation it `ends_with` gets the progress as its value's `report`. Whoever ends
+  `progress` while the job runs. When there is no result to tell, as its worker crashed, it was
+  stopped, or Ctrl-C came while main cleaned up after it, the operation it `ends_with` gets the
+  progress as its value's `report`. Beside a result, the report's own keys count. Whoever ends
   the job tells of it: main, the session that finds it done, or `toft runs cancel`. So that
   operation may be told of one end twice. It keeps the first, but for how far the job got: who
   is first may know only that it is over, as the job's folder was gone. Ctrl-C tells such a job to stop

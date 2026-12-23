@@ -2029,12 +2029,12 @@ def with_progress(
     given: Mapping[str, Any] | None, progress: Mapping[str, Any] | None
 ) -> Mapping[str, Any] | None:
     """What the operation a call ends with is told: its result as JSON (`given`; None for one
-    that was stopped). `progress` is what a job that left no result last wrote of its own: it
-    stands in the report, beside what main put there (where it ran)."""
+    that was stopped). `progress` is what a job last wrote of its own: it stands in the report,
+    behind what is there, as a job that left a result says it all in its report."""
     if progress is None:
         return given
     given = given or {}
-    return {**given, "report": {**given.get("report", {}), **progress}}
+    return {**given, "report": {**progress, **given.get("report", {})}}
 
 
 @dataclass(frozen=True)
