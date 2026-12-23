@@ -366,6 +366,31 @@ it.each([['the document', 0], ['the text', 1500]])('goes on with the same editor
   expect([same.state.doc.toString().endsWith(' More. And on.'), now.text]).toEqual([true, `${TEXT} More. And on.`])
 })
 
+it('keeps what is typed as its tenant is archived, says so wherever the reader goes, and has it kept once the tenant is back', async () => {
+  let status = 'active'
+  const levels = () => ({ ...START, levels: START.levels.map((one) => (one.name === 'acme' ? { ...one, status } : one)) })
+  const answers = served()
+  const taken = answers[`POST ${AT}/${ID}/draft`] as (asked: Asked) => unknown
+  const page = await show({
+    '/api/start': levels,
+    [`POST ${AT}/${ID}/draft`]: (asked: Asked) => (status === 'archived' ? refused(403, 'TENANT_ARCHIVED', 'tenant acme is archived', 'toft tenant unarchive acme') : taken(asked)),
+  })
+  await type(page, ' More.')
+  status = 'archived' // in another tab, before the first draft
+  await later(2500)
+  const box = page.the('.unkept', 'not in the document yet')
+  expect(box.textContent).toContain('tenant acme is archived')
+  expect(box.textContent).toContain('sent again by itself until it is')
+  expect(page.the('.save-line', '').textContent).toContain('what you typed is only on this page')
+  expect(editor(page).state.doc.toString()).toBe(`${TEXT.replace('\r\n', '\n')} More.`)
+  await page.click(page.link('Knowledge base'))
+  expect(page.the('.not-answered', '').textContent).toContain('does not have what was typed last: tenant acme is archived')
+  status = 'active'
+  await later(15_500)
+  expect(now.text).toBe(`${TEXT} More.`)
+  expect([page.all('.not-answered').length, keepers.size]).toEqual([0, 0])
+})
+
 it('can be written in no more once it can’t be changed, and again when it can', async () => {
   const page = await show()
   const { state: { readOnly } } = editor(page)
