@@ -32,7 +32,7 @@ export function useJob(level: () => string, table: () => string, job: Job) {
     got: (answer) => { now.value = answer },
     every: () => (kept.value && !now.value?.ended ? 1000 : null),
     key: () => kept.value?.id,
-    own: 'failure',
+    own: 'all', // its card says both
   })
   watch(failure, (why) => {
     if (why?.code !== 'STARTED_NOT_FOUND') return // any other may pass: it is asked again

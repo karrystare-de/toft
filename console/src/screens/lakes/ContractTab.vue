@@ -50,8 +50,9 @@ function set(): void {
     filled: was.text ? { rules: was.text } : {},
     then: (ended) => {
       if (!left) emit('changed')
-      const { id, rules: count } = ended?.report ?? {}
-      if (!id) return
+      const { id, rules: count, cleared: gone } = ended?.report ?? {}
+      if (gone) return cleared(level, table, was.text, ended?.warnings)
+      if (!id) return // it failed, and the form says why
       const said = `Set the contract of ${visible(table)}: ${many(Number(count), 'rule')} (dataset.contract).`
       const undo = async () => {
         await setContract(level, table, { replaces: String(id), ...(was.text ? { rules: was.text } : { clear: true }) }).finally(() => emit('changed'))
@@ -61,6 +62,11 @@ function set(): void {
     },
   }
 }
+/** Say so; `text` is what its Undo sets again. */
+function cleared(level: string, table: string, text: string, warnings?: Issue[]): void {
+  const undo = async () => { await setContract(level, table, { replaces: '', rules: text }).finally(() => emit('changed')) }
+  changed(`Cleared the contract of ${visible(table)} (dataset.contract).`, text ? undo : undefined, undefined, warnings)
+}
 const { alone, making } = useOneAtATime()
 const { refused, refuse } = useRefused()
 const clear = () => alone(async () => {
@@ -68,8 +74,7 @@ const clear = () => alone(async () => {
   refused.value = null
   try {
     const { warnings } = await setContract(level, table, { clear: true, replaces: was.id })
-    const undo = async () => { await setContract(level, table, { replaces: '', rules: was.text }).finally(() => emit('changed')) }
-    changed(`Cleared the contract of ${visible(table)} (dataset.contract).`, was.text ? undo : undefined, undefined, warnings)
+    cleared(level, table, was.text, warnings)
     if (!left) void nextTick(() => setButton.value?.focus())
   } catch (error) {
     refuse(failureOf(error), `The contract of ${visible(table)} was not cleared`)
@@ -117,7 +122,7 @@ const said = computed(() => {
         <KeyButton ref="checkButton" keys="Alt+K" :unavailable="cannotCheck" @press="check">{{ now?.ended ? 'Check again' : 'Check now' }}</KeyButton>
       </div>
       <ErrorBox v-if="refused" :issue="refused" />
-      <JobCard :level="level" :job="job" :does="`checks version ${table.version}`" finds="RULE_FAILED" />
+      <JobCard :level="level" :job="job" :does="`checks version ${table.version}`" :finds="['RULE_FAILED', 'RULE_WARNING']" />
       <p v-if="contract.unreadable" class="problem">What is kept of its rules can’t be read, so every write to the table is refused. Set the rules again, or clear them.</p>
       <div v-else class="scroll">
         <table class="rules" aria-label="Rules">

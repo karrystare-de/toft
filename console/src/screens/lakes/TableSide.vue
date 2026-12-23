@@ -39,10 +39,10 @@ const opened = (link: Link) => openIn(props.level, theirs.value && !link.id.star
   <section class="card" aria-label="Links and place">
     <template v-for="part in parts" :key="part.title">
       <h2>{{ part.title }}</h2>
-      <ul v-if="part.links?.length" class="plain">
+      <ul v-if="part.links?.length" class="linked-to">
         <li v-for="link in part.links" :key="link.id + link.link">
           <RouterLink :to="opened(link)">{{ visible(link.name) }}</RouterLink>
-          <span class="muted small"> {{ link.type.replace('_', ' ') }} · {{ link.link.replaceAll('_', ' ') }}</span>
+          <span class="muted small">{{ link.type.replace('_', ' ') }} · {{ link.link.replaceAll('_', ' ') }}</span>
         </li>
       </ul>
       <p v-else class="muted small">{{ part.links ? part.none : '…' }}</p>

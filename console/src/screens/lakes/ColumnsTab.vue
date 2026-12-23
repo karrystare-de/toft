@@ -84,8 +84,8 @@ followLost(running, () => button.value)
             <th scope="row" class="mono">{{ visible(name) }}</th><td class="mono muted">{{ visible(type) }}</td>
             <template v-if="found">
               <td class="amount">{{ nulls(found) }}</td><td class="amount">{{ number(found.distinct) }}</td>
-              <td class="mono" :class="{ muted: found.min === null }">{{ found.min === null ? nothing : visible(found.min) }}</td>
-              <td class="mono" :class="{ muted: found.max === null }">{{ found.max === null ? nothing : visible(found.max) }}</td>
+              <td class="mono" :class="{ muted: found.min === null }"><div>{{ found.min === null ? nothing : visible(found.min) }}</div></td>
+              <td class="mono" :class="{ muted: found.max === null }"><div>{{ found.max === null ? nothing : visible(found.max) }}</div></td>
             </template>
           </tr>
         </tbody>

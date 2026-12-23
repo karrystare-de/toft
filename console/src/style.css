@@ -518,7 +518,8 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .summary th:nth-child(1), .summary th:nth-child(2) { width: 20%; }
 .summary th:nth-child(3) { width: 15%; }
 .summary th:nth-child(4) { width: 12%; }
-.summary td { vertical-align: top; }
+.summary :is(td, tbody th) { vertical-align: top; }
+.summary td > div { max-height: 7em; overflow-y: auto; }
 :is(.summary, .column-types) tbody th { font-weight: 500; overflow-wrap: anywhere; }
 .column-types { table-layout: fixed; }
 .column-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 6px; margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); list-style: none; }
@@ -532,7 +533,8 @@ label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
 .held { color: #1b6e3d; }
 .broke { color: var(--bad); }
 .versions { min-width: 640px; }
-.plain { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.linked-to { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.linked-to .small { margin-left: 6px; }
 
 /* the pages that are open */
 .open-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--side); }

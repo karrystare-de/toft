@@ -2,6 +2,7 @@
 // A job of a table while it runs, with its log as it writes it, and why it did not end well.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import type { Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
@@ -15,12 +16,14 @@ const props = defineProps<{
   job: OneJob
   /** What it does, for a sentence: `reads version 3`. */
   does: string
-  /** Errors that are what it found, and not that it went wrong: they show with it. */
-  finds?: string
+  /** Codes that say what it found, and not that it went wrong: they show with it. */
+  finds?: string[]
 }>()
 const { now, running, refused, cancel } = props.job
+const found = ({ code }: Issue) => !props.finds?.includes(code)
 const run = computed(() => now.value?.run_id ?? null)
-const errors = computed(() => (now.value?.errors ?? []).filter(({ code }) => code !== props.finds))
+const errors = computed(() => (now.value?.errors ?? []).filter(found))
+const warnings = computed(() => (now.value?.warnings ?? []).filter(found))
 /** Whether it takes longer than a job in a runtime that is there. */
 const slow = ref(false)
 let timer: number | undefined
@@ -52,5 +55,5 @@ onBeforeUnmount(() => clearTimeout(timer))
     </div>
     <ErrorBox v-for="(issue, at) in now?.status === 'cancelled' ? [] : errors" :key="at" :issue="issue" />
   </section>
-  <WarningList v-else-if="now?.warnings.length" :warnings="now.warnings" />
+  <WarningList v-else-if="warnings.length" :warnings="warnings" />
 </template>
