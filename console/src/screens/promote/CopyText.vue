@@ -122,7 +122,7 @@ defineExpose({ show })
       </p>
     </div>
     <div v-else-if="editing && draft" class="card-foot stack">
-      <textarea ref="box" v-model="draft.typed" class="mono" :rows="rows" spellcheck="false" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" :aria-label="many ? `The copy of ${visible(partName)}` : 'The copy'" />
+      <textarea ref="box" v-model="draft.typed" class="mono" :rows="rows" spellcheck="false" autocomplete="one-time-code" form="nowhere" autocapitalize="none" autocorrect="off" :aria-label="many ? `The copy of ${visible(partName)}` : 'The copy'" />
       <div class="row">
         <span class="grow muted small">
           <template v-if="draft.typed.includes(', covered›')">Where it says ‹…, covered›, the original holds a credential. toft never sends it to this page. Put something else there.</template>

@@ -112,7 +112,7 @@ const cannot = computed(() => {
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />
-        <input ref="textBox" v-model="text" type="search" aria-label="Find what you wrote" maxlength="200" placeholder="Find what you wrote">
+        <input ref="textBox" v-model="text" type="search" aria-label="Find what you wrote" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find what you wrote">
         <KeyHint keys="Alt+Q" />
       </label>
       <ChoiceRow v-model="type" name="Type" keys="Alt+Y" :choices="choices" chips />

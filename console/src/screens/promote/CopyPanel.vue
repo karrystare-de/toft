@@ -58,7 +58,7 @@ defineExpose({ heading })
       <div class="card" :class="{ wrong: nameProblem }">
         <label class="row" :for="field"><span class="muted small">Its name in Personal</span>
           <input
-            :id="field" v-model="name" type="text" class="name-field" :class="{ mono: !isTitle(thing.type) }" autocomplete="one-time-code" spellcheck="false"
+            :id="field" v-model="name" type="text" class="name-field" :class="{ mono: !isTitle(thing.type) }" autocomplete="one-time-code" form="nowhere" spellcheck="false"
             :aria-invalid="!!nameProblem" :aria-describedby="nameProblem ? `${field}-wrong` : undefined"
           >
         </label>

@@ -78,7 +78,7 @@ function put(row: Row): void {
             <td>
               <span v-if="row.whole" class="row tight put">
                 <input
-                  v-model="typed[keyOf(row)]" type="text" class="mono" :placeholder="kindOf(row.finding.kind).instead" autocomplete="one-time-code" spellcheck="false"
+                  v-model="typed[keyOf(row)]" type="text" class="mono" :placeholder="kindOf(row.finding.kind).instead" autocomplete="one-time-code" form="nowhere" spellcheck="false"
                   :aria-label="`Put in place of ${namedIn(row)}, line ${row.line}`" @keydown.enter.exact.prevent="put(row)"
                 >
                 <KeyButton alike small @press="put(row)">Replace <span class="hidden">{{ namedIn(row) }}</span></KeyButton>
