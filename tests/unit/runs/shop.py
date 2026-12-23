@@ -15,6 +15,7 @@ from toft.core.scoped_paths import Outside, OutsidePath
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request, Returns
 
 SEEN: list[tuple[str, Any]] = []
+CALLERS: list[str | None] = []  # who made each: None for the owner
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -58,6 +59,7 @@ class _Shop(Handler):
 
     def on_handle(self, request: Request) -> Outcome:
         SEEN.append((self.name, request.params))
+        CALLERS.append(request.caller)
         return Outcome(report={"ordered": getattr(request.params, "name", None)})
 
 
@@ -179,5 +181,25 @@ class Basket(_Shop):
         return Outcome()
 
 
-HANDLERS = (Order, Look, Broken, Partly, Wipe, Rows, Batches, Load, Hidden, OfRun, SignIn, Basket)
+@dataclass(frozen=True, kw_only=True)
+class RepeatParams(Params):
+    run: str = field(metadata={"help": "A run.", "complete": "run"})
+    as_owner: bool = field(default=False, metadata={"help": "Try to call as the owner."})
+
+
+class Repeat(_Shop):
+    """Make a run again, as a plugin's operation."""
+
+    name = "shop.repeat"
+    params_cls = RepeatParams
+
+    def on_handle(self, request: Request) -> Outcome:
+        p = request.params
+        call = self.context.dispatch_as_called if p.as_owner else self.context.dispatch
+        return Outcome(report=dict(call("runs.rerun", run_id=p.run, confirm=True).report))
+
+
+HANDLERS = (
+    Order, Look, Broken, Partly, Wipe, Rows, Batches, Load, Hidden, OfRun, SignIn, Basket, Repeat,
+)  # fmt: skip
 SHOP = ModuleSpec("shop", ModuleConfig, HANDLERS)

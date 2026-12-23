@@ -16,9 +16,11 @@ from toft import modules
 from toft.contracts import ErrorCategory
 from toft.runs import again
 from toft.session import Session, TenantCommands
+from toft.testing import MemorySecrets
+from toft.vault.configs import VaultConfig
 
 from .conftest import catalog_bytes, err, ok, runs, show
-from .shop import HANDLERS, SEEN, SHOP, OrderParams
+from .shop import CALLERS, HANDLERS, SEEN, SHOP, OrderParams
 
 MARK = "hunter2-marker"  # in each secret and each bound value: it must be nowhere
 
@@ -399,6 +401,75 @@ def test_a_confirmation_of_the_first_call_is_not_one_of_the_second(s):
     assert SEEN[-1][1].confirm is False
     ok(rerun(s, first, confirm=True))
     assert SEEN[-1][1].confirm is True
+
+
+# -- whose call it is ------------------------------------------------------------------------------
+
+
+def test_the_owners_re_run_is_the_owners_call(s):
+    first = order(s)
+    new = ok(rerun(s, first))["new_run"]
+    assert CALLERS[-2:] == [None, None] and show(s, new)["caller"] is None
+
+
+def test_a_re_run_a_plugin_asks_for_is_the_plugins_call(s):
+    first = order(s)
+    asked = s.dispatch("shop.repeat", run=first)
+    new = ok(asked)["new_run"]
+    assert CALLERS[-1] == "shop" and show(s, new)["caller"] == "shop"
+    assert show(s, new)["parent_run_id"] == asked.run_id
+    SEEN.clear()
+    assert err(s.dispatch("shop.repeat", run=first, as_owner=True)).code == "RUNS_MODULE_ONLY"
+    assert SEEN == []
+
+
+def test_a_change_of_an_artifact_made_again_can_be_undone(s):
+    made = s.dispatch("storage.create", scope="raw", kind="folder").artifacts[0]
+    tagged = s.dispatch("artifacts.tag", id=made, tags=["blue"])
+    report = ok(rerun(s, tagged.run_id, params={"tags": ["red"]}))
+    assert report["undo"] == report["new_run"]
+    ok(s.dispatch("artifacts.undo", run_id=report["undo"]))
+    assert ok(s.dispatch("artifacts.get", id=made))["tags"] == ["blue"]
+
+
+def test_a_link_made_again_is_the_owners(s):
+    one, two, three = (
+        s.dispatch("storage.create", scope=scope, kind="folder").artifacts[0]
+        for scope in ("one", "two", "three")
+    )
+    first = s.dispatch("artifacts.link", source=one, type="references", target=two)
+    ok(rerun(s, first.run_id, params={"target": three}))
+    links = s.dispatch("artifacts.related", id=one).to_dict()["report"]
+    assert json.dumps(links).count('"written_by": "owner"') == 2
+
+
+def test_a_file_of_the_owners_goes_to_the_trash_again(home, s):
+    ok(s.dispatch("storage.create", scope="raw", kind="folder"))
+    file = home / "tenants/acme/files/raw/a.txt"
+    file.write_text("one", encoding="utf-8")
+    first = s.dispatch("storage.trash", scope="raw", path="a.txt")
+    assert first.ok and not file.exists()
+    file.write_text("two", encoding="utf-8")
+    ok(rerun(s, first.run_id, confirm=True))
+    assert not file.exists()
+
+
+def test_what_the_owner_is_refused_is_refused_again(home):
+    """An export with no file to write gives its bytes to a module alone."""
+    configs = {"vault": VaultConfig(secret_store=MemorySecrets())}
+    with Session("acme", configs=configs, opened_by="script") as s:
+        given = {"passphrase": "correct horse battery staple 1"}
+        first = s.dispatch("vault.export", **given)
+        assert err(first).code == "EXPORT_PATH_REQUIRED"
+        again_ = rerun(s, first.run_id, params=given)
+        assert err(again_).code == "EXPORT_PATH_REQUIRED" and again_.value is None
+
+
+def test_a_value_the_operation_does_not_give_is_not_given(s):
+    ok(s.dispatch("storage.create", scope="raw", kind="folder"))
+    first = s.dispatch("storage.path", scope="raw")
+    assert first.value is not None  # for a module; no facade and no command gives it
+    assert rerun(s, first.run_id).value is None
 
 
 def test_every_operation_of_the_shop_is_tried_here():

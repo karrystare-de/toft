@@ -145,3 +145,9 @@ def test_a_run_of_a_read_of_personal_s_names_none_of_its_artifacts(s, personal):
     res = s.dispatch("query.show", name="personal:orders")
     assert ok(res) and res.artifacts == ()
     assert "personal:orders" in json.dumps(ok(s.dispatch("runs.show", run_id=res.run_id)))
+
+
+def test_a_read_of_personal_s_is_made_again(s, personal):
+    save(personal)
+    first = s.dispatch("query.show", name="personal:orders").run_id
+    assert ok(s.dispatch("runs.rerun", run_id=first))["sql"] == ORDERS

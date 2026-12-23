@@ -1,10 +1,13 @@
 """A call made again: `runs.rerun`, from what history kept of a run, and (`toft.runs.presets`)
 `runs.preset_run`, from what a preset keeps.
 
-**The call is the operation's own.** It is made by child dispatch, so its tier, its level and
-its refusals hold as for one typed by hand (S1 in an archived tenant is TENANT_ARCHIVED), and
-its result is what the caller gets. In history it is no child: `runs.rerun` leaves no run
-itself, so the new run stands where the first one does, and `@last-run` names it.
+**The call is the operation's own.** It is made through the Dispatcher, so its tier, its level
+and its refusals hold as for one typed by hand (S1 in an archived tenant is TENANT_ARCHIVED), and
+its result is what the caller gets. It is the call of whoever asked for it
+(`dispatch_as_called`): the owner's when the owner did, so `artifacts tag` can be undone and a
+folder of the owner's goes to the trash; a module's when a module's operation did. In history it
+is no child: `runs.rerun` leaves no run itself, so the new run stands where the first one does,
+and `@last-run` names it.
 
 **It is the call it was, or it is refused.** `refuse_operation` and `Again.call` refuse what
 would be another one: an operation or a param that is gone, a param history did not keep whole
@@ -43,7 +46,6 @@ from toft.dispatch import (
     asked_first,
     operation_named,
 )
-from toft.dispatch.handler import child_errors
 from toft.runs.catalog import MAKING, RUNNING, MadeAgain, RunCatalog, RunRow, status_of
 from toft.runs.reading import Report, RunParams, find
 
@@ -215,10 +217,11 @@ class Again(Handler):
         making = MadeAgain(source.operation, rerun_of)
         token = MAKING.set(making)
         try:
-            done = self.context.dispatch(source.operation, check=False, **raw)
+            done = self.context.dispatch_as_called(source.operation, check=False, **raw)
         finally:
             MAKING.reset(token)
         return _outcome(
+            info,
             done,
             params,
             {**says, "ran": info.name, "new_run": making.run_id},
@@ -286,9 +289,16 @@ def _added(source: Source, names: Iterable[str]) -> Issue:
     )
 
 
-def _outcome(done: ExecutionResult, params: Params, says: Report, warnings: list[Issue]) -> Outcome:
-    """The call's result as its caller's. A secret given again that one of its issues quotes is
-    hidden, as it is in the run's record."""
+def _outcome(
+    info: OperationInfo,
+    done: ExecutionResult,
+    params: Params,
+    says: Report,
+    warnings: list[Issue],
+) -> Outcome:
+    """The call's result as its caller's, with the hints it would have had made by hand (the new
+    run is no child, and the report names it). A secret given again that one of its issues
+    quotes is hidden, as it is in the run's record."""
     scrub = Scrubber(secret_values(params)).scrub
 
     def hidden(issue: Issue) -> Issue:
@@ -298,9 +308,10 @@ def _outcome(done: ExecutionResult, params: Params, says: Report, warnings: list
     return Outcome(
         status=done.status,
         report={**done.own_report(), **says},
-        value=done.value,
+        # what only another module may use (a scope's path) goes with no report
+        value=done.value if info.returns is not Returns.REPORT else None,
         warnings=(*warnings, *map(hidden, done.warnings)),
-        errors=tuple(map(hidden, child_errors(done))),
+        errors=tuple(map(hidden, done.errors)),
         metrics=done.metrics,
         classification=done.classification,
         artifacts=done.artifacts,

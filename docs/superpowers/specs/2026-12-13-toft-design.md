@@ -1517,7 +1517,9 @@ after it.
   its log, though its kernel is gone. The console's Runs and jobs screen has the button.
 - **Re-run *(owner)*.** `runs.rerun(run_id)` dispatches the same operation with the saved
   params, as a new run of that operation: `runs.rerun` leaves none itself, and the new run's
-  `rerun_of` names the first. Anything the record dropped or changed (secret fields, bind
+  `rerun_of` names the first. The new call is that of whoever asked for it, so the owner's is
+  the owner's own and a module's stays that module's: the Dispatcher takes the caller from the
+  call in progress, for the runs module alone (`RUNS_MODULE_ONLY`). Anything the record dropped or changed (secret fields, bind
   values, unrecorded items, a text a secret was taken out of, a relative path) is asked for
   again: prompted in a terminal, a form in the console, `MISSING_PARAMS` with the names
   elsewhere. What would not be the same call is refused with what to do instead: a child run, a

@@ -135,6 +135,7 @@ SAFETY_TIERS: tuple[str, ...] = get_args(SafetyTier)
 RUNS_IN: tuple[str, ...] = get_args(RunsIn)
 SESSION_CALLER = "session"  # the caller of what a session runs for itself (its temp sweep)
 SESSIONS_MODULE = "sessions"  # the module that records sessions, and finishes the gone ones
+RUNS_MODULE = "runs"  # the module that makes a call again, as whoever asked for it
 # toft's own commands beside the modules' command groups (`toft completion`, `toft doctor`):
 # a module of one of these names would make every command fail to parse
 CLI_COMMANDS = ("completion", "doctor", "console")
@@ -237,12 +238,15 @@ class _Frame:
     its call's capture (the log and secrets of the outermost recorded run; None for an
     unrecorded call that no recorded one holds). `owns_log`: this run keeps the log.
     `quiet`: a read with recording off (`Dispatcher.read`), whose reads are not recorded
-    either. `started`: when the last recorded run started. `applied`: the runs whose runtime result
-    was applied in this call (`record_imported`), so none is applied twice."""
+    either. `started`: when the last recorded run started. `module` and `caller`: whose operation
+    it is, and who called it (`Request.caller`). `applied`: the runs whose runtime result was
+    applied in this call (`record_imported`), so none is applied twice."""
 
     runs: tuple[str, ...]
     recorded: tuple[str, ...]
     capture: Capture | None
+    module: str
+    caller: str | None
     owns_log: bool = False
     quiet: bool = False
     started: datetime | None = None
@@ -672,7 +676,9 @@ class Dispatcher:
         quiet = (quiet or (outer is not None and outer.quiet)) and cls.reads_only
         if not cls.recorded or ticket_call or quiet:
             started = outer.started if outer else None
-            frame = _Frame((*runs, run_id), recorded, capture, quiet=quiet, started=started)
+            frame = _Frame(
+                (*runs, run_id), recorded, capture, cls.module, caller, quiet=quiet, started=started
+            )
             if capture is not None:
                 capture.add_secrets(secret_values(params))
             with self._in(cls.module, frame):
@@ -685,8 +691,9 @@ class Dispatcher:
         call.add_secrets(secret_values(params))
         started = _now()
         frame = _Frame(
-            (*runs, run_id), (*recorded, run_id), call, owns_log=capture is None, started=started
-        )
+            (*runs, run_id), (*recorded, run_id), call, cls.module, caller,
+            owns_log=capture is None, started=started,
+        )  # fmt: skip
         start = RunStart(
             run_id=run_id,
             operation=operation,
@@ -848,6 +855,26 @@ class Dispatcher:
         """`dispatch_child` with recording off, as in `read`: what `HandlerContext.read` calls."""
         return self._child(context, context.module, operation, None, params, quiet=True)
 
+    def dispatch_as_called(
+        self, context: HandlerContext, operation: str, /, **params: Any
+    ) -> ExecutionResult:
+        """Run `operation` for whoever called the call in progress: what
+        `HandlerContext.dispatch_as_called` calls, for the runs module's re-run and presets. The
+        owner's call of one is the owner's call of `operation`, with no caller; a module's, or a
+        job's, stays that module's. The caller is the one this Dispatcher set for the call in
+        progress, never one that is given: any other module, and a thread with no call of its
+        own, is RUNS_MODULE_ONLY. It opens no cursor, as a child doesn't: nothing could step or
+        close it. Never raises a HandlerError."""
+        if not self._gave(context):
+            return _failed(new_id(), operation, _not_a_handler_context(context.module))
+        frame = self._frame.get()
+        if context.module != RUNS_MODULE or frame is None or frame.module != RUNS_MODULE:
+            return _failed(new_id(), operation, _not_the_runs_module(context.module))
+        cls = self._ops.get(operation)
+        if cls is not None and cls.returns is Returns.CURSOR:
+            return _failed(new_id(), operation, _cursor_in_child(cls))
+        return self._child(context, frame.caller, operation, None, params)
+
     def dispatch_for(
         self,
         context: HandlerContext,
@@ -869,7 +896,7 @@ class Dispatcher:
     def _child(
         self,
         context: HandlerContext,
-        caller: str,
+        caller: str | None,
         operation: str,
         value: Any,
         params: dict[str, Any],
@@ -1162,7 +1189,11 @@ class Dispatcher:
         if capture.keeps_log:
             for piece in job.log:
                 capture.write(piece)
-        frame = _Frame((job.run_id,), (job.run_id,), capture, owns_log=True, started=job.started)
+        module = context.module  # never the owner's call: what it applies, a job asked for
+        frame = _Frame(
+            (job.run_id,), (job.run_id,), capture, module, module,
+            owns_log=True, started=job.started,
+        )  # fmt: skip
         try:
             with self._in(context.module, frame):
                 outcome = collect()
@@ -1851,6 +1882,16 @@ def _not_executor(module: str, acting_for: str, holder: str | None) -> HandlerEr
         "Only the module that provides the executor may act for another module; dispatch as "
         "your own module with self.context.dispatch(operation, ...)."
         + (f" The executor is `{holder}`." if holder else ""),
+    )
+
+
+def _not_the_runs_module(module: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.PERMISSION,
+        "RUNS_MODULE_ONLY",
+        f"module {module!r} cannot make a call as the one who called it",
+        "Only a re-run or a preset of the runs module makes a call as its own caller; dispatch "
+        "as your own module with self.context.dispatch(operation, ...).",
     )
 
 

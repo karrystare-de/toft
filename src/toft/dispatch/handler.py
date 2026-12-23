@@ -183,6 +183,15 @@ class HandlerContext:
         history as runs of the owner's, and `@last-run` would name one."""
         return child_result(self.dispatcher.read_child(self, operation, **params), check)
 
+    def dispatch_as_called(
+        self, operation: str, /, check: bool = True, **params: Any
+    ) -> ExecutionResult:
+        """Like `dispatch`, but for whoever called this handler: the owner's own call when the
+        owner did (no caller), that module's when a module or a job did. For the runs module,
+        which makes a call again (`runs.rerun`, `runs.preset_run`); any other module is
+        RUNS_MODULE_ONLY."""
+        return child_result(self.dispatcher.dispatch_as_called(self, operation, **params), check)
+
     def dispatch_for(
         self,
         module: str,
