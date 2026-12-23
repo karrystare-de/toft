@@ -178,7 +178,7 @@ const facts = computed(() => {
               <template v-for="[fact, value] in facts" :key="fact"><dt>{{ fact }}</dt><dd :class="{ mono: fact === 'Id' }">{{ value }}</dd></template>
             </dl>
             <TagsRow :id="task.id" :level="level" :tags="task.tags" :fixed="fixed" :change="change" />
-            <RouterLink class="small" :to="pageIn(level, 'artifacts', task.id)">Archive it, in Artifacts</RouterLink>
+            <RouterLink v-if="!fixed" class="small" :to="pageIn(level, 'artifacts', task.id)">Archive it, in Artifacts</RouterLink>
           </section>
         </div>
       </div>
