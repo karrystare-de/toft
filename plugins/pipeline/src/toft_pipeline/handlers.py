@@ -58,8 +58,8 @@ PAST_RUN = {
     "status": str,
     "started_at": str,
     "finished_at": str,
-    "steps": list,
-    "writes": list,
+    "steps": dict,  # a list of records, which a table of the runs has as JSON text
+    "writes": dict,
     "error": dict,
 }
 

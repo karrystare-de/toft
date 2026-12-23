@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -608,6 +609,22 @@ def test_a_dry_run_shows_a_table_of_its_steps(pl):
     for cell in ("<th>op</th>", "<td>lake</td>", "<td>filter</td>", "<td>write</td>"):
         assert cell in page
     assert "filter" in repr(report)
+
+
+def test_a_notebook_shows_a_run_the_pipelines_and_their_runs_as_tables(pl):
+    p = small(pl)
+    kept = p.save()
+    ran = p.run()
+    page = ran._repr_html_()
+    for table, cell in (("steps", "<td>lake</td>"), ("writes", "<td>sales.big</td>")):
+        assert f"<p>{table}</p>" in page and cell in page
+    listed, runs, shown = pl.list(), pl.runs(name="big"), pl.show(name="big")
+    for cell in ("<th>last_status</th>", "<td>big</td>", "<td>success</td>"):
+        assert cell in listed._repr_html_()
+    assert f"<td>{ran.result.run_id}</td>" in runs._repr_html_()
+    (kept_run,) = runs.runs.to_arrow().to_pylist()  # a run's steps are JSON text in it
+    assert [step["id"] for step in json.loads(kept_run["steps"])] == ["s1", "s2", "s3"]
+    assert "<p>revisions</p>" in shown._repr_html_() and kept["sha256"] in shown._repr_html_()
 
 
 def test_each_dry_run_warns_at_the_line_that_ran_it(pl):

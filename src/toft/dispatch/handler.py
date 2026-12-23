@@ -347,8 +347,8 @@ class Handler(ABC):
     # (`Planner.at_end`): done, failed, refused by the rest of its plan, or stopped. It takes
     # `run` and `status` (`cancelled` for one that was stopped), what the plan gave, and as its
     # value the result as JSON (None for `cancelled`), with no secret of the call in it. A run
-    # whose process was killed gets it from the next session, as `interrupted`, with no more
-    # than its `run`. Only with `planned_in_main`
+    # whose process was killed gets it as its session is finished, as `interrupted`, with no
+    # more than its `run`. Only with `planned_in_main`
     ends_with: ClassVar[str | None] = None
     # False only for the tenant commands, which run on a Dispatcher without a tenant
     needs_tenant: ClassVar[bool] = True

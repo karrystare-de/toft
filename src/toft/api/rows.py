@@ -19,7 +19,8 @@ if TYPE_CHECKING:
 HTML_ROWS = 50  # a notebook shows at most this many rows, and says how many more there are
 TEXT_WIDTH = 40  # a plain table cuts a longer cell
 # a declared column's Python type, as Arrow types it (`Handler.tables`); a list is of strings,
-# and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text
+# and a dict (keyed by names a call chooses, so with no fixed fields) is compact JSON text, as a
+# list of records is in a column declared so
 ARROW_TYPES = {
     str: "string", int: "int64", float: "float64", bool: "bool_", list: "list_", dict: "string",
 }  # fmt: skip
@@ -120,13 +121,14 @@ def _arrow_type(pa: Any, declared: type) -> Any:
 
 
 def _json_cells(record: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
-    """`record` with each mapping under `names` as compact JSON text."""
+    """`record` with each mapping, or list, under `names` as compact JSON text."""
     return {
-        k: _compact(v) if k in names and isinstance(v, Mapping) else v for k, v in record.items()
+        k: _compact(v) if k in names and isinstance(v, Mapping | list) else v
+        for k, v in record.items()
     }
 
 
-def _compact(value: Mapping[str, Any]) -> str:
+def _compact(value: Mapping[str, Any] | list[Any]) -> str:
     return json.dumps(value, default=str, separators=(",", ":"))
 
 
