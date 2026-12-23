@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from toft.contracts import ExecutionResult, Status
+from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
@@ -23,6 +23,7 @@ from toft.runs.catalog import RunHistory, RunsConfig
 
 OLD, OTHER = new_id(), new_id()
 BROKEN = new_id()  # a run whose end can't be written
+UNKNOWN = new_id()  # and one that `kept.closed` knows nothing of, and says so
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -74,7 +75,7 @@ class Closed(Handler):
         ENDS.append((p.run, p.status))
         if p.run == BROKEN:
             raise HandlerError(ErrorCategory.EXTERNAL, "KEPT_BUSY", "no", "Try again.")
-        return Outcome()
+        return Outcome(warnings=(Issue("KEPT_NOTHING", p.run),) if p.run == UNKNOWN else ())
 
 
 class Work(Handler):
@@ -94,7 +95,11 @@ KEPT = ModuleSpec("kept", ModuleConfig, (Work, Closed))
 
 
 def started(
-    history: RunHistory, session: str, parent: str | None = None, operation: str = "probe.call"
+    history: RunHistory,
+    session: str,
+    parent: str | None = None,
+    operation: str = "probe.call",
+    **params: Any,
 ) -> str:
     """A run that started in `session` and never ended: its process stopped mid-call."""
     run_id = new_id()
@@ -110,7 +115,7 @@ def started(
             level="tenant",
             environment=None,
             session_id=session,
-            params={},
+            params=params,
         )
     )
     return run_id
@@ -198,6 +203,18 @@ def test_an_operation_that_keeps_its_runs_ends_is_told_of_each_one_it_lost(d, hi
     assert theirs not in {run for run, _ in ENDS}
     finished(d, OLD).raise_for_error()
     assert [run for run, _ in ENDS] == [*[run for run, _ in ENDS[:2]], running]  # each once
+
+
+def test_it_is_told_of_no_dry_run_and_what_it_warns_of_is_said(d, history, monkeypatch):
+    """A dry run has no end to keep (`Planner.at_end`)."""
+    ENDS.clear()
+    started(history, OLD, operation="kept.work", dry_run=True)
+    monkeypatch.setitem(
+        globals(), "UNKNOWN", started(history, OLD, operation="kept.work", dry_run=False)
+    )
+    done = finished(d, OLD).raise_for_error()
+    assert done.report["interrupted"] == 2 and ENDS == [(UNKNOWN, "interrupted")]
+    assert [(w.code, w.message) for w in done.warnings] == [("KEPT_NOTHING", UNKNOWN)]
 
 
 def test_an_end_that_can_not_be_written_is_said_and_stops_no_other(d, history, monkeypatch):

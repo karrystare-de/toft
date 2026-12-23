@@ -52,7 +52,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `safety_tier` | `S0` reads only; `S1` changes something; `S2` changes something for good. |
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `planned_in_main` | `True`, for an operation in main whose params say which calls it makes (a pipeline's run): main plans the call first, and its handler then makes the calls its plan named and no other. See "A call main plans for itself". Default `False`. |
-| `ends_with` | With `planned_in_main`: an operation of its own module that main runs once as each call whose plan said `planner.at_end(...)` ends, whatever ended it. Default `None`. |
+| `ends_with` | With `planned_in_main`: an operation of its own module that main runs as each call whose plan said `planner.at_end(...)` begins, and once as it ends, whatever ended it. Default `None`. |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
 | `needs_terminal` | `True`: it opens a program in the person's terminal (`docs.edit`, their editor), so the console never runs it: the terminal it would find is the one `toft console` was started in. The operation itself still refuses a call that has none. Default `False`. |
@@ -437,7 +437,7 @@ hook may use:
 | `planner.path(scope, relative="", *, write=False)` | `ask("storage.path", ...)`, giving the `ScopedPath` main's answer holds. The answer carries that path as data (`AnsweredPath`: where storage placed the scope and the folder's real path then), so in the job the same `storage.path` call gets, as its value, the same `ScopedPath` (`values.answered_path`). A runtime reaches a granted folder as main does, never by building a path, and a link that replaced the folder since the plan is PATH_OUTSIDE_SCOPE at the use, as in main. |
 | `planner.child(operation, **params)` | The job may run this runtime operation itself, in the same runtime (or a main one marked `child_in_runtime`). It is planned too: its features, profiles, questions and writes join the plan. Returns the level of its rows when it is a fetch that knows it before it runs (`planned_classification`), else `None`. |
 | `planner.defer(operation, allocate=(), path_under=None, **params)` | The job may ask main to run this main-side write once it finishes. Each `defer` grants one write. A session that dies as it runs one leaves it to the next, which runs it again with the same params and ids: defer only an operation that stands that (`storage.write_file` and `storage.write_files` know a file they moved). `allocate` names params main fills now with a new id each; `defer` returns them, and the job leaves them out. `path_under` grants a folder instead of one path, for `storage.write_file` only: a relative folder such as `orders/2026` (`""` is the scope itself) whose names Windows takes as they are. |
-| `planner.at_end(**params)` | For a call `planned_in_main`: from here on, the operation it `ends_with` is run once as it ends, with these params. Nothing in a dry run, or in a child's plan. |
+| `planner.at_end(**params)` | For a call `planned_in_main`: the operation it `ends_with` is run with these params, now (`running`) and once as the call ends. Nothing in a dry run, or in a child's plan. |
 | `planner.use_runtime(name, made_for=None)` | The call must run in this runtime (a pipeline's own). |
 | `planner.resolve_source(params)` | Checks a `FileSource` and asks storage for its file now (`storage.path`), so a scope's rules refuse it before any runtime starts. See "Files: sources and targets". |
 | `planner.stage(path)` | Copies an outside file into the call's temp scope now. |
@@ -666,14 +666,18 @@ can do, and what changes between the plan and the run can't make it do anything 
 - **The plan fetches no secret and copies no file.** Each child is a call of its own, which
   main plans again as it runs.
 - **`ends_with`** names an operation of the same module, hidden and child-only, that writes down
-  how the call ended. Once the plan has said `planner.at_end(**params)`, main runs it exactly once
-  as the call ends: done, failed, refused by the rest of its plan, or stopped by Ctrl-C, which
-  waits for it. It gets those params, `run` (the run's id) and `status` (`cancelled` for a call
-  that was stopped), and as its value the call's result as JSON with its secrets taken out (None
-  for `cancelled`). When it fails, the call keeps its result, with an `END_NOT_RECORDED` warning.
-  A call whose process was killed could tell nothing: finishing its session does
+  that the call began and how it ended. As the plan says `planner.at_end(**params)`, before it
+  asks anything more, main runs it with the status `running`; and it runs it exactly once as the
+  call ends: done, failed, refused by the rest of its plan, or stopped by Ctrl-C, which waits for
+  it. It gets those params, `run` (the run's id) and `status` (`cancelled` for a call that was
+  stopped), and at the end as its value the call's result as JSON with its secrets taken out
+  (None for `cancelled`). When it fails, the call goes on, or keeps its result, with a
+  `START_NOT_RECORDED` or `END_NOT_RECORDED` warning. So say `at_end` first: a call refused,
+  stopped or killed before it leaves no trace there.
+  A call whose process was killed could tell nothing more: finishing its session does
   (`runs.session_finished`, so the runs module is its caller then), with the run and
-  `interrupted` alone.
+  `interrupted` alone. Of a run it was never told of, the operation says so in a warning, which
+  the finish passes on. A dry run is not told of.
 
 ## Inside a runtime: grants, stand-ins and effects
 

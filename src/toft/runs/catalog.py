@@ -470,16 +470,25 @@ def interrupted_result(run_id: str, operation: str, session: str) -> ExecutionRe
     return failed_result(operation, error, run_id=run_id)
 
 
+@dataclass(frozen=True)
+class LeftRun:
+    """A run that a gone session left `running`; `dry_run`: it was called so."""
+
+    id: str
+    operation: str
+    dry_run: bool
+
+
 def end_session(
     cat: RunCatalog, session: str, moment: datetime, keep: Sequence[str] = ()
-) -> list[tuple[str, str]]:
+) -> list[LeftRun]:
     """End each run session `session` left `running` at `moment`, with its result contract
     (`interrupted_result`), so readers show it `interrupted` whatever process now has its
-    pid: the id and the operation of each. The runs in `keep` (its jobs still running) go
-    on."""
+    pid: those runs. The ones in `keep` (its jobs still running) go on."""
     with cat.transaction():
         left = cat.query(
-            "SELECT id, operation FROM runs "
+            "SELECT id, operation, CASE WHEN json_valid(params_json) "
+            "THEN json_extract(params_json, '$.dry_run') END AS dry_run FROM runs "
             "WHERE session_id = ? AND status = ? AND finished_at IS NULL",
             (session, RUNNING),
         )
@@ -490,7 +499,7 @@ def end_session(
                 "UPDATE runs SET finished_at = ?, result_json = ? WHERE id = ?",
                 (stamp(moment), json.dumps(_fit(result.to_dict()), default=str), row["id"]),
             )
-    return [(row["id"], row["operation"]) for row in left]
+    return [LeftRun(row["id"], row["operation"], row["dry_run"] == 1) for row in left]
 
 
 def job_running(cat: RunCatalog, run_id: str, pid: int, runtime: str | None = None) -> bool:

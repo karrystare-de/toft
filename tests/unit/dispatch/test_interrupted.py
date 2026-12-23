@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import itertools
 import signal
+import traceback
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import ClassVar
 
 import pyarrow as pa
 import pytest
 
+from toft import testing
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import (
@@ -22,6 +25,7 @@ from toft.dispatch import (
     ModuleSpec,
     Outcome,
     cancelled_run,
+    dispatcher,
 )
 from toft.dispatch.calls import own_temp
 from toft.runs.catalog import RunHistory
@@ -226,12 +230,34 @@ class Kept(Fine):
     module = "kept"
     params_cls = EndParams
     child_only = True
+    pressed: ClassVar[bool] = True
     ends: ClassVar[list[tuple[str, str]]] = []
 
     def on_handle(self, request):
-        signal.raise_signal(signal.SIGINT)
+        if request.params.status == "running":
+            return Outcome()
+        if self.pressed:
+            signal.raise_signal(signal.SIGINT)
         self.ends.append((request.params.run, request.params.status))
         return Outcome()
+
+
+class Free(Fine):
+    """Not planned: makes a call in a thread of its own."""
+
+    name = "kept.free"
+    module = "kept"
+
+    def on_handle(self, request):
+        with ThreadPoolExecutor(1) as pool:
+            return pool.submit(self.context.dispatch, "kept.other").result(30) and Outcome()
+
+
+class Other(Fine):
+    """What it calls, which no plan names."""
+
+    name = "kept.other"
+    module = "kept"
 
 
 class Whole(Fine):
@@ -242,9 +268,12 @@ class Whole(Fine):
     planned_in_main = True
     ends_with = "kept.ended"
 
+    planned_now: ClassVar[bool] = False  # whether its plan was made, since a test looked
+
     @classmethod
     def plan(cls, params, planner):
         planner.at_end()
+        Whole.planned_now = True
 
 
 class Halved(Whole):
@@ -267,6 +296,48 @@ def test_how_a_planned_call_ended_is_written_whole(operation, ended):
         (run,) = [r for r in listed.report["runs"] if r["operation"] == f"kept.{operation}"]
         assert not s.dispatch("storage.list", kind="temp").report["scopes"]
     assert Kept.ends == [(run["run_id"], ended)]
+
+
+def of_the_call_itself() -> bool:
+    """Whether the step at hand (asked by `ctrl_c_at`) is the Dispatcher's own, of the outermost
+    call and of no call that one makes."""
+    stack = [frame.f_code for frame, _ in traceback.walk_stack(None)]
+    code = next(c for c in stack if c.co_filename not in (__file__, testing.__file__))
+    own = code.co_filename == dispatcher.__file__
+    return own and sum(c.co_name == "_dispatch" for c in stack) == 1
+
+
+@pytest.mark.parametrize("once", [True, False])
+def test_a_press_at_any_step_of_a_planned_call_leaves_its_end_written_and_no_plan(
+    once, monkeypatch
+):
+    """Its handler is held to its plan from one step to another: a press at either, or between
+    them, has its end written all the same, and holds no later call to the plan it had."""
+    monkeypatch.setattr(Kept, "pressed", False)
+    kept = ModuleSpec("kept", ModuleConfig, (Kept, Whole, Free, Other))
+    with inline_session(modules=(kept,)) as s:
+        s.dispatch("kept.whole").raise_for_error()
+        for step in itertools.count():
+            Kept.ends.clear()
+            steps = itertools.count()
+
+            def at(steps=steps, step=step) -> bool:
+                if not Whole.planned_now or not of_the_call_itself():
+                    return False
+                taken = next(steps)
+                return taken == step if once else taken >= step
+
+            Whole.planned_now = False
+            with ctrl_c_at(at) as got:
+                s.dispatch("kept.whole")
+            if not got.pressed:
+                assert step > 10  # it has that many, so they were tried
+                break
+            assert got.stopped
+            listed = s.dispatch("runs.list", operation="kept.whole", limit=1).raise_for_error()
+            (run,) = listed.report["runs"]
+            assert Kept.ends == [(run["run_id"], run["status"])], got.pressed[:3]
+            assert s.dispatch("kept.free").ok, got.pressed[:3]
 
 
 class Far(Fine):

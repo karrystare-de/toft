@@ -383,6 +383,8 @@ def test_ctrl_c_pressed_all_the_while_a_run_cleans_up_leaves_nothing(lakes):
     }
 
 
+# what it runs, and where its process is killed: in a `look` step, as the run is planned, or as
+# its document is loaded
 KILLED = """
 import json, os, sys
 from pathlib import Path
@@ -395,31 +397,41 @@ from toft.runtimes.configs import RuntimesConfig
 from toft.session import Session
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
+from toft_pipeline import saved
 from toft_pipeline.ops import register
 
 modules.MODULES = (*modules.MODULES, running.PROBE)
 for op in running.RUNNABLE:
     register(op)
-running.Look.act = lambda folder: os._exit(9)
+def killed(*args, **kwargs):
+    os._exit(9)
+
+at = sys.argv[3] if len(sys.argv) > 3 else "look"
+if at == "look":
+    running.Look.act = killed
+elif at == "plan":
+    running.Numbers.planned_classification = killed
 configs = {
     "vault": VaultConfig(secret_store=MemorySecrets()),
     "runtimes": RuntimesConfig(auto_create=False, auto_install=False),
 }
 with Session("t", configs=configs) as s:
     s.dispatch("pipeline.save", document=json.loads(sys.argv[2])).raise_for_error()
-    s.dispatch("pipeline.run", name="p")
+    if at == "load":
+        saved.SavedPipelines.load = killed
+    s.dispatch("pipeline.run", name="p", dry_run=len(sys.argv) > 4)
 """
 
 
-def test_a_run_whose_process_is_killed_leaves_what_the_next_session_removes(lakes):
-    document = chain(LAKE, write("sales.a"), ("look", {}), write("sales.b"))
-    done = subprocess.run(
-        [sys.executable, "-c", KILLED, str(Path(__file__).parent), json.dumps(document)],
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
+def run_and_be_killed(document: dict[str, Any], *at: str) -> None:
+    """Save and run `document` in a process that is killed there, as `KILLED` says."""
+    argv = [sys.executable, "-c", KILLED, str(Path(__file__).parent), json.dumps(document), *at]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=180)
     assert done.returncode == 9, done.stderr
+
+
+def test_a_run_whose_process_is_killed_leaves_what_the_next_session_removes(lakes):
+    run_and_be_killed(chain(LAKE, write("sales.a"), ("look", {}), write("sales.b")))
     (left,) = scope_folders()
     assert (left / "s1.parquet").is_file()  # its step files, until a session sweeps them
     with real_session() as s:

@@ -9,7 +9,7 @@ run index as it ends. Its screen is ticket 102.
 **Blocked by:** 28 Runtime maintenance, explain and Doctor, 73 The lookups plugin, 84 Pipeline:
 builder API and direct functions
 
-**Status:** done
+**Status:** claimed
 
 **Design:** "Running a pipeline: `pipeline.run`", "Config, operations and artifacts",
 "Execution", "What a pipeline is", "Personal, tenant and global"

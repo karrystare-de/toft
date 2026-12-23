@@ -1642,9 +1642,9 @@ plugin's light part, and goes through the normal gates.
   handler may then make the calls the plan named and no other (`NOT_GRANTED`): a child runs, in
   main or in a runtime, a read that was asked gives the answer the plan heard, and a deferred
   write runs at once, once. Explain lists them. No secret is fetched for it: each child is
-  planned again as it runs. `planner.at_end(**params)` has the operation it `ends_with` run once
-  as the call ends, whatever ended it; one whose process was killed is told of when its session
-  is finished.
+  planned again as it runs. `planner.at_end(**params)` has the operation it `ends_with` run at
+  once, to write that the call began, and once as the call ends, whatever ended it; one whose
+  process was killed is told of when its session is finished.
 - **Planner errors.** Each one has a hint that says how to fix it:
   - `NOT_EXECUTOR`: a module other than the executor's called `dispatch_for`;
   - `EXECUTOR_EXISTS`: a second module tried to provide the executor;
@@ -6236,10 +6236,12 @@ example.
   - **A failed run keeps nothing *(owner)*.** The step files go with the temp scope when the
     run ends, failed or not. The report names the failed step, its error and the rows each
     earlier step produced, and the run's log keeps the rest.
-  - **`pipeline.record_run`** ends a real run's row in the run index, in main. The run names it
-    as the operation it ends with (`ends_with`), so the Dispatcher runs it once however the run
+  - **`pipeline.record_run`** makes a real run's row in the run index, as soon as the document is
+    read and before the plan looks at a table, and ends it, in main. The run names it as the
+    operation it ends with (`ends_with`), so the Dispatcher ends the row once however the run
     ends: failed at its first step, refused by its plan, or stopped. One whose process was killed
-    is ended as `interrupted` when its session is finished *(ticket 85)*.
+    is ended as `interrupted` when its session is finished; one killed before its document was
+    read has no row, which that finish warns of *(ticket 85)*.
   - **A dry run's step files** are in its temp scope too. A dry run defers nothing, so it
     records no run.
   - **Settled when it was built *(ticket 83)*.**
@@ -6444,7 +6446,8 @@ can, otherwise in their own runtime.
   - `prepare(name, rev=None, dry_run=False)` (S1): builds or updates the pipeline's own
     runtime for that revision, through `runtimes` (and so through storage), so the first run
     doesn't wait for an install. `dry_run` lists what it would install;
-  - `record_run`: hidden, what a run ends with: it writes the run index (see "Execution");
+  - `record_run`: hidden, what a run ends with: it writes the run index, as the run begins and
+    ends (see "Execution");
   - the direct functions.
 - **`run`:** in main when every step can, otherwise in the pipeline's runtime; a saved
   revision or, in a dry run, a draft.

@@ -8,10 +8,10 @@ changed (`keep` puts back what a hand changed); `latest` is the number of the on
 What a listing needs of a revision stands in columns of its own, before the document, so a
 listing reads no document: SQLite reads a row only as far as the last column asked for.
 
-The run index has one row for each real run, never a dry run's. Its run makes the row as it
-begins (`start_run`) and says in it what each step did as it ends (`run_went_on`), so a run that
-is going, or whose process was killed, shows how far it came; `end_run` writes how it ended,
-once. It holds ids, names, numbers and a run's error, and no row, no variable's value and no
+The run index has one row for each real run, never a dry run's. The row is made as the run is
+planned (`start_run`), and the run says in it what each step did as it ends (`run_went_on`), so a
+run that is going, or whose process was killed, shows how far it came; `end_run` writes how it
+ended, once. It holds ids, names, numbers and a run's error, and no row, no variable's value and no
 rule's own text."""
 
 from __future__ import annotations
@@ -263,12 +263,15 @@ class PipelineCatalog(Catalog):
 
     def run_went_on(
         self, run_id: str, steps: Sequence[Mapping[str, Any]], writes: Sequence[Mapping[str, Any]]
-    ) -> None:
-        """What a run's steps have done so far, all of them."""
-        self.execute(
-            "UPDATE runs SET steps = ?, writes = ? WHERE run_id = ? AND finished_at IS NULL",
+    ) -> bool:
+        """What a run's steps have done so far, all of them: whether there is such a run, and it
+        has not ended."""
+        found = self.execute(
+            "UPDATE runs SET steps = ?, writes = ? WHERE run_id = ? AND finished_at IS NULL"
+            " RETURNING run_id",
             (_json(steps), _json(writes), run_id),
         )
+        return bool(found)
 
     def end_run(self, run_id: str, status: str, error: Mapping[str, Any] | None = None) -> bool:
         """Say how a run ended, once: whether there was such a run, and it had not."""

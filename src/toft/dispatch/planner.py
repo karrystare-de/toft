@@ -256,9 +256,16 @@ class _State:
 @dataclass
 class Ending:
     """What a plan said of its call's end (`Planner.at_end`), for the Dispatcher to pass on
-    even when the rest of the plan was refused; None: nothing is to be written of it."""
+    even when the rest of the plan was refused; None: nothing is to be written of it. `begin`
+    writes that the call began, once `params` is known."""
 
     params: dict[str, Any] | None = None
+    begin: Callable[[], None] | None = None
+
+    def said(self, params: dict[str, Any]) -> None:
+        self.params = params
+        if self.begin is not None:
+            self.begin()
 
 
 class Planner:
@@ -609,9 +616,10 @@ class Planner:
         return ids
 
     def at_end(self, **params: Any) -> None:
-        """From here on, however the call ends, main runs the operation it `ends_with` once,
-        with these params, the call's `run` and its `status`. Say it once the call is known to
-        be a real one: a call refused before it leaves no end. A dry run never has one, nor
+        """Main runs the operation the call `ends_with` with these params, the call's `run` and
+        its `status`: now, as `running`, and once more as the call ends, however it does. Say
+        it as soon as the call is known to be a real one, before the plan asks anything else: a
+        call refused, or killed, before it leaves no trace there. A dry run never has one, nor
         does a child's plan: main plans that call again."""
         planned = self._state.chain
         handler = self._handler(planned[0]) if len(planned) == 1 else None
@@ -621,7 +629,7 @@ class Planner:
             call = Call(self.module, handler.ends_with, params)
             self._state.would_defer.append(DeferredGrant(call))
         elif not self.dry_run:
-            self._ending.params = params
+            self._ending.said(params)
 
     def use_runtime(self, name: str, *, made_for: str | None = None) -> None:
         """The call must run in runtime `name` (a pipeline's own, or one its document names),

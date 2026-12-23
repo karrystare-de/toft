@@ -343,10 +343,11 @@ class Handler(ABC):
     # calls (a pipeline's document), so that what an explain shows is all it can do. What its
     # children call is theirs. In main only, and never a cursor's
     planned_in_main: ClassVar[bool] = False
-    # an operation of its own module that main runs once as each call whose plan said so ends
-    # (`Planner.at_end`): done, failed, refused by the rest of its plan, or stopped. It takes
-    # `run` and `status` (`cancelled` for one that was stopped), what the plan gave, and as its
-    # value the result as JSON (None for `cancelled`), with no secret of the call in it. A run
+    # an operation of its own module that keeps each call whose plan said so (`Planner.at_end`).
+    # Main runs it as the plan says it, with the status `running`, and once as the call ends:
+    # done, failed, refused by the rest of its plan, or stopped. It takes `run` and `status`
+    # (`cancelled` for one that was stopped), what the plan gave, and at the end as its value
+    # the result as JSON (None for `cancelled`), with no secret of the call in it. A run
     # whose process was killed gets it as its session is finished, as `interrupted`, with no
     # more than its `run`. Only with `planned_in_main`
     ends_with: ClassVar[str | None] = None

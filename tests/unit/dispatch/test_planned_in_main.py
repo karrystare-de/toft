@@ -91,15 +91,15 @@ class Keep(_Shop):
 
 
 class Ended(_Shop):
-    """How a chain ended."""
+    """That a chain began, and how it ended."""
 
     name = "shop.ended"
     params_cls = EndParams
     hidden = child_only = True
-    refuses: ClassVar[bool] = False
+    refuses: ClassVar[tuple[str, ...]] = ()  # the statuses it can't write
 
     def on_handle(self, request: Request) -> Outcome:
-        if self.refuses:
+        if request.params.status in self.refuses:
             raise HandlerError(ErrorCategory.EXTERNAL, "SHELF_FULL", "no room", "Make some.")
         self.done.append((self.name, (request.params, request.value)))
         return Outcome()
@@ -160,7 +160,7 @@ SHOP = ModuleSpec("shop", ModuleConfig, (Look, Read, Keep, Ended, Chain))
 @pytest.fixture
 def s() -> Iterator[Any]:
     _Shop.done.clear()
-    Ended.refuses, Chain.planned, Read.first = False, None, None
+    Ended.refuses, Chain.planned, Read.first = (), None, None
     Chain.act = staticmethod(lambda context, request: None)
     with inline_session(modules=(SHOP, ROWS)) as session:
         yield session
@@ -174,10 +174,15 @@ def ran() -> list[str]:
     return [name for name, _ in _Shop.done]
 
 
-def ends() -> list[tuple[str, str | None, Any]]:
+def told() -> list[tuple[str, str | None, Any]]:
     """What `shop.ended` was told: the run's status, its param `name`, and its value."""
-    told = [given for name, given in _Shop.done if name == "shop.ended"]
-    return [(params.status, params.name, value) for params, value in told]
+    given = [given for name, given in _Shop.done if name == "shop.ended"]
+    return [(params.status, params.name, value) for params, value in given]
+
+
+def ends() -> list[tuple[str, str | None, Any]]:
+    """What it was told of the ends."""
+    return [each for each in told() if each[0] != "running"]
 
 
 def refused(result: ExecutionResult, code: str) -> None:
@@ -196,7 +201,10 @@ def test_it_makes_the_calls_its_plan_named(s):
     res = s.dispatch("shop.chain")
     assert res.status is Status.SUCCESS and res.report["made"] == ["a", "a"], res.errors
     # its plan looked first; the read looked at something of its own, which no plan holds back
-    assert ran() == ["shop.look", "shop.look", "shop.read", "shop.keep", "shop.ended"]
+    assert ran() == [
+        *("shop.ended", "shop.look"),  # that it began, before its plan asks anything
+        *("shop.look", "shop.read", "shop.keep", "shop.ended"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -213,9 +221,8 @@ def test_it_makes_the_calls_its_plan_named(s):
 )
 def test_any_other_call_is_refused_and_does_nothing(s, operation, params):
     acts(lambda context, request: context.dispatch(operation, **params))
-    before = "shop.look"
     refused(s.dispatch("shop.chain"), "NOT_GRANTED")
-    assert ran() == [before, "shop.ended"]
+    assert ran() == ["shop.ended", "shop.look", "shop.ended"]
 
 
 def test_a_refusal_names_no_value_it_was_given(s):
@@ -230,7 +237,7 @@ def test_a_read_it_asked_for_is_answered_as_its_plan_heard_it(s):
     acts(lambda context, request: dict(context.dispatch("shop.look", name="a").report))
     res = s.dispatch("shop.chain")
     assert res.report["made"] == {"name": "a", "planned": True}
-    assert ran() == ["shop.look", "shop.ended"]  # asked once, while it was planned
+    assert ran().count("shop.look") == 1  # asked once, while it was planned
 
 
 def test_a_write_is_granted_once_for_each_time_it_was_planned(s):
@@ -373,11 +380,33 @@ def test_so_is_one_that_was_stopped(s, stop):
 
 
 def test_an_end_that_can_t_be_written_is_a_warning_and_the_call_stands(s):
-    Ended.refuses = True
+    Ended.refuses = ("success",)
     res = s.dispatch("shop.chain")
     assert res.status is Status.SUCCESS
     (warning,) = res.warnings
     assert warning.code == "END_NOT_RECORDED" and "SHELF_FULL" in warning.message
+
+
+def test_that_it_began_is_written_as_its_plan_says_so_and_before_the_rest_of_it(s):
+    """So a call whose process is killed as it is planned is one that began too."""
+    seen: list[list[str]] = []
+    Chain.planned = staticmethod(lambda planner: seen.append(ran()))
+    s.dispatch("shop.chain", name="b").raise_for_error()
+    assert seen == [["shop.ended", "shop.look"]]
+    assert told()[0] == ("running", "b", None)
+    _Shop.done.clear()
+    s.dispatch("shop.chain", dry_run=True).raise_for_error()
+    s.dispatch("runtimes.explain", operation="shop.chain").raise_for_error()
+    assert told() == []
+
+
+def test_a_start_that_can_t_be_written_is_a_warning_and_the_call_goes_on(s):
+    Ended.refuses = ("running",)
+    res = s.dispatch("shop.chain")
+    assert res.status is Status.SUCCESS
+    (warning,) = res.warnings
+    assert warning.code == "START_NOT_RECORDED" and "SHELF_FULL" in warning.message
+    assert [status for status, _, _ in ends()] == ["success"]
 
 
 def test_what_its_end_is_told_holds_no_secret_of_the_call(s):
