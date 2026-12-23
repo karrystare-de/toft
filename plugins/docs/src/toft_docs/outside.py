@@ -11,6 +11,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.scoped_paths import OutsidePath, ScopedPath
 from toft_docs.writing import too_large
 
+ASIDE = len(".toft-") + 26  # how a file moved aside ends: `.toft-` and an id
 MARK = "\ufeff"  # the byte order mark, as a character
 
 
@@ -77,28 +78,32 @@ def refuse_link(file: OutsidePath) -> None:
         )
 
 
-def delete(file: OutsidePath, was: FileText, held: str | None, most: int) -> Issue | None:
+def delete(file: OutsidePath, was: FileText, held: str | None) -> Issue | None:
     """Delete a moved file, when the document holds its text (`held`, read back from the
-    catalog) and the file still has the bytes that were read; else leave it, and say why."""
+    catalog) and the file still has the bytes that were read; else leave it, and say why. What
+    another program saves in its place meanwhile is never deleted."""
+    more = len(was.data) + 1  # no more: another file may be any size
+    fix = "Compare the two, then delete the file yourself."
     try:
         if held != was.text:
             why = "the document does not hold its text"
-        elif _bytes(file, most) != was.data:
-            why = "it changed after it was read"
+        elif (left := file.unlink_if(lambda opened: opened.read(more) == was.data)) is None:
+            if not file.lexists():
+                return None
+            why = "another program saved it again meanwhile"
         else:
-            unlink(file)
-            return None
+            why = "it changed after it was read"
+            if left != file.name:  # which a title may be: its new ending says enough
+                fix = (
+                    "Another program saved a file under its name meanwhile, so the one that was "
+                    f"read is beside it, its name ending in {left[-ASIDE:]}. {fix}"
+                )
     except (OSError, HandlerError) as exc:
         name = exc.code if isinstance(exc, HandlerError) else type(exc).__name__
         why = f"it could not be deleted ({name}: in use, or read-only)"
     return Issue(
         "ORIGINAL_KEPT",
         f"the document is made, but the file is still where it was: {why}",
-        "Compare the two, then delete the file yourself.",
+        fix,
         ErrorCategory.CONFLICT,
     )
-
-
-def unlink(file: OutsidePath) -> None:
-    """Delete it (a seam: tests make it fail)."""
-    file.unlink()

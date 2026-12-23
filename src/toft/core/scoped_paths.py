@@ -19,13 +19,14 @@ import re
 import stat
 import sys
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Self
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
+from toft.core.interrupts import finishes
 from toft.core.names import WINDOWS_NAME_RULE, name_problem
 from toft.core.paths import make_private_folder, refuse_other_tenant
 from toft.core.personal import PERSONAL, personal_read_only
@@ -113,6 +114,9 @@ _READING = (  # never through a link, never waiting for a pipe's writer (each wh
 )
 _NEW_MODES = frozenset({"x", "xb", "xt"})  # as Python's: only where nothing is
 _WRITE_MODES = frozenset({"w", "wb", "wt"}) | _NEW_MODES
+
+
+_NAME_KEPT = 200  # bytes of a file's name that the one it is moved aside to starts with
 
 
 def _outside_scope(message: str, hint: str = OUTSIDE_HINT) -> HandlerError:
@@ -849,6 +853,37 @@ class _Guarded:
             except FileNotFoundError:
                 if not missing_ok:
                     raise
+
+    @finishes  # a Ctrl-C half way would leave it under the other name
+    def unlink_if(self, same: Callable[[IO[bytes]], bool]) -> str | None:
+        """Delete this file if `same` says so of what it holds: None then, else the name it is
+        left under. It is moved aside in its folder before `same` looks, so what another
+        program saves under its name meanwhile is another file and stays. One that is not
+        deleted goes back to its name, or keeps the other (`NAME.toft-ID`) where the name is
+        taken by then. Not stopped: a program on POSIX that kept the file open and writes to it
+        after `same` looked."""
+        self._may_write("deleting it")
+        folder, name = self._parent_real()
+        short = name.encode()[:_NAME_KEPT].decode(errors="ignore")
+        aside = f"{short}.toft-{new_id()}"
+        with _Held(self._root, folder, self._led_out()) as held:
+            held.check_still()
+            held.move_in(name, aside, new=True, here=True)
+            try:
+                with os.fdopen(os.open(held.at(aside), _READING, dir_fd=held.fd), "rb") as file:
+                    delete = same(file)
+                if delete:
+                    os.unlink(held.at(aside), dir_fd=held.fd)
+                    return None
+            except BaseException:
+                with contextlib.suppress(FileExistsError):
+                    held.move_in(aside, name, new=True, here=True)
+                raise
+            try:
+                held.move_in(aside, name, new=True, here=True)
+            except FileExistsError:
+                return aside
+            return name
 
     def rmdir(self) -> None:
         """Delete this empty folder."""

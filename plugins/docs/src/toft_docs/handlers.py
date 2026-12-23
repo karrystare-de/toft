@@ -113,7 +113,7 @@ class Add(DocsChange):
         if p.mode == "move":
             with documents.to_write() as catalog:
                 held = catalog.text(id_, 1)
-            left = outside.delete(p.file, file, held, most)
+            left = outside.delete(p.file, file, held)
             kept = () if left is None else (left,)
         report["moved"] = p.mode == "move" and not kept
         status = Status.PARTIAL if kept else Status.SUCCESS

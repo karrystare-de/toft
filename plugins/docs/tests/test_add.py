@@ -11,8 +11,8 @@ import pytest
 
 import toft_docs
 from toft.contracts import Status
+from toft.core.scoped_paths import OutsidePath
 from toft.testing import folder_link, inline_session
-from toft_docs import outside
 
 from .conftest import TEXT, new, ok, refused, show, titles
 
@@ -54,24 +54,45 @@ def test_a_move_that_is_refused_leaves_the_file(s, file):
     assert file.exists() and titles(s.dispatch("docs.list")) == ["SCN extract"]
 
 
-@pytest.mark.parametrize("how", ["changed", "held"])
+@pytest.mark.parametrize("how", ["changed", "held", "saved again", "changed, saved again"])
 def test_a_move_keeps_a_file_that_changed_or_can_not_be_deleted(s, file, monkeypatch, how):
-    if how == "held":
-        monkeypatch.setattr(outside, "unlink", lambda file: (_ for _ in ()).throw(PermissionError))
-    else:  # an editor saves it again while the document is made
-        real = outside.delete
+    """What an editor saves in the file while the document is made, or while the file is looked
+    at a last time before it is deleted, stays."""
+    real, was = OutsidePath.unlink_if, file.read_bytes()
 
-        def delete(*args):
+    def unlink_if(self, same):
+        if how == "held":
+            raise PermissionError
+        if how.startswith("changed"):
             file.write_text("changed since", encoding="utf-8")
-            return real(*args)
 
-        monkeypatch.setattr(outside, "delete", delete)
+        def saved_again(opened):
+            if how.endswith("saved again"):
+                file.write_text("saved again", encoding="utf-8")
+            return same(opened)
+
+        return real(self, saved_again)
+
+    monkeypatch.setattr(OutsidePath, "unlink_if", unlink_if)
     result = s.dispatch("docs.add", file=str(file), mode="move")
-    assert result.status is Status.PARTIAL and file.exists()
+    assert result.status is Status.PARTIAL
     (left,) = result.errors
-    assert left.code == "ORIGINAL_KEPT" and left.hint and "SCN" not in left.message
+    assert left.code == "ORIGINAL_KEPT" and left.hint and "SCN" not in f"{left.message}{left.hint}"
     assert result.report["moved"] is False
     assert show(s, result.report["id"])["text"].startswith("# SCN")
+    texts = sorted(path.read_bytes().decode() for path in file.parent.iterdir())
+    assert (
+        texts
+        == {
+            "held": [was.decode()],
+            "changed": ["changed since"],
+            "saved again": ["saved again"],
+            "changed, saved again": ["changed since", "saved again"],
+        }[how]
+    )
+    if len(texts) == 2:
+        (aside,) = [path.name for path in file.parent.iterdir() if path != file]
+        assert left.hint.split("ending in ")[1].startswith(aside[-32:])
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])
