@@ -206,11 +206,11 @@ snippet.
 
 ## Links
 
-`link SOURCE TYPE TARGET` says how one artifact relates to another, to a run
-(`run:RUN_ID`), or, from a tenant, to a personal artifact (`personal:NAME`). A link keeps its
-target's id, so a rename breaks nothing. Linking twice changes nothing; an artifact can't link
-to itself (`SELF_LINK`). When two types have an artifact of the source's name (a saved query and a
-lake table called `sales.orders`), `--source-type lake_table` says which.
+`link SOURCE TYPE TARGET` says how one artifact relates to another, to a run (`run:RUN_ID`), or,
+from a tenant, to a personal artifact (`personal:NAME`). A link keeps its target's id, so a rename
+breaks nothing. Linking twice changes nothing; an artifact can't link to itself (`SELF_LINK`). When
+two types have an artifact of the source's name (a saved query and a lake table called
+`sales.orders`), `--source-type lake_table` says which.
 
 | Type | Source ... target |
 |---|---|
@@ -230,23 +230,23 @@ lake table called `sales.orders`), `--source-type lake_table` says which.
 | `validates` | confirms it works. |
 | `mentions` | names it in passing. |
 
-Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's
-links both ways (`--direction out|in`, `--depth 1-5`), each with its link id, the type and kind of its
-other end, who wrote it (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first characters) removes
-one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown as
-`personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
-`PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes`
-link are one: each sets the other, `set_status ID active` drops the link, and unlinking it
-makes the artifact it superseded active again.
+Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's links
+both ways (`--direction out|in`, `--depth 1-5`), each with its link id, the type and kind of its
+other end, who wrote it (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first
+characters) removes one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown
+as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
+`PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes` link are
+one: each sets the other, `set_status ID active` drops the link, and unlinking it makes the artifact
+it superseded active again.
 
 **`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today
-(`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for such
-a module. `artifacts.mentioned` says what each target names, for the artifact whose text it is in;
-`artifacts.mention` brings that artifact's `mentions` links in step with its targets. It writes and
-drops only those of the module that calls it: one the owner wrote to the same artifact counts as there,
-and linking over a module's own makes it the owner's. Of several artifacts with a name, it is an active
-one before one put away, a document before any other type, then the one made first. A tenant's text names
-personal's with `personal:`, and personal's text never a tenant's.
+(`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for
+such a module. `artifacts.mentioned` says what each target names, for the artifact whose text it is
+in; `artifacts.mention` brings that artifact's `mentions` links in step with its targets. It writes
+and drops only those of the module that calls it: one the owner wrote to the same artifact counts as
+there, and linking over a module's own makes it the owner's. Of several artifacts with a name, it is
+an active one before one put away, a document before any other type, then the one made first. A
+tenant's text names personal's with `personal:`, and personal's text never a tenant's.
 
 ## The graph
 

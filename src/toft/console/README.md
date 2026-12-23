@@ -121,20 +121,20 @@ as open until they expire, or until **Finish now**.
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
 - **A document's page** (screen 10) is its text in an editor, with its kind, that kind's own fields,
-  its tags, backlinks, versions and links beside it. The Markdown is kept exactly as it is typed or loaded:
-  line ends, tabs, blanks at the end of a line, control characters. What you paste gets the line
-  ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing stays
-  quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare only the
-  lines that changed, or to bring the older one back. **More** (`Alt`+`M`) renames, archives and
-  deletes; each has an **Undo**. A rename also puts the new title in the text of each document that
-  links to this one, and says how many.
-- **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of it is
-  kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens in its
-  page, at the section a `[[Name#section]]` names, and anything else on its own. One that names
-  nothing says so. **Backlinks** (`Alt`+`Q`) lists what links here, each once, those put away last;
-  in a tenant, what links to one of personal's is the tenant's own and personal's, and in personal only
-  personal's. When something a text links to is renamed while its page is open, the page shows the new
-  title in it, and says why; what you type meanwhile stays.
+  its tags, backlinks, versions and links beside it. The Markdown is kept exactly as it is typed or
+  loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
+  line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
+  stays quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare
+  only the lines that changed, or to bring the older one back. **More** (`Alt`+`M`) renames,
+  archives and deletes; each has an **Undo**. A rename also puts the new title in the text of each
+  document that links to this one, and says how many.
+- **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of
+  it is kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens
+  in its page, at the section a `[[Name#section]]` names, and anything else on its own. One that
+  names nothing says so. **Backlinks** (`Alt`+`Q`) lists what links here, each once, those put away
+  last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
+  personal only personal's. When something a text links to is renamed while its page is open, the
+  page shows the new title in it, and says why; what you type meanwhile stays.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -194,13 +194,13 @@ as open until they expire, or until **Finish now**.
 
 ## What is recorded
 
-What changes something is a recorded run, with **the console** as what started it. So is every
-call you start from a form, also one that only reads, as the same command would be. Search as you
-type is not, nor is following a link. Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads
-(a list, a run, a log that is followed) is read with recording off (`Session.read`), so looking
-around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while each
-version is a run (`docs.save`). Reading does count as use: a level's session does not expire while
-its page is open.
+What changes something is a recorded run, with **the console** as what started it. So is every call
+you start from a form, also one that only reads, as the same command would be. Search as you type is
+not, nor is following a link. Doctor is: each doctor is a run, as `toft doctor` makes it. What the
+page only reads (a list, a run, a log that is followed) is read with recording off (`Session.read`),
+so looking around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while
+each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
+while its page is open.
 
 A level's session opens when you first open a page of that level. As `toft.init()` does, that
 finishes the level's expired sessions. Global opens none: it counts each level's runs through a
@@ -245,10 +245,10 @@ may keep a history of it: it holds what run history shows, and never what histor
 
 A document's text is in its editor's memory and in requests' bodies: never in an address, the
 browser's storage, a log or an error. The page shows it as text and runs nothing of it: no HTML, no
-script. A `[[link]]` in it opens an artifact of toft and nothing else, by its id, and the name and the
-section it says are in a request's body, never in an address; a web address in it is not one to
-click. The snippets a search shows are pieces of texts too, and stay on the page. A text that holds a link that lets a browser in here
-is refused, so that none is kept.
+script. A `[[link]]` in it opens an artifact of toft and nothing else, by its id, and the name and
+the section it says are in a request's body, never in an address; a web address in it is not one to
+click. The snippets a search shows are pieces of texts too, and stay on the page. A text that holds
+a link that lets a browser in here is refused, so that none is kept.
 
 **What this does not stop:**
 

@@ -181,6 +181,25 @@ def test_a_personal_document_renamed_is_still_what_a_tenants_text_means(s, perso
     assert links(s, a) == {(f"personal:{mine}", "docs")}
 
 
+def test_what_links_to_a_document_is_told_wherever_it_is(s, personal):
+    """What the Document page lists: also what was put away, and in a tenant personal's too."""
+
+    def linking(session, id_: str) -> set[tuple[str, str]]:
+        found = ok(session.dispatch("artifacts.related", id=id_, direction="in"))["links"]
+        return {(one["id"], one["status"]) for one in found}
+
+    mine = new(personal, "Orders")
+    of_mine = new(personal, "Of mine", "[[Orders]]")
+    ours = new(s, "Orders")
+    away, thrown, over = (new(s, title, "[[Orders]] [[personal:Orders]]") for title in "ABC")
+    ok(s.dispatch("docs.archive", doc=away))
+    ok(s.dispatch("docs.delete", doc=thrown))
+    here = {(away, "archived"), (thrown, "archived"), (over, "active")}
+    assert linking(s, ours) == here
+    assert linking(s, f"personal:{mine}") == {*here, (f"personal:{of_mine}", "active")}
+    assert linking(personal, mine) == {(of_mine, "active")}  # personal knows of no tenant's
+
+
 # -- what stops halfway, and the doctor ---------------------------------------------------------
 
 

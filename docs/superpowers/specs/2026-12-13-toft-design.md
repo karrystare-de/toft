@@ -7039,15 +7039,15 @@ was built (Task 21b)").
 
 Writing the tickets raised these questions; the owner accepted each answer.
 
-- **Trash and artifacts.** Trashing a document (or any artifact's item) archives its artifact, as
-  a trashed scope's is (`because` it is `gone`): it is hidden, its title is free, its links stay,
-  and restoring brings it back. The date it was trashed is in the `docs` catalog. When the 30 days
-  end, `docs.gc` deletes the document and its artifact; its outgoing links go with it. An incoming
+- **Trash and artifacts.** Trashing a document (or any artifact's item) archives its artifact, as a
+  trashed scope's is (`because` it is `gone`): it is hidden, its title is free, its links stay, and
+  restoring brings it back. The date it was trashed is in the `docs` catalog. When the 30 days end,
+  `docs.gc` deletes the document and its artifact; its outgoing links go with it. An incoming
   `mentions` link that `docs` wrote goes too, as its text names nothing any more, and any other
-  becomes a broken link *(ticket 52)*. `docs.doctor` only says how many wait for it, as a doctor changes
-  nothing unasked; the console runs `docs.gc` when it starts, in personal and each tenant that is
-  not archived *(ticket 111)*. It looks first, so only a level where something is deleted has a
-  run of it, and one that fails is told and stops neither the console nor the other levels.
+  becomes a broken link *(ticket 52)*. `docs.doctor` only says how many wait for it, as a doctor
+  changes nothing unasked; the console runs `docs.gc` when it starts, in personal and each tenant
+  that is not archived *(ticket 111)*. It looks first, so only a level where something is deleted
+  has a run of it, and one that fails is told and stops neither the console nor the other levels.
 - **`[[name]]` resolution.** A name is looked up among documents first, then among every other
   type. When two artifacts of different types share it, the editor offers both and writes the
   chosen one as `[[type:name]]`. A mention stores the target's id, so renaming the target
