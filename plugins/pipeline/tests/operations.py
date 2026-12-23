@@ -15,6 +15,7 @@ from toft import modules
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft_pipeline.document import PipelineDocument
+from toft_pipeline.report import TABLES
 from toft_pipeline.runner import run_pipeline
 from toft_pipeline.saved import SHOWN_REVISIONS, SavedPipelines
 
@@ -51,8 +52,13 @@ class RenameParams(Params):
 
 @dataclass(frozen=True, kw_only=True)
 class RunParams(Params):
-    document: Mapping[str, Any] = field(metadata={"unrecorded": True})
+    """`document` runs without `dry_run` too, for the runner's tests; ticket 85's refuses it."""
+
+    name: str | None = None
+    rev: int | None = None
+    vars: Mapping[str, Any] = field(default_factory=dict, metadata={"names_only": True})
     dry_run: bool = False
+    document: Mapping[str, Any] | None = field(default=None, metadata={"unrecorded": True})
     rows: int | None = None
 
 
@@ -133,23 +139,24 @@ class Diff(PipelineHandler):
 
 
 class Run(Handler):
-    """Runs a document in main, as `pipeline.run` will when every step can."""
+    """Runs a saved revision or a document in main, as `pipeline.run` will when every step can."""
 
     name = "pipeline.run"
     module = "pipeline"
     params_cls = RunParams
     safety_tier = "S1"
     history_keys = ("name", "dry_run", "failed")
+    tables = TABLES
 
     def on_handle(self, request: Request) -> Outcome:
         p: RunParams = request.params
-        return run_pipeline(
-            self.context,
-            request,
-            PipelineDocument.from_dict(p.document),
-            dry_run=p.dry_run,
-            rows=p.rows,
-        )
+        if p.name is not None:
+            assert p.document is None
+            document = SavedPipelines(self.context).load(p.name, p.rev).document
+        else:
+            document = PipelineDocument.from_dict(p.document)
+        document = dataclasses.replace(document, vars={**document.vars, **p.vars})
+        return run_pipeline(self.context, request, document, dry_run=p.dry_run, rows=p.rows)
 
 
 HANDLERS = (Save, Rename, Load, List, Show, Diff, Run)

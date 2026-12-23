@@ -9,6 +9,8 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import subprocess
+import sys
 import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -35,6 +37,7 @@ from .conftest import (
     ConversionException,
     FakeCursor,
     FakeStatement,
+    OutOfMemoryException,
     ParserException,
     PermissionException,
     statements,
@@ -302,24 +305,37 @@ def test_any_other_error_names_only_its_type(exc):
 
 
 @pytest.mark.parametrize(
-    ("text", "kind"),
+    ("text", "kind", "fix", "no_fix"),
     [
-        (f"Conversion Error: Could not convert string '{SENTINEL}' to INT32", "Conversion"),
-        (f"Invalid Input Error: {SENTINEL}", "Invalid Input"),
-        (f"Out of Range Error: {SENTINEL} is out of range", "Out of Range"),
-        (f"Out of Memory Error: failed to allocate ({SENTINEL})", "Out of Memory"),
-        (f"IO Error: could not write {SENTINEL}", "IO"),
+        (f"Conversion Error: no '{SENTINEL}' to INT32", "Conversion", "casts", "memory"),
+        (f"Invalid Input Error: {SENTINEL}", "Invalid Input", "casts", "memory"),
+        (f"Out of Range Error: {SENTINEL} is out of range", "Out of Range", "casts", "disk"),
+        (f"Out of Memory Error: no ({SENTINEL})", "Out of Memory", "fewer rows", "casts"),
+        (f"IO Error: could not write {SENTINEL}", "IO", "free disk space", "casts"),
     ],
 )
-def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind):
+def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind, fix, no_fix):
     """Arrow hands a failure while a result streams over as an OSError whose text starts
-    with DuckDB's kind: the kind is kept when it is on the allowlist, nothing after it."""
+    with DuckDB's kind: the kind is kept when it is on the allowlist, nothing after it. The
+    hint is for that kind: no disk space helps a value that can't be converted."""
     e = sql_error(OSError(f"{text}\n\nLINE 1: SELECT '{SENTINEL}'"), "SELECT 1")
     assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT)
     assert f"({kind} Error)" in e.message and "OSError" not in e.message
     assert SENTINEL not in e.message and SENTINEL not in e.hint
-    for cause in ("cast", "memory", "disk"):
-        assert cause in e.hint
+    assert fix in e.hint and no_fix not in e.hint
+
+
+@pytest.mark.parametrize(
+    ("exc", "fixes"),
+    [
+        (ConversionException("x"), ("casts",)),
+        (OutOfMemoryException("x"), ("fewer rows",)),
+        (RuntimeError("x"), ("casts", "fewer rows")),  # it may be either
+    ],
+)
+def test_the_hint_of_a_failed_query_is_for_what_failed(exc, fixes):
+    hint = sql_error(exc, "SELECT 1").hint
+    assert [f for f in ("casts", "fewer rows") if f in hint] == list(fixes)
 
 
 def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
@@ -510,6 +526,14 @@ def test_a_stoppable_connection_answers_as_its_own_does():
     stoppable.close()  # again: nothing
 
 
+def test_the_thread_of_a_closed_connection_is_over():
+    """Else a caller that looks right after finds DuckDB still there, now and then."""
+    before = query_threads()
+    for _ in range(500):  # a thread that nobody waits for is seen in some of them
+        Stoppable(Answers()).close()
+        assert query_threads() == before
+
+
 @contextlib.contextmanager
 def threads_end_slowly(until: threading.Event) -> Iterator[None]:
     """A thread that begins in the block is held when its work is done, until `until` is set or
@@ -669,7 +693,55 @@ def test_no_allowed_folder_and_no_file_are_empty_lists(tmp_path):
     assert "SET allowed_directories = []" in got and "SET allowed_paths = []" in got
 
 
+def test_no_temp_folder_is_no_spill_file_and_no_home():
+    """What a DuckDB that may write no file is given: with none of these set, it would spill
+    beside the user's work and read their own folders."""
+    got = sandbox_statements([], None)
+    for setting in ("temp_directory", "secret_directory", "home_directory"):
+        assert f"SET {setting} = ''" in got
+    assert got[-2:] == sandbox_statements([], Path("/t"))[-2:]  # and locked in as ever
+
+
 def test_ident_and_literal_quote_a_name_and_text_doubling_their_quote():
     """The one quoting of each: dsl, the rule engine and dataset's DuckDB all use them."""
     assert ident('my "col"') == '"my ""col"""'
     assert literal("O'Brien's") == "'O''Brien''s'"
+
+
+LEFT_OPEN = """
+from toft.core.sql import Stoppable
+
+class Answers:
+    def execute(self, sql):
+        return self
+
+    def fetchone(self):
+        return 1
+
+    def interrupt(self):
+        pass
+
+    def close(self):
+        print("closed", flush=True)
+
+def rows(con):
+    try:
+        while True:
+            yield con.execute("SELECT 1").fetchone()
+    finally:
+        print("left", con.fetchone(), flush=True)
+        con.close()
+
+held = rows(Stoppable(Answers()))
+print("read", next(held), flush=True)
+"""
+
+
+def test_a_script_that_ends_with_a_query_left_open_ends():
+    """Python has stopped the connection's thread by the time it drops the query, so what ends
+    one is done where it is asked for: nothing would ever answer it."""
+    done = subprocess.run(
+        [sys.executable, "-c", LEFT_OPEN], capture_output=True, text=True, timeout=60
+    )
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout.split("\n")[:3] == ["read 1", "left 1", "closed"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import inspect
 import json
 import math
 import re
@@ -173,6 +174,28 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
             )
         )
     return out
+
+
+def parameters(
+    fields: Iterable[FieldInfo], kind: Any = inspect.Parameter.KEYWORD_ONLY
+) -> list[inspect.Parameter]:
+    """`fields` as the parameters of a method made from them, each with its type and default:
+    a facade's method, or a pipeline's step."""
+    empty = inspect.Parameter.empty
+    return [
+        inspect.Parameter(
+            f.name, kind, default=empty if f.required else f.default, annotation=f.type
+        )
+        for f in fields
+    ]
+
+
+def help_lines(fields: Iterable[FieldInfo]) -> list[str]:
+    """A line for each of `fields`, for the docstring of a method made from them."""
+    return [
+        f"    {f.name}: {f.help or '-'}" + ("" if f.required else f" (default: {f.default!r})")
+        for f in fields
+    ]
 
 
 @functools.cache

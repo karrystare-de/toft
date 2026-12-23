@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -485,6 +486,16 @@ class Verdict:
         if data["detail"] is None:  # the shape of every other verdict stays as it was
             del data["detail"]
         return data
+
+
+# `Verdict.to_dict`'s columns and their types, as a table of verdicts declares them; `sample`
+# holds rows, which make no column
+VERDICT_COLUMNS: Mapping[str, type] = MappingProxyType(
+    {
+        "rule": str, "type": str, "name": str, "level": str, "passed": bool,
+        "violations": int, "detail": str,
+    }
+)  # fmt: skip
 
 
 def label(place: int, rule: Mapping[str, Any]) -> str:

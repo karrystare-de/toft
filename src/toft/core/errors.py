@@ -68,7 +68,9 @@ def did_you_mean(name: str, names: Iterable[str]) -> str:
 
 def with_names(what: str, name: str, names: Iterable[str], kind: str = "Names") -> str:
     """`what`, then the closest of `names` to `name`, then every one of them under `kind`:
-    `s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions.`"""
+    `s has no 'dmeo'. Did you mean `demo`? Command groups: demo, sessions.` With no names there
+    is `what` alone."""
     names = sorted(names)
     near = did_you_mean(name, names)
-    return " ".join(part for part in (what, near, f"{kind}: {', '.join(names)}.") if part)
+    every = f"{kind}: {', '.join(names)}." if names else ""
+    return " ".join(part for part in (what, near, every) if part)

@@ -7,16 +7,21 @@ name it. Which args are expressions, and which columns come out, are the op's to
 a document's expressions are read before anything runs.
 
 It says how its steps run as well: an SQL op writes the SELECT that makes the step's rows
-(`select`), and a source or a write names the operation that brings them in or takes them out
-(`call`). `child_call` adds what every source or write is told, and `toft_pipeline.runner` does
-the rest, so an op never sees a row, a file or a path.
+(`select`), a check gives the rules its input is tested against (`check`), and a source or a
+write names the operation that brings rows in or takes them out (`call`). `child_call` adds what
+every source or write is told, and `toft_pipeline.runner` does the rest, so an op never sees a
+row, a file or a path.
+
+`OPS` is all there is to an op: its method on a pipeline and on a handle
+(`toft_pipeline.builder`), and its direct function (`toft_pipeline.direct`), are made from it.
 
 Light: main reads a document with it, with no driver."""
 
 from __future__ import annotations
 
+import keyword
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -38,6 +43,14 @@ NAME = re.compile(NAME_RULE)
 OVERRIDES = frozenset({"allow_classification"})
 CREDENTIALS = frozenset({"password", "dsn", "connection"})
 BANNED_ARGS = OVERRIDES | CREDENTIALS
+
+# What a pipeline, a handle and `toft.pipeline` call their own: an op of one of these names could
+# not be a method there (`toft_pipeline.builder`). `id` names a step, so no arg is called so.
+OWN_NAMES = frozenset(
+    {"description", "document", "dry_run", "id", "load", "name", "of_revision", "pipeline"}
+    | {"run", "runtime", "save", "vars"}
+)
+STEP_ID = "id"
 
 # The columns a step's output has; None when they are known only once it runs.
 type Columns = frozenset[str] | None
@@ -73,6 +86,15 @@ class Call:
 
 
 @dataclass(frozen=True)
+class Check:
+    """What a check step tests its input against: rules, as `toft.core.rules.load_rules` gives
+    them, and how many of the rows that break each it shows."""
+
+    rules: Sequence[Mapping[str, Any]]
+    sample: int = 0
+
+
+@dataclass(frozen=True)
 class StepFile:
     """A step's rows, as an operation of another step is told of them: their file's name in the
     run's temp scope, their level, and what that level came in with."""
@@ -95,9 +117,9 @@ class Op:
     without reading a row; an op without it has columns known only once it runs.
     `expressions` names the args that hold toft's expression language: one text, a list of
     them, or a mapping of a name to each. `sql` names the arg that holds SQL text, which a
-    saved pipeline is shown with by its sha256. `select` is how an SQL op's step runs, and
-    `call` how a source's or a write's does; a pipeline with an op that has neither can be
-    saved, and not run (STEP_NOT_RUNNABLE)."""
+    saved pipeline is shown with by its sha256. `select` is how an SQL op's step runs, `check`
+    how a check's does, and `call` how a source's or a write's does; a pipeline with an op that
+    has none can be saved, and not run (STEP_NOT_RUNNABLE)."""
 
     name: str
     kind: OpKind
@@ -108,6 +130,7 @@ class Op:
     expressions: tuple[str, ...] = ()
     sql: str | None = None
     select: Select | None = None
+    check: Callable[[Any], Check] | None = None
     call: Callable[[Any], Call] | None = None
 
 
@@ -143,7 +166,11 @@ def child_call(
     return Call(call.operation, {**call.params, **given})
 
 
-_RUN_BY = {"select": (OpKind.SQL,), "call": (OpKind.SOURCE, OpKind.WRITE)}
+_RUN_BY = {
+    "select": (OpKind.SQL,),
+    "check": (OpKind.CHECK,),
+    "call": (OpKind.SOURCE, OpKind.WRITE),
+}
 
 OPS: dict[str, Op] = {}
 
@@ -153,6 +180,12 @@ def register(op: Op) -> Op:
     document could name or fill in is INVALID_OP."""
     if not NAME.fullmatch(op.name):
         raise _invalid("an op's name breaks the name rule", f"Name it by {NAME_RULE}.")
+    if op.name in OWN_NAMES or keyword.iskeyword(op.name):
+        raise _invalid(
+            f"the op `{op.name}` has a name that a pipeline or Python keeps for itself",
+            f"It is a method of a pipeline: call it none of {', '.join(sorted(OWN_NAMES))}, and "
+            "no Python keyword.",
+        )
     if op.name in OPS:
         raise HandlerError(
             ErrorCategory.INTERNAL,
@@ -185,6 +218,11 @@ def register(op: Op) -> Op:
                 f"the op `{op.name}` has no arg `{name}`, which its `{what}` names",
                 did_you_mean(name, fields) or f"Name args of the op in `{what}`.",
             )
+    if STEP_ID in fields:
+        raise _invalid(
+            f"the op `{op.name}` declares the arg `{STEP_ID}`, which names the step itself",
+            "Give the arg another name.",
+        )
     banned = [name for name in _declared(op.args) if name.casefold() in BANNED_ARGS]
     if banned:
         raise _invalid(
@@ -201,7 +239,7 @@ def _refuse_other_way_to_run(op: Op) -> None:
         if getattr(op, name) is not None and op.kind not in kinds:
             raise _invalid(
                 f"the op `{op.name}` is a {op.kind}, which has no `{name}`",
-                "An SQL op has `select`; a source or a write has `call`.",
+                "An SQL op has `select`, a check has `check`, and a source or a write `call`.",
             )
 
 

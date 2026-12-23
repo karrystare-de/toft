@@ -86,3 +86,20 @@ a failed run keeps nothing.
     ("Classification, sources and limits"), and its signature of `pipeline.run` has no such
     param. Settle which holds. If the param comes, the hint of `CLASSIFICATION_BLOCKED` in a run
     (`toft_pipeline.report`) names it: it says now that a lake of that level is the way.
+- 2026-12-23, from ticket 84's review:
+  - **A dry run takes no variables.** `p.dry_run(rows=None)` has no way to give one, so in a
+    pipeline with a null variable every comparison with it is null, and a filter on it keeps 0
+    rows, always. Let a dry run take values (`p.dry_run(rows=100, vars={"since": ...})`, and on
+    the command line), or warn that a null variable was not given. A real run that is not given
+    one goes the same way, and writes what is left: settle that here too.
+  - **What `p.run()` sends** is a name and a revision (`Pipeline._what_runs`). When the pipeline
+    was renamed since and another one took its name, that one's revision of this number would run.
+    Have `pipeline.save` and `pipeline.load` give the id (and the sha256) and `pipeline.run` take
+    it, and refuse a name that is another pipeline's now.
+  - **An unknown variable** is refused by `p.run(sinse=...)`, with the closest one. Refuse it in
+    the operation too: a script, a session and the command line reach that directly, and a name
+    dropped in silence is a run with the wrong rows.
+  - **What `toft.pipeline` needs of the operations** is `toft_pipeline.builder.Operations`:
+    `save(document=)` gives `rev`, `load(name=, rev=)` gives `document` and `rev`, and `run` takes
+    `document` or `name` and `rev`, with `vars`, `dry_run` and `rows`. `tables = report.TABLES`
+    on `run` is what shows a dry run's steps as a table.

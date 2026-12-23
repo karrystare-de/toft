@@ -191,7 +191,9 @@ gets (`dataset.write`).
 
 A plugin may wrap its command group's facade (`ModuleSpec.facade`, a callable given the
 generic facade): `toft_dataset.facade.DatasetFacade` adds `s.dataset["alias.table"]`. The
-wrapper is light, like the rest of the facade.
+wrapper is light, like the rest of the facade. One that works by itself, with no operation, takes
+the module's config from the generic facade (`module_config`), as `toft_pipeline.facade` does for
+its direct functions.
 
 **A value is the plugin's own data.** A runtime operation returns its rows as the call's
 value, an Arrow table the worker writes as a file in the call's temp scope. toft scrubs every

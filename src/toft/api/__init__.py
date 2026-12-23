@@ -8,12 +8,13 @@ from __future__ import annotations
 import inspect
 import keyword
 import sys
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
 from toft.api.rows import (
+    Columns,
     Item,
     Previewed,
     Rows,
@@ -27,12 +28,14 @@ from toft.api.rows import (
 )
 from toft.contracts import ExecutionResult
 from toft.core.errors import HandlerError, with_names
-from toft.core.params import describe
+from toft.core.params import describe, help_lines, parameters
 from toft.dispatch import OperationInfo, Returns, moved_hint
 from toft.dispatch.fetch import WRITE_TO
 
 if TYPE_CHECKING:
     import pyarrow
+
+    from toft.core.config import ModuleConfig
 
 __all__ = [
     "Cursor",
@@ -129,22 +132,10 @@ def facade_method(info: OperationInfo, run: Run) -> Callable[..., Any]:
     def method(**params: Any) -> Any:
         return run(operation, **params)
 
-    keyword = inspect.Parameter.KEYWORD_ONLY
-    signature = [
-        inspect.Parameter(
-            f.name,
-            keyword,
-            default=inspect.Parameter.empty if f.required else f.default,
-            annotation=f.type,
-        )
-        for f in fields
-    ]
-    lines = [
-        f"    {f.name}: {f.help or '-'}" + ("" if f.required else f" (default: {f.default!r})")
-        for f in fields
-    ]
+    signature, lines = parameters(fields), help_lines(fields)
     if info.value_required:
-        signature.append(inspect.Parameter("value", keyword, annotation=Any))
+        only = inspect.Parameter.KEYWORD_ONLY
+        signature.append(inspect.Parameter("value", only, annotation=Any))
         lines.append("    value: The data it takes (a pyarrow.Table for a write).")
     method.__name__ = method.__qualname__ = method_name(operation)
     writes = info.returns is Returns.VALUE and any(f.name == WRITE_TO for f in fields)
@@ -210,9 +201,19 @@ class LateMethod:
 class Facade:
     """The operations of one command group, as methods: `s.sessions.list()`. A method runs its
     operation through the session: it returns `Item` or `Rows`, raises `OperationError` (code,
-    message, hint) when the call failed, and warns about each of its warnings."""
+    message, hint) when the call failed, and warns about each of its warnings.
 
-    def __init__(self, group: str, ops: Iterable[OperationInfo], run: Run) -> None:
+    `module_config` is the module's config in this session, for what a module's own face
+    (`ModuleSpec.facade`) does itself, with no operation."""
+
+    def __init__(
+        self,
+        group: str,
+        ops: Iterable[OperationInfo],
+        run: Run,
+        module_config: ModuleConfig | None = None,
+    ) -> None:
+        self.module_config = module_config
         methods = {
             method_name(o.name): LateMethod(o, run) if o.late else facade_method(o, run)
             for o in ops
@@ -224,7 +225,16 @@ class Facade:
     def __dir__(self) -> list[str]:
         return list(self._names)
 
+    def as_rows(self, records: Sequence[Mapping[str, Any]], columns: Columns | None = None) -> Rows:
+        """Records a module's own face made with no operation, as an operation's are given."""
+        return Rows(records, columns=columns)
+
     def __getattr__(self, name: str) -> Any:
+        return self.other(name)
+
+    def other(self, name: str, more: Iterable[str] = ()) -> Any:
+        """What `name`, which is no operation here, is: a module of toft's, or an AttributeError
+        that says what it may have meant. `more` are the names a module's own face adds."""
         group = self.__dict__.get("_group")
         # `import toft.sessions.catalog as m` reaches the module through `toft.sessions`,
         # which is this facade while a session is open
@@ -238,7 +248,9 @@ class Facade:
         if f"{name}_" in names:
             raise AttributeError(f"`{name}` is a Python keyword: call {group}.{name}_()")
         what = f"{group} has no operation {name!r}."
-        raise AttributeError(with_names(what, name, names, "Operations"))
+        more = set(more)
+        every = "Names" if more else "Operations"
+        raise AttributeError(with_names(what, name, more.union(names), every))
 
     def __repr__(self) -> str:
         lines = [f"{self._group}:"]
