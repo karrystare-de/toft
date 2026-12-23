@@ -77,12 +77,20 @@ class SavedQueries:
     # -- changes -----------------------------------------------------------------------------
 
     def save(
-        self, name: str, sql: str, engine: str, description: str | None, most: int
+        self,
+        name: str,
+        sql: str,
+        engine: str,
+        description: str | None,
+        most: int,
+        after: int | None = None,
     ) -> tuple[LevelName, Saved]:
         """Keep `sql` as a revision of the query `name`, the latest from now on: a new one
         unless the query has kept that very text before. The first of a name makes the query
         and its artifact, for `engine`, which every later text of it is for too. An earlier
-        revision whose file is damaged gets it back, and the latest one stays."""
+        revision whose file is damaged gets it back, and the latest one stays. `after`: the
+        revision the text was made from (0: none, a new query): QUERY_CHANGED, or QUERY_EXISTS,
+        when another one is the latest by now."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
         text = kept_text(sql, engine, most)
@@ -91,7 +99,7 @@ class SavedQueries:
         with QueryCatalog.for_tenant(self.tenant) as catalog:
             saving = Saving(
                 self.named, catalog, files,
-                name=named, engine=engine, text=text, description=description,
+                name=named, engine=engine, text=text, description=description, after=after,
             )  # fmt: skip
             saved = saving.run()
             lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
@@ -168,7 +176,11 @@ class SavedQueries:
         """The level's SQL files; None when it has none yet, or its scope is gone."""
         scope = PREFIX + SCOPE if personal else SCOPE
         try:
-            return SqlFiles(self.context.dispatch("storage.path", scope=scope, write=write).value)
+            if write:
+                found = self.context.dispatch("storage.path", scope=scope, write=True)
+            else:  # which leaves no run where the call itself leaves none
+                found = self.context.dispatch("storage.read_path", scope=scope)
+            return SqlFiles(found.value)
         except HandlerError as exc:
             if write or exc.code != "SCOPE_NOT_FOUND":
                 raise

@@ -36,6 +36,7 @@ from toft_query.params import (
     FetchManyParams,
     FetchOneParams,
     FetchParams,
+    ListParams,
     RenameParams,
     SaveParams,
     SearchParams,
@@ -78,7 +79,7 @@ class Save(QueryHandler):
         if sql is None:
             assert p.file is not None  # the params take one of the two
             sql = sql_in(p.file, most)
-        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most)
+        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most, p.after)
         report = {
             "name": name.name,
             "id": saved.id,
@@ -101,6 +102,7 @@ class Show(QueryHandler):
 
     name = "query.show"
     params_cls = ShowParams
+    reads_only = True
     history_keys = ("name", "engine", "rev", "latest", "sha256")
 
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
@@ -171,12 +173,14 @@ class List(QueryHandler):
     """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME)."""
 
     name = "query.list"
+    params_cls = ListParams
     reads_only = True
     tables = {"queries": LINE}
 
-    def on_handle(self, request: Request) -> Outcome:
+    def on_handle(self, request: Request[ListParams]) -> Outcome:
         warnings: list[Issue] = []
-        rows = [one.line for level in levels(self.saved, warnings) for one in level.queries]
+        wide = request.params.wide
+        rows = [one.told(wide) for level in levels(self.saved, warnings) for one in level.queries]
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 
@@ -201,7 +205,7 @@ class Search(QueryHandler):
         rows: list[Report] = []
         for level in levels(self.saved, warnings):
             hits = found(level, words, p.limit - len(rows))
-            rows += [{**hit.query.line, "snippet": hit.snippet} for hit in hits]
+            rows += [{**hit.query.told(p.wide), "snippet": hit.snippet} for hit in hits]
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 
@@ -211,6 +215,7 @@ class Diff(QueryHandler):
 
     name = "query.diff"
     params_cls = DiffParams
+    reads_only = True
     history_keys = ("name", "a", "b", "added", "removed")  # never the SQL
 
     def on_handle(self, request: Request[DiffParams]) -> Outcome:
@@ -255,7 +260,7 @@ class QueryFetch(QueryHandler):
     """Base of the fetch verbs: the db call a saved query is."""
 
     params_cls = FetchParams
-    history_keys = ("query", "rev", "engine")
+    history_keys = ("query", "id", "rev", "engine")
     operation: ClassVar[str]  # db's verb
     verb: ClassVar[type[FetchOne] | type[FetchMany] | type[FetchAll]]
 
@@ -298,6 +303,7 @@ class QueryFetch(QueryHandler):
         """What a fetch's report says of the query it ran."""
         return {
             "query": at.artifact.name.shown,
+            "id": at.artifact.id,  # a rename leaves it, so `runs.latest` finds the query's runs
             "rev": at.revision.rev,
             "engine": at.query.engine,
         }
@@ -431,7 +437,8 @@ def told(name: LevelName, saved: Saved) -> Iterator[Issue]:
 
 
 def revision_line(row: RevisionRow) -> Report:
-    return {"rev": row.rev, "saved_at": row.saved_at, "bytes": row.bytes, "sha256": row.sha256}
+    line = {"rev": row.rev, "saved_at": row.saved_at, "bytes": row.bytes, "sha256": row.sha256}
+    return {**line, **vars(row.change)}
 
 
 def refuse_uncopied(name: LevelName, request: Request) -> None:

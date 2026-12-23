@@ -38,10 +38,13 @@ CASES: dict[str, dict[str, Any] | str] = {
     "docs.settings": {},
     "docs.show": {"doc": "{document}"},
     "docs.versions": {"doc": "{document}"},
-    "query.list": {},
-    "query.search": {"text": "raw"},
+    "query.diff": {"name": "orders", "a": 1, "b": 1},
+    "query.list": {"wide": True},
+    "query.search": {"text": "raw", "wide": True},
+    "query.show": {"name": "orders"},
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
+    "runs.latest": {"operations": ["query.save"], "key": "id"},
     "runs.list": {"all": True, "wide": True},
     "runs.log": {"run_id": "{job}"},
     "runs.preset_show": {"name": "raw"},
@@ -52,9 +55,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "sessions.running_job": "a child of runs.show and runs.log",
     "storage.browse": {"scope": "raw"},
     "storage.list": {},
+    "storage.read_path": "a child of query.show and query.diff",
     "storage.show": {"scope": "raw", "size": True},
     "storage.trash_list": {},
     "toolkit.list": {"kind": "utility", "ready": True},
+    "vault.list": {},
 }
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 

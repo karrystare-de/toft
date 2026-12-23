@@ -119,6 +119,8 @@ MIGRATIONS = (
     CREATE INDEX runs_told_apart ON runs (parent_run_id, status, module, environment,
         runtime, opened_by, pid, process_started, finished_at, started_at)
     """,
+    # an operation's runs, the newest first (`runs.latest`)
+    "CREATE INDEX runs_by_operation ON runs (operation, id)",
 )
 
 

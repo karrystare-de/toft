@@ -29,6 +29,7 @@ from tornado.httpserver import HTTPServer
 from tornado.web import Application, RequestHandler, stream_request_body
 
 from toft import __version__
+from toft.console.cursors import Cursors, OpenIn
 from toft.console.doctors import Doctors
 from toft.console.guard import HERE, Guard, Refusal
 from toft.console.levels import Levels, LevelSession, OpenCommands, OpenSession, bug
@@ -100,6 +101,7 @@ class Console:
         open_session: OpenSession,
         open_reader: OpenSession,
         open_passing: OpenSession,
+        open_in: OpenIn,
         open_commands: OpenCommands,
         pages: Pages,
         selected: str | None = None,
@@ -115,6 +117,7 @@ class Console:
         self.toft = toft  # what a command line starts with, as the owner types it
         self.levels = Levels(open_session, open_reader, open_commands, busy_s=limits.busy_s)
         self.starts = Starts(open_session)
+        self.cursors = Cursors(open_in)
         self.sizes = Sizes(open_reader)
         self.doctors = Doctors(open_passing, open_commands)
         self.environment = environment  # what every session of it was given, else None
@@ -184,7 +187,7 @@ class Console:
         """Close the socket and every session: `serve` does as it ends."""
         self._socket.close()
         by = time.monotonic() + self.limits.close_s
-        beside = (self.starts, self.sizes, self.doctors)
+        beside = (self.cursors, self.starts, self.sizes, self.doctors)
         for one in beside:
             one.stop()
         self.levels.close(self.limits.close_s)
@@ -193,7 +196,13 @@ class Console:
 
     def place(self, level: str) -> Place:
         return Place(
-            level, self._open_reader, self.starts, self.sizes, self.doctors, self.environment
+            level,
+            self._open_reader,
+            self.starts,
+            self.cursors,
+            self.sizes,
+            self.doctors,
+            self.environment,
         )
 
 
@@ -390,12 +399,14 @@ class _Handler(RequestHandler):
         given = self._query() if route.method == "GET" else self._fields()
         _refuse_unknown(given, route.takes)
 
-        def work(session: LevelSession) -> dict[str, Any]:
+        def work(session: LevelSession | None) -> dict[str, Any]:
             kind = Asked if route.method == "GET" else Action
             asked = kind(session, named, given, self.console.place(level))
             report = route.answer(asked)
             return {**report, "warnings": [_shown(w) for w in asked.warnings]}
 
+        if route.beside:
+            return work(None)
         levels = self.console.levels
         return await (levels.ask if route.opens else levels.look)(level, work)
 

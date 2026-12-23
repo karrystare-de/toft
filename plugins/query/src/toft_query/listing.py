@@ -18,7 +18,7 @@ from toft.contracts import Issue
 from toft.core.personal import read_levels
 from toft.core.search import without_accents
 from toft.dispatch.named import NamedArtifact
-from toft_query.catalog import QueryCatalog, QueryRow
+from toft_query.catalog import NO_CHANGE, Change, QueryCatalog, QueryRow
 from toft_query.saved import UPGRADE, SavedQueries, unfinished
 
 # a query as list and search give it: its columns and their types
@@ -42,6 +42,7 @@ class Listed:
     artifact: NamedArtifact
     query: QueryRow | None
     updated: str | None
+    change: Change = NO_CHANGE
 
     @property
     def line(self) -> dict[str, Any]:
@@ -55,6 +56,10 @@ class Listed:
             "updated": self.updated,
             "id": one.shown_id,
         }
+
+    def told(self, wide: bool) -> dict[str, Any]:
+        """Its line, with what its last change was when the list is a `wide` one."""
+        return {**self.line, **vars(self.change)} if wide else self.line
 
     @cached_property
     def name_key(self) -> str:
@@ -94,7 +99,7 @@ def levels(saved: SavedQueries, warnings: list[Issue]) -> Iterator[Level]:
         artifacts, left_out = saved.named.every(personal=level.personal)
         warnings.extend(left_out)
         rows = level.catalog.every() if level.catalog is not None else {}
-        queries = [Listed(one, *rows.get(one.id, (None, None))) for one in artifacts]
+        queries = [Listed(one, *rows.get(one.id, (None, None, NO_CHANGE))) for one in artifacts]
         queries.sort(key=lambda q: q.artifact.name.name)
         warnings.extend(unfinished(q.artifact) for q in queries if q.query is None)
         yield Level(queries, level.catalog)

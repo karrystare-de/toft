@@ -290,6 +290,7 @@ def start() -> Iterator[Callable[..., Setup]]:
                 open_session=open_session or open_fake,
                 open_reader=fields.pop("open_reader", open_session or open_fake),
                 open_passing=fields.pop("open_passing", open_session or open_fake),
+                open_in=fields.pop("open_in", lambda level, _: open_fake(level)),
                 open_commands=lambda: commands,
                 pages=fields.pop("pages", PAGES),
                 limits=limits or Limits(),
@@ -323,6 +324,9 @@ def over_own_sessions(
         open_session=open_session,
         open_reader=lambda level: reader(level, None),
         open_passing=lambda level: passing(level, None),
+        open_in=fields.pop(
+            "open_in", lambda level, other: Session(level, other, opened_by="console")
+        ),
         open_commands=TenantCommands,
         pages=PAGES,
         **fields,
