@@ -4542,8 +4542,10 @@ The dataset doctor and `inspect_tables` (ruling A8b: `toft doctor` stays cheap a
 - **Report and history.** `{lakes: [{lake, scope, tables, opened, issues}], repaired,
   not_opened, notes?}`; findings are warnings; metrics `lakes`, `tables`, `issues` (and
   `repaired`). The doctor keeps no history keys (its report names tables);
-  `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` names the table and the
-  exception's type, never deltalake's message (it can hold paths and values).
+  `inspect_tables` keeps `lake`, `tables`, `opened`. `BAD_TABLE` has the message
+  and the hint of a read of the table (`TABLE_UNREADABLE`, or `TABLE_NOT_FOUND` for a log with no
+  version), never deltalake's (it can hold paths and values); each data file is looked for, and
+  none opened.
 - **A narrowed run.** `lake=ALIAS` (`LAKE_NOT_FOUND` with did-you-mean otherwise) checks that
   lake's folder and keeps the catalog and artifact findings of its scope id; a finding of a
   lake that is gone shows only in a run of every lake.

@@ -5,10 +5,12 @@ tried in every one of them, on one table (the fixture `one_file`)."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -114,20 +116,47 @@ def denied(path: Path, rights: str = "(RD)") -> Undo:
         mode = path.stat().st_mode
         path.chmod(0)
         return lambda: path.chmod(mode)
+    if path.is_dir() and _lists_every_folder():
+        pytest.skip("this user may list every folder, as an administrator's backup may")
+    undo = _deny(path, rights)
+    try:
+        with pytest.raises(PermissionError):
+            os.listdir(path) if path.is_dir() else path.open("rb").close()
+    except BaseException:
+        undo()
+        raise
+    return undo
 
+
+def unwritable(folder: Path) -> Undo:
+    """`folder`, which this user may read and make no file in."""
+    if sys.platform != "win32":
+        mode = folder.stat().st_mode
+        folder.chmod(0o555)
+        return lambda: folder.chmod(mode)
+    return _deny(folder, "(WD,AD)")
+
+
+def _deny(path: Path, rights: str) -> Callable[[], None]:
     def icacls(*args: str) -> None:
         subprocess.run(["icacls", str(path), *args], check=True, capture_output=True)
 
-    def undo() -> None:
-        icacls("/remove:d", "*S-1-1-0")
-
     icacls("/deny", f"*S-1-1-0:{rights}")
-    if path.is_dir():
-        with contextlib.suppress(PermissionError):
-            os.listdir(path)
+    return lambda: icacls("/remove:d", "*S-1-1-0")
+
+
+@functools.cache
+def _lists_every_folder() -> bool:
+    """Whether Windows lets this user list a folder that says no, tried on one made for it."""
+    with tempfile.TemporaryDirectory() as folder:
+        undo = _deny(Path(folder), "(RD)")
+        try:
+            os.listdir(folder)
+        except PermissionError:
+            return False
+        finally:
             undo()
-            pytest.skip("this user may list every folder, as an administrator's backup may")
-    return undo
+    return True
 
 
 def table_denied(folder: Path) -> Undo:
@@ -268,3 +297,15 @@ def ended(s: Session, first: Any) -> Any:
 def nothing_left(s: Session) -> bool:
     """Whether no temp scope is, of the session's or of a call's."""
     return not [p for p in toft_home().rglob("temp/scopes/*/*") if p.is_file()]
+
+
+def before(patch: pytest.MonkeyPatch, method: str, act: Callable[[], Any]) -> None:
+    """Run `act` once, right before the next call of this method of sales.t as deltalake has it."""
+    real, waiting = getattr(deltalake.DeltaTable, method), [act]
+
+    def acting(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if waiting and self.table_uri.rstrip("/\\").endswith("t"):
+            waiting.pop()()
+        return real(self, *args, **kwargs)
+
+    patch.setattr(deltalake.DeltaTable, method, acting)

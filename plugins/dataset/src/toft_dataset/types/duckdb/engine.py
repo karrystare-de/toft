@@ -30,7 +30,7 @@ from toft.core.sql import ident, single_select, sql_error
 from toft_dataset.refs import Located, TableRef, VisibleLake, listed, scan
 from toft_dataset.rulesets import rule_cannot_run
 from toft_dataset.types import IN_MAIN_OR_A_RUNTIME, Needed
-from toft_dataset.types.delta import tables
+from toft_dataset.types.delta import damage, tables
 from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
 if TYPE_CHECKING:
@@ -410,7 +410,7 @@ class Query:
         says nothing of the kind."""
         named = _SCAN_OF.search(str(exc))
         read = self._made.get(named[1]) if named else None
-        return None if read is None else read.why_unread(exc)
+        return None if read is None else damage.why_unread(read.found, read.table, exc)
 
     def _views(self, con: Lake) -> list[TableRef]:
         """Each readable table as a view "<alias>"."<table>", by alias then table. A table
@@ -467,7 +467,7 @@ def _skipped(ref: TableRef, exc: BaseException) -> Issue:
     return Issue(
         "TABLE_SKIPPED",
         f"{ref.name} cannot be read, so the query cannot see it ({why})",
-        f"The other tables were queried. See what is wrong with: toft dataset show {ref.name}",
+        f"The other tables were queried. See what is wrong with: toft dataset fetch-one {ref.name}",
     )
 
 

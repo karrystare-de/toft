@@ -53,6 +53,8 @@ GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
 GROUP_BYTES = 64 * 2**20  # about the most of it, of rows of up to `WIDE_ROW` bytes
 WIDE_ROW = 1024
 RULE_BROKEN = "failed validation check"  # in deltalake's text for a CHECK some row breaks
+# in its text for a file or a folder that could not be made, whatever the error's type
+NO_FILE_MADE = ("LocalFileSystem error", "Could not create local directory")
 # for the error of a write that was beaten to its commit (only an append's files are known)
 FILES_LEFT = (
     " What it had written stays in the table's folder, in files no version names, as they can't "
@@ -109,6 +111,14 @@ def newest_version(found: Located) -> int:
     return commits.newest(found.path)
 
 
+def refuse_unlisted_log(found: Located) -> None:
+    """TABLE_UNREADABLE when the folder of the table's log is held open or may not be read."""
+    try:
+        commits.newest(found.path)
+    except OSError as exc:
+        raise damage.why_unopened(found, exc) from None
+
+
 def has_version(found: Located) -> bool:
     """Whether the table is there with a version to read. A log with none in it is there, and
     the next write makes the table."""
@@ -120,15 +130,15 @@ def version_made_by(found: Located, run_id: str, *, after: int) -> int | None:
     return commits.made_by(found.path, run_id, after=after)
 
 
-def unopened(path: ScopedPath) -> str | None:
-    """None when deltalake opens the table in `path` (its log read to the newest version);
-    otherwise the type of what it raised, for `dataset.doctor --deep` (BAD_TABLE). Only the
-    type: deltalake's message can hold paths and values."""
-    dl = deltalake()
+def unreadable(found: Located) -> HandlerError | None:
+    """What a read of the table would fail with before it opens a data file (`open_whole`), for
+    `dataset.doctor --deep`; None when nothing is wrong with it so far."""
     try:
-        dl.DeltaTable(_read_form(path))
+        open_whole(found)
+    except HandlerError as exc:
+        return exc
     except Exception as exc:  # a boundary: whatever it raised is the finding, by its type
-        return type(exc).__name__
+        return damage.why_unopened(found, exc)
     return None
 
 
@@ -210,10 +220,6 @@ class Whole:
     @property
     def version(self) -> int:
         return self.table.version()
-
-    def why_unread(self, exc: BaseException) -> HandlerError:
-        """The error for a read of it that `exc` ended."""
-        return damage.why_unread(self.found, self.table, exc)
 
 
 def open_whole(found: Located) -> Whole:
@@ -355,8 +361,12 @@ def _told(read: Whole, batches: Iterator[pa.RecordBatch]) -> Iterator[pa.RecordB
         yield from batches
         return
     except (OSError, pa.ArrowException) as exc:
-        failed = read.why_unread(exc)
-    raise failed  # out here, or it would keep the read's own error, and with it the open files
+        ended: BaseException = exc
+    # out here, or the error would keep the read's own: the files that one holds open, and their
+    # paths, which hold values
+    failed = damage.why_unread(read.found, read.table, ended)
+    del ended
+    raise failed
 
 
 def _batches(dataset: pads.FileSystemDataset, size: int) -> Iterator[pa.RecordBatch]:
@@ -441,11 +451,11 @@ def _told_by(commit: Mapping[str, Any]) -> dict[str, Any]:
     counts = commit.get("operationMetrics")
     counts = counts if isinstance(counts, Mapping) else {}
     rows = str(counts.get("num_added_rows", counts.get("num_source_rows")))
-    run_id = commit.get(RUN_ID_KEY)
+    operation, run_id = commit.get("operation"), commit.get(RUN_ID_KEY)
     return {
         "version": int(commit["version"]),
         "at": _moment(commit.get("timestamp")),
-        "operation": str(commit.get("operation")),
+        "operation": None if operation is None else str(operation),
         "rows": int(rows) if rows.isascii() and rows.isdigit() else None,
         "run_id": None if run_id is None else str(run_id),
     }
@@ -826,24 +836,32 @@ def _why_not(
             "changed or taken away. Append the rows, or merge only rows whose keys are new, or "
             "have that tool turn the property off: no version was made."
         )
+    elif merging and (damaged := _damage(found)) is not None:
+        return damaged
+    elif isinstance(exc, OSError) or any(words in str(exc) for words in NO_FILE_MADE):
+        why = ": the lake's folder did not take its files"
+        hint = (
+            "No version was made. Look for a full disk, a folder you may not write in, or a file "
+            "with the name of a folder in the table's (toft storage show "
+            f"{found.scope} gives the lake's). Then run it again."
+        )
     elif merging:
-        try:
-            refuse_damaged_files(open_whole(found))
-        except HandlerError as damaged:
-            return damaged
         hint = (
             "The table is as it was. Run the merge again; if it fails again, report it with the "
             "run id."
         )
-    elif isinstance(exc, OSError):  # deltalake's, whose only words of it are in its text
-        hint = (
-            "No version was made. The lake's folder did not take the files: look for a full "
-            "disk, a folder you may not write in, or a file with the name of a folder in the "
-            f"table's (toft storage show {found.scope} gives the lake's). Then run it again."
-        )
     return HandlerError(
         ErrorCategory.EXTERNAL, "TABLE_NOT_WRITTEN", f"{name} was not written{why}", hint
     )
+
+
+def _damage(found: Located) -> HandlerError | None:
+    """What is wrong with the table when a row of it can't be read."""
+    try:
+        refuse_damaged_files(open_whole(found))
+    except HandlerError as damaged:
+        return damaged
+    return None
 
 
 def _appends_only(found: Located) -> bool:

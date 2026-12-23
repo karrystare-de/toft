@@ -4,7 +4,7 @@ the table it had opened, and leaves nothing behind."""
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 
 import deltalake
@@ -17,7 +17,18 @@ from toft.testing import act_before
 from toft_dataset.types.delta import tables
 
 from .conftest import contract, drop, error, lake_folder, ok, rows, shown, with_ids, write
-from .damage import FILES, MISSING, READS, READS_ALL, ended, files, merge, nothing_left, says
+from .damage import (
+    FILES,
+    MISSING,
+    READS,
+    READS_ALL,
+    before,
+    ended,
+    files,
+    merge,
+    nothing_left,
+    says,
+)
 
 # (a read into a table comes to it twice, and an older version is none of a table that is new)
 BEGUN = {name: read for name, read in READS.items() if name not in ("merge", "fetch @N")}
@@ -41,18 +52,6 @@ def is_gone(name: str, res: Any) -> None:
     assert e.message == "sales.t was dropped or replaced while it was read", name
     assert "toft storage trash-list" in e.hint and "toft dataset restore TRASH_ID" in e.hint
     assert "backup" not in e.hint, name
-
-
-def before(patch: pytest.MonkeyPatch, method: str, act: Callable[[], Any]) -> None:
-    """Run `act` once, right before the next call of this method of sales.t as deltalake has it."""
-    real, waiting = getattr(deltalake.DeltaTable, method), [act]
-
-    def acting(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if waiting and self.table_uri.rstrip("/\\").endswith("t"):
-            waiting.pop()()
-        return real(self, *args, **kwargs)
-
-    patch.setattr(deltalake.DeltaTable, method, acting)
 
 
 # before the look at its files, and once a read has begun

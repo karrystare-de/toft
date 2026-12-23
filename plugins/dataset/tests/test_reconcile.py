@@ -8,6 +8,7 @@ import datetime as dt
 import json
 from decimal import Decimal
 
+import duckdb
 import pyarrow as pa
 import pytest
 
@@ -18,6 +19,7 @@ from toft.dispatch.values import temp_scope
 from toft.testing import inline_session
 from toft_dataset.configs import DatasetConfig
 from toft_dataset.params import ReconcileParams
+from toft_dataset.types.duckdb import reconcile as reconcile_sql
 
 from .conftest import error, lake_folder, ok, orders, write
 
@@ -472,3 +474,17 @@ def test_duplicate_keys_are_capped_at_sample_rows():
         assert res.report["summary"]["left_duplicate_keys"] == 4
         assert len(res.report["duplicate_keys"]["left"]) == 2
         assert len(res.report["duplicate_keys"]["right"]) == 2
+
+
+def test_a_comparison_that_fails_blames_no_table_whose_rows_can_all_be_read(s, monkeypatch):
+    """Both tables are read once more before this is said, and a damaged one is told by name."""
+    for table in ("sales.orders", "sales.copy"):
+        ok(write(s, table, orders(2)))
+
+    def scan_failed(*_: object) -> None:
+        raise duckdb.InvalidInputException("reading the stream registered as '__left' failed")
+
+    monkeypatch.setattr(reconcile_sql, "_compare", scan_failed)
+    e = error(s.dispatch("dataset.reconcile", left="sales.orders", right="sales.copy", keys=["id"]))
+    assert e.code == "SQL_ERROR" and "disk space" in e.hint and "run it again" in e.hint
+    assert "damaged" not in e.hint and "backup" not in e.hint

@@ -47,11 +47,14 @@ with `sql=` is skipped with a warning that names it.
 
   So a fetch costs about the one look at each file more, and nothing else that shows: the fastest
   `fetch_all` of the last round took 1,000 ms without it and 997 ms with it.
-- 2026-12-23, for a later ticket, not fixed here: `dataset.drop` of a table whose `_delta_log`
-  folder is locked by another program, or may not be listed by this user, answers
-  `UNEXPECTED_ERROR` (`PermissionError in storage.trash`), with `--dry-run` and without. A lock on
-  a file in it, or on a data file, is `RESOURCE_BUSY` as it should be. To see it on Windows, with a
-  table `sales.t` in the lake `work/sales`: `icacls <the lake's folder>\t\_delta_log /deny
-  "*S-1-1-0:(RD)"`, then `toft dataset drop sales.t --dry-run`, then `icacls <the same folder>
-  /remove:d "*S-1-1-0"`. On Linux and macOS `chmod 0` of that folder should do the same (not
-  tried).
+- 2026-12-23, for a later ticket, not fixed here. `dataset.drop` of a table whose `_delta_log` is
+  locked or may not be listed is `TABLE_UNREADABLE` now, with the words of a read. The same for a
+  partition's folder in it is still `UNEXPECTED_ERROR` (`PermissionError in storage.trash`): the
+  fault is storage's `tree_size`, which measures what is moved, so any folder in a scope has it.
+  To see it on Windows, with a table in the lake `work/sales` that is partitioned by `p`: `icacls
+  <the lake's folder>\t\p=1 /deny "*S-1-1-0:(RD)"`, then `toft dataset drop sales.t --dry-run`,
+  then `icacls <the same folder> /remove:d "*S-1-1-0"`.
+- 2026-12-23, for a later ticket, seen once by a reviewer: `fetch_one` of a table that was being
+  dropped answered `PATH_OUTSIDE_SCOPE` ("leads out of it through a link"). It is from
+  `toft.core.scoped_paths`, which takes a folder that goes between two looks for a link. It should
+  be `TABLE_NOT_FOUND` or `TABLE_GONE`.

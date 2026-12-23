@@ -141,6 +141,20 @@ def test_what_reads_a_damaged_log_says_what_is_wrong(one_file, damage, answer):
     assert not list((folder / "t" / "_delta_log").glob(f"{3:020}.json"))
 
 
+@pytest.mark.parametrize(
+    ("damage", "answer"), cases({n: LOGS[n] for n in ("the log locked", "the log not yours")})
+)
+def test_a_drop_of_a_table_whose_log_cannot_be_listed_says_so(one_file, damage, answer):
+    """storage measures what it moves, and can't: no table is moved in part."""
+    s, folder = one_file, lake_folder(one_file)
+    with damaged(damage, folder / "t"):
+        for dry_run in (True, False):
+            res = s.dispatch("dataset.drop", table="sales.t", dry_run=dry_run)
+            says("drop", res, answer, folder)
+    assert ok(s.dispatch("dataset.fetch_all", table="sales.t")).value.num_rows == 1000
+    ok(s.dispatch("dataset.drop", table="sales.t"))
+
+
 @NOT_ROOT
 def test_a_failed_write_beside_an_entry_it_may_not_read_says_so(t, monkeypatch):
     """toft looks in the log then for a version the write made in spite of its error."""
@@ -216,6 +230,7 @@ def test_an_older_version_whose_log_entry_is_locked_says_to_close_the_program(s)
 ODD = {
     "none of it": {},
     "no time": {"operation": "WRITE"},
+    "no operation": {"timestamp": 0},
     "a time past every year": {"operation": "WRITE", "timestamp": 10**18},
     "rows that are no number": {"operation": "WRITE", "operationMetrics": {"num_added_rows": MARK}},
     "metrics that are a list": {"operation": "WRITE", "operationMetrics": [MARK]},
@@ -234,7 +249,9 @@ def test_history_goes_on_past_an_entry_that_says_too_little(t, info):
     res = ok(t.dispatch("dataset.history", table="sales.orders"))
     newest, oldest = res.report["versions"]
     assert (newest["version"], newest["rows"], oldest["version"]) == (1, 1, 0)
-    assert oldest["rows"] is None and oldest["at"] is None and MARK not in as_json(res)
+    assert oldest["rows"] is None and MARK not in as_json(res)
+    assert oldest["at"] == ("1970-01-01T00:00:00+00:00" if info.get("timestamp") == 0 else None)
+    assert oldest["operation"] == info.get("operation")
 
 
 def test_a_table_with_a_feature_toft_cannot_read_says_so(s):

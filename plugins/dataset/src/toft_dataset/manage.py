@@ -19,7 +19,7 @@ from toft.dispatch import Handler, Outcome, Request
 from toft.dispatch.fetch import LAKE_TABLE, Ask
 from toft_dataset import locking, refs
 from toft_dataset.catalog import DatasetCatalog, Key, key_of
-from toft_dataset.handlers import DatasetHandler, Locating
+from toft_dataset.handlers import DatasetHandler, Locating, delta_engine
 from toft_dataset.params import DropParams, RestoreParams, TablesParams
 
 TRASH_LIST = "toft storage trash-list"
@@ -160,6 +160,7 @@ class Drop(DatasetHandler):
     def _dropped(self, p: DropParams, found: refs.Located, ask: Ask) -> Outcome:
         ref = found.ref
         refs.require_table(found)  # another drop may have taken it since
+        delta_engine().refuse_unlisted_log(found)  # storage would fail on it, and not say why
         artifact = refs.artifact_id(ask, ref)
         # the folder first: a failed move (a file held open) leaves the rest as it was
         trashed = self.context.dispatch(

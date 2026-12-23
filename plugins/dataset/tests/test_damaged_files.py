@@ -3,6 +3,8 @@ operation that reads one says what is wrong, for its own cause, and nothing of t
 
 from __future__ import annotations
 
+import traceback
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -10,27 +12,43 @@ import pyarrow.parquet as pq
 import pytest
 
 import toft_dataset
-from toft.core.errors import ErrorCategory
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.session import Session
 from toft.testing import inline_session, ok, tenant_cli
+from toft_dataset.types.delta import tables
+from toft_dataset.types.duckdb import engine
 
-from .conftest import contract, error, lake_folder, orders, rows, shown, with_ids, write
+from .conftest import (
+    MARK,
+    as_json,
+    contract,
+    error,
+    lake_folder,
+    orders,
+    rows,
+    shown,
+    with_ids,
+    write,
+)
 from .damage import (
     DAMAGED,
     FETCHES,
     FILES,
     IN_T,
     MISSING,
+    NOT_ROOT,
     OF_NO_FILE,
     READS,
     READS_ALL,
     RESIZED,
+    before,
     cases,
     damaged,
     entry,
     files,
     merge,
     says,
+    unwritable,
 )
 
 
@@ -98,6 +116,13 @@ def test_a_query_skips_the_table_or_says_what_is_wrong_with_it(one_file, damage,
         if answer in (MISSING, RESIZED):
             (skipped,) = good.warnings
             assert skipped.code == "TABLE_SKIPPED" and "(TABLE_UNREADABLE)" in skipped.message
+            says(
+                "what the hint names",
+                s.dispatch("dataset.fetch_one", table="sales.t"),
+                answer,
+                folder,
+            )
+            assert "toft dataset fetch-one sales.t" in skipped.hint
             assert error(res).code == "SQL_ERROR" and res.warnings == good.warnings
         else:
             assert good.warnings == ()
@@ -219,3 +244,85 @@ def test_the_commands_a_hint_names_do_what_it_says(capsys, monkeypatch):
     assert code == 0, err
     code, out, err = cli("storage", "show", "work/sales")
     assert code == 0 and lake.name in out + err
+
+
+@pytest.mark.parametrize("how", [{"table": "sales.t"}, {"sql": "SELECT note, u FROM sales.t"}])
+@pytest.mark.parametrize("damage", ["gone", "zeros"])
+def test_a_traceback_of_the_error_shows_nothing_of_the_file(one_file, monkeypatch, damage, how):
+    """The read's own error has the file's path, and in that a value of its partition."""
+    of, reading = (engine.Query, "batches") if "sql" in how else (tables, "_told")
+    real, raised = getattr(of, reading), []
+
+    def watched(*args: Any) -> Any:
+        try:
+            yield from real(*args)
+        except HandlerError as exc:
+            raised.append("".join(traceback.format_exception(exc)))
+            raise
+
+    monkeypatch.setattr(of, reading, watched)
+    (file,) = files(one_file)
+    before(monkeypatch, "to_pyarrow_dataset", lambda: FILES[damage][0](file))
+    e = error(one_file.dispatch("dataset.fetch_all", **how))
+    assert e.code == "TABLE_UNREADABLE" and raised
+    assert not [text for text in raised if MARK in text or ".parquet" in text]
+
+
+def test_a_read_that_runs_out_of_memory_says_so(one_file, monkeypatch):
+    """Arrow's error for it is no damage, unless there is memory enough: the hint tells both."""
+
+    def none_left(*_: Any) -> Any:
+        raise pa.ArrowMemoryError(f"malloc of size 99 for {MARK} failed")
+        yield
+
+    monkeypatch.setattr(tables, "_batches", none_left)
+    res = one_file.dispatch("dataset.fetch_all", table="sales.t")
+    e = error(res)
+    assert (e.code, e.category) == ("TABLE_UNREADABLE", ErrorCategory.RESOURCE)
+    assert e.message == "there was no memory to read sales.t (version 0) (ArrowMemoryError)"
+    assert "toft dataset fetch-many sales.t" in e.hint and MARK not in as_json(res)
+
+
+# -- a folder that takes no file ---------------------------------------------------------------
+
+
+def a_file_for_a_partition(folder: Path) -> None:
+    (folder / "p=new").write_text(MARK, encoding="utf-8")
+
+
+REFUSALS = {
+    "the table's": unwritable,
+    "the log's": lambda folder: unwritable(folder / "_delta_log"),
+    "a partition's": a_file_for_a_partition,
+}
+
+
+@pytest.mark.parametrize("mode", ["append", "overwrite", "merge"])
+@pytest.mark.parametrize(
+    "refusal",
+    [pytest.param(r, id=n, marks=() if "part" in n else NOT_ROOT) for n, r in REFUSALS.items()],
+)
+def test_a_write_that_the_lake_s_folder_refuses_does_not_blame_the_rows(one_file, mode, refusal):
+    s, folder = one_file, lake_folder(one_file) / "t"
+    new = rows(1).set_column(3, "p", pa.array(["new"]))
+    keys = {"keys": ["id"]} if mode == "merge" else {}
+    with damaged(refusal, folder):
+        res = write(s, "sales.t", new, mode=mode, **keys)
+    refused(res)
+    assert shown(s, "sales.t")["version"] == 0
+
+
+@NOT_ROOT
+def test_a_first_write_that_the_lake_s_folder_refuses_does_not_blame_the_rows(s):
+    ok(write(s, "sales.good", rows(1)))  # or the write stops at its lock, which says so too
+    with damaged(unwritable, lake_folder(s)):
+        refused(write(s, "sales.t", rows(1)))
+
+
+def refused(res: Any) -> None:
+    e = error(res)
+    assert (e.code, e.category) == ("TABLE_NOT_WRITTEN", ErrorCategory.EXTERNAL)
+    assert e.message == "sales.t was not written: the lake's folder did not take its files"
+    assert "a folder you may not write in" in e.hint and "a file with the name of" in e.hint
+    assert "toft storage show work/sales" in e.hint and "column's type" not in e.hint
+    assert MARK not in as_json(res)

@@ -478,7 +478,7 @@ table. `toft doctor` runs it too, and exits 5 when it finds anything.
 ```sh
 toft dataset doctor                 # every lake; lists what a repair would do
 toft dataset doctor --lake sales
-toft dataset doctor --deep          # also opens each table, in a runtime
+toft dataset doctor --deep          # also opens each table and looks for its files, in a runtime
 toft dataset doctor --repair
 ```
 
@@ -495,7 +495,7 @@ toft dataset doctor --repair
 | `ARTIFACT_TRASH_GONE` | a dropped table's archived artifact, and its trash item is gone | removes it |
 | `ALIAS_ORPHAN` | an artifact named after an alias its lake no longer has | renames it to its table; archives it when there is none |
 | `ALIAS_ORPHAN_AMBIGUOUS` | the same, and two lakes could be its own | none |
-| `BAD_TABLE` (`--deep`) | deltalake can't open the table (the error's type only) | none |
+| `BAD_TABLE` (`--deep`) | what a read of the table would say: its Delta log can't be read, or a data file is missing or of another size (see "A table whose files were changed"). No data file is opened | none: do what the hint says |
 
 - The repair never changes a folder, a table or a live contract. It looks at each thing
   again first and leaves one that changed (`left as it is`); one that fails is

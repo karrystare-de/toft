@@ -189,10 +189,16 @@ def visible_lakes(ask: Locator) -> list[VisibleLake]:
     """The active lakes with their folders: one `storage.list(kind="lake")` and one read
     `storage.path` per lake. The plan and the runtime make the same calls; no scratch
     database, nothing kept between calls."""
-    return [
-        VisibleLake(str(row["alias"]), _lake(row), ask.path(str(row["name"])))
-        for row in active_lakes(ask)
-    ]
+    return [_with_folder(ask, row) for row in active_lakes(ask)]
+
+
+def visible_lake(ask: Locator, alias: str) -> VisibleLake:
+    """The lake `alias` with its folder; LAKE_NOT_FOUND when there is none."""
+    return _with_folder(ask, find_lake(lakes(ask), alias))
+
+
+def _with_folder(ask: Locator, row: Mapping[str, Any]) -> VisibleLake:
+    return VisibleLake(str(row["alias"]), _lake(row), ask.path(str(row["name"])))
 
 
 class Strictest(NamedTuple):
