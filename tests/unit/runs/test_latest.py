@@ -115,3 +115,11 @@ def test_a_run_that_kept_nothing_there_is_found_by_its_param(s):
     (row,) = report["by_param"]
     assert (row["value"], row["run_id"], row["status"]) == ("a", failed.run_id, "failed")
     assert ok(s.read("runs.latest", operations=operations, key="text"))["by_param"] == []
+
+
+def test_of_two_operations_runs_the_newest_is_given_whichever_is_named_first(s):
+    s.dispatch("probe.fail", text="a", token="x")
+    newest = s.dispatch("probe.boom", text="a", token="x")
+    for operations in (["probe.fail", "probe.boom"], ["probe.boom", "probe.fail"]):
+        report = ok(s.read("runs.latest", operations=operations, key="text", param="text"))
+        assert [row["run_id"] for row in report["by_param"]] == [newest.run_id]

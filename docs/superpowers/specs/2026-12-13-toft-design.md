@@ -3051,7 +3051,7 @@ to select which package to install")*.
 | db | `db` (pyarrow), `db[oracle]` (oracledb), `db[postgres]` (psycopg), `db[sqlite]` (none) | probe, list, show, fetch_*, download | connector_schema | none | none |
 | dataset | `dataset` (pyarrow, deltalake, duckdb) | stats, check, reconcile, inspect_tables; fetch_* and write as a job's step | fetch_* and write (ADR 0004), show, history, tables, annotate, contract, contract_rules, drop, restore, doctor | DatasetCatalog; lakes | lake_table |
 | files | `files` (pyarrow), `files[excel]` (openpyxl), `files[xml]` (defusedxml) | fetch_* | show, write (Parquet, CSV, JSON, XML, Excel), pack, unpack | none | none |
-| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
+| query | `query` (none): a job whose plan asks `query.text` gets it | none | save, show, list, search, diff, rename, text, compare and binds (hidden: of a text that is not saved), fetch_* (its child `db.fetch_*` runs in a runtime) | QueryCatalog; `query` | query |
 | httpapi | `httpapi` (pyarrow) | probe, fetch_*, download | connector_schema | none | none |
 | transfer | `transfer[sftp]` (paramiko) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
 | mail | `mail` (pyarrow), `mail[owa]` (none), `mail[ews]` (exchangelib) | probe, list, download, fetch_* (shortcut) | connector_schema | none | none |
@@ -5473,7 +5473,7 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     `index_in_step` and `rebuild_index(fill)`). A broken one stops no save: the transaction is
     made again without it, and the save warns (`SEARCH_INDEX_STALE`). *(Call: making it again
     within the save would keep the write lock for as long as reading every file takes.)*
-  - From a tenant, `query.show` and `query.diff` read personal's files through
+  - From a tenant, `query.show`, `query.diff` and `query.compare` read personal's files through
     `storage.path("personal:query")`: a module may read its own scope of personal's from a
     tenant, in main, and no other. A job's plan is refused every one (`PERSONAL_NOT_COPIED`).
 - **What a save refuses:** a name that breaks the row name rule (`BAD_QUERY_NAME`), too long a
