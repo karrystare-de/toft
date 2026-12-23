@@ -1,0 +1,151 @@
+"""Ctrl-C (and SIGTERM) while something must reach its end: a run's record, say.
+
+Python raises KeyboardInterrupt between any two steps of the main thread's code, in an `except`
+or a `finally` too. So a person who presses three times can stop the very code that answers the
+first press. `finishes` marks a function that a press waits for; `interruptible` marks what it
+calls that a press stops at once, as ever:
+
+    @finishes
+    def call(self): ...   # starts the record, calls work, ends the record
+
+    @interruptible
+    def work(self): ...
+
+A press that waited is raised as soon as it may be: when an `interruptible` function begins, or
+when the outermost one that `finishes` returns. One that ends in KeyboardInterrupt has answered
+it already.
+
+What a press stopped may clean up in its `finally`: a query's connection, the files of a run. The
+next press waits for that too, but one that comes `CLEAN_UP_S` after the first stops it: nobody
+is held by a clean-up that hangs.
+
+Which of the two holds is read from the stack at the moment of the press, the innermost mark
+first. A flag, or a signal handler put in place and taken away around each part, would leave a
+step before it is set in which a press still does harm."""
+
+from __future__ import annotations
+
+import functools
+import signal
+import sys
+import threading
+import time
+from collections.abc import Callable
+from types import FrameType
+from typing import Any
+
+CLEAN_UP_S = 10.0  # how long after a press the next one waits for what it stopped
+_SIGNALS = (signal.SIGTERM, signal.SIGINT)
+_Answer = Callable[[int, FrameType | None], Any]
+
+_answers: dict[int, _Answer] = {}  # what a signal does when nothing is finishing
+_waiting: list[int] = []  # the signals that came meanwhile
+_began = 0.0  # when the outermost call that now finishes did: a press answered before is not its
+
+
+def finishes[**P, R](work: Callable[P, R]) -> Callable[P, R]:
+    """`work`, which a Ctrl-C does not stop but in what it calls that is `interruptible`. Keep
+    the rest short: nothing else ends it."""
+
+    @functools.wraps(work)
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            result = _finishing(work, args, kwargs)
+        except Exception:
+            _raise_what_waits()
+            raise
+        except BaseException as exc:  # Ctrl-C ends it already, however often it was pressed
+            if signal.SIGTERM in _what_waits() and isinstance(exc, KeyboardInterrupt):
+                _pressed(signal.SIGTERM, sys._getframe())  # it ends more than this call
+            raise
+        _raise_what_waits()
+        return result
+
+    return call
+
+
+def interruptible[**P, R](work: Callable[P, R]) -> Callable[P, R]:
+    """`work`, which a Ctrl-C stops at once, also inside a function that `finishes`."""
+
+    @functools.wraps(work)
+    def call(*args: P.args, **kwargs: P.kwargs) -> R:
+        return _open(work, args, kwargs)
+
+    return call
+
+
+def _finishing(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
+    """Run `work`. While this is on the stack, with no `_open` inside it, a press waits."""
+    global _began
+    placed = []
+    try:
+        for signum in _SIGNALS if _on_main_thread() else ():  # none is answered in another
+            answer = signal.getsignal(signum)
+            if callable(answer) and answer is not _pressed:  # not one that Python leaves alone
+                _answers[signum] = answer
+                # one is left when a press ended the last call as its marks ended: that is over
+                _waiting[:] = [left for left in _waiting if left != signum]
+                _began = time.perf_counter()
+                signal.signal(signum, _pressed)
+                placed.append(signum)
+        return work(*args, **kwargs)
+    finally:
+        for signum in placed:
+            signal.signal(signum, _answers[signum])
+
+
+def _open(work: Callable[..., Any], args: Any, kwargs: Any) -> Any:
+    """Run `work`. While this is on the stack, with no `_finishing` inside it, a press is
+    answered at once (but in the clean-up after one), so one that came before this began is the
+    last to have waited."""
+    _raise_what_waits()
+    return work(*args, **kwargs)
+
+
+def _pressed(signum: int, frame: FrameType | None) -> None:
+    at = frame
+    while at is not None and at.f_code is not _open.__code__:
+        if at.f_code is _finishing.__code__:
+            _waiting.append(signum)
+            return
+        at = at.f_back
+    if at is not None and _cleans_up():
+        _waiting.append(signum)
+        return
+    try:
+        _answers[signum](signum, frame)
+    except BaseException as exc:
+        exc.toft_answered = time.perf_counter()  # type: ignore[attr-defined]
+        raise
+
+
+def _cleans_up() -> bool:
+    """Whether the code at hand is on its way out after a press this call answered not long ago:
+    in an `except`, a `finally` or an `__exit__`, or in what one of them calls."""
+    handled = sys.exception()
+    while handled is not None:
+        answered = getattr(handled, "toft_answered", None)
+        if answered is not None:
+            return answered > _began and time.perf_counter() - answered < CLEAN_UP_S
+        handled = handled.__context__  # raised in the clean-up, or in place of the press
+    return False
+
+
+def _raise_what_waits() -> None:
+    """Raise it here, as if it was pressed now: it waits on where this is in a `_finishing`."""
+    for signum in _what_waits():
+        _pressed(signum, sys._getframe())
+
+
+def _what_waits() -> list[int]:
+    """The signals that came meanwhile, each once and SIGTERM first; they wait no more. They
+    are the main thread's."""
+    if not _waiting or not _on_main_thread():
+        return []
+    came = [signum for signum in _SIGNALS if signum in _waiting]
+    _waiting.clear()
+    return came
+
+
+def _on_main_thread() -> bool:
+    return threading.current_thread() is threading.main_thread()

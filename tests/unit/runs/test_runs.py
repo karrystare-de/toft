@@ -20,8 +20,21 @@ from toft.cli import main
 from toft.runs import RunsConfig
 from toft.runs.catalog import RunCatalog, pid_alive
 from toft.session import Session
+from toft.testing import ctrl_c_at
 
-from .conftest import LEAK, MARKER, VAULT_SECRET, Login, catalog_bytes, err, ok, rows, runs, show
+from .conftest import (
+    LEAK,
+    MARKER,
+    VAULT_SECRET,
+    Login,
+    Stop,
+    catalog_bytes,
+    err,
+    ok,
+    rows,
+    runs,
+    show,
+)
 
 
 def log(s, run_id: str) -> dict:
@@ -260,6 +273,19 @@ def test_each_way_a_call_ends_is_its_runs_status(s):
         "status": "cancelled",
         "reason": "KeyboardInterrupt",
     }
+
+
+def test_ctrl_c_pressed_all_the_while_its_run_is_recorded_leaves_it_cancelled(s):
+    """At every step after the first press, in the catalog's own code too."""
+    Stop.stopped.clear()
+    with ctrl_c_at(lambda: bool(Stop.stopped)) as got:
+        s.dispatch("probe.stop")
+    (run,) = [r for r in runs(s) if r["operation"] == "probe.stop"]
+    assert run["status"] == "cancelled"
+    assert log(s, run["run_id"])["log"] == "stopping\n"
+    assert got.stopped and any(step.startswith("catalog.py") for step in got.pressed)
+    ok(s.dispatch("probe.ok"))
+    assert runs(s)[0]["operation"] == "probe.ok"  # a run of its own, not the stopped one's child
 
 
 def test_a_run_whose_process_ended_shows_as_interrupted(s, home):

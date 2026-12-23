@@ -70,6 +70,7 @@ from toft.contracts import ExecutionResult, Issue
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.ids import new_id
+from toft.core.interrupts import finishes, interruptible
 from toft.core.names import validate_tenant_name
 from toft.core.params import describe
 from toft.core.paths import FILES, locate
@@ -830,6 +831,8 @@ class Session(_Facades):
 
     # -- building, recording and closing ------------------------------------------------------
 
+    @finishes
+    @interruptible  # Ctrl-C stops it, and what is pressed after waits until it let go
     def _open(self, context: TenantContext, *, carry: _Carry | None = None) -> None:
         """Open the session in `context` with a new token, and record it; first, with
         `carry`, finish the session it carries on from and take its environment. Nothing of
