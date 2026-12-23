@@ -117,7 +117,7 @@ refused, and nothing is overwritten that you didn't name.
 | `reorder` | `columns` | Puts these first; the others follow as they stood. |
 | `map` | `columns`, `keep` | Makes columns from expressions, `{name: expression}`, and leaves out the others but those in `keep`. |
 | `add` | `columns` | Adds columns made from expressions after the others. One that has the name of a column takes its place. An expression reads the input's columns, not another one made in the same step. |
-| `cast` | `columns`, `on_error` | Gives columns another type: `varchar`, `integer`, `bigint`, `double`, `boolean`, `date`, `timestamp` or `decimal(p,s)`. A value that can't be made the type fails the step (`CAST_FAILED`), or is null with `on_error="null"`; the error names the column and never the value. A number with more places than its type has is rounded: `'1.5'` and `2.5` are both 2 as an `integer`. A moment with a time zone is taken in UTC. |
+| `cast` | `columns`, `on_error` | Gives columns another type: `varchar`, `integer`, `bigint`, `double`, `boolean`, `date`, `timestamp` or `decimal(p,s)`. A value that can't be made the type fails the step (`CAST_FAILED`), or is null with `on_error="null"`; the error names the column and never the value. A number with more places than its type has is rounded, half away from zero: 2.5 is 3 as an `integer`, whether a text, a decimal or a DOUBLE held it. A moment with an offset or a time zone is taken in UTC, from a text too (`2026-03-01T23:30:00-05:00`), and keeps six digits of a second. A text that says anything else beside a moment, as `11:30 PM` does, is none. The `cast()` of an expression is DuckDB's own: it drops an offset and a `PM`. |
 
 ```pycon
 >>> pl.select(orders, ["amount", "id"]).to_pydict()
@@ -144,8 +144,8 @@ refused, and nothing is overwritten that you didn't name.
 |---|---|---|
 | `trim` | `columns` | Takes white space off both ends of texts, in these columns or in every text column. White space is what Python's `str.strip` takes: spaces of any kind, tabs and line breaks. The `trim()` of an expression takes plain spaces only. |
 | `blank_to_null` | `columns` | Makes a text that is empty, or white space alone, null. |
-| `fill_null` | `columns` | Puts a value in place of each null, as `{column: value}`. The column keeps its type, so a value it can't hold is refused, whether there is a null or not. |
-| `standardize_case` | `columns`, `case` | Writes texts in `"upper"`, `"lower"` or `"title"` case. A word of a title is letters, digits and apostrophes: `O'Neil` becomes `O'neil`. |
+| `fill_null` | `columns` | Puts a value in place of each null, as `{column: value}`. The column keeps its type, so a value it can't hold with all its digits is refused, whether there is a null or not: 0.5 for a BIGINT, a time for a DATE. |
+| `standardize_case` | `columns`, `case` | Writes texts in `"upper"`, `"lower"` or `"title"` case. A word of a title begins with a letter or a digit and has apostrophes in it: `'best' o'NEIL` becomes `'Best' O'neil`. |
 | `dedupe` | `keys`, `keep`, `order_by` | Keeps one row of those with the same keys: the one that came in first, or with `order_by` the first or the last by those columns. `keep="last"` needs `order_by`. Of rows that tie, `first` takes the one that came in first and `last` the one that came in last. A row with a null in `order_by` stays only when no other has a value. Two nulls are the same key. |
 | `drop_empty_rows` | none | Leaves out the rows in which every column is null or a blank text. |
 
@@ -222,8 +222,11 @@ refused, and nothing is overwritten that you didn't name.
   lookup gives it null.
 - **Keys are compared as what they are.** A text with a number, or a whole number with a `DOUBLE`,
   which holds some 15 digits, is refused: `cast` one of them first. A union refuses a column that
-  is text in one input and a number in another. Whole numbers with a `DOUBLE` there make a
-  `DOUBLE`.
+  is text in one input and a number in another.
+- **Numbers of two types keep every digit.** A column that a union, or a full join's key, makes of
+  both gets the type that holds both: for decimals the most places of any, and 38 digits in all;
+  a `DOUBLE` when one is a `DOUBLE`. A number that does not fit it fails the step
+  (`VALUE_NOT_TAKEN`), and the hint names the column: none is rounded.
 - **A lookup fails on a key it has no entry for:** `LOOKUP_MISSING`, "toft pipeline: a lookup has
   no entry for a source key". The key is never said. `on_missing="null"` gives such a row null, and
   a `filter` then shows which they are. A key that is in the second input twice fails too

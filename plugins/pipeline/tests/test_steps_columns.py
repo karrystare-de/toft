@@ -108,7 +108,7 @@ def test_add_changes_a_column_it_names_where_it_stands(lakes):
         ("date", ["2026-03-01", None], [dt.date(2026, 3, 1), None], pa.date32()),
         ("timestamp", ["2026-03-01 08:00:01"], [dt.datetime(2026, 3, 1, 8, 0, 1)], None),
         ("VARCHAR", [1, None], ["1", None], pa.string()),
-        ("integer", [2.5, 3.5, -2.5], [2, 4, -2], pa.int32()),  # rounded, to the even one
+        ("integer", [2.5, 3.5, -2.5], [3, 4, -3], pa.int32()),  # rounded, half away from zero
         ("decimal(5,1)", [Decimal("1.25"), Decimal("1.35")], None, None),
     ],
 )
@@ -143,6 +143,50 @@ def test_cast_of_a_value_that_does_not_go(lakes, type_, bad):
     got = same(lakes, table, "cast", columns={"c": type_}, on_error="null")
     assert got.column("c").to_pylist() == [None, None, None]
     assert got.column("n").to_pylist() == [1, 2, 3]
+
+
+MOMENTS = {
+    "2026-03-01T23:30:00-05:00": dt.datetime(2026, 3, 2, 4, 30),
+    "2026-03-01 23:30:00+0530": dt.datetime(2026, 3, 1, 18),
+    "2026-03-01 08:00:00Z": dt.datetime(2026, 3, 1, 8),
+    "2026-03-01 08:00:00 America/New_York": dt.datetime(2026, 3, 1, 13),
+    "2026-03-01 08:00": dt.datetime(2026, 3, 1, 8),
+    " 2026-03-01\t": dt.datetime(2026, 3, 1),
+    "2026-03-01 08:00:00.1234567": dt.datetime(2026, 3, 1, 8, 0, 0, 123456),
+}
+
+
+def test_cast_reads_the_whole_of_a_text_as_a_moment(lakes):
+    """With its offset, which DuckDB's own cast drops; a day is the moment's in UTC."""
+    table = pa.table({"a": [*MOMENTS, None], "b": [*MOMENTS, None]})
+    got = same(lakes, table, "cast", columns={"a": "timestamp", "b": "date"})
+    assert got["a"].to_pylist() == [*MOMENTS.values(), None]
+    assert got["b"].to_pylist() == [*(moment.date() for moment in MOMENTS.values()), None]
+
+
+@pytest.mark.parametrize("type_", ["timestamp", "date"])
+def test_cast_of_a_text_with_more_than_a_moment_in_it_fails(lakes, type_):
+    odd = ["2026-03-01 11:30 PM", "2026-03-01 11:30:00 BC", "2026-03-01 11:30 x", "11:30", "x", ""]
+    table = pa.table({"a": odd})
+    got = same(lakes, table, "cast", columns={"a": type_}, on_error="null")
+    assert got["a"].to_pylist() == [None] * len(odd)
+    for n in range(len(odd)):
+        for error in both_refuse(lakes, table.slice(n, 1), "cast", columns={"a": type_}):
+            assert error.code == "CAST_FAILED"
+
+
+def test_cast_rounds_a_number_the_same_whatever_held_it(lakes):
+    """Half away from zero: DuckDB rounds a DOUBLE's half to the even number."""
+    halves = ["0.5", "2.5", "-2.5", "3.5", "2.49"]
+    table = pa.table(
+        {
+            "text": halves,
+            "double": [float(h) for h in halves],
+            "decimal": pa.array([Decimal(h) for h in halves], pa.decimal128(5, 2)),
+        }
+    )
+    got = same(lakes, table, "cast", columns=dict.fromkeys(table.column_names, "integer"))
+    assert got.to_pydict() == dict.fromkeys(table.column_names, [1, 3, -3, 4, 2])
 
 
 def test_cast_takes_a_moment_with_a_time_zone_in_utc(lakes):

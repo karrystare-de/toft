@@ -16,10 +16,9 @@ from typing import Any
 from toft.core.dsl import Compiled, VariableKind, to_sql
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import Params
-from toft.core.rules import Family, family
 from toft.core.sql import RaisedError, ident
 from toft_pipeline._common import expression_at, place_of
-from toft_pipeline.ops import Columns, Input, Op, OpKind, register
+from toft_pipeline.ops import Columns, Input, Op, OpKind, Select, register
 
 _SHOWN = 20  # the most columns a hint lists
 ITS_INPUT = "its input"
@@ -29,11 +28,25 @@ def sql_op(
     name: str,
     args: type[Params],
     columns: Callable[[Any, tuple[Columns, ...]], Columns],
-    select: Callable[[Any, tuple[Input, ...], Mapping[str, VariableKind]], Compiled],
+    select: Callable[[Any, tuple[Input, ...]], Compiled],
     **more: Any,
 ) -> Op:
     """Register an SQL op. `columns` refuses what is wrong with the args for its inputs' columns;
     `select` is asked only once it has passed, so it may rely on that."""
+    return expression_op(
+        name, args, columns, lambda given, inputs, _: select(given, inputs), **more
+    )
+
+
+def expression_op(
+    name: str,
+    args: type[Params],
+    columns: Callable[[Any, tuple[Columns, ...]], Columns],
+    select: Select,
+    **more: Any,
+) -> Op:
+    """`sql_op` for one whose args hold expressions (`expressions`): its `select` is told the kind
+    of each variable they may name."""
 
     def refusing(
         given: Any, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
@@ -52,19 +65,21 @@ def same_columns(args: Any, inputs: tuple[Columns, ...]) -> Columns:
 # -- refusing args ----------------------------------------------------------------------------
 
 
-def refused(problem: str, hint: str) -> HandlerError:
+def bad_args(problem: str, hint: str) -> HandlerError:
+    """INVALID_PARAMS for a step's args. A pipeline that is saved with them is INVALID_PIPELINE,
+    by the step's name (`_common.refused`)."""
     return HandlerError(ErrorCategory.INVALID_INPUT, "INVALID_PARAMS", problem, hint)
 
 
 def refuse_list(arg: str, names: Collection[str], example: str) -> None:
     """Refuse a list of columns that has none, or one of them twice."""
     if not names:
-        raise refused(f"`{arg}` names no column", f"Name at least one, such as {example}.")
+        raise bad_args(f"`{arg}` names no column", f"Name at least one, such as {example}.")
     seen: dict[str, int] = {}
     for n, name in enumerate(names, 1):
         first = seen.setdefault(name, n)
         if first != n:
-            raise refused(
+            raise bad_args(
                 f"columns {first} and {n} of `{arg}` are the same one", "Name each column once."
             )
 
@@ -77,7 +92,13 @@ def refuse_unknown(
     for n, name in enumerate([names] if isinstance(names, str) else names, 1):
         if known is not None and name not in known:
             where = f"`{arg}`" if isinstance(names, str) else f"column {n} of `{arg}`"
-            raise refused(f"{where} is none of {whose}'s", hint_of(name, known, whose))
+            raise bad_args(f"{where} is none of {whose}'s", hint_of(name, known, whose))
+
+
+def finds(name: str, known: Collection[str]) -> bool:
+    """Whether one of the columns `known` is called `name` in whatever case, as DuckDB and a lake
+    find one: for an op that hands its args on to them."""
+    return name.lower() in {column.lower() for column in known}
 
 
 def hint_of(name: str, known: Collection[str], whose: str = ITS_INPUT) -> str:
@@ -98,13 +119,13 @@ def refuse_names(arg: str, names: Iterable[str], *, keys: bool = True) -> None:
     for n, name in enumerate(names, 1):
         where = place_of(arg, n, name) if keys else f"`{arg}`, entry {n}"
         if not is_column_name(name):
-            raise refused(
+            raise bad_args(
                 f"{where}: no column can be called so",
                 "A column's name has at least one character that shows, and no NUL.",
             )
         first = seen.setdefault(name.casefold(), where)
         if first != where:
-            raise refused(
+            raise bad_args(
                 f"{where}: {first} gives a column of the same name",
                 "Give each column its own name: `a` and `A` are one to a lake.",
             )
@@ -113,9 +134,9 @@ def refuse_names(arg: str, names: Iterable[str], *, keys: bool = True) -> None:
 def refuse_odd_number(where: str, value: object) -> None:
     """Refuse a number that a column of numbers has no type for."""
     if isinstance(value, float) and not math.isfinite(value):
-        raise refused(f"{where}: that is no finite number", "Give a number, or null for none.")
+        raise bad_args(f"{where}: that is no finite number", "Give a number, or null for none.")
     if isinstance(value, int) and not -(2**63) <= value < 2**63:
-        raise refused(f"{where}: that number is too large", "Give one a BIGINT holds, or a text.")
+        raise bad_args(f"{where}: that number is too large", "Give one a BIGINT holds, or a text.")
 
 
 def is_column_name(name: str) -> bool:
@@ -143,27 +164,10 @@ def refuse_clash(where: str, name: str, others: Iterable[str], hint: str) -> Non
     """Refuse `name`, which `where` gives a column, when one of `others` is called so in any
     case: nothing is overwritten that nobody named."""
     if any(name.casefold() == other.casefold() for other in others):
-        raise refused(f"{where}: another column has that name already", hint)
+        raise bad_args(f"{where}: another column has that name already", hint)
 
 
 # -- types ------------------------------------------------------------------------------------
-
-ONLY_NULLS = '"NULL"'  # DuckDB's type of a column with no value and no type of its own
-NUMBERS = frozenset({Family.INTEGER, Family.DECIMAL, Family.FLOAT})
-
-
-def kind_of(type_: str) -> str:
-    """What values of a DuckDB type are, for whether two columns hold the same: a family of core's,
-    or the type itself for a list, a struct, a zoned timestamp and any other."""
-    if "WITH TIME ZONE" in type_:
-        return type_
-    return str(family(type_) or type_)
-
-
-def own_type(value: str | int | float | bool) -> str:
-    """The type of a column made of values such as `value`, as JSON has it."""
-    kinds = {bool: "BOOLEAN", int: "BIGINT", float: "DOUBLE", str: "VARCHAR"}
-    return kinds[type(value)]
 
 
 def text_columns(arg: str, names: Sequence[str] | None, rows: Input) -> list[str]:
@@ -172,7 +176,7 @@ def text_columns(arg: str, names: Sequence[str] | None, rows: Input) -> list[str
         return [name for name, type_ in rows.columns.items() if type_ == "VARCHAR"]
     for n, name in enumerate(names, 1):
         if rows.columns[name] != "VARCHAR":
-            raise refused(
+            raise bad_args(
                 f"column {n} of `{arg}` holds {rows.columns[name]}, and this step works on text",
                 "Leave it out, or make it text in a `cast` step before this one.",
             )
@@ -218,7 +222,7 @@ class Parts:
     """What a step's SELECT is put together from: expressions over the columns of `rows`, and
     errors it raises itself. `compiled` gives the whole."""
 
-    def __init__(self, rows: Input, kinds: Mapping[str, VariableKind]) -> None:
+    def __init__(self, rows: Input, kinds: Mapping[str, VariableKind] = {}) -> None:
         self._columns, self._kinds = frozenset(rows.columns), kinds
         self._parts: list[Compiled] = []
         self._raises: list[RaisedError] = []

@@ -9,40 +9,28 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from toft.core.dsl import Compiled, VariableKind, literal_of
+from toft.core.dsl import Compiled
 from toft.core.params import Params
-from toft.core.rules import Family
 from toft.core.sql import ident, literal
 from toft_pipeline._common import place_of
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
-    NUMBERS,
-    ONLY_NULLS,
     Parts,
+    bad_args,
     changed,
     free_name,
-    kind_of,
     named,
     numbered,
-    own_type,
     refuse_list,
     refuse_odd_number,
     refuse_unknown,
-    refused,
     same_columns,
     sql_op,
     text_columns,
 )
+from toft_pipeline.steps.types import ONLY_NULLS, is_a, own_type, read, stripped, written
 
-# Every character Python's `str.strip` takes off: spaces of any width, tabs, line breaks. The
-# `trim` of an expression is SQL's, which takes off plain spaces alone
-WHITE_SPACE = "".join(c for c in map(chr, range(1, 0x3001)) if c.isspace())
 _ALL_TEXT = "All columns of text when left out."
-
-
-def stripped(value: str) -> str:
-    """The SQL of a text without white space at its ends."""
-    return f"trim({value}, {literal(WHITE_SPACE)})"
 
 
 # -- texts ------------------------------------------------------------------------------------
@@ -80,7 +68,7 @@ class StandardizeCaseArgs(Params):
     case: Literal["upper", "lower", "title"] = field(
         metadata={
             "help": "upper, lower, or title: each word's first letter in upper case and the rest "
-            "in lower. A word is letters, digits and apostrophes."
+            "in lower. A word begins with a letter or a digit, and has apostrophes in it."
         }
     )
 
@@ -101,15 +89,13 @@ def _same_texts(args: _TextArgs, inputs: tuple[Columns, ...]) -> Columns:
     return same_columns(args, inputs)
 
 
-def _trim(args: TrimArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:
+def _trim(args: TrimArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     columns = text_columns("columns", args.columns, rows)
     return Compiled(changed(rows, {name: stripped(ident(name)) for name in columns}))
 
 
-def _blank_to_null(
-    args: BlankToNullArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _blank_to_null(args: BlankToNullArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     columns = {
         name: f"CASE WHEN {stripped(ident(name))} <> '' THEN {ident(name)} END"
@@ -118,12 +104,11 @@ def _blank_to_null(
     return Compiled(changed(rows, columns))
 
 
-_WORDS = r"[\pL\pM\pN'’]+|[^\pL\pM\pN'’]+"  # each word, and each run of what is between two
+# each word, from its first letter or digit, and each run of what is between two
+_WORDS = r"[\pL\pN][\pL\pM\pN'’]*|[^\pL\pN]+"
 
 
-def _standardize_case(
-    args: StandardizeCaseArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _standardize_case(args: StandardizeCaseArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     word = ident(free_name("_word", rows))
 
@@ -164,44 +149,32 @@ def _filled_columns(args: FillNullArgs, inputs: tuple[Columns, ...]) -> Columns:
     return same_columns(args, inputs)
 
 
-def _fill_null(
-    args: FillNullArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _fill_null(args: FillNullArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
-    parts, columns = Parts(rows, kinds), {}
+    parts, columns = Parts(rows), {}
     for n, (name, value) in enumerate(args.columns.items(), 1):
         where, type_ = place_of("columns", n, name), rows.columns[name]
         if type_ == ONLY_NULLS:
             type_ = own_type(value)
-        if not _is_a(value, type_):
-            raise refused(
+        if not is_a(value, type_):
+            raise bad_args(
                 f"{where}: {_word(value)} is no value of a {type_} column",
                 "Give a number for a column of numbers, true or false for a BOOLEAN one, and "
                 'text for any other: a date is "2026-03-01". Or `cast` the column first.',
             )
-        given = literal_of(value)
         error = parts.error(
             "VALUE_NOT_TAKEN",
             f"{where}: the value is none a {type_} column can hold",
             "Give one of the column's type, with no more digits than it keeps, or `cast` the "
             "column first.",
         )
-        made = f"TRY_CAST({given} AS {type_})"
-        same = f"{made} IS NOT NULL" + (f" AND {made} = {given}" if type_ != "VARCHAR" else "")
+        text = written(value, type_)
+        given = "NULL" if text is None else read(literal(text), type_)
         # so in every row, and not only on the day that one is null
-        columns[name] = f"CASE WHEN {same} THEN coalesce({ident(name)}, {made}) ELSE {error} END"
+        columns[name] = (
+            f"CASE WHEN {given} IS NULL THEN {error} ELSE coalesce({ident(name)}, {given}) END"
+        )
     return parts.compiled(changed(rows, columns))
-
-
-def _is_a(value: str | int | float | bool, type_: str) -> bool:
-    """Whether `value`, as JSON has it, is how a value of `type_` is given."""
-    kind = kind_of(type_)
-    if isinstance(value, bool):
-        return kind == Family.BOOLEAN
-    if isinstance(value, int | float):
-        return kind in NUMBERS
-    nested = type_.endswith(("]", ")"))
-    return kind not in NUMBERS and kind != Family.BOOLEAN and not nested
 
 
 def _word(value: str | int | float | bool) -> str:
@@ -242,7 +215,7 @@ class DedupeArgs(Params):
         if self.order_by:
             refuse_list("order_by", self.order_by, 'order_by=["updated_at"]')
         elif self.keep == "last":
-            raise refused(
+            raise bad_args(
                 'keep="last" needs `order_by`: rows have no last one until something orders them',
                 'Name the columns that do, such as order_by=["updated_at"], or keep="first".',
             )
@@ -254,9 +227,7 @@ def _deduped(args: DedupeArgs, inputs: tuple[Columns, ...]) -> Columns:
     return same_columns(args, inputs)
 
 
-def _dedupe(
-    args: DedupeArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _dedupe(args: DedupeArgs, inputs: tuple[Input, ...]) -> Compiled:
     """The rows to keep are found by their numbers first, over the keys alone, so DuckDB holds and
     spills no other column to find them."""
     (rows,) = inputs
@@ -283,9 +254,7 @@ class DropEmptyRowsArgs(Params):
     """Leave out the rows that hold nothing: every column is null, or text that is blank."""
 
 
-def _drop_empty_rows(
-    args: DropEmptyRowsArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _drop_empty_rows(args: DropEmptyRowsArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     holds = (
         f"{stripped(ident(name))} <> ''" if type_ == "VARCHAR" else f"{ident(name)} IS NOT NULL"

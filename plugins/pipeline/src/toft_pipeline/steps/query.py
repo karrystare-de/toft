@@ -15,7 +15,7 @@ from toft.core.dsl import Compiled, VariableKind
 from toft.core.params import Params
 from toft.core.sql import without_end
 from toft_pipeline.ops import Input, Op, OpKind, register
-from toft_pipeline.steps.shared import refused
+from toft_pipeline.steps.shared import bad_args
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -34,7 +34,7 @@ class SqlArgs(Params):
 
     def __post_init__(self) -> None:
         if not self.query.strip():
-            raise refused("`query` is empty", 'Give one SELECT, such as "select * from input".')
+            raise bad_args("`query` is empty", 'Give one SELECT, such as "select * from input".')
 
 
 def _sql(args: SqlArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:

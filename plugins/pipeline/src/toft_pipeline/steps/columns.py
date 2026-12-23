@@ -11,27 +11,25 @@ from typing import Literal
 
 from toft.core.dsl import CAST_TYPES, Compiled, VariableKind, cast_type
 from toft.core.params import Params
-from toft.core.rules import Family
 from toft.core.sql import ident
 from toft_pipeline._common import place_of
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
-    NUMBERS,
-    ONLY_NULLS,
     SAME_CASE,
     Parts,
+    bad_args,
     changed,
-    kind_of,
+    expression_op,
     made,
     named,
     refuse_clash,
     refuse_list,
     refuse_names,
     refuse_unknown,
-    refused,
     same_columns,
     sql_op,
 )
+from toft_pipeline.steps.types import cast_to, goes
 
 _ONE = 'columns=["id"]'
 _FREE_IT = "Give it another name, or drop or rename the other column first."
@@ -82,7 +80,7 @@ def _dropped(args: DropArgs, inputs: tuple[Columns, ...]) -> Columns:
         return None
     left = known.difference(args.columns)
     if not left:
-        raise refused("it drops every column", "Leave at least one: a step's rows have columns.")
+        raise bad_args("it drops every column", "Leave at least one: a step's rows have columns.")
     return left
 
 
@@ -91,21 +89,17 @@ def _reordered(args: ReorderArgs, inputs: tuple[Columns, ...]) -> Columns:
     return inputs[0]
 
 
-def _select(
-    args: SelectArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _select(args: SelectArgs, inputs: tuple[Input, ...]) -> Compiled:
     return Compiled(f"SELECT {named(args.columns)} FROM {inputs[0].view}")
 
 
-def _drop(args: DropArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:
+def _drop(args: DropArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     left = [name for name in rows.columns if name not in args.columns]
     return Compiled(f"SELECT {named(left)} FROM {rows.view}")
 
 
-def _reorder(
-    args: ReorderArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _reorder(args: ReorderArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     rest = [name for name in rows.columns if name not in args.columns]
     return Compiled(f"SELECT {named([*args.columns, *rest])} FROM {rows.view}")
@@ -138,9 +132,7 @@ def _renamed(args: RenameArgs, inputs: tuple[Columns, ...]) -> Columns:
     return others.union(args.columns.values())
 
 
-def _rename(
-    args: RenameArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _rename(args: RenameArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     columns = {args.columns.get(name, name): ident(name) for name in rows.columns}
     return Compiled(f"SELECT {made(columns)} FROM {rows.view}")
@@ -222,13 +214,12 @@ def _add(args: AddArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableK
 
 # -- their types ------------------------------------------------------------------------------
 
-_TIMES = frozenset({Family.DATE, Family.TIMESTAMP})
-_ANYTHING = frozenset({"JSON", ONLY_NULLS})  # JSON is a text all the same
-
 
 @dataclass(frozen=True, kw_only=True)
 class CastArgs(Params):
-    """Give columns another type. A number with more places than its type has is rounded."""
+    """Give columns another type. A number with more places than its type has is rounded, half
+    away from zero. A moment with an offset is taken in UTC, and a text that says anything beside
+    a moment, such as PM, is none."""
 
     columns: Mapping[str, str] = field(
         metadata={"help": f'Each column and its type: {{"day": "date"}}. {CAST_TYPES}'}
@@ -246,7 +237,7 @@ class CastArgs(Params):
         for n, (name, text) in enumerate(self.columns.items(), 1):
             if cast_type(text) is None:
                 where = place_of("columns", n, name)
-                raise refused(f"{where}: that is no type a cast makes", CAST_TYPES)
+                raise bad_args(f"{where}: that is no type a cast makes", CAST_TYPES)
 
 
 def _known(args: CastArgs, inputs: tuple[Columns, ...]) -> Columns:
@@ -254,20 +245,20 @@ def _known(args: CastArgs, inputs: tuple[Columns, ...]) -> Columns:
     return same_columns(args, inputs)
 
 
-def _cast(args: CastArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:
+def _cast(args: CastArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
-    parts, columns = Parts(rows, kinds), {}
+    parts, columns = Parts(rows), {}
     for n, (name, text) in enumerate(args.columns.items(), 1):
         where, held, made_ = place_of("columns", n, name), rows.columns[name], cast_type(text)
         assert made_ is not None  # as `CastArgs` says
-        if not _goes(held, made_):
-            raise refused(
+        if not goes(held, made_):
+            raise bad_args(
                 f"{where}: {held} can't be made {made_}",
                 "No value of the one is one of the other. Leave the column out, or make the "
                 "value with an expression in an `add` step.",
             )
         value = ident(name)
-        cast = f"TRY_CAST({value} AS {made_})"
+        cast = cast_to(value, held, made_)
         if args.on_error == "error":
             error = parts.error(
                 "CAST_FAILED",
@@ -279,22 +270,12 @@ def _cast(args: CastArgs, inputs: tuple[Input, ...], kinds: Mapping[str, Variabl
     return parts.compiled(changed(rows, columns))
 
 
-def _goes(held: str, made_: str) -> bool:
-    """Whether some value of the type `held` is one of the type `made_`: DuckDB makes null of
-    every value of any other, which would empty the column without a word."""
-    held_as, made_as = kind_of(held.replace(" WITH TIME ZONE", "")), kind_of(made_)
-    if made_as == Family.STRING or held_as in (Family.STRING, made_as) or held in _ANYTHING:
-        return True
-    counted = NUMBERS | {Family.BOOLEAN}
-    return any(held_as in alike and made_as in alike for alike in (counted, _TIMES))
-
-
 # -- the ops ----------------------------------------------------------------------------------
 
 sql_op("select", SelectArgs, _selected, _select)
 sql_op("drop", DropArgs, _dropped, _drop)
 sql_op("rename", RenameArgs, _renamed, _rename)
 sql_op("reorder", ReorderArgs, _reordered, _reorder)
-sql_op("map", MapArgs, _mapped, _map, expressions=("columns",))
-sql_op("add", AddArgs, _added, _add, expressions=("columns",))
+expression_op("map", MapArgs, _mapped, _map, expressions=("columns",))
+expression_op("add", AddArgs, _added, _add, expressions=("columns",))
 sql_op("cast", CastArgs, _known, _cast)

@@ -14,12 +14,13 @@ from toft.core.sql import ident
 from toft_pipeline.ops import Columns, Input
 from toft_pipeline.steps.shared import (
     Parts,
+    bad_args,
+    expression_op,
     free_name,
     named,
     numbered,
     refuse_list,
     refuse_unknown,
-    refused,
     same_columns,
     sql_op,
 )
@@ -35,7 +36,7 @@ def _at_most(n: int) -> int:
 
 def _refuse_count(n: int | None) -> None:
     if n is not None and n < 0:
-        raise refused("`n` is less than 0", _ROW_COUNT)
+        raise bad_args("`n` is less than 0", _ROW_COUNT)
 
 
 # -- filter -----------------------------------------------------------------------------------
@@ -77,7 +78,7 @@ class SortArgs(Params):
     def __post_init__(self) -> None:
         refuse_list("by", self.by, 'by=["day"]')
         if not isinstance(self.descending, bool) and len(self.descending) != len(self.by):
-            raise refused(
+            raise bad_args(
                 f"`descending` says {len(self.descending)} and `by` names {len(self.by)}",
                 "Give one true or false for all, or one for each column of `by`.",
             )
@@ -88,7 +89,7 @@ def _sorted_columns(args: SortArgs, inputs: tuple[Columns, ...]) -> Columns:
     return same_columns(args, inputs)
 
 
-def _sort(args: SortArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]) -> Compiled:
+def _sort(args: SortArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     row, down = free_name("_row", rows), args.descending
     ways = [down] * len(args.by) if isinstance(down, bool) else down
@@ -116,9 +117,7 @@ class LimitArgs(Params):
         _refuse_count(self.n)
 
 
-def _limit(
-    args: LimitArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _limit(args: LimitArgs, inputs: tuple[Input, ...]) -> Compiled:
     return Compiled(f"SELECT * FROM {inputs[0].view} LIMIT {_at_most(args.n)}")
 
 
@@ -154,9 +153,7 @@ def _topped(args: TopNArgs, inputs: tuple[Columns, ...]) -> Columns:
     return same_columns(args, inputs)
 
 
-def _top_n(
-    args: TopNArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _top_n(args: TopNArgs, inputs: tuple[Input, ...]) -> Compiled:
     (rows,) = inputs
     row, place = free_name("_row", rows), free_name("_place", rows)
     source, columns = numbered(rows, row), named(rows.columns)
@@ -194,20 +191,18 @@ class SampleArgs(Params):
     def __post_init__(self) -> None:
         if (self.n is None) == (self.fraction is None):
             both = "both `n` and `fraction`" if self.n is not None else "neither"
-            raise refused(
+            raise bad_args(
                 f"it takes `n` or `fraction`, and was given {both}",
                 "Give n=1000 for so many rows, or fraction=0.1 for one in ten.",
             )
         _refuse_count(self.n)
         if self.fraction is not None and not 0 < self.fraction <= 1:
-            raise refused("`fraction` is not above 0 and at most 1", "Give 0.1 for one in ten.")
+            raise bad_args("`fraction` is not above 0 and at most 1", "Give 0.1 for one in ten.")
         if not 0 <= self.seed < _HASHES // 2:
-            raise refused("`seed` is less than 0 or too large", "Give a whole number such as 1.")
+            raise bad_args("`seed` is less than 0 or too large", "Give a whole number such as 1.")
 
 
-def _sample(
-    args: SampleArgs, inputs: tuple[Input, ...], kinds: Mapping[str, VariableKind]
-) -> Compiled:
+def _sample(args: SampleArgs, inputs: tuple[Input, ...]) -> Compiled:
     """By a hash of each row's number: DuckDB's own samples are not the same twice on several
     threads. Hashed again, as the numbers of two seeds side by side go together."""
     (rows,) = inputs
@@ -224,7 +219,7 @@ def _sample(
 
 # -- the ops ----------------------------------------------------------------------------------
 
-sql_op("filter", FilterArgs, same_columns, _filter, expressions=("expr",))
+expression_op("filter", FilterArgs, same_columns, _filter, expressions=("expr",))
 sql_op("sort", SortArgs, _sorted_columns, _sort)
 sql_op("limit", LimitArgs, same_columns, _limit)
 sql_op("top_n", TopNArgs, _topped, _top_n)

@@ -55,6 +55,7 @@ def test_blank_to_null_makes_a_text_of_white_space_null_and_leaves_the_others(la
                 "3RD street",
                 "élan VITAL",
                 "o’brien.x",
+                "'best' (new) 'n'",
                 "",
                 None,
             ],
@@ -64,6 +65,7 @@ def test_blank_to_null_makes_a_text_of_white_space_null_and_leaves_the_others(la
                 "3rd Street",
                 "Élan Vital",
                 "O’brien.X",
+                "'Best' (New) 'N'",
                 "",
                 None,
             ],
@@ -75,6 +77,45 @@ def test_standardize_case(lakes, case, texts, want):
     got = same(lakes, table, "standardize_case", columns=["a"], case=case)
     assert got.column("a").to_pylist() == want
     assert got.column("Cc").to_pylist() == ["Dd"] * len(texts)
+
+
+AT = pa.array([dt.datetime(2026, 1, 1)], pa.timestamp("us"))
+
+
+def test_fill_null_takes_what_the_column_holds_however_it_is_written(lakes):
+    """A FLOAT takes a number with the digits it keeps; a zoned moment takes any offset."""
+    table = pa.table(
+        {
+            "f": pa.array([None], pa.float32()),
+            "d": pa.array([None], pa.float64()),
+            "n": pa.array([None], pa.int64()),
+            "day": pa.array([None], pa.date32()),
+            "at": pa.array([None], pa.timestamp("us")),
+            "ns": pa.array([None], pa.timestamp("ns")),
+            "tz": pa.array([None], pa.timestamp("us", tz="UTC")),
+            "t": pa.array([None], pa.time64("us")),
+            "id": pa.array([None], pa.string()),
+        }
+    )
+    values = {
+        "f": 0.1, "d": 0.30000000000000004, "n": 4.0, "day": "2026-04-01 00:00",
+        "at": "2026-04-01T08:00:00Z", "ns": "2026-04-01 08:00:00.123456789",
+        "tz": "2026-04-01T08:00:00+05:00", "t": "08:00:01.5", "id": " x ",
+    }  # fmt: skip
+    got = same(lakes, table, "fill_null", columns=values)
+    assert got["ns"].cast(pa.int64()).to_pylist()[0] % 10**9 == 123456789
+    assert got.drop_columns(["f", "ns"]).to_pylist() == [
+        {
+            "d": 0.30000000000000004,
+            "n": 4,
+            "day": dt.date(2026, 4, 1),
+            "at": dt.datetime(2026, 4, 1, 8),
+            "tz": dt.datetime(2026, 4, 1, 3, tzinfo=dt.UTC),
+            "t": dt.time(8, 0, 1, 500_000),
+            "id": " x ",
+        }
+    ]
+    assert got["f"].equals(pa.chunked_array([pa.array([0.1], pa.float32())]))
 
 
 def test_fill_null_keeps_the_column_s_type(lakes):
@@ -133,6 +174,18 @@ def test_fill_null_gives_a_column_of_nulls_alone_the_value_s_type(lakes, value, 
             "the value is none a DECIMAL(5,1) column can hold",
         ),
         (pa.array([dt.date(2026, 1, 1)]), "4111", "the value is none a DATE column can hold"),
+        (pa.array([0.5], pa.float32()), 2**24 + 1, "the value is none a FLOAT column can hold"),
+        (pa.array([0.5], pa.float32()), 1e300, "the value is none a FLOAT column can hold"),
+        (pa.array([0.5]), 2**53 + 1, "the value is none a DOUBLE column can hold"),
+        (
+            pa.array([dt.date(2026, 1, 1)]),
+            "2026-04-01 08:41:11",
+            "the value is none a DATE column can hold",
+        ),
+        (AT, "2026-04-01T08:00:00+05", "the value is none a TIMESTAMP column can hold"),
+        (AT, "2026-04-01 08:41 PM", "the value is none a TIMESTAMP column can hold"),
+        (AT, "2026-04-01 08:00:00.4111114", "the value is none a TIMESTAMP column can hold"),
+        (pa.array([dt.time(8)]), "2026-04-01 08:00", "the value is none a TIME column can hold"),
     ],
 )
 def test_fill_null_refuses_a_value_the_column_can_t_hold_whatever_is_null(

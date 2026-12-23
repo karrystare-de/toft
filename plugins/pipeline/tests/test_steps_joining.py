@@ -110,6 +110,42 @@ def test_join_compares_keys_as_they_are(lakes):
     assert same(lakes, [ones, others], "join", on=["k"]).column("n").to_pylist() == [2, 1]
 
 
+def decimals(precision: int, scale: int, *values: str) -> pa.Array:
+    return pa.array([Decimal(v) for v in values], pa.decimal128(precision, scale))
+
+
+def test_a_full_join_gives_the_keys_of_both_as_they_are(lakes):
+    """DuckDB would make 0.50 and 19.99 whole, as the first's keys are, and a DOUBLE of a BIGINT
+    beside a UBIGINT."""
+    ids, prices = decimals(38, 0, "7"), decimals(10, 2, "0.50", "7.00", "19.99")
+    got = same(lakes, [pa.table({"k": ids}), pa.table({"k": prices})], "join", on=["k"], how="full")
+    assert got["k"].to_pylist() == [Decimal("7.00"), Decimal("0.50"), Decimal("19.99")]
+    big = 2**53 + 1
+    one, other = pa.array([big, 5], pa.int64()), pa.array([5, big + 2], pa.uint64())
+    got = same(lakes, [pa.table({"k": one}), pa.table({"k": other})], "join", on=["k"], how="full")
+    assert got["k"].to_pylist() == [big, 5, big + 2]
+    for how, kept in (("inner", [5]), ("left", [big, 5]), ("anti", [big]), ("semi", [5])):
+        got = same(lakes, [pa.table({"k": one}), pa.table({"k": other})], "join", on=["k"], how=how)
+        assert got["k"].to_pylist() == kept and got.schema.field("k").type == pa.int64()
+
+
+def test_keys_with_many_digits_are_compared_digit_by_digit(lakes):
+    """One that the other's type can't hold has no match; it was SQL_ERROR."""
+    long = "12345678901234567890123456789012345678"
+    ids = pa.table({"k": decimals(38, 0, "7", long)})
+    prices = pa.table({"k": decimals(10, 2, "7.49", "7.00")})
+    for tables in ([ids, prices], [prices, ids]):
+        for how in ("inner", "semi"):
+            got = same(lakes, tables, "join", on=["k"], how=how)
+            assert got["k"].to_pylist() == [Decimal("7")]
+    named = prices.append_column("name", [["odd", "seven"]])
+    found = same(lakes, [ids, named], "lookup", column="k", value="name", to="n", on_missing="null")
+    assert found["n"].to_pylist() == ["seven", None]
+    for error in both_refuse(lakes, [ids, prices], "join", on=["k"], how="full"):
+        assert error.code == "VALUE_NOT_TAKEN" and "`k`" in error.hint and "`cast`" in error.hint
+        assert "DECIMAL(38,2)" in error.message and long not in error.message + error.hint
+
+
 def test_join_keeps_its_order_over_many_rows(lakes):
     count = 200_000
     left = pa.table({"k": [n % 1000 for n in range(count)], "n": range(count)})
@@ -234,6 +270,43 @@ def test_union_of_numbers_holds_every_one(lakes):
     assert mixed["n"].to_pylist() == [Decimal("1.25"), Decimal(2**53 + 1)]
 
 
+def test_union_of_decimals_keeps_every_place(lakes):
+    """The most places of any, where DuckDB would take the first's and round the others."""
+    ids, prices = decimals(38, 0, "7"), decimals(10, 2, "0.50", "19.99")
+    got = same(lakes, [pa.table({"x": ids}), pa.table({"x": prices})], "union")
+    assert got["x"].to_pylist() == [Decimal("7.00"), Decimal("0.50"), Decimal("19.99")]
+    orders = pa.table({"r": ["n", "n"], "x": decimals(10, 2, "0.50", "0.75")})
+    total = lakes.pipeline.sql(orders, "select sum(x) as x from input")  # DECIMAL(38,2)
+    rates = pa.table({"x": decimals(18, 6, "0.004321")})
+    got = same(lakes, [total, rates, pa.table({"x": [3]})], "union")
+    assert got["x"].to_pylist() == [Decimal("1.250000"), Decimal("0.004321"), Decimal(3)]
+    assert got.schema.field("x").type == pa.decimal128(38, 6)
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "type_"),
+    [
+        (decimals(38, 0, "1" + "0" * 37), decimals(10, 2, "0.50"), "DECIMAL(38,2)"),
+        (pa.array([10**18]), decimals(38, 30, "0.5"), "DECIMAL(38,30)"),
+        (pa.array([2**53 + 1]), pa.array([0.5]), "DOUBLE"),
+        (decimals(38, 4, "1234567890123456.7891"), pa.array([0.5], pa.float32()), "DOUBLE"),
+    ],
+)
+def test_union_never_rounds_a_number_to_fit(lakes, one, other, type_):
+    for tables in ([one, other], [other, one]):
+        tables = [pa.table({"id": [1], "n": n}) for n in tables]
+        for error in both_refuse(lakes, tables, "union"):
+            assert error.code == "VALUE_NOT_TAKEN" and type_ in error.message
+            assert "`n`" in error.hint and "`cast`" in error.hint
+            assert "0000" not in error.message and "4567" not in error.message + error.hint
+
+
+def test_union_of_numbers_with_a_double_keeps_those_it_holds(lakes):
+    price = pa.table({"n": decimals(18, 2, "19.99", "-0.01")})
+    got = same(lakes, [price, pa.table({"n": [2**53, None]}), pa.table({"n": [0.5]})], "union")
+    assert got["n"].to_pylist() == [19.99, -0.01, 2.0**53, None, 0.5]
+
+
 def test_union_with_a_column_of_nulls_alone_takes_the_other_s_type(lakes):
     got = same(lakes, [pa.table({"a": pa.nulls(1)}), pa.table({"a": ["x"]})], "union")
     assert got.to_pydict() == {"a": [None, "x"]}
@@ -330,8 +403,23 @@ def test_the_keys_of_a_mapping_are_made_the_column_s_type(lakes):
     [
         ([1], {"1": "a", "1.5": "b"}, "`mapping`, entry 2: a key is none a BIGINT column can hold"),
         ([1], {SECRET: "b"}, "`mapping`, entry 1: a key is none a BIGINT column can hold"),
-        ([1], {str(2**70): "b"}, "`mapping`: a key is none a BIGINT column can hold"),
+        ([1], {str(2**70): "b"}, "`mapping`, entry 1: a key is none a BIGINT column can hold"),
+        (
+            [0.5],
+            {str(2**53 + 1): "b"},
+            "`mapping`, entry 1: a key is none a DOUBLE column can hold",
+        ),
         ([dt.date(2026, 1, 1)], {SECRET: "b"}, "`mapping`: a key is none a DATE column can hold"),
+        (
+            [dt.date(2026, 1, 1)],
+            {"2026-01-01 1.5": "b", "2026-01-01 10:00": "a"},
+            "`mapping`: a key is none a DATE column can hold",
+        ),
+        (
+            pa.array([dt.datetime(2026, 1, 1, 10)], pa.timestamp("us")),
+            {"2026-01-01 10:00 PM": "b"},
+            "`mapping`: a key is none a TIMESTAMP column can hold",
+        ),
     ],
 )
 def test_a_key_the_column_can_t_hold_is_refused_and_not_said(lakes, column, mapping, said):
@@ -344,6 +432,7 @@ def test_two_keys_of_a_mapping_that_are_one_in_the_column(lakes):
     table = pa.table({"k": [1]})
     for error in both_refuse(lakes, table, "lookup", column="k", mapping={"1": "a", "01": "b"}):
         assert error.code == "LOOKUP_KEY_TWICE"
+        assert "`mapping`" in error.hint and "dedupe" not in error.hint  # there is no table
 
 
 @pytest.mark.parametrize(
@@ -424,6 +513,11 @@ def test_a_mapping_of_many_entries(lakes):
             1,
             {"column": "cc", "mapping": {"a": 2**70}},
             "`mapping`, entry 1: that number is too large",
+        ),
+        (
+            1,
+            {"column": "cc", "mapping": {"a": 0.5, "b": 2**53 + 1}},
+            "`mapping`, entry 2: that whole number has too many digits for a DOUBLE",
         ),
     ],
 )

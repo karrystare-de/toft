@@ -12,7 +12,7 @@ from typing import Literal
 
 from toft.core.params import Params
 from toft_pipeline.ops import Call, Columns, Op, OpKind, register
-from toft_pipeline.steps.shared import hint_of, refused
+from toft_pipeline.steps.shared import bad_args, finds, hint_of
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,13 +43,13 @@ class WriteArgs(Params):
 
     def __post_init__(self) -> None:
         if self.mode == "merge" and not self.keys:
-            raise refused(
+            raise bad_args(
                 "a merge needs `keys`",
                 "Name the columns that say which rows are the same one, such as "
                 "keys=['order_id'], or add every row with mode='append'.",
             )
         if self.keys and self.mode != "merge":
-            raise refused(
+            raise bad_args(
                 f"`keys` are for a merge, and `mode` is {self.mode}",
                 "Leave out `keys`, or write with mode='merge'.",
             )
@@ -60,10 +60,9 @@ def _written(args: WriteArgs, inputs: tuple[Columns, ...]) -> Columns:
     `dataset.write` finds them. It tests the table's too, once the step runs."""
     (known,) = inputs
     if known is not None:
-        lower = {column.lower() for column in known}
         for n, key in enumerate(args.keys, 1):
-            if key.lower() not in lower:
-                raise refused(f"column {n} of `keys` is none of its input's", hint_of(key, known))
+            if not finds(key, known):
+                raise bad_args(f"column {n} of `keys` is none of its input's", hint_of(key, known))
     return known
 
 

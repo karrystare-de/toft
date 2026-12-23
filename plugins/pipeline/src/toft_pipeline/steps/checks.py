@@ -13,7 +13,7 @@ from toft.core.params import Params
 from toft.core.rules import RuleType, load_rules
 from toft_pipeline._common import expression_at
 from toft_pipeline.ops import Check, Columns, Op, OpKind, register
-from toft_pipeline.steps.shared import hint_of, refused
+from toft_pipeline.steps.shared import bad_args, finds, hint_of
 
 _SAMPLE_ROWS = 20  # of the rows that break a rule, as many as dataset.check shows by default
 
@@ -34,7 +34,7 @@ class CheckArgs(Params):
     def __post_init__(self) -> None:
         for n, rule in enumerate(load_rules(list(self.rules)), 1):
             if rule["type"] == RuleType.RELATIONSHIP:
-                raise refused(
+                raise bad_args(
                     f"rule {n} ({rule['type']}) reads another table, and a step sees its input "
                     "alone",
                     'Keep the rows with no match with a `join` step, how="anti", or check the '
@@ -48,13 +48,12 @@ def _checked(args: CheckArgs, inputs: tuple[Columns, ...]) -> Columns:
     (known,) = inputs
     if known is None:
         return None
-    lower = {name.lower() for name in known}
     for n, rule in enumerate(args.rules, 1):
         where = f"rule {n} ({rule['type']})"
         named = rule.get("columns", [rule["column"]] if "column" in rule else [])
         for name in named if isinstance(named, list) else ():
-            if name.lower() not in lower:
-                raise refused(f"{where} names a column its input has not", hint_of(name, known))
+            if not finds(name, known):
+                raise bad_args(f"{where} names a column its input has not", hint_of(name, known))
         if rule["type"] == RuleType.EXPECT:
             with expression_at(where):
                 to_sql(rule["expr"], known)
