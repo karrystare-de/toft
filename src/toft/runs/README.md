@@ -151,8 +151,9 @@ operation's. In Python, a param of the call with the name of one of these goes i
 - **Personal's presets** are listed in every tenant as `personal:NAME`, to read. A tenant's runs use
   only its own, so running one is `PERSONAL_NOT_COPIED`: save it in the tenant first, by any name
   (the console has a button for it).
-- **A run of a preset is a run of its operation.** History does not say which preset it came from; the
-  report does (`preset`).
+- **A run of a preset is a run of its operation.** Its report names the preset (`preset`), and
+  `presets` says when each last ran at this level and how it went. A run made before toft kept that,
+  or by a re-run, is not counted.
 
 What this does not stop: a value that only *looks* harmless. A param that holds a secret and is not
 marked as one by its operation, nor known by its shape, is kept in run history and in a preset alike.
@@ -234,9 +235,9 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.rerun RUN_ID` | its operation's | Makes a run's call again as a new run (see "Run it again"). `--confirm` says yes to what the call deletes, stops or replaces; the operation's own flags after RUN_ID give or change a param. |
 | `runs.preset_save NAME OPERATION` | S1 | Keeps a call under a name; the operation's own flags after OPERATION. `--description`, `--if-exists overwrite`. |
 | `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
-| `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation and what it is about. |
+| `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation, what it is about, the params it asks for each time (`asks_for`; none for one that can't run now) and its last run at this level (`last_run`, `last_run_at`, `last_status`; none for personal's, seen from a tenant). |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
-| `runs.kept` | S0, hidden | What is kept of a run's or a preset's call, for a terminal or a form that asks for the rest; it holds what `runs show` does. |
+| `runs.kept` | S0, hidden | What is kept of a run's or a preset's call, for a terminal or a form that asks for the rest; it holds what `runs show` does. With `operation` and `params`: what would be kept of a call that was not made. |
 | `runs.job_running` | S0, hidden | Makes a job's run its worker's (its pid and when it started), so it shows `running` while the worker runs, though the kernel that started it is gone. Child-only, run by the runtimes module as a job starts (`NOT_FOR_CALLER` for any other); not a run itself. |
 | `runs.job_unbegun` | S0, hidden | Ends the run of a job that never began, as its kernel was killed before the worker had the call, so it shows as `interrupted`; its result's error is `INTERRUPTED` and says that nothing ran. An operation that keeps how its runs end is told of it, as with `runs.session_finished`. Child-only, run by the runtimes module (`NOT_FOR_CALLER` for any other); not a run itself. |
 | `runs.session_finished` | S0, hidden | Ends each run a finished session left running, but its running jobs' (`keep`), so it shows as `interrupted`; its result is a failed result contract like any run's, whose error is `INTERRUPTED` (run it again). An operation that keeps how its runs end (`Handler.ends_with`: a pipeline's run) is told of each that was no dry run, and what it warns of is passed on. Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |

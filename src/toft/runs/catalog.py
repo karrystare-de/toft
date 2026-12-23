@@ -120,6 +120,11 @@ MIGRATIONS = (
     CREATE INDEX runs_told_apart ON runs (parent_run_id, status, module, environment,
         runtime, opened_by, pid, process_started, finished_at, started_at)
     """,
+    # the preset whose call the run made, by its artifact's id
+    """
+    ALTER TABLE runs ADD COLUMN preset TEXT;
+    CREATE INDEX runs_of_preset ON runs (preset, id) WHERE preset IS NOT NULL
+    """,
 )
 
 
@@ -188,6 +193,7 @@ class RunRow:
     rerun_of: str | None
     other_types_json: str | None
     process_started: str | None
+    preset: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -241,6 +247,12 @@ class RunCatalog(Catalog):
         """Every preset's call, by its artifact's id."""
         return {row.id: row for row in self.query("SELECT * FROM presets", row=PresetRow)}
 
+    def last_of_presets(self) -> dict[str, RunRow]:
+        """The newest run of each preset that has made one, by its artifact's id."""
+        newest = "SELECT max(id) FROM runs WHERE preset IS NOT NULL GROUP BY preset"
+        rows = self.query(f"SELECT * FROM runs WHERE id IN ({newest})", row=RunRow)
+        return {row.preset: row for row in rows if row.preset is not None}
+
     def save_preset(self, row: PresetRow, *, replace: bool) -> bool:
         """Keep a preset's call; False, changing nothing, when its artifact has one already
         and `replace` is not set. One statement, so of two saves at once one is told."""
@@ -271,11 +283,12 @@ def _fit(value: Any) -> Any:
 @dataclass
 class MadeAgain:
     """The call a re-run or a preset makes (`operation`), for the store to know its run by: the
-    run it repeats (`rerun_of`), and the run it got (`run_id`), None for one that history
-    leaves out."""
+    run it repeats (`rerun_of`), or the preset's artifact (`preset`), and the run it got
+    (`run_id`), None for one that history leaves out."""
 
     operation: str
     rerun_of: str | None = None
+    preset: str | None = None
     run_id: str | None = None
 
 
@@ -355,8 +368,8 @@ class RunHistory:
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
                 "params_json, opened_by, notebook, handed_by, rerun_of, other_types_json, "
-                "process_started) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "process_started, preset) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO NOTHING",  # a runtime's run, imported before a crash
                 (
                     run.run_id,
@@ -379,6 +392,7 @@ class RunHistory:
                     making.rerun_of if making is not None else None,
                     json.dumps(other) if (other := other_types(run.params)) else None,
                     own_start(),
+                    making.preset if making is not None else None,
                 ),
             )
         if making is not None:
