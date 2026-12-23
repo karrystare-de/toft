@@ -46,6 +46,7 @@ FEW_ROWS = 5000  # but each has this many rows, however wide: a file takes 32,76
 PART_BYTES = 32 * 2**20  # of a table's row groups, that one scan reads; two go on at once
 QUEUED = 3  # batches of a write that may be held at once before its next rows are read
 DRAIN_S = 10.0  # the longest wait for one of them to be let go
+TURN = 128  # batches a task of deltalake's takes before it lets another have its thread (tokio)
 READ_ROWS = 10_000  # of a Parquet file at a time: its own numbers don't say how wide they are
 EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
 GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
@@ -1065,7 +1066,8 @@ class _HandedOn:
 
     deltalake takes batches faster than it writes them and lets them queue. So each is a copy
     in `pool`, which counts what deltalake still holds, and the next rows are read once that is
-    `QUEUED` pieces or fewer. Rows of a table in memory go as they are: nothing more is held.
+    `QUEUED` pieces or fewer: until then it gets batches of no rows, which it passes over
+    (`_wait`). Rows of a table in memory go as they are: nothing more is held.
     So do all rows with no pool: a merge keeps them until it is done."""
 
     def __init__(self, pieces: _Pieces, pool: pa.MemoryPool | None) -> None:
@@ -1146,11 +1148,19 @@ class _HandedOn:
             weight = sum(batch.nbytes for batch in made)
             while made:
                 yield made.popleft()
-            self._wait(QUEUED * max(weight, PIECE_BYTES))
+            yield from self._wait(QUEUED * max(weight, PIECE_BYTES))
 
-    def _wait(self, most: int) -> None:
-        """Until deltalake holds `most` bytes or fewer. What it has not let go of after `DRAIN_S`
-        it keeps: the write goes on, and that much more may be held."""
+    def _wait(self, most: int) -> Iterator[pa.RecordBatch]:
+        """Batches of no rows, until deltalake holds `most` bytes or fewer. What it has not let
+        go of after `DRAIN_S` it keeps: the write goes on, and that much more may be held.
+
+        deltalake asks for the rows on the threads it writes them with, one a core, which every
+        write of this process shares. A wait that only sleeps keeps its thread: as many of them
+        as there are threads stop each other's writing, and one can keep a task that was to run
+        next on its thread. After a `TURN` of batches, with rows or without, the thread goes to
+        the other tasks."""
+        import pyarrow as pa
+
         if self._pool is None:
             return
         until = time.monotonic() + DRAIN_S
@@ -1158,6 +1168,7 @@ class _HandedOn:
             if time.monotonic() > until:
                 self._kept = held
                 return
+            yield from [pa.RecordBatch.from_pylist([], self._pieces.fit.schema)] * TURN
             time.sleep(0.002)
 
 

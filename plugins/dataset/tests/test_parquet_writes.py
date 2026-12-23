@@ -4,7 +4,10 @@ is a made-up module, `maker`, which makes the file and dispatches the write."""
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 import time
 import tracemalloc
 from collections.abc import Callable, Iterator
@@ -257,6 +260,47 @@ def test_a_reader_s_wide_rows_are_held_a_few_pieces_at_a_time(batch_rows):
             rows = pa.RecordBatchReader.from_batches(schema, batches())
             res = ok(write(s, "sales.wide", rows))
         assert res.report["rows"] == WIDE and held.most < A_FEW_PIECES
+
+
+ON_ONE_THREAD = """
+import json, time
+import pyarrow as pa
+import toft_dataset
+from toft.testing import ArrowHeld, inline_session
+
+schema = pa.schema({"id": pa.int64(), "note": pa.string()})
+
+def batches():
+    for start in range(0, 80_000, 5000):
+        numbers = range(start, start + 5000)
+        yield pa.record_batch([list(numbers), [f"{i:08d}" * 500 for i in numbers]], schema)
+
+with inline_session(modules=(toft_dataset.MODULE,)) as s:
+    s.dispatch("storage.create", scope="work/sales", kind="lake").raise_for_error()
+    rows = pa.RecordBatchReader.from_batches(schema, batches())
+    began = time.monotonic()
+    with ArrowHeld() as held:
+        done = s.dispatch("dataset.write", rows, table="sales.wide").raise_for_error()
+    print(json.dumps([done.report["rows"], time.monotonic() - began, held.most]))
+"""
+
+
+def test_a_write_that_waits_for_its_pieces_leaves_deltalake_the_thread(tmp_path):
+    """deltalake reads the rows on the threads it writes them with, one a core. A write that
+    kept its thread as it waited stopped them all once as many waited: one, on one core."""
+    done = subprocess.run(
+        [sys.executable, "-c", ON_ONE_THREAD],
+        env={**os.environ, "TOKIO_WORKER_THREADS": "1"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        cwd=tmp_path,
+    )
+    assert done.returncode == 0, done.stderr
+    rows, took, most = json.loads(done.stdout)
+    assert rows == WIDE and most < A_FEW_PIECES
+    assert took < delta_tables.DRAIN_S  # it gave up waiting for no piece
 
 
 def test_row_groups_are_sized_by_many_rows_not_by_the_first(m):
