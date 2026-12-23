@@ -13,6 +13,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from toft import modules
 from toft.api import cell
 from toft.cli.flags import PASS_ON, flag, is_bool
 from toft.contracts import Issue
@@ -31,7 +32,6 @@ from toft.core.params import (
 )
 from toft.core.scoped_paths import OutsidePath
 from toft.dispatch import OPERATION_NAMES, OperationInfo
-from toft.modules import MODULES
 
 Report = dict[str, Any]
 
@@ -40,7 +40,7 @@ def field_of(f: FieldInfo) -> Report:
     """A field as a form shows it. `kind` is how it is typed: `text`, a `choice`, a `flag`
     (off until it is set), a `list` (one text for each value) or `pairs` (a KEY=VALUE for
     each)."""
-    source = next((m.names[f.complete] for m in MODULES if f.complete in m.names), None)
+    source = next((m.names[f.complete] for m in modules.MODULES if f.complete in m.names), None)
     return {
         "name": f.name,
         "flag": flag(f),

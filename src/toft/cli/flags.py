@@ -5,6 +5,7 @@ the hints and completion read it), a field as a flag (`--display-name`) or a pos
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import typing
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -84,6 +85,12 @@ def flag(f: FieldInfo) -> str:
     # --json-opts. Any other field named so is refused when its module is registered.
     opts = name in GLOBAL_FLAG_NAMES and is_option_block(f.type)
     return "--" + name.replace("_", "-") + ("-opts" if opts else "")
+
+
+def by_flags(fields: Iterable[FieldInfo]) -> list[FieldInfo]:
+    """`fields`, each positional one as a flag (`NAME` is `--name`): a call made again takes a
+    word that way too, as the words before it need not be typed again."""
+    return [dataclasses.replace(f, positional=False) if f.positional else f for f in fields]
 
 
 def operation_flags(info: OperationInfo, fields: Iterable[FieldInfo]) -> list[str]:

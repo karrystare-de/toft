@@ -10,7 +10,7 @@ import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
-import { labelOf, pageIn, start, withQuery } from '../../levels'
+import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -49,11 +49,8 @@ watch(() => artifact.value?.id, (id) => {
 const personal = computed(() => props.level !== 'personal' && !!artifact.value?.id.startsWith('personal:'))
 const bare = computed(() => artifact.value?.id.replace(/^personal:/, '') ?? '')
 /** Why nothing of it can be changed here. */
-const fixed = computed(() => {
-  if (personal.value) return `Personal’s is read-only in ${name.value}: open it in Personal`
-  const status = start.value?.levels.find((one) => one.name === props.level)?.status
-  return status && status !== 'active' ? `${name.value} is ${status}: nothing in it can be changed` : null
-})
+const fixed = computed(() =>
+  (personal.value ? `Personal’s is read-only in ${name.value}: open it in Personal` : notActive(props.level)))
 
 const { change, making } = useChanges(() => props.level, now)
 const superseding = ref(false)

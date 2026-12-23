@@ -41,8 +41,11 @@ CASES: dict[str, dict[str, Any] | str] = {
     "query.list": {},
     "query.search": {"text": "raw"},
     "runs.counts": {"all": True},
+    "runs.kept": {"run_id": "{run}"},
     "runs.list": {"all": True, "wide": True},
     "runs.log": {"run_id": "{job}"},
+    "runs.preset_show": {"name": "raw"},
+    "runs.presets": {},
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},
     "sessions.list": {},
@@ -54,8 +57,8 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 @pytest.fixture
 def level(start_job) -> Iterator[dict[str, str]]:
-    """Tenant acme with artifacts, runs, a saved query, a document with two versions and a
-    draft, a job that runs and an open session; the ids that CASES name."""
+    """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
+    and a draft, a job that runs and an open session; the ids that CASES name."""
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
     with Session("acme", opened_by="script") as s:
@@ -63,6 +66,8 @@ def level(start_job) -> Iterator[dict[str, str]]:
         s.dispatch("artifacts.tag", id=made.artifacts[0], tags=["star"]).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         s.dispatch("query.save", **saved).raise_for_error()
+        call = {"name": "raw", "operation": "storage.show", "params": {"scope": "raw"}}
+        s.dispatch("runs.preset_save", **call).raise_for_error()
         doc = s.dispatch("docs.new", title="Plan", tags=["star"]).raise_for_error().artifacts[0]
         s.dispatch("docs.save", doc=doc, text="two").raise_for_error()
         edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]

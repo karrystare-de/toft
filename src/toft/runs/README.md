@@ -11,6 +11,9 @@ uv run toft --tenant acme runs show @last-run        # the last call: params, re
 uv run toft --tenant acme runs log @last-run         # what it wrote to stderr
 uv run toft --tenant acme runs counts --since 7d     # how many runs each filter would leave
 uv run toft --tenant acme runs cancel RUN_ID         # stop a running job
+uv run toft --tenant acme runs rerun @last-run       # make that call again
+uv run toft --tenant acme runs preset_save daily-raw storage.list --kind folder
+uv run toft --tenant acme runs preset_run daily-raw  # that call, whenever you want it
 ```
 
 ```python
@@ -38,6 +41,7 @@ completion record nothing.
 | `level` | `personal` for a run at personal (through `s.personal`, or in a personal session), else `tenant`. `runs list` shows it and filters on it. |
 | `parent_run_id`, `caller` | The run that started it, and the module that called it. Empty for a call you made. |
 | `handed_by`, `handed_to` | A saved query's `fetch_many` is two runs, neither the other's child: `query.fetch_many`, which finds the SQL, and the `db.fetch_many` it opens, whose id is the cursor. Each names the other here, and the second is `about` what the first was asked for. |
+| `rerun_of` | The run whose call this one made again (`runs rerun`); empty for any other. |
 | `session_id` | The session's token (a notebook's or a script's), or the CLI command's own id. |
 | `opened_by`, `notebook` | What opened that session: `notebook`, `script`, `cli` or `console`; and a notebook's file name, never its folder. Empty for a run older than this was kept. |
 | `runtime` | The runtime it ran in; empty for a run in main. `runs show` and `runs list --wide` give it as `runs_in`, with `main` for main. |
@@ -50,8 +54,108 @@ completion record nothing.
 The caller always gets the whole result; only history keeps less. An operation that returns
 a secret (`vault.secret`) names no history key, so its secret is never stored.
 
-Reading run history is not itself a run: `runs.list`, `counts`, `show`, `recent` and `log` are not
-recorded, and neither is the session's bookkeeping. So `@last-run` names your own last call.
+Reading run history is not itself a run: `runs.list`, `counts`, `show`, `recent`, `log`,
+`presets` and `preset_show` are not recorded, and neither is the session's bookkeeping. Nor are
+`rerun` and `preset_run`: the call each makes is the run. So `@last-run` names your own last call.
+
+## Run it again
+
+`toft runs rerun RUN_ID` makes a run's call again: the same operation with the params history
+kept, as a new run of that operation. Its report is the call's own, with `rerun_of`, `ran` and
+`new_run` beside it.
+
+```sh
+uv run toft --tenant acme runs rerun @last-run
+uv run toft --tenant acme runs rerun 01JF3 --kind lake    # change a param: the operation's own flags
+```
+
+```python
+s.runs.rerun("@last-run")
+s.runs.rerun("01JF3", binds={"region": "EU"}, max_rows=100)  # give or change params by name
+```
+
+It is your own call, as if you had typed it: what it changes can be undone, and it may do what
+your own calls may. A module that asks for a re-run gets a call of that module's.
+
+**What history did not keep, you give again.** A terminal asks for each such param, a secret
+typed hidden; the console has a form for them; anywhere else the call is `MISSING_PARAMS`, which
+names each one and says why. Nothing is guessed, and nothing runs without it:
+
+| Asked for | Why |
+|---|---|
+| a secret field, bind values | Run history never keeps them. |
+| an `unrecorded` field, a field of which history keeps the names | Only its size, or its names, are kept. |
+| a text with `<redacted>` or `<connection string>` in it (a SQL text with a token, say) | It was changed as it was kept: run as it stands, it would be another statement. |
+| a relative path (`--outside data.csv`) | The folder it was taken from is not kept. |
+| a param the operation needs now and did not then | It has no value for it. |
+| a text that reads just like a mark (`<0 not recorded>`) | Nobody can tell it from one. |
+
+**It is the call it was, or it is refused.** A param given as `@last` means what it meant then. A
+param the operation gained since has its default, and a warning says so (`PARAMS_ADDED`).
+These are refused, each with what to do instead: a run that is still running
+(`RUN_STILL_RUNNING`), a child run, one made at personal or in another environment than this
+session's, a cursor, an operation that takes rows, one that only toft calls (`RERUN_REFUSED`,
+`VALUE_REQUIRED`), a param the operation lost (`PARAMS_CHANGED`), params too long for history to
+keep (`PARAMS_NOT_KEPT`), and an operation that is gone. A value that JSON has no type for, a date
+in a field that takes any value, is kept and given again as its text, and a warning says so
+(`PARAM_AS_TEXT`). A dry run made again is a dry run: the report says so (`dry_run`), and
+`--no-dry-run` makes it a real one.
+
+**The operation's own rules hold.** The call has its operation's tier, so an S1 one in an archived
+tenant is `TENANT_ARCHIVED`. What it deletes, stops or replaces is said first: a terminal asks, and
+anywhere else it is `CONFIRM_REQUIRED` until `--confirm` (`confirm=True`). A yes the first call had
+was for that call only. After `--`, `--confirm` is a word for the operation's tool, and no yes.
+
+## Presets
+
+A **preset** is a call kept under a name: an operation and its params.
+
+```sh
+uv run toft --tenant acme runs preset_save eu-orders db.fetch_all acme-dwh \
+    "select * from orders where region = :region" --binds region=EU --max-rows 500
+uv run toft --tenant acme runs presets                             # the tenant's, then personal's
+uv run toft --tenant acme runs preset_show eu-orders               # the call, and what it asks for
+uv run toft --tenant acme runs preset_run eu-orders --binds region=EU
+```
+
+```python
+s.runs.preset_save("raw-folders", "storage.list", kind="folder", description="Where files land.")
+s.runs.preset_run("raw-folders", status="open")  # another value for this run
+```
+
+`preset_save`'s own flags (`--description`, `--if-exists`) go before NAME, as after OPERATION come the
+operation's. In Python, a param of the call with the name of one of these goes in `params={...}`.
+
+- **It keeps what run history keeps**, so it holds no secret and no bound value: `preset_save` says
+  which params it did not save (`PRESET_ASKS`), and they are asked for each time it runs, as for a
+  re-run. Its name and description are shown to whoever lists it: one that holds a value of the call
+  that history leaves out is refused (`SECRET_IN_TEXT`).
+- **It keeps no environment and no level**: it runs in those of the session that runs it. So a run of
+  another one is not saved here from its page (`RERUN_REFUSED`, with where to save it).
+- **A dry run saved is a dry run each time**: `preset_show` and each run's report say so (`dry_run`), and
+  `--no-dry-run` makes a real one.
+- **The params are read when it is saved**, as the operation reads them: a wrong one is
+  `INVALID_PARAMS`, an operation there is not gets the closest name. `@last` is saved as the name
+  it stands for then. A preset of `runs.rerun` or `runs.preset_run` is refused: save the call
+  itself.
+- **It is an artifact** of the type `preset`: `artifacts find --type preset` and Ctrl+K have it, tags
+  and links work on it, Tab completes its name, and `@last` is the last one. To take one away, archive
+  it: `toft artifacts set_status ID archived` (`preset_show` gives the id); its name is free then.
+- **A name is used once** in a level. `--if-exists overwrite` replaces the call, and toft keeps no copy
+  of the old one. A terminal and Python do it without asking, as the flag says it already; the
+  console asks first. A save that is refused replaces nothing.
+- **A preset may be saved again after you looked at it.** `runs.preset_run` with `saved_at` (what
+  `preset_show` said; `--saved-at` before NAME) refuses such a one: `PRESET_CHANGED`. The console's
+  form gives it always, so a run, and a yes to what it replaces, is for the params on the page. A
+  terminal does it by itself: a secret typed for one call is not given to another.
+- **Personal's presets** are listed in every tenant as `personal:NAME`, to read. A tenant's runs use
+  only its own, so running one is `PERSONAL_NOT_COPIED`: save it in the tenant first, by any name
+  (the console has a button for it).
+- **A run of a preset is a run of its operation.** History does not say which preset it came from; the
+  report does (`preset`).
+
+What this does not stop: a value that only *looks* harmless. A param that holds a secret and is not
+marked as one by its operation, nor known by its shape, is kept in run history and in a preset alike.
 
 ## Logs
 
@@ -127,6 +231,12 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.log RUN_ID` | S0 | The run's log, live for a running job, with how many bytes it wrote and how many were cut, or a note saying why there is none. `--after`, `--before` and `--limit` read a part. |
 | `runs.recent` | S0 | The latest runs, child runs too, with the artifacts they touched (`--top-level` leaves child runs out). What `@last-run` and completion read. |
 | `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`, keeping where it ran (`runtime`, `installed`, `ticket_id` under `result.report`, as `--where` reads them) and what its worker wrote, though its kernel is gone; nothing it would have written is applied. |
+| `runs.rerun RUN_ID` | its operation's | Makes a run's call again as a new run (see "Run it again"). `--confirm` says yes to what the call deletes, stops or replaces; the operation's own flags after RUN_ID give or change a param. |
+| `runs.preset_save NAME OPERATION` | S1 | Keeps a call under a name; the operation's own flags after OPERATION. `--description`, `--if-exists overwrite`. |
+| `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
+| `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation and what it is about. |
+| `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
+| `runs.kept` | S0, hidden | What is kept of a run's or a preset's call, for a terminal or a form that asks for the rest; it holds what `runs show` does. |
 | `runs.job_running` | S0, hidden | Makes a job's run its worker's (its pid), so it shows `running` while the worker runs, though the kernel that started it is gone. Child-only, run by the runtimes module as a job starts (`NOT_FOR_CALLER` for any other); not a run itself. |
 | `runs.session_finished` | S0, hidden | Ends each run a finished session left running, but its running jobs' (`keep`), so it shows as `interrupted`; its result is a failed result contract like any run's, whose error is `INTERRUPTED` (run it again). Child-only, run by the sessions module as it finishes a session (`SESSIONS_MODULE_ONLY` for any other); not a run itself. |
 
@@ -164,6 +274,14 @@ the session's tenant's history, at the level `personal`: list them with
 reads personal's own history, the runs of personal sessions; when it finds nothing there, it
 is `NO_RUNS` (`RUN_NOT_FOUND` for an id), and the hint names where the session's are.
 
+## A run's call as a command
+
+The console's **Copy as command** gives the `toft` command that makes a run's call, for bash and
+PowerShell alike. A param that history dropped is a placeholder, `--password <password>`: type it
+there. Values that a shell would change (a line end, a quote, `$`, `%`) are written as escapes, after
+`toft --escaped` (see `--escaped` in [cli](../cli/README.md)). A call that can't be written so that it
+is the same call again is `NO_COMMAND`: run it again instead.
+
 ## Naming a run
 
 `RUN_ID` takes the full id, its first characters when only one run starts with them
@@ -179,6 +297,17 @@ latest run ids and `@last-run`.
 | `RUN_ID_AMBIGUOUS` | Several runs start with it; the message lists them. | Type more of the id. |
 | `NO_RUNS` | `@last-run` before any run is recorded; from `s.personal`, any read that finds none. | Run an operation first, or pass an id; from `s.personal`, `s.runs.list(level="personal")`. |
 | `INVALID_PARAMS` | A bad filter: `--since`, `--where`, `--before`, `--limit`, or `--failed` with another `--status`; or both `--after` and `--before` for a log. | An example of each. |
+| `RUN_STILL_RUNNING` | `runs rerun` of a run that has not ended. | Wait for it, or `toft runs cancel RUN_ID`. |
+| `RERUN_REFUSED` | A run or a preset whose call would not be the same one here: a child run, another level or environment, a cursor, an operation only toft calls. | Where or how to make it. |
+| `PARAMS_CHANGED` | The operation no longer takes a param the call had. | See its `--help`, and make the call itself. |
+| `PARAMS_NOT_KEPT` | The params were too long to keep. | Make the call itself. |
+| `MISSING_PARAMS` | The call has params to give again; it names each and why. | Run it in a terminal, or give each by its flag or by name. |
+| `CONFIRM_REQUIRED`, `NOT_CONFIRMED` | The call deletes, stops or replaces something, and nobody said yes. | `--confirm`, or answer `y`. |
+| `PRESET_NOT_FOUND` | No preset has that name; the closest one is named. | `toft runs presets`. |
+| `PRESET_EXISTS` | The name is taken. | Another name, or `--if-exists overwrite`. |
+| `PRESET_CHANGED` | The preset was saved again after the time the call gave (`saved_at`), so it may make another call. | `toft runs preset_show NAME`, then run what it calls now; in the console, reload the page. |
+| `PERSONAL_NOT_COPIED` | Personal's preset was run in a tenant. | Save it in the tenant first. |
+| `SECRET_IN_TEXT` | A preset's name or description holds a secret or a bound value of its call. | Leave it out. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |
 | `NOT_A_RUNNING_JOB` | `runs cancel` of a run that is no running job: it ended, or it is a cursor (which closes with its session). A conflict: the run is there, in another state. | `toft runs show RUN_ID`; the running jobs: `toft sessions list`. |
 

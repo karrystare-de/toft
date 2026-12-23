@@ -3,9 +3,10 @@
 // read back a part at a time.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Failure, failureOf, get, inLevel, type Issue } from '../../api'
+import { failureOf, get, inLevel, type Issue } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
+import { copyText } from '../../copy'
 import { pageIn } from '../../levels'
 import { attempt } from '../../notices'
 import { usePoll } from '../../poll'
@@ -74,17 +75,7 @@ async function goBack(): Promise<void> {
 const copied = ref(false)
 async function copy(): Promise<void> {
   const text = visible(textOf(held.value))
-  copied.value = await attempt(async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      throw new Failure({
-        code: 'NOT_COPIED',
-        message: 'the browser did not let the page copy the log',
-        hint: 'Select the text and copy it with Ctrl+C.',
-      })
-    }
-  })
+  copied.value = await attempt(() => copyText(text, 'the log'))
 }
 watch(held, () => { copied.value = false })
 

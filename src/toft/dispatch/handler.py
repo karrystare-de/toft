@@ -177,6 +177,21 @@ class HandlerContext:
         result = self.dispatcher.dispatch_child(self, operation, value, **params)
         return child_result(result, check)
 
+    def read(self, operation: str, /, check: bool = True, **params: Any) -> ExecutionResult:
+        """`dispatch` for a read that leaves no run: an operation that is not recorded itself
+        (`Handler.recorded`) reads another module's with it, or its reads would stand in run
+        history as runs of the owner's, and `@last-run` would name one."""
+        return child_result(self.dispatcher.read_child(self, operation, **params), check)
+
+    def dispatch_as_called(
+        self, operation: str, /, check: bool = True, **params: Any
+    ) -> ExecutionResult:
+        """Like `dispatch`, but for whoever called this handler: the owner's own call when the
+        owner did (no caller), that module's when a module or a job did. For the runs module,
+        which makes a call again (`runs.rerun`, `runs.preset_run`); any other module is
+        RUNS_MODULE_ONLY."""
+        return child_result(self.dispatcher.dispatch_as_called(self, operation, **params), check)
+
     def dispatch_for(
         self,
         module: str,
@@ -312,6 +327,9 @@ class Handler(ABC):
     # never a stand-in there: dataset's lake reads and writes (ADR 0004)
     child_in_runtime: ClassVar[bool] = False
     hidden: ClassVar[bool] = False  # left out of the CLI, completion and facades
+    # True: it opens a program in the person's terminal (`docs.edit`, their editor). The console
+    # never runs it: the terminal it would find is the one the console was started in
+    needs_terminal: ClassVar[bool] = False
     # True: only a child dispatch runs it; a top-level call gets CHILD_ONLY
     child_only: ClassVar[bool] = False
     # True: a child-only operation the session runs for itself (`Dispatcher.session_call`: its
@@ -421,6 +439,7 @@ class OperationInfo:
     returns: Returns = Returns.REPORT
     value_required: str | None = None  # `Handler.value_required`: the CLI refuses it itself
     asks_first: str | None = None  # `Handler.asks_first`: a screen asks before it runs it
+    needs_terminal: bool = False  # `Handler.needs_terminal`: no screen runs it
 
     @property
     def late(self) -> bool:

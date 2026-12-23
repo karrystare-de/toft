@@ -129,6 +129,16 @@ def test_what_is_saved_in_the_editor_is_a_version_exactly(s, editor):
     assert not list(toft_home().rglob("document.md"))  # its copy is gone
 
 
+def test_it_opens_from_a_preset_too(s, editor):
+    id_ = new(s)
+    kept = {"name": "write", "operation": "docs.edit", "params": {"doc": id_}}
+    assert s.dispatch("runs.preset_save", **kept).ok
+    editor("types")
+    report = ok(s.dispatch("runs.preset_run", name="write", params={"doc": id_}))
+    assert (report["version"], report["ran"]) == (2, "docs.edit")
+    assert show(s, id_)["text"] == TEXT + "Đà Nẵng 😀\r\nno end"
+
+
 def test_an_editor_that_changes_nothing_makes_no_version(s, editor, terminal):
     new(s)
     editor("looks")

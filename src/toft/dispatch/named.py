@@ -89,12 +89,14 @@ type Found = tuple[list[NamedArtifact], tuple[Issue, ...]]
 @dataclass(frozen=True)
 class NamedArtifacts:
     """The artifacts of `type` a handler reaches from its call's level. `code` is the refusal
-    of a name that is none (QUERY_NOT_FOUND), and `listing` the command that lists them."""
+    of a name that is none (QUERY_NOT_FOUND), and `listing` the command that lists them.
+    `quiet`: finding them leaves no run, for an operation that is not recorded itself."""
 
     context: HandlerContext
     type: str
     code: str
     listing: str
+    quiet: bool = False
 
     @property
     def from_tenant(self) -> bool:
@@ -212,9 +214,8 @@ class NamedArtifacts:
         return ()
 
     def _find(self, **options: Any) -> Found:
-        found = self.context.dispatch(
-            "artifacts.find", type=self.type, limit=_EVERY_ARTIFACT, **options
-        )
+        find = self.context.read if self.quiet else self.context.dispatch
+        found = find("artifacts.find", type=self.type, limit=_EVERY_ARTIFACT, **options)
         return [NamedArtifact.read(line) for line in found.report["artifacts"]], found.warnings
 
     def _inactive(self, one: NamedArtifact) -> HandlerError:

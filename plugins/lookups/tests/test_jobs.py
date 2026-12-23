@@ -52,7 +52,25 @@ class Read(Handler):
         return Outcome(report={"value": got.report["value"]})
 
 
-READER = ModuleSpec("reader", ModuleConfig, (Read,))
+@dataclass(frozen=True, kw_only=True)
+class AgainParams(Params):
+    run: str = field(metadata={"help": "The run to make again."})
+
+
+class ReadAgain(Handler):
+    """Make a run again, as another plugin's operation would."""
+
+    name = "reader.again"
+    module = "reader"
+    params_cls = AgainParams
+    safety_tier = "S0"
+
+    def on_handle(self, request: Request) -> Outcome:
+        got = self.context.dispatch("runs.rerun", run_id=request.params.run)
+        return Outcome(report={"value": got.report["value"]})
+
+
+READER = ModuleSpec("reader", ModuleConfig, (Read, ReadAgain))
 
 
 @pytest.fixture
@@ -106,3 +124,13 @@ def test_a_plan_from_a_tenant_never_asks_for_one_of_personal_s_lookups(s):
     assert ok(s.dispatch("lookups.get", name="personal:rates")).report["value"] == CURRENCY
     ok(s.dispatch("lookups.copy", name="personal:rates"))
     assert ok(s.dispatch("reader.read", name="rates")).report["value"] == CURRENCY
+
+
+def test_a_read_of_personal_s_is_made_again_for_the_person_alone(s):
+    """The owner's re-run is the owner's own read; a plugin that asks for one gets no more than
+    it would by asking for the lookup itself."""
+    with inline_session("personal", modules=(toft_lookups.MODULE,)) as personal:
+        put(personal, "rates", CURRENCY)
+    first = ok(s.dispatch("lookups.get", name="personal:rates")).run_id
+    assert ok(s.dispatch("runs.rerun", run_id=first)).report["value"] == CURRENCY
+    refused(s.dispatch("reader.again", run=first), "PERSONAL_NOT_COPIED")

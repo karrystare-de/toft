@@ -310,6 +310,9 @@ def _timed(session: Session, operation: str, **params: Any) -> float:
     return time.perf_counter() - began
 
 
+RERUN_COLUMNS = ("rerun_of", "other_types_json")
+
+
 def test_history_kept_before_toft_said_where_a_run_ran_is_read_from_its_result(home, reader):
     job = record(home, runtime="spark")
     own = record(home, "runtimes.install")  # its own report names a runtime; it ran in main
@@ -317,7 +320,8 @@ def test_history_kept_before_toft_said_where_a_run_ran_is_read_from_its_result(h
     with closing(sqlite3.connect(acme)) as con:  # as schema version 1 left it
         for index in ("runs_told_apart", "runs_by_status", "runs_handed_by"):
             con.execute(f"DROP INDEX {index}")
-        for column in ("opened_by", "notebook", "runtime", "handed_by"):
+        con.execute("DROP TABLE presets")
+        for column in ("opened_by", "notebook", "runtime", "handed_by", *RERUN_COLUMNS):
             con.execute(f"ALTER TABLE runs DROP COLUMN {column}")
         report = json.dumps({"report": {"runtime": "other"}})
         con.execute("UPDATE runs SET result_json = ? WHERE id = ?", (report, own))

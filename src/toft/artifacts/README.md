@@ -107,11 +107,12 @@ touched (its id); in a scope field, the last scope, project or lake (its name); 
 project field (`storage run`, `test`, `git`...), the last project (its name); in a runtime
 field (`runtimes show`, `install`...), the last runtime made or changed (its name); in a
 query field (`query show`, `fetch-all`...), the last saved query (its name); in a document field
-(`docs show`, `save`...), the last document (its id, as an archived one may share its title). An
-archived one counts too, and the operation refuses what it can't take: `storage trash @last`
-twice trashes the scope once, and the second call is `SCOPE_NOT_FOUND`. A read (`get`, `find`) touches
+(`docs show`, `save`...), the last document (its id, as an archived one may share its title); in a
+preset field (`runs preset_run`...), the last preset (its name). An archived one
+counts too, and the operation refuses what it can't take: `storage trash @last` twice trashes
+the scope once, and the second call is `SCOPE_NOT_FOUND`. A read (`get`, `find`) touches
 nothing, so it never moves `@last`. Each tenant has its own. `recent --of scope`
-(or `--of project`, `--of runtime`) lists what `@last` reads in that field.
+(or `--of project`, `--of runtime`, `--of preset`) lists what `@last` reads in that field.
 
 **`personal:`** names one of personal's artifacts from a tenant: `personal:orders`, or
 `personal:<id>`. `find --name personal:orders`, `get personal:orders`, completion and `@last`

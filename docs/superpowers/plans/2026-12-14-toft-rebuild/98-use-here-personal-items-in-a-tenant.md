@@ -32,12 +32,17 @@ writing the tickets"
 - [ ] A personal session has no "Use here" into a tenant: personal reads no tenant.
 - [ ] `--json`, shell completion for `personal:` names, and `dry_run=True` (what would be
       copied, and any name clash) work.
-- [ ] The console shows "Use here" on every personal item of these types inside a tenant.
+- [ ] The console shows "Use here" on every personal item of these types inside a tenant. On a
+      preset it takes the place of "Copy into <tenant>" (ticket 68), which saves a copy with no
+      link to the original.
 - [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria
       ticked).
 
 ## Comments
 
+- 2026-12-23, from ticket 68's review: a personal preset is copied into a tenant already, by its
+  page's button (`POST …/presets` with `of`, a `runs.preset_save`). That copy has no
+  `derived_from` link; the operation behind "Use here" makes it.
 - 2026-12-22, from ticket 82's review: running a personal thing directly is
   `PERSONAL_NOT_COPIED`, the code lookups gives a tenant's run that asks for one, not
   `PERSONAL_READ_ONLY`, which is for changing one. Its hint names `toft use personal:NAME`.

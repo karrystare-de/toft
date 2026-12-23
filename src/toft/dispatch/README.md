@@ -13,7 +13,8 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
-| `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (a saved query) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one. `for_save` gives the one a save keeps a revision under, registered when there is none, and `describe` says what it is for once the save is kept. `rename` gives one another name: of two renames of it at once, the second finds no such name. `ranges` says revision numbers in a few words. |
+| `asking.py` | What a call made for a person by another name (a run's id, a preset's, a form) needs of its operation first: `operation_named`, what it declares, and `asked_first`, what the call deletes, stops or replaces, a sentence each. |
+| `named.py` | `NamedArtifacts`: what a plugin that keeps things by name (a saved query) needs of their artifacts. It finds one, or every active one, at the call's level or at personal's, refuses a name that is none with the closest name or what became of an archived one. With `quiet` its reads leave no run, for an operation that is not recorded itself. `for_save` gives the one a save keeps a revision under, registered when there is none, and `describe` says what it is for once the save is kept. `rename` gives one another name: of two renames of it at once, the second finds no such name. `ranges` says revision numbers in a few words. |
 | `fetch.py` | The fetch verbs: `FetchConfig`, `FetchHandler` and the `fetch_one`, `fetch_many`, `fetch_all` it gives a module. |
 | `files.py` | How a file is named: `FileSource` and `FileTarget`, the format option blocks (`CsvOptions`, `ExcelOptions`, `JsonOptions`, `XmlOptions`, `ParquetOptions`; `options_for_writing` gives the one a written file follows), `safe_name`, the name templates (`check_name_template`), the one folder rule (`check_folder`), `planned_dir` / `planned_name` / `planned_path`, `staged_name` / `staged_file` (an outside file main staged), and `download_report` (a call's `files` rows). |
 | `row_files.py` | Record batches as files, for `files.write` and `db.download`: `row_format` gives a `RowFormat`, one format (Parquet, CSV, JSON, JSON Lines, XML) with its options: `refuse_columns` before a row is read, `write` as they come. files' Excel writer is a `RowFormat` of its own. |
@@ -52,6 +53,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `runs_in` | `"main"` (the default) or `"runtime"`, for anything that touches a driver or a remote system. A runtime operation may also have a `plan()` hook (see "Planning a runtime call"). |
 | `child_in_runtime` | `True`: a main operation a runtime runs too, as a job's planned child (`planner.child`), never a stand-in there: dataset's lake reads and writes (ADR 0004). Default `False`. |
 | `hidden` | `True`: left out of the CLI, completion and the facades. Default `False`. |
+| `needs_terminal` | `True`: it opens a program in the person's terminal (`docs.edit`, their editor), so the console never runs it: the terminal it would find is the one `toft console` was started in. The operation itself still refuses a call that has none. Default `False`. |
 | `child_only` | `True`: only another operation runs it; a top-level call is `CHILD_ONLY`. Default `False`. |
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
@@ -304,7 +306,9 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   `sessions.finish` and `storage.open` are S0 too. To say it of an operation, add a case to
   `tests/unit/test_reads_only.py`, which runs each one and compares the whole home.
 - **`asks_first`** says in a sentence what a call deletes, stops or replaces that no other call
-  simply puts back (`toft storage gc`). The console asks with it before it runs one. A field one of
+  simply puts back (`toft storage gc`). The console asks with it before it runs one, and so do
+  `runs.rerun` and `runs.preset_run`, whoever calls them: `asked_first(operation, params)` gives
+  the sentences of one call, none for a dry run. A field one of
   whose values does so says it for that value (`asks_first` in its metadata). Every
   operation but a `reads_only` one says it, S0 too, or is listed in
   `tests/unit/test_asks_first.py` with why it needn't.
@@ -340,6 +344,11 @@ call failed and in which run, `(child run 01J...; failed 3 levels down, in run 0
 stays one short note. Pass `check=False` to get the failed result instead. A chain of child
 calls deeper than 8 is `DISPATCH_TOO_DEEP`: an operation that calls itself.
 
+An operation that is no run itself (`recorded = False`) reads another module's with
+`self.context.read(operation, **params)`: the child, which must be `reads_only`, leaves no run
+either. With `dispatch` it would stand in run history as a call of the owner's, and `@last-run`
+would name it.
+
 `context.dispatch` goes through `dispatcher.dispatch_child(context, operation, value=None,
 **params)`, the Dispatcher's entry point for child calls. It takes only a context the
 Dispatcher gave a handler or its executor, so no caller can be forged; any other is
@@ -364,6 +373,14 @@ that prints or raises it leaves no trace of it.
 child as another module: `request.caller` is `module`. It is for the module that provides
 the executor, which acts for a plugin when it applies the writes a job asked for. Any other
 module gets `NOT_EXECUTOR`, whose hint names the executor's module.
+
+`context.dispatch_as_called(operation, check=True, **params)` makes a call for whoever made the
+call in progress: with no caller when the owner did, with that module's name when a module's
+operation or a job did. The Dispatcher takes the caller from its own record of that call, so a
+handler can't say whose it is. It is for the runs module, whose `runs.rerun` and
+`runs.preset_run` make the owner's call again: any other module, and a thread a handler started,
+is `RUNS_MODULE_ONLY`. The call meets what a direct one meets (`CHILD_ONLY`, the tier,
+`VALUE_REQUIRED`, internal params), and it opens no cursor (`CURSOR_IN_CHILD`).
 
 ```python
 class Welcome(Handler):

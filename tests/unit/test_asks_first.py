@@ -23,6 +23,7 @@ KEPT_IN_GIT = "it changes the project's own files, which git keeps"
 OWN_TASK = "it runs what the project's owner wrote, in the project's folder"
 FINDS = "it reads, and says what it found"  # S0, and not in main or not sure enough: no reads_only
 FETCHES = "its answer is rows"
+ASKS_FOR_IT = "it asks itself what the call it makes asks first"
 ENDS_GONE = "it ends only what a process that is gone left open"
 NEEDS_NO_QUESTION = {
     "artifacts.describe": UNDONE,
@@ -119,6 +120,9 @@ NEEDS_NO_QUESTION |= {
     "dataset.doctor": "only its repair changes something, and that asks",
     "docs.doctor": "its repair brings the two catalogs in step, and deletes no text",
     "lookups.doctor": "its repair makes the search index again from the lookups",
+    "runs.preset_run": ASKS_FOR_IT,
+    "runs.preset_save": "only an overwrite loses something, and that asks",
+    "runs.rerun": ASKS_FOR_IT,
     "query.doctor": "its repair makes the search index again, and reads in revisions no row names",
     "sessions.doctor": ENDS_GONE,
     "sessions.finish": ENDS_GONE,

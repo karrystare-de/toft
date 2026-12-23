@@ -316,6 +316,7 @@
       "parent_run_id": null,
       "handed_by": null,
       "handed_to": null,
+      "rerun_of": null,
       "tenant": "acme",
       "level": "tenant",
       "environment": "prod",
@@ -369,6 +370,8 @@
           "runs_in": "main"
         }
       ],
+      "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "failed": {
@@ -381,6 +384,7 @@
       "parent_run_id": null,
       "handed_by": null,
       "handed_to": null,
+      "rerun_of": null,
       "tenant": "acme",
       "level": "tenant",
       "environment": "prod",
@@ -417,6 +421,8 @@
       },
       "artifacts": [],
       "children": [],
+      "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "reached_no_runtime": {
@@ -429,6 +435,7 @@
       "parent_run_id": null,
       "handed_by": null,
       "handed_to": null,
+      "rerun_of": null,
       "tenant": "acme",
       "level": "tenant",
       "environment": "prod",
@@ -479,6 +486,8 @@
           "runs_in": "main"
         }
       ],
+      "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "cancelled": {
@@ -491,6 +500,7 @@
       "parent_run_id": null,
       "handed_by": null,
       "handed_to": null,
+      "rerun_of": null,
       "tenant": "acme",
       "level": "tenant",
       "environment": null,
@@ -514,6 +524,8 @@
       },
       "artifacts": [],
       "children": [],
+      "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "running": {
@@ -526,6 +538,7 @@
       "parent_run_id": null,
       "handed_by": null,
       "handed_to": null,
+      "rerun_of": null,
       "tenant": "acme",
       "level": "tenant",
       "environment": null,
@@ -541,6 +554,8 @@
       "result": null,
       "artifacts": [],
       "children": [],
+      "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "artifact_gone": {
@@ -553,6 +568,7 @@
       "parent_run_id": null,
       "handed_by": null,
       "handed_to": null,
+      "rerun_of": null,
       "tenant": "acme",
       "level": "tenant",
       "environment": "prod",
@@ -606,6 +622,8 @@
           "runs_in": "main"
         }
       ],
+      "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "child": {
@@ -618,6 +636,7 @@
       "parent_run_id": "01K00000000000000000000002",
       "handed_by": null,
       "handed_to": null,
+      "rerun_of": null,
       "tenant": "acme",
       "level": "tenant",
       "environment": "prod",
@@ -666,6 +685,8 @@
         }
       ],
       "children": [],
+      "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     }
   },
@@ -910,6 +931,10 @@
   },
   "words": {
     "types": [
+      {
+        "type": "preset",
+        "module": "runs"
+      },
       {
         "type": "scope",
         "module": "storage"
@@ -1668,5 +1693,250 @@
       ],
       "warnings": []
     }
+  },
+  "again": {
+    "whole": {
+      "name": "storage.list",
+      "usage": "toft storage list",
+      "help": "List the scopes, by kind, status or group, with when each last changed.",
+      "about": "",
+      "tier": "S0",
+      "does": "keeps",
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "kind",
+          "flag": "--kind",
+          "kind": "choice",
+          "required": false,
+          "default": null,
+          "help": "Only scopes of this kind (temp scopes are listed only by it).",
+          "choices": [
+            "folder",
+            "project",
+            "lake",
+            "runtime",
+            "store",
+            "temp"
+          ],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "status",
+          "flag": "--status",
+          "kind": "choice",
+          "required": false,
+          "default": null,
+          "help": "Only scopes with it.",
+          "choices": [
+            "open",
+            "done",
+            "archived"
+          ],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "under",
+          "flag": "--under",
+          "kind": "text",
+          "required": false,
+          "default": null,
+          "help": "Only scopes in this group, e.g. work.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": true,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "values": {
+        "kind": "folder"
+      },
+      "again": [],
+      "added": [],
+      "saved_at": null,
+      "warnings": []
+    },
+    "asks": {
+      "name": "artifacts.describe",
+      "usage": "toft artifacts describe ID TEXT",
+      "help": "Set an artifact's description ('' clears it).",
+      "about": "",
+      "tier": "S1",
+      "does": "changes",
+      "in": "main",
+      "dry_run": false,
+      "fields": [
+        {
+          "name": "id",
+          "flag": "ID",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "help": "An artifact: its id, its first characters, its unique name, personal:NAME (from a tenant) or @last.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": true,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
+          "name": "text",
+          "flag": "TEXT",
+          "kind": "text",
+          "required": true,
+          "default": null,
+          "help": "The description ('' clears it).",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": true,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        }
+      ],
+      "values": {
+        "id": "01K00000000000000000000035"
+      },
+      "again": [
+        {
+          "field": "text",
+          "why": "run history keeps only its size",
+          "badge": "not recorded",
+          "left": null,
+          "marked": false
+        }
+      ],
+      "added": [],
+      "saved_at": null,
+      "warnings": []
+    }
+  },
+  "reran": {
+    "run_id": "01K00000000000000000000039",
+    "operation": "storage.list",
+    "about": "folder",
+    "status": "success",
+    "module": "storage",
+    "caller": null,
+    "parent_run_id": null,
+    "handed_by": null,
+    "handed_to": null,
+    "rerun_of": "01K00000000000000000000034",
+    "tenant": "acme",
+    "level": "tenant",
+    "environment": null,
+    "runs_in": "main",
+    "session_id": "01K00000000000000000000038",
+    "opened_by": "console",
+    "notebook": null,
+    "job": false,
+    "started_at": "2026-12-22T14:00:00.000+00:00",
+    "finished_at": "2026-12-22T14:00:07.000+00:00",
+    "duration": "12ms",
+    "params": {
+      "kind": "folder",
+      "status": null,
+      "under": null
+    },
+    "result": {
+      "schema_version": 1,
+      "run_id": "01K00000000000000000000039",
+      "operation": "storage.list",
+      "status": "success",
+      "report": {},
+      "warnings": [],
+      "errors": [],
+      "metrics": {},
+      "classification": null,
+      "artifacts": []
+    },
+    "artifacts": [],
+    "children": [],
+    "no_rerun": null,
+    "asks_for": [],
+    "warnings": []
+  },
+  "command": {
+    "command": "toft --tenant acme artifacts describe 01K00000000000000000000035 <text>",
+    "lacks": [
+      "text"
+    ],
+    "folder": false,
+    "warnings": []
+  },
+  "presets": {
+    "presets": [
+      {
+        "name": "say-why",
+        "operation": "artifacts.describe",
+        "about": "01K00000000000000000000035",
+        "description": null,
+        "tags": [],
+        "saved_at": "2026-12-22T14:00:00.000+00:00",
+        "id": "01K00000000000000000000037"
+      },
+      {
+        "name": "personal:folders",
+        "operation": "storage.list",
+        "about": "folder",
+        "description": null,
+        "tags": [],
+        "saved_at": "2026-12-22T14:00:00.000+00:00",
+        "id": "personal:01K00000000000000000000036"
+      }
+    ],
+    "warnings": []
+  },
+  "preset": {
+    "name": "say-why",
+    "operation": "artifacts.describe",
+    "description": null,
+    "tags": [],
+    "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "id": "01K00000000000000000000037",
+    "params": {
+      "text": "<16 not recorded>",
+      "id": "01K00000000000000000000035"
+    },
+    "asks_for": [
+      {
+        "field": "text",
+        "why": "run history keeps only its size",
+        "kept": null
+      }
+    ],
+    "warnings": []
+  },
+  "saved": {
+    "name": "say-why",
+    "id": "01K00000000000000000000037",
+    "operation": "artifacts.describe",
+    "asks_for": [
+      "text"
+    ],
+    "warnings": [
+      {
+        "code": "PRESET_ASKS",
+        "message": "`text`: not saved, as run history would not keep it whole; it is asked for each time the preset runs",
+        "hint": "Give it with the run, by its flag or by name; a terminal and the console ask."
+      }
+    ]
   }
 }

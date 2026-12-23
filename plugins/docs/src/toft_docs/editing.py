@@ -169,6 +169,7 @@ class Edit(DocsChange):
     name = "docs.edit"
     params_cls = DocParams
     history_keys = ("id", "version", "new", "bytes", "added", "removed")
+    needs_terminal = True
 
     def on_handle(self, request: Request[DocParams]) -> Outcome:
         documents = self.documents

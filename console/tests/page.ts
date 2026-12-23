@@ -37,6 +37,7 @@ const NOTHING: Record<string, object> = {
   '/artifacts/words': { types: [], stages: [], links: [] },
   '/views': { views: [], pins: [], recent: [] },
   '/commands': { operations: [] },
+  '/presets': { presets: [] },
   '/search': { artifacts: [], more: false },
   '/search/matches': { artifacts: 0, more: false },
 }

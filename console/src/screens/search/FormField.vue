@@ -5,11 +5,13 @@ import { get, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import NameOptions from '../../components/NameOptions.vue'
 import { visible } from '../../text'
-import { type Field, isMany, type Problem, type Value } from './form'
+import { type Dropped, type Field, isMany, type Problem, type Value } from './form'
 import HiddenInput from './HiddenInput.vue'
 
 const props = defineProps<{
   level: string; operation: string; field: Field; problem?: Problem; given: () => Record<string, unknown>
+  /** For a param to give again: why, and what is left of it. */
+  dropped?: Dropped
 }>()
 const value = defineModel<Value>({ required: true })
 const again = defineModel<string>('again', { default: '' })
@@ -78,18 +80,22 @@ const typing = (event: Event, at: number) => {
   suggest(text, 150)
 }
 const wants = computed(() => {
+  if (props.dropped) return props.field.kind === 'pairs' ? 'KEY=VALUE, typed again' : 'type it again'
   if (props.field.kind === 'pairs') return 'KEY=VALUE'
   return props.field.default === null ? '' : `default: ${visible(props.field.default)}`
 })
+// `one-time-code`: a bind value must not be on the disk, and Edge keeps what is typed in a field
+// (its profile's `Web Data`), also with `autocomplete=off`; what is typed once it leaves alone
 const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-problem`] : [])].join(' '))
 </script>
 
 <template>
-  <div ref="box" class="param" :class="{ wrong: problem }" role="group" :aria-labelledby="`${id}-name`">
+  <div ref="box" class="param" :class="{ wrong: problem, dropped }" role="group" :aria-labelledby="`${id}-name`">
     <div class="param-name">
       <label :id="`${id}-name`" :for="`${id}-0`"><b>{{ visible(field.name) }}</b></label>
       <span class="muted small">{{ field.required ? 'required' : 'optional' }}</span>
       <code class="muted">{{ visible(field.flag) }}</code>
+      <span v-if="dropped" class="pill is-dropped">{{ dropped.badge }}</span>
     </div>
     <div class="param-value">
       <select v-if="field.kind === 'choice'" :id="`${id}-0`" :value="value" :aria-describedby="describedBy" :aria-invalid="!!problem" @change="value = ($event.target as HTMLSelectElement).value">
@@ -101,13 +107,13 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
       </label>
       <template v-else>
         <div v-for="(text, at) in texts" :key="at" class="row tight">
-          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="field.name" :described-by="describedBy" :invalid="!!problem" @set="set(at, $event)" />
+          <HiddenInput v-if="field.secret" :id="`${id}-${at}`" :value="text" :label="field.name" :described-by="describedBy" :invalid="!!problem" :placeholder="dropped && wants" @set="set(at, $event)" />
           <textarea
-            v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="off" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
+            v-else-if="long || text.includes('\n')" :id="`${id}-${at}`" :value="text" rows="4" autocomplete="one-time-code" spellcheck="false" :aria-describedby="describedBy" :aria-invalid="!!problem"
             @input="set(at, ($event.target as HTMLTextAreaElement).value)"
           />
           <input
-            v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="off" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
+            v-else :id="`${id}-${at}`" type="text" :value="text" autocomplete="one-time-code" spellcheck="false" :placeholder="wants" :list="field.names ? `${id}-names` : undefined"
             :aria-describedby="describedBy" :aria-invalid="!!problem" :aria-label="at ? `${field.name}, value ${at + 1}` : undefined"
             @focus="suggest(text)" @input="typing($event, at)" @paste="pasted($event, at)" @keydown.shift.enter.exact="newLine($event, at)"
           >
@@ -125,7 +131,12 @@ const describedBy = computed(() => [`${id}-help`, ...(props.problem ? [`${id}-pr
         {{ visible([problem.message, problem.hint].filter(Boolean).join('. ')) }}
         <KeyButton v-if="field.required && field.kind === 'text' && !field.secret && value === ''" alike small @press="value = EMPTY">Give an empty text</KeyButton>
       </div>
-      <div :id="`${id}-help`" class="muted small">{{ visible(field.help) }}</div>
+      <div :id="`${id}-help`" class="muted small">
+        <div v-if="dropped && !(problem && dropped.left === null)" class="why">
+          {{ visible(dropped.why) }}<template v-if="dropped.left !== null && !dropped.marked">. Left of it: <code>{{ visible(dropped.left) }}</code></template>
+        </div>
+        {{ visible(field.help) }}
+      </div>
     </div>
   </div>
 </template>

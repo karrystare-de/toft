@@ -85,6 +85,21 @@ as open until they expire, or until **Finish now**.
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
   follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
   whichever session started the job.
+- **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
+  It starts at once when run history kept all of it, and otherwise shows the operation's form with
+  what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
+  replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
+  the same call, and starts no second one. **Re-run last failed** does it for the newest run of the
+  level that failed. An operation the console never runs says so, with the command to type.
+- **Copy as command** (`Alt`+`G`) puts the `toft` command that makes the run's call on the clipboard,
+  for bash and PowerShell alike. What history dropped stands there as `<password>`: type it in its
+  place. Copied from a console that `run.sh` or `run.bat` started, it works in that folder only.
+- **Presets**, the third tab, are calls kept under a name: the level's own, and personal's to read.
+  **Save as preset** (`Alt`+`P`) on a run's page keeps that run's call. A preset's page is its
+  operation's form, filled in; a run of it is a run like any other. Of a call that was a dry run the
+  form says so, with `dry_run` as a field to take away for a real one. One of personal's is copied into
+  the tenant first. To take one away, archive it on its artifact's page (**Undo** does it right after
+  a save). See [runs](../runs/README.md).
 - **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
   what a dead kernel left. A session that is still open somewhere is left as it is
   (`SESSION_LIVE`): close it there.
@@ -137,6 +152,10 @@ as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202
 
 A secret typed in a form is typed hidden. It is in the page's memory until the call starts, and in
 the request's body: never in an address, the browser's storage, a tab, an answer or run history.
+Nothing typed in a run form, a bind value too, is offered to the browser to remember: its fields say
+that they take a code for once (`one-time-code`), as Edge writes what is typed in any other to its
+profile, also where the page asks it not to. A copied command is on the clipboard, where the system
+may keep a history of it: it holds what run history shows, and never what history dropped.
 
 **What this does not stop:**
 
@@ -246,6 +265,11 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
 | `POST …/links/LINK_ID/unlink`, `…/changes/RUN_ID/undo` | `artifacts.unlink`, `artifacts.undo` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
+| `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
+| `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
+| `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |
+| `POST …/presets` | `runs.preset_save`, of a run (`run_id`) or of another preset (`of`) |
+| `GET …/presets/NAME/run`, `POST` the same | `runs.kept` for the form; `runs.preset_run`, for the preset as the form showed it (`saved_at`) |
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
@@ -262,7 +286,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `TOKEN_MISPLACED` | The token was in an address. Leave it out: the browser sends it. |
 | `CONSOLE_STOPPING` | The console was stopped (Ctrl-C) before the request had its turn: it was not done. Start the console again, then do it again. |
 | `LEVEL_BUSY` | A call of the level still runs, and the page asks again a few seconds later. `toft --tenant NAME runs list --status running` shows what runs meanwhile. |
-| `OPERATION_NOT_OFFERED` | It takes or gives rows for code: run it in a notebook or a terminal, as the hint says. |
+| `OPERATION_NOT_OFFERED` | It takes or gives rows for code, or opens a program in your terminal (`docs edit`): run it in a notebook or a terminal, as the hint says. A re-run or a preset is no way around it. |
 | `UNKNOWN_OPERATION` | Pick one with Ctrl+K. |
 | `TOO_MANY_STARTED` | 20 calls started here still run. Start it again when one has ended. |
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |

@@ -1,27 +1,32 @@
 <script setup lang="ts">
 // One run: what it was given, what came of it, what it touched, and its log.
-import { computed, ref, shallowRef } from 'vue'
-import { RouterLink } from 'vue-router'
-import { get, inLevel, post } from '../../api'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { failureOf, get, inLevel, post } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import WarningList from '../../components/WarningList.vue'
-import { pageIn } from '../../levels'
-import { attempt, changed } from '../../notices'
+import { copyText } from '../../copy'
+import { notActive, pageIn } from '../../levels'
+import { attempt, changed, tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
+import { nameFor, saidSaved, shortId, useRerun } from './again'
 import { ranIn } from './filters'
+import RerunRun from './RerunRun.vue'
 import RunLog from './RunLog.vue'
+import SavePreset from './SavePreset.vue'
 import StartedFrom from './StartedFrom.vue'
-import type { Run } from './shapes'
+import type { Command, Run, Saved } from './shapes'
 
 const props = defineProps<{ level: string; runId: string }>()
+const router = useRouter()
 const run = shallowRef<Run | null>(null)
 useKept('run', run)
 const { failure, now } = usePoll<Run>({
@@ -54,8 +59,46 @@ async function cancel(): Promise<void> {
   asking.value = false
   const operation = run.value?.operation
   const done = await attempt(() => post(inLevel(props.level, 'runs', props.runId, 'cancel')))
-  if (done) changed(`Cancelled ${operation}.`)
+  const { level, runId } = props
+  const again = { label: 'Re-run', run: () => (gone ? router.push(pageIn(level, 'runs', runId)) : rerun(runId)) }
+  if (done) changed(`Cancelled ${operation}.`, undefined, again)
   await now()
+}
+
+let gone = false // the reader went on: a notice's button takes them back first
+onBeforeUnmount(() => { gone = true })
+const { of, busy, start: rerun, done: rerunDone } = useRerun()
+const archived = computed(() => notActive(props.level))
+const cannotRerun = computed(() => {
+  if (running.value) return 'It is still running: wait for it to end, or cancel it'
+  if (run.value?.no_rerun) return run.value.no_rerun
+  return run.value?.parent_run_id ? 'It was a part of another run: re-run that one' : busy.value
+})
+
+const saving = ref(false)
+function saved(preset: Saved): void {
+  saving.value = false
+  saidSaved(props.level, preset)
+}
+
+const copying = ref(false)
+const COMMAND_SHOWN = 300 // characters of a command in the notice
+async function copy(): Promise<void> {
+  if (copying.value) return
+  copying.value = true
+  try {
+    const { command, lacks, folder } = await get<Command>(inLevel(props.level, 'runs', props.runId, 'command'))
+    await copyText(command, 'the command', `Here it is, to select: ${command}`)
+    const said = command.length > COMMAND_SHOWN ? `${command.slice(0, COMMAND_SHOWN)}…` : command
+    tell(`Copied: ${said}`, { hint: [
+      `Paste it in bash or PowerShell${folder ? ', in the folder you started the console in' : ''}.`,
+      ...(lacks.length ? [`Type what run history never kept in the place of ${lacks.map((name) => `<${name.replace(/_/g, '-')}>`).join(', ')}.`] : []),
+    ].join(' ') })
+  } catch (error) {
+    tellFailure(failureOf(error))
+  } finally {
+    copying.value = false
+  }
 }
 </script>
 
@@ -76,10 +119,15 @@ async function cancel(): Promise<void> {
           <StatusPill :status="run.status" />
         </div>
         <KeyButton v-if="running && run.job" keys="Alt+C" look="danger" @press="asking = true">Cancel job</KeyButton>
-        <KeyButton keys="Alt+R" unavailable="Not built yet: run it again">Re-run</KeyButton>
-        <KeyButton keys="Alt+P" unavailable="Not built yet: save its params as a preset">Save as preset</KeyButton>
-        <KeyButton keys="Alt+G" unavailable="Not built yet: copy it as a toft command">Copy as command</KeyButton>
+        <KeyButton keys="Alt+R" look="main" :unavailable="cannotRerun" @press="rerun(runId)">Re-run</KeyButton>
+        <KeyButton keys="Alt+P" :unavailable="archived" @press="saving = true">Save as preset</KeyButton>
+        <KeyButton keys="Alt+G" :unavailable="copying ? 'It is being copied' : null" @press="copy">Copy as command</KeyButton>
       </div>
+      <RerunRun v-if="of" :level="level" :run-id="of" @done="rerunDone" />
+      <SavePreset
+        v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
+        @saved="saved" @cancel="saving = false"
+      />
       <ConfirmBox
         v-if="asking && running" danger :title="`Cancel ${visible(run.operation)}?`" keep="Keep running" act="Cancel job"
         @keep="asking = false" @act="cancel"
@@ -91,7 +139,11 @@ async function cancel(): Promise<void> {
           <h2>Summary</h2>
           <dl>
             <template v-for="[name, value] in summary" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></template>
-            <dt>Started from</dt><dd><StartedFrom :of="run" /></dd>
+            <dt>Started from</dt>
+            <dd>
+              <StartedFrom :of="run" />
+              <template v-if="run.rerun_of"> · re-run of <RouterLink class="mono" :to="pageIn(level, 'runs', run.rerun_of)">{{ visible(shortId(run.rerun_of)) }}</RouterLink></template>
+            </dd>
             <dt>Session</dt>
             <dd>
               <RouterLink v-if="run.session_id" :to="pageIn(level, 'sessions')">{{ visible(run.session_id) }}</RouterLink>
@@ -103,6 +155,8 @@ async function cancel(): Promise<void> {
           <h2>Params <span class="muted small">sanitized before it was kept</span></h2>
           <ValueTable v-if="run.params && Object.keys(run.params).length" :values="run.params" />
           <span v-else class="muted">It took none.</span>
+          <p v-if="run.no_rerun" class="muted small">{{ visible(run.no_rerun) }}</p>
+          <p v-else-if="run.asks_for.length" class="muted small">Re-run asks for what the record dropped, in a form, before it starts.</p>
         </section>
         <section class="card" aria-label="Result">
           <h2>Result</h2>

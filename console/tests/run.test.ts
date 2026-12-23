@@ -10,7 +10,7 @@ const run = (more = {}) => ({
   started_at: '2026-12-22T14:00:00.000+00:00', finished_at: '2026-12-22T14:00:07.000+00:00',
   duration: '7s', params: { table: 'sales.orders', columns: ['id', 'amount'] },
   result: { report: { rows: 1200, runtime: 'spark' }, warnings: [], errors: [], metrics: {} },
-  artifacts: [], children: [], warnings: [], ...more,
+  artifacts: [], children: [], warnings: [], asks_for: [], ...more,
 })
 const log = (text: string | null, more = {}) => ({
   run_id: 'R', operation: 'dataset.load', live: false, log: text, start: 0, end: text?.length ?? 0,
@@ -203,12 +203,4 @@ describe('copying the log', () => {
     await page.press('Alt+Y')
     expect(page.the('[role=alert]', '').textContent).toContain('Select the text and copy it')
   })
-})
-
-it('says plainly that a run can’t be run again yet', async () => {
-  const page = await show({})
-  for (const name of ['Re-run', 'Save as preset', 'Copy as command']) {
-    expect(page.button(name).getAttribute('aria-disabled')).toBe('true')
-    expect(page.button(name).textContent).toContain('Not built yet')
-  }
 })

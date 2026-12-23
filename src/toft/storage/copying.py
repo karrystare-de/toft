@@ -18,7 +18,6 @@ import errno
 import hashlib
 import os
 import stat
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -31,7 +30,7 @@ from toft.core.paths import held_open, home_hidden, shown_home
 from toft.core.scoped_paths import Outside, OutsidePath, ScopedPath, scope_path, unservable
 from toft.core.sizes import Progress, human_size
 from toft.core.tenant import TenantContext
-from toft.core.terminal import is_terminal
+from toft.core.terminal import ask, interactive
 from toft.dispatch import IF_EXISTS_FIELD, HandlerContext, IfExists, Outcome, Request
 from toft.storage import temp
 from toft.storage.base import SCOPE_FIELD, StorageHandler
@@ -431,19 +430,6 @@ def too_large(label: str, total: int | None, max_bytes: int, *, folder: bool) ->
         else f"Raise StorageConfig.max_copy_bytes ({limit} now) above the file's size: {session}."
     )
     return HandlerError(ErrorCategory.RESOURCE, "COPY_TOO_LARGE", message, hint)
-
-
-def interactive() -> bool:
-    """Whether a person is at a terminal to answer: stdin and stderr both are one
-    (`is_terminal`: on Windows a console, never `< NUL`). A script, CI or a notebook is
-    never asked, so it never hangs."""
-    return is_terminal(sys.stdin) and is_terminal(sys.stderr)
-
-
-def ask(question: str) -> str:
-    """Ask on stderr, read the answer from stdin: stdout stays the result's."""
-    print(question, end="", file=sys.stderr, flush=True)
-    return sys.stdin.readline()
 
 
 def asks(total: int, config: StorageConfig, confirm: bool) -> bool:

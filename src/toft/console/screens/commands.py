@@ -12,6 +12,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from toft import modules
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.fields import (
     error_said,
@@ -25,13 +26,13 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
 from toft.core.params import FieldInfo, describe, parse, problems_in
 from toft.core.redact import redact
-from toft.dispatch import Handler, OperationInfo, Returns
-from toft.modules import MODULES
+from toft.dispatch import Handler, OperationInfo, Returns, asked_first
 
 NAMES_SHOWN = 50  # names in one answer
 ROWS_SHOWN = 200  # rows of each table of a report
 REPORT_MAX = 512 * 1024  # characters of a report a page takes
 ONCE_MAX = 64
+MADE_AGAIN = ("runs.rerun", "runs.preset_run")  # `screens/again.py` has their forms
 ARTIFACT = "artifact"  # the `complete` of a field that takes an artifact
 
 
@@ -40,15 +41,20 @@ ARTIFACT = "artifact"  # the `complete` of a field that takes an artifact
 
 def why_not(info: OperationInfo) -> str | None:
     """Why no page runs an operation that a session has; None when it does."""
+    if info.name in MADE_AGAIN:
+        return "it makes a run's or a preset's call again, in the form of that call"
     if info.value_required is not None:
         return "it takes rows, which only code can give it"
     if info.returns in (Returns.VALUE, Returns.CURSOR):
         return "its answer is rows for code, and no page shows them"
+    if info.needs_terminal:
+        return "it opens a program in your terminal, and a page has none"
     return None
 
 
-def offered(asked: Asked, name: str) -> OperationInfo:
-    """The operation `name`, refused when no page runs it."""
+def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
+    """The operation `name`, refused when no page runs it. `again`: the toft command that makes
+    the call it is asked for."""
     infos = {info.name: info for info in asked.operations()}
     info = infos.get(name)
     if info is None:
@@ -61,11 +67,22 @@ def offered(asked: Asked, name: str) -> OperationInfo:
         )
     if (why := why_not(info)) is not None:
         group, _, verb = name.partition(".")
+        elsewhere = (
+            f"Run it in a terminal: {again}"
+            if again
+            else f"Run it in a terminal: toft {group} {verb}"
+            if info.needs_terminal
+            else f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal "
+            f"(toft {group} {verb})."
+        )
+        here = "Open the run or the preset in Runs and jobs: its form is there."
         raise HandlerError(
             ErrorCategory.PERMISSION,
             "OPERATION_NOT_OFFERED",
-            f"the console does not run {name}: {why}",
-            f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal (toft {group} {verb}).",
+            f"the console does not run {name} by itself: {why}"
+            if name in MADE_AGAIN
+            else f"the console does not run {name}: {why}",
+            here if name in MADE_AGAIN else elsewhere,
         )
     return info
 
@@ -85,7 +102,10 @@ def commands(asked: Asked) -> Report:
 
 
 def form(asked: Asked) -> Report:
-    info = offered(asked, asked.path["operation"])
+    return form_of(offered(asked, asked.path["operation"]))
+
+
+def form_of(info: OperationInfo) -> Report:
     fields = describe(info.params_cls)
     return {
         "name": info.name,
@@ -101,7 +121,7 @@ def form(asked: Asked) -> Report:
 
 
 def _handler(operation: str) -> type[Handler]:
-    return next(h for m in MODULES for h in m.handlers if h.name == operation)
+    return next(h for m in modules.MODULES for h in m.handlers if h.name == operation)
 
 
 def _does(info: OperationInfo) -> str:
@@ -167,35 +187,34 @@ def start(asked: Action) -> Report:
     `asks`, what it deletes or replaces. The page starts it again with those sentences in
     `confirmed`, so what the owner confirmed is what this call does."""
     info = offered(asked, asked.path["operation"])
-    params, once = asked.given.get("params", {}), asked.given.get("once")
+    fields, params, once = filled_in(asked, info, asked.given.get("params", {}))
+    if problems := problems_in(info.params_cls, params, from_cli=True):
+        found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
+        return begun(problems=found)
+    asks = asked_first(info, parse(info.params_cls, params, from_cli=True))
+    if asks and asked.given.get("confirmed") != asks:
+        return begun(asks=asks)
+    return begun(started=asked.start(info.name, params, once).id)
+
+
+def filled_in(
+    asked: Action, info: OperationInfo, params: Any
+) -> tuple[dict[str, FieldInfo], dict[str, Any], str]:
+    """What a page sends to start a call of `info`: the operation's fields, the words of those
+    that were filled in (`params`), and the call's `once`."""
+    once = asked.given.get("once")
     if not isinstance(params, dict) or not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
         raise invalid("a start needs `params` and `once`", "Reload the page.")
-    said: Report = {"problems": [], "asks": [], "started": None}
     fields = {f.name: f for f in describe(info.params_cls)}
     if not params.keys() <= fields.keys():
         raise invalid("the form has a param the operation does not take", "Reload the page.")
-    params = {name: read(fields[name], given) for name, given in params.items()}
-    if problems := problems_in(info.params_cls, params, from_cli=True):
-        found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
-        return {**said, "problems": found}
-    asks = asks_of(info, params)
-    if asks and asked.given.get("confirmed") != asks:
-        return {**said, "asks": asks}
-    return {**said, "started": asked.start(info.name, params, once).id}
+    return fields, {name: read(fields[name], given) for name, given in params.items()}, once
 
 
-def asks_of(info: OperationInfo, given: Mapping[str, Any]) -> list[str]:
-    """What the call deletes, stops or replaces, a sentence each; nothing for a dry run."""
-    params = parse(info.params_cls, given, from_cli=True)
-    if getattr(params, "dry_run", False):
-        return []
-    of_fields = [
-        text
-        for f in describe(info.params_cls)
-        for value, text in f.asks_first
-        if getattr(params, f.name) == value
-    ]
-    return [*([info.asks_first] if info.asks_first else []), *of_fields]
+def begun(
+    *, problems: Sequence[Report] = (), asks: Sequence[str] = (), started: str | None = None
+) -> Report:
+    return {"problems": list(problems), "asks": list(asks), "started": started}
 
 
 def started(asked: Asked) -> Report:

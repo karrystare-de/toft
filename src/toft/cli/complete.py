@@ -11,7 +11,15 @@ from dataclasses import dataclass, field
 
 from toft.api import command_groups
 from toft.cli.commands import TOP_COMMANDS, top_command
-from toft.cli.flags import GLOBALS, PASS_ON, TOP_FLAGS, flag, is_bool, operation_flags
+from toft.cli.flags import (
+    GLOBALS,
+    PASS_ON,
+    TOP_FLAGS,
+    by_flags,
+    flag,
+    is_bool,
+    operation_flags,
+)
 from toft.cli.runners import Runner
 from toft.core.errors import HandlerError
 from toft.core.params import FieldInfo, describe, list_type
@@ -100,6 +108,18 @@ class NameFinder:
                 and all(r.get(k) == v for k, v in wanted)
             }
         )
+
+    def operation_of(self, f: FieldInfo, named: str) -> str | None:
+        """The operation of the call that `named` (a run, a preset) kept, for the params of a
+        `kept_by` field; None when it can't be made again."""
+        try:
+            runner = self._in_tenant.get()
+            if runner is None:
+                return None
+            found = runner.dispatch(f.kept_by or "", **{f.params_of or "": named})
+        except HandlerError:  # no tenant to look in, say
+            return None
+        return found.report["operation"] if found.ok else None
 
     def close(self) -> None:
         """Close the runners it opened itself."""
@@ -194,13 +214,17 @@ def _for_operation(
     prev: str | None,
     ops: list[OperationInfo],
     finder: NameFinder,
+    *,
+    again: bool = False,
 ) -> list[str]:
     """What Tab offers for `cur` in operation `info`'s command, `after` being the words
     typed after its name (the global flags left out). After a `params_of` field's operation
-    (explain's OPERATION), the words are that operation's: its flags and its values."""
+    (explain's OPERATION), the words are that operation's: its flags and its values. `again`:
+    they are those of a kept call, where each positional word has a flag too."""
     fields = describe(info.params_cls)
-    nests = {f.params_of for f in fields if f.params_of}
-    valued = {flag(f): f for f in fields if not f.positional and not is_bool(f)}
+    nests = {f.params_of: f for f in fields if f.params_of}
+    flags = by_flags(fields) if again else fields
+    valued = {flag(f): f for f in flags if not f.positional and not is_bool(f)}
     positional = [f for f in fields if f.positional]
     used, flag_of = 0, None
     listed: list[str] = []  # the words a list positional took: not offered again
@@ -217,15 +241,26 @@ def _for_operation(
                 field_ = positional[used]
                 known[field_.name] = w
                 used += 1
-                target = next((o for o in ops if o.name == w), None)
-                if field_.name in nests and target is not None:  # the rest is its own
-                    return _for_operation(target, after[i + 1 :], cur, prev, ops, finder)
+                holds = nests.get(field_.name)
+                if holds is None:
+                    continue
+                named = finder.operation_of(holds, w) if holds.kept_by else w
+                target = next((o for o in ops if o.name == named), None)
+                if target is not None:  # the rest is its own, and the switches it lacks
+                    kept = holds.kept_by is not None
+                    of_target = _for_operation(
+                        target, after[i + 1 :], cur, prev, ops, finder, again=kept
+                    )
+                    if not kept or not cur.startswith("-") or PASS_ON in after[i + 1 :]:
+                        return of_target
+                    mine = [flag(f) for f in fields if is_bool(f)]
+                    return [*of_target, *(m for m in mine if m not in of_target)]
             else:
                 listed.append(w)
     if prev in valued:
         return _completions(valued[prev], finder, known, cur)
     if cur.startswith("-"):  # before `--`, an option is toft's
-        return operation_flags(info, fields)
+        return operation_flags(info, flags)
     if used == len(positional) or positional[used].rest:
         return []  # a word passed on is the tool's
     return [c for c in _completions(positional[used], finder, known, cur) if c not in listed]

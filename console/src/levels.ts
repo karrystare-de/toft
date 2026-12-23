@@ -1,6 +1,7 @@
 // The levels there are: personal and every tenant. Which one the page is in is in its address.
 import { shallowRef } from 'vue'
 import { get } from './api'
+import { visible } from './text'
 
 export interface Level {
   name: string
@@ -39,3 +40,9 @@ export function withQuery(address: string, query: Record<string, unknown>): stri
 }
 
 export const labelOf = (level: string): string => (level === 'personal' ? 'Personal' : level)
+
+/** Why nothing in a level can be changed: it is archived, say; null while it can. */
+export function notActive(level: string): string | null {
+  const status = start.value?.levels.find((one) => one.name === level)?.status
+  return status && status !== 'active' ? `${visible(labelOf(level))} is ${status}: nothing in it can be changed` : null
+}

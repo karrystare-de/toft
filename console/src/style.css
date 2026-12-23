@@ -279,6 +279,10 @@ aside.commands { width: 280px; gap: 4px; }
 .param-value .row { width: 100%; flex-wrap: nowrap; }
 .param input[type=text], .param input[type=password] { width: 100%; max-width: 520px; height: 30px; padding: 0 8px; }
 .param textarea { max-width: 640px; font: 12px/1.5 var(--mono); }
+.dropped input:placeholder-shown, .dropped textarea:placeholder-shown { border-color: #dc9a3c; background: #fffbf3; }
+.dropped .why { color: var(--ink-2); }
+.pill.is-dropped { background: #fdf1dc; color: #7a4d06; }
+.row.ends { justify-content: flex-end; }
 .wrong input, .wrong select, .wrong textarea { border-color: var(--bad); }
 .about summary { padding: 0; text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 400; color: var(--accent); }
 
@@ -306,6 +310,12 @@ aside.commands { width: 280px; gap: 4px; }
 .confirm.over b { font-size: 15px; }
 .confirm ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
 .confirm::backdrop { background: rgb(20 21 24 / .32); }
+.form-box { position: fixed; top: 60px; width: 640px; max-width: calc(100% - 32px); max-height: calc(100vh - 90px); margin: 0 auto; padding: 18px; overflow: auto; border: 0; border-radius: 12px; background: var(--white); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
+.form-box[open] { display: flex; flex-direction: column; gap: 10px; }
+.form-box:focus { outline: none; }
+.form-box::backdrop { background: rgb(20 21 24 / .32); }
+.form-box h2 { font-size: 15px; }
+.form-box .run-form { display: flex; flex-direction: column; gap: 8px; }
 .notice-place { position: fixed; left: 16px; right: 16px; bottom: 24px; z-index: 60; display: flex; justify-content: center; pointer-events: none; }
 .notice { display: flex; align-items: center; gap: 14px; max-width: 760px; padding: 10px 14px; border-radius: 8px; background: var(--ink); color: #fff; box-shadow: 0 8px 24px rgb(0 0 0 / .2); pointer-events: auto; overflow-wrap: anywhere; }
 .notice.failed { border-left: 4px solid #f97066; }

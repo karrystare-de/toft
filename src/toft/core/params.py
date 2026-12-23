@@ -12,8 +12,8 @@ import re
 import types
 import typing
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -44,7 +44,7 @@ _FLOAT_TEXT = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
 _TRUE = {"true", "yes", "1"}
 _FALSE = {"false", "no", "0"}
 # Fields whose values are bound into a statement: never recorded.
-_BIND_FIELDS = ("binds", "values")
+BIND_FIELDS = ("binds", "values")
 
 # The types a params field may have: what the CLI, the facade and run history all handle.
 _SCALARS = (str, int, float, bool, type(None))
@@ -65,6 +65,7 @@ GLOBAL_FLAG_NAMES = ("json", "tenant", "environment", "help", "version")
 MAX_NESTING = 100
 _TOO_DEEP = f"lists or mappings nested deeper than {MAX_NESTING}"
 _HOLDERS = (Config, Mapping, list, tuple, set, frozenset)
+_NOTHING: tuple[Any, ...] = ([], (), {}, set())  # an empty list, tuple, mapping or set
 _LEAVES = frozenset(_SCALARS)  # by exact type: a much cheaper test than against Mapping
 
 
@@ -141,6 +142,12 @@ class FieldInfo:
     mends: tuple[str, ...] = ()
     # the values that lose something, each with what: a form asks before it runs one
     asks_first: tuple[tuple[Any, str], ...] = ()
+    # of a `params_of` field that names no operation but a call kept earlier (a run, a preset):
+    # the operation that says what was kept of it, its operation and its params (`runs.kept`)
+    kept_by: str | None = None
+    # a `params_of` field that keeps a call for later: one that history keeps no value of
+    # (`toft.core.kept.given_again`) may be left out, though the call needs it
+    for_later: bool = False
     piped: bool = False  # a text the CLI reads from stdin, whole, when it is given as `-`
 
 
@@ -173,6 +180,8 @@ def describe(cls: type[Params]) -> list[FieldInfo]:
                 ask_after=tuple(f.metadata.get("ask_after", ())),
                 mends=tuple(f.metadata.get("mends", ())),
                 asks_first=tuple(f.metadata.get("asks_first", {}).items()),
+                kept_by=f.metadata.get("kept_by"),
+                for_later=bool(f.metadata.get("for_later")),
                 piped=bool(f.metadata.get("piped")),
             )
         )
@@ -525,6 +534,36 @@ def parse[P: Params](
     (`cli_value`); a list is taken for a tuple field from any caller. An `internal` field is
     taken only from a child call (`caller` is set)."""
     values, problems = _read(cls, raw, from_cli=from_cli, caller=caller)
+    _refuse(cls, problems, caller)
+    return cls(**values)
+
+
+def parse_part(
+    cls: type[Params], raw: Mapping[str, Any], may_lack: Container[str], *, from_cli: bool = False
+) -> Params:
+    """The params of a call that is not made yet (a preset's), refused as `parse` refuses them
+    but for a required field in `may_lack` that is missing. They have the fields a caller sets,
+    but for such a one, for `sanitize` and `secret_values`."""
+    values, problems = _read(cls, raw, from_cli=from_cli, caller=None)
+    left = [p for p in problems if not (p.kind is Wrong.MISSING and p.field in may_lack)]
+    _refuse(cls, left, None)
+    fields = {f.name: f for f in dataclasses.fields(cls) if not f.metadata.get("internal")}
+    values = {
+        name: values[name] if name in values else field_default(f)
+        for name, f in fields.items()
+        if name in values or not required(f)
+    }
+    part = dataclasses.make_dataclass(
+        cls.__name__,
+        [(name, Any, field(metadata=fields[name].metadata)) for name in values],
+        bases=(Params,),
+        frozen=True,
+        kw_only=True,
+    )
+    return part(**values)
+
+
+def _refuse(cls: type[Params], problems: Sequence[Problem], caller: str | None) -> None:
     if problems:
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
@@ -533,7 +572,6 @@ def parse[P: Params](
             hint=" ".join(p.fix for p in problems)
             + f" Valid parameters: {', '.join(_settable(cls, caller))}.",
         )
-    return cls(**values)
 
 
 def problems_in(
@@ -608,7 +646,8 @@ def _read(
 
 
 def sanitize(params: Params, scrub: Callable[[str], str] | None = None) -> dict[str, Any]:
-    """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>', an
+    """Dict of params with secret fields and `binds`/`values` replaced by '<redacted>' (None and
+    an empty list or mapping stay: they say that none was given), an
     `unrecorded` field by how many items it holds, and the value of each key that names a
     secret (`is_secret_name`) at any depth of its mappings, nested configs (kept as mappings),
     lists and tuples. `scrub` rewrites each text that is kept (a run's history passes
@@ -642,7 +681,7 @@ def _walked(params: Params, scrub: Callable[[str], str]) -> tuple[dict[str, Any]
             counted = _bound_counted(value, frozenset(f.metadata["bound_keys"]))
             kept[f.name] = _walk(counted, False, hidden, scrub)
         else:
-            secret = bool(f.metadata.get("secret")) or f.name in _BIND_FIELDS
+            secret = bool(f.metadata.get("secret")) or f.name in BIND_FIELDS
             kept[f.name] = _walk(value, secret, hidden, scrub)
     return kept, hidden
 
@@ -710,7 +749,8 @@ def _walk(value: Any, hide: bool, hidden: set[str], scrub: Callable[[str], str])
         walked = scrub(value) if isinstance(value, str) else value
     else:
         walked = value
-    return REDACTED if hide else walked
+    # that nothing was given is no secret, and a re-run then has nothing to ask for
+    return REDACTED if hide and value is not None and value not in _NOTHING else walked
 
 
 def bind_outside_paths[P: Params](

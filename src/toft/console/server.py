@@ -61,6 +61,7 @@ STATUS = {
     ErrorCategory.PERMISSION: 403,
     ErrorCategory.NOT_FOUND: 404,
     ErrorCategory.CONFLICT: 409,
+    ErrorCategory.UNSUPPORTED: 422,
 }  # any other: 500
 STATUS_OF_CODE = {
     "LEVEL_BUSY": 503,
