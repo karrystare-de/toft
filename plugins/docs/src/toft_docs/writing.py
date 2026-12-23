@@ -25,7 +25,7 @@ from toft.core.ages import stamp
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft_docs import clock
-from toft_docs.catalog import DocsCatalog, DocumentRow, VersionRow, size
+from toft_docs.catalog import Current, DocsCatalog, DocumentRow, VersionRow, size
 from toft_docs.documents import Document, trashed_error
 from toft_docs.params import invalid
 
@@ -126,8 +126,19 @@ def checked_name(name: str) -> str:
 
 
 def found(cat: DocsCatalog, id_: str) -> DocumentRow:
-    """The document to write, looked at again with the catalog locked."""
-    row = cat.document(id_)
+    """The document to write, looked at again."""
+    return to_write(cat.document(id_), id_)
+
+
+def holding(cat: DocsCatalog, id_: str) -> Current:
+    """The same, with the text it holds."""
+    now = cat.current(id_)
+    to_write(None if now is None else now.row, id_)
+    assert now is not None  # else it was refused
+    return now
+
+
+def to_write(row: DocumentRow | None, id_: str) -> DocumentRow:
     if row is None:
         raise HandlerError(
             ErrorCategory.NOT_FOUND,
@@ -143,9 +154,8 @@ def found(cat: DocsCatalog, id_: str) -> DocumentRow:
 
 def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
     """Make `new` the document's current text, by the rules above. Run it in a transaction."""
-    row = found(cat, id_)
-    current = cat.current(row)
-    same = new.text == current
+    now = holding(cat, id_)
+    row, same = now.row, new.text == now.text
     mine = new.follows(row)
     if new.late(row):
         return Written(same, row)
@@ -181,9 +191,9 @@ def cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None) -> Cut:
     The lines that changed are counted before the catalog is locked, as a long text takes
     seconds, and again when someone wrote meanwhile."""
     for tries in range(TRIES + 1):
-        row = found(cat, id_)
+        now = holding(cat, id_)
+        row, current = now.row, now.text
         before = cat.text(id_, row.latest)
-        current = cat.current(row)
         assert before is not None  # a document has its versions
         texts = [before, current]
         if new is not None and not new.late(row):
@@ -226,12 +236,11 @@ def _cut(
     kept: bool | None = None
     draft_kept_as = None
     if new is not None:
-        row = found(cat, id_)
-        current = cat.current(row)
-        if new.unconditional and new.text != current and add(current, None):
-            draft_kept_as = row.latest + 1  # nobody saw it: it is not lost
+        now = holding(cat, id_)
+        if new.unconditional and new.text != now.text and add(now.text, None):
+            draft_kept_as = now.row.latest + 1  # nobody saw it: it is not lost
         kept = write(cat, id_, new).kept
-    made = add(cat.current(found(cat, id_)), name)
+    made = add(holding(cat, id_).text, name)
     cat.drop_draft(id_)
     row = found(cat, id_)
     version = cat.version(id_, row.latest)

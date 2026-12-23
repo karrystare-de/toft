@@ -61,9 +61,9 @@ class Editing:
     def __post_init__(self) -> None:
         self.writer, self.number = new_id(), 0
         with self.documents.to_write() as catalog:
-            row = catalog.document(self.id_)
-            assert row is not None  # it was just looked up
-            self.base, self.given = row.edit, catalog.current(row)
+            now = catalog.current(self.id_)
+        assert now is not None  # it was just looked up
+        self.base, self.given = now.row.edit, now.text
         self.last = self.given
         self.file.write_bytes(self.given.encode())
         self.seen = self.stamp()

@@ -63,11 +63,14 @@ MIGRATIONS = (
     ) STRICT;
     """,
 )
-_DOCUMENT = """SELECT d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
+_ROW = """d.id, d.fields, d.edit, d.writer, d.number, d.trashed_at,
     (SELECT max(version) FROM versions v WHERE v.document_id = d.id) AS latest,
-    r.saved_at AS draft_at
-    FROM documents d LEFT JOIN drafts r ON r.document_id = d.id
+    r.saved_at AS draft_at"""
+_TEXT = """coalesce(r.text, (SELECT v.text FROM versions v WHERE v.document_id = d.id
+    ORDER BY v.version DESC LIMIT 1)) AS text"""
+_FROM = """FROM documents d LEFT JOIN drafts r ON r.document_id = d.id
     WHERE EXISTS (SELECT 1 FROM versions v WHERE v.document_id = d.id)"""
+_DOCUMENT = f"SELECT {_ROW} {_FROM}"
 _VERSION = "version, name, saved_at, bytes, added, removed"
 
 
@@ -85,6 +88,14 @@ class DocumentRow:
     trashed_at: str | None
     latest: int
     draft_at: str | None
+
+
+@dataclass(frozen=True)
+class Current:
+    """A document and the text it holds at that moment."""
+
+    row: DocumentRow
+    text: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,6 +127,10 @@ def _document(*, fields: str, **columns: Any) -> DocumentRow:
     except ValueError:
         read = None
     return DocumentRow(fields=read if isinstance(read, dict) else {}, **columns)
+
+
+def _current(*, text: str, **row: Any) -> Current:
+    return Current(_document(**row), text)
 
 
 def size(text: str) -> int:
@@ -170,12 +185,12 @@ class DocsCatalog(Catalog):
         row = self.one(sql, (id_, version))
         return None if row is None else row["text"]
 
-    def current(self, row: DocumentRow) -> str:
-        """The document's current text: its draft's, or its last version's."""
-        found = self.one("SELECT text FROM drafts WHERE document_id = ?", (row.id,))
-        text = found["text"] if found is not None else self.text(row.id, row.latest)
-        assert text is not None  # a document is made with its first version
-        return text
+    def current(self, id_: str) -> Current | None:
+        """The document with its current text: its draft's, or its last version's. One statement
+        reads both, so they are of one moment: between two, a save elsewhere could make the
+        draft a version, and the text before it would pass for the one this `edit` has."""
+        sql = f"SELECT {_ROW}, {_TEXT} {_FROM} AND d.id = ?"
+        return self.one(sql, (id_,), row=_current)
 
     def version(self, id_: str, version: int) -> VersionRow | None:
         if not 0 < version < 2**63:

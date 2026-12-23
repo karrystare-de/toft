@@ -173,13 +173,15 @@ class Show(DocsRead):
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
         p, documents = request.params, self.documents
         found = documents.named(p.doc)
-        row = found.whole
+        found.whole  # noqa: B018 - one made halfway has no text, and says why
         with reading(documents, found) as catalog:
-            row = catalog.document(found.id) or row  # its text and its edit from one moment
-            version = p.from_version
+            now = catalog.current(found.id)
+            if now is None:  # deleted for good just now
+                raise documents.not_found("", personal=found.personal)
+            row, version = now.row, p.from_version
+            text = now.text if version is None else text_of(catalog, found, version)
             if version is None and row.draft_at is None:
                 version = row.latest
-            text = catalog.current(row) if version is None else text_of(catalog, found, version)
             count = catalog.count(found.id)
         trashed = row.trashed_at
         report = {
@@ -424,12 +426,14 @@ class SetKind(DocsChange):
         p, documents = request.params, self.documents
         kind = kind_named(p.kind)
         found = documents.to_change(p.doc, self.name)
-        row, was = found.whole, found.kind
-        done = None
+        found.whole  # noqa: B018 - one made halfway has no text to look at
+        was, done = found.kind, None
         with documents.to_write() as catalog:
-            if kind != was and catalog.current(row) == was.template:
+            held = catalog.current(found.id)
+            if kind != was and held is not None and held.text == was.template:
+                new = Text(text=kind.template, base=held.row.edit)
                 try:
-                    done = cut(catalog, found.id, Text(text=kind.template, base=row.edit), None)
+                    done = cut(catalog, found.id, new, None)
                 except HandlerError as exc:
                     if exc.code != "DRAFT_STALE":  # else someone wrote in it just now: it stays
                         raise

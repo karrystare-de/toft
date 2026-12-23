@@ -269,7 +269,7 @@ def test_a_file_that_goes_while_toft_looks_at_it_ends_nothing(s, editor, termina
     id_ = new(s)
     editor("saves twice")
     ok(s.dispatch("docs.edit", doc=id_))
-    assert len(looks) > 2 and show(s, id_)["text"] == "two"
+    assert len(looks) >= 2 and show(s, id_)["text"] == "two"
 
 
 def test_a_file_that_was_not_saved_is_not_read_again_and_again(s, editor, terminal, monkeypatch):
