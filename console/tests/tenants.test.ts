@@ -292,6 +292,27 @@ describe('the word list', () => {
     expect(world.settings.promote_words).toEqual([SECRET, 'ORA7'])
     expect(page.all('ul.words li').map((one) => one.textContent)).toEqual([SECRET, 'ORA7'])
   })
+  it('is saved once by two quick presses, and its own change is not said to be another’s', async () => {
+    const { answers, world } = server()
+    const page = await open('/l/acme/tenants/acme', answers)
+    await page.press('Alt+E')
+    await page.fill('One word, name or code a line', 'mine')
+    let answer: () => void = () => undefined
+    page.answers[WORDS] = () => new Promise((resolve) => { answer = () => resolve(world.settings) })
+    const alerts: string[] = []
+    const seen = new MutationObserver(() => alerts.push(...page.all('main [role=alert]').map((one) => one.textContent ?? '')))
+    seen.observe(document.body, { childList: true, subtree: true })
+    await page.press('Ctrl+Enter')
+    await page.press('Ctrl+Enter', box(page))
+    answer()
+    await settled()
+    seen.disconnect()
+    expect(page.of('/settings/words', 'POST')).toHaveLength(1)
+    expect(page.the('.notice', '').textContent).toContain("Saved acme's word list: 1 word")
+    expect(alerts).toEqual([])
+    expect(page.all('textarea')).toEqual([])
+    expect(page.all('ul.words li').map((one) => one.textContent)).toEqual(['mine'])
+  })
   it('that is as it was makes no run', async () => {
     const page = await open('/l/acme/tenants/acme', server().answers)
     await page.press('Alt+E')
@@ -401,7 +422,7 @@ it('a tenant that is not there says so', async () => {
 
 describe('words', () => {
   it('are read as the server reads them', () => {
-    expect(wordsIn(' Acme   Retail \n\nORA7\r\nora7\nx')).toEqual(['Acme Retail', 'ORA7', 'x'])
+    expect(wordsIn(' Acme   Retail \n\nORA7\r\nora7\nx\u2028y')).toEqual(['Acme Retail', 'ORA7', 'x', 'y'])
   })
   it('of two changes come together: what came is there, what went is gone', () => {
     expect(between(['a', 'b'], ['B', 'c'])).toEqual({ came: ['c'], went: ['a'] })

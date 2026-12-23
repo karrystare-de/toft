@@ -20,9 +20,15 @@ const emit = defineEmits<{ changed: [] }>()
 const router = useRouter()
 const { name } = props.tenant // the page is made anew for another
 const settings = shallowRef<Settings | null>(null)
+const editing = ref(false)
+let kept = false // the text was saved: the editor goes as the list that it became is there
 const { now, failure } = usePoll<Settings>({
   ask: (signal) => get(inLevel(name, 'settings'), {}, signal),
-  got: (answer) => { settings.value = answer },
+  got: (answer) => {
+    settings.value = answer
+    if (kept) editing.value = false
+    kept = false
+  },
   every: () => 15_000,
 })
 async function again(): Promise<void> {
@@ -30,7 +36,6 @@ async function again(): Promise<void> {
   await now()
 }
 
-const editing = ref(false)
 const edit = () => { if (settings.value && isActive(props.tenant)) editing.value = true }
 const editButton = useTemplateRef('editButton')
 followLost(settings, () => editButton.value) // the one for the first words is not the one for more
@@ -50,6 +55,7 @@ async function saved(answer: WordsChanged): Promise<void> {
   // the page said which words are short before they were saved
   const warnings = warningsIn(answer).filter(({ code }) => code !== 'WORD_SHORT')
   changed(`Saved ${name}'s word list: ${counted(answer.word_count, 'word')}`, undo, run ? openRun(router, name, run) : undefined, warnings)
+  kept = true
   await again()
   await close()
 }

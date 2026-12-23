@@ -64,8 +64,7 @@ async function save(): Promise<void> {
   } catch (error) {
     refused.value = failureOf(error)
     if (refused.value.code === 'CHANGED_SINCE') emit('stale')
-  } finally {
-    saving.value = false
+    saving.value = false // once it is saved, this goes: a second press saves nothing again
   }
 }
 </script>

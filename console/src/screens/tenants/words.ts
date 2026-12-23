@@ -4,8 +4,9 @@
 /** What two words are compared by: promote looks for them in any case. */
 const keyOf = (word: string): string => word.normalize('NFC').toLowerCase()
 
+const LINE_END = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/ // where Python ends one too
 /** The lines of a text that have a word: the server names one it refuses by its place here. */
-export const linesOf = (text: string): string[] => text.split('\n').filter((line) => line.trim())
+export const linesOf = (text: string): string[] => text.split(LINE_END).filter((line) => line.trim())
 
 /** The words of a text as the server keeps them: trimmed, and the first of those that are the same. */
 export function wordsIn(text: string): string[] {
