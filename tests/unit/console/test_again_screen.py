@@ -186,6 +186,17 @@ def test_what_is_wrong_is_said_on_its_field(browser, s):
     assert error["code"] == "INVALID_REQUEST"
 
 
+def test_a_call_of_tier_s2_asks_twice_when_it_is_made_again_too(browser, s):
+    run = ordered(s, "shop.wipe")
+    SEEN.clear()
+    first = begin(browser, f"runs/{run}/rerun")
+    assert first["asks"] == ["Every order is deleted."]
+    second = begin(browser, f"runs/{run}/rerun", "k1", first["asks"])
+    assert second["started"] is None and len(second["asks"]) == 2 and SEEN == []
+    ended(browser, begin(browser, f"runs/{run}/rerun", "k1", second["asks"])["started"])
+    assert [name for name, _ in SEEN] == ["shop.wipe"]
+
+
 def test_what_replaces_something_asks_first_and_the_yes_is_for_what_was_shown(browser, s):
     run = ordered(s, if_exists="overwrite")
     asks = begin(browser, f"runs/{run}/rerun")["asks"]

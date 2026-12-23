@@ -34,6 +34,7 @@ REPORT_MAX = 512 * 1024  # characters of a report a page takes
 ONCE_MAX = 64
 MADE_AGAIN = ("runs.rerun", "runs.preset_run")  # `screens/again.py` has their forms
 ARTIFACT = "artifact"  # the `complete` of a field that takes an artifact
+TWICE = "toft asks twice before this one: nothing has started yet, and no Undo takes it back."
 
 
 # -- which operations a page runs ------------------------------------------------------------------
@@ -192,9 +193,18 @@ def start(asked: Action) -> Report:
         found = [problem_said(p, fields[p.field], params.get(p.field)) for p in problems]
         return begun(problems=found)
     asks = asked_first(info, parse(info.params_cls, params, from_cli=True))
-    if asks and asked.given.get("confirmed") != asks:
+    if asks := still_asked(info, asks, asked.given.get("confirmed")):
         return begun(asks=asks)
     return begun(started=asked.start(info.name, params, once).id)
+
+
+def still_asked(info: OperationInfo, asks: list[str], confirmed: Any) -> list[str]:
+    """What the owner has yet to say yes to of `asks`, what a call of `info` asks first: nothing
+    once `confirmed` has every sentence. One of tier S2 asks twice: once those are confirmed, the
+    same ones with `TWICE`."""
+    if asks and info.safety_tier == "S2" and confirmed in (asks, whole := [*asks, TWICE]):
+        asks = whole
+    return [] if confirmed == asks else asks
 
 
 def filled_in(

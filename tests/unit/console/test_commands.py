@@ -357,8 +357,6 @@ def test_a_form_says_what_the_operation_does_not_its_tier(start, operation, does
     ("operation", "params", "says"),
     [
         ("storage.gc", {}, ["deleted for good"]),
-        ("storage.command", {"scope": "p", "args": ["x"]}, ["can't take back"]),
-        ("runtimes.remove", {"name": "etl"}, ["goes to the trash"]),
         ("files.pack", {"scope": "a", "names": ["b"], "to_scope": "c", "if_exists": "overwrite"},
          ["is replaced"]),
         ("artifacts.views", {"action": "delete", "name": "v"}, ["saved view is deleted"]),
@@ -383,9 +381,33 @@ def test_what_deletes_or_replaces_asks_first_with_what_it_does(start, operation,
     assert len(ran(up, operation)) == 1
 
 
+@pytest.mark.parametrize(
+    ("operation", "params", "says"),
+    [
+        ("storage.command", {"scope": "p", "args": ["x"]}, "can't take back"),
+        ("runtimes.remove", {"name": "etl"}, "goes to the trash"),
+    ],
+)
+def test_one_of_tier_s2_asks_twice(start, operation, params, says):
+    up = start()
+    first = begin(up.browser, operation, **params).json()
+    assert len(first["asks"]) == 1 and says in first["asks"][0]
+    second = begin(up.browser, operation, "k1", first["asks"], **params).json()
+    assert second["started"] is None and up.calls == []
+    assert second["asks"][0] == first["asks"][0]  # what it does is still in sight
+    assert len(second["asks"]) == 2 and "asks twice" in second["asks"][1]
+    # a second yes alone is none: the first question comes first
+    alone = begin(up.browser, operation, "k1", second["asks"][1:], **params).json()
+    assert alone == first and up.calls == []
+    said = begin(up.browser, operation, "k1", second["asks"], **params).json()
+    ended(up.browser, said["started"])
+    assert len(ran(up, operation)) == 1
+
+
 def test_a_dry_run_and_what_can_be_undone_ask_nothing(start):
     up = start()
     assert begin(up.browser, "storage.gc", "a", dry_run="yes").json()["started"]
+    assert begin(up.browser, "runtimes.remove", "c", name="etl", dry_run="yes").json()["started"]
     assert begin(up.browser, "artifacts.tag", "b", id="x", tags=["y"]).json()["started"]
 
 

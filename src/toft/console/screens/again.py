@@ -25,7 +25,14 @@ from toft.cli import spell
 from toft.cli.escaped import BATCH
 from toft.console.run_script import RUN_SCRIPT, as_typed, toft_here
 from toft.console.screens.base import Action, Asked, Report, Route
-from toft.console.screens.commands import begun, filled_in, form_of, offered, why_not
+from toft.console.screens.commands import (
+    begun,
+    filled_in,
+    form_of,
+    offered,
+    still_asked,
+    why_not,
+)
 from toft.console.screens.fields import choices_of, invalid, kind_of, problem_said
 from toft.core.errors import HandlerError
 from toft.core.kept import Why, marks
@@ -187,8 +194,8 @@ def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
     if wrong := problems_in(cls, whole):
         return begun(problems=[problem_said(p, fields[p.field], None) for p in wrong])
     asks = asked_first(info, parse(cls, whole))
-    if asks and asked.given.get("confirmed") != asks:
-        return begun(asks=asks)
+    if left := still_asked(info, asks, asked.given.get("confirmed")):
+        return begun(asks=left)
     call = {**of, "params": changed, "confirm": bool(asks)}
     return begun(started=asked.start(operation, call, once).id)
 
