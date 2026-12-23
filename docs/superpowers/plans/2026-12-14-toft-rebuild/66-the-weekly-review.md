@@ -27,3 +27,9 @@ finished only once every open task is planned or dropped.
 - [ ] Loading the review records no run.
 - [ ] Matches the approved mockup (the existing mockup for screen 5).
 - [ ] The README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, from ticket 56's mockups: the design keeps a finished review as a document of kind
+  `review`, which is not one of the 15 kinds the docs plugin has. This ticket adds it, and says
+  whether it has a template on screen 14.

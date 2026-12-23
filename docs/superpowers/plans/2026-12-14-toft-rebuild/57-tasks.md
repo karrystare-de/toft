@@ -45,3 +45,10 @@ QoL"
       dispatches, and loading them records no run.
 - [ ] Matches the approved mockup (ticket 56).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, from ticket 56 (the owner approved screen 6): a task set to `waiting` is asked what
+  it waits for, and keeps it as a line of its own (a column, shown on the board, the list and the
+  task page; optional from the CLI). A card is moved by keyboard with Space, the arrows and Space.
+  The page starts with what is late or due today, beside what waits on others.
