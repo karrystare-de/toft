@@ -96,9 +96,12 @@ function edit(sql: string): void {
   keepDraft(props.level, of.id, same ? null : { ...was, sql })
 }
 const edited = computed(() => draft.value?.sql)
-/** A revision that was saved after the edit began: a save would leave out what it changed. */
+/** Another revision that is the latest since the edit began, a new one or an earlier one again: a
+ * save would leave out what it changed. */
 const meanwhile = computed(() =>
-  (draft.value && query.value && query.value.latest > draft.value.after ? query.value.latest : null))
+  (draft.value && query.value && query.value.latest !== draft.value.after ? query.value.latest : null))
+/** What a new text becomes: the latest revision may be an earlier one again. */
+const nextRev = computed(() => Math.max(query.value?.latest ?? 0, query.value?.revisions[0]?.rev ?? 0) + 1)
 const showRev = (rev: string) => pick({ rev: rev === 'edited' || (!draft.value && rev === String(query.value?.latest)) ? '' : rev })
 
 function discard(): void {
@@ -118,26 +121,35 @@ const saveFailure = shallowRef<Issue | null>(null)
 watch(text, () => { saveFailure.value = null })
 /** Keep the text that shows as the latest revision. */
 function save(): void {
-  if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} was saved meanwhile`, { hint: 'See what it changed first, or save over it.' })
+  if (editing.value && meanwhile.value) tell(`Rev ${meanwhile.value} is the latest now`, { hint: 'See what it changed first, or save over it.' })
   else void saveOver()
 }
-/** The same, over a revision that was saved after the edit began. */
+/** The same, over a revision that is the latest since the edit began. */
 const saveOver = (over?: number) => alone(async () => {
   const [of, level] = [query.value, props.level]
   const was = editing.value ? draft.value : undefined
   const sql = was ? edited.value : of?.sql
+  const before = over ?? was?.after ?? of?.latest
   if (!of || fixed.value || sql == null || waiting.value) return
   saveFailure.value = null
   try {
     const saved = await post<{ rev: number; latest: number; new: boolean; saved_at: string; binds: string[]; warnings?: Issue[] }>(
-      inLevel(level, 'query', props.name, 'save'), { sql, engine: of.engine, after: over ?? was?.after ?? of.latest },
+      inLevel(level, 'query', props.name, 'save'), { sql, engine: of.engine, after: before },
     )
     // what was typed while it was saved is an edit of the text that was
     const typed = was && draftOf(level, of.id)
     if (typed) keepDraft(level, of.id, typed.sql === was.sql ? null : { ...typed, after: saved.latest, from: saved.rev })
-    tell(saved.new ? `Saved ${of.name} as rev ${saved.rev}` : `Rev ${saved.rev} of ${of.name} has this text already`, {
-      hint: saved.new && of.latest < saved.rev ? `Rev ${of.latest} is kept, and what used it still has it.` : null, warnings: saved.warnings,
-    })
+    if (!saved.new && saved.latest !== before) {
+      changed(`Rev ${saved.rev} of ${of.name} ${was ? 'has this text already, and is' : 'is'} the latest now`, async () => {
+        const { query: last } = await get<QueryAnswer>(inLevel(level, 'query', of.name), { rev: before })
+        await post(inLevel(level, 'query', of.name, 'save'), { sql: last.sql, engine: of.engine, after: saved.latest })
+        if (here) void now()
+      }, undefined, saved.warnings)
+    } else {
+      tell(saved.new ? `Saved ${of.name} as rev ${saved.rev}` : `Rev ${saved.rev} of ${of.name} has this text already`, {
+        hint: saved.new ? `Rev ${before} is kept, and what used it still has it.` : null, warnings: saved.warnings,
+      })
+    }
     if (!here) return
     if (page.value) page.value = { ...page.value, query: { ...of, sql, rev: saved.rev, latest: saved.latest, saved_at: saved.saved_at, binds: saved.binds } }
     if (filters.value.rev) void pick({ rev: '' })
@@ -287,7 +299,7 @@ async function copyEdited(): Promise<void> {
         </RouterLink>
       </div>
       <div v-if="meanwhile" class="row changed-since" role="alert">
-        <span class="grow"><b>Rev {{ meanwhile }} was saved after your edit began, from rev {{ draft?.after }}.</b> Your text has none of what it changed.</span>
+        <span class="grow"><b>Rev {{ meanwhile }} is the latest now, and your edit began from rev {{ draft?.after }}.</b> Your text has none of what changed.</span>
         <RouterLink class="button" :to="withQuery(pageIn(level, 'queries', name), { tab: 'revisions', from: draft?.after, to: meanwhile })">See what it changed</RouterLink>
         <KeyButton keys="Alt+Y" :unavailable="fixed" @press="saveOver(meanwhile)">Save mine over it</KeyButton>
       </div>
@@ -312,7 +324,7 @@ async function copyEdited(): Promise<void> {
               </span>
               <KeyButton v-if="editing" keys="Alt+X" @press="discard">Discard the edit</KeyButton>
               <KeyButton v-if="editing" keys="Alt+S" @press="pick({ tab: 'revisions', to: 'edited' })">See the change</KeyButton>
-              <KeyButton v-if="editing || !isLatest" keys="Ctrl+S" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${query.latest + 1}` : `Make rev ${query.rev} the latest` }}</KeyButton>
+              <KeyButton v-if="editing || !isLatest" keys="Ctrl+S" :look="editing ? 'main' : 'plain'" :unavailable="fixed" @press="save">{{ editing ? `Save as rev ${nextRev}` : `Make rev ${query.rev} the latest` }}</KeyButton>
             </div>
             <SqlEditor v-model="text" :label="`The SQL of ${visible(query.name)}`" :read-only="readOnly" />
             <p v-if="bindsIssue" class="problem">{{ visible(bindsIssue.message) }}. {{ visible(bindsIssue.hint ?? '') }}</p>

@@ -155,9 +155,10 @@ as open until they expire, or until **Finish now**.
   artifacts only.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
   **Save** (`Ctrl`+`S`) makes a new revision, and **Revisions** lists them with what each changed
-  and shows what differs between any two, or in your edit (`Alt`+`S`). When another revision was
-  saved after your edit began, the page says so, shows what it changed, and saves over it only when
-  you say so. What you edited and did not save is in the page's memory only: it is there when you
+  and shows what differs between any two, or in your edit (`Alt`+`S`). An earlier one can be made
+  the latest again, with **Undo**. When another revision is the latest since your edit began, a new
+  one or an earlier one again, the page says so, shows what changed, and saves over it only when you
+  say so. What you edited and did not save is in the page's memory only: it is there when you
   come back from another screen, and the browser asks before a reload or a closed tab throws it
   away.
 - **Run a query** (`Ctrl`+`Enter`), saved or edited, with a profile and a value for each bind: a

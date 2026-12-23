@@ -166,10 +166,12 @@ it('an edit changes only what was typed: every other line ends as it did', async
 })
 it('what is typed while a save is under way is kept, as an edit of what was saved', async () => {
   let answer: (said: object) => void = () => undefined
-  const page = await edit({ [`POST ${ONE}/save`]: () => new Promise((done) => { answer = done }) })
+  let now = said.query.orders
+  const page = await edit({ [ONE]: () => now, [`POST ${ONE}/save`]: () => new Promise((done) => { answer = done }) })
   await write(page, 'SELECT 1')
   await page.press('Ctrl+S')
   await write(page, 'SELECT 1, 2')
+  now = { ...now, query: { ...now.query, rev: 3, latest: 3, sql: 'SELECT 1' } }
   answer({ ...said.saved, rev: 3, latest: 3 })
   await settled()
   expect(await sqlIn(page)).toBe('SELECT 1, 2')
@@ -190,6 +192,20 @@ it('a poll never replaces an edit, and a revision saved meanwhile is said before
   expect(page.of('/save', 'POST')).toEqual([])
   await page.press('Alt+Y')
   expect(page.of('/save', 'POST')[0]?.body).toMatchObject({ sql: 'SELECT 1', after: 3 })
+})
+it('an earlier revision made the latest meanwhile is said too, and a save goes over that one', async () => {
+  const three = { ...said.query.orders.query, rev: 3, latest: 3, count: 3, revisions: [{ ...said.query.orders.query.revisions[0], rev: 3 }, ...said.query.orders.query.revisions] }
+  let newest = { ...said.query.orders, query: three }
+  const page = await edit({ [ONE]: () => newest, [`POST ${ONE}/save`]: { ...said.saved, rev: 4, latest: 4 } })
+  await write(page, 'SELECT 1')
+  newest = { ...newest, query: { ...three, rev: 1, latest: 1, sql: said.earlier.query.sql } }
+  await later(15_000)
+  expect(page.the('[role=alert]', 'Rev 1').textContent).toContain('is the latest now, and your edit began from rev 3')
+  expect(page.button('Save as rev 4').getAttribute('aria-disabled')).not.toBe('true')
+  await page.press('Ctrl+S')
+  expect(page.of('/save', 'POST')).toEqual([])
+  await page.press('Alt+Y')
+  expect(page.of('/save', 'POST')[0]?.body).toMatchObject({ sql: 'SELECT 1', after: 1 })
 })
 it('a save that the server refuses keeps the edit, and says why', async () => {
   const page = await edit({ [`POST ${ONE}/save`]: refused(409, said.conflict.error.code, said.conflict.error.message, said.conflict.error.hint ?? '') })
@@ -222,12 +238,29 @@ it('an edit typed back to what is saved is no edit', async () => {
   expect(page.text).not.toContain('edited, not saved')
 })
 it('an earlier revision is read, made the latest again, or edited', async () => {
-  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 3, latest: 3, restored: true } }, '/l/acme/queries/orders?rev=1')
+  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } }, '/l/acme/queries/orders?rev=1')
   expect(await sqlIn(page)).toBe(said.earlier.query.sql)
   expect(page.text).toContain('Not the latest text.')
   await page.press('Ctrl+S')
   expect(page.of('/save', 'POST')[0]?.body).toEqual({ sql: said.earlier.query.sql, engine: 'sqlite', after: 2 })
   expect(window.location.search).toBe('')
+  expect(notice.value?.text).toBe('Rev 1 of orders is the latest now')
+  await page.press('Alt+Z') // the one that was the latest is again, from the text that the server has of it
+  expect(page.of('/save', 'POST')[1]?.body).toEqual({ sql, engine: 'sqlite', after: 1 })
+})
+it('an edit that says what an earlier revision has makes that one the latest', async () => {
+  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 1, latest: 1, new: false } })
+  await write(page, said.earlier.query.sql ?? '')
+  await page.press('Ctrl+S')
+  expect(notice.value?.text).toBe('Rev 1 of orders has this text already, and is the latest now')
+  expect(notice.value?.undo).toBeDefined()
+})
+it('an edit back to the text that is the latest makes nothing, and there is nothing to take back', async () => {
+  const page = await edit({ [`POST ${ONE}/save`]: { ...said.saved, rev: 2, latest: 2, new: false } })
+  await write(page, `${sql} `)
+  await page.press('Ctrl+S')
+  expect(notice.value?.text).toBe('Rev 2 of orders has this text already')
+  expect(notice.value?.undo).toBeUndefined()
 })
 it('an edit of an earlier revision goes on while the address follows', async () => {
   const page = await edit({}, '/l/acme/queries/orders?rev=1')
