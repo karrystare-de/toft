@@ -382,6 +382,52 @@ def test_doctor_output_survives_imports_that_print_exit_or_are_interrupted_and_e
     assert IMPORT_MARKER.encode("utf-8") not in done.stdout + done.stderr
 
 
+def _wheel(where: Path, name: str, *, names: str, record: str, needs: tuple[str, ...] = ()) -> None:
+    """An installed distribution: the top-level names it says it has, and the files it recorded."""
+    info = where / f"{name}-1.0.dist-info"
+    info.mkdir(parents=True)
+    requires = "".join(f"Requires-Dist: {need}\n" for need in needs)
+    info.joinpath("METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n{requires}", encoding="utf-8"
+    )
+    info.joinpath("top_level.txt").write_text(names, encoding="utf-8")
+    info.joinpath("RECORD").write_text(record, encoding="utf-8")
+
+
+def test_doctor_imports_no_name_that_a_package_says_it_has_and_never_installed(
+    run_doctor, tmp_path
+):
+    """azure-identity 1.27.1 names `images` beside `azure` and installs no such thing. A part that
+    was installed and is gone still fails, and so does a package of which nothing is there."""
+    here = tmp_path / "site"
+    for part in ("toft_named", "shipped_part", "kept_part"):
+        (here / part).mkdir(parents=True)
+        (here / part / "__init__.py").write_text("", encoding="utf-8")
+    spec = (
+        "from toft.core.config import ModuleConfig\n"
+        "from toft.dispatch import ModuleSpec\n"
+        "MODULE = ModuleSpec(name='named', config_cls=ModuleConfig, handlers=())\n"
+    )
+    (here / "toft_named" / "__init__.py").write_text(spec, encoding="utf-8")
+    needs = ("toft", "says_more", "lost_a_part", "all_gone")
+    _wheel(here, "toft_named", names="toft_named\n", record="", needs=needs)
+    _wheel(
+        here,
+        "says_more",
+        names="never_there\nshipped_part\n",
+        record="shipped_part/__init__.py,,\n",
+    )
+    recorded = "kept_part/__init__.py,,\nlost_part/__init__.py,,\n"
+    _wheel(here, "lost_a_part", names="kept_part\nlost_part\n", record=recorded)
+    _wheel(here, "all_gone", names="gone_part\n", record="")
+    report = json.loads(run_doctor((here,)).stdout)
+    assert report["failed"] == {
+        "lost-a-part": "ModuleNotFoundError: lost_part",
+        "all-gone": "ModuleNotFoundError: gone_part",
+    }
+    assert report["packages"]["says-more"] == "1.0"
+
+
 # -- --debug, a clean set of variables and secrets -------------------------------------------------
 
 LEAK = Answer(Call("probe", "probe.secret", {}), {"secret": SECRET}, secret=True)
