@@ -101,18 +101,21 @@ export const MOST = 1000
 
 /** The rows of a list that the reader sorts: all that are shown are asked for again, as the order
  * may change anywhere. `more` doubles them, up to `MOST`. */
-export function useSortedList<Row, Question>({ question, ask, every }: {
+export function useSortedList<Row, Question>({ question, ask, every, own }: {
   /** What the list is to show: its filters and its sort. */
   question: () => Question
   ask: (question: Question, limit: number, signal: AbortSignal) => Promise<Page<Row>>
   every: () => number
+  /** Why it got no answer is shown by who asks, where the rows would be. */
+  own?: 'failure'
 }) {
   const said = () => JSON.stringify(question())
   const limit = ref(PAGE)
   const shown = shallowRef<{ of: string; limit: number; page: Page<Row> } | null>(null)
   useKept('sorted', shown)
   watch(said, (now) => { limit.value = shown.value?.of === now ? shown.value.limit : PAGE }, { immediate: true })
-  const { failure } = usePoll({
+  const { failure, now } = usePoll({
+    own,
     ask: async (signal) => {
       const [of, upTo] = [said(), limit.value]
       return { of, limit: upTo, page: await ask(question(), upTo, signal) }
@@ -131,6 +134,7 @@ export function useSortedList<Row, Question>({ question, ask, every }: {
     /** Whether it shows as many as one list does. */
     full: computed(() => limit.value >= MOST),
     loadMore: () => { limit.value = Math.min(2 * limit.value, MOST) },
+    now,
   }
 }
 

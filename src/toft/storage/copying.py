@@ -90,7 +90,8 @@ class CopyInParams(Params):
     path: str | None = field(
         default=None,
         metadata={
-            "help": "Where in the scope (default: the source's own name), e.g. in/a.csv.",
+            "help": "Where in the scope (default: the source's own name), e.g. in/a.csv. One that "
+            "ends in / is the folder to put it in, under its own name: in/.",
             "complete": "scope_path",
         },
     )
@@ -378,7 +379,8 @@ def check_existing(dest: Target, src: Source, if_exists: IfExists) -> None:
     other_kind = path.is_link() or path.is_dir() != src.folder
     if if_exists != "fail" and not other_kind:
         return
-    raise exists_error(path, OTHER_KIND if other_kind else None)
+    into = path.is_dir() and not path.is_link()
+    raise exists_error(path, OTHER_KIND if other_kind else None, into=into)
 
 
 def check_merge(dest: ScopedPath, files: list[Entry]) -> None:
@@ -878,6 +880,8 @@ class CopyIn(StorageHandler):
         with read_catalog(self.tenant) as cat:
             src = source_of(cat, self.tenant, p.source)
             rel = p.path if p.path is not None else src.name
+            if p.path is not None and p.path.endswith("/"):  # the folder it goes in
+                rel += src.name
             check_names(rel)
             row = find_scope(cat, validate_scope_name(p.scope), who.reserved)
             if p.mode == "move":
