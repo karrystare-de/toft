@@ -3783,10 +3783,14 @@ Ported from `git show dc3289409f21:src/debox/lake/` and `src/debox/datasets/qual
   "Cursors (`fetch_many`)") *(ticket 31's review)*.
 - `tables(lake=None)`: the lakes' folders that hold a Delta log (`storage.list(kind=lake)`,
   `storage.path`), joined with their `lake_table` artifacts.
-- `annotate(table, note)`: a note kept with the table, shown by `dataset.show`.
-- `contract(table, rules=None, rules_scope=None, rules_file=None, clear=False)`: rules stored
+- `annotate(table, note, was=None)`: a note kept with the table, shown by `dataset.show`. With
+  `was` it is kept only in the place of that note (an empty one: of none), else it is
+  `NOTE_CHANGED` and nothing changes: for who edits a note they read a while ago *(ticket 69)*.
+- `contract(table, rules=None, rules_scope=None, rules_file=None, clear=False, replaces=None)`:
+  rules stored
   with the table, shown by `show`, replaced by the next `contract`, and removed with
-  `clear=True`. Rules come inline or from a TOML file in a scope, as `check`'s do, and are
+  `clear=True`. `replaces` is the id of the contract it is for (an empty one: of none), else
+  it is `CONTRACT_REPLACED` *(ticket 69)*. Rules come inline or from a TOML file in a scope, as `check`'s do, and are
   parsed and validated in main. The rule schema is plain Python. `annotate` and `contract`
   refuse a missing table with `TABLE_NOT_FOUND` *(Task 21a)*.
 - `read_rules(scope, path)`: S0, hidden, child-only. It reads a TOML rules file (at most 1 MiB:
@@ -4181,9 +4185,8 @@ docs.
   `columns` (`name`, `type`), `level` and `artifact_id`, from the Delta log; it never reports
   a file's minimum and maximum values. `rows` is null when a file's rows are not in the log.
   It also says when, how and by which run the version was made (`at`, `operation`, `run_id`;
-  `outside` when its commit names no run of toft's), whether that write tested the contract the
-  table has now (`contract.tested`), and a `mark` that is another once the table, its note or
-  its contract is *(ticket 69)*. `dataset.history(table, limit=50)` reports `versions`
+  `outside` when its commit names no run of toft's), and whether that write tested the contract
+  the table has now (`contract.tested`, `contract.id`) *(ticket 69)*. `dataset.history(table, limit=50)` reports `versions`
   (`version`, `at`, `operation`, `rows` written, `run_id`), newest first, never an operation's
   parameters, which can hold values.
 - **In core and storage.** `FetchHandler.source_classification(params)` sets the level of what

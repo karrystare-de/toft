@@ -548,7 +548,8 @@ class _Handler(RequestHandler):
         levels = self.console.levels
         if level is None:
             return await levels.command(work)
-        said = await (levels.ask if route.opens else levels.look)(level, work)
+        asks = levels.apart if route.apart else levels.ask if route.opens else levels.look
+        said = await asks(level, work)
         if route.exact and any(map(self.console.guard.holds_token, map(str, said.values()))):
             raise SAYS_LINK
         return said

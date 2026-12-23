@@ -8,7 +8,9 @@ A tenant archived meanwhile, or unarchived, gets another session: one keeps to t
 found when it opened.
 
 A level that is only looked at (Global counts every level's runs) gets no session: a reader
-answers (`Levels.look`), which leaves nothing in the level and is closed again.
+answers (`Levels.look`), which leaves nothing in the level and is closed again. One answers a
+read that may take long, too (`Levels.apart`: a lake table's log, by a thousand others), on a
+thread of its own, so the level's other requests are not held back.
 
 A call that waits (for a job, say) holds its own level's other requests: one that waits more
 than `busy_s` for its turn is LEVEL_BUSY, and was not done."""
@@ -32,6 +34,7 @@ from toft.dispatch import OperationInfo
 from toft.session import Session
 
 STOPPING = "CONSOLE_STOPPING"
+APART = 6  # readers at once, of all levels: each is a thread, and reads as fast as it can
 
 
 def stopping() -> HandlerError:
@@ -76,10 +79,12 @@ class Reads(Protocol):
     def read(self, operation: str, /, **params: Any) -> ExecutionResult: ...
 
 
-class Calls(Reads, Protocol):
-    """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
-
+class Dispatches(Reads, Protocol):
     def dispatch(self, operation: str, /, **params: Any) -> ExecutionResult: ...
+
+
+class Calls(Dispatches, Protocol):
+    """What makes calls: a level's session, or the tenant commands (`toft.session`)."""
 
     def close(self) -> None: ...
 
@@ -89,8 +94,9 @@ class LevelSession(Calls, Protocol):
     def token(self) -> str | None: ...
 
     @property
-    def personal(self) -> Reads:
-        """Personal, as the level reaches it: read-only from a tenant."""
+    def personal(self) -> Dispatches:
+        """Personal, as the level reaches it: read-only from a tenant, whose history has the
+        runs."""
         ...
 
     def operations(self) -> list[OperationInfo]: ...
@@ -204,6 +210,7 @@ class Levels:
         self._status: dict[str, str] = {}  # of each one's tenant, as its session found it
         self._left: list[Worker[LevelSession]] = []  # those another took the place of
         self._readers: set[Worker[LevelSession]] = set()  # those that answer now
+        self._apart = asyncio.Semaphore(APART)
         self._closed = False
 
     async def listed(self) -> list[dict[str, Any]]:
@@ -243,6 +250,16 @@ class Levels:
             await self._find(level)
         if level in self._workers:
             return await self.ask(level, work)
+        return await self._by_reader(level, work)
+
+    async def apart[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
+        """What `work` reads of `level` in a reader of its own, beside the level's session: it may
+        take long, and waits for no call of the level's."""
+        await self._find(level)
+        async with self._apart:
+            return await self._by_reader(level, work)
+
+    async def _by_reader[T](self, level: str, work: Callable[[LevelSession], T]) -> T:
         worker = Worker(f"{level}-reader", lambda: self._open_reader(level))
         self._readers.add(worker)
         try:

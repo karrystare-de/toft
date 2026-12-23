@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, NamedTuple
 
 from toft.core import rules as core_rules
@@ -70,9 +70,9 @@ class Entry:
 
     def told(self, made: Mapping[str, Any]) -> dict[str, Any]:
         """What a read of the version `made` (as `tables.describe` tells it) says of the
-        contract: how many rules, `checked_as` (what a `dataset.check` of this contract at this
-        version keeps in run history), and `tested`: whether the write that made the version
-        tested its rows by it, as every write of toft's does."""
+        contract: how many rules, its `id`, `checked_as` (what a `dataset.check` of this
+        contract at this version keeps in run history), and `tested`: whether the write that
+        made the version tested its rows by it, as every write of toft's does."""
         if self.unreadable is not None:
             return {"unreadable": True}
         if self.rules is None:
@@ -85,6 +85,7 @@ class Entry:
             tested = made["version"] > self.set_at
         return {
             "count": len(self.rules),
+            "id": self.contract_id,
             "checked_as": checked_as(self.contract_id, made["version"]),
             "tested": tested,
         }
@@ -116,10 +117,12 @@ class Stored:
 @dataclass(frozen=True)
 class Change:
     """What a change found: whether the table had a contract, and the trash id of a dropped
-    table's entry it replaced (restoring that table then brings back neither)."""
+    table's entry it replaced (restoring that table then brings back neither); and the id of the
+    contract it set."""
 
     had_rules: bool
     replaced_dropped: str | None
+    contract_id: str | None = None
 
 
 class DatasetCatalog(Catalog):
@@ -140,11 +143,16 @@ class DatasetCatalog(Catalog):
         rows = self.query("SELECT * FROM entries ORDER BY lake_id, folder")
         return [Stored(Key(r["lake_id"], r["folder"]), _read(r), r["trash_id"]) for r in rows]
 
-    def set_note(self, key: Key, note: str | None, now: str) -> Change:
+    def set_note(
+        self, key: Key, note: str | None, now: str, *, was: str | None = None
+    ) -> Change | None:
         """Set the table's note (None clears it). Its contract stays as it is stored, unread,
-        a damaged one too."""
+        a damaged one too. `was`: the note it is to replace ("" for none); None is returned, and
+        nothing done, when the table has another."""
         with self.transaction():
             row = self._live(key)
+            if was is not None and was != ((row and row["note"]) or ""):
+                return None
             return self._put(key, row, note, None if row is None else row["rules_json"], now)
 
     def set_rules(
@@ -155,16 +163,23 @@ class DatasetCatalog(Catalog):
         *,
         lakes: Mapping[str, str] | None = None,
         version: int | None = None,
-    ) -> Change:
+        replaces: str | None = None,
+    ) -> Change | None:
         """Replace the table's contract (None removes it) and the `lakes` its rules name, a
         damaged one too: that is how it is put right. Its note stays. `version`: the table's
-        newest one, which no write has tested by these rules."""
-        contract = {"id": new_id(), "set_at": version, "lakes": dict(lakes or {}), "rules": rules}
-        kept = None if rules is None else json.dumps(contract)
+        newest one, which no write has tested by these rules. `replaces`: the id of the contract
+        it is to replace ("" for none); None is returned, and nothing done, when the table has
+        another."""
+        contract_id = new_id()
+        contract = {"id": contract_id, "set_at": version, "lakes": dict(lakes or {})}
+        kept = None if rules is None else json.dumps({**contract, "rules": rules})
         with self.transaction():
             row = self._live(key)
+            if replaces is not None and replaces != ((row and _read(row).contract_id) or ""):
+                return None
             note = None if row is None else row["note"]
-            return self._put(key, row, note, kept, now)
+            change = self._put(key, row, note, kept, now)
+        return change if rules is None else replace(change, contract_id=contract_id)
 
     def mark(self, key: Key, trash_id: str) -> None:
         """Hide the dropped table's entry, tied to its trash item."""

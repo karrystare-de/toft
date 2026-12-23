@@ -29,7 +29,7 @@ from toft.dispatch.calls import OwnTemp, own_temp
 from toft.dispatch.fetch import LAKE_TABLE, Ask, Asking
 from toft.dispatch.values import shared_file
 from toft_dataset import locking, refs
-from toft_dataset.catalog import NO_ENTRY, DatasetCatalog, contract_unreadable, key_of, mark_of
+from toft_dataset.catalog import NO_ENTRY, DatasetCatalog, contract_unreadable, key_of
 from toft_dataset.params import (
     HistoryParams,
     RowsParams,
@@ -727,7 +727,6 @@ class Show(DatasetHandler):
     def on_handle(self, request: Request) -> Outcome:
         ask = Reading(self.context)
         found = refs.find_table(ask, refs.parse_table(request.params.table))
-        stamp = delta_engine().stamp(found)  # first: a write from here on makes another
         facts = delta_engine().describe(found)
         catalog = DatasetCatalog.existing(self.context.tenant)
         entry = None
@@ -750,7 +749,6 @@ class Show(DatasetHandler):
                 "artifact_id": refs.artifact_id(ask, found.ref),
                 "note": None if entry is None else entry.note,
                 "contract": contract,
-                "mark": mark_of(stamp, entry),
             },
             warnings=warnings,
         )

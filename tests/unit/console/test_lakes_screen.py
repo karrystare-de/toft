@@ -1,0 +1,544 @@
+"""Screen 19, Lakes (ticket 69), as its page asks for it: every look is no run, a change is one,
+what reads a whole table is a job, and personal's tables are read-only from a tenant."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import Callable, Iterator
+from typing import Any
+
+import pyarrow as pa
+import pytest
+
+from toft.console.screens import lakes
+from toft.console.starts import ENDED_KEPT
+from toft.core.errors import ErrorCategory
+from toft.core.tenant import toft_home
+from toft.testing import inline_session, ok
+
+from .conftest import Browser, failed, over_own_sessions, until
+
+ACME = "/api/levels/acme/"
+ORDERS = f"{ACME}lakes/table/sales.orders"
+UNIQUE = [{"type": "unique", "columns": ["id"], "level": "error"}]
+
+
+def lake(alias: str, **fields: Any) -> dict[str, Any]:
+    return {"id": alias, "name": f"work/{alias}", "kind": "lake", "status": "active",
+            "classification": None, "alias": alias, "owner": None, "purpose": None,
+            **fields}  # fmt: skip
+
+
+def table(name: str, level: str = "internal") -> dict[str, Any]:
+    return {"lake": name.split(".")[0], "table": name, "artifact_id": f"A-{name}",
+            "level": level, "registered": True}  # fmt: skip
+
+
+# -- the list --------------------------------------------------------------------------------------
+
+
+def test_each_lake_has_its_tables_and_personals_come_after(start):
+    answers = {
+        "storage.list": {"scopes": [lake("sales", classification="confidential"), lake("empty")]},
+        "dataset.tables": {"tables": [table(f"sales.{n}", "confidential") for n in "ab"]},
+        "personal:storage.list": {"scopes": [lake("mine", purpose="My own")]},
+        "personal:dataset.tables": {"tables": [table("mine.budget")]},
+    }  # fmt: skip
+    up = start(answers)
+    said = up.browser.get(ACME + "lakes").json()
+    assert {how for how, *_ in up.calls} == {"read"}
+    assert [(one["alias"], one["personal"]) for one in said["lakes"]] == [
+        ("empty", False), ("sales", False), ("personal:mine", True),
+    ]  # fmt: skip
+    empty, sales, mine = said["lakes"]
+    assert empty["tables"] == [] and empty["classification"] == "internal"
+    assert sales["classification"] == "confidential"
+    assert [row["table"] for row in sales["tables"]] == ["sales.a", "sales.b"]
+    assert mine["tables"] == [{"table": "personal:mine.budget", "artifact_id": "A-mine.budget"}]
+    assert (mine["purpose"], said["more"]) == ("My own", 0)
+
+
+def test_a_level_with_no_lake_asks_for_no_table(start):
+    up = start({"storage.list": {"scopes": []}})
+    assert up.browser.get(ACME + "lakes").json()["lakes"] == []
+    assert "dataset.tables" not in {operation for _, operation, _ in up.calls}
+
+
+def test_personals_lakes_that_cant_be_read_are_a_warning_and_the_levels_own_stay(start):
+    answers = {
+        "storage.list": {"scopes": [lake("sales")]},
+        "dataset.tables": {"tables": [table("sales.a")]},
+        "personal:storage.list": failed("storage.list", "CATALOG_OLD", ErrorCategory.CONFLICT),
+    }
+    said = start(answers).browser.get(ACME + "lakes").json()
+    assert [one["alias"] for one in said["lakes"]] == ["sales"]
+    assert [warning["code"] for warning in said["warnings"]] == ["CATALOG_OLD"]
+
+
+def test_a_very_long_list_is_cut_and_says_so(start, monkeypatch):
+    monkeypatch.setattr(lakes, "TABLES", 3)
+    answers = {
+        "storage.list": {"scopes": [lake("a"), lake("b")]},
+        "dataset.tables": {"tables": [table(f"{of}.t{i}") for of in "ab" for i in range(4)]},
+    }
+    said = start(answers).browser.get(ACME + "lakes").json()
+    assert [len(one["tables"]) for one in said["lakes"]] == [3, 0] and said["more"] == 5
+
+
+def test_global_counts_lakes_and_tables_and_names_none(start):
+    from toft.contracts import Issue, Status
+
+    from .conftest import result
+
+    skipped = Issue("TABLE_SKIPPED", "'work/sales/secret-name' is not listed", "Look.")
+    listed = result("dataset.tables", {"tables": [table("sales.a"), table("sales.b")]},
+                    status=Status.SUCCESS, warnings=(skipped,))  # fmt: skip
+    up = start({"storage.list": {"scopes": [lake("sales")]}, "dataset.tables": listed})
+    reply = up.browser.get(ACME + "lakes/count")
+    assert reply.json() == {"lakes": 1, "tables": 2, "warnings": []}
+
+
+def test_the_facts_of_tables_are_asked_of_the_level_that_has_them(start):
+    def told(session: Any, tables: list[str], marks: list[str]) -> dict[str, Any]:
+        return {"tables": [{"table": name, "mark": mark} for name, mark in zip(tables, marks,
+                strict=True)], "left": []}  # fmt: skip
+
+    up = start({"dataset.facts": told, "personal:dataset.facts": told})
+    asked = {"tables": ["sales.a", "personal:mine.b", "sales.c"], "marks": ["1", "2", "3"]}
+    said = up.browser.post(ACME + "lakes/facts", asked).json()
+    assert [(row["table"], row["mark"]) for row in said["tables"]] == [
+        ("sales.a", "1"), ("sales.c", "3"), ("personal:mine.b", "2"),
+    ]  # fmt: skip
+    assert {how for how, *_ in up.calls} == {"read"}
+
+
+def test_what_a_part_leaves_is_named_and_the_next_part_waits(start):
+    part = {"tables": [{"table": "sales.a"}], "left": ["sales.c"]}
+    up = start({"dataset.facts": part, "personal:dataset.facts": {"tables": [], "left": []}})
+    asked = {"tables": ["sales.a", "personal:mine.b", "sales.c"], "marks": ["", "", ""]}
+    said = up.browser.post(ACME + "lakes/facts", asked).json()
+    assert said["left"] == ["sales.c", "personal:mine.b"]
+    assert len(up.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"tables": ["sales.a"], "marks": []},
+        {"tables": "sales.a", "marks": [""]},
+        {"tables": [1], "marks": [""]},
+        {"tables": ["sales.a"] * (lakes.ASKED + 1), "marks": [""] * (lakes.ASKED + 1)},
+    ],
+)
+def test_a_question_about_tables_that_is_none_is_refused(start, asked):
+    error = start({}).browser.post(ACME + "lakes/facts", asked).error
+    assert error["code"] == "INVALID_REQUEST" and error["hint"]
+
+
+def ran(value: str, run_id: str, status: str = "success") -> dict[str, Any]:
+    return {"value": value, "run_id": run_id, "operation": "dataset.write", "status": status,
+            "started_at": "2026-12-22T09:00:00+00:00", "opened_by": "console",
+            "parent_operation": None}  # fmt: skip
+
+
+def test_a_write_that_the_contract_refused_is_told_from_one_that_failed(start):
+    """A refused write keeps its table in history, as its rows were tested; one that failed before
+    has only its param, as one that still runs."""
+
+    def latest(session: Any, operations: list[str], **params: Any) -> dict[str, Any]:
+        if operations == ["dataset.check"]:
+            assert params == {"key": "checked_as"}
+            return {"latest": [ran("C1@4", "R9", "failed")], "by_param": [], "since": None}
+        assert params == {"key": "table", "param": "table", "dry_runs": False}
+        return {
+            "latest": [ran("s.a", "R1"), ran("s.b", "R2", "failed"), ran("s.c", "R3")],
+            "by_param": [ran("s.c", "R4", "running"), ran("s.a", "R0", "failed"),
+                         ran("s.d", "R5", "failed")],
+            "since": None,
+        }  # fmt: skip
+
+    said = start({"runs.latest": latest}).browser.get(ACME + "lakes/last").json()
+    writes = {name: (one["run_id"], one["status"], one["refused"])
+              for name, one in said["writes"].items()}  # fmt: skip
+    assert writes == {
+        "s.a": ("R1", "success", False),
+        "s.b": ("R2", "failed", True),
+        "s.c": ("R4", "running", False),
+        "s.d": ("R5", "failed", False),
+    }
+    assert said["checks"]["C1@4"]["status"] == "failed"
+
+
+# -- over toft's own sessions ----------------------------------------------------------------------
+
+
+def rows(n: int = 3) -> pa.Table:
+    return pa.table({"id": list(range(n)), "name": [f"name {i}" for i in range(n)]})
+
+
+@pytest.fixture
+def page() -> Iterator[Browser]:
+    """A browser in a console over sessions whose runtime calls run in this process, on tenant
+    acme, whose lake `sales` has a table `orders`, beside personal's `mine.budget`."""
+
+    def session(level: str, environment: str | None = None) -> Any:
+        return inline_session(level, environment=environment)
+
+    with session("acme") as s:
+        ok(s.dispatch("storage.create", scope="work/sales", kind="lake", alias="sales"))
+        ok(s.dispatch("dataset.write", rows(), table="sales.orders"))
+    with session("personal") as s:
+        ok(s.dispatch("storage.create", scope="mine", kind="lake", classification="restricted"))
+        ok(s.dispatch("dataset.write", rows(2), table="mine.budget"))
+    with over_own_sessions(session, open_in=session) as browser:
+        yield browser
+
+
+def runs(level: str = "acme") -> list[dict[str, Any]]:
+    with inline_session(level) as s:
+        return s.read("runs.list", all=True, limit=200).report["runs"]
+
+
+def shown(page: Browser, table: str = "sales.orders") -> dict[str, Any]:
+    reply = page.get(f"{ACME}lakes/table/{table}")
+    assert reply.status == 200, reply.text
+    return reply.json()
+
+
+def ended(page: Browser, begun: dict[str, Any], of: str = "lakes/answer") -> dict[str, Any]:
+    assert begun["started"], begun
+    at = f"{ACME}{of}/{begun['started']}"
+    return until(lambda: said if (said := page.get(at).json())["ended"] else None)
+
+
+def test_a_table_shows_what_it_holds_and_looking_is_no_run(page):
+    before = len(runs())
+    listed = page.get(ACME + "lakes").json()["lakes"]
+    assert [one["alias"] for one in listed] == ["sales", "personal:mine"]
+    assert listed[1]["classification"] == "restricted"
+    names = [row["table"] for one in listed for row in one["tables"]]
+    assert names == ["sales.orders", "personal:mine.budget"]
+    told = page.post(ACME + "lakes/facts", {"tables": names, "marks": ["", ""]}).json()
+    assert [row["rows"] for row in told["tables"]] == [3, 2]
+    said = shown(page)
+    assert (said["version"], said["rows"], said["files"]) == (0, 3, 1)
+    assert said["columns"] == [{"name": "id", "type": "int64"}, {"name": "name", "type": "string"}]
+    assert (said["level"], said["classification"]) == ("acme", "internal")
+    assert said["contract"] == {"count": 0, "rules": [], "text": ""}
+    versions = page.get(f"{ORDERS}/history").json()
+    assert [v["run_id"] for v in versions["versions"]] == [said["run_id"]]
+    assert page.get(f"{ORDERS}/links?artifact={said['artifact_id']}").json()["links"] == []
+    assert (
+        page.get(ACME + "lakes/last").json()["writes"]["sales.orders"]["run_id"] == said["run_id"]
+    )
+    assert page.get(ACME + "lakes/count").json()["tables"] == 1
+    assert len(runs()) == before
+    assert str(toft_home()) not in json.dumps([listed, told, said, versions])
+
+
+def test_no_value_of_a_table_is_in_what_a_look_says(page):
+    with inline_session("acme") as s:
+        ok(s.dispatch("dataset.write", rows(9), table="sales.orders", mode="merge", keys=["id"]))
+    texts = [page.get(ORDERS).text, page.get(f"{ORDERS}/history").text]
+    texts.append(page.post(ACME + "lakes/facts", {"tables": ["sales.orders"], "marks": [""]}).text)
+    assert not any("name 8" in text or "predicate" in text for text in texts)
+    assert page.get(f"{ORDERS}/history").json()["versions"][0]["operation"] == "MERGE"
+
+
+def test_a_long_history_gives_a_part_and_says_that_there_is_more(page):
+    with inline_session("acme") as s:
+        for _ in range(3):
+            ok(s.dispatch("dataset.write", rows(1), table="sales.orders"))
+    said = page.get(f"{ORDERS}/history?limit=2").json()
+    assert [v["version"] for v in said["versions"]] == [3, 2] and said["more"]
+    said = page.get(f"{ORDERS}/history?limit=50").json()
+    assert [v["version"] for v in said["versions"]] == [3, 2, 1, 0] and not said["more"]
+
+
+def test_a_table_that_is_gone_says_what_to_do(page):
+    with inline_session("acme") as s:
+        ok(s.dispatch("dataset.drop", table="sales.orders"))
+    for reply in (page.get(ORDERS), page.get(f"{ORDERS}/history")):
+        assert (reply.status, reply.error["code"]) == (404, "TABLE_NOT_FOUND")
+        assert reply.error["hint"]
+    said = page.post(f"{ORDERS}/note", {"note": "x", "was": ""})
+    assert said.error["code"] == "TABLE_NOT_FOUND"
+    assert page.get(f"{ACME}lakes/table/nowhere.t").error["code"] == "LAKE_NOT_FOUND"
+
+
+def test_a_read_that_takes_long_holds_back_no_other_request(page, monkeypatch):
+    """A log of ten thousand versions takes seconds: the level's session answers meanwhile."""
+    from toft_dataset.types.delta import tables
+
+    reading, go = threading.Event(), threading.Event()
+    real = tables.describe
+
+    def slow(found: Any) -> Any:
+        reading.set()
+        assert go.wait(30)
+        return real(found)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tables, "describe", slow)
+        asked = threading.Thread(target=page.get, args=(ORDERS,))
+        asked.start()
+        try:
+            assert reading.wait(30)
+            began = time.monotonic()
+            assert page.get(ACME + "runs").status == 200
+            assert page.get(ACME + "lakes").status == 200  # and another look at the lakes
+            assert time.monotonic() - began < 20
+        finally:
+            go.set()
+            asked.join(30)
+    assert not asked.is_alive()
+
+
+# -- the note --------------------------------------------------------------------------------------
+
+
+def test_a_note_is_kept_as_a_run_and_never_over_one_that_was_not_read(page):
+    kept = page.post(f"{ORDERS}/note", {"note": "One row an order.", "was": ""}).json()
+    assert kept["note"] == "One row an order."
+    assert "dataset.annotate" in [run["operation"] for run in runs()]
+    assert shown(page)["note"] == "One row an order."
+    late = page.post(f"{ORDERS}/note", {"note": "Mine", "was": ""})
+    assert (late.status, late.error["code"]) == (409, "NOTE_CHANGED")
+    back = {"note": "", "was": kept["note"]}
+    assert page.post(f"{ORDERS}/note", back).json()["note"] is None  # what Undo asks for
+    assert shown(page)["note"] is None
+    long = page.post(f"{ORDERS}/note", {"note": "x" * 4001, "was": ""}).error
+    assert long["code"] == "INVALID_PARAMS" and long["hint"]
+
+
+def test_a_note_named_none_is_that_word(page):
+    assert page.post(f"{ORDERS}/note", {"note": "none", "was": ""}).json()["note"] == "none"
+
+
+# -- the contract ----------------------------------------------------------------------------------
+
+
+def put(page: Browser, table: str = "sales.orders", **given: Any) -> dict[str, Any]:
+    body = {"replaces": "", "once": str(time.monotonic_ns()), **given}
+    reply = page.post(f"{ACME}lakes/table/{table}/contract", body)
+    assert reply.status == 200, reply.text
+    return ended(page, reply.json(), "started")
+
+
+def test_a_contract_is_set_shown_in_words_replaced_and_cleared(page):
+    rules = [
+        *UNIQUE,
+        {"type": "not_null", "column": "name", "level": "warn"},
+        {"type": "row_count", "min": 9007199254740993, "level": "warn"},
+    ]
+    said = put(page, rules=json.dumps(rules))
+    assert (said["status"], said["report"]["rules"]) == ("success", 3)
+    contract = shown(page)["contract"]
+    assert [(r["place"], r["holds"], r["level"]) for r in contract["rules"]] == [
+        (1, "id: no value twice", "error"),
+        (2, "name is never null", "warn"),
+        (3, "at least 9007199254740993 rows", "warn"),
+    ]
+    assert json.loads(contract["text"]) == rules and not contract["tested"]
+    other = put(page, rules=json.dumps(UNIQUE), replaces=contract["id"])
+    assert other["report"]["replaced"]
+    # Undo: the text the page showed, as it was, only in the place of what it set
+    late = put(page, rules=contract["text"], replaces=contract["id"])
+    assert late["errors"][0]["code"] == "CONTRACT_REPLACED"
+    ok_ = put(page, rules=contract["text"], replaces=other["report"]["id"])
+    assert ok_["status"] == "success"
+    now = shown(page)["contract"]
+    assert now["text"] == contract["text"]
+    assert put(page, clear=True, replaces=now["id"])["report"]["cleared"]
+    assert shown(page)["contract"]["count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("given", "code"),
+    [
+        ({"rules": '[{"type": "uniqe", "columns": ["id"]}]'}, "INVALID_RULES"),
+        ({"rules": "not json"}, "INVALID_PARAMS"),
+        ({"rules": '[{"type":"relationship","column":"id","to":"sales.gone","to_column":"id"}]'},
+         "TABLE_NOT_FOUND"),
+        ({"rules_scope": "work/sales", "rules_file": "gone.toml"}, "RULES_UNREADABLE"),
+        ({}, "RULES_REQUIRED"),
+    ],
+)  # fmt: skip
+def test_a_refused_contract_says_why_and_changes_nothing(page, given, code):
+    kept = put(page, rules=json.dumps(UNIQUE))["report"]["id"]
+    said = put(page, replaces=kept, **given)
+    assert (said["status"], said["errors"][0]["code"]) == ("failed", code)
+    assert said["errors"][0]["message"] and said["errors"][0]["hint"]
+    assert shown(page)["contract"]["id"] == kept
+
+
+# -- its jobs --------------------------------------------------------------------------------------
+
+
+def do(page: Browser, job: str, table: str = "sales.orders", once: str = "1") -> dict[str, Any]:
+    reply = page.post(f"{ACME}lakes/table/{table}/job/{job}", {"once": once})
+    assert reply.status == 200, reply.text
+    return reply.json()
+
+
+def test_a_summary_is_a_job_whose_values_are_in_its_answer_alone(page):
+    begun = do(page, "summary")
+    assert do(page, "summary") == begun  # a second press is the same job
+    said = ended(page, begun)
+    assert (said["status"], said["version"]) == ("success", 0)
+    by_name = {column["name"]: column for column in said["columns"]}
+    assert by_name["name"]["min"] == "name 0" and by_name["name"]["max"] == "name 2"
+    assert (by_name["id"]["nulls"], by_name["id"]["distinct"], by_name["id"]["rows"]) == (0, 3, 3)
+    (run,) = [run for run in runs() if run["operation"] == "dataset.stats"]
+    assert run["run_id"] == said["run_id"]
+    with inline_session("acme") as s:
+        kept = ok(s.read("runs.show", run_id=run["run_id"])).report
+    assert kept["result"]["report"]["table"] == "sales.orders"
+    files = [p for p in (toft_home() / "tenants/acme").rglob("*")
+             if p.is_file() and "files" not in p.parts and p.suffix != ".lock"]  # fmt: skip
+    assert files and not any(b"name 2" in p.read_bytes() for p in files)
+    assert "report" not in said
+
+
+def test_a_long_value_of_a_summary_is_cut_and_a_secret_is_hidden(page):
+    token = "ghp_" + "a1B2" * 9
+    with inline_session("acme") as s:
+        wide = pa.table({"long": ["x" * 5000], "key": [token]})
+        ok(s.dispatch("dataset.write", wide, table="sales.wide"))
+    said = ended(page, do(page, "summary", "sales.wide"))
+    long, key = said["columns"]
+    assert len(long["min"]) == 300 and long["min"].endswith("…")
+    assert token not in json.dumps(said) and key["min"]
+
+
+def test_a_check_says_how_each_rule_went_with_the_rows_that_break_it(page):
+    rules = [{"type": "row_count", "min": 1}, {"type": "not_null", "column": "name"},
+             {"type": "accepted_values", "column": "name", "values": ["name 0"]}]  # fmt: skip
+    put(page, rules=json.dumps(rules))
+    said = ended(page, do(page, "check"))
+    assert (said["status"], said["errors"][0]["code"]) == ("failed", "RULE_FAILED")
+    assert [(v["place"], v["passed"], v["violations"]) for v in said["verdicts"]] == [
+        (1, True, 0), (2, True, 0), (3, False, 2),
+    ]  # fmt: skip
+    broken = said["verdicts"][2]["sample"]
+    assert broken["columns"] == ["id", "name"] and ["1", "name 1"] in broken["rows"]
+    # and the list finds it, by the contract and the version it was of
+    now = shown(page)["contract"]["checked_as"]
+    checks = page.get(ACME + "lakes/last").json()["checks"]
+    assert checks[now]["run_id"] == said["run_id"]
+
+
+def test_the_answer_of_a_job_that_the_console_let_go_of_says_where_its_run_is(page):
+    assert ENDED_KEPT  # it holds that many
+    error = page.get(ACME + "lakes/answer/none").error
+    assert error["code"] == "STARTED_NOT_FOUND" and error["hint"]
+    assert page.post(f"{ORDERS}/job/drop", {"once": "1"}).error["code"] == "INVALID_REQUEST"
+    assert page.post(f"{ORDERS}/job/summary", {}).error["code"] == "INVALID_REQUEST"
+
+
+# -- its rows --------------------------------------------------------------------------------------
+
+
+def test_the_rows_come_from_a_cursor(page):
+    begun = page.post(f"{ORDERS}/rows", {"size": 50, "once": "1"}).json()
+    at = f"{ACME}cursors/{begun['started']}"
+    now = until(lambda: said if (said := page.get(at).json())["state"] == "ended" else None)
+    assert (now["how"], now["rows"]) == ("done", 3)
+    assert now["batch"]["rows"][0] == ["0", "name 0"]
+    assert page.post(f"{ORDERS}/rows", {"size": 7, "once": "2"}).error["code"] == "INVALID_REQUEST"
+
+
+# -- personal's, from a tenant ---------------------------------------------------------------------
+
+BUDGET = "personal:mine.budget"
+
+
+def test_personals_table_is_read_from_a_tenant_and_not_changed(page):
+    said = shown(page, BUDGET)
+    assert (said["table"], said["level"], said["rows"]) == (BUDGET, "personal", 2)
+    at = f"{ACME}lakes/table/{BUDGET}"
+    assert len(page.get(f"{at}/history").json()["versions"]) == 1
+    before = len(runs("personal"))
+    refused = page.post(f"{at}/note", {"note": "x", "was": ""}).error
+    assert refused["code"] == "PERSONAL_READ_ONLY" and refused["hint"]
+    no = put(page, BUDGET, rules=json.dumps(UNIQUE))
+    assert no["errors"][0]["code"] == "PERSONAL_READ_ONLY"
+    assert shown(page, BUDGET)["note"] is None and len(runs("personal")) == before
+
+
+def test_a_job_and_the_rows_of_personals_table_are_runs_of_the_tenant(page):
+    before = len(runs("personal"))
+    said = ended(page, do(page, "summary", BUDGET))
+    assert said["status"] == "success" and said["columns"][0]["rows"] == 2
+    begun = page.post(f"{ACME}lakes/table/{BUDGET}/rows", {"size": 50, "once": "9"}).json()
+    at = f"{ACME}cursors/{begun['started']}"
+    now = until(lambda: one if (one := page.get(at).json())["state"] == "ended" else None)
+    assert now["rows"] == 2 and now["error"] is None
+    operations = [run["operation"] for run in runs()]
+    assert {"dataset.stats", "dataset.fetch_many"} <= set(operations)
+    assert len(runs("personal")) == before
+
+
+def test_in_personal_its_lakes_are_its_own(page):
+    said = page.get("/api/levels/personal/lakes").json()["lakes"]
+    assert [(one["alias"], one["personal"]) for one in said] == [("mine", False)]
+    assert page.get("/api/levels/personal/lakes/table/mine.budget").json()["table"] == "mine.budget"
+
+
+# -- an archived tenant ----------------------------------------------------------------------------
+
+
+def test_an_archived_tenant_says_why_a_job_cant_start(start):
+    from toft.contracts import Issue
+
+    from .conftest import result
+
+    refusal = Issue("TENANT_ARCHIVED", "no runtime is ready, and tenant 'acme' is archived", "Hm.")
+    asked: list[dict[str, Any]] = []
+
+    def explain(session: Any, **params: Any) -> Any:
+        asked.append(params)
+        return result("runtimes.explain", warnings=(refusal,))
+
+    up = start({"runtimes.explain": explain})
+    said = up.browser.get(f"{ORDERS}/job/summary").json()
+    assert said == {"refused": {"code": refusal.code, "message": refusal.message, "hint": "Hm."},
+                    "warnings": []}  # fmt: skip
+    assert asked == [{"operation": "dataset.stats", "params": {"table": "sales.orders"}}]
+
+
+@pytest.mark.parametrize(
+    ("rule", "words"),
+    [
+        ({"type": "unique", "columns": ["a", "b"]}, "a, b: no value together twice"),
+        ({"type": "range", "column": "a", "min": 0}, "a is at least 0"),
+        ({"type": "range", "column": "a", "min": 0, "max": 9}, "a is 0 to 9"),
+        ({"type": "range", "column": "a", "max": 9}, "a is at most 9"),
+        ({"type": "freshness", "column": "ts", "max_age": "2d"}, "the newest ts is at most 2d old"),
+        ({"type": "relationship", "column": "c", "to": "crm.cust", "to_column": "id"},
+         "each c is in crm.cust, as its id"),
+        ({"type": "columns", "expect": ["a", "b"]}, "the columns are a, b"),
+        ({"type": "columns", "expect": {"a": "integer"}}, "the columns are a (integer)"),
+        ({"type": "expect", "expr": "a >= 0"}, "a >= 0"),
+        ({"type": "sql", "sql": "SELECT * FROM data"}, "SELECT * FROM data"),
+        ({"type": "accepted_values", "column": "a", "values": list(range(25))},
+         "a is one of " + ", ".join(map(str, range(20))) + " and 5 more"),
+    ],
+)  # fmt: skip
+def test_a_rule_is_said_in_words(rule: dict[str, Any], words: str, holding: Callable[..., str]):
+    assert holding(rule) == words
+
+
+@pytest.fixture
+def holding(start) -> Callable[[dict[str, Any]], str]:
+    """What the page is told of a rule, as its table's contract has it."""
+
+    def said(rule: dict[str, Any]) -> str:
+        table = {"table": "s.t", "columns": [], "level": "internal",
+                 "contract": {"count": 1, "rules": [{**rule, "level": "error"}]}}  # fmt: skip
+        reply = start({"dataset.show": table}).browser.get(f"{ACME}lakes/table/s.t")
+        return reply.json()["contract"]["rules"][0]["holds"]
+
+    return said

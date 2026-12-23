@@ -52,8 +52,17 @@ class Starts:
         self._workers: list[Worker[LevelSession]] = []  # those whose session may be open
         self._closed = False
 
-    def start(self, level: str, operation: str, params: Mapping[str, Any], once: str) -> Started:
-        """Start a call, or find the one this `once` started."""
+    def start(
+        self,
+        level: str,
+        operation: str,
+        params: Mapping[str, Any],
+        once: str,
+        *,
+        personal: bool = False,
+    ) -> Started:
+        """Start a call, or find the one this `once` started. `personal`: a read of personal
+        from `level`, which has its run."""
         with self._lock:
             if self._closed:
                 raise stopping()
@@ -74,7 +83,8 @@ class Starts:
 
         def call(session: LevelSession) -> ExecutionResult:
             started.token = session.token
-            return session.dispatch(operation, from_cli=True, **params)
+            where = session.personal if personal else session
+            return where.dispatch(operation, from_cli=True, **params)
 
         def ended(future: Future[ExecutionResult]) -> None:
             exc = future.exception()

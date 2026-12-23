@@ -447,6 +447,10 @@ except toft.OperationError as e:  # CONTRACT_FAILED: nothing was written
   other table must be there (`TABLE_NOT_FOUND`), and stays the table it was then: when it is
   dropped, or its lake's alias changes or goes to another lake, an `error` rule refuses every
   write until it is back or the contract names it as it is now (the hint says which).
+- **In the place of what you read.** `--was NOTE` keeps a note only while the table has that one,
+  and `--replaces ID` sets or clears a contract only while the table has the contract with that id
+  (`dataset show` says it). Otherwise it is `NOTE_CHANGED` or `CONTRACT_REPLACED`, and nothing
+  changes. An empty one is for a table that has none. The console sends them with each edit.
 - **A write keeps the contract it began with**, and no other comes before it has committed.
   So `contract`, `drop` and `restore` wait 5 seconds for the writes under way, then are
   `TABLE_BUSY`, naming the run to wait for or to stop (`toft runs cancel RUN_ID`). A job

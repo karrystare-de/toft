@@ -13,7 +13,16 @@ import pytest
 from toft.testing import ok
 from toft_dataset import facts as facts_module
 
-from .conftest import UNIQUE, as_json, dataset_catalog, lake_folder, orders, write
+from .conftest import (
+    UNIQUE,
+    as_json,
+    contract_rules,
+    dataset_catalog,
+    history,
+    lake_folder,
+    orders,
+    write,
+)
 
 
 def facts(s, *tables: str, marks: tuple[str, ...] = (), **params: Any) -> dict[str, Any]:
@@ -229,3 +238,34 @@ def test_the_tables_of_a_lake_are_listed_without_a_run(t):
 def test_a_table_of_two_files_says_the_rows_of_both(t):
     ok(write(t, "sales.wide", pa.table({f"c{i}": [1, 2] for i in range(5)})))
     assert fact(t, "sales.wide")["rows"] == 2
+
+
+def test_a_note_is_replaced_only_while_it_is_the_one_that_was_read(t):
+    """Two pages edit one note: the later save would put the other's away unseen."""
+    note = {"table": "sales.orders"}
+    ok(t.dispatch("dataset.annotate", **note, note="one", was=""))
+    ok(t.dispatch("dataset.annotate", **note, note="two", was="one"))
+    for was in ("one", ""):
+        refused = t.dispatch("dataset.annotate", **note, note="three", was=was).errors[0]
+        assert refused.code == "NOTE_CHANGED" and refused.hint
+    assert fact(t)["note"] == "two"
+    ok(t.dispatch("dataset.annotate", **note, note="", was="two"))
+    ok(t.dispatch("dataset.annotate", **note, note="again", was=""))
+    kept = history(t)
+    assert not any(f'"{said}"' in kept for said in ("one", "two", "three", "again"))
+
+
+def test_a_contract_is_replaced_only_while_it_is_the_one_that_was_read(t):
+    def put(**params: Any) -> Any:
+        return t.dispatch("dataset.contract", table="sales.orders", **params)
+
+    first = ok(put(rules=UNIQUE, replaces="")).report["id"]
+    second = ok(put(rules=[{"type": "row_count", "min": 1}], replaces=first)).report["id"]
+    assert fact(t)["contract"]["id"] == second != first
+    for params in ({"clear": True}, {"rules": UNIQUE}):
+        for replaces in (first, ""):
+            refused = put(**params, replaces=replaces).errors[0]
+            assert refused.code == "CONTRACT_REPLACED" and refused.hint
+    assert contract_rules(t)[0]["type"] == "row_count"
+    assert ok(put(clear=True, replaces=second)).report["id"] is None
+    assert put(clear=True, replaces=second).errors[0].code == "CONTRACT_REPLACED"

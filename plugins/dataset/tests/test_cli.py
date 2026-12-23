@@ -284,8 +284,9 @@ def test_a_note_and_a_contract_from_the_cli(tenant, run):
     code, out, _ = run("dataset", "show", "sales.orders")
     lines = out.splitlines()
     assert code == 0 and "note: The web shop's orders." in lines
-    assert [x.split() for x in lines[lines.index("contract:") + 1 :]] == [
-        ["count:", "1"],
+    contract = [x.split() for x in lines[lines.index("contract:") + 1 :]]
+    assert [name for name, *_ in contract[:4]] == ["count:", "id:", "checked_as:", "tested:"]
+    assert contract[4:] == [
         ["rules:"],
         ["type", "columns", "level"],
         ["unique", '["id"]', "error"],

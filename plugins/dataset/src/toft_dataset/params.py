@@ -288,6 +288,14 @@ class AnnotateParams(Params):
             "unrecorded": True,
         }
     )
+    was: str | None = field(
+        default=None,
+        metadata={
+            "help": 'The note you replace, as you read it ("" for none): when the table has '
+            "another by now, nothing changes (NOTE_CHANGED).",
+            "unrecorded": True,
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -300,6 +308,13 @@ class ContractParams(Params):
         default=False,
         metadata={
             "help": "Remove the table's contract: its writes are checked no more. Not with rules."
+        },
+    )
+    replaces: str | None = field(
+        default=None,
+        metadata={
+            "help": 'The id of the contract you replace, as dataset show says it ("" for none): '
+            "when the table has another by now, nothing changes (CONTRACT_REPLACED)."
         },
     )
 

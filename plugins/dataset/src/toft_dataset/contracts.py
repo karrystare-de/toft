@@ -57,7 +57,9 @@ class Annotate(DatasetHandler):
         found, artifact = _table(ask, p.table, "a note is every version's")
         now = _now()
         with DatasetCatalog.for_tenant(self.context.tenant) as cat:
-            change = cat.set_note(key_of(found), note, now)
+            change = cat.set_note(key_of(found), note, now, was=p.was)
+        if change is None:
+            raise _changed_since(found.ref.name, "note", "NOTE_CHANGED")
         return Outcome(
             report={"table": found.ref.name, "note": note, "updated_at": now},
             warnings=_replaced(ask, found, change),
@@ -100,13 +102,18 @@ class Contract(DatasetHandler):
             version = delta_engine().newest_version(found)  # by its log's names: none is opened
             with DatasetCatalog.for_tenant(self.context.tenant) as cat:
                 key, now = key_of(found), _now()
-                change = cat.set_rules(key, rules, now, lakes=lakes, version=version)
+                change = cat.set_rules(
+                    key, rules, now, lakes=lakes, version=version, replaces=p.replaces
+                )
+        if change is None:
+            raise _changed_since(found.ref.name, "contract", "CONTRACT_REPLACED")
         return Outcome(
             report={
                 "table": found.ref.name,
                 "rules": 0 if rules is None else len(rules),
                 "replaced": change.had_rules and rules is not None,
                 "cleared": p.clear,
+                "id": change.contract_id,
             },
             warnings=_replaced(ask, found, change),
             artifacts=refs.touched(artifact),
@@ -208,6 +215,15 @@ def _replaced(ask: refs.Locator, found: refs.Located, change: Change) -> tuple[I
         said = "this one replaced; its trash item is gone, so that table cannot come back"
         hint = "Nothing to do: the note and contract are this table's own now."
     return (Issue("DROPPED_ENTRY_REPLACED", head + said, hint),)
+
+
+def _changed_since(table: str, what: str, code: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        code,
+        f"{table} has another {what} by now than the one you read: nothing was changed",
+        f"Read it again (toft dataset show {table}), then change what is there now.",
+    )
 
 
 def _note(text: str) -> str | None:
