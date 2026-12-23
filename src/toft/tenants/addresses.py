@@ -34,7 +34,9 @@ _DOMAIN = re.compile(r"(?:[\w-]{1,63}\.){1,8}[^\W\d_]{2,63}(?![\w-])")
 
 _IPV4 = re.compile(r"(?<![\w.-])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\w|-\w)")
 # what stands before a version that reads as an address: `pkg==1.2.3.4`, `version 19.3.0.0`
-_VERSION_BEFORE = re.compile(r"(?:[=<>~!]=|[<>]|\bv|\b(?:version|release|ver)\b\.?[ \t]*)\Z", re.I)
+_VERSION_BEFORE = re.compile(
+    r"(?:[=<>~!]=|[<>]|\bv|\b(?:version|release|ver)\b\.?[\"']?[ \t]*[=:]?[ \t]*[\"']?)\Z", re.I
+)
 _IPV6 = re.compile(r"(?<![\w:.])[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")
 _NOT_AWAY = tuple(
     ipaddress.ip_network(net)
@@ -71,7 +73,8 @@ _KNOWN = _names(
     "stackoverflow.com stackexchange.com mozilla.org gnu.org kernel.org debian.org ubuntu.com "
     "astral.sh nodejs.org npmjs.com npmjs.org vuejs.org json-schema.org schemastore.org "
     "openxmlformats.org xmlsoap.org spdx.org creativecommons.org opensource.org semver.org "
-    "keepachangelog.com yaml.org toml.io editorconfig.org commonmark.org docker.com git-scm.com"
+    "keepachangelog.com yaml.org toml.io editorconfig.org commonmark.org docker.com git-scm.com "
+    "opencollective.com"
 )
 _EXACT = _names(
     "github.com www.github.com docs.github.com api.github.com raw.githubusercontent.com "
@@ -133,7 +136,7 @@ def _emails(text: str) -> Iterator[Found]:
 
 def _ips(text: str) -> Iterator[Found]:
     for m in _IPV4.finditer(text):
-        if not _VERSION_BEFORE.search(text, max(0, m.start() - 12), m.start()) and _away(m[0]):
+        if not _VERSION_BEFORE.search(text, max(0, m.start() - 16), m.start()) and _away(m[0]):
             yield Address.IP, *m.span()
     for m in _IPV6.finditer(text):
         # `a::decade` and `12:30:45` read as one too

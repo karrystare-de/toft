@@ -149,6 +149,7 @@ def test_an_address_is_found_with_its_line(text: str, expected: str) -> None:
         "localhost, http://localhost:8000, 127.0.0.1 and ::1",
         "ann@example.com at db.example.com, or db.example",
         "192.0.2.17 stands for any address",
+        'version = "20.0.0.76" and "version": "1.2.3.4"',
         "Oracle version 19.3.0.0, pkg==1.2.3.4 and v2.10.0.1",
         "toft.core.sql, file.name, os.path, df.info() and README.md",
         "run.py:42 and conftest.py:7, at 12:30:45",

@@ -49,9 +49,10 @@ class Credential:
 # what stands where a secret would, and is none: nothing, `:name`, `${NAME}`, `{name}`, `$NAME`,
 # `%s`, `%(name)s`, `<your password>`, `***`, `...`, `?`
 _PLACEHOLDER = re.compile(
-    r"(?::[A-Za-z]\w*|\$?\{[^{}]*\}\}?|\{\{[^{}]*\}\}|\$[A-Za-z_]\w*|\$\([^()]*\)|%s|%\(\w+\)s"
+    r"(?::[A-Za-z]\w*|\$?\{[^{}]*\}\}?|\$?\{\{[^{}]*\}\}|\$[A-Za-z_]\w*|\$\([^()]*\)|%s|%\(\w+\)s"
     r"|%\w+%|<[^<>]*>|\*+|\.{2,}|…|\?|&\w+)?",
 )
+_TEMPLATED = re.compile(r"\$?\{\{[^{}\n]{0,200}\}\}")  # a placeholder with spaces in it
 _SCHEME = re.compile(r"(?:bearer|basic|token|digest|negotiate|ntlm)\b[ \t]*", re.IGNORECASE)
 # a name in code, or what is made of one: `cfg.password`, `os.environ[`, `getpass.getpass(`. A
 # digit makes it a password somebody forgot the quotes of, unless it is a secret's name.
@@ -256,7 +257,7 @@ def _value(text: str, sight: Sight, code: bool) -> Iterator[Credential]:
         if after is not None:  # `f"..."`: the scrubber saw the `f` alone
             yield from _literal(text, first, kind)
             return
-    if _TYPE.match(text, first):
+    if _TYPE.match(text, first) or _TEMPLATED.match(text, first):
         return
     line = text.rfind("\n", 0, sight.start) + 1
     if code and not quoted and not _COMMENT.search(text, line, sight.start):

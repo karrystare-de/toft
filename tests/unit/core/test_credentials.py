@@ -116,6 +116,7 @@ def test_one_that_is_url_encoded_is_found() -> None:
         'auth="basic", TOKEN = "an access token", SECRET_OPERATION = "vault.secret"',
         "as user/password@host or https://user:token@host/simple",
         "password='x'",
+        "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
         "Never the secret: only `has_secret`, and `password=...` or (`token=...`).",
         "Its secrets: `vault.secret` names none",
         "the sk-orders-by-region-of-one-day query",
