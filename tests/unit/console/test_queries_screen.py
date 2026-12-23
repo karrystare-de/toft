@@ -36,22 +36,45 @@ def line(name: str, **fields: Any) -> dict[str, Any]:
 
 
 def test_the_library_is_read_with_recording_off(start):
-    last = {"value": "id-a", "run_id": "R", "operation": "query.fetch_many", "status": "success",
-            "started_at": "2026-12-22T09:00:00+00:00", "opened_by": "console",
-            "parent_operation": None}  # fmt: skip
     answers = {
         "query.list": {"queries": [line("a", tags=["x", "y"]), line("b", tags=["x"]),
                                    line("personal:c")]},
-        "runs.latest": {"latest": [last]},
     }  # fmt: skip
     up = start(answers)
     said = up.browser.get(ACME + "queries").json()
     assert {how for how, *_ in up.calls} == {"read"}
     assert [q["name"] for q in said["queries"]] == ["a", "b", "personal:c"]
-    assert said["queries"][0]["last"] == {k: v for k, v in last.items() if k != "value"}
-    assert said["queries"][1]["last"] is None
     assert (said["found"], said["own"], said["personal"]) == (3, 2, 1)
     assert said["tags"] == [{"tag": "x", "queries": 2}, {"tag": "y", "queries": 1}]
+
+
+def ran(value: str, run_id: str, status: str = "success") -> dict[str, Any]:
+    return {"value": value, "run_id": run_id, "operation": "query.fetch_many", "status": status,
+            "started_at": "2026-12-22T09:00:00+00:00", "opened_by": "console",
+            "parent_operation": None}  # fmt: skip
+
+
+def test_the_last_run_of_a_query_is_the_newest_that_has_its_id_or_only_its_name(start):
+    """A run that was cancelled as it opened, or that an older toft made, kept the name alone. One
+    from before the query was made is another's, that had the name then."""
+    listed = [line("a", id="Q2"), line("b", id="Q2"), line("c", id="Q2"), line("personal:d")]
+    listed = [{**row, "id": f"{row['id']}-{row['name']}"} for row in listed]
+    answers = {
+        "query.list": {"queries": listed},
+        "runs.latest": {
+            "latest": [ran("Q2-a", "R1"), ran("Q2-b", "R3")],
+            "by_param": [
+                ran("a", "R2", "cancelled"), ran("b", "R2"), ran("c", "P9"), ran("d", "R9"),
+            ],
+            "since": "2026-12-01T00:00:00+00:00",
+        },
+    }  # fmt: skip
+    up = start(answers)
+    said = up.browser.get(ACME + "queries/last").json()
+    assert {how for how, *_ in up.calls} == {"read"}
+    found = {query: (run["run_id"], run["status"]) for query, run in said["last"].items()}
+    assert found == {"Q2-a": ("R2", "cancelled"), "Q2-b": ("R3", "success")}
+    assert said["since"] == "2026-12-01T00:00:00+00:00"
 
 
 def test_a_search_and_a_tag_leave_those_that_have_both(start):
@@ -59,7 +82,6 @@ def test_a_search_and_a_tag_leave_those_that_have_both(start):
         "query.list": {"queries": [line("a", tags=["x"]), line("b"), line("c", tags=["x"])]},
         "query.search": {"queries": [line("c", tags=["x"], snippet="**region**"),
                                      line("b", snippet=None)]},
-        "runs.latest": {"latest": []},
     }  # fmt: skip
     up = start(answers)
     said = up.browser.get(ACME + "queries?text=region&tag=x").json()
@@ -68,8 +90,7 @@ def test_a_search_and_a_tag_leave_those_that_have_both(start):
 
 
 def test_the_library_gives_a_part_and_says_how_many_there_are(start):
-    answers = {"query.list": {"queries": [line(f"q{i:04}") for i in range(300)]},
-               "runs.latest": {"latest": []}}  # fmt: skip
+    answers = {"query.list": {"queries": [line(f"q{i:04}") for i in range(300)]}}
     up = start(answers)
     said = up.browser.get(ACME + "queries").json()
     assert (len(said["queries"]), said["found"]) == (50, 300)
@@ -210,8 +231,21 @@ def test_the_rows_of_a_query_come_batch_by_batch_to_the_last_digit(page):
     assert page.post(f"{ACME}cursors/{cursor}/next", {"after": 1}).status == 200
     now = when(page, cursor, "ended", have=1)
     assert (now["rows"], now["how"], len(now["batch"]["rows"])) == (300, "done", 100)
-    last = page.get(ACME + "query/orders").json()["last"]
-    assert last["operation"] == "query.fetch_many" and last["opened_by"]
+
+
+def test_the_library_says_how_the_last_run_of_a_query_went(page):
+    save(page)
+    save(page, "never")
+    when(page, run(page, values=EU, size=50)["started"], "open")
+    ids = {q["name"]: q["id"] for q in page.get(ACME + "queries").json()["queries"]}
+    said = page.get(ACME + "queries/last").json()
+    assert list(said["last"]) == [ids["orders"]] and said["since"] is None
+    last = said["last"][ids["orders"]]
+    assert (last["operation"], last["status"]) == ("query.fetch_many", "success")
+    assert last["opened_by"] and "value" not in last
+    # one that failed before it found its query's id
+    when(page, run(page, values=EU, profile="gone", once="2")["started"], "ended")
+    assert page.get(ACME + "queries/last").json()["last"][ids["orders"]]["status"] == "failed"
 
 
 def test_an_edited_text_runs_as_it_is_and_saves_nothing(page):

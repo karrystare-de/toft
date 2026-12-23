@@ -43,11 +43,9 @@ def queries(asked: Asked) -> Report:
     tags = Counter(tag for query in every for tag in query["tags"])
     if tag := asked.given.get("tag"):
         found = [query for query in found if tag in query["tags"]]
-    shown = found[:limit]
-    last = _last_runs(asked) if shown else {}
     personal = sum(query["name"].startswith(PREFIX) for query in every)
     return {
-        "queries": [{**query, "last": last.get(query["id"])} for query in shown],
+        "queries": found[:limit],
         "found": len(found),
         "own": len(every) - personal,
         "personal": personal,
@@ -55,11 +53,21 @@ def queries(asked: Asked) -> Report:
     }
 
 
-def _last_runs(asked: Asked) -> dict[str, Report]:
-    """The newest fetch of each query, by the query's id, which a rename leaves as it is. One of
-    personal's runs in no tenant, so it has none in a tenant's history."""
-    rows = asked.read("runs.latest", operations=list(FETCHES), key="id")["latest"]
-    return {row["value"]: {k: v for k, v in row.items() if k != "value"} for row in rows}
+def last_runs(asked: Asked) -> Report:
+    """The newest fetch of each query, by the query's id, which a rename leaves as it is; and since
+    when the history was looked at, when that was not all of it. A fetch that kept no id (it was
+    cancelled as it opened, it failed, an older toft made it) is found by the query's name, unless
+    the query was made after it: another one had the name then. One of personal's runs in no tenant,
+    so it has none in a tenant's history."""
+    ran = asked.read("runs.latest", operations=list(FETCHES), key="id", param="name")
+    by_id, by_name = ({run["value"]: run for run in ran[of]} for of in ("latest", "by_param"))
+    last = {}
+    for query in asked.read("query.list")["queries"]:
+        named = by_name.get(query["name"])
+        runs = [by_id.get(query["id"]), named if named and named["run_id"] > query["id"] else None]
+        if newest := max(filter(None, runs), key=lambda run: run["run_id"], default=None):
+            last[query["id"]] = {k: v for k, v in newest.items() if k != "value"}
+    return {"last": last, "since": ran["since"]}
 
 
 def count(asked: Asked) -> Report:
@@ -73,7 +81,7 @@ def count(asked: Asked) -> Report:
 
 def query(asked: Asked) -> Report:
     """A query at its latest revision, or at `rev`: its text and binds, its revisions, what links
-    to it, when it last ran, and the profiles on its engine."""
+    to it, and the profiles on its engine."""
     rev = asked.given.get("rev")
     shown = asked.read(
         "query.show", name=asked.path["name"], limit=REVISIONS,
@@ -84,7 +92,6 @@ def query(asked: Asked) -> Report:
     return {
         "query": shown,
         "links": [link for link in links if link["direction"] == "<-"],
-        "last": _last_runs(asked).get(shown["id"]) if mine else None,
         "profiles": _profiles(asked, shown["engine"]) if mine else [],
     }
 
@@ -234,6 +241,7 @@ def _text(asked: Asked, name: str) -> str:
 
 ROUTES: Sequence[Route] = (
     Route("GET", "queries", queries, takes=("text", "tag", "limit")),
+    Route("GET", "queries/last", last_runs),
     Route("GET", "queries/count", count, opens=False),
     Route("POST", "queries/binds", binds, takes=("sql", "engine"), body=BODY),
     Route("GET", "query/{name}", query, takes=("rev",), exact=True),

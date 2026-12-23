@@ -18,13 +18,16 @@ import { useKey } from '../../keys'
 import { labelOf, notActive, pageIn } from '../../levels'
 import { MOST, useSortedList } from '../../list'
 import { piecesOf } from '../../marks'
+import { usePoll } from '../../poll'
 import { visible } from '../../text'
-import { ago, startedAt, wholeMoment } from '../../time'
+import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
 import TagsCell from '../artifacts/TagsCell.vue'
 import { draftOf } from './drafts'
+import LastRunCell from './LastRunCell.vue'
 import NewQuery from './NewQuery.vue'
-import type { LastRun, Library, Line } from './shapes'
+import { runsKnown } from './rows'
+import type { LastRuns, Library, Line } from './shapes'
 
 const props = defineProps<{ level: string }>()
 const router = useRouter()
@@ -63,6 +66,17 @@ const { rows, more, failure, loading, loadingMore, full, loadMore } = useSortedL
   },
   every: () => 10_000,
 })
+/** Run history is long, and a run is rare beside a look at this page: it is not asked with the list,
+ * but as the page opens or is shown again, and after a run of a query's page beside it. */
+const runs = shallowRef<LastRuns | null>(null)
+useKept('runs', runs)
+usePoll({
+  ask: (signal) => get<LastRuns>(inLevel(props.level, 'queries', 'last'), {}, signal),
+  got: (answer) => { runs.value = answer },
+  every: () => null,
+  whenShown: true,
+  key: () => runsKnown.value,
+})
 const says = computed(() => {
   const now = library.value
   if (!now) return `The queries of ${name.value}.`
@@ -71,9 +85,6 @@ const says = computed(() => {
 })
 const isPersonals = (line: Line) => line.name.startsWith('personal:')
 const edited = (line: Line) => !!draftOf(props.level, line.id)
-const OPENERS: Record<string, string> = { console: 'the console', notebook: 'a notebook', script: 'a script', cli: 'the CLI' }
-const by = ({ parent_operation: parent, opened_by: opener }: LastRun) =>
-  parent ? `by ${visible(parent)}` : opener ? `from ${OPENERS[opener] ?? visible(opener)}` : ''
 
 const making = ref(false)
 function made(query: string): void {
@@ -132,11 +143,8 @@ function made(query: string): void {
               <template v-else>its first save has not finished</template>
             </td>
             <td>
-              <template v-if="line.last">
-                <RouterLink :to="pageIn(level, 'runs', line.last.run_id)" :title="wholeMoment(line.last.started_at)">{{ ago(line.last.started_at) }}</RouterLink>
-                <div class="muted small">{{ by(line.last) }}</div>
-              </template>
-              <span v-else class="muted">{{ isPersonals(line) ? '–' : 'not run yet' }}</span>
+              <span v-if="!runs || isPersonals(line)" class="muted">–</span>
+              <LastRunCell v-else :level="level" :run="runs.last[line.id]" :since="runs.since" />
             </td>
           </tr>
         </tbody>

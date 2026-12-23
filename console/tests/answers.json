@@ -2778,15 +2778,7 @@
           "id": "01K00000000000000000000047",
           "added": 1,
           "removed": 1,
-          "changed": "SELECT id, region, note, amount",
-          "last": {
-            "run_id": "01K00000000000000000000049",
-            "operation": "query.fetch_many",
-            "status": "success",
-            "started_at": "2026-12-22T14:00:00.000+00:00",
-            "opened_by": "script",
-            "parent_operation": null
-          }
+          "changed": "SELECT id, region, note, amount"
         },
         {
           "name": "other",
@@ -2798,8 +2790,7 @@
           "id": "01K00000000000000000000048",
           "added": null,
           "removed": null,
-          "changed": null,
-          "last": null
+          "changed": null
         },
         {
           "name": "personal:days",
@@ -2811,8 +2802,7 @@
           "id": "personal:01K00000000000000000000046",
           "added": null,
           "removed": null,
-          "changed": null,
-          "last": null
+          "changed": null
         }
       ],
       "found": 3,
@@ -2846,15 +2836,7 @@
           "added": 1,
           "removed": 1,
           "changed": "SELECT id, region, note, amount",
-          "snippet": "SELECT id, region, note, **amount** FROM orders WHERE region = :region ORDER BY id ",
-          "last": {
-            "run_id": "01K00000000000000000000049",
-            "operation": "query.fetch_many",
-            "status": "success",
-            "started_at": "2026-12-22T14:00:00.000+00:00",
-            "opened_by": "script",
-            "parent_operation": null
-          }
+          "snippet": "SELECT id, region, note, **amount** FROM orders WHERE region = :region ORDER BY id "
         }
       ],
       "found": 1,
@@ -2870,6 +2852,20 @@
           "queries": 1
         }
       ],
+      "warnings": []
+    },
+    "last": {
+      "last": {
+        "01K00000000000000000000047": {
+          "run_id": "01K00000000000000000000049",
+          "operation": "query.fetch_many",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null
+        }
+      },
+      "since": null,
       "warnings": []
     },
     "query": {
@@ -2915,14 +2911,6 @@
           "count": 2
         },
         "links": [],
-        "last": {
-          "run_id": "01K00000000000000000000049",
-          "operation": "query.fetch_many",
-          "status": "success",
-          "started_at": "2026-12-22T14:00:00.000+00:00",
-          "opened_by": "script",
-          "parent_operation": null
-        },
         "profiles": [
           {
             "name": "app",
@@ -2969,7 +2957,6 @@
           "count": 1
         },
         "links": [],
-        "last": null,
         "profiles": [],
         "warnings": []
       },
@@ -3001,7 +2988,6 @@
           "count": 1
         },
         "links": [],
-        "last": null,
         "profiles": [],
         "warnings": []
       }
@@ -3048,14 +3034,6 @@
         "count": 2
       },
       "links": [],
-      "last": {
-        "run_id": "01K00000000000000000000049",
-        "operation": "query.fetch_many",
-        "status": "success",
-        "started_at": "2026-12-22T14:00:00.000+00:00",
-        "opened_by": "script",
-        "parent_operation": null
-      },
       "profiles": [
         {
           "name": "app",

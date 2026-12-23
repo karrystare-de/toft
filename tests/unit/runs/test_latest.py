@@ -9,6 +9,7 @@ import time
 import pytest
 
 from toft.core.ids import new_id
+from toft.runs import latest as latest_module
 from toft.runs.catalog import RunCatalog
 
 from .conftest import err, ok
@@ -56,26 +57,61 @@ def test_a_history_that_is_not_there_has_none(home):
 
 @pytest.mark.parametrize(
     "params",
-    [{"operations": [], "key": "text"}, {"operations": ["probe.ok"], "key": "a') OR 1=1 --"}],
+    [
+        {"operations": [], "key": "text"},
+        {"operations": ["probe.ok"], "key": "a') OR 1=1 --"},
+        {"operations": ["probe.ok"], "key": "text", "param": "a') OR 1=1 --"},
+    ],
 )
 def test_params_that_can_find_nothing_are_refused(s, params):
     assert err(s.dispatch("runs.latest", **params)).code == "INVALID_PARAMS"
 
 
-def test_a_long_history_is_read_quickly(s, home):
-    """100,000 fetches of 500 queries among as many other runs: a list waits for this."""
-    s.dispatch("probe.ok", text="a")
+def filled(home, runs: int, values: int) -> None:
+    """Add `runs` runs of `probe.ok` to acme's history, of `values` values, all newer than those
+    there."""
     with RunCatalog(home / "tenants/acme/catalogs/runs.sqlite") as cat, cat.transaction():
-        (one,) = cat.query("SELECT * FROM runs WHERE operation = 'probe.ok'")
+        (one, *_) = cat.query("SELECT * FROM runs WHERE operation = 'probe.ok'")
         columns = ", ".join(one)
         marks = ", ".join("?" * len(one))
-        for i in range(100_000):
+        for i in range(runs):
             body = json.loads(one["result_json"])
-            body["report"]["text"] = f"q{i % 500}"
+            body["report"]["text"] = f"q{i % values}"
             row = {**one, "id": new_id(), "result_json": json.dumps(body)}
-            row["operation"] = "probe.ok" if i % 2 else "probe.other"
             cat.execute(f"INSERT INTO runs ({columns}) VALUES ({marks})", tuple(row.values()))
+
+
+def test_a_long_history_is_read_from_its_end_and_no_further_than_it_says(s, home, monkeypatch):
+    monkeypatch.setattr(latest_module, "LOOKED_AT", 100)
+    s.dispatch("probe.ok", text="long ago")
+    filled(home, 99, 10)
+    report = ok(s.read("runs.latest", operations=["probe.ok"], key="text"))
+    assert len(report["latest"]) == 11 and report["since"] is None  # that was all of it
+    s.dispatch("probe.ok", text="now")
+    report = ok(s.read("runs.latest", operations=["probe.ok", "probe.partial"], key="text"))
+    assert {row["value"] for row in report["latest"]} == {"now", *(f"q{i}" for i in range(10))}
+    assert report["since"]
+
+
+def test_a_long_history_is_read_quickly(s, home):
+    """The console's thread for a level waits for this, and so does each other page of the level."""
+    s.dispatch("probe.ok", text="a")
+    filled(home, 60_000, 500)
+    latest(s)  # its session's first call opens the catalog
     began = time.perf_counter()
-    found = latest(s)
+    assert len(latest(s)) == 500
     took = time.perf_counter() - began
-    assert len(found) == 250 and took < 2, took
+    assert took < 0.5, took  # a tenth of it on a computer that does nothing else
+
+
+def test_a_run_that_kept_nothing_there_is_found_by_its_param(s):
+    """One that was cancelled as it began, that failed, or that an older toft made."""
+    s.dispatch("probe.ok", text="a")
+    failed = s.dispatch("probe.fail", text="a", token="x")
+    s.dispatch("probe.ok", text="b")
+    operations = ["probe.ok", "probe.fail"]
+    report = ok(s.read("runs.latest", operations=operations, key="text", param="text"))
+    assert sorted(row["value"] for row in report["latest"]) == ["a", "b"]
+    (row,) = report["by_param"]
+    assert (row["value"], row["run_id"], row["status"]) == ("a", failed.run_id, "failed")
+    assert ok(s.read("runs.latest", operations=operations, key="text"))["by_param"] == []

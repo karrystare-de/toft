@@ -149,8 +149,9 @@ as open until they expire, or until **Finish now**.
     What is lost then, or was refused for good (the document was deleted meanwhile, say), the terminal tells with the document's id,
     and so does the document's page, until something is typed there again.
 - **Queries** (screen 21) lists the level's saved queries, and personal's beside them, read-only in a
-  tenant: what each answers, its engine, tags, what its last save changed, and when it last ran and
-  from where. The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
+  tenant: what each answers, its engine, tags, what its last save changed, and when it last ran,
+  from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
+  part of a long history was looked at). The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
   **New query** (`Alt`+`N`) keeps a first text. A query that is archived or superseded is among the
   artifacts only.
 - **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.

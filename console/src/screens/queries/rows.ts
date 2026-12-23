@@ -2,7 +2,7 @@
 // for the next batch when its reader does, and says that it goes when they leave; the server
 // closes the cursor for either, and by itself some minutes after the last batch was asked for
 // (`idle_s`), or once this page asks nothing more.
-import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { failureOf, get, inLevel, type Issue, post, sayLast } from '../../api'
 import type { BegunRows, Cell, Column, Told } from './shapes'
 
@@ -12,6 +12,8 @@ const QUICK = 100 // ms between two looks at a batch on its way, at first
 const SLOW = 1000
 const OPEN = 15_000 // between two looks at a cursor that waits for its reader: it may have closed
 const UNREACHED = 5000 // after no answer
+/** How many runs this console's pages got to know: a list of last runs beside one is asked anew. */
+export const runsKnown = ref(0)
 
 /** What was run, to say it over its rows. */
 export interface Ran {
@@ -107,6 +109,7 @@ export function useRows(level: () => string, left: () => void) {
     const rows = fresh ? [...now.rows, ...fresh.rows] : now.rows
     const places = fresh ? [...now.places, ...fresh.rows.map((_, row): [number, number] => [fresh.number, row])] : now.places
     const over = Math.max(0, rows.length - KEPT)
+    if (told.run_id && !now.runId) runsKnown.value += 1
     shown.value = {
       ...now,
       // the server has a batch that did not come with this answer: it is on its way still

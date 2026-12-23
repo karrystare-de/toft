@@ -7,6 +7,7 @@ import { hide, notice } from '../src/notices'
 import { forgetDrafts } from '../src/screens/queries/drafts'
 import { KEPT } from '../src/screens/queries/rows'
 import type { Cell, Told } from '../src/screens/queries/shapes'
+import { beside } from '../src/tabs'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, later, open, refused, settled, type ShownPage, START } from './page'
 
@@ -17,7 +18,9 @@ afterEach(() => {
 const { queries: said } = REAL
 const AT = '/api/levels/acme'
 const ONE = `${AT}/query/orders`
-const LIBRARY = { [`${AT}/queries`]: ({ query }: Asked) => (query.text ? said.searched : said.library) }
+const LIBRARY = {
+  [`${AT}/queries`]: ({ query }: Asked) => (query.text ? said.searched : said.library), [`${AT}/queries/last`]: said.last,
+}
 const query = ({ query: { rev } }: Asked) => (rev === '1' ? said.earlier : said.query.orders)
 const sql = said.query.orders.query.sql ?? ''
 const binds = { [`POST ${AT}/queries/binds`]: ({ body }: Asked) => ({ binds: [...new Set(((body as { sql: string }).sql.match(/:\w+/g) ?? []).map((name) => name.slice(1)))] }) }
@@ -53,12 +56,36 @@ it('the library shows each query’s name, engine, description, tags and latest 
   const [orders, other, days] = page.all('table.queries tbody tr').map((row) => (row.textContent ?? '').replace(/\s+/g, ' '))
   for (const part of ['orders', 'Orders of one region.', '#orders', '#sales', 'sqlite', 'rev 2', '+ SELECT id, region, note, amount', 'from a script']) expect(orders).toContain(part)
   expect(other).toContain('postgres')
-  expect(other).toContain('not run yet')
+  expect(other).toContain('no run yet')
   expect(days).toContain('personal:days')
   expect(days).toContain('read-only here')
   expect(page.link('personal:days').getAttribute('href')).toBe('/l/acme/queries/personal%3Adays')
   await later(30_000)
   expect(page.asked.filter(({ method }) => method !== 'GET')).toEqual([])
+})
+it('the last run of each query is asked for as the page opens and is shown again, not each 10 s', async () => {
+  const page = await open('/l/acme/queries', LIBRARY)
+  await later(60_000)
+  expect(page.of('/queries').length).toBeGreaterThan(3)
+  expect(page.of('/queries/last')).toHaveLength(1)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await settled()
+  expect(page.of('/queries/last')).toHaveLength(2)
+})
+it('a last run that did not succeed says how it ended, and one that was not found says since when', async () => {
+  const [orders] = said.library.queries
+  const [ran] = Object.values(said.last.last)
+  const last = (more: object) => ({ [`${AT}/queries/last`]: { ...said.last, last: {}, ...more } })
+  const cell = (page: ShownPage, n: number) => page.all('table.queries tbody tr')[n]?.lastElementChild?.textContent?.replace(/\s+/g, ' ').trim()
+  let page = await open('/l/acme/queries', { ...LIBRARY, ...last({ last: { [orders?.id ?? '']: { ...ran, status: 'cancelled' } } }) })
+  expect(cell(page, 0)).toContain('cancelled')
+  close()
+  page = await open('/l/acme/queries', { ...LIBRARY, ...last({ since: '2025-03-04T05:06:07+00:00' }) })
+  expect(cell(page, 0)).toBe('no run since 4 Mar 2025')
+  expect(cell(page, 2)).toBe('–') // personal's
+  close()
+  page = await open('/l/acme/queries', { ...LIBRARY, [`${AT}/queries/last`]: refused(503, 'LEVEL_BUSY', 'acme is busy', 'Wait.') })
+  expect(cell(page, 0)).toBe('–')
 })
 it('a search finds by the SQL too, marks where, and stays out of the address', async () => {
   const page = await open('/l/acme/queries', LIBRARY)
@@ -384,6 +411,17 @@ async function runs(first: Told | Told[] = said.rows.opened, more: Answers = {})
 }
 const cells = (page: ShownPage) => page.all('.grid-row').map((row) => [...row.querySelectorAll('[role=gridcell]')].map((cell) => cell.textContent?.trim()))
 
+it('the library beside a query asks for the last runs again once a run of this page is known', async () => {
+  const { page, cursor } = await runs({ ...said.rows.opened, state: 'opening', batch: null, batches: 0, run_id: null })
+  beside.value = { level: 'acme', address: '/l/acme/queries' }
+  await later(3000)
+  expect(page.of('/queries/last')).toHaveLength(1)
+  cursor.now = said.rows.opened
+  await later(3000)
+  expect(page.of('/queries/last')).toHaveLength(2)
+  await later(60_000)
+  expect(page.of('/queries/last')).toHaveLength(2)
+})
 it('a run takes a profile, a value for each bind and a size, and shows the first batch', async () => {
   const { page } = await runs()
   const [{ body }] = page.of('/rows', 'POST') as [Asked]

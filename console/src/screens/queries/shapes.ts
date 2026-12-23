@@ -27,7 +27,12 @@ export interface Line extends Change {
   updated: string | null
   /** Where a search matched its SQL (`**` around it). */
   snippet?: string | null
-  last: LastRun | null
+}
+/** The last run of each query that has one, by its id; and since when the history was looked at,
+ * when that was not all of it. */
+export interface LastRuns {
+  last: Record<string, LastRun>
+  since: string | null
 }
 export interface Library {
   queries: Line[]
@@ -66,7 +71,6 @@ export interface Profile {
 export interface QueryAnswer {
   query: Query
   links: { id: string; type: string; end_type: string; name: string; status: string }[]
-  last: LastRun | null
   profiles: Profile[]
 }
 export interface Diff {

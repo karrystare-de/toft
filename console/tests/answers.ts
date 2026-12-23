@@ -8,7 +8,7 @@ import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept,
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
-import type { BegunRows, Diff as SqlDiff, Library, QueryAnswer, Told } from '../src/screens/queries/shapes'
+import type { BegunRows, Diff as SqlDiff, LastRuns, Library, QueryAnswer, Told } from '../src/screens/queries/shapes'
 import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Issue } from '../src/api'
@@ -82,6 +82,7 @@ interface Real {
   queries: {
     library: Library & Warned
     searched: Library & Warned
+    last: LastRuns & Warned
     query: Record<keyof typeof answers.queries.query, QueryAnswer & Warned>
     earlier: QueryAnswer & Warned
     diff: SqlDiff & Warned

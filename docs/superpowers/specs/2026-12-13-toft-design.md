@@ -6755,6 +6755,8 @@ once the owner has turned to something else.
     last word of a page that goes while a batch is on its way is lost now and then, in 3 of 200
     measured exits from Edge, and that cursor stays open for those ten minutes. A shorter time
     would end the long query of a tab that only sleeps.)*
+  - its query is renamed or put in the trash elsewhere. The rows that came stay on the page, which
+    says what happened;
   - eight minutes pass without a request for rows. Asking how it goes is no such
     request, so a page left open does not keep its cursor. The time is the clock's and not the
     process's, so a computer that slept through it closes the cursor as it wakes. The page says
@@ -6770,8 +6772,8 @@ once the owner has turned to something else.
 - **Cancel** stops a batch that is on its way, the first one too, as Ctrl-C in a terminal does:
   `Session.interrupt()` makes the wait for the worker end in another thread, the worker is
   killed, and the run is recorded as cancelled. It is for a session that has no other use, as
-  every later runtime call of it ends too, and its `close()` drops the cursors still open. *(Call.)* Rejected: `runs.cancel`, which ends jobs and
-  a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
+  every later runtime call of it ends too, and its `close()` drops the cursors still open.
+  *(Call.)* Rejected: `runs.cancel`, which ends jobs and a cursor is none; raising in the thread from outside (`PyThreadState_SetAsyncExc`), which may
   land in the middle of the record's own writes.
 - **A close has 30 seconds.** A worker that does not answer it (a server that hangs, a process that
   was suspended) is ended then, as Cancel ends it: no cursor keeps its place for good *(call)*.
@@ -6783,6 +6785,13 @@ once the owner has turned to something else.
   console reads it, removes it (`Session.close_released`), and only then tells the page of it, so
   none is on disk while a cursor waits. One that a killed console had not read goes with its temp
   scope, as the next session opens in that tenant.
+- **When a query last ran** comes from run history (`runs.latest`), which may be long, so the list
+  asks it as it opens, as it is shown again and after a run of the page beside it, and not each 10
+  seconds with the rest *(call)*. Only the newest 3,000 fetches of each kind are looked at. A query
+  with none among them says "no run since" the oldest of those, and never that it has not run. A
+  fetch keeps the query's id, so a rename loses none. One that kept no id (cancelled as it opened,
+  failed, or made before this screen) counts by the query's name, unless the query is younger than
+  the run. A run that did not succeed says how it ended.
 - **Values are text, made by the server** (`toft.console.rows`): a number to its last digit,
   whatever its size, a moment with its zone, binary as hex, a list as JSON. A null is a null,
   which the page shows apart from an empty text. A text longer than the grid shows is cut, never

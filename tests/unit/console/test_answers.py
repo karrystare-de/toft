@@ -337,6 +337,7 @@ def queries_of(folder: Path) -> dict[str, Any]:
         return {
             "library": get("queries"),
             "searched": get("queries?text=amount"),
+            "last": get("queries/last"),
             "query": {name: get(f"query/{name}") for name in ("orders", "other", "personal:days")},
             "earlier": get("query/orders?rev=1"),
             "diff": get("query/orders/diff?a=1&b=2"),
