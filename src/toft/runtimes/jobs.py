@@ -183,8 +183,9 @@ def _finish(context: HandlerContext, job: JobReport) -> dict[str, Any] | None:
 
 def _end_unbegun(context: HandlerContext, job: JobReport) -> dict[str, Any]:
     """End a job whose worker never had its ticket: its run is `interrupted`. The run first: a
-    session that dies in between leaves the job to the next, which ends no run twice."""
-    context.dispatch(JOB_UNBEGUN, check=False, run_id=job.run_id, operation=job.operation)
+    session that dies in between, or can't end it now, leaves the job to the next, which ends
+    no run twice."""
+    context.dispatch(JOB_UNBEGUN, run_id=job.run_id, operation=job.operation)
     take_end(context, job.ticket_id, "lost")
     context.dispatch("storage.temp_discard", check=False, scope=job.temp_scope)
     return {"run_id": job.run_id, "operation": job.operation, "status": "interrupted"}

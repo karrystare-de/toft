@@ -15,7 +15,9 @@ from typing import Any
 
 import pytest
 
-from toft.core.processes import Liveness, liveness
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.processes import Liveness, liveness, start_or_empty
+from toft.runs import handlers as runs_handlers
 from toft.session import Session
 from toft.sessions.catalog import SessionsCatalog
 from toft.testing import ok
@@ -127,6 +129,30 @@ def test_a_slow_worker_is_not_taken_for_a_dead_one(create, process_watch):
         assert left_in_temp() == NOTHING
 
 
+def test_a_run_that_can_t_be_ended_now_is_ended_by_the_next_session(
+    create, process_watch, monkeypatch
+):
+    """The run history can't be written as the session finds the job (a full disk): the job
+    waits, so its run isn't left without the result that says nothing ran."""
+    create("acme")
+    kernel = Kernel(process_watch, "echo.wait", halts="unsent", name="w1")
+    workers = kernel.workers()
+    kernel.kill()
+    assert all([w.gone_within(WAIT_S) for w in workers])
+
+    def full(*args: object) -> bool:
+        raise HandlerError(ErrorCategory.RESOURCE, "DISK_FULL", "the disk is full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runs_handlers, "end_unbegun", full)
+        with session() as s:
+            assert not the_run(s, "echo.wait")["result"] and len(jobs()) == 1
+    with session() as s:
+        (error,) = the_run(s, "echo.wait")["result"]["errors"]
+        assert error["code"] == "INTERRUPTED" and "never began" in error["message"]
+        assert jobs() == [] and left_in_temp() == NOTHING
+
+
 def test_the_worker_of_another_home_is_left_alone(
     create, process_watch, monkeypatch, tmp_path_factory
 ):
@@ -151,6 +177,17 @@ def test_the_worker_of_another_home_is_left_alone(
     assert Path(theirs.temp_folder).is_dir()
 
 
+def another_program(started: str) -> int:
+    """The pid of a process that is not one that `started` then. macOS tells a start by the
+    second: one of the same second would look the same, so the next is taken."""
+    while True:
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+        if start_or_empty(other.pid) not in ("", started):
+            return other.pid
+        other.kill()
+        other.wait(timeout=WAIT_S)
+
+
 def test_a_process_that_has_the_worker_s_pid_now_is_left_alone(create, process_watch):
     """Windows gives a pid out again within seconds. A process that has the pid of a worker that
     is gone, and not its start time, is another program's: the job is finished without it."""
@@ -160,11 +197,11 @@ def test_a_process_that_has_the_worker_s_pid_now_is_left_alone(create, process_w
     kernel.kill()
     assert all([w.gone_within(WAIT_S) for w in workers])
     (job,) = jobs()
-    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
-    others = process_watch(other.pid)
+    pid = another_program(job.process_started)
+    others = process_watch(pid)
     with SessionsCatalog.for_tenant(tenant()) as catalog:
         sql = "UPDATE jobs SET pid = ? WHERE ticket_id = ?"
-        catalog.execute(sql, (other.pid, job.ticket_id))
+        catalog.execute(sql, (pid, job.ticket_id))
     with session() as s:
         assert the_run(s, "echo.wait")["status"] == "interrupted"
         assert jobs() == [] and left_in_temp() == NOTHING

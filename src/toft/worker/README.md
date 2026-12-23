@@ -161,7 +161,8 @@ mid-call, leaves it running to its end. Main starts it through `storage.procs`:
 - Windows: the worker is created in a job object of its own, named `toft-job-<id>`. The
   worker's own process holds a handle to it, so it doesn't end when main does, and any process
   can end the job by its name (`toft runs cancel`) while the worker lives. What the worker
-  leaves running ends with it.
+  leaves running ends with it, with or without main: a program that a handler of yours opens
+  (an editor, `os.startfile`) closes as the call ends.
 - POSIX: the worker leads a session of its own; ending its process group ends what it
   started.
 

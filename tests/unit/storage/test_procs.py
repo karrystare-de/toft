@@ -12,6 +12,7 @@ import ctypes
 import gc
 import json
 import os
+import platform
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from toft.core import processes
+from toft.core.errors import HandlerError
 from toft.storage import procs
 
 from ..conftest import started_by
@@ -47,6 +49,9 @@ child = subprocess.Popen([sys.executable, "-I", "-c", {GRANDCHILD!r}], stdout=su
 print(os.getpid(), child.stdout.readline().decode().strip(), flush=True)
 time.sleep(600)
 """
+
+# as PARENT, but it ends by itself once main's end of its stdin is gone, and its child stays
+LEAVER = PARENT.replace("time.sleep(600)", "sys.stdin.read()")
 
 # a stand-in for main: starts PARENT as a runtime's process (a job's when argv[2] is "job",
 # its stderr to the file worker.log), prints its pid, its job object's name, whether it ends
@@ -189,6 +194,30 @@ def test_a_start_windows_refuses_is_an_oserror_and_leaves_nothing(
 
 
 @windows
+def test_a_python_that_creates_processes_another_way_is_refused_before_it_makes_one(
+    tmp_path, monkeypatch
+):
+    """`procs` takes the place of a private method of `subprocess.Popen`. Should a later Python
+    call it with other arguments, or not have it, no process may run outside its job, or with
+    the wrong pipes: every start is refused, and says which Python it is."""
+
+    def later(self, args, executable, new_argument, *others) -> None:
+        raise AssertionError("not to be reached")
+
+    popen = procs.RuntimeProcess.__base__
+    monkeypatch.setattr(popen, "_execute_child", later)
+    with pytest.raises(HandlerError) as caught:
+        _start("pass", tmp_path)
+    e = caught.value
+    assert e.code == "PYTHON_NOT_SUPPORTED" and platform.python_version() in e.message
+    assert "Python 3.12" in (e.hint or "")
+    monkeypatch.delattr(popen, "_execute_child")
+    with pytest.raises(HandlerError, match="creates processes"):
+        _start("pass", tmp_path)
+    assert started_by(os.getpid()) == []
+
+
+@windows
 def test_starts_leave_no_handle_open(tmp_path):
     def started(outlive_main: bool) -> None:
         proc = procs.start(
@@ -319,6 +348,23 @@ def test_when_main_is_killed_a_jobs_process_runs_on_and_any_process_can_end_it(
         main.wait(timeout=WAIT_S)
 
 
+@windows
+def test_what_a_jobs_process_leaves_running_ends_with_it_though_main_is_gone(
+    tmp_path, process_watch
+):
+    """As it does while main lives, which kills the job as each call ends: whether main died
+    meanwhile makes no difference to what a call leaves."""
+    main = _main(tmp_path, "job", LEAVER)
+    try:
+        launcher, _, ends_with_main, real, grandchild = _said(main)
+        assert ends_with_main == "0"
+        watches = [process_watch(int(p)) for p in (launcher, real, grandchild)]
+    finally:
+        main.kill()  # the process ends by itself then, with nobody to kill its job
+        main.wait(timeout=WAIT_S)
+    assert [w.gone_within(WAIT_S) for w in watches] == [True, True, True]
+
+
 def test_a_jobs_stderr_goes_to_its_log_file(tmp_path):
     log = tmp_path / "worker.log"
     log.write_bytes(b"before\n")
@@ -446,9 +492,9 @@ def test_a_main_killed_at_any_step_of_a_start_leaves_no_process(kind, tmp_path, 
     assert had == sorted(had) and had.count(True) >= 5  # from its creation on, a worker was seen
 
 
-def _main(tmp_path: Path, kind: str) -> subprocess.Popen[bytes]:
+def _main(tmp_path: Path, kind: str, code: str = PARENT) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
-        [sys.executable, "-c", MAIN, PARENT, kind], stdout=subprocess.PIPE, cwd=tmp_path
+        [sys.executable, "-c", MAIN, code, kind], stdout=subprocess.PIPE, cwd=tmp_path
     )
 
 

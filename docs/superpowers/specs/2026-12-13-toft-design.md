@@ -2459,7 +2459,14 @@ Running a call in a worker; cursors are 15c.
   110: it was created suspended, put in the job, then resumed, and main killed in between left
   it suspended for good.)* Windows puts it there as it creates it
   (`PROC_THREAD_ATTRIBUTE_JOB_LIST`, Windows 10 and Server 2016 or later), which Python's own
-  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`).
+  `CreateProcess` can't ask for, so toft makes that one call itself (`storage.job_objects`),
+  in the place of the private method in which `subprocess.Popen` makes it *(call)*. Everything
+  else (the pipes, `poll`, `wait`) stays Python's. A `Popen` that calls that method in another
+  way than CPython 3.12.15 does is refused before a process is made (`PYTHON_NOT_SUPPORTED`),
+  so an update of Python can't quietly start workers outside their jobs, and every test that
+  starts one says so. Rejected: a starter of toft's own on documented calls alone, which would
+  need no private name but its own pipes, `poll`, `wait` and time-outs, for a method that
+  3.12, which gets security fixes only, has not changed on Windows since May 2023.
   Chosen over
   killing the process tree (a pid can be reused between finding and killing it, and a child
   started in between is missed) and over starting the base interpreter `pyvenv.cfg` names
@@ -2486,8 +2493,11 @@ Running a call in a worker; cursors are 15c.
   worker holds the pipe open, and then it stays open, since closing a stream another thread
   reads waits for that read.
 - **What a call started, by OS.** Windows: it ends with the call on every path, after a
-  normal exit too: the kill ends the worker's job, and a job whose handle goes (collected, or
-  main dies) ends what it holds. POSIX: main signals the worker's process group only while
+  normal exit too: the kill ends the worker's job, and a job whose last handle goes ends what
+  it holds, so it is the same for a job that outlived its main *(ticket 110: such a job's
+  leftovers ran on before)*. A program that a handler of someone's own opens from a worker (an
+  editor, `os.startfile`) therefore closes as the call ends; toft opens editors and VS Code,
+  and runs uv, git and a project's tests, from main, where none of this holds. POSIX: main signals the worker's process group only while
   the worker has not been reaped (after that its group id may belong to another process), so
   a kill during the call (a timeout, a channel failure, Ctrl-C) ends what the worker started,
   but a process the worker leaves running after a normal exit keeps running, as does one

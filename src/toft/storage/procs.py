@@ -26,8 +26,8 @@ which CPython does not document).
 **A job's worker outlives main** (`outlive_main=True`). Windows: its job is named
 (`toft-job-<id>`), and a handle to it is put in the process itself right after its creation,
 so the job, and its name, last as long as the process does, whatever happens to main: any
-process can then end it by name (`toft.core.processes.end`, which `toft runs cancel` uses),
-and what it started and left behind ends with it.
+process can then end it by name (`toft.core.processes.end`, which `toft runs cancel` uses).
+What it started and left running ends with it, as main sees to when it is there.
 It is started away from any job object main runs in (CREATE_BREAKAWAY_FROM_JOB), so a
 launcher or kernel manager that ends main's job object does not end it. Where that job object
 allows no breakaway, the worker starts inside it and `ends_with_main` says so: it ends when
@@ -55,6 +55,7 @@ process blocks once it is full.
 from __future__ import annotations
 
 import contextlib
+import platform
 import subprocess
 import sys
 import weakref
@@ -62,6 +63,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any
 
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.ids import new_id
 from toft.core.processes import ProcessIdentity, kernel32, kill_group, start_or_empty
 
@@ -72,6 +74,13 @@ CREATE_BREAKAWAY_FROM_JOB = 0x01000000  # Windows: not in the job main runs in
 _ACCESS_DENIED = 5  # what CreateProcess says when main's job allows no breakaway
 JOB_PREFIX = "toft-job-"  # a job's worker's job object is named this and an id
 _ENDING_S = 1.0  # how long a process that takes no handle any more may take to be gone
+# how CPython 3.12's `Popen` calls the method that creates the process on Windows, as far as
+# `RuntimeProcess._execute_child`, which takes its place, reads what it is given
+_CREATED_WITH = (
+    *("self", "args", "executable", "preexec_fn", "close_fds", "pass_fds", "cwd", "env"),
+    *("startupinfo", "creationflags", "shell"),
+    *("p2cread", "p2cwrite", "c2pread", "c2pwrite", "errread", "errwrite"),
+)
 
 
 def start(
@@ -84,7 +93,8 @@ def start(
 ) -> RuntimeProcess:
     """Start `argv` in `cwd` with exactly `env`, stdin and stdout as pipes, stderr appended to
     `log` (else a pipe). `outlive_main` for a job's worker (see the module's docstring). OSError
-    when it cannot start (nothing is left running then)."""
+    when it cannot start (nothing is left running then); PYTHON_NOT_SUPPORTED, before anything
+    is made, where Python's own `Popen` is not the one this module knows (Windows)."""
     return RuntimeProcess(argv, cwd=cwd, env=env, log=log, outlive_main=outlive_main)
 
 
@@ -119,6 +129,7 @@ class RuntimeProcess(subprocess.Popen[bytes]):
         self.ends_with_main = not outlive_main
         self._job: int | None = None
         if sys.platform == "win32":
+            _refuse_another_popen()
             self._job = job_objects.create(self.job_object)
             let_go = weakref.finalize(self, kernel32().CloseHandle, self._job)
         try:
@@ -226,8 +237,10 @@ class RuntimeProcess(subprocess.Popen[bytes]):
             shell: bool,
             *pipes_and_posix: Any,
         ) -> None:
-            """Where `subprocess.Popen` creates the process: as CPython 3.12's own (toft runs
-            on no other), but in the job, which its CreateProcess can't be told."""
+            """Where `subprocess.Popen` creates the process: as CPython 3.12's own, but in the
+            job, which its CreateProcess can't be told. The one private method replaced, so
+            that the pipes, `poll` and `wait` stay Python's; `_refuse_another_popen` sees that
+            it is still called as here."""
             pipes = pipes_and_posix[:6]  # each pipe's end to read and its end to write
             stdin, _, _, stdout, _, stderr = pipes
             assert self._job is not None
@@ -244,6 +257,23 @@ class RuntimeProcess(subprocess.Popen[bytes]):
                 self._close_pipe_fds(*pipes)  # type: ignore[attr-defined]  # its ends are its own
             self._handle = subprocess.Handle(handle)
             self._child_created = True
+
+
+def _refuse_another_popen() -> None:
+    """PYTHON_NOT_SUPPORTED when the `Popen` that `RuntimeProcess` extends has no
+    `_execute_child`, or one with other arguments: a process would then run outside its job, or
+    get the wrong pipes."""
+    replaced = getattr(RuntimeProcess.__base__, "_execute_child", None)
+    code = getattr(replaced, "__code__", None)
+    if code is not None and code.co_varnames[: len(_CREATED_WITH)] == _CREATED_WITH:
+        return
+    raise HandlerError(
+        ErrorCategory.UNSUPPORTED,
+        "PYTHON_NOT_SUPPORTED",
+        f"Python {platform.python_version()} creates processes in a way this toft doesn't know, "
+        "so no runtime can start",
+        "Update toft, or run it with an earlier Python 3.12.",
+    )
 
 
 @contextlib.contextmanager
