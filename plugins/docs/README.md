@@ -214,9 +214,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     In the trash, it is not read, stepped to or carried over from; restored, it is the day's again.
     If you ask for today's log meanwhile, you get a new one, and the old one, restored after
     that under another title, is a document as any other. Deleted for good, its day can have one
-    again. A copy of it that is made in another level is no log there. A document of the kind that
-    has the title `Daily log 2026-12-14` is taken for that day's; one of another kind is not
-    (`DOCUMENT_EXISTS` names it).
+    again. A copy of it in another level is a document there.
+  - `docs.daily` makes no second document of the day's title: an active one of the kind (`Daily log
+    2026-12-14`, that you made or copied there) is the day's log from then on. One of another kind is
+    not (`DOCUMENT_EXISTS` names it).
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
   version. Each save on the way is the draft within 2 seconds. An editor with a window has to wait
   for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its own

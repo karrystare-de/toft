@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -71,6 +72,17 @@ def test_a_daily_log_is_a_document_with_drafts_and_versions(s, on):
     again = daily(s)
     assert (again["id"], again["made"], again["version"], again["edit"]) == (id_, False, 2, 2)
     assert [d["id"] for d in ok(s.dispatch("docs.list", kind="daily log"))["documents"]] == [id_]
+
+
+def test_a_daily_log_is_searched_and_linked_as_any_document(s, on):
+    id_, other = daily(s)["id"], new(s, "Extract by SCN", "Kept as the pattern.\n")
+    ok(s.dispatch("docs.save", doc=id_, text="## Plan\n\nRead [[Extract by SCN]] once more\n"))
+    found = ok(s.dispatch("docs.search", text="once more", kind="daily log"))["documents"]
+    assert [one["id"] for one in found] == [id_]
+    links = ok(s.dispatch("artifacts.related", id=other, direction="in"))["links"]
+    assert [(link["id"], link["type"]) for link in links] == [(id_, "mentions")]
+    ok(s.dispatch("docs.rename", doc=other, to="Read by SCN"))
+    assert show(s, id_)["text"] == "## Plan\n\nRead [[Read by SCN]] once more\n"
 
 
 def test_only_asking_for_todays_log_leaves_a_run(s, on):
@@ -357,6 +369,35 @@ def test_each_level_keeps_its_own_logs(s, personal, on):
     daily(personal)
     assert days(s)["id"] is None and days(s)["previous"] == "2026-12-14"
     assert days(s)["days"][-2]["id"] == ours
+
+
+def test_a_copy_of_a_log_in_another_level_is_a_document_there(s, personal, on):
+    on(FRIDAY)
+    ours = show(s, daily(s)["id"])
+    on(MONDAY)
+    copy = new(personal, ours["title"], ours["text"], kind="daily log")
+    seen = days(personal, day="2026-12-11")
+    assert seen["id"] is None and copy not in [one["id"] for one in seen["days"]]
+    assert days(s, day="2026-12-11")["id"] == ours["id"]
+
+
+def test_a_level_that_is_brought_back_from_a_backup_has_the_days_it_had(on, tmp_path):
+    catalogs = catalog_file().parent
+    on(FRIDAY)
+    with inline_session(modules=MODULES) as session:
+        friday = daily(session)["id"]
+    shutil.copytree(catalogs, tmp_path / "backup")
+    on(MONDAY)
+    with inline_session(modules=MODULES) as session:
+        daily(session)
+        ok(session.dispatch("docs.delete", doc=friday))
+    shutil.rmtree(catalogs)
+    shutil.copytree(tmp_path / "backup", catalogs)
+    with inline_session(modules=MODULES) as session:
+        seen = days(session)
+        assert (seen["id"], seen["previous"]) == (None, "2026-12-11")
+        assert days(session, day="2026-12-11")["id"] == friday
+        assert daily(session)["made"]
 
 
 def test_an_archived_tenants_logs_are_read_and_none_is_made(s, on):
