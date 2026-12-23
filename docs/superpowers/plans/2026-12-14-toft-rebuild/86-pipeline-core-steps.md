@@ -6,7 +6,7 @@ SQL steps, each a saved step and a direct function. The sources that bring data 
 
 **Blocked by:** 84 Pipeline: builder API and direct functions
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Step catalogue", "The pipeline document", "Execution", "Classification, sources and
 limits", "Quality rules", "SQL"
