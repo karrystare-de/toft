@@ -133,7 +133,12 @@ describe('a task’s page', () => {
   })
   it('that is archived itself says where it is made active again', async () => {
     const page = await show({ ...waiting, archived: true })
-    expect(page.text).toContain('It shows in no list until it is active again.')
+    expect(page.text).toContain('It shows in no list and takes no change until it is active again.')
+    expect(page.all('.personal-note')).toHaveLength(1)
+    for (const keys of ['Alt+M', 'Alt+E', 'Alt+I', 'Alt+L', 'Alt+S']) await page.press(keys)
+    for (const button of page.all('.part button')) await page.click(button)
+    expect(page.all('main form, main textarea, input[aria-label=Title]')).toEqual([])
+    expect(did(page)).toEqual([])
     expect(page.link('Open it in Artifacts').getAttribute('href')).toBe(`/l/acme/artifacts/${waiting.id}`)
   })
   it('that is gone says what to do next, and one that is no task what it is', async () => {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 
 import pytest
@@ -10,9 +12,10 @@ import toft_work
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome
-from toft.testing import inline_session, tenant_command
+from toft.testing import inline_session
+from toft_work.catalog import CHANGES_KEPT
 
-from .conftest import listed, new, ok, refused, rows, show, titles
+from .conftest import catalog_file, listed, new, ok, refused, rows, show, titles
 
 
 def update(s, task, **given):
@@ -152,26 +155,45 @@ def test_a_change_can_be_undone_for_an_hour(s, clock):
     run = ok(update(s, id_, description="a secret typed by mistake"))["undo"]
     clock.set(2026, 12, 21, 10, 1)
     refused(s.dispatch("work.undo", run_id=run), "CHANGE_NOT_FOUND")
-    assert rows("SELECT * FROM changes") == []
 
 
-@pytest.mark.parametrize("later", ["work.list", "work.create"])
-def test_the_next_use_after_the_hour_forgets_what_a_change_replaced(s, clock, later):
-    """A read too: a secret typed by mistake is gone though nothing is changed any more."""
-    ok(update(s, new(s, "x"), description="hunter2"))
+def test_the_next_change_after_the_hour_erases_what_one_replaced(s, clock):
+    """Every byte of it: what was replaced may be a secret that was typed by mistake."""
+    id_ = new(s, "x", description="mellon4711")
+    ok(update(s, id_, description="What there is to say."))
+
+    def kept() -> bool:
+        files = catalog_file().parent.glob("work.sqlite*")
+        return any(b"mellon4711" in file.read_bytes() for file in files)
+
+    assert kept()
     clock.set(2026, 12, 21, 10, 1)
-    ok(s.dispatch(later, **({"title": "y"} if later == "work.create" else {})))
-    assert [r for r in rows("SELECT made_at FROM changes") if r[0] < "2026-12-21T09"] == []
+    ok(update(s, id_, priority="high"))
+    assert not kept() and len(rows("SELECT * FROM changes")) == 1
 
 
-def test_an_archived_tenant_s_last_changes_wait(s, clock):
-    ok(update(s, new(s, "x"), description="hunter2"))
-    s.close()
-    tenant_command("tenant.archive", name="t")
+@pytest.mark.parametrize("read", ["work.list", "work.show", "work.counts", "work.doctor"])
+def test_a_read_after_the_hour_changes_nothing_and_waits_for_nobody(s, clock, read):
+    """Another window may be writing: a read has nothing to wait for."""
+    id_ = new(s, "x", description="before")
+    ok(update(s, id_, description="after"))
     clock.set(2026, 12, 21, 10, 1)
-    with inline_session(modules=(toft_work.MODULE,)) as archived:
-        assert titles(archived) == ["x"]
+    with closing(sqlite3.connect(catalog_file(), autocommit=True)) as writing:
+        writing.execute("BEGIN IMMEDIATE")
+        ok(s.dispatch(read, **({"task": id_} if read == "work.show" else {})))
     assert len(rows("SELECT * FROM changes")) == 2
+
+
+def test_only_the_last_changes_are_kept(s):
+    a, b = new(s, "a"), new(s, "b")
+    runs = [ok(update(s, a, due="fri"))["undo"]]
+    for n in range(CHANGES_KEPT - 1):
+        ok(update(s, b, priority="high" if n % 2 else "low"))
+    runs.append(ok(update(s, b, title="c"))["undo"])
+    refused(s.dispatch("work.undo", run_id=runs[0]), "CHANGE_NOT_FOUND")
+    assert show(s, a)["due"] == "2026-12-25"
+    ok(s.dispatch("work.undo", run_id=runs[1]))
+    assert len(rows("SELECT * FROM changes")) == CHANGES_KEPT - 1
 
 
 @dataclass(frozen=True, kw_only=True)

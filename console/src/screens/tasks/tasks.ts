@@ -88,9 +88,10 @@ export const titleOf = ({ id, title }: { id: string; title: string }): string =>
 export const partOf = ({ parent_id, part_of }: Pick<Task, 'parent_id' | 'part_of'>): string =>
   (part_of ? `part of ${titleOf({ id: parent_id ?? '', title: part_of })}` : '')
 /** Why nothing of it can be changed at `level`; null while it can. */
-export function fixedAt(level: string, task: { id: string; read_only: boolean }): string | null {
+export function fixedAt(level: string, task: { id: string; read_only: boolean; archived?: boolean }): string | null {
   const name = visible(labelOf(level))
   if (isPersonals(task)) return `Personal’s is read-only in ${name}: open it in Personal`
+  if (task.archived && !task.read_only) return 'It is archived: make it active again in Artifacts first'
   return notActive(level) ?? (task.read_only ? `${name} takes no changes now` : null)
 }
 export const isClosed = ({ status }: { status: Status }): boolean => status === 'done' || status === 'dropped'

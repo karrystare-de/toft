@@ -6884,8 +6884,9 @@ starts that time again *(owner, ticket 56)*.
   - **A rule with no due date** makes the task due on the rule's next day from today. When the
     owner takes that date away, the next one counts from the day the task is done.
   - **Undo** (`work.undo RUN_ID`) takes back one of the last 100 changes, within an hour, as the
-    artifacts' own does. That of a `done` takes the next one away again, and that of a `create` the
-    task. Neither does once anything was done to a task that would go, or to its subtasks, by
+    artifacts' own does. A read never erases what is older, as it writes nothing: the next change
+    does. The undo of a `done` takes the next one away again, and that of a `create` the task.
+    Neither does once anything was done to a task that would go, or to its subtasks, by
     whichever door: a title, a date, a tag, a link either way, a pin (`CHANGED_SINCE`; the module
     asks `artifacts.marks`). The console's Undo asks the module that made the change.
   - **A change in two catalogs.** A title is the artifact's and the rest is the row's, so the work
@@ -6897,7 +6898,8 @@ starts that time again *(owner, ticket 56)*.
     how many are left. One can be moved to another task or made a task of its own
     (`--parent none`); a task that has subtasks can't become one.
   - **There is no delete.** A task is dropped, or its artifact is archived, which takes it and its
-    subtasks out of every list and count.
+    subtasks out of every list and count. An archived one takes no change (`TASK_ARCHIVED`) until
+    it is active again.
   - **Several tasks** get one status at once (500 at most), all of them or none.
 - **An initiative** is a piece of work with a goal (a migration, a report series): a goal,
   status, dates and level. Its page gathers the tasks, documents, designs, projects, lake

@@ -108,3 +108,15 @@ def test_reading_a_task_is_no_work_on_it(s, weekly):
     ok(s.dispatch("work.undo", run_id=report["undo"]))
     assert sorted(titles(s, status="all", subtasks=True)) == ["Its page", "Kid", "Weekly"]
     assert show(s, weekly)["status"] == "open"
+
+
+def test_nothing_of_a_task_is_undone_while_it_is_archived(s):
+    task = new(s, "x")
+    run = ok(s.dispatch("work.update", task=task, title="y", due="fri"))["undo"]
+    artifact(s, "set_status", id=task, status="archived")
+    error = refused(s.dispatch("work.undo", run_id=run), "TASK_ARCHIVED")
+    assert f"toft artifacts set-status {task} active" in error.hint
+    assert (show(s, task)["title"], show(s, task)["due"]) == ("y", "2026-12-25")
+    artifact(s, "set_status", id=task, status="active")
+    ok(s.dispatch("work.undo", run_id=run))
+    assert (show(s, task)["title"], show(s, task)["due"]) == ("x", None)

@@ -122,9 +122,9 @@ const facts = computed(() => {
         <span class="grow"><b>Personal · read-only in {{ name }}.</b> Its status, dates and links change in Personal, and show here as they are there.</span>
         <RouterLink class="button" :to="pageIn('personal', 'tasks', bare)">Open in Personal</RouterLink>
       </div>
-      <div v-else-if="fixed" class="personal-note">{{ fixed }}</div>
+      <div v-else-if="fixed && task.read_only" class="personal-note">{{ fixed }}</div>
       <div v-if="task.archived" class="personal-note">
-        <span class="grow"><b>It is archived.</b> It shows in no list until it is active again.</span>
+        <span class="grow"><b>It is archived.</b> It shows in no list and takes no change until it is active again.</span>
         <RouterLink class="button" :to="pageIn(level, 'artifacts', task.id)">Open it in Artifacts</RouterLink>
       </div>
       <div v-if="task.next" class="done-note">

@@ -207,6 +207,10 @@ class BegunRow:
         return Left(**json.loads(self.what))
 
 
+def _undoable_after() -> str:
+    return stamp(clock.now() - UNDO_FOR)
+
+
 def _listed(found: Mapping[str, Any]) -> ListedTask:
     counted = {name: found[name] for name in ("subtasks", "subtasks_done")}
     return ListedTask(row=TaskRow(**{c: found[c] for c in COLUMNS}), **counted)
@@ -340,15 +344,18 @@ class WorkCatalog(Catalog):
             (CHANGES_KEPT,),
         )
 
-    def forget_changes(self) -> None:
-        """Drop the changes that can't be undone any more: what they replaced is kept for nothing
-        else. It waits for no writer when there are none, as a read does this too."""
-        old = (stamp(clock.now() - UNDO_FOR),)
-        if self.one("SELECT 1 AS old FROM changes WHERE made_at <= ? LIMIT 1", old):
-            self.execute("DELETE FROM changes WHERE made_at <= ?", old)
+    def forget_changes(self) -> bool:
+        """Erase the changes that can't be undone any more, as what they replaced is kept for
+        nothing else; whether there were any. A change does it: a read writes nothing, and so
+        waits for no writer."""
+        sql = "DELETE FROM changes WHERE made_at <= ? RETURNING run_id"
+        return bool(self.execute(sql, (_undoable_after(),)))
 
     def kept_change(self, run_id: str) -> ChangeRow | None:
-        return self.one("SELECT * FROM changes WHERE run_id = ?", (run_id,), row=ChangeRow)
+        """What run `run_id` replaced; None when it can't be undone any more, erased by now or
+        not."""
+        sql = "SELECT * FROM changes WHERE run_id = ? AND made_at > ?"
+        return self.one(sql, (run_id, _undoable_after()), row=ChangeRow)
 
     def drop_change(self, run_id: str) -> None:
         self.execute("DELETE FROM changes WHERE run_id = ?", (run_id,))

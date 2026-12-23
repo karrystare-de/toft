@@ -178,3 +178,25 @@ def test_a_change_tells_lists_the_task_changed(s):
     ok(set_status(s, "in_progress", first))
     found = ok(s.dispatch("artifacts.find", type="task"))["artifacts"]
     assert [one["id"] for one in found] == [first, second]
+
+
+@pytest.mark.parametrize("status", ["archived", "superseded"])
+def test_an_archived_task_takes_no_change_until_it_is_active_again(s, status):
+    away, other = new(s, "Away", due="today", repeat="weekly"), new(s, "Other")
+    by = {"superseded_by": other} if status == "superseded" else {}
+    ok(s.dispatch("artifacts.set_status", id=away, status=status, **by))
+    was = show(s, away)
+    for operation, given in (
+        ("work.set_status", {"status": "done", "tasks": [away]}),
+        ("work.set_status", {"status": "done", "tasks": [away], "dry_run": True}),
+        ("work.set_status", {"status": "done", "tasks": [other, away]}),
+        ("work.update", {"task": away, "title": "Another"}),
+        ("work.update", {"task": other, "parent": away}),
+        ("work.create", {"title": "Its subtask", "parent": away}),
+    ):
+        error = refused(s.dispatch(operation, **given), "TASK_ARCHIVED")
+        assert away in error.message and status in error.message
+        assert f"toft artifacts set-status {away} active" in error.hint
+    assert (show(s, away), show(s, other)["status"]) == (was, "open")
+    ok(s.dispatch("artifacts.set_status", id=away, status="active"))
+    assert ok(set_status(s, "done", away, other))["changed"] == 2

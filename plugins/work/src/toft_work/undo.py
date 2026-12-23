@@ -8,7 +8,8 @@ a task it made: here, or by another door, which artifacts is asked for (`Tasks.m
 a repeating task's `done` takes the next one away again, and nothing of the owner's with it.
 
 The last `CHANGES_KEPT` are kept, each once and for an hour: what one replaced may be a secret
-typed by mistake. A change another module's operation asked for is that module's to take back."""
+typed by mistake. The next change erases those whose hour is over. A change another module's
+operation asked for is that module's to take back."""
 
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ from toft_work.base import WorkChange
 from toft_work.catalog import CHANGES_KEPT, ChangeRow, Journal, Left, WorkCatalog
 from toft_work.halfway import Making, settle
 from toft_work.params import UndoParams
-from toft_work.tasks import refuse_parent
+from toft_work.tasks import refuse_archived, refuse_parent
 
 
 @contextmanager
@@ -36,7 +37,7 @@ def changing(
     lock."""
     now = clock.now()
     with catalog.transaction():
-        catalog.forget_changes()
+        erased = catalog.forget_changes()
         catalog.journal = journal = Journal()
         try:
             yield journal
@@ -46,6 +47,8 @@ def changing(
             making.end(catalog)
         if journal and request.caller is None:
             catalog.keep_change(request.run_id, request.operation, stamp(now), journal)
+    if erased:
+        catalog.empty_log()
 
 
 def undo_id(journal: Journal, request: Request[Any]) -> dict[str, str]:
@@ -68,7 +71,10 @@ class Undo(WorkChange):
         with tasks.to_write() as catalog:
             before = kept_change(catalog, run_id).journal
             titles = before.titles
-            held = tasks.about(titles)  # another catalog's: read before this one is locked
+            # another catalog's: read before this one is locked
+            held = tasks.about({*before.rows, *titles})
+            for one in held.values():
+                refuse_archived(one)
             if any(held.get(i, {}).get("name") != now for i, (_, now) in titles.items()):
                 raise changed_since("its title was changed again")
             marks = tasks.marks(before.made)
@@ -92,7 +98,6 @@ class Undo(WorkChange):
 
 
 def kept_change(catalog: WorkCatalog, run_id: str) -> ChangeRow:
-    catalog.forget_changes()
     kept = catalog.kept_change(run_id)
     if kept is None:
         raise HandlerError(

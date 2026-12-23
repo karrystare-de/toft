@@ -79,6 +79,25 @@ class Task:
             )
         return self.row
 
+    @property
+    def to_change(self) -> Task:
+        """Itself, refused before anything is worked out when it takes no change."""
+        self.whole  # noqa: B018 - refused when it has no row
+        refuse_archived(self.about)
+        return self
+
+
+def refuse_archived(about: Mapping[str, Any]) -> None:
+    """TASK_ARCHIVED for a task its owner put away, which no list shows: a change of it would be
+    seen by nobody."""
+    if about["status"] != "active":
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "TASK_ARCHIVED",
+            f"the task {about['id']} is {about['status']}, so it takes no change",
+            f"Make it active again first: toft artifacts set-status {about['id']} active",
+        )
+
 
 class Tasks:
     """The tasks a call of `context` reaches: its level's own and, from a tenant, personal's."""
@@ -92,11 +111,8 @@ class Tasks:
 
     def catalog(self, *, personal: bool = False) -> WorkCatalog | None:
         """The level's catalog, or personal's read-only; None when it has none yet. The caller
-        closes it. The level's own forgets the changes nobody can undo any more."""
-        catalog = level_catalog(WorkCatalog, self.tenant, UPGRADE, personal=personal)
-        if catalog is not None and not (personal or catalog.read_only or self.tenant.archived):
-            catalog.forget_changes()
-        return catalog
+        closes it."""
+        return level_catalog(WorkCatalog, self.tenant, UPGRADE, personal=personal)
 
     def to_write(self) -> WorkCatalog:
         """The level's own catalog, made when it is missing. The caller closes it."""
@@ -128,12 +144,10 @@ class Tasks:
         return title
 
     def to_change(self, task: str, operation: str) -> Task:
-        """The task `task` names, whole, for `operation` to change: PERSONAL_READ_ONLY for one of
-        personal's, before anything is looked up."""
+        """The task `task` names, whole and active, for `operation` to change: PERSONAL_READ_ONLY
+        for one of personal's, before anything is looked up."""
         refuse_change(self.is_personal(task), operation)
-        found = self.named(task)
-        found.whole  # noqa: B018 - refused before anything is worked out
-        return found
+        return self.named(task).to_change
 
     def all_to_change(self, tasks: Sequence[str], operation: str) -> list[Task]:
         """Each task `tasks` names, once, for `operation` to change. One that can't be named or
@@ -150,12 +164,11 @@ class Tasks:
                     one = Task(about[key], rows[key], personal=False)
                 else:
                     one = self.named(task)
-                    one.whole  # noqa: B018 - refused before any is changed
+                found.setdefault(one.id, one.to_change)
             except HandlerError as exc:
                 if len(tasks) > 1:
                     exc.message = f"task {at} of {len(tasks)}: {exc.message}"
                 raise
-            found.setdefault(one.id, one)
         return list(found.values())
 
     def named(self, task: str) -> Task:

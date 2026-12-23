@@ -99,11 +99,11 @@ Plugin `toft-work` (import `toft_work`), module `work`.
   nothing changes. So it is when anything at all was done to a task that would go, or to its
   subtasks: a title, a date, a tag, a link either way, a pin. Drop that one instead.
 - **There is no delete.** Drop a task that is not to be done. `toft artifacts set-status ID
-  archived` takes one out of every list, its subtasks with it, and `active` brings it back.
+  archived` takes one out of every list, its subtasks with it, and `active` brings it back. Until
+  then it takes no change (`TASK_ARCHIVED`); of several tasks that refuses them all.
 - **Levels.** A tenant lists personal's tasks too, as `personal:TITLE`, to read; changing one is
   `PERSONAL_READ_ONLY`. In an archived tenant tasks are read and never changed.
 - **What run history keeps** is ids, statuses, days and counts. No title, description or word on
   what a task waits for is in a run, a log or an error's message. What a change replaced is
-  kept for Undo, and leaves the catalog at the next use of the level's tasks after an hour, also
-  one that only reads.
+  kept for Undo, and the first change to the level's tasks after an hour erases it from the disk.
 <!-- notes: end -->
