@@ -15,9 +15,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from toft.contracts import ExecutionResult, Issue
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.rules import RuleNotRun, Verdict, failed_rules, rule_places, warned_rules
 from toft.dispatch.handler import with_child_run
 from toft_pipeline.ops import StepFile
+from toft_pipeline.steps.joining import LOOKUP_MISSING
 
 # The report's tables, for the operation that gives it (`Handler.tables`): a notebook shows each
 # as one, and `.to_arrow()` types them. A line's `findings` are records too, which no type of a
@@ -37,14 +39,18 @@ TABLES: Mapping[str, Mapping[str, type]] = {
 }
 
 _SHOWN = 10  # the most writes, or steps, an issue names
-_CONTRACT = ("CONTRACT_FAILED", "CONTRACT_WARNING")  # what comes from a rule and rows
+CHECK_FAILED = "CHECK_FAILED"
+CHECK_WARNING = "CHECK_WARNING"
+# what comes from a rule and rows
+_FROM_ROWS = ("CONTRACT_FAILED", "CONTRACT_WARNING", CHECK_FAILED, CHECK_WARNING)
 _NOTHING = "Nothing was written."  # how dataset's hints begin, of the one write they know
 
 
 @dataclass(frozen=True)
 class Finding:
-    """A contract rule a write failed: its place in the contract (from 1), its type, its level
-    and how many rows broke it. Its name, its bound and the rows are in `verdicts`."""
+    """A rule that a check's rows or a write's break: its place in the check or the contract (from
+    1), its type, its level and how many rows broke it. Its name, its bound and the rows are in
+    `verdicts`."""
 
     rule: int
     type: str
@@ -101,7 +107,7 @@ class Write:
 
 
 def findings(verdicts: Sequence[Mapping[str, Any]]) -> tuple[Finding, ...]:
-    """The rules of a write's contract that failed, from all its `verdicts`."""
+    """The rules of a check, or of a write's contract, that failed, from all its `verdicts`."""
     return tuple(
         Finding(place, v["type"], v["level"], v["violations"])
         for place, v in enumerate(verdicts, 1)
@@ -142,6 +148,69 @@ def child_hint(error: Issue, rows: StepFile | None) -> str:
     return hint.replace("--mode overwrite", '`mode="overwrite"` in this step')
 
 
+def check_failed(verdicts: Sequence[Verdict]) -> Issue | None:
+    """CHECK_FAILED, when the rows of a check break a rule of level error. No rule's name or bound
+    is in it, as each may hold a value: the `verdicts` have them."""
+    failed = failed_rules(verdicts)
+    if not failed:
+        return None
+    n = len(failed)
+    return Issue(
+        CHECK_FAILED,
+        f"{n} rule{'s' * (n != 1)} failed: {rule_places(verdicts, failed)}",
+        "The report's `verdicts` hold each rule's result and some of the rows that break it. "
+        "Fix the rows, or take them out in a step before this one. A rule with level='warn' lets "
+        "a run go on.",
+        ErrorCategory.CONFLICT,
+    )
+
+
+def check_warnings(verdicts: Sequence[Verdict]) -> list[Issue]:
+    """CHECK_WARNING for each rule of level warn that the rows of a check break."""
+    return [
+        Issue(
+            CHECK_WARNING,
+            f"a warn-level rule failed: {rule_places(verdicts, [verdict])}",
+            "It stops no run; the report's `verdicts` hold some of the rows that break it.",
+        )
+        for verdict in warned_rules(verdicts)
+    ]
+
+
+def rule_not_run(exc: RuleNotRun) -> HandlerError:
+    """The error of a check whose rule can't be tested on its rows. A reason that repeats the
+    rule, which may hold a value, is left out: a direct function says it."""
+    what, hint = f"rule {exc.place} ({exc.rule['type']}) can't run on its rows", exc.safe_hint
+    if exc.safe:
+        return HandlerError(exc.category, exc.code, f"{what}: {exc.safe}", hint)
+    why = "To see why, test rows you hold with the same rules: toft.pipeline.check(table, [...])."
+    return HandlerError(exc.category, exc.code, what, f"{hint} {why}".lstrip())
+
+
+def not_looked_up(rows: int) -> Issue:
+    """The warning of a dry run's lookup that found no entry for a key in a table it did not read
+    to its end."""
+    return Issue(
+        LOOKUP_MISSING,
+        f"a source key has no entry in the first {rows:,} rows of the table it is looked up in, "
+        "which are all this dry run read: its value is null here",
+        "A real run reads the whole table, and fails when the key is not in it. Give the dry run "
+        "a higher `rows` to read more.",
+    )
+
+
+def rows_multiplied(rows: int, inputs: Sequence[int]) -> Issue:
+    """ROWS_MULTIPLIED: a step made more rows than its inputs have together, which a join does only
+    where a key is more than once in both."""
+    return Issue(
+        "ROWS_MULTIPLIED",
+        f"it made {rows:,} rows of {' and '.join(f'{count:,}' for count in inputs)}: keys are "
+        "more than once in both inputs, and each of their rows is joined with each",
+        "If that is not meant, add a column to `on`, or keep one row of each key in an input "
+        "with a `dedupe` step first.",
+    )
+
+
 def level_changed(rows: StepFile) -> Issue:
     """The error of a write whose rows are at another level than the run was planned with, so it
     was not made: a lake was marked anew as the run read it, or a source did not say, as the
@@ -159,7 +228,7 @@ def of_step(issue: Issue, step: str, first_rows: int | None) -> Issue:
     """A step's error or warning as the run's: it names the step, and says when it judges only
     the first rows of a source."""
     seen = ""
-    if first_rows is not None and issue.code in _CONTRACT:
+    if first_rows is not None and issue.code in _FROM_ROWS:
         seen = f" (seen with only the first {first_rows:,} rows of a source: a real run may differ)"
     return dataclasses.replace(issue, message=f"{step}: {issue.message}{seen}")
 

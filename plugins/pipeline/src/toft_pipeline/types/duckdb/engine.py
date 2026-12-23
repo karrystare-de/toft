@@ -18,6 +18,7 @@ import itertools
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,9 +26,20 @@ from toft.core.arrow import structs
 from toft.core.dsl import Compiled
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.packages import needs
-from toft.core.rules import json_safe
+from toft.core.rules import Verdict, evaluate, json_safe
 from toft.core.scoped_paths import ScopedPath
-from toft.core.sql import Stoppable, ident, literal, sandboxed, single_select, sql_error
+from toft.core.sql import (
+    RaisedError,
+    Stoppable,
+    ident,
+    literal,
+    names_written,
+    sandboxed,
+    single_select,
+    sql_error,
+)
+from toft_pipeline._common import views
+from toft_pipeline.ops import Check
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -47,6 +59,7 @@ _WORK = "sql"  # a folder of the run's own for a step's spill files; no step's f
 # another program holds open (a virus scanner, a backup) can't be deleted, and DuckDB then fails
 # the query, though it needs nothing of that file
 _HELD = "IO Error: Failed to delete file"
+SPILL_FILE_IN_USE = "SPILL_FILE_IN_USE"
 _TRIES = 3  # for a step whose query failed so: it only reads, and its scanner has moved on
 MORE_MEMORY = (
     "The step's DuckDB ran out of memory, or the disk with the run's temp folder is full. Read "
@@ -101,29 +114,50 @@ class StepFiles:
         self._files: dict[str, str] = {}  # by the step's id
 
     def make(
-        self, query: Compiled, values: Mapping[str, Any], file: str, inputs: Iterable[str]
+        self, query: Compiled, values: Mapping[str, Any], file: str, inputs: Sequence[str]
     ) -> int:
         """Run a step's SELECT over `inputs`, the steps it declares, into the new file `file`;
-        how many rows it has. `values` holds every parameter's (a variable's, a lookup's): only
-        those `query` names are bound. Its SQL is read as exactly one SELECT first, so no text a
-        step takes from its owner ends the COPY round it."""
+        how many rows it has. Each is a view called as its step, and as `views` calls it.
+        `values` holds every parameter's (a variable's, a lookup's): only those `query` names are
+        bound. Its SQL is read as exactly one SELECT first, so no text a step takes from its owner
+        ends the COPY round it."""
         target = (self._folder / file).os_path_to_write()
-        sources = {step: self._source(step) for step in inputs}
         # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
         copy = f"COPY (\n{query.sql}\n) TO {literal(str(target))} {_AS_PARQUET}"
         bound = {name: values[name] for name in query.values}
+
+        def copied(con: Stoppable[Any]) -> int:
+            columns_of(con, query, bound)
+            _, rows = ran(con, copy, bound, query.raises)
+            return int(rows[0][0])
+
+        return self._over(inputs, copied, target)
+
+    def _over[T](
+        self, inputs: Sequence[str], work: Callable[[Stoppable[Any]], T], *files: Path
+    ) -> T:
+        """What `work` gives on a DuckDB of its own that has a view for each of `inputs`, called as
+        its step and as `views` calls it, and may open their files and `files`. It is done again
+        when another program held a spill file open."""
+        sources = {step: self._source(step) for step in inputs}
+        by_place = dict(zip(views(len(inputs)), inputs, strict=True))
         for tried in itertools.count(1):
-            with closing(self._alone([*sources.values(), target])) as con:
+            with closing(self._alone([*sources.values(), *files])) as con:
                 for step, source in sources.items():
                     ran(con, f"CREATE VIEW {ident(step)} AS SELECT * FROM {_read(source)}")
-                columns_of(con, query.sql, bound)
+                for view, step in by_place.items():
+                    if view not in sources:  # a step called so is that input (`validation`)
+                        ran(con, f"CREATE VIEW {ident(view)} AS SELECT * FROM {ident(step)}")
                 try:
-                    _, copied = ran(con, copy, bound)
-                    break
+                    return work(con)
                 except HandlerError as exc:
-                    if exc.code != "SPILL_FILE_IN_USE" or tried == _TRIES:
+                    if exc.code != SPILL_FILE_IN_USE or tried == _TRIES:
                         raise
-        return int(copied[0][0])
+        raise AssertionError  # the count never ends
+
+    def verdicts(self, check: Check, inputs: Sequence[str]) -> list[Verdict]:
+        """Whether the rows of a check's one input keep each of its rules."""
+        return self._over(inputs, lambda con: verdicts(con, check))
 
     def show(self, step: str, file: str) -> dict[str, str]:
         """Take `file` as `step`'s; its columns with their DuckDB types, in order."""
@@ -150,26 +184,61 @@ def _read(file: Path) -> str:
     return f"read_parquet({literal(str(file))})"
 
 
-def columns_of(con: Stoppable[Any], sql: str, bound: Mapping[str, Any] = {}) -> dict[str, str]:
+def columns_of(
+    con: Stoppable[Any], query: Compiled, bound: Mapping[str, Any] = {}
+) -> dict[str, str]:
     """The columns a step's SELECT makes, with their DuckDB types, in order: how every step's
     SQL begins, wherever its inputs are. Text that is not exactly one SELECT is refused, and so
-    are two columns of one name and a column a step's file would not keep."""
-    single_select(con, sql)
+    are two columns of one name, one with no name of its own and a column a step's file would not
+    keep."""
+    single_select(con, query.sql)
     # newlines around the SQL: a trailing `-- comment` must not swallow the bracket
-    _, described = ran(con, f"DESCRIBE (\n{sql}\n)", bound)
+    _, described = ran(con, f"DESCRIBE (\n{query.sql}\n)", bound, query.raises)
     made = {name: kind for name, kind, *_ in described}
     _refuse_same_names([name for name, *_ in described], "it makes two columns")
+    _refuse_made_up_names(con, query.sql, made)
     kinds = con.run(lambda db: [db.type(kind) for kind in made.values()])
     for name, kind in zip(made, kinds, strict=True):
         if not _file_keeps(kind):
             raise HandlerError(
                 ErrorCategory.UNSUPPORTED,
                 "COLUMN_NOT_WRITTEN",
-                f"it makes the column `{name}` ({made[name]}), which a step's file can't keep",
+                # the kind alone: the whole type may have texts of the query's in it, an ENUM's
+                f"it makes the column `{name}` ({kind.id.upper()}), which a step's file can't keep",
                 "Make it text in the step, such as a::VARCHAR, or a number, such as epoch(a) of "
                 "an INTERVAL.",
             )
     return made
+
+
+def _refuse_made_up_names(con: Stoppable[Any], sql: str, made: Iterable[str]) -> None:
+    """COLUMN_NOT_NAMED for a column whose name is neither in the SQL nor an input's: DuckDB calls
+    `status || 'x'` by its text, and a PIVOT's columns by the rows' values, and a column's name
+    goes where no value may, to run history and a lake."""
+    names = [name.casefold() for name in made]
+    _, held = ran(con, "SELECT column_name, data_type FROM duckdb_columns() WHERE NOT internal")
+    known = {name.casefold() for name, _ in held}
+    if not known.issuperset(names):
+        known |= names_written(con, sql)
+    if not known.issuperset(names):
+        kinds = {kind for _, kind in held}
+        known |= con.run(lambda db: {name for kind in kinds for name in _fields(db.type(kind))})
+    odd = [place for place, name in enumerate(names, 1) if name not in known]
+    if odd:
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "COLUMN_NOT_NAMED",
+            f"column {odd[0]} of the {len(names)} it makes has no name of its own",
+            "Give each column that is calculated a name: SELECT count(*) AS orders. A table "
+            "function's columns are named one by one, not with *.",
+        )
+
+
+def _fields(kind: Any) -> Iterator[str]:
+    """The name, folded, of each field of a struct in the DuckDB type `kind`."""
+    for name, child in inner_kinds(kind):
+        yield name.casefold()
+        yield from _fields(child)
 
 
 # By their id, the DuckDB types COPY has none for in a Parquet file. It writes an interval as 12
@@ -198,29 +267,77 @@ def inner_kinds(kind: Any) -> list[tuple[str, Any]]:
     return kind.children if kind.id in ("struct", "map") else []
 
 
-def ran(
-    con: Stoppable[Any], sql: str, bound: Mapping[str, Any] = {}
-) -> tuple[list[str], list[Any]]:
-    """Run one statement to its end: its columns' names and its rows. A failure is one that is
-    safe to keep (`sql_error`)."""
+def verdicts(con: Stoppable[Any], check: Check) -> list[Verdict]:
+    """Whether the rows of the one input on `con` keep each of the check's rules."""
+    (view,) = views(1)
+    return evaluate(_Rules(con), view, check.rules, datetime.now(UTC), sample=check.sample)
+
+
+class _Rules:
+    """The connection rules are tested on, which tells apart the failures that are no rule's."""
+
+    def __init__(self, con: Stoppable[Any]) -> None:
+        self._con = con
+        self.extract_statements = con.extract_statements
+
+    @property
+    def description(self) -> Sequence[Sequence[Any]]:
+        return self._con.description
+
+    def execute(self, sql: str, /, *parameters: Any) -> _Rules:
+        with _no_query_s():
+            self._con.execute(sql, *parameters)
+        return self
+
+    def fetchall(self) -> Sequence[Sequence[Any]]:
+        with _no_query_s():
+            return self._con.fetchall()
+
+    def fetchone(self) -> Sequence[Any] | None:
+        with _no_query_s():
+            return self._con.fetchone()
+
+
+@contextmanager
+def _no_query_s() -> Iterator[None]:
+    """Tell a failure that is no fault of the query in words of its own: a spill file that another
+    program held, and memory that ran out."""
     import duckdb
 
     try:
-        cursor = con.execute(sql, dict(bound))
-        return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
-    except duckdb.Error as exc:
-        if isinstance(exc, duckdb.IOException) and str(exc).startswith(_HELD):
-            raise HandlerError(
-                ErrorCategory.CONFLICT,
-                "SPILL_FILE_IN_USE",
-                "another program held one of DuckDB's temp files open, so the query was stopped",
-                "Run the pipeline again. If it goes on, have your virus scanner or backup program "
-                "leave out toft's temp folder (TOFT_HOME, tenants/<tenant>/temp).",
-            ) from None
-        error = sql_error(exc, sql, bound.values())
-        if isinstance(exc, duckdb.OutOfMemoryException):
-            error.hint = MORE_MEMORY
+        yield
+    except duckdb.IOException as exc:
+        if not str(exc).startswith(_HELD):
+            raise
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            SPILL_FILE_IN_USE,
+            "another program held one of DuckDB's temp files open, so the query was stopped",
+            "Run the pipeline again. If it goes on, have your virus scanner or backup program "
+            "leave out toft's temp folder (TOFT_HOME, tenants/<tenant>/temp).",
+        ) from None
+    except duckdb.OutOfMemoryException as exc:
+        error = sql_error(exc, "")
+        error.hint = MORE_MEMORY
         raise error from None
+
+
+def ran(
+    con: Stoppable[Any],
+    sql: str,
+    bound: Mapping[str, Any] = {},
+    raises: Iterable[RaisedError] = (),
+) -> tuple[list[str], list[Any]]:
+    """Run one statement to its end: its columns' names and its rows. A failure is one that is
+    safe to keep (`sql_error`), and one of `raises` when the SQL raised it itself."""
+    import duckdb
+
+    try:
+        with _no_query_s():
+            cursor = con.execute(sql, dict(bound))
+            return [column[0] for column in cursor.description or ()], list(cursor.fetchall())
+    except duckdb.Error as exc:
+        raise sql_error(exc, sql, bound.values(), raises) from None
 
 
 def read_names(schema: pa.Schema, whose: str) -> list[str]:

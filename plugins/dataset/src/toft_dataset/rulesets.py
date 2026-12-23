@@ -20,7 +20,6 @@ from toft_dataset.params import CheckParams, ContractParams
 MAX_RULES_BYTES = 1024 * 1024  # a rules file is a list of [[rules]] tables: 1 MiB is plenty
 UNABLE = "it cannot run on the table"  # the `detail` of a warn-level rule that could not run
 _WARN = core_rules.RuleLevel.WARN
-_SHOWN = 5  # the failed rules a message names; the report's verdicts hold them all
 
 
 def file_form(command: str, table: str = "sales.orders") -> str:
@@ -304,42 +303,7 @@ def _set_contract(table: str) -> str:
     )
 
 
-def failed_rules(verdicts: Sequence[core_rules.Verdict]) -> list[core_rules.Verdict]:
-    """The error-level rules that failed: a check fails on them."""
-    return [v for v in verdicts if v.level is core_rules.RuleLevel.ERROR and not v.passed]
-
-
-def warned_rules(verdicts: Sequence[core_rules.Verdict]) -> list[core_rules.Verdict]:
-    """The warn-level rules that failed: a warning each."""
-    return [v for v in verdicts if v.level is core_rules.RuleLevel.WARN and not v.passed]
-
-
 def verdict_counts(verdicts: Sequence[core_rules.Verdict]) -> dict[str, int]:
     """The metrics of a check or a checked write: rules run, failed and warned."""
-    failed, warned = failed_rules(verdicts), warned_rules(verdicts)
+    failed, warned = core_rules.failed_rules(verdicts), core_rules.warned_rules(verdicts)
     return {"rules": len(verdicts), "failed": len(failed), "warned": len(warned)}
-
-
-def rule_places(
-    verdicts: Sequence[core_rules.Verdict], picked: Sequence[core_rules.Verdict]
-) -> str:
-    """`picked` of a call's `verdicts` (the first few), as a message names them: by place and
-    kind, with a count (`rule 2 (unique): 3 violations`). Run history keeps messages, and a
-    rule's name, bound or list may hold a value, so none is repeated."""
-    places = {id(v): n for n, v in enumerate(verdicts, 1)}
-    shown = [f"rule {places[id(v)]} ({v.type}): {_count(v)}" for v in picked[:_SHOWN]]
-    return _few(shown, len(picked))
-
-
-def _count(verdict: core_rules.Verdict) -> str:
-    """How far off a verdict is, in counts, or that the rule cannot run: a row_count rule's
-    `detail` is `<n> rows, <its bound>`, and the bound is the rule's."""
-    if verdict.detail is not None:
-        return verdict.detail.partition(",")[0]
-    return f"{verdict.violations} violation{'s' * (verdict.violations != 1)}"
-
-
-def _few(shown: Sequence[str], count: int) -> str:
-    """The first of `count` things, and how many more there are."""
-    more = count - len(shown)
-    return "; ".join(shown) + (f"; and {more} more" if more > 0 else "")

@@ -224,7 +224,8 @@ def test_a_step_sees_only_the_inputs_it_declares(lakes):
             assert refused(res, code).message.startswith("step `asks`"), sql
     views = "SELECT view_name FROM duckdb_views() WHERE NOT internal"
     seen = ok(run(lakes, FIRST, OTHER, asks(views, "other"), dry_run=True))
-    assert seen["samples"]["asks"] == [{"view_name": "other"}]
+    # its one input, by its step's id and as `input`
+    assert {row["view_name"] for row in seen["samples"]["asks"]} == {"other", "input"}
     ok(
         run(
             lakes,
@@ -277,7 +278,8 @@ def test_the_user_s_home_is_the_run_s_own_folder(lakes, outside, monkeypatch):
     for name in ("HOME", "USERPROFILE"):
         monkeypatch.setenv(name, str(outside))
     refused(raw(lakes, "SELECT * FROM read_csv('~/own.csv')"), "SQL_ERROR")
-    res = raw(lakes, "SELECT * FROM read_text('~/own.txt')")  # as a pattern that finds nothing
+    # as a pattern that finds nothing
+    res = raw(lakes, "SELECT content FROM read_text('~/own.txt')")
     assert ok(res)["steps"][1]["rows"] == 0
 
 

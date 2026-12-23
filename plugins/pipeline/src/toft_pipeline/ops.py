@@ -133,6 +133,14 @@ class Op:
     check: Callable[[Any], Check] | None = None
     call: Callable[[Any], Call] | None = None
 
+    @property
+    def can_run(self) -> bool:
+        """Whether it says how a step of its kind runs."""
+        return any(
+            self.kind in kinds and getattr(self, name) is not None
+            for name, kinds in _RUN_BY.items()
+        )
+
 
 def file_name(step: str) -> str:
     """The name of the file that holds the rows of the step with id `step`."""

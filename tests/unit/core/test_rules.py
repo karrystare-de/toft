@@ -165,7 +165,7 @@ def test_bad_max_age_is_invalid_rules_naming_the_rule():
 
 @pytest.mark.parametrize(
     "expr",
-    ["amount >=", "__import__('os')", "amount in ()", "evil(amount) > 1", "id + 1 > 0", ":since"],
+    ["amount >=", "__import__('os')", "amount in ()", "evil(amount) > 1", "id % 2 == 0", ":since"],
 )
 def test_a_bad_expect_expression_is_expression_invalid_naming_the_rule(expr):
     with pytest.raises(ExpressionError) as exc:
@@ -192,6 +192,9 @@ def test_an_unknown_function_names_the_allowed_ones():
 def test_family_names_a_type_s_family_or_none():
     assert family("DECIMAL(12,2)") is Family.DECIMAL and family("VARCHAR") is Family.STRING
     assert family(None) is None and family("STRUCT") is None
+    for whole in ("BIGINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "HUGEINT", "UHUGEINT"):
+        assert family(whole) is Family.INTEGER
+    assert family("INTERVAL") is None and family("BIGINT[]") is None and family("DATE[3]") is None
     assert "integer" in Family and "other" not in Family
 
 
