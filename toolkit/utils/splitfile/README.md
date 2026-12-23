@@ -115,5 +115,5 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 - **Header in every part;** quoted fields with line breaks stay in one row.
-- **`--by` values become file names,** cleaned to letters, digits, `.`, `-` and `_`; two values that clean to the same name get `~2`. Parts keep the input encoding.
+- **`--by` values become file names,** cleaned to letters, digits, `.`, `-` and `_`; two values that clean to the same name, or to names that differ only in case (`A`, `a`), get `~2`. Parts keep the input encoding.
 <!-- notes: end -->

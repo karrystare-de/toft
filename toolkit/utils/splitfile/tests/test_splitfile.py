@@ -65,6 +65,20 @@ def test_by_column_with_unsafe_values(tmp_path, capsys):
     assert read(out / "t_multi_line.csv")[1] == ["6", "multi\nline"]
 
 
+def test_values_that_differ_only_in_case_get_a_file_each(tmp_path):
+    """Windows and macOS take `t_A.csv` and `t_a.csv` for one file."""
+    path = tmp_path / "t.csv"
+    path.write_text("k,n\nA,1\na,2\nÉ,3\né,4\nA,5\n", encoding="utf-8")
+    sf.process(sf.Config(), sf.Params(file=path, by="k", out_dir=tmp_path / "p"))
+    files = {f.name: f.read_text(encoding="utf-8") for f in (tmp_path / "p").iterdir()}
+    assert files == {
+        "t_A.csv": "k,n\nA,1\nA,5\n",
+        "t_a~2.csv": "k,n\na,2\n",
+        "t_É.csv": "k,n\nÉ,3\n",
+        "t_é~2.csv": "k,n\né,4\n",
+    }
+
+
 def test_max_files_and_bad_settings(tmp_path, capsys):
     path = make(tmp_path)
     argv = [str(path), "--by", "id", "--max-files", "3"]

@@ -1214,9 +1214,10 @@ class Parts:
         if value in self.taken:
             return self.taken[value]
         base, n = safe_name(value), 1
-        names = set(self.taken.values())
+        # Windows and macOS take two names that differ only in case for one file.
+        names = {taken.casefold() for taken in self.taken.values()}
         name = base
-        while name in names:
+        while name.casefold() in names:
             n += 1
             name = f"{base}~{n}"
         self.taken[value] = name
