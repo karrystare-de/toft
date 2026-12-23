@@ -5,6 +5,8 @@ import type { Component } from 'vue'
 import ArtifactPage from './screens/artifacts/ArtifactPage.vue'
 import ArtifactsAcross from './screens/artifacts/ArtifactsAcross.vue'
 import ArtifactsPage from './screens/artifacts/ArtifactsPage.vue'
+import PresetPage from './screens/runs/PresetPage.vue'
+import PresetsPage from './screens/runs/PresetsPage.vue'
 import RunPage from './screens/runs/RunPage.vue'
 import RunsPage from './screens/runs/RunsPage.vue'
 import SessionsPage from './screens/runs/SessionsPage.vue'
@@ -47,11 +49,13 @@ export const RUNS: Screen = {
   number: 28,
   label: 'Runs and jobs',
   path: 'runs',
-  about: 'Every run of a level, live and past, with its log, and its open sessions.',
+  about: 'Every run of a level, live and past, with its log, its open sessions, and its presets.',
   pages: [
     { path: 'runs', view: RunsPage, title: 'Runs and jobs' },
     { path: 'sessions', view: SessionsPage, title: 'Open sessions' },
+    { path: 'presets', view: PresetsPage, title: 'Presets' },
     { path: 'runs/:runId', view: RunPage, title: 'Run' },
+    { path: 'presets/:name', view: PresetPage, title: 'Preset' },
   ],
 }
 

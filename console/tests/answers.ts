@@ -4,8 +4,8 @@
 import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
-import type { Log, Run, RunPage, Session } from '../src/screens/runs/shapes'
-import type { Begun, Form, Started } from '../src/screens/search/form'
+import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
+import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
@@ -33,8 +33,15 @@ interface Real {
   forms: Record<keyof typeof answers.forms, Omit<Form, 'fields'> & { fields: object[] }>
   begun: Record<keyof typeof answers.begun, Begun & Warned>
   ended: Record<keyof typeof answers.ended, Started>
+  again: Record<keyof typeof answers.again, Omit<Made, 'fields' | 'values'> & { fields: object[]; values: object }>
+  reran: Run
+  command: Command & Warned
+  presets: { presets: PresetLine[] } & Warned
+  preset: Preset & Warned
+  saved: Saved_ & Warned
 }
 export const REAL: Real = answers
 /** What they hold that JSON can't say the type of: one of a few words. */
 export const formOf = (name: keyof typeof answers.forms): Form => REAL.forms[name] as Form
+export const madeOf = (name: keyof typeof answers.again): Made => REAL.again[name] as Made
 export const artifactOf = (name: keyof typeof answers.artifact): ArtifactPage => REAL.artifact[name] as ArtifactPage

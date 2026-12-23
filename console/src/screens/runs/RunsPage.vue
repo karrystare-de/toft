@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Screen 28: a level's runs, live and past, newest first, with filters.
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
-import { get, inLevel } from '../../api'
+import { failureOf, get, inLevel } from '../../api'
 import ChoiceRow from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
@@ -16,11 +16,14 @@ import { useFilters } from '../../filters'
 import { useKey } from '../../keys'
 import { labelOf, pageIn } from '../../levels'
 import { useList } from '../../list'
+import { tell, tellFailure } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
 import { useKept } from '../../visits'
+import { useRerun } from './again'
 import { askedOf, choicesOf, FACETS, type Filters, NAMES, ranIn, STARTED } from './filters'
+import RerunRun from './RerunRun.vue'
 import RunsTabs from './RunsTabs.vue'
 import type { RunPage, RunRow } from './shapes'
 import StartedFrom from './StartedFrom.vue'
@@ -49,6 +52,23 @@ const { rows, more, failure, loading, loadOlder, olderLoading, olderFailure } = 
   every: (shown) => (shown.some((run) => run.status === 'running') ? 2000 : 5000),
 })
 
+const { of, busy, start, done } = useRerun()
+const looking = ref(false)
+/** The newest failed run of the level, whatever the filters show. */
+async function rerunLastFailed(): Promise<void> {
+  if (looking.value) return
+  looking.value = true
+  try {
+    const { runs } = await get<RunPage>(inLevel(props.level, 'runs'), { status: 'failed' })
+    if (runs[0]) start(runs[0].run_id)
+    else tell(`No failed run in ${labelOf(props.level)} to re-run.`)
+  } catch (error) {
+    tellFailure(failureOf(error))
+  } finally {
+    looking.value = false
+  }
+}
+
 const counts = shallowRef<Count[]>([])
 useKept('counts', counts)
 usePoll<Counts>({
@@ -67,8 +87,9 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
         <h1>Runs and jobs</h1>
         <div class="muted">Every run of {{ name }}, live and past.</div>
       </div>
-      <KeyButton keys="Alt+R" unavailable="Not built yet: run the last failed run again">Re-run last failed</KeyButton>
+      <KeyButton keys="Alt+R" :unavailable="looking ? 'Looking for it' : busy" @press="rerunLastFailed">Re-run last failed</KeyButton>
     </div>
+    <RerunRun v-if="of" :level="level" :run-id="of" @done="done" />
     <RunsTabs :level="level" :runs="filtered ? undefined : total" />
     <div class="with-aside">
       <aside aria-label="Filters">

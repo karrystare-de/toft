@@ -63,7 +63,11 @@ def _form(asked: Asked, kept: Report) -> Report:
     again = [_again(each) for each in kept["asks_for"]]
     # a text to put right is changed where it stands: a long one is not typed again
     values |= {one["field"]: one["left"] for one in again if one["marked"]}
-    return {**form_of(info), "values": values, "again": again, "added": kept["added"]}
+    form = form_of(info)
+    hidden = {one["field"] for one in again if one["why"] == Why.SECRET}
+    for field in form["fields"]:  # a block with a secret in it is typed hidden as a whole
+        field["secret"] = field["secret"] or field["name"] in hidden
+    return {**form, "values": values, "again": again, "added": kept["added"]}
 
 
 def _is_said(f: FieldInfo, params: Mapping[str, Any]) -> bool:

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// The notice of the last change, with Undo when it can be undone (`changed` in notices.ts).
+// The notice of the last change, with Undo when it can be undone (`changed` in notices.ts), and
+// with what may come next.
 import { nextTick, useTemplateRef, watch } from 'vue'
 import { focusIfLost } from '../focus'
-import { hide, notice, undoNow } from '../notices'
+import { actNow, hide, notice, undoNow } from '../notices'
 import { visible } from '../text'
 import KeyButton from './KeyButton.vue'
 import WarningList from './WarningList.vue'
@@ -28,6 +29,7 @@ watch(notice, async () => {
         <span v-if="notice.hint" class="notice-hint">{{ visible(notice.hint) }}</span>
         <WarningList :warnings="notice.warnings ?? []" />
       </span>
+      <KeyButton v-if="notice.act" keys="Alt+D" look="link" @press="actNow">{{ notice.act.label }}</KeyButton>
       <KeyButton v-if="notice.undo" keys="Alt+Z" look="link" @press="undoNow">Undo</KeyButton>
       <KeyButton keys="Alt+H" look="link" @press="hide">Hide</KeyButton>
     </div>

@@ -95,6 +95,17 @@ def test_the_form_asks_for_what_was_dropped_and_says_why(browser, s):
     assert set(json.loads(text)["values"]) == {"name", "note"}
 
 
+def test_a_block_that_held_a_secret_is_typed_hidden(browser, s):
+    run = ordered(s, login={"user": "me", "password": MARK})
+    form = got(browser, f"runs/{run}/rerun")
+    (login,) = [f for f in form["fields"] if f["name"] == "login"]
+    (each,) = form["again"]
+    assert login["secret"] and each["field"] == "login" and MARK not in json.dumps(form)
+    login = json.dumps({"user": "me", "password": MARK})
+    done = ended(browser, begin(browser, f"runs/{run}/rerun", login=login)["started"])
+    assert done["status"] == "success" and SEEN[-1] == SEEN[0]
+
+
 def test_loading_a_form_a_preset_or_a_command_is_no_run(browser, s):
     run = ordered(s)
     s.dispatch("runs.preset_save", name="mine", operation="shop.order", params={"name": "ink"})

@@ -82,7 +82,7 @@ def refuse_operation(
     group, _, verb = operation.partition(".")
     if info.hidden or info.child_only:
         raise refused(
-            f"{what} calls {operation}, which toft runs itself",
+            f"{what} calls {operation}, which only toft calls",
             f"See what can be called: toft {group} --help",
         )
     if operation in MAKES_AGAIN:

@@ -7,6 +7,8 @@ export interface Notice {
   failed?: boolean
   /** How to take the change back, when it can be. Without it the notice of a change says so. */
   undo?: () => Promise<unknown>
+  /** What the reader may want next, such as to open what was made. */
+  act?: { label: string; run: () => unknown }
   /** What the change said besides. */
   warnings?: Issue[]
 }
@@ -32,11 +34,13 @@ export function hide(): void {
 const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint, failed: true })
 
 /** Say something that changed nothing (`Copied`). */
-export const tell = (text: string): void => show({ text })
+export const tell = (text: string, more: Pick<Notice, 'hint' | 'act'> = {}): void => show({ text, ...more })
+/** Say what went wrong with something nobody waits for any more; it stays until it is read. */
+export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act })
 
 /** After every change: what was done, with Undo when it can be undone. */
-export function changed(text: string, undo?: () => Promise<unknown>): void {
-  show({ text, undo, hint: undo ? null : "This can't be undone." })
+export function changed(text: string, undo?: () => Promise<unknown>, act?: Notice['act']): void {
+  show({ text, undo, act, hint: undo ? null : "This can't be undone." })
 }
 
 /** Do a change, and say how it went: true when it was done. Its answer's warnings are shown by
@@ -51,6 +55,12 @@ export async function attempt(change: () => Promise<unknown>): Promise<boolean> 
     show(failedWith(failure))
     return false
   }
+}
+
+export function actNow(): void {
+  const act = notice.value?.act
+  hide()
+  act?.run()
 }
 
 export async function undoNow(): Promise<void> {

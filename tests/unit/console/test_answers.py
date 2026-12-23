@@ -44,6 +44,7 @@ SAME = {
     "at": "2026-12-22T14:00:00.000+00:00",
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
+    "saved_at": "2026-12-22T14:00:00.000+00:00",
 }  # fmt: skip
 FORMS = ("storage.create", "storage.trash", "vault.export", "runtimes.explain")
 
@@ -120,6 +121,34 @@ def artifacts_of(browser: Browser, s: Session) -> dict[str, Any]:
     }
 
 
+def made_again(browser: Browser) -> dict[str, Any]:
+    """What is said of calls that are made again: a run all of which was kept, one with a param
+    to give again, presets of the level's own and of personal's."""
+    at = "/api/levels/acme"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}/{path}").json()
+
+    with Session("acme", opened_by="script") as s:  # in the console's own environment: none
+        whole = s.dispatch("storage.list", kind="folder").run_id
+        scope = s.dispatch("storage.create", scope="kept", kind="folder").artifacts[0]
+        asks = s.dispatch("artifacts.describe", id=scope, text="Why it is there.")
+    with Session("personal", opened_by="script") as mine:
+        mine.dispatch(
+            "runs.preset_save", name="folders", operation="storage.list", params={"kind": "folder"}
+        ).raise_for_error()
+    saved = browser.post(f"{at}/presets", {"name": "say-why", "run_id": asks.run_id}).json()
+    again = browser.post(f"{at}/runs/{whole}/rerun", {"params": {}, "once": "a1"}).json()
+    return {
+        "again": {"whole": get(f"runs/{whole}/rerun"), "asks": get(f"runs/{asks.run_id}/rerun")},
+        "reran": get(f"runs/{ended(browser, again['started'])['run_id']}"),
+        "command": get(f"runs/{asks.run_id}/command"),
+        "presets": get("presets"),
+        "preset": get("presets/say-why"),
+        "saved": saved,
+    }
+
+
 @pytest.fixture
 def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
     """What the console answers of a level with a run of each kind."""
@@ -172,6 +201,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "sessions": get("levels/acme/sessions"),
                 "refused": of(new_id()),
                 **artifacts_of(browser, s),
+                **made_again(browser),
             }
         )
 

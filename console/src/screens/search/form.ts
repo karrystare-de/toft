@@ -35,6 +35,17 @@ export interface Form {
   dry_run: boolean
   fields: Field[]
 }
+/** A param to give again: why, and what is left of it. `marked`: what is left stands in its field,
+ * with a mark where something was taken out. */
+export interface Dropped { field: string; why: string; left: string | null; marked: boolean }
+/** The form of a call that is made again: what is kept of it, filled in. */
+export interface Made extends Form {
+  values: Record<string, Value>
+  again: Dropped[]
+  /** Params the operation has gained since: they have their default. */
+  added: string[]
+}
+export const isMade = (form: Form | Made): form is Made => 'again' in form
 export interface Problem { field: string; message: string; hint: string | null }
 export interface Started {
   operation: string
@@ -54,6 +65,10 @@ export const DRY_RUN = 'dry_run'
 export type Value = string | string[]
 export type Values = Record<string, Value>
 
+/** What an operation does to what is there (`Form.does`), in words. */
+export const DOES: Record<string, string> = {
+  reads: 'only reads', keeps: 'changes none of your data', changes: 'changes something', loses: 'may lose something: it asks first',
+}
 export const isMany = ({ kind }: Field): boolean => kind === 'list' || kind === 'pairs'
 export const nothing = (field: Field): Value => (isMany(field) ? [''] : '')
 export const emptyValues = (fields: readonly Field[]): Values =>
@@ -75,6 +90,19 @@ export function given(fields: readonly Field[], values: Values): Record<string, 
   return all
 }
 
+/** What was typed that is not what was kept, as the server takes it: a value it kept stays as it
+ * is, one that was cleared (null) goes back to its default, and what is given again always goes. */
+export function changes(form: Made, values: Values): Record<string, unknown> {
+  const [now, was] = [given(form.fields, values), given(form.fields, { ...emptyValues(form.fields), ...form.values })]
+  const all: Record<string, unknown> = {}
+  for (const { name } of form.fields) {
+    if (form.again.some(({ field }) => field === name)) {
+      if (name in now) all[name] = now[name]
+    } else if (JSON.stringify(now[name]) !== JSON.stringify(was[name])) all[name] = now[name] ?? null
+  }
+  return all
+}
+
 const HIDDEN = 'typed hidden'
 /** What a call was asked for, as a question about it says it: `on` is the one value it was given,
  * when that says it all, else each param with its value. No secret. */
@@ -86,6 +114,8 @@ export function about(fields: readonly Field[], params: Record<string, unknown>)
   return short ? { on: ` on ${only}`, all: {} } : { on: '', all }
 }
 
-/** What may be kept while the reader is elsewhere: nothing that is typed hidden. */
-export const keepable = (fields: readonly Field[], values: Values): Values =>
-  Object.fromEntries(fields.filter(({ secret }) => !secret).map(({ name }) => [name, values[name] ?? '']))
+/** What may be kept while the reader is elsewhere: nothing that is typed hidden, nor (`but`) what
+ * run history does not keep either. */
+export const keepable = (fields: readonly Field[], values: Values, but: readonly Dropped[] = []): Values =>
+  Object.fromEntries(fields.filter(({ secret, name }) => !secret && !but.some(({ field }) => field === name))
+    .map(({ name }) => [name, values[name] ?? '']))

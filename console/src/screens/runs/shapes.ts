@@ -33,6 +33,8 @@ export interface Run extends RunLine {
   module: string
   caller: string | null
   parent_run_id: string | null
+  /** The run whose call it made again. */
+  rerun_of: string | null
   tenant: string | null
   level: string
   environment: string | null
@@ -48,6 +50,21 @@ export interface Run extends RunLine {
   artifacts: NamedArtifact[]
   warnings: Issue[]
 }
+/** A preset, as `runs.presets` lists it. Without an operation, its save has not finished. */
+export interface PresetLine {
+  name: string // `personal:NAME` for one of personal's, seen from a tenant
+  operation: string | null
+  about: string | null
+  description: string | null
+  tags: string[]
+  saved_at: string | null
+  id: string
+}
+export interface Preset extends Omit<PresetLine, 'about'> { params: Record<string, unknown> }
+export interface Saved { name: string; id: string; operation: string; asks_for: string[] }
+/** A run's call as a command: `lacks` are the params to fill in, `folder` that it works only in
+ * the folder the console was started in. */
+export interface Command { command: string; lacks: string[]; folder: boolean }
 /** A part of a run's log: without `start`, all there is of it. */
 export interface Log {
   log: string | null

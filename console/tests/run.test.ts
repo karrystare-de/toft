@@ -204,11 +204,3 @@ describe('copying the log', () => {
     expect(page.the('[role=alert]', '').textContent).toContain('Select the text and copy it')
   })
 })
-
-it('says plainly that a run can’t be run again yet', async () => {
-  const page = await show({})
-  for (const name of ['Re-run', 'Save as preset', 'Copy as command']) {
-    expect(page.button(name).getAttribute('aria-disabled')).toBe('true')
-    expect(page.button(name).textContent).toContain('Not built yet')
-  }
-})

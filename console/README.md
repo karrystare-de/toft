@@ -141,7 +141,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   and off says so with `on`, and the one of several places that shows with `current`. One that
   can't be pressed yet stays, and says why: `unavailable="Not built yet: …"`. The shell has `Alt+1` to `Alt+9` and
   `Alt+0` (the levels), `Alt+←`, `Alt+→`, `Alt+A` (a new tab), `Alt+J` (a page beside), `Ctrl+K`,
-  `Ctrl+Shift+Space`, `Alt+T` (try again), `Alt+Z` and `Alt+H` (a notice). While there are tabs it
+  `Ctrl+Shift+Space`, `Alt+T` (try again), `Alt+Z`, `Alt+D` and `Alt+H` (a notice). While there are tabs it
   has `Alt+PgUp`, `Alt+PgDn` and `Alt+Del` too, and `Alt+V` with a page beside. A screen takes any
   other letter with Alt. A letter alone is only for what a mockup has on one: `E` archives an
   artifact, `F` follows a log. It does nothing while a field is typed in. A key for two things in

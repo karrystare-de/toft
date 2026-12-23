@@ -6,7 +6,7 @@ import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
-import { artifactOf, formOf, REAL } from './answers'
+import { artifactOf, formOf, madeOf, REAL } from './answers'
 import { type Answers, close, open, refused, row, settled } from './page'
 
 afterEach(close)
@@ -30,6 +30,11 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
       [`${RUNS}/A`]: { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [] },
       [`${RUNS}/A/log`]: { log: 'one\n', start: 5, end: 9, size: 9, live: true },
     },
+  },
+  presets: { at: 'presets', answers: { '/api/levels/acme/presets': REAL.presets } },
+  'presets/:name': {
+    at: 'presets/say-why',
+    answers: { '/api/levels/acme/presets/say-why': REAL.preset, '/api/levels/acme/presets/say-why/run': { ...madeOf('asks'), dry_run: true } },
   },
   search: {
     at: 'search?text=sales&type=scope',
@@ -60,10 +65,10 @@ const addresses = [
   { path: GLOBAL.path, address: '/global', answers: {} },
 ]
 
-/** The page with a notice that can be undone and a question that got no answer. */
+/** The page with a notice that can be undone, and goes on, and a question that got no answer. */
 async function all(address: string, answers: Answers) {
   const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers })
-  changed('Moved', async () => {})
+  changed('Moved', async () => {}, { label: 'Open', run: () => undefined })
   await settled()
   return page
 }
