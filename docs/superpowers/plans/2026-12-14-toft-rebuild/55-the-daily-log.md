@@ -8,7 +8,7 @@ console gets the Daily log screen (screen 11).
 
 **Blocked by:** 51 Documents, 111 The Knowledge home and the document page
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Daily log", "Documents", "Personal, tenant and global"
 
