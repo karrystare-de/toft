@@ -1236,8 +1236,8 @@ for work in [read, *[use] * 1000, read]:
 
 
 def test_lake_tables_are_read_on_threads_that_end(main, tmp_path):
-    """As the console and a notebook read them. On Windows deltalake crashed the process some 250
-    threads after the one that had imported it was gone."""
+    """On Windows deltalake crashed the process some 250 threads after the one that had imported
+    it was gone."""
     ok(write(main, "sales.orders", orders()))
     main.close()
     done = subprocess.run(

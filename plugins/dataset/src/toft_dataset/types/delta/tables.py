@@ -105,8 +105,9 @@ def _load_deltalake_to_stay() -> None:
     """Import deltalake on a thread that lasts as long as the process.
 
     On Windows its memory allocator (mimalloc) counts on the thread that loaded it: once that one
-    has ended, a later thread crashes the process (deltalake 1.5.1 to 1.7.0; 1.4.2 does not). The
-    console and a notebook call toft on threads that end. The main thread stays anyway."""
+    has ended, a later thread crashes the process (deltalake 1.5.1 to 1.7.0, not 1.4.2). Calls
+    come on threads that end: a script's own, or the console's for a doctor. The main thread
+    stays anyway."""
     if threading.current_thread() is threading.main_thread():
         return
     loaded: Future[None] = Future()

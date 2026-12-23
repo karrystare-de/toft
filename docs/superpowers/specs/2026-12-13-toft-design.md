@@ -3945,9 +3945,10 @@ docs.
   `TABLE_UNREADABLE`, on every system.
 - **deltalake is loaded on a thread that stays,** on Windows. Its memory allocator (mimalloc, in
   deltalake 1.5.1 to 1.7.0 at least) counts on the thread that loaded it: once that one has
-  ended, a later thread crashes the process, whatever it asks of deltalake. The console's and a
-  notebook's threads end. So a call that is the first to need it, and is not on the main thread,
-  has it imported on a thread of toft's own, which waits until the process ends.
+  ended, a later thread crashes the process, whatever it asks of deltalake. Calls come on
+  threads that end: a script's own, or the console's for a doctor. So a call that is the first
+  to need it, and is not on the main thread, has it imported on a thread of toft's own, which
+  waits until the process ends.
 - **`dataset.write`** (S1):
   - `merge` without `keys` is refused while planning with `INVALID_PARAMS`, and `keys` with
     another mode with `KEYS_NEED_MERGE`. How it merges is under "Settled when it was built
