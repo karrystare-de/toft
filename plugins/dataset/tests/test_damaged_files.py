@@ -255,7 +255,7 @@ def test_the_commands_a_hint_names_do_what_it_says(capsys, monkeypatch):
     newest.write_bytes(b"")
     code, out, err = cli("dataset", "fetch-all", "sales.t")
     assert code == 1
-    assert "toft dataset history sales.t" in err and "toft dataset fetch-all sales.t@N" in err
+    assert "toft dataset history sales.t" in err and "a fetch of sales.t@N reads" in err
     code, out, err = cli("dataset", "history", "sales.t")
     assert code == 0 and "WRITE" in out
     code, out, err = cli("dataset", "fetch-all", "sales.t@0")  # the older version is whole
