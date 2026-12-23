@@ -42,12 +42,18 @@ as open until they expire, or until **Finish now**.
   level (`/l/acme/runs`), and everything a page asks is asked of that level's session. A personal
   artifact seen from a tenant says `personal, read-only`. Global shows counts, never a tenant's
   runs.
-- **Ctrl+K**, on every page, opens any artifact or screen by part of its name, and any operation.
+- **Ctrl+K**, on every page, opens any artifact or screen by part of its name, any document by the
+  words of its text, and any operation. What a name matches comes first; of the eight it shows, at
+  least four are for texts that match, each with the words around them. When one of the two searches
+  fails, the other's matches show, and a line says which part is missing and how to mend it.
   Before you type it has the level's pinned views and artifacts and those opened last. The arrows
   move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
-  best 200 matches, and its filters count those.
+  best 200 matches, and its filters count those. What you type to look for something is in
+  no address, here and on every other screen, as it may be words of a text that is yours alone. It
+  is kept with the page's step in the browser's history, so back, forward and a reload find it
+  again, and a bookmark opens the page without it. The filters you pick are in the address.
 - **Tools** (screen 26) lists every operation by module, and every kit, with a mark on what changes
   things or asks twice. `Alt`+`Q` finds one by its name, a kit's subject, what its module is about, or
   its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
@@ -106,9 +112,8 @@ as open until they expire, or until **Finish now**.
 - **Runs and jobs** (screen 28) lists a level's runs, live and past, 50 at a time. Filter by
   status, where a run ran, module, environment, what started it and when; or type part of an
   operation, of what it was about, or of a run id. Text with `=` is a param that run history
-  keeps, as `toft runs list --where` takes it: `table=sales.orders`. Filters are in the address,
-  so back, forward and a reload keep them; back and forward keep the older runs you loaded and
-  your place in them too.
+  keeps, as `toft runs list --where` takes it: `table=sales.orders`. Back, forward and a reload
+  keep the filters; back and forward keep the older runs you loaded and your place in them too.
 - **A run's page** has its params (sanitized before they were kept), its result or why it failed
   and how to fix it, its child runs, the artifacts it touched, and its log. A running job's log
   follows it; **Earlier** goes back through a long one. **Cancel job** is `toft runs cancel`,
@@ -149,12 +154,20 @@ as open until they expire, or until **Finish now**.
   days (`toft docs gc`) each time it starts, in personal and every tenant that is not archived. A
   level where that fails stops nothing: the terminal says so, and so does its trash.
 - **A document's page** (screen 10) is its text in an editor, with its kind, that kind's own fields,
-  its tags, versions and links beside it. The Markdown is kept exactly as it is typed or loaded:
-  line ends, tabs, blanks at the end of a line, control characters. What you paste gets the line
-  ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing stays
-  quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare only the
-  lines that changed, or to bring the older one back. **More** (`Alt`+`M`) renames, archives and
-  deletes; each has an **Undo**.
+  its tags, backlinks, versions and links beside it. The Markdown is kept exactly as it is typed or
+  loaded: line ends, tabs, blanks at the end of a line, control characters. What you paste gets the
+  line ends the document has. A paragraph of over 100,000 letters is not coloured, so that typing
+  stays quick. `Tab` leaves the text, and `Alt`+`E` goes back to it. Tick two versions to compare
+  only the lines that changed, or to bring the older one back. **More** (`Alt`+`M`) renames,
+  archives and deletes; each has an **Undo**. A rename also puts the new title in the text of each
+  document that links to this one, and says how many.
+- **Links between documents.** `[[Name]]` in a text links to what has that name, once a version of
+  it is kept. `Ctrl`+`Enter` opens the link the cursor is in, and `Ctrl`+click any: a document opens
+  in its page, at the section a `[[Name#section]]` names, and anything else on its own. One that
+  names nothing says so. **Backlinks** (`Alt`+`Q`) lists what links here, each once, those put away
+  last; in a tenant, what links to one of personal's is the tenant's own and personal's, and in
+  personal only personal's. When something a text links to is renamed while its page is open, the
+  page shows the new title in it, and says why; what you type meanwhile stays.
 - **What you type is kept as you go,** and the line beside the title says so: as a draft within 2
   seconds (up to 15 for a text of several MB), and as a version after 60 seconds without a letter,
   when you leave the page or close the browser, and with **Save version** (`Ctrl`+`S`), which can
@@ -243,14 +256,13 @@ as open until they expire, or until **Finish now**.
 
 ## What is recorded
 
-What changes something is a recorded run, with **the console** as what started it. So is every
-call you start from a form, also one that only reads, as the same command would be. Search as you
-type is not, nor is the Tools screen, a form that is only filled in, or its command. Doctor is: each
-doctor is a run, as `toft doctor` makes it. What the page only reads
-(a list, a run, a log that is followed) is read with recording off (`Session.read`), so looking
-around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while each
-version is a run (`docs.save`). Reading does count as use: a level's session does not expire while
-its page is open.
+What changes something is a recorded run, with **the console** as what started it. So is every call
+you start from a form, also one that only reads, as the same command would be. Search as you type is
+not, nor is following a link, the Tools screen, a form that is only filled in, or its command.
+Doctor is: each doctor is a run, as `toft doctor` makes it. What the page only reads (a list, a run, a log that is followed) is read with recording off (`Session.read`),
+so looking around adds nothing to `toft runs list`; nor does a draft that is kept as you type, while
+each version is a run (`docs.save`). Reading does count as use: a level's session does not expire
+while its page is open.
 
 A level's session opens when you first open a page of that level. As `toft.init()` does, that
 finishes the level's expired sessions. Global opens none: it counts each level's runs through a
@@ -304,8 +316,12 @@ a value that must not be kept goes in a bind, not in the SQL.
 
 A document's text is in its editor's memory and in requests' bodies: never in an address, the
 browser's storage, a log or an error. The page shows it as text and runs nothing of it: no HTML, no
-script, and a link in it is not one to click. A text that holds a link that lets a browser in here
-is refused, so that none is kept.
+script. A `[[link]]` in it opens an artifact of toft and nothing else, by its id, and the name and
+the section it says are in a request's body, never in an address; a web address in it is not one to
+click. The snippets a search shows are pieces of texts too, and stay on the page. What is searched
+for is in no address either; a browser that opens its tabs again after a restart keeps it with the
+tab, as it does what is typed in any page. A text that holds a link that lets a browser in here is
+refused, so that none is kept.
 
 **What this does not stop:**
 
@@ -439,7 +455,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/runs/RUN_ID/cancel` | `runs.cancel` |
 | `GET …/sessions` | `sessions.list` |
 | `POST …/sessions/TOKEN/finish` | `sessions.finish` |
-| `GET …/search`, `…/search/matches` | `artifacts.search`: the matches; how many, up to 100 |
+| `GET …/search`, `…/search/matches` | `artifacts.search` and `docs.search`: the matches of both, each once; how many, up to 100 |
 | `GET …/artifacts`, `…/artifacts/counts` | `artifacts.find`, `artifacts.counts` |
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
@@ -467,6 +483,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |
 | `POST …/documents/new`, `…/documents/ID/WHAT` | `docs.new`; `draft`, `save`, `rename`, `kind`, `fields`, `delete`, `restore`, `archive`, `unarchive`: the operation of `docs` |
 | `POST …/documents/ID/aside` | `docs.save` with `aside`: a text that another one came before, as a version before the document's own |
+| `POST …/documents/ID/follow` | `artifacts.mentioned`, with recording off: what a `[[link]]` names, by its `target`, as it is written |
 | `POST …/documents/ID/left` | `docs.draft`, `docs.save`: what a closing page had, whole (`text`) or only what changed (`pieces`) |
 | `GET …/storage/scopes` | `storage.list`, `storage.trash_list`, and the sizes known so far |
 | `GET …/storage/scopes/SCOPE`, `…/files` | `storage.show`; `storage.browse`. Personal's scope is `personal:NAME` |

@@ -1,13 +1,13 @@
 // Every address of the console, with all its buttons there: each shows its key, and no key is
 // for two things. A new page gets its line in `SAMPLES`.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import readme from '../README.md?raw'
 import { useKey } from '../src/keys'
 import { changed } from '../src/notices'
 import { GLOBAL, GROUPS } from '../src/screens'
 import { artifactOf, formOf, LOOK, madeOf, REAL, taskOf, TASKS } from './answers'
-import { type Answers, close, open, refused, row, settled } from './page'
+import { addressesSeen, type Answers, close, later, open, refused, row, settled } from './page'
 
 afterEach(close)
 const RUNS = '/api/levels/acme/runs'
@@ -21,7 +21,7 @@ const lots = { ...TASKS, tasks: Array.from({ length: 30 }, (_, at) => ({ ...TASK
 const weekly = { ...taskOf('repeats_and_is_done'), id: 'W', repeat: 'FREQ=WEEKLY;BYDAY=MO;COUNT=6', status: 'waiting' }
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
-const SAMPLES: Record<string, { at: string; answers: Answers }> = {
+const SAMPLES: Record<string, { at: string; typed?: Record<string, string>; answers: Answers }> = {
   runs: {
     at: 'runs?status=failed',
     answers: { [RUNS]: { runs: [row('A'), row('B', { status: 'failed' })], more: true } },
@@ -53,7 +53,7 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     answers: { '/api/levels/acme/presets/say-why': REAL.preset, '/api/levels/acme/presets/say-why/run': { ...madeOf('asks'), dry_run: true } },
   },
   search: {
-    at: 'search?text=sales&type=scope',
+    at: 'search?type=scope', typed: { text: 'sales' },
     answers: { '/api/levels/acme/search': REAL.search, '/api/levels/acme/commands': { operations: REAL.operations } },
   },
   tools: {
@@ -68,7 +68,7 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     answers: { '/api/levels/acme/commands/storage.create': { ...formOf('storage.create'), dry_run: true }, '/api/levels/acme/presets': REAL.tools.presets },
   },
   artifacts: {
-    at: 'artifacts?text=x',
+    at: 'artifacts', typed: { text: 'x' },
     answers: {
       '/api/levels/acme/artifacts': { ...REAL.artifacts, more: true },
       '/api/levels/acme/artifacts/counts': REAL.artifact_counts,
@@ -92,11 +92,11 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: 'tenants/acme?new=yes',
     answers: { '/api/tenants': REAL.tenants, '/api/levels/acme/settings': REAL.settings.set },
   },
-  storage: { at: 'storage?text=s', answers: { [`${STORAGE}/scopes`]: many } },
+  storage: { at: 'storage', typed: { text: 's' }, answers: { [`${STORAGE}/scopes`]: many } },
   'storage/usage': { at: 'storage/usage', answers: { [`${STORAGE}/scopes`]: REAL.storage.scopes } },
   'storage/doctor': { at: 'storage/doctor', answers: { [`${STORAGE}/doctor`]: { look: { ...LOOK, doctors: LOOK.doctors.map((each) => ({ ...each, issues: Array.from({ length: 30 }, () => each.issues).flat() })) } } } },
   'storage/scopes/:scope': {
-    at: 'storage/scopes/sales?name=o',
+    at: 'storage/scopes/sales', typed: { name: 'o' },
     answers: { [`${STORAGE}/scopes/sales`]: REAL.storage.scope.sales, [`${STORAGE}/scopes/sales/files`]: { ...REAL.storage.files.top, more: true } },
   },
   tasks: { at: 'tasks?priority=normal', answers: { '/api/levels/acme/tasks': lots } },
@@ -105,18 +105,40 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
 const SCREENS = GROUPS.flatMap((group) => group.screens)
 const addresses = [
   ...SCREENS.flatMap((screen) => (screen.pages ?? [screen]).map(({ path }) => ({
-    path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, answers: SAMPLES[path]?.answers ?? {},
+    path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, typed: SAMPLES[path]?.typed, answers: SAMPLES[path]?.answers ?? {},
   }))),
-  { path: GLOBAL.path, address: '/global', answers: {} },
+  { path: GLOBAL.path, address: '/global', typed: undefined, answers: {} },
 ]
 
 /** The page with a notice that can be undone, and goes on, and a question that got no answer. */
-async function all(address: string, answers: Answers) {
-  const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers })
+async function all(address: string, answers: Answers, typed?: Record<string, string>) {
+  const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, typed)
   changed('Moved', async () => {}, { label: 'Open', run: () => undefined })
   await settled()
   return page
 }
+/** What a person may write in: not a day, a number or a choice. */
+const FIELDS = 'textarea, input:not([type]), input[type=text], input[type=search]'
+
+it('what is typed in a field of any screen is in no address', async () => {
+  const typedAt: string[] = []
+  for (const { path, address, typed, answers } of addresses) {
+    const page = await all(address, answers, typed)
+    const seen = addressesSeen()
+    for (const field of page.all<HTMLInputElement>(FIELDS)) {
+      if (field.disabled || field.readOnly) continue
+      field.value = 'zebra crossing'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      await later(1000)
+      if (typedAt.at(-1) !== path) typedAt.push(path)
+    }
+    expect(seen(), address).not.toMatch(/zebra|crossing/)
+    vi.restoreAllMocks()
+    close()
+  }
+  // with these among them, so that this has looked
+  expect(typedAt).toEqual(expect.arrayContaining(['runs', 'knowledge', 'search', 'artifacts', 'queries', 'storage', 'storage/scopes/:scope', 'tasks']))
+}, 30_000)
 const keysOf = (page: Awaited<ReturnType<typeof open>>) =>
   page.all('.keys:not(.focused)').map((hint) => [...hint.querySelectorAll('kbd')].map((k) => k.textContent).join('+'))
 
@@ -124,10 +146,10 @@ const [, letters = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/
 const LETTERS = [...letters.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()
 const isLetter = (key: string) => /^[A-Z]$/.test(key)
 
-it.each(addresses)('$address: every button shows its key, no key is twice, and a letter alone is one the README names', async ({ path, address, answers }) => {
+it.each(addresses)('$address: every button shows its key, no key is twice, and a letter alone is one the README names', async ({ path, address, typed, answers }) => {
   const built = SCREENS.some((screen) => screen.pages?.some((page) => page.path === path))
   expect(!built || path in SAMPLES, `give ${path} its line in SAMPLES`).toBe(true)
-  const page = await all(address, answers)
+  const page = await all(address, answers, typed)
   const buttons = page.all('button')
   expect(buttons.length).toBeGreaterThan(5)
   for (const button of buttons) expect(button.querySelector('kbd'), button.textContent ?? '').not.toBeNull()
@@ -142,8 +164,8 @@ it.each(addresses)('$address: every button shows its key, no key is twice, and a
 it('each letter alone that the README names is on a page', async () => {
   expect(LETTERS.length).toBeGreaterThan(0)
   const missing = new Set(LETTERS)
-  for (const { address, answers } of addresses.filter(({ path }) => path && path in SAMPLES)) {
-    for (const key of keysOf(await all(address, answers))) missing.delete(key)
+  for (const { address, typed, answers } of addresses.filter(({ path }) => path && path in SAMPLES)) {
+    for (const key of keysOf(await all(address, answers, typed))) missing.delete(key)
     close()
     if (!missing.size) return // each page is opened above already: no more of them than it takes
   }

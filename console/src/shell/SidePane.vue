@@ -3,12 +3,13 @@
 // own. The page's address is the other one's, so a reload leaves this one out.
 import { computed, onBeforeUnmount, onMounted, provide, ref, shallowReactive, shallowRef, useTemplateRef, watch } from 'vue'
 import {
-  routeLocationKey, type RouteLocationNormalizedLoaded, routerKey, RouterView, routerViewLocationKey, useRouter,
+  routeLocationKey, type RouteLocationNormalizedLoaded, type RouteLocationRaw, routerKey, RouterView, routerViewLocationKey, useRouter,
 } from 'vue-router'
 import KeyButton from '../components/KeyButton.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import { followFocus } from '../focus'
 import { broken } from '../opened'
+import { type Place, placeOf } from '../looking'
 import { besideRouter } from '../router'
 import { beside, levelOf } from '../tabs'
 import { visible } from '../text'
@@ -16,7 +17,7 @@ import { TITLE } from '../title'
 import { VISIT, type Visit } from '../visits'
 import PageKeys from './PageKeys.vue'
 
-const props = defineProps<{ to: { address: string } }>()
+const props = defineProps<{ to: { place: Place } }>()
 const main = useRouter()
 const router = besideRouter()
 const { history } = router.options
@@ -40,9 +41,12 @@ const visit = shallowRef<Visit>(new Map())
 const visits = new WeakMap<object, Visit>() // by the step of the history it is
 provide(TITLE, title)
 provide(VISIT, visit)
+let asked: RouteLocationRaw = '' // where a link here leads, with what it looks for
+const go = router.push
+router.push = (to) => go((asked = to))
 router.beforeEach((to) => {
   if (levelOf(to) === beside.value?.level) return true
-  void main.push(to.fullPath) // another level's page is not for here
+  void main.push(asked) // another level's page is not for here
   return false
 })
 router.afterEach((_to, _from, failure) => {
@@ -64,8 +68,8 @@ provide(routeLocationKey, shallowReactive(Object.defineProperties({}, read)) as 
 provide(routerViewLocationKey, route)
 
 const ready = ref(false)
-watch(() => props.to, async ({ address }) => {
-  await router.push(address)
+watch(() => props.to, async ({ place }) => {
+  await router.push(place)
   ready.value = true
 }, { immediate: true })
 onBeforeUnmount(() => history.destroy())
@@ -82,8 +86,8 @@ onBeforeUnmount(() => sized.disconnect())
 
 const name = computed(() => visible(title.value ?? String(route.value.meta.title ?? '')))
 function swap(): void {
-  const there = main.currentRoute.value.fullPath
-  const mine = route.value.fullPath
+  const there = placeOf(main.currentRoute.value, main)
+  const mine = placeOf(route.value, router)
   void main.push(mine)
   void router.push(there)
 }

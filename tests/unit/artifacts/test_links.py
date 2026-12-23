@@ -31,6 +31,15 @@ def test_link_takes_each_type_of_the_list(s, link_type):
     assert (row["type"], row["id"], row["link_id"]) == (link_type, b, report["link_id"])
 
 
+def test_each_end_says_its_type_and_kind(s):
+    a, b = reg(s, "a", kind="decision"), reg(s, "b")
+    ok(s.dispatch("artifacts.link", source=a, type="explains", target=b))
+    ends = [ok(s.dispatch("artifacts.related", id=id_))["links"][0] for id_ in (a, b)]
+    assert [(end["end_type"], end["kind"]) for end in ends] == [
+        ("report", None), ("report", "decision"),
+    ]  # fmt: skip
+
+
 def test_another_type_is_invalid_params_with_the_close_name(s):
     a, b = reg(s, "a"), reg(s, "b")
     e = err(s.dispatch("artifacts.link", source=a, type="derivd_from", target=b), "INVALID_PARAMS")

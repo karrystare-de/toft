@@ -25,9 +25,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.kinds` | main | S0 | List the kinds of document: what each is for, its template, and the fields it has. |
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
-| `docs.rename` | main | S1 | Give a document another title; its versions, tags and links stay with it. |
+| `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
 | `docs.save` | main | S1 | Keep a document's draft as a version, or a text, a file's or an earlier version's. |
+| `docs.search` | main | S0 | Search the text of the documents for words, the best match first, with snippets. |
 | `docs.set_fields` | main | S1 | Set the fields a document's kind has: a decision's status, an idea's or design's stage. |
 | `docs.set_kind` | main | S1 | Make a document another kind; its text stays, unless it is still the old template. |
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
@@ -59,6 +60,8 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   cat kafka.md | toft docs save "Kafka naming" --text -
   toft docs show "Kafka naming"                 # --from-version 1 for an older text
   toft docs list --kind decision --title kafka  # --tags, --stage, --status archived|trashed
+  toft docs search "reload hours"               # each word is in the text; --kind, --since 7d
+  toft docs rename "Kafka naming" "Topic names" --dry-run   # which texts would say the new title
   toft docs versions "Kafka naming"
   toft docs diff "Kafka naming"                 # its last change; `... 1 3` for any two
   toft docs save "Kafka naming" --from-version 1   # that text again, as a new version
@@ -114,6 +117,62 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   replace is kept as a version of its own first (`draft_kept_as`).
   With `aside` it replaces nothing: it is a version before the document's own text, which is kept
   as the last one (`latest`) in the same change. The same text and name again adds nothing.
+- **Searching.** `docs.search` finds the documents whose text has every word you type, in any case
+  and with or without its accents, the best match first, each with the words around it. The filters
+  are those of `artifacts search` (`--kind`, `--tags`, `--stage`, `--level`, `--since`, `--before`,
+  `--date`), and combine. `--part` takes each word as the start of one, as the console does while you
+  type. It searches the last version of a text: a draft is found once it is a version, a document in
+  the trash not until it is restored, and an archived one is, with its status. From a tenant it
+  searches personal's too. A word of the title alone is for `docs list --title`, or `artifacts
+  search`; the console's `Ctrl`+`K` shows what both searches find in one list.
+- **`[[Name]]` in a text is a link** of type `mentions` to the artifact of that name, in any case. A
+  version that is kept adds the links its text has names for, and drops those `docs` wrote for a
+  name that is gone; a draft changes none. A link of another type, or one you made, is never
+  touched.
+
+  ```markdown
+  Follows [[Kafka naming]], [[Kafka naming#Problem]] and [[Kafka naming|what we agreed]].
+  The numbers are of [[query:orders]], and the pattern is [[personal:Idempotent MERGE]].
+  ```
+
+  - `#heading` names a section, `|words` what a reader sees instead, `type:` before the name an
+    artifact of that type, and `personal:` one of personal's. A name with a `#`, `|` or `:` in it
+    needs nothing: the longest start that is a name is the name, also of a document that is archived
+    or in the trash. A bracket in one needs a backslash (`[[Notes \[old\]]]`). `![[Name]]` links too.
+  - None is one in a code block or a code span, over two lines, or longer than 1,000 characters.
+  - Of several artifacts with the name, it is an active one before one put away, a document before
+    any other type, and then the one made first: a link to a task that repeats stays with the one
+    it led to, however many have its title since.
+  - A plain name is one of the document's own level. A tenant's text names one of personal's with
+    `personal:`, and one of personal's names no tenant's.
+  - A name nothing has writes no link, and is no error. It is a link as soon as a document of that
+    name is made, restored or renamed so. An artifact of another module that comes later is linked
+    by the next version of the text, or by the doctor.
+  - What it links to can be renamed, archived or put in the trash: the link stays, and the former
+    name goes on naming it until something else has it.
+  - One text has at most 5,000 names (`MENTIONS_LEFT_OUT`).
+
+  `toft artifacts related "Kafka naming" --direction in` lists what links to a document, as its page
+  in the console does.
+- **`docs.rename`** also puts the new title in the `[[links]]` of every document of the level that
+  names it: each is a new version, with a draft it had in it, and its links stay as they are. The
+  section, the words after `|` and the rest of the text stay. `--dry-run` lists those documents and
+  changes nothing.
+  - Renaming it back is another rename, not an undo. A text may say `[[B]]` already, for something
+    else or for nothing yet. Once A is renamed to B, that link leads to it, and renaming B back
+    changes it to `[[A]]` with the others. The rename and its dry run say how many such texts there
+    are (`TITLE_LINKED_ALREADY`).
+  - A text in the trash is not changed, nor a tenant's that names a personal document: the old title
+    still leads there.
+  - Someone who writes in one of them goes on: the text they send next gets the same names changed,
+    and the answer has it as it is kept (`text`). `show` with `unless_edit` says so too (`renamed`).
+  - When it stops halfway (Ctrl-C, a computer that goes off), no link breaks: the old title still
+    leads there. The next rename of the document does the rest, or `docs doctor --repair`; and so
+    does whatever gives the old title to another document (`rename`, `new`, `add`, `restore`,
+    `unarchive`), before it does, so that no link comes to lead to that one. A text that someone
+    keeps writing in is left for later, and the call says so (`DOCUMENT_BEING_WRITTEN`).
+  - Another artifact that is renamed (`artifacts`, a query, a pipeline) changes no text: its former
+    name goes on naming it.
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
   version. Each save on the way is the draft within 2 seconds. An editor with a window has to wait
   for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its own
@@ -141,10 +200,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   under another title with `--as` when the title was taken. After that `restore` is
   `RESTORE_TOO_LATE`; the text can be read until `toft docs gc` deletes it for good, from the
   file too, an hour later at the earliest, so it never overtakes a restore. No search finds a
-  document in the trash (`toft artifacts search`, the console's Ctrl+K). The console runs `docs gc`
-  each time it starts, in personal and each tenant that is not archived; without it nothing does,
-  and `toft doctor` says in a note how many wait for it. `archive` only hides a document;
-  `unarchive` shows it again.
+  document in the trash (`toft docs search`, `toft artifacts search`, the console's Ctrl+K). The
+  console runs `docs gc` each time it starts, in personal and each tenant that is not archived;
+  without it nothing does, and `toft doctor` says in a note how many wait for it. `archive` only
+  hides a document; `unarchive` shows it again.
 - **What `toft artifacts` does to a document.** Tags, links, the description, the stage, the review
   date and `superseded` are yours to change there. A document in the trash is archived there, and
   making it active there does not bring it back: `docs.restore` does (`docs.doctor` finds it).
@@ -156,8 +215,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   tenant's own list stands, with a warning.
 - **What is private.** A document is kept in the clear in `catalogs/docs.sqlite`, which any SQLite
   tool reads, and toft does not look for a password in its text: keep none there. Run history and
-  logs keep ids, version numbers and sizes only, never a title, a text, a tag, a version's name or
-  a file's name. `docs.sqlite` holds no text of a document once `gc` has deleted it; a backup made
+  logs keep ids, version numbers and sizes only, never a title, a text, a tag, a version's name or a
+  file's name; of a search by hand, how long its words were and which filters it had. A search's
+  snippets are pieces of the texts: whoever reads the output of one reads them. `docs.sqlite` holds
+  no text of a document once `gc` has deleted it, and its search index no word of one; a backup made
   before still does. With `docs.edit`, the text is also in a temp folder while the editor is open,
   in `library/unsaved/` when no document could take it, and in whatever your editor keeps (a swap
   file, a history).
@@ -178,6 +239,13 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   | `docs.save`, a new version | 97-381 ms |
   | `docs.diff` | 7-50 ms |
 
+  Searching and linking, measured on the same computer, busy, with 2,000 documents of 1-20 KB and
+  one of 5 MB: a search as it is typed takes 0.1 s, and 0.3 s for words that all of them hold; a
+  save about as long as before there was an index (0.12-0.19 s), and of the text of 5 MB 0.9-1.8 s
+  instead of 0.6-1 s; a draft no longer than before. The first call after an upgrade makes the
+  index: 1.4-2.6 s, once. `toft docs doctor --repair` links 1,600 documents that have no links yet
+  in 4 s.
+
   A text of 10 MB took 0.07 s to draft and 0.5 s to save. When every line of it moved, a save took
   1.7 to 10 s: it counts the lines that differ.
 - **Doctor.** `toft docs doctor` (and `toft doctor`, which runs it) lists what is out of step
@@ -194,6 +262,18 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
     it out;
   - `DOCUMENT_TEXT_UNSAVED`: a text from `docs edit` that its document could not take is in a file.
     Open it, and delete it when you have what you need;
+  - `DOCUMENT_UNREADABLE`: the page of the file that a text is on is damaged. The other documents are
+    listed, read and searched as ever, and this one can't be shown, saved or deleted for good. Only
+    a backup has its text; an earlier version may be whole;
+  - `DOCUMENT_MENTIONS_STALE`: the `mentions` links of documents are not those of their texts (what
+    they name came later from another module, or a call stopped halfway). Repair adds and drops what
+    is wrong;
+  - `DOCUMENT_RENAME_UNFINISHED`: some texts still say the old title of a document whose rename
+    stopped halfway. Repair changes them;
+  - `SEARCH_INDEX_STALE`: the search index is damaged, gone, or holds other text than the documents.
+    A search then fails, and a save goes on with a warning. Repair makes it again from the
+    documents;
+  - in an archived tenant, which takes no change, each of these says to bring it back first;
   - from a tenant, why personal's documents can't be read (`CATALOG_OUTDATED`: its catalog is older
     than this toft).
 - New in toft: debox had no documents.

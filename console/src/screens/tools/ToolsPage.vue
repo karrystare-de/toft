@@ -27,18 +27,16 @@ const router = useRouter()
 const name = computed(() => visible(labelOf(props.level)))
 const { tools, failure } = useTools(() => props.level)
 
-// what is typed is kept for who comes back, and is in no address: it may be anything
-const { filters, pick, one } = useFilters(['of', 'about', 'does'])
+const { filters, pick, one, typing } = useFilters(['of', 'about', 'does'], ['text'])
 const [about, does] = [one('about'), one('does')]
-const text = shallowRef('')
-useKept('text', text, true)
+const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
 const words = computed(() => wordsOf(text.value))
 const front = computed(() => !words.value.length && !filters.value.of && !filters.value.about)
 function clear(): void {
   text.value = ''
-  void pick({ of: '', about: '' })
+  void pick({ of: '', about: '', text: '' })
   textBox.value?.focus({ preventScroll: true }) // the button that did it is gone
 }
 
@@ -82,9 +80,11 @@ const said = computed(() => {
 })
 const screen = computed(() => screenFor(filters.value.of))
 const to = (tool: Tool) => pageIn(props.level, 'commands', tool.name)
-function openFirst(): void {
+async function openFirst(): Promise<void> {
   const [first] = rows.value
-  if (words.value.length && first) void router.push(to(first))
+  if (!words.value.length || !first) return
+  await pick({ text: text.value.trim() }, filters.value.text ? 'replace' : 'push') // for Back, however soon Enter came
+  await router.push(to(first))
 }
 const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: id, ...(filters.value.does ? { does: filters.value.does } : {}) })
 </script>

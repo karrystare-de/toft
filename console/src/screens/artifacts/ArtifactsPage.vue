@@ -28,14 +28,14 @@ import type { ArtifactCount, Found, Line } from './shapes'
 import TagChips from './TagChips.vue'
 import { useTags } from './tags'
 import TagsCell from './TagsCell.vue'
-import { COLUMNS, columnsOf, FILTERS } from './views'
+import { COLUMNS, columnsOf, FILTERS, PICKED, TYPED } from './views'
 import { useWords } from './words'
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 
-const { filters, pick, clear, one, typing } = useFilters([...FILTERS, 'sort', 'columns'] as const)
+const { filters, pick, clear, one, typing } = useFilters([...PICKED, 'sort', 'columns'] as const, TYPED)
 const filtered = computed(() => FILTERS.some((filter) => filters.value[filter]))
 /** Whether a filter is why nothing shows: a level that holds nothing shows none by itself. */
 const narrowed = computed(() => FILTERS.some((filter) => filter !== 'level' && filters.value[filter]))

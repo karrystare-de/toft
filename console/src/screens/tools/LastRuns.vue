@@ -6,7 +6,8 @@ import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import StatusDot from '../../components/StatusDot.vue'
 import { followLost } from '../../focus'
-import { labelOf, pageIn, withQuery } from '../../levels'
+import { labelOf, pageIn } from '../../levels'
+import { filteredBy } from '../../looking'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
 import { startedAt, wholeMoment } from '../../time'
@@ -38,6 +39,6 @@ followLost(runs, () => box.value?.querySelector('a')) // a newer one took its pl
       </li>
     </ul>
     <span v-else-if="runs" class="muted">It has not run in {{ visible(labelOf(level)) }} yet.</span>
-    <RouterLink v-if="runs?.length" class="small" :to="withQuery(pageIn(level, 'runs'), { text: operation, children: 'all' })">All its runs</RouterLink>
+    <RouterLink v-if="runs?.length" class="small" :to="filteredBy(pageIn(level, 'runs'), { children: 'all' }, { text: operation })">All its runs</RouterLink>
   </section>
 </template>

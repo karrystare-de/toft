@@ -11,14 +11,18 @@ puts it all the way in the trash; restoring it again brings it all the way back.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from itertools import batched
 from typing import Any
 
-from toft.contracts import Issue
+from toft.contracts import Issue, Status
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.search import INDEX_STALE
 from toft.dispatch import Outcome, Request
 from toft_docs import clock
 from toft_docs.base import DocsChange
+from toft_docs.catalog import UNREADABLE, DocsCatalog
 from toft_docs.documents import (
     RENAME,
     TRASH_DAYS,
@@ -26,12 +30,13 @@ from toft_docs.documents import (
     Documents,
     not_trashed,
     past_restoring,
-    rename,
     restore_by,
-    taken,
 )
+from toft_docs.linking import linked_to
 from toft_docs.params import DocParams, GcParams, RestoreParams
+from toft_docs.titles import activate, first_stage, put_away, rename
 
+AT_ONCE = 200  # documents `docs.gc` deletes in one transaction
 RESTORE_AS = "Bring it back under another title: toft docs restore {id} --as NEW-TITLE"
 
 
@@ -43,7 +48,7 @@ class Delete(DocsChange):
     history_keys = ("id", "restore_by")
     asks_first = f"It goes to the trash. toft docs restore puts it back within {TRASH_DAYS} days."
 
-    def on_handle(self, request: Request[DocParams]) -> Outcome:
+    def change(self, request: Request[DocParams]) -> Outcome:
         documents = self.documents
         found = documents.to_change(request.params.doc, self.name)
         report: dict[str, Any] = {"id": found.id, "title": found.title}
@@ -55,7 +60,7 @@ class Delete(DocsChange):
         with documents.to_write() as catalog:
             catalog.set_trashed(found.id, at)
         if found.about["status"] == "active":
-            documents.hide(found.id)
+            put_away(documents, found.id, found.title, trashed=True)
         report["restore_by"] = stamp(restore_by(at))
         return Outcome(report=report, artifacts=(found.id,))
 
@@ -67,7 +72,7 @@ class Restore(DocsChange):
     params_cls = RestoreParams
     history_keys = ("id", "version", "status")
 
-    def on_handle(self, request: Request[RestoreParams]) -> Outcome:
+    def change(self, request: Request[RestoreParams]) -> Outcome:
         p, documents = request.params, self.documents
         title = documents.new_title(p.as_, self.name, "as_") if p.as_ is not None else None
         found = documents.to_change(p.doc, self.name, trashed=True)
@@ -97,27 +102,15 @@ class Restore(DocsChange):
         }
         return Outcome(report=report, artifacts=(back.id,))
 
-    def bring_back(self, documents: Documents, found: Document, title: str | None) -> None:
+    @staticmethod
+    def bring_back(documents: Documents, found: Document, title: str | None) -> None:
         """Make its artifact active again, under `title` when one is given; one archived on
         purpose before it was deleted stays archived."""
+        listed = found.about["archived_because"] == "gone"
         if title is not None:
-            rename(documents, found.id, title, found.title)
-        if found.about["archived_because"] != "gone":
-            return
-        try:
-            activate(documents, found.id, title or found.title)
-        except HandlerError as exc:
-            if title is not None:  # in the trash, under the title it had
-                rename(documents, found.id, found.title, title)
-            if exc.code != "ARTIFACT_EXISTS":
-                raise
-            another = RESTORE_AS.format(id=found.id)
-            raise taken(documents, title or found.title, another) from None
-
-
-def activate(documents: Documents, id_: str, title: str) -> None:
-    documents.with_title(title)  # a refusal would name the one that has it
-    documents.context.dispatch("artifacts.set_status", id=id_, status="active")
+            rename(documents, found.id, title, found.title, active=listed)
+        elif listed:
+            activate(documents, found.id, found.title, RESTORE_AS.format(id=found.id))
 
 
 class Archive(DocsChange):
@@ -127,11 +120,11 @@ class Archive(DocsChange):
     params_cls = DocParams
     history_keys = ("id", "status")
 
-    def on_handle(self, request: Request[DocParams]) -> Outcome:
+    def change(self, request: Request[DocParams]) -> Outcome:
         documents = self.documents
         found = documents.to_change(request.params.doc, self.name)
         if found.about["status"] != "archived":
-            self.context.dispatch("artifacts.set_status", id=found.id, status="archived")
+            put_away(documents, found.id, found.title)
         report = {"id": found.id, "title": found.title, "status": "archived"}
         return Outcome(report=report, artifacts=(found.id,))
 
@@ -143,7 +136,7 @@ class Unarchive(DocsChange):
     params_cls = DocParams
     history_keys = ("id", "status")
 
-    def on_handle(self, request: Request[DocParams]) -> Outcome:
+    def change(self, request: Request[DocParams]) -> Outcome:
         documents = self.documents
         found = documents.to_change(request.params.doc, self.name)
         if found.about["status"] == "active":
@@ -154,15 +147,10 @@ class Unarchive(DocsChange):
                 "A title names the active document before an archived one: pass the id of the "
                 "archived one (toft docs list --status archived).",
             )
-        try:
-            activate(documents, found.id, found.title)
-        except HandlerError as exc:
-            if exc.code != "ARTIFACT_EXISTS":
-                raise
-            raise taken(documents, found.title, RENAME.format(id=found.id)) from None
+        activate(documents, found.id, found.title, RENAME.format(id=found.id))
         now = documents.by_id(found.id)
         assert now is not None  # it was just changed
-        documents.first_stage(now)
+        first_stage(documents, now)
         report = {"id": found.id, "title": found.title, "status": "active"}
         return Outcome(report=report, artifacts=(found.id,))
 
@@ -177,28 +165,67 @@ class Gc(DocsChange):
         f"Each document deleted more than {TRASH_DAYS} days ago goes for good, with its versions."
     )
 
-    def on_handle(self, request: Request[GcParams]) -> Outcome:
+    def change(self, request: Request[GcParams]) -> Outcome:
         dry_run, documents = request.params.dry_run, self.documents
         catalog = documents.catalog()
         if catalog is None:
             return Outcome(report={"deleted": 0, "dry_run": dry_run})
+        gone, before = 0, past_restoring()
         warnings: list[Issue] = []
-        gone = 0
+        errors: tuple[Issue, ...] = ()
         with catalog:
-            before = past_restoring()
-            for id_ in catalog.trashed_before(before):
-                if not dry_run:
-                    if not catalog.was_trashed_before(id_, before):  # it is back meanwhile
-                        continue
-                    # its artifact first: with its text still here, this can be done again
-                    removed = self.context.dispatch("artifacts.remove", check=False, id=id_)
-                    if not removed.ok and removed.errors[0].code != "ARTIFACT_NOT_FOUND":
-                        warnings += removed.errors
-                        continue
-                    if not catalog.delete_trashed(id_, before):
-                        continue
-                gone += 1
-        return Outcome(report={"deleted": gone, "dry_run": dry_run}, warnings=tuple(warnings))
+            old = catalog.trashed_before(before)
+            if dry_run:
+                return Outcome(report={"deleted": len(old), "dry_run": True})
+            try:
+                # with none too: each clears the words that an earlier one left
+                for some in list(batched(old, AT_ONCE)) or [()]:
+                    gone += self.delete(catalog, some, before, warnings)
+                catalog.empty_log()
+            except HandlerError as exc:
+                if not gone:
+                    raise
+                hint = f"{exc.hint} Then delete the rest: toft docs gc"
+                errors = (Issue(exc.code, exc.message, hint, exc.category),)
+            if catalog.left.index_broken:
+                what = "the search index is damaged, and may hold words of deleted documents"
+                hint = f"Make it again from the documents: {documents.repair}"
+                warnings.append(Issue(INDEX_STALE, what, hint, ErrorCategory.RESOURCE))
+        status = Status.PARTIAL if errors else Status.SUCCESS
+        return Outcome(status, {"deleted": gone, "dry_run": False}, tuple(warnings), errors)
+
+    def delete(
+        self, catalog: DocsCatalog, ids: Iterable[str], before: str, warnings: list[Issue]
+    ) -> int:
+        """Delete those that were in the trash by `before`; how many are gone now."""
+        going = []
+        for id_ in ids:
+            if not catalog.was_trashed_before(id_, before):  # it is back meanwhile
+                continue
+            linked = linked_to(self.documents, id_)
+            # its artifact first: with its text still here, this can be done again
+            removed = self.context.dispatch("artifacts.remove", check=False, id=id_)
+            if not removed.ok and removed.errors[0].code != "ARTIFACT_NOT_FOUND":
+                warnings += removed.errors
+                continue
+            self.documents.left.linked.update(linked)  # its title names nothing now
+            going.append(id_)
+        return self.delete_for_good(catalog, going, before, warnings)
+
+    def delete_for_good(
+        self, catalog: DocsCatalog, ids: list[str], before: str, warnings: list[Issue]
+    ) -> int:
+        """All of them in one transaction, or each in its own when a page of one is damaged."""
+        try:
+            return catalog.delete_trashed(ids, before)
+        except HandlerError as exc:
+            if exc.code not in UNREADABLE:
+                raise
+            if len(ids) == 1:
+                message = f"the document {ids[0]} can't be deleted: {exc.message}"
+                warnings.append(Issue(exc.code, message, exc.hint, exc.category))
+                return 0
+        return sum(self.delete_for_good(catalog, [id_], before, warnings) for id_ in ids)
 
 
 HANDLERS = (Delete, Restore, Archive, Unarchive, Gc)

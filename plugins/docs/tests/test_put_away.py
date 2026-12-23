@@ -3,16 +3,22 @@ is only out of sight, and what the artifacts module does to either leaves it who
 
 from __future__ import annotations
 
+import sqlite3
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 import toft_docs.trash
+from toft.contracts import ExecutionResult, Status
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch.handler import HandlerContext
+from toft.testing import act_before
 from toft_docs.catalog import DocsCatalog
 
-from .conftest import TEXT, new, ok, refused, rows, show, titles
+from .conftest import TEXT, catalog_file, new, ok, refused, rows, show, titles
 
 
 @pytest.fixture
@@ -25,6 +31,24 @@ def clock(monkeypatch):
         at[0] += timedelta(**by)
 
     return move
+
+
+def locked() -> HandlerError:
+    return HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "another process writes", "Again.")
+
+
+def raising(error: Callable[[], BaseException]) -> Callable[[], None]:
+    def act() -> None:
+        raise error()
+
+    return act
+
+
+def attempt(call: Callable[[], ExecutionResult]) -> ExecutionResult | None:
+    try:
+        return call()
+    except KeyboardInterrupt:
+        return None
 
 
 def status(s, id_):
@@ -97,9 +121,13 @@ def test_restoring_a_document_whose_title_was_taken_needs_another(s):
     assert other in e.hint and "--as" in e.hint
     assert show(s, old)["status"] == "trashed"  # as it was
     refused(s.dispatch("docs.restore", doc=old, as_="PLAN"), "DOCUMENT_EXISTS")
-    assert show(s, old)["title"] == "Plan"  # its own title again
+    taken = new(s, "Taken")
+    e = refused(s.dispatch("docs.restore", doc=old, as_="taken"), "DOCUMENT_EXISTS")
+    assert taken in e.hint
+    assert show(s, old)["title"] == "Plan"  # it never had the other
+    assert rows("SELECT * FROM former_names", module="artifacts") == []
     assert ok(s.dispatch("docs.restore", doc=old, as_="Old plan"))["title"] == "Old plan"
-    assert sorted(titles(s.dispatch("docs.list"))) == ["Old plan", "plan"]
+    assert sorted(titles(s.dispatch("docs.list"))) == ["Old plan", "Taken", "plan"]
 
 
 def test_one_title_twice_in_the_trash_is_told_apart_by_id(s):
@@ -194,6 +222,92 @@ def test_search_finds_no_document_in_the_trash(s):
     assert found() == {"Active walnut", "Archived walnut"}
     ok(s.dispatch("docs.restore", doc="Deleted walnut"))
     assert "Deleted walnut" in found()
+
+
+def words_left(*words: str) -> set[str]:
+    """Which of `words` some file of the docs catalog holds: the search index keeps the start of a
+    word once for those that share it, so each is looked for by its end too."""
+    files = [p.read_bytes().lower() for p in catalog_file().parent.glob("docs.sqlite*")]
+    ends = {word: (word.encode(), word[2:].encode()) for word in words}
+    return {word for word, parts in ends.items() for data in files if any(p in data for p in parts)}
+
+
+WORDS = ("zebrafish", "quixotic", "plutonium")
+
+
+def two_past_restoring(s, clock) -> None:
+    for title, text in (("First", "zebrafish"), ("Second", "quixotic")):
+        id_ = new(s, title, f"{text} " * 50)
+        ok(s.dispatch("docs.save", doc=id_, text=f"plutonium of {title}"))
+        ok(s.dispatch("docs.delete", doc=id_))
+    clock(days=31)
+    assert words_left(*WORDS) == set(WORDS)
+
+
+def test_gc_leaves_no_word_of_what_it_deletes(s, clock):
+    keep = new(s, "Keep", "something else")
+    two_past_restoring(s, clock)
+    with DocsCatalog(catalog_file()) as open_elsewhere:  # a console: the log beside stays too
+        open_elsewhere.ids()
+        assert ok(s.dispatch("docs.gc"))["deleted"] == 2
+        assert words_left(*WORDS) == set()
+    assert show(s, keep)["text"] == "something else"
+
+
+@pytest.mark.parametrize("cut", [KeyboardInterrupt, locked])
+def test_a_gc_cut_off_as_it_clears_the_words_deletes_nothing_halfway(s, clock, monkeypatch, cut):
+    two_past_restoring(s, clock)
+    with monkeypatch.context() as patched:
+        act_before(patched, DocsCatalog, "forget_words", raising(cut))
+        result = attempt(lambda: s.dispatch("docs.gc"))
+        assert not (result and result.ok)
+    gone = len(rows("SELECT id FROM documents")) == 0
+    assert not gone and words_left(*WORDS) == set(WORDS)
+    assert ok(s.dispatch("docs.gc"))["deleted"] == 2
+    assert words_left(*WORDS) == set()
+
+
+def test_each_gc_clears_the_words_that_an_earlier_one_left(s, clock, monkeypatch):
+    two_past_restoring(s, clock)
+    with monkeypatch.context() as patched:
+        patched.setattr(DocsCatalog, "forget_words", lambda self: None)
+        ok(s.dispatch("docs.gc"))
+        assert words_left(*WORDS)
+    assert ok(s.dispatch("docs.gc", dry_run=True))["deleted"] == 0
+    assert words_left(*WORDS)
+    assert ok(s.dispatch("docs.gc"))["deleted"] == 0
+    assert words_left(*WORDS) == set()
+
+
+def test_a_gc_that_fails_says_how_many_it_deleted(s, clock, monkeypatch):
+    two_past_restoring(s, clock)
+    monkeypatch.setattr("toft_docs.trash.AT_ONCE", 1)
+    with monkeypatch.context() as patched:
+        act_before(
+            patched, DocsCatalog, "forget_words",
+            lambda: act_before(patched, DocsCatalog, "forget_words", raising(locked)),
+        )  # fmt: skip
+        result = s.dispatch("docs.gc")
+    assert result.status is Status.PARTIAL and result.report["deleted"] == 1
+    (error,) = result.errors
+    assert error.code == "CATALOG_BUSY" and "toft docs gc" in error.hint
+    assert len(rows("SELECT id FROM documents")) == 1
+    assert ok(s.dispatch("docs.gc"))["deleted"] == 1
+    assert words_left(*WORDS) == set()
+
+
+def test_gc_with_a_damaged_index_deletes_and_says_that_words_may_be_left(s, clock):
+    two_past_restoring(s, clock)
+    with closing(sqlite3.connect(catalog_file())) as con:
+        con.execute("DELETE FROM documents_search_data")
+        con.commit()
+    result = s.dispatch("docs.gc")
+    assert result.report["deleted"] == 2
+    (warning,) = result.warnings
+    assert warning.code == "SEARCH_INDEX_STALE" and "deleted" in warning.message
+    assert "docs doctor --repair" in warning.hint
+    assert s.dispatch("docs.doctor", repair=True).ok
+    assert words_left(*WORDS) == set()
 
 
 def test_gc_on_a_level_with_no_document_makes_nothing(s):

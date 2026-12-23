@@ -119,6 +119,8 @@ describe('finding one', () => {
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await settled()
     expect(location.pathname).toBe('/l/acme/commands/toolkit.csvdoctor')
+    await page.press('Alt+ArrowLeft')
+    expect((page.the('input[type=search]', 'Find') as HTMLInputElement).value).toBe('csv') // however soon Enter came
   })
   it('keeps what is typed out of the address, and gives it back to who comes back', async () => {
     const page = await list()
@@ -133,6 +135,7 @@ describe('finding one', () => {
   it('gives who comes back the focus on the operation that was opened', async () => {
     const page = await list({ [`${LEVEL}/runs`]: { runs: [row('A', { operation: 'storage.show' })], more: false } })
     await find(page, 'list')
+    await later(1000)
     // the same page at another address: what does not depend on it is there for who comes back too
     await page.click(page.the('[aria-label=Safety] label', 'Only read').querySelector('input') as HTMLElement)
     const link = page.link('storage.list')
@@ -290,6 +293,8 @@ describe('an operation’s page', () => {
     expect([...last.querySelectorAll('li a')].map((a) => a.getAttribute('href'))).toEqual(['A', 'C0', 'C1', 'C2', 'C3'].map((id) => `/l/acme/runs/${id}`))
     expect(last.textContent).toContain('raw')
     expect(page.of('/acme/runs').at(-1)?.query).toEqual({ operation: 'storage.create', exact: 'true', all: 'true' })
+    await page.click(page.link('All its runs'))
+    expect(page.of('/acme/runs').at(-1)?.query).toEqual({ find: 'storage.create', all: 'true' })
   })
   it('asks for its last runs as it opens and is shown again, and not while it is only open', async () => {
     const page = await show('storage.create', { [`${LEVEL}/runs`]: { runs: [row('A', { operation: 'storage.create' })], more: false } })

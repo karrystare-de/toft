@@ -33,7 +33,7 @@ const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 
-const { filters, pick, one, typing } = useFilters(['text', 'priority', 'due', 'personal', 'show'] as const)
+const { filters, pick, one, typing } = useFilters(['priority', 'due', 'personal', 'show'], ['text'])
 const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())

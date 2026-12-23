@@ -1,0 +1,276 @@
+"""`docs.search`: documents found by the words of their last version, the best first, narrowed by
+what their artifacts say; the search index in step with every change of a document (ticket 52,
+criteria 1 and 2)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from contextlib import closing
+from typing import Any
+
+import pytest
+
+from toft.contracts import ExecutionResult
+from toft.testing import inline_session, tenant_command
+
+from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show
+
+
+def found(s, text: str, **params: Any) -> list[str]:
+    """The titles a search finds, the best first."""
+    return [one["title"] for one in hits(s.dispatch("docs.search", text=text, **params))]
+
+
+def hits(result: ExecutionResult) -> list[dict[str, Any]]:
+    return ok(result)["documents"]
+
+
+def test_a_search_gives_ranked_documents_with_the_words_marked(s):
+    often = new(s, "Reload", "The reload of orders. Orders reload hourly.\n\nOrders again.",
+                kind="runbook", tags=["oracle/scn", "q3"])  # fmt: skip
+    new(s, "Design", "A long text about something else. " * 30 + "It names orders once.")
+    new(s, "Stock", "Nothing of it.")
+    first, second = hits(s.dispatch("docs.search", text="ORDERS"))
+    assert (first["title"], second["title"]) == ("Reload", "Design")
+    assert first | {"updated": None} == {
+        "title": "Reload", "kind": "runbook", "stage": None, "status": "active",
+        "tags": ["oracle/scn", "q3"], "updated": None, "level": "tenant", "id": often,
+        "snippet": "The reload of **orders**. **Orders** reload hourly. **Orders** again.",
+    }  # fmt: skip
+    assert "names **orders** once" in second["snippet"] and len(second["snippet"]) < 200
+    assert found(s, "orders hourly") == ["Reload"]  # every word
+    assert found(s, "orders stock") == found(s, "zebra") == []
+    assert found(s, "orders", limit=1) == ["Reload"]
+
+
+def test_any_case_and_any_accent_finds_a_word_and_syntax_is_only_text(s):
+    new(s, "Vi", "Đơn hàng của khách\n\nError ORA-01031 in a_b")
+    for text in ("hang", "HÀNG", "ora-01031", "a_b", 'hang" OR "zebra', "NEAR(hang)"):
+        assert found(s, text) == ([] if "OR" in text or "NEAR" in text else ["Vi"]), text
+
+
+def test_the_start_of_a_word_is_enough_while_it_is_typed(s):
+    new(s, "Reload", "The reload of **Orders** daily")
+    assert found(s, "ord") == []
+    (one,) = hits(s.dispatch("docs.search", text="rel ord", part=True))
+    assert one["snippet"] == "The **reload** of **Orders** daily"
+    assert found(s, "rders", part=True) == []
+
+
+def test_each_filter_leaves_what_it_says(s, personal):
+    new(personal, "Mine", "orders", kind="idea", tags=["me"])
+    a = new(s, "A", "orders", kind="design", tags=["oracle/scn"])
+    b = new(s, "B", "orders", kind="note", tags=["q3"])
+    ok(s.dispatch("docs.set_fields", doc=a, fields={"stage": "building"}))
+    with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con:
+        con.execute("UPDATE artifacts SET updated_at = '2020-01-01T00:00:00.000+00:00' "
+                    "WHERE id = ?", (b,))  # fmt: skip
+        con.commit()
+
+    def left(**filters: Any) -> set[str]:
+        return set(found(s, "orders", **filters))
+
+    assert left() == {"A", "B", "personal:Mine"}
+    assert left(kind="design") == left(kind="DESIGN") == {"A"}
+    assert left(tags=["oracle"]) == {"A"} and left(tags=["oracle", "q3"]) == set()
+    assert left(level="tenant") == {"A", "B"} and left(level="personal") == {"personal:Mine"}
+    assert left(stage="building") == {"A"}
+    assert left(since="1d") == {"A", "personal:Mine"} and left(before="2021-01-01") == {"B"}
+    assert left(since="1d", date="created", level="tenant") == {"A", "B"}
+    refused(s.dispatch("docs.search", text="orders", kind="nothing"), "KIND_UNKNOWN")
+    refused(s.dispatch("docs.search", text="orders", since="soon"), "INVALID_PARAMS")
+    refused(s.dispatch("docs.search", text="orders", limit=0), "INVALID_PARAMS")
+    e = refused(s.dispatch("docs.search", text=" \t"), "INVALID_PARAMS")
+    assert "toft docs search" in str(e.hint)
+
+
+def test_what_a_filter_leaves_is_found_behind_many_better_matches(s):
+    text = "orders " * 3
+    for i in range(130):
+        new(s, f"Better {i}", text)
+    new(s, "Behind", "orders and a lot of other words " * 40, kind="idea")
+    assert found(s, "orders", kind="idea", limit=1) == ["Behind"]
+    assert len(found(s, "orders", limit=125)) == 125
+
+
+# -- in step ----------------------------------------------------------------------------------
+
+
+def test_a_new_version_is_found_by_its_new_text_and_not_by_its_old(s):
+    id_ = new(s, "One", "alpha")
+    ok(s.dispatch("docs.save", doc=id_, text="beta"))
+    assert found(s, "beta") == ["One"] and found(s, "alpha") == []
+    ok(s.dispatch("docs.save", doc=id_, from_version=1))
+    assert found(s, "alpha") == ["One"] and found(s, "beta") == []
+    ok(s.dispatch("docs.save", doc=id_, text="gamma", aside=True))  # kept before its own text
+    assert found(s, "alpha") == ["One"] and found(s, "gamma") == []
+
+
+def test_a_draft_is_found_once_it_is_a_version(s):
+    id_ = new(s, "One", "alpha")
+    ok(s.dispatch("docs.draft", id=id_, text="beta", base=1))
+    assert found(s, "alpha") == ["One"] and found(s, "beta") == []
+    ok(s.dispatch("docs.save", doc=id_))
+    assert found(s, "beta") == ["One"] and found(s, "alpha") == []
+
+
+def test_what_was_brought_in_or_changed_its_kind_is_found(s, tmp_path):
+    file = tmp_path / "notes.md"
+    file.write_text("alpha words", encoding="utf-8")
+    ok(s.dispatch("docs.add", file=str(file)))
+    assert found(s, "alpha") == ["notes"]
+    id_ = new(s, "Plan", None)
+    ok(s.dispatch("docs.set_kind", doc=id_, kind="decision"))
+    text = show(s, id_)["text"]
+    word = next(w for w in text.split() if w.isalpha() and len(w) > 5)
+    assert "Plan" in found(s, word)
+
+
+def test_one_in_the_trash_is_not_found_and_one_restored_is(s):
+    id_ = new(s, "One", "alpha")
+    ok(s.dispatch("docs.delete", doc=id_))
+    assert found(s, "alpha") == []
+    ok(s.dispatch("docs.restore", doc=id_))
+    assert found(s, "alpha") == ["One"]
+    ok(s.dispatch("docs.archive", doc=id_))
+    (one,) = hits(s.dispatch("docs.search", text="alpha"))
+    assert one["status"] == "archived"  # as artifacts.search finds one
+
+
+def test_a_document_deleted_for_good_leaves_no_word_in_the_index(s):
+    id_ = new(s, "Going", "zebracrossing one")
+    ok(s.dispatch("docs.save", doc=id_, text="giraffeneck two"))
+    new(s, "Staying", "one two")
+    ok(s.dispatch("docs.delete", doc=id_))
+    with closing(sqlite3.connect(catalog_file())) as con:
+        con.execute("UPDATE documents SET trashed_at = '2020-01-01T00:00:00.000+00:00' "
+                    "WHERE trashed_at IS NOT NULL")  # fmt: skip
+        con.commit()
+    assert ok(s.dispatch("docs.gc"))["deleted"] == 1
+    assert found(s, "one") == ["Staying"]
+    s.close()
+    with closing(sqlite3.connect(catalog_file())) as con:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    held = catalog_file().read_bytes()
+    assert b"zebra" not in held and b"giraffe" not in held
+
+
+# -- levels, and what goes wrong --------------------------------------------------------------
+
+
+def test_personal_sees_no_tenants_and_a_tenant_reads_personals(s, personal):
+    mine = new(personal, "Mine", "orders")
+    new(s, "Ours", "orders")
+    assert found(personal, "orders") == ["Mine"]
+    assert found(s, "orders", level="personal") == ["personal:Mine"]
+    (one,) = hits(s.dispatch("docs.search", text="orders", level="personal"))
+    assert (one["id"], one["level"]) == (f"personal:{mine}", "personal")
+    e = refused(personal.dispatch("docs.search", text="orders", level="tenant"), "INVALID_PARAMS")
+    assert "personal" in e.message
+
+
+def test_an_archived_tenant_is_searched_and_a_level_with_nothing_finds_nothing(s):
+    assert found(s, "orders") == []
+    new(s, "One", "orders")
+    s.close()
+    tenant_command("tenant.archive", name="t")
+    with inline_session(modules=MODULES) as archived:
+        assert found(archived, "orders") == ["One"]
+
+
+def damage(level: str = "t") -> None:
+    """Take a table of the search index away, as a disk that fails does."""
+    with closing(sqlite3.connect(catalog_file(level))) as con:
+        con.execute("PRAGMA writable_schema = ON")
+        con.execute("DELETE FROM sqlite_master WHERE name = 'documents_search_data'")
+        con.commit()
+
+
+def test_a_broken_index_says_so_and_keeps_no_text_from_being_kept(s, personal):
+    new(personal, "Mine", "orders")
+    id_ = new(s, "One", "orders")
+    damage()
+    e = refused(s.dispatch("docs.search", text="orders"), "SEARCH_INDEX_STALE")
+    assert "toft docs doctor --repair" in str(e.hint)
+    said = s.dispatch("docs.save", doc=id_, text="stock")
+    assert said.ok and [w.code for w in said.warnings] == ["SEARCH_INDEX_STALE"]
+    assert "the text is kept" in said.warnings[0].message
+    assert show(s, id_)["text"] == "stock"
+    made = s.dispatch("docs.new", title="Two", text="stock")
+    assert made.ok and [w.code for w in made.warnings] == ["SEARCH_INDEX_STALE"]
+    doctor = s.dispatch("docs.doctor")
+    assert [f["code"] for f in doctor.report["findings"]] == ["SEARCH_INDEX_STALE"]
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert sorted(found(s, "stock")) == ["One", "Two"]
+    assert ok(s.dispatch("docs.doctor"))["found"] == 0
+
+
+def test_a_broken_index_of_an_archived_tenant_says_to_bring_it_back_first(s):
+    new(s, "One", "orders")
+    s.close()
+    damage()
+    tenant_command("tenant.archive", name="t")
+    with inline_session(modules=MODULES) as archived:
+        e = refused(archived.dispatch("docs.search", text="orders"), "SEARCH_INDEX_STALE")
+        (one,) = archived.dispatch("docs.doctor").report["findings"]
+    assert one["code"] == "SEARCH_INDEX_STALE"
+    assert "toft tenant unarchive t" in one["fix"] and one["fix"] == e.hint
+
+
+def test_personals_broken_index_leaves_personal_out_with_a_warning(s, personal):
+    new(personal, "Mine", "orders")
+    new(s, "One", "orders")
+    damage("personal")
+    said = s.dispatch("docs.search", text="orders")
+    assert [one["title"] for one in said.report["documents"]] == ["One"]
+    (warning,) = said.warnings
+    assert warning.code == "SEARCH_INDEX_STALE"
+    assert "toft --tenant personal docs doctor --repair" in str(warning.hint)
+
+
+def test_an_index_that_holds_other_words_than_the_documents_is_found_and_made_again(s):
+    new(s, "One", "orders")
+    with closing(sqlite3.connect(catalog_file())) as con:
+        con.execute("UPDATE versions SET text = 'stock'")
+        con.commit()
+    doctor = s.dispatch("docs.doctor")
+    assert [f["code"] for f in doctor.report["findings"]] == ["SEARCH_INDEX_STALE"]
+    ok(s.dispatch("docs.doctor", repair=True))
+    assert found(s, "stock") == ["One"]
+
+
+# -- what it keeps, and how quick it is --------------------------------------------------------
+
+
+def test_run_history_has_the_search_and_neither_its_words_nor_what_it_found(s):
+    new(s, "One", "zebra crossing")
+    ok(s.dispatch("docs.search", text="zebra", tags=[], part=True))
+    assert ("docs.search", None) in runs()
+    kept = json.dumps(rows("SELECT * FROM runs", module="runs"), default=str)
+    assert "zebra" not in kept and "crossing" not in kept
+
+
+def test_the_command_shows_the_same_matches_as_json(cli):
+    code, *_ = cli("docs", "new", "One", "--text", "the orders of a day")
+    assert code == 0
+    _, out, _ = cli("docs", "search", "orders", "--json")
+    (one,) = json.loads(out)["report"]["documents"]
+    assert (one["title"], one["snippet"]) == ("One", "the **orders** of a day")
+    _, shown, _ = cli("docs", "search", "orders", tty=True)
+    assert "One" in shown and "**orders**" in shown
+
+
+def test_a_search_of_a_large_text_is_quick(s):
+    new(s, "Large", "ngày hôm nay có đơn hàng\n" * 40_000 + "zebra")
+    began = time.perf_counter()
+    (one,) = hits(s.dispatch("docs.search", text="zeb", part=True))
+    assert "**zebra**" in one["snippet"]
+    assert time.perf_counter() - began < 5  # 0.15 s
+
+
+@pytest.mark.parametrize("text", ["*", '"', "-", "()"])
+def test_a_text_with_no_word_finds_nothing(s, text):
+    new(s, "One", "orders")
+    assert found(s, text) == []
