@@ -116,7 +116,7 @@ def denied(path: Path, rights: str = "(RD)") -> Undo:
         mode = path.stat().st_mode
         path.chmod(0)
         return lambda: path.chmod(mode)
-    if path.is_dir() and _may_all_the_same("(RD)", os.listdir):
+    if path.is_dir() and _lists_every_folder():
         pytest.skip("this user may list every folder, as an administrator's backup may")
     undo = _deny(path, rights)
     try:
@@ -129,14 +129,13 @@ def denied(path: Path, rights: str = "(RD)") -> Undo:
 
 
 def unwritable(folder: Path) -> Undo:
-    """`folder`, which this user may read and make no file in."""
+    """`folder`, which this user may read and make no file in, nor in a new folder in it: an
+    administrator's backup right makes folders wherever it likes on Windows, and no files."""
     if sys.platform != "win32":
         mode = folder.stat().st_mode
         folder.chmod(0o555)
         return lambda: folder.chmod(mode)
-    if _may_all_the_same("(WD,AD)", _add_a_file):
-        pytest.skip("this user may write in every folder, as an administrator may")
-    return _deny(folder, "(WD,AD)")
+    return _deny(folder, "(CI)(WD,AD)")
 
 
 def _deny(path: Path, rights: str) -> Callable[[], None]:
@@ -147,18 +146,14 @@ def _deny(path: Path, rights: str) -> Callable[[], None]:
     return lambda: icacls("/remove:d", "*S-1-1-0")
 
 
-def _add_a_file(folder: str) -> None:
-    (Path(folder) / "new").touch()
-
-
 @functools.cache
-def _may_all_the_same(rights: str, act: Callable[[str], object]) -> bool:
-    """Whether Windows lets this user `act` in a folder that denies the `rights` to it, tried on
-    one made for that: some of GitHub's own may."""
+def _lists_every_folder() -> bool:
+    """Whether Windows lets this user list a folder that denies it, tried on one made for that:
+    some of GitHub's own may."""
     with tempfile.TemporaryDirectory() as folder:
-        undo = _deny(Path(folder), rights)
+        undo = _deny(Path(folder), "(RD)")
         try:
-            act(folder)
+            os.listdir(folder)
         except PermissionError:
             return False
         finally:
