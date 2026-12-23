@@ -1,9 +1,8 @@
 """An Arrow column's type, rewritten part by part.
 
-A step's file keeps fewer types than Arrow has. The pipeline says what the file makes of a type
-that holds no others, a function for `retyped`, which does the lists, maps, structs and
-dictionaries around it. Dataset says what a lake makes of a type in a walk of its own, for now
-(`toft_dataset.types.delta.columns`): ticket 87 has that file open, and gives it these.
+A lake keeps fewer types than Arrow has, and so does a step's file. Dataset and the pipeline each
+say what theirs makes of a type that holds no others, a function for `retyped`, which does the
+lists, maps, structs and dictionaries around it.
 
 Light: pyarrow is imported when it is used."""
 
