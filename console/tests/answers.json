@@ -1558,7 +1558,7 @@
       "help": "Show what a call would need and be allowed, by name, without running it.",
       "about": "Names the features, the runtime it would use, what it would install, and the profiles,\nscopes and operations it would be granted. Never values; nothing is made or fetched.",
       "tier": "S0",
-      "does": "keeps",
+      "does": "reads",
       "in": "main",
       "dry_run": false,
       "fields": [
@@ -2766,6 +2766,502 @@
       "warnings": []
     }
   },
+  "queries": {
+    "library": {
+      "queries": [
+        {
+          "name": "orders",
+          "engine": "sqlite",
+          "rev": 2,
+          "description": "Orders of one region.",
+          "tags": [
+            "orders",
+            "sales"
+          ],
+          "updated": "2026-12-22 14:00:00",
+          "id": "01K00000000000000000000047",
+          "added": 1,
+          "removed": 1,
+          "changed": "SELECT id, region, note, amount"
+        },
+        {
+          "name": "other",
+          "engine": "postgres",
+          "rev": 1,
+          "description": null,
+          "tags": [],
+          "updated": "2026-12-22 14:00:00",
+          "id": "01K00000000000000000000048",
+          "added": null,
+          "removed": null,
+          "changed": null
+        },
+        {
+          "name": "personal:days",
+          "engine": "sqlite",
+          "rev": 1,
+          "description": null,
+          "tags": [],
+          "updated": "2026-12-22 14:00:00",
+          "id": "personal:01K00000000000000000000046",
+          "added": null,
+          "removed": null,
+          "changed": null
+        }
+      ],
+      "found": 3,
+      "own": 2,
+      "personal": 1,
+      "tags": [
+        {
+          "tag": "orders",
+          "queries": 1
+        },
+        {
+          "tag": "sales",
+          "queries": 1
+        }
+      ],
+      "warnings": []
+    },
+    "searched": {
+      "queries": [
+        {
+          "name": "orders",
+          "engine": "sqlite",
+          "rev": 2,
+          "description": "Orders of one region.",
+          "tags": [
+            "orders",
+            "sales"
+          ],
+          "updated": "2026-12-22 14:00:00",
+          "id": "01K00000000000000000000047",
+          "added": 1,
+          "removed": 1,
+          "changed": "SELECT id, region, note, amount",
+          "snippet": "SELECT id, region, note, **amount** FROM orders WHERE region = :region ORDER BY id "
+        }
+      ],
+      "found": 1,
+      "own": 2,
+      "personal": 1,
+      "tags": [
+        {
+          "tag": "orders",
+          "queries": 1
+        },
+        {
+          "tag": "sales",
+          "queries": 1
+        }
+      ],
+      "warnings": []
+    },
+    "last": {
+      "last": {
+        "01K00000000000000000000047": {
+          "run_id": "01K00000000000000000000049",
+          "operation": "query.fetch_many",
+          "status": "success",
+          "started_at": "2026-12-22T14:00:00.000+00:00",
+          "opened_by": "script",
+          "parent_operation": null
+        }
+      },
+      "since": null,
+      "warnings": []
+    },
+    "query": {
+      "orders": {
+        "query": {
+          "name": "orders",
+          "id": "01K00000000000000000000047",
+          "engine": "sqlite",
+          "rev": 2,
+          "latest": 2,
+          "description": "Orders of one region.",
+          "tags": [
+            "orders",
+            "sales"
+          ],
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "bytes": 79,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "binds": [
+            "region"
+          ],
+          "sql": "SELECT id, region, note, amount\nFROM orders\nWHERE region = :region\nORDER BY id\n",
+          "revisions": [
+            {
+              "rev": 2,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 79,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": 1,
+              "removed": 1,
+              "changed": "SELECT id, region, note, amount"
+            },
+            {
+              "rev": 1,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 71,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": null,
+              "removed": null,
+              "changed": null
+            }
+          ],
+          "count": 2
+        },
+        "links": [],
+        "profiles": [
+          {
+            "name": "app",
+            "environment": null,
+            "classification": "internal",
+            "has_secret": false,
+            "production": false
+          },
+          {
+            "name": "app-prod",
+            "environment": "prod",
+            "classification": "confidential",
+            "has_secret": false,
+            "production": true
+          }
+        ],
+        "warnings": []
+      },
+      "other": {
+        "query": {
+          "name": "other",
+          "id": "01K00000000000000000000048",
+          "engine": "postgres",
+          "rev": 1,
+          "latest": 1,
+          "description": null,
+          "tags": [],
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "bytes": 15,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "binds": [],
+          "sql": "SELECT 1 AS one",
+          "revisions": [
+            {
+              "rev": 1,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 15,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": null,
+              "removed": null,
+              "changed": null
+            }
+          ],
+          "count": 1
+        },
+        "links": [],
+        "profiles": [],
+        "warnings": []
+      },
+      "personal:days": {
+        "query": {
+          "name": "personal:days",
+          "id": "personal:01K00000000000000000000046",
+          "engine": "sqlite",
+          "rev": 1,
+          "latest": 1,
+          "description": null,
+          "tags": [],
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "bytes": 15,
+          "saved_at": "2026-12-22T14:00:00.000+00:00",
+          "binds": [],
+          "sql": "SELECT 1 AS day",
+          "revisions": [
+            {
+              "rev": 1,
+              "saved_at": "2026-12-22T14:00:00.000+00:00",
+              "bytes": 15,
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "added": null,
+              "removed": null,
+              "changed": null
+            }
+          ],
+          "count": 1
+        },
+        "links": [],
+        "profiles": [],
+        "warnings": []
+      }
+    },
+    "earlier": {
+      "query": {
+        "name": "orders",
+        "id": "01K00000000000000000000047",
+        "engine": "sqlite",
+        "rev": 1,
+        "latest": 2,
+        "description": "Orders of one region.",
+        "tags": [
+          "orders",
+          "sales"
+        ],
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "bytes": 71,
+        "saved_at": "2026-12-22T14:00:00.000+00:00",
+        "binds": [
+          "region"
+        ],
+        "sql": "SELECT id, region, note\nFROM orders\nWHERE region = :region\nORDER BY id\n",
+        "revisions": [
+          {
+            "rev": 2,
+            "saved_at": "2026-12-22T14:00:00.000+00:00",
+            "bytes": 79,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "added": 1,
+            "removed": 1,
+            "changed": "SELECT id, region, note, amount"
+          },
+          {
+            "rev": 1,
+            "saved_at": "2026-12-22T14:00:00.000+00:00",
+            "bytes": 71,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "added": null,
+            "removed": null,
+            "changed": null
+          }
+        ],
+        "count": 2
+      },
+      "links": [],
+      "profiles": [
+        {
+          "name": "app",
+          "environment": null,
+          "classification": "internal",
+          "has_secret": false,
+          "production": false
+        },
+        {
+          "name": "app-prod",
+          "environment": "prod",
+          "classification": "confidential",
+          "has_secret": false,
+          "production": true
+        }
+      ],
+      "warnings": []
+    },
+    "diff": {
+      "name": "orders",
+      "id": "01K00000000000000000000047",
+      "engine": "sqlite",
+      "a": 1,
+      "b": 2,
+      "added": 1,
+      "removed": 1,
+      "coarse": false,
+      "diff": "--- orders revision 1\n+++ orders revision 2\n@@ -1,4 +1,4 @@\n-SELECT id, region, note\n+SELECT id, region, note, amount\n FROM orders\n WHERE region = :region\n ORDER BY id\n",
+      "warnings": []
+    },
+    "compared": {
+      "name": "orders",
+      "a": 2,
+      "b": null,
+      "added": 1,
+      "removed": 0,
+      "coarse": false,
+      "diff": "--- orders revision 2\n+++ orders edited\n@@ -2,3 +2,4 @@\n FROM orders\n WHERE region = :region\n ORDER BY id\n+LIMIT 5\n",
+      "warnings": []
+    },
+    "saved": {
+      "name": "orders",
+      "id": "01K00000000000000000000047",
+      "engine": "sqlite",
+      "rev": 2,
+      "latest": 2,
+      "new": true,
+      "restored": false,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bytes": 79,
+      "binds": [
+        "region"
+      ],
+      "saved_at": "2026-12-22T14:00:00.000+00:00",
+      "warnings": []
+    },
+    "conflict": {
+      "error": {
+        "code": "QUERY_CHANGED",
+        "message": "revision 2 of the query `orders` was saved meanwhile, and this text was made from revision 1: nothing was saved",
+        "hint": "See what changed: toft query diff orders 1 2. Then save this text over it, from revision 2, or take over what changed first."
+      }
+    },
+    "begun": {
+      "problems": [],
+      "asks": [],
+      "started": "2026-12-22 14:00:00",
+      "warnings": []
+    },
+    "asks": {
+      "problems": [],
+      "asks": [
+        "This reads production: `app-prod` is a profile of prod."
+      ],
+      "started": null,
+      "warnings": []
+    },
+    "wrong": {
+      "problems": [
+        {
+          "field": "region",
+          "message": "This is not a number",
+          "hint": "Type one, such as 42 or 0.5, or give it as text."
+        }
+      ],
+      "asks": [],
+      "started": null,
+      "warnings": []
+    },
+    "rows": {
+      "opened": {
+        "state": "open",
+        "how": null,
+        "idle_s": 480.0,
+        "error": null,
+        "run_id": "01K00000000000000000000050",
+        "batches": 1,
+        "rows": 50,
+        "batch": {
+          "number": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": "int64",
+              "kind": "number"
+            },
+            {
+              "name": "region",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "note",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "amount",
+              "type": "double",
+              "kind": "number"
+            }
+          ],
+          "rows": [
+            [
+              "9007199254740992",
+              "EU",
+              "",
+              "0"
+            ],
+            [
+              "9007199254740993",
+              "EU",
+              {
+                "cut": "<b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>",
+                "size": 540
+              },
+              "0.25"
+            ],
+            [
+              "9007199254740994",
+              "EU",
+              "",
+              "0.5"
+            ]
+          ]
+        },
+        "warnings": []
+      },
+      "done": {
+        "state": "ended",
+        "how": "done",
+        "idle_s": 480.0,
+        "error": null,
+        "run_id": "01K00000000000000000000050",
+        "batches": 2,
+        "rows": 60,
+        "batch": {
+          "number": 2,
+          "columns": [
+            {
+              "name": "id",
+              "type": "int64",
+              "kind": "number"
+            },
+            {
+              "name": "region",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "note",
+              "type": "large_string",
+              "kind": "text"
+            },
+            {
+              "name": "amount",
+              "type": "double",
+              "kind": "number"
+            }
+          ],
+          "rows": [
+            [
+              "9007199254741042",
+              "EU",
+              "",
+              "12.5"
+            ],
+            [
+              "9007199254741043",
+              "EU",
+              null,
+              "12.75"
+            ],
+            [
+              "9007199254741044",
+              "EU",
+              "",
+              "13"
+            ]
+          ]
+        },
+        "warnings": []
+      },
+      "failed": {
+        "state": "ended",
+        "how": "failed",
+        "idle_s": 480.0,
+        "error": {
+          "code": "READ_ONLY_SQL",
+          "message": "the SQL starts with DELETE: only a query (SELECT or WITH or VALUES ...) may run",
+          "hint": "A fetch or a download runs one query, read-only: SELECT ... or WITH ... SELECT ..., with no PL/SQL, no sequence's NEXTVAL, and nothing that changes, sets or calls anything. Change data with the database's own tools."
+        },
+        "run_id": "01K00000000000000000000051",
+        "batches": 0,
+        "rows": 0,
+        "batch": null,
+        "warnings": []
+      }
+    },
+    "cell": {
+      "text": "<b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> <b>x</b> ",
+      "warnings": []
+    }
+  },
   "tasks": {
     "found": {
       "tasks": [
@@ -2783,7 +3279,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000046",
+          "id": "01K00000000000000000000052",
           "level": "tenant",
           "read_only": false
         },
@@ -2801,7 +3297,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000054",
+          "id": "01K00000000000000000000060",
           "level": "tenant",
           "read_only": false
         },
@@ -2819,7 +3315,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000049",
+          "id": "01K00000000000000000000055",
           "level": "tenant",
           "read_only": false
         },
@@ -2837,7 +3333,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000055",
+          "id": "personal:01K00000000000000000000061",
           "level": "personal",
           "read_only": true
         },
@@ -2852,10 +3348,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000049",
+          "parent_id": "01K00000000000000000000055",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000051",
+          "id": "01K00000000000000000000057",
           "level": "tenant",
           "read_only": false
         },
@@ -2870,10 +3366,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000055",
+          "parent_id": "personal:01K00000000000000000000061",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000056",
+          "id": "personal:01K00000000000000000000062",
           "level": "personal",
           "read_only": true
         },
@@ -2891,7 +3387,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000048",
+          "id": "01K00000000000000000000054",
           "level": "tenant",
           "read_only": false
         },
@@ -2906,10 +3402,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Compare the engines",
-          "parent_id": "01K00000000000000000000049",
+          "parent_id": "01K00000000000000000000055",
           "tags": [],
           "closed_at": "2026-12-22T14:00:00.000+00:00",
-          "id": "01K00000000000000000000050",
+          "id": "01K00000000000000000000056",
           "level": "tenant",
           "read_only": false
         }
@@ -2949,7 +3445,7 @@
     },
     "page": {
       "waiting": {
-        "id": "01K00000000000000000000046",
+        "id": "01K00000000000000000000052",
         "title": "Reply about <b>retention</b>",
         "status": "waiting",
         "due": "2026-12-01",
@@ -2975,7 +3471,7 @@
         "warnings": []
       },
       "repeats_and_is_done": {
-        "id": "01K00000000000000000000048",
+        "id": "01K00000000000000000000054",
         "title": "Patch the runtimes",
         "status": "done",
         "due": "2031-01-06",
@@ -2993,7 +3489,7 @@
         "subtasks": [],
         "previous": null,
         "next": {
-          "id": "01K00000000000000000000054",
+          "id": "01K00000000000000000000060",
           "title": "Patch the runtimes",
           "due": "2031-01-13",
           "status": "open"
@@ -3010,7 +3506,7 @@
         "warnings": []
       },
       "with_subtasks": {
-        "id": "01K00000000000000000000049",
+        "id": "01K00000000000000000000055",
         "title": "Compare the engines",
         "status": "open",
         "due": "2031-02-03",
@@ -3023,7 +3519,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "01K00000000000000000000050",
+            "id": "01K00000000000000000000056",
             "title": "Write the queries",
             "due": "2031-01-20",
             "status": "done",
@@ -3031,7 +3527,7 @@
             "repeats": null
           },
           {
-            "id": "01K00000000000000000000051",
+            "id": "01K00000000000000000000057",
             "title": "Run them",
             "due": null,
             "status": "open",
@@ -3050,7 +3546,7 @@
             "end_type": "scope",
             "name": "sales",
             "status": "active",
-            "link_id": "01K00000000000000000000052",
+            "link_id": "01K00000000000000000000058",
             "written_by": "owner",
             "created_at": "2026-12-22T14:00:00.000+00:00"
           }
@@ -3066,7 +3562,7 @@
         "warnings": []
       },
       "subtask": {
-        "id": "01K00000000000000000000050",
+        "id": "01K00000000000000000000056",
         "title": "Write the queries",
         "status": "done",
         "due": "2031-01-20",
@@ -3077,7 +3573,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "01K00000000000000000000049",
+          "id": "01K00000000000000000000055",
           "title": "Compare the engines"
         },
         "subtasks": [],
@@ -3095,7 +3591,7 @@
         "warnings": []
       },
       "personal": {
-        "id": "personal:01K00000000000000000000055",
+        "id": "personal:01K00000000000000000000061",
         "title": "personal:Buy a gift",
         "status": "open",
         "due": "2031-12-20",
@@ -3108,7 +3604,7 @@
         "part_of": null,
         "subtasks": [
           {
-            "id": "personal:01K00000000000000000000056",
+            "id": "personal:01K00000000000000000000062",
             "title": "personal:Wrap it",
             "due": null,
             "status": "open",
@@ -3130,7 +3626,7 @@
         "warnings": []
       },
       "personal_subtask": {
-        "id": "personal:01K00000000000000000000056",
+        "id": "personal:01K00000000000000000000062",
         "title": "personal:Wrap it",
         "status": "open",
         "due": null,
@@ -3141,7 +3637,7 @@
         "coming": [],
         "waiting_for": null,
         "part_of": {
-          "id": "personal:01K00000000000000000000055",
+          "id": "personal:01K00000000000000000000061",
           "title": "personal:Buy a gift"
         },
         "subtasks": [],
@@ -3167,7 +3663,7 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000046",
+          "id": "01K00000000000000000000052",
           "title": "Reply about <b>retention</b>",
           "was": "open",
           "status": "waiting",
@@ -3177,7 +3673,7 @@
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000047",
+      "undo": "01K00000000000000000000053",
       "warnings": []
     },
     "dry": {
@@ -3188,7 +3684,7 @@
       "dry_run": true,
       "tasks": [
         {
-          "id": "01K00000000000000000000048",
+          "id": "01K00000000000000000000054",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
@@ -3198,7 +3694,7 @@
           "subtasks_open": 0
         },
         {
-          "id": "01K00000000000000000000050",
+          "id": "01K00000000000000000000056",
           "title": "Write the queries",
           "was": "done",
           "status": "done",
@@ -3218,21 +3714,21 @@
       "dry_run": false,
       "tasks": [
         {
-          "id": "01K00000000000000000000048",
+          "id": "01K00000000000000000000054",
           "title": "Patch the runtimes",
           "was": "open",
           "status": "done",
           "changes": true,
-          "next_id": "01K00000000000000000000054",
+          "next_id": "01K00000000000000000000060",
           "next_due": "2031-01-13",
           "subtasks_open": 0
         }
       ],
-      "undo": "01K00000000000000000000053",
+      "undo": "01K00000000000000000000059",
       "warnings": []
     },
     "renamed": {
-      "id": "01K00000000000000000000049",
+      "id": "01K00000000000000000000055",
       "title": "Compare both engines",
       "status": "open",
       "due": "2031-02-03",
@@ -3240,7 +3736,7 @@
       "repeats": null,
       "waiting_for": null,
       "changed": true,
-      "undo": "01K00000000000000000000057",
+      "undo": "01K00000000000000000000063",
       "warnings": []
     },
     "refused": {
@@ -3288,6 +3784,15 @@
         "archived_at": "2026-12-22T14:00:00.000+00:00",
         "personal": false,
         "word_count": 0
+      },
+      {
+        "name": "shop",
+        "display_name": null,
+        "status": "active",
+        "created_at": "2026-12-22T14:00:00.000+00:00",
+        "archived_at": null,
+        "personal": false,
+        "word_count": 0
       }
     ],
     "warnings": []
@@ -3318,7 +3823,7 @@
       "word_count": 3,
       "changed_at": "2026-12-22T14:00:00.000+00:00",
       "edit": 1,
-      "undo": "01K00000000000000000000058",
+      "undo": "01K00000000000000000000064",
       "warnings": []
     },
     "personal": {
@@ -3343,7 +3848,7 @@
     "changed": true,
     "dry_run": false,
     "edit": 1,
-    "undo": "01K00000000000000000000058",
+    "undo": "01K00000000000000000000064",
     "warnings": [
       {
         "code": "WORD_SHORT",
@@ -3358,9 +3863,9 @@
     "added": 0,
     "removed": 3,
     "setting": "promote_words",
-    "undone": "01K00000000000000000000058",
+    "undone": "01K00000000000000000000064",
     "edit": 2,
-    "undo": "01K00000000000000000000063",
+    "undo": "01K00000000000000000000069",
     "warnings": []
   },
   "words_refused": {
@@ -3385,7 +3890,7 @@
     "archived_at": null,
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000059",
+    "run_id": "01K00000000000000000000065",
     "warnings": []
   },
   "tenant_refused": {
@@ -3403,7 +3908,7 @@
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "personal": false,
     "already": false,
-    "run_id": "01K00000000000000000000062",
+    "run_id": "01K00000000000000000000068",
     "warnings": []
   },
   "archived_tasks": {
@@ -3423,7 +3928,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000060",
+          "id": "01K00000000000000000000066",
           "level": "tenant",
           "read_only": true
         },
@@ -3441,7 +3946,7 @@
           "parent_id": null,
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000055",
+          "id": "personal:01K00000000000000000000061",
           "level": "personal",
           "read_only": true
         },
@@ -3456,10 +3961,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "Hand over the ledger",
-          "parent_id": "01K00000000000000000000060",
+          "parent_id": "01K00000000000000000000066",
           "tags": [],
           "closed_at": null,
-          "id": "01K00000000000000000000061",
+          "id": "01K00000000000000000000067",
           "level": "tenant",
           "read_only": true
         },
@@ -3474,10 +3979,10 @@
           "subtasks": 0,
           "subtasks_done": 0,
           "part_of": "personal:Buy a gift",
-          "parent_id": "personal:01K00000000000000000000055",
+          "parent_id": "personal:01K00000000000000000000061",
           "tags": [],
           "closed_at": null,
-          "id": "personal:01K00000000000000000000056",
+          "id": "personal:01K00000000000000000000062",
           "level": "personal",
           "read_only": true
         }
@@ -3506,7 +4011,7 @@
       "warnings": []
     },
     "page": {
-      "id": "01K00000000000000000000060",
+      "id": "01K00000000000000000000066",
       "title": "Hand over the ledger",
       "status": "open",
       "due": "2026-12-01",
@@ -3523,7 +4028,7 @@
       "part_of": null,
       "subtasks": [
         {
-          "id": "01K00000000000000000000061",
+          "id": "01K00000000000000000000067",
           "title": "Write the letter",
           "due": null,
           "status": "open",

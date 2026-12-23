@@ -34,7 +34,7 @@ export function hide(): void {
 const failedWith = ({ message, hint }: Issue): Notice => ({ text: message, hint, failed: true })
 
 /** Say something that changed nothing (`Copied`). */
-export const tell = (text: string, more: Pick<Notice, 'hint' | 'act'> = {}): void => show({ text, ...more })
+export const tell = (text: string, more: Pick<Notice, 'hint' | 'act' | 'warnings'> = {}): void => show({ text, ...more })
 /** Say what went wrong with something nobody waits for any more; it stays until it is read. */
 export const tellFailure = (failure: Issue, act?: Notice['act']): void => show({ ...failedWith(failure), act })
 

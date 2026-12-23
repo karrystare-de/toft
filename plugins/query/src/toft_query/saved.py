@@ -32,7 +32,7 @@ from toft.dispatch.named import NamedArtifact, NamedArtifacts, ranges
 from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest
 from toft_query.credentials import holds_credential
 from toft_query.files import SqlFiles
-from toft_query.saving import Saved, Saving, name_taken
+from toft_query.saving import Saved, Saving
 
 ARTIFACT_TYPE = "query"
 SCOPE = "query"  # the module's own: ModuleSpec.scope
@@ -83,14 +83,14 @@ class SavedQueries:
         engine: str,
         description: str | None,
         most: int,
-        *,
-        new_only: bool = False,
+        after: int | None = None,
     ) -> tuple[LevelName, Saved]:
         """Keep `sql` as a revision of the query `name`, the latest from now on: a new one
         unless the query has kept that very text before. The first of a name makes the query
         and its artifact, for `engine`, which every later text of it is for too. An earlier
-        revision whose file is damaged gets it back, and the latest one stays. With `new_only`
-        a name that a query has is QUERY_EXISTS, and nothing is kept."""
+        revision whose file is damaged gets it back, and the latest one stays. `after`: the
+        revision the text was made from (0: none, a new query): QUERY_CHANGED, or QUERY_EXISTS,
+        when another one is the latest by now."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
         text = kept_text(sql, engine, most)
@@ -99,7 +99,7 @@ class SavedQueries:
         with QueryCatalog.for_tenant(self.tenant) as catalog:
             saving = Saving(
                 self.named, catalog, files,
-                name=named, engine=engine, text=text, description=description, new_only=new_only,
+                name=named, engine=engine, text=text, description=description, after=after,
             )  # fmt: skip
             saved = saving.run()
             lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
@@ -115,7 +115,12 @@ class SavedQueries:
         except HandlerError as exc:
             if exc.code != "ARTIFACT_EXISTS":
                 raise
-            raise name_taken(new) from None
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "QUERY_EXISTS",
+                f"there is a query `{new.name}` here already",
+                f"Pick another name, or rename that one first: toft query rename {new.name} NAME",
+            ) from None
 
     # -- one query ---------------------------------------------------------------------------
 
@@ -171,7 +176,11 @@ class SavedQueries:
         """The level's SQL files; None when it has none yet, or its scope is gone."""
         scope = PREFIX + SCOPE if personal else SCOPE
         try:
-            return SqlFiles(self.context.dispatch("storage.path", scope=scope, write=write).value)
+            if write:
+                found = self.context.dispatch("storage.path", scope=scope, write=True)
+            else:  # which leaves no run where the call itself leaves none
+                found = self.context.dispatch("storage.read_path", scope=scope)
+            return SqlFiles(found.value)
         except HandlerError as exc:
             if write or exc.code != "SCOPE_NOT_FOUND":
                 raise

@@ -76,6 +76,14 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
     answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
   },
+  queries: {
+    at: 'queries?tag=sales',
+    answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },
+  },
+  'queries/:name': {
+    at: 'queries/orders?rev=1',
+    answers: { '/api/levels/acme/query/orders': REAL.queries.earlier },
+  },
   tenants: { at: 'tenants', answers: { '/api/tenants': REAL.tenants } },
   'tenants/:name': {
     at: 'tenants/acme?new=yes',

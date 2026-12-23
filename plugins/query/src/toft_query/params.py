@@ -57,10 +57,11 @@ class SaveParams(Params):
             "unrecorded": True,
         },
     )
-    if_exists: Literal["revise", "fail"] = field(
-        default="revise",
+    after: int | None = field(
+        default=None,
         metadata={
-            "help": "For a name a query here has: keep the SQL as a revision of it, or refuse."
+            "help": "The revision this text was made from: the save is refused when another one "
+            "is the latest by now. 0: only as a new query (default: save it in any case)."
         },
     )
 
@@ -73,6 +74,13 @@ class SaveParams(Params):
                 + (", not both" if self.sql is not None else ""),
                 "A file is read as it is, in UTF-8: toft query save NAME --file FILE --engine "
                 "ENGINE",
+            )
+        if self.after is not None and self.after < 0:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "INVALID_PARAMS",
+                "`after` is below 0",
+                "Give the number of the revision the text was made from, or 0 for a new query.",
             )
 
 
@@ -99,10 +107,47 @@ class DiffParams(Params):
     b: int = field(metadata={"help": "The revision to compare it with.", "positional": True})
 
 
+def _edited() -> Any:
+    return field(
+        metadata={
+            "help": "An edited text, as it is typed: nothing keeps it.",
+            "unrecorded": True,  # run history keeps its size
+        }
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CompareParams(Params):
+    name: str = _name()
+    sql: str = _edited()
+    rev: int | None = field(default=None, metadata={"help": REV_HELP})
+
+
+@dataclass(frozen=True, kw_only=True)
+class BindsParams(Params):
+    sql: str = _edited()
+    engine: Engine = field(metadata={"help": "The platform it is written for."})
+
+
 @dataclass(frozen=True, kw_only=True)
 class RenameParams(Params):
     name: str = _name()
     to: str = field(metadata={"help": "Its new name.", "positional": True})
+
+
+def _wide() -> Any:
+    return field(
+        default=False,
+        metadata={
+            "help": "More columns: how many lines the last change added and removed, and the "
+            "first of them."
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListParams(Params):
+    wide: bool = _wide()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,6 +161,7 @@ class SearchParams(Params):
         }
     )
     limit: int = field(default=20, metadata={"help": "At most this many (default 20)."})
+    wide: bool = _wide()
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -500,6 +500,56 @@ aside.commands { width: 280px; gap: 4px; }
 .wrong input, .wrong select, .wrong textarea { border-color: var(--bad); }
 .about summary { padding: 0; text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 400; color: var(--accent); }
 
+/* SQL, a diff, and rows of data */
+.sql { --sql-most: 420px; --sql-ground: var(--white); overflow: hidden; border: 1px solid var(--line-strong); border-radius: 6px; }
+.sql:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sql.is-fixed { --sql-ground: var(--soft); }
+.form-box .sql { --sql-most: 260px; }
+.diff-box { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.changes { font: 12px/1.6 var(--mono); }
+.changes td { padding: 0 8px; border: 0; }
+.changes tbody tr:hover > * { background: none; }
+.changes .is-added > *, .changes .is-added:hover > * { background: #e5f4ea; }
+.changes .is-removed > *, .changes .is-removed:hover > * { background: #fdecec; }
+.changes-at { width: 1%; color: #6a6c72; text-align: right; user-select: none; }
+.changes-sign { width: 1%; }
+.changes-text { white-space: pre-wrap; color: var(--ink); }
+.changes-gap td { padding: 4px 8px; background: var(--soft); color: var(--muted); font: 11.5px var(--mono); }
+.grid { position: relative; max-height: 460px; overflow: auto; overflow-anchor: none; border: 1px solid var(--line); border-radius: 6px; background: var(--white); font: 12px/26px var(--mono); }
+.grid-all { position: relative; min-width: 100%; }
+.grid-head { position: sticky; top: 0; z-index: 3; height: 44px; border-bottom: 1px solid var(--line-strong); background: var(--soft); }
+.grid-row { position: absolute; left: 0; height: 26px; border-bottom: 1px solid var(--line-soft); }
+.grid-cell { position: absolute; top: 0; height: 26px; padding: 0 11px; overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--ink); }
+.grid-head .grid-cell { height: 43px; padding-top: 5px; line-height: 17px; }
+.grid-head .grid-cell span { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.grid-head .grid-cell .grid-type { font-weight: 400; font-size: 11px; color: var(--muted); }
+.grid-cell.is-number { text-align: right; }
+.grid-cell.is-none, .grid-cell.is-empty { color: #6a6c72; font-style: italic; }
+.grid-cell.is-none { font-family: inherit; }
+.grid-number { position: sticky; left: 0; z-index: 2; height: 100%; padding: 0 8px; background: var(--soft); color: #6a6c72; text-align: right; user-select: none; }
+.grid-head .grid-number { line-height: 43px; }
+.grid:focus .grid-cell[aria-selected=true] { background: #e3e9fb; box-shadow: inset 0 0 0 2px var(--accent); }
+.whole { margin: 0; max-height: 50vh; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* queries */
+.queries { min-width: 700px; table-layout: fixed; }
+.queries td { vertical-align: top; }
+.queries th:nth-child(1) { width: 46%; }
+.queries th:nth-child(2) { width: 9%; }
+.queries th:nth-child(3) { width: 28%; }
+.query-head { gap: 4px; }
+.query-head .tag { margin-right: 6px; }
+.run-fields { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.run-fields > .button { margin-top: 21px; }
+.run-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 17px; color: var(--ink-2); }
+.run-field input, .line { height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--white); color: var(--ink); font: inherit; }
+.run-field input { width: 190px; font-family: var(--mono); }
+.stack > .line { width: 100%; }
+label.stack { gap: 4px; font-size: 12px; color: var(--ink-2); }
+.changed-since { padding: 10px 14px; border: 1px solid #ecd3a8; border-radius: 8px; background: #fcf6ea; }
+.revisions { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.revisions li { display: flex; flex-direction: column; gap: 2px; }
+
 /* the pages that are open */
 .open-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 24px; border-bottom: 1px solid var(--line); background: var(--side); }
 .open-tab { display: inline-flex; align-items: center; max-width: 260px; padding-right: 2px; border-radius: 6px; }

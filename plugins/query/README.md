@@ -14,6 +14,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 
 | Operation | Runs in | Tier | Help |
 |---|---|---|---|
+| `query.binds` | main | S0 | The binds that a text which is not saved names, for a form that asks for their values. |
+| `query.compare` | main | S0 | Compare a text that is not saved with a revision of a query: what the edit changes. |
 | `query.diff` | main | S0 | Compare two revisions of a query: what changed in its SQL from revision A to B. |
 | `query.doctor` | main | S0 | List what is out of step in the level's queries, each with its fix; --repair fixes it. |
 | `query.fetch_all` | main | S0 | Run a saved query and get every row, up to max_rows, or write them all to a lake table. |
@@ -83,10 +85,20 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   one became so (`updated`). The SQL is kept
   byte for byte, at most 1,000,000 bytes of UTF-8 (`QUERY_TOO_LARGE`; more with
   `toft.init(query=QueriesConfig(max_text_bytes=5_000_000))`). A query is written for one engine:
-  saving it for another is `ENGINE_MISMATCH`, so give that text another name. A save that must
-  make a new query says `--if-exists fail` (`if_exists="fail"`): a name that a query has is
-  `QUERY_EXISTS` then, and nothing is kept. Run history
+  saving it for another is `ENGINE_MISMATCH`, so give that text another name. Run history
   keeps the revision's number and sha256, never the text or the description.
+- **Two who edit one query.** `--after N` says which revision a text was made from, and the save is
+  `QUERY_CHANGED` when another one is the latest by now: nothing is kept, and `diff` shows what
+  changed. `--after 0` saves only a new query (`QUERY_EXISTS`). Without it a save makes its text the
+  latest whatever came before, and the one before stays a revision. The console always says it.
+
+  ```sh
+  toft query save orders --file orders.sql --engine postgres --after 3
+  ```
+- **What changed last.** `toft query list --wide` (`search` too) adds how many lines the latest
+  revision added to the one saved before it and removed from it (`added`, `removed`), and the first
+  of them (`changed`). `show` says it of each revision. One that was saved before toft counted has
+  none.
 - **A first save that fails,** or whose process dies halfway, can leave the query's name with no
   revision. `list` always says so, and saving that name again completes it. The error says so too,
   but only when that save made the name and was refused: not after an unexpected error or Ctrl-C,

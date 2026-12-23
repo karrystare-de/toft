@@ -196,7 +196,7 @@ class Query(Kind):
             sql=texts["SQL"],
             engine=thing.held["engine"],
             description=description,
-            if_exists="fail",
+            after=0,  # only as a new one
         )
         _tagged(personal, str(made.report["id"]), tags)
 

@@ -21,11 +21,22 @@ import dataclasses
 from dataclasses import dataclass
 
 from toft.contracts import Issue
+from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.personal import LevelName
 from toft.dispatch.named import NamedArtifact, NamedArtifacts
-from toft_query.catalog import QueryCatalog, QueryRow, RevisionRow, digest, may_be_the_index
+from toft_query.catalog import (
+    NO_CHANGE,
+    Change,
+    QueryCatalog,
+    QueryRow,
+    RevisionRow,
+    digest,
+    may_be_the_index,
+)
 from toft_query.files import SqlFiles
+
+CHANGED_MAX = 120  # characters of the first changed line, as a list shows it
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -47,7 +58,8 @@ class Saved:
 
 
 class Saving:
-    """A save of `text` as the query `name`, and what it has made so far."""
+    """A save of `text` as the query `name`, and what it has made so far. `after`: the revision
+    the text was made from, 0 for a new query; None: whichever is the latest."""
 
     def __init__(
         self,
@@ -59,34 +71,31 @@ class Saving:
         engine: str,
         text: bytes,
         description: str | None,
-        new_only: bool = False,
+        after: int | None = None,
     ) -> None:
         self.named, self.catalog, self.files = named, catalog, files
         self.name, self.engine, self.text, self.description = name, engine, text, description
-        self.new_only = new_only  # a name that a query has is refused
+        self.after = after
         self.sha256 = digest(text)
         self._wrote: tuple[str, int] | None = None  # the file: a query's id and a number
         self._restored = False  # a damaged file is put back, by whichever attempt
 
     def run(self) -> Saved:
+        if self.after:
+            self.named.found(self.name)  # one renamed meanwhile: its old name makes no new query
         with self.named.for_save(self.name, self.description) as artifact:
             try:
                 kept = self._keep(artifact)
             except BaseException:  # Ctrl-C too
                 self._take_back()
                 raise
-        if isinstance(kept, QueryRow):  # after the block, whose hint is for a name not completed
-            raise (
-                name_taken(self.name)
-                if self.new_only
-                else _other_engine(artifact, kept, self.engine)
-            )
+        if isinstance(kept, HandlerError):  # after the block: its hint is for a name not completed
+            raise kept
         undescribed = self.named.describe(artifact, self.description)
         return dataclasses.replace(kept, undescribed=undescribed)
 
-    def _keep(self, artifact: NamedArtifact) -> Saved | QueryRow:
-        """What the save kept, or the query, which it may not add to (it is for another engine,
-        or only a new one was wanted): then nothing."""
+    def _keep(self, artifact: NamedArtifact) -> Saved | HandlerError:
+        """What the save kept, or why the query there is takes this text not: then nothing."""
         try:
             return self._keep_once(artifact, indexed=True)
         except HandlerError as exc:
@@ -94,12 +103,16 @@ class Saving:
                 raise
             return self._keep_once(artifact, indexed=False)
 
-    def _keep_once(self, artifact: NamedArtifact, *, indexed: bool) -> Saved | QueryRow:
+    def _keep_once(self, artifact: NamedArtifact, *, indexed: bool) -> Saved | HandlerError:
         with self.catalog.transaction():
             # read here, also for an artifact just made: another save may have completed it
             query = self.catalog.entry(artifact.id)
-            if query is not None and (self.new_only or query.engine != self.engine):
-                return query
+            if query is not None and query.engine != self.engine:
+                return _other_engine(artifact, query, self.engine)
+            if query is not None and self.after not in (None, query.latest):
+                kept = self.catalog.holding(artifact.id, self.sha256)
+                if self.after == 0 or kept is None or kept.rev != query.latest:
+                    return _changed(artifact, query, self.after or 0)
             return self._revision(artifact.id, query, indexed)
 
     def _revision(self, query_id: str, query: QueryRow | None, indexed: bool) -> Saved:
@@ -116,12 +129,29 @@ class Saving:
             QueryRow(id=query_id, engine=self.engine, latest=rev),
             sha256=self.sha256,
             sql=self.text,
+            change=self._change(query_id, rev) if kept is None else NO_CHANGE,
             indexed=indexed,
         )
         return Saved(
             id=query_id, revision=row, latest=rev, new=kept is None, restored=self._restored,
             indexed=indexed,
         )  # fmt: skip
+
+    def _change(self, query_id: str, rev: int) -> Change:
+        """What revision `rev`, a new one, changes in the one before it."""
+        before = [number for number in self.catalog.numbers(query_id) if number < rev]
+        row = self.catalog.revision(query_id, before[-1]) if before else None
+        old = self.files.read(row) if row is not None else None
+        if old is None:  # there is none, or its file is damaged
+            return NO_CHANGE
+        new = self.text.decode("utf-8")
+        diff = text_diff(old, new, before="", after="", context=0)
+        lines = diff.text.split("\n")[2:]  # after its two header lines
+        first = [said for sign in "+-" for x in lines if x[:1] == sign and (said := x[1:].strip())]
+        line = first[0] if first else None
+        if line is not None and len(line) > CHANGED_MAX:
+            line = f"{line[: CHANGED_MAX - 1]}…"
+        return Change(diff.added, diff.removed, line)
 
     def _new_file(self, query_id: str) -> int:
         """The number of a new revision, whose file holds the text: that of a file no row names
@@ -146,13 +176,22 @@ class Saving:
                 self.files.discard(*self._wrote)
 
 
-def name_taken(name: LevelName) -> HandlerError:
-    """QUERY_EXISTS: another query of this level is called `name`."""
+def _changed(held: NamedArtifact, query: QueryRow, after: int) -> HandlerError:
+    name = held.name.shown
+    if not after:
+        return HandlerError(
+            ErrorCategory.CONFLICT,
+            "QUERY_EXISTS",
+            f"there is a query `{name}` here already",
+            f"Give the new one another name, or save the text as a revision of `{name}`.",
+        )
     return HandlerError(
         ErrorCategory.CONFLICT,
-        "QUERY_EXISTS",
-        f"there is a query `{name.name}` here already",
-        f"Pick another name, or rename that one first: toft query rename {name.name} NAME",
+        "QUERY_CHANGED",
+        f"revision {query.latest} of the query `{name}` was saved meanwhile, and this text was "
+        f"made from revision {after}: nothing was saved",
+        f"See what changed: toft query diff {name} {after} {query.latest}. Then save this text "
+        f"over it, from revision {query.latest}, or take over what changed first.",
     )
 
 

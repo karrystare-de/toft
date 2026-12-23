@@ -416,6 +416,8 @@ class Dispatcher:
         # a cursor main holds, from its opening call until its run keeps it (`_keep_if_open`)
         self._opening: dict[str, HeldCursor] = {}
         self._closed = False
+        # set once `interrupt` was called: the executor's waits look at it
+        self.interrupted = threading.Event()
         self._ticket_capture: Capture | None = None  # in a runtime: its secrets (see below)
         # by run, the temp scope a call in main made for itself, while it has it (`own_temp`):
         # where its children find a file it shares with them (`values.shared_file`)
@@ -1229,6 +1231,7 @@ class Dispatcher:
         if cls.planned_in_main and not self._rules.in_runtime:
             return self._run_planned(cls, request, notes, ending)
         if cls.runs_in == "runtime" and not self._rules.in_runtime:
+            self._refuse_interrupted()
             call = RuntimeCall(request, cls, dict(self._configs))
             outcome = self._executor_for_call().execute(call)
             opened = cls.returns is Returns.CURSOR
@@ -1586,6 +1589,19 @@ class Dispatcher:
         there; once one that was open is closed, a later step on it gets `reason`."""
         self._cursors.release(cursor_id, reason)
 
+    def interrupt(self) -> None:
+        """End, from any thread, the runtime call or cursor step that waits in another one, as
+        a Ctrl-C ends one in the main thread: its worker is stopped, its run is cancelled, and
+        KeyboardInterrupt is raised where it waits. No signal reaches a thread, and `runs.cancel`
+        ends jobs only. For good: each later runtime call and step ends so too, so it can't come
+        too early; what runs in main goes on. The cursors still open then are dropped as this
+        Dispatcher closes them, and nothing is raised for it: nobody pressed Ctrl-C there."""
+        self.interrupted.set()
+
+    def _refuse_interrupted(self) -> None:
+        if self.interrupted.is_set():
+            raise KeyboardInterrupt
+
     def has_cursor(self, cursor_id: str) -> bool:
         """Whether cursor `cursor_id` is open here."""
         return self._cursors.get(cursor_id) is not None
@@ -1685,9 +1701,16 @@ class Dispatcher:
     @finishes
     def _close_open(self, cursor_id: str) -> ExecutionResult | None:
         """Close the cursor if it is still open: what its close gave, or None when it was
-        not open."""
+        not open, or was dropped as `interrupt` asks."""
         cursor = self._cursors.take(cursor_id)  # at once: no second close finishes its run
-        return None if cursor is None else self._step(cursor_id, cursor, None, close=True)
+        if cursor is None:
+            return None
+        try:
+            return self._step(cursor_id, cursor, None, close=True)
+        except KeyboardInterrupt:
+            if not self.interrupted.is_set():
+                raise
+            return None
 
     @finishes
     def _cursor_step(self, cursor_id: str, size: int | None, *, close: bool) -> ExecutionResult:
@@ -1745,6 +1768,7 @@ class Dispatcher:
         executor = self._executor
         try:
             if cursor.held is not None:
+                self._refuse_interrupted()  # an executor does this itself, and lets go of its own
                 return _held_step(cursor.held, size, close=close)
             if executor is None:  # only a cursor opened through it is ever open
                 raise cursor_not_found(cursor_id)
