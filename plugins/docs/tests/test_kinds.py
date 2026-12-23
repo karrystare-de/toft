@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import get_args
 
+import toft_docs.handlers
 from toft.artifacts.catalog import Stage
 from toft_docs.kinds import KINDS, StageName
 
@@ -35,6 +36,20 @@ def test_an_untouched_template_becomes_the_new_kinds(s):
     ok(s.dispatch("docs.draft", id=id_, text="mine", base=done["edit"]))
     ok(s.dispatch("docs.set_kind", doc=id_, kind="design"))
     assert show(s, id_)["text"] == "mine" and show(s, id_)["draft"] is True
+
+
+def test_a_template_someone_writes_in_meanwhile_keeps_what_they_wrote(s, monkeypatch):
+    id_ = new(s, text=None)
+    real = toft_docs.handlers.cut
+
+    def after_another(catalog, *args):
+        ok(s.dispatch("docs.draft", id=id_, text="typed just now", base=1))
+        return real(catalog, *args)
+
+    monkeypatch.setattr(toft_docs.handlers, "cut", after_another)
+    report = ok(s.dispatch("docs.set_kind", doc=id_, kind="idea"))
+    assert (report["kind"], report["new"]) == ("idea", False)
+    assert show(s, id_)["text"] == "typed just now"
 
 
 def test_a_kinds_fields_are_set_by_name_and_value(s):

@@ -136,7 +136,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   before still does. With `docs.edit`, the text is also in a temp folder while the editor is open,
   and in whatever your editor keeps (a swap file, a history).
 - **How big.** A list reads the artifacts and a page of rows, never a text. Each version is a whole
-  text, so a long document saved often is what makes the catalog grow.
+  text, so a long document saved often is what makes the catalog grow. Measured on Windows with
+  10,000 documents of 20 versions each (4 KB a text, a catalog of 1.05 GB): a list 32 ms, one
+  document 10 ms, a draft 14 ms, a new version 97 ms, two versions compared 7 ms. With a text of
+  10 MB: a draft 0.07 s, a new version 0.5 s (1.7 s when each line moved).
 - **Doctor.** `toft docs doctor` (and `toft doctor`, which runs it) lists what is out of step
   between a level's documents and their artifacts, each with its fix, and `--repair` fixes it:
   - `DOCUMENT_UNFINISHED`: making a document stopped halfway, so it has no text. Repair gives it

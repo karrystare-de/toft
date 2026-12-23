@@ -190,6 +190,20 @@ def test_a_trashed_document_made_active_as_an_artifact_is_still_in_the_trash(s):
     assert show(s, id_)["status"] == "trashed"
 
 
+def test_a_link_to_a_document_in_the_trash_stays_and_is_whole_again(s):
+    source, id_ = new(s, "Source"), new(s, "Target")
+    ok(s.dispatch("artifacts.link", source=source, type="mentions", target=id_))
+
+    def ends() -> list[tuple[str, str]]:
+        links = ok(s.dispatch("artifacts.related", id=source))["links"]
+        return [(link["name"], link["status"]) for link in links]
+
+    ok(s.dispatch("docs.delete", doc=id_))
+    assert ends() == [("Target", "archived")] and ok(s.dispatch("artifacts.doctor"))["found"] == 0
+    ok(s.dispatch("docs.restore", doc=id_, as_="Target again"))
+    assert ends() == [("Target again", "active")]
+
+
 def test_the_owner_only_artifact_operations_leave_a_document_alone(s):
     id_ = new(s)
     refused(s.dispatch("artifacts.rename", id=id_, name="Other"), "NOT_OWNER")

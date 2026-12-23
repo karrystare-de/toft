@@ -75,11 +75,12 @@ def run_editor(
             f"your editor could not start ({type(exc).__name__})",
             "Check the command in VISUAL or EDITOR: it must run in this terminal.",
         ) from None
-    while True:
-        try:
-            return process.wait(timeout=EVERY_S)
-        except subprocess.TimeoutExpired:
-            meanwhile()
-        except KeyboardInterrupt:  # a window stays open, but nobody looks at the file any more
-            meanwhile()
-            raise
+    try:
+        while True:
+            try:
+                return process.wait(timeout=EVERY_S)
+            except subprocess.TimeoutExpired:
+                meanwhile()
+    except KeyboardInterrupt:  # a window stays open, but nobody looks at the file any more
+        meanwhile()
+        raise

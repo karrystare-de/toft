@@ -478,11 +478,14 @@ class SetKind(DocsChange):
         kind = kind_named(p.kind)
         found = documents.to_change(p.doc, self.name)
         row, was = found.whole, found.kind
+        done = None
         with documents.to_write() as catalog:
-            untouched = kind != was and catalog.current(row) == was.template
-            done = None
-            if untouched:  # written over only as it was just read
-                done = cut(catalog, found.id, Text(text=kind.template, base=row.edit), None)
+            if kind != was and catalog.current(row) == was.template:
+                try:
+                    done = cut(catalog, found.id, Text(text=kind.template, base=row.edit), None)
+                except HandlerError as exc:
+                    if exc.code != "DRAFT_STALE":  # else someone wrote in it just now: it stays
+                        raise
         dispatch = documents.context.dispatch
         dispatch("artifacts.update", id=found.id, kind=kind.name)
         stage = kind.field(STAGE)
