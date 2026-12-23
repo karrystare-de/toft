@@ -32,8 +32,8 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
-const NAMES = ['text', 'type', 'kind', 'tags', 'level', 'stage', 'since', 'sort'] as const
-const { filters, pick, one, typing } = useFilters(NAMES)
+const NARROW = ['type', 'kind', 'tags', 'level', 'stage', 'since'] as const
+const { filters, pick, one, typing } = useFilters([...NARROW, 'sort'] as const, ['text'])
 const text = typing('text')
 const [type, kind, ofLevel, stage, since, sort] = [one('type'), one('kind'), one('level'), one('stage'), one('since'), one('sort')]
 const textBox = useTemplateRef('textBox')
@@ -43,7 +43,7 @@ onMounted(() => { if (!filters.value.text) textBox.value?.focus() })
 const only = computed(() => onlyOperations(filters.value.text))
 const looked = computed(() => lookedFor(filters.value.text))
 const words = computed(() => wordsOf(looked.value))
-const filtered = computed(() => NAMES.some((filter) => filter !== 'text' && filter !== 'sort' && filters.value[filter]))
+const filtered = computed(() => NARROW.some((filter) => filters.value[filter]))
 const clear = () => void pick({ type: '', kind: '', tags: '', level: '', stage: '', since: '' })
 
 const MOST = 200 // results on the page
@@ -145,7 +145,7 @@ const under = (hit: Hit) => {
     </div>
     <label class="field big">
       <ShapeIcon shape="search" />
-      <input ref="textBox" v-model="text" type="search" aria-label="Search everything" maxlength="500" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Search artifacts by name, description or tag; start with > for operations only">
+      <input ref="textBox" v-model="text" type="search" aria-label="Search everything" maxlength="500" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="Search names, descriptions, tags and the text of documents; start with > for operations only">
       <KeyHint keys="Alt+Q" />
     </label>
     <div class="muted small" role="status">{{ said }}</div>
@@ -177,12 +177,12 @@ const under = (hit: Hit) => {
             <div v-if="under(hit).length" class="snippet"><MarkedText :pieces="under(hit)" /></div>
           </article>
           <EmptyState v-if="!waiting && !failure && !results.length" :title="filtered && all.artifacts.length ? 'Nothing matches with these filters' : `Nothing at ${name} contains “${visible(looked)}”`">
-            <span>{{ filtered && all.artifacts.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, or another level.' }}</span>
+            <span>{{ filtered && all.artifacts.length ? 'Clear them to see what matches without.' : 'Try part of a name, a tag, a word of a document, or another level.' }}</span>
           </EmptyState>
           <p v-if="found.more && !waiting" class="muted">The best {{ results.length }} are shown: another word, or a filter, narrows them.</p>
         </template>
         <EmptyState v-else title="Search what this level keeps">
-          <span>Names, descriptions and tags are searched, by the start of a word or any part of a name. Every operation is beside it: pick one to open its form.</span>
+          <span>Names, descriptions, tags and the text of documents are searched, by the start of a word or any part of a name. Every operation is beside it: pick one to open its form.</span>
         </EmptyState>
       </div>
       <aside class="card commands" aria-label="Operations">

@@ -1,22 +1,13 @@
 <script setup lang="ts">
 // What a document links to and what links to it: those of its artifact.
-import { nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { get, inLevel } from '../../api'
+import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import type { Change } from '../../changes'
 import KeyButton from '../../components/KeyButton.vue'
-import { usePoll } from '../../poll'
 import LinksCard from '../artifacts/LinksCard.vue'
 import type { ArtifactPage } from '../artifacts/shapes'
 import { useWords } from '../artifacts/words'
 
-const props = defineProps<{ level: string; id: string; fixed: string | null; change: Change; changes: number }>()
-const page = shallowRef<ArtifactPage | null>(null)
-usePoll<ArtifactPage>({
-  ask: (signal) => get(inLevel(props.level, 'artifacts', props.id), {}, signal),
-  got: (answer) => { page.value = answer },
-  every: () => 30_000,
-  key: () => props.changes,
-})
+const props = defineProps<{ level: string; page: ArtifactPage | null; fixed: string | null; change: Change }>()
 const words = useWords(props.level)
 const adding = ref(false)
 const addButton = useTemplateRef('addButton')

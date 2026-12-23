@@ -17,7 +17,7 @@ import { visible } from '../../text'
 import { ago, wholeMoment } from '../../time'
 import CallBox from '../search/CallBox.vue'
 import { useLook } from './doctor'
-import { addressOf, answers, choicesOf, countAgain, FILTERS, oldestOf, ownerOf, touch, useScopes, whyFixed } from './scopes'
+import { addressOf, answers, choicesOf, countAgain, oldestOf, ownerOf, PICKED, touch, useScopes, whyFixed } from './scopes'
 import ScopeSize from './ScopeSize.vue'
 import ScopeTags from './ScopeTags.vue'
 import SizesNote from './SizesNote.vue'
@@ -29,7 +29,7 @@ const storage = useScopes(props.level)
 const doctor = useLook(props.level)
 const { found, failure } = storage
 
-const { filters, filtered, clear, one, typing } = useFilters(FILTERS)
+const { filters, filtered, clear, one, typing } = useFilters(PICKED, ['text'])
 const FACETS = [['kind', 'Kind', 'Alt+K'], ['status', 'Status', 'Alt+U'], ['classification', 'Classification', 'Alt+C']] as const
 const chosen = Object.fromEntries(FACETS.map(([filter]) => [filter, one(filter)]))
 const text = typing('text')

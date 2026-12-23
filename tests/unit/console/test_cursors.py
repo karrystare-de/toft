@@ -281,12 +281,13 @@ def test_it_closes_before_the_runtime_would_close_it(hold):
     """However short the time is that a runtime gives a cursor: its page is told how long it was."""
     source = Source([1], [2])
     source.cursor_idle_s = 0.2
-    held = hold(source, tick_s=0.01)
+    # the wall's clock stands still: the time is measured by the one that is looked at here
+    held = hold(source, wall=lambda: 1_000.0, tick_s=0.01)
+    started = time.monotonic()
     id_ = held.start()
-    opened = time.monotonic()
     now = held.when(id_, "ended")
     assert (now["how"], now["error"]) == ("idle", None) and 0 < now["idle_s"] < 0.2
-    assert time.monotonic() - opened >= now["idle_s"]
+    assert time.monotonic() - started >= now["idle_s"]
 
 
 def test_one_that_its_runtime_closed_first_ended_as_well_as_any(hold):

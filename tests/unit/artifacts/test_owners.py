@@ -186,6 +186,21 @@ def test_a_rename_that_expects_a_name_changes_no_artifact_that_has_another(s):
     err(as_(s, "other", "artifacts.rename", id=a, name="q5", expected="q3"), "NOT_OWNER")
 
 
+def test_a_rename_that_makes_it_active_does_both_or_neither(s):
+    a, b = reg(s, "q3"), reg(s, "q4")
+    ok(s.dispatch("artifacts.set_stage", id=a, stage="building"))
+    ok(as_(s, "maker", "artifacts.set_status", id=a, status="archived", because="gone"))
+    before = ok(s.dispatch("artifacts.get", id=a))
+    e = err(as_(s, "maker", "artifacts.rename", id=a, name="Q4", active=True), "ARTIFACT_EXISTS")
+    assert b in e.hint
+    now = ok(s.dispatch("artifacts.get", id=a))
+    assert now == before and now["status"] == "archived"
+    ok(as_(s, "maker", "artifacts.rename", id=a, name="q5", active=True))
+    now = ok(s.dispatch("artifacts.get", id=a))
+    assert (now["name"], now["status"], now["stage"]) == ("q5", "active", "building")
+    assert now["archived_because"] is None
+
+
 def test_a_rename_looks_at_the_name_and_changes_it_under_one_lock(s, monkeypatch):
     """So of two renames at once from one name, the second finds the first's."""
     monkeypatch.setattr(core_catalog, "BUSY_TIMEOUT_MS", 50)

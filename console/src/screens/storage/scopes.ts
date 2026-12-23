@@ -47,8 +47,8 @@ const CLASSES = ['public', 'internal', 'confidential', 'restricted']
 export const UNSET = 'not set'
 export const classOf = ({ classification }: Pick<ScopeLine, 'classification'>): string => classification ?? UNSET
 
-export const FILTERS = ['text', 'kind', 'status', 'classification'] as const
-export type Filters = Record<(typeof FILTERS)[number], string>
+export const PICKED = ['kind', 'status', 'classification'] as const
+export type Filters = Record<'text' | (typeof PICKED)[number], string>
 
 /** Whether `scope` is one that `filters` ask for; `but` leaves one out, to count its choices. */
 export function answers(scope: ScopeLine, filters: Filters, but?: keyof Filters): boolean {

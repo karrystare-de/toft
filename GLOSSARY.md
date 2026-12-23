@@ -30,7 +30,8 @@ _Avoid_: database, registry, index
 **Search index**:
 The full-text index a catalog's search reads: of the artifacts' names, descriptions and tags
 in the artifacts catalog, of the lookups' names, descriptions, tags and values in the lookups
-catalog, and of each saved query's latest SQL in the query catalog. Each lives inside its
+catalog, of each saved query's latest SQL in the query catalog, and of each document's last version
+in the docs catalog. Each lives inside its
 catalog, changes in the same step as each row, and is rebuilt from the rows (the SQL's from its
 files) by the module's doctor whenever it is out of step or damaged; it is never a catalog of
 its own.
@@ -45,7 +46,7 @@ _Avoid_: asset, item, object, resource
 **Link**:
 A typed relationship from one artifact to another, such as implements, derived from or
 mentions. Types come from one fixed list. Writing `[[name]]` in text makes a mentions link,
-and toft adds the links it knows about itself.
+which stays when what it names is renamed, and toft adds the links it knows about itself.
 _Avoid_: relation, edge, reference (references is one link type)
 
 **Dispatcher**:

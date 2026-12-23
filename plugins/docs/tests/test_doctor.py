@@ -23,6 +23,12 @@ def sql(module: str, statement: str, *args: object, checks: bool = True) -> None
         con.commit()
 
 
+def without_text(id_: str, table: str = "documents", column: str = "id") -> None:
+    """Leave the document as one that never got its text: nor has the search index its words."""
+    sql("docs", f"DELETE FROM {table} WHERE {column} = ?", id_)
+    sql("docs", "INSERT INTO documents_search (documents_search) VALUES ('rebuild')")
+
+
 @pytest.fixture
 def later(monkeypatch) -> None:
     """The docs module's clock an hour on: what stopped halfway did not just start."""
@@ -54,7 +60,7 @@ def test_a_healthy_level_has_nothing_out_of_step(s, personal):
 
 def test_a_document_with_no_text_is_listed_with_a_warning_and_gets_its_template(s, later):
     id_ = new(s, "Half", kind="decision")
-    sql("docs", "DELETE FROM documents WHERE id = ?", id_)
+    without_text(id_)
     result = s.dispatch("docs.list")
     assert [w.code for w in result.warnings] == ["DOCUMENT_UNFINISHED"]
     assert [(d["title"], d["version"]) for d in result.report["documents"]] == [("Half", None)]
@@ -69,7 +75,7 @@ def test_a_document_with_no_text_is_listed_with_a_warning_and_gets_its_template(
 def test_a_document_another_process_is_making_is_not_taken_for_a_half_made_one(s):
     """`doctor --repair` would give it a template, and its maker would find the title taken."""
     id_ = new(s, "Now")
-    sql("docs", "DELETE FROM documents WHERE id = ?", id_)
+    without_text(id_)
     assert codes(s.dispatch("docs.doctor", repair=True)) == []
     result = s.dispatch("docs.list")
     assert result.warnings == () and result.report["documents"][0]["version"] is None
@@ -77,7 +83,7 @@ def test_a_document_another_process_is_making_is_not_taken_for_a_half_made_one(s
 
 def test_a_document_with_no_text_is_finished_by_making_it_again(s):
     id_ = new(s, "Half")
-    sql("docs", "DELETE FROM documents WHERE id = ?", id_)
+    without_text(id_)
     made = ok(s.dispatch("docs.new", title="half", kind="idea", text="mine", tags=["a"],
                          description="d"))  # fmt: skip
     assert made["id"] == id_
@@ -90,7 +96,7 @@ def test_a_document_with_no_text_is_finished_by_making_it_again(s):
 
 def test_a_document_with_no_text_can_be_deleted(s):
     id_ = new(s, "Half")
-    sql("docs", "DELETE FROM documents WHERE id = ?", id_)
+    without_text(id_)
     assert "note" in ok(s.dispatch("docs.delete", doc="Half"))
     assert titles(s.dispatch("docs.list", status="all")) == []
 
@@ -159,7 +165,7 @@ def test_a_document_whose_versions_are_gone_is_one_with_no_text(s, later):
     id_ = new(s, "Half", kind="decision")
     other = new(s, "Whole")
     ok(s.dispatch("docs.draft", id=id_, text="typed", base=1))
-    sql("docs", "DELETE FROM versions WHERE document_id = ?", id_)
+    without_text(id_, "versions", "document_id")
     for operation in ("docs.show", "docs.versions", "docs.save", "docs.edit"):
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr("toft_docs.editing.at_terminal", lambda: True)

@@ -19,7 +19,7 @@ async function save(called: string): Promise<void> {
   if (!naming.value) return // the second of a double click
   close()
   let saved: Saved | undefined
-  if (!await attempt(async () => { saved = await props.keeper?.keepVersion(called || undefined) }) || !saved) return
+  if (!await attempt(async () => (saved = await props.keeper?.keepVersion(called || undefined))) || !saved) return
   const { version, name } = saved
   if (saved.new) tell(`Kept version ${version}${name ? ` “${name}”` : ''} (docs.save).`, { hint: 'Every version stays: Versions compares them, and brings one back.' })
   else tell(called ? `Version ${version} is called “${name}” now (docs.save).` : `Nothing changed since version ${version}.`)

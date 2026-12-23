@@ -2,7 +2,7 @@
 import type { ShallowRef } from 'vue'
 import { useDocumentChanges } from './changes'
 import type { Keeper } from './keeper'
-import { type Document, type Saved, titleOf } from './shapes'
+import { type Document, type Renamed, type Saved, titleOf } from './shapes'
 
 interface Page {
   level: () => string
@@ -28,7 +28,12 @@ export function useActs({ level, document, keeper, now }: Page) {
 
   async function rename(to: string): Promise<boolean> {
     const was = title()
-    return to === was || await change(id(), ['rename', { to }], () => ({ text: `“${was}” is called “${to}” now (docs.rename).`, back: ['rename', { to: was }] }))
+    // what can't be kept now stops no rename: it is sent with the new title in its links
+    const sent = () => first().catch(() => {})
+    return to === was || await change<Renamed>(id(), ['rename', { to }], ({ changed }) => ({
+      text: `“${was}” is called “${to}” now${changed ? `, in the text of ${changed} document${changed === 1 ? '' : 's'} too` : ''} (docs.rename).`,
+      back: ['rename', { to: was }],
+    }), { first: sent, rewrites: true })
   }
   const setKind = (kind: string) => change<{ was: string }>(
     id(), ['kind', { kind }],

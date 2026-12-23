@@ -11,13 +11,17 @@ own texts this is (`writer`, a name it gives itself, and `number`, higher each t
 - any other text must have been made from the current one, or be the same as it; else it is
   refused as DRAFT_STALE, and nothing changes. Someone else wrote meanwhile: a page shows both.
 
+One more change is no stranger's: a rename puts another name in the links of a text
+(`toft_docs.renaming`), whoever is writing in it. A text made before one gets the same names changed
+as it is written, and the answer has it as it is kept then (`text`).
+
 A cut takes the current text as it is when it is made, so a draft that arrives at the same moment is
 in that version or in the draft after it, whole."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any
 
@@ -25,8 +29,18 @@ from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.diff import text_diff
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.mentions import renames, reworded
 from toft_docs import clock
-from toft_docs.catalog import Current, DocsCatalog, DocumentRow, VersionRow, size
+from toft_docs.catalog import (
+    Current,
+    DocsCatalog,
+    DocumentRow,
+    Names,
+    Renaming,
+    VersionRow,
+    names_in,
+    size,
+)
 from toft_docs.documents import Document, trashed_error
 from toft_docs.params import invalid
 
@@ -39,7 +53,7 @@ VERSION = {  # what a line of `docs.versions`, and a save's report, say of a ver
     "added": int,
     "removed": int,
 }
-TRIES = 3  # times a cut counts the changed lines before it does so with the catalog locked
+TRIES = 3  # times a cut looks at its texts before it does so with the catalog locked
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -70,10 +84,12 @@ class Text:
 
 @dataclass(frozen=True)
 class Written:
-    """What a write did: whether the document has the text now, and its row after it."""
+    """What a write did: whether the document has the text now, its row after it, and the text
+    when it is another than the one given (a rename changed a name in it)."""
 
     kept: bool
     row: DocumentRow
+    text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -81,7 +97,8 @@ class Cut:
     """What a cut did: the version it kept, the document's last one after it (but for one kept
     aside, which is before that), whether it is a new one, the
     document's row, whether the text given was kept (None: none was given), the version an
-    unseen draft was kept as first, and the name the version had before."""
+    unseen draft was kept as first, the name the version had before, and the text when it is
+    another than the one given (`Written.text`)."""
 
     version: VersionRow
     new: bool
@@ -89,9 +106,23 @@ class Cut:
     kept: bool | None = None
     draft_kept_as: int | None = None
     was_named: str | None = None
+    text: str | None = None
 
 
-type Counted = Mapping[tuple[str, str], tuple[int, int]]  # lines added and removed, by both texts
+@dataclass(frozen=True)
+class Looked:
+    """What was read in the texts of a change before the catalog was locked, as a long one takes
+    seconds: the lines added and removed from one to the next, by both, and what the links of each
+    name."""
+
+    changed: Mapping[tuple[str, str], tuple[int, int]]
+    names: Mapping[str, Names]
+
+
+def look_at(steps: Iterable[tuple[str, str]]) -> Looked:
+    """`steps`: a text and the one that takes its place, for each version to be kept."""
+    made = {(a, b) for a, b in steps if a != b}
+    return Looked({both: _changed(*both) for both in made}, {b: names_in(b) for _, b in made})
 
 
 def checked_text(text: str, most: int) -> str:
@@ -160,10 +191,16 @@ def to_write(row: DocumentRow | None, id_: str) -> DocumentRow:
 def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
     """Make `new` the document's current text, by the rules above. Run it in a transaction."""
     now = holding(cat, id_)
-    row, same = now.row, new.text == now.text
+    row, given = now.row, new.text
     mine = new.follows(row)
     if new.late(row):
-        return Written(same, row)
+        return Written(new.text == now.text, row)
+    if new.base is not None and new.base < row.edit:
+        since = cat.renamed_since(id_, new.base)
+        if mine or new.base + len(since) == row.edit:  # nothing else happened to it since
+            for one in since:
+                new = replace(new, text=reworded(new.text, one.targets), base=row.edit)
+    same = new.text == now.text
     if not (mine or same or new.unconditional or new.base == row.edit):
         raise HandlerError(
             ErrorCategory.CONFLICT,
@@ -181,7 +218,7 @@ def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
         else:
             cat.put_draft(id_, new.text, stamp(clock.now()))
         cat.written(id_, row.edit + 1, new.writer, new.number)
-    return Written(True, found(cat, id_))
+    return Written(True, found(cat, id_), new.text if new.text != given else None)
 
 
 def draft(cat: DocsCatalog, id_: str, new: Text) -> Written:
@@ -198,7 +235,7 @@ def cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None) -> Cut:
             return before, now.text
         return (before, now.text, new.text) if new.unconditional else (before, new.text)
 
-    return _counting(cat, id_, texts, lambda counted: _cut(cat, id_, new, name, counted))
+    return _looking(cat, id_, texts, lambda looked: _cut(cat, id_, new, name, looked))
 
 
 def aside(cat: DocsCatalog, id_: str, text: str, name: str | None) -> Cut:
@@ -208,30 +245,52 @@ def aside(cat: DocsCatalog, id_: str, text: str, name: str | None) -> Cut:
     def texts(before: str, now: Current) -> Iterable[str]:
         return before, now.text, text, now.text
 
-    return _counting(cat, id_, texts, lambda counted: _aside(cat, id_, text, name, counted))
+    return _looking(cat, id_, texts, lambda looked: _aside(cat, id_, text, name, looked))
 
 
-def _counting(
+def renamed(cat: DocsCatalog, one: Renaming) -> int | None:
+    """Change the names in the text `one` was looked at in (its `was_edit`), and keep it as a
+    version: the renaming is done then. Whoever writes in it goes on. How many links were changed;
+    None, and nothing is, when the text was written since."""
+    id_ = one.document_id
+    now = holding(cat, id_)
+    row, before = now.row, cat.text(id_, now.row.latest)
+    assert before is not None  # a document has its versions
+    text = reworded(now.text, one.targets)
+    looked = look_at([(before, text)])
+    links = renames(now.text, one.targets)
+    with cat.transaction():
+        if not cat.renamings("document_id = ? AND change = ? AND edit IS NULL", id_, one.change):
+            return 0  # someone else did it just now
+        again = found(cat, id_)
+        if (again.edit, again.latest) != (one.was_edit, row.latest):
+            return None
+        _add(cat, id_, text, None, looked)
+        cat.drop_draft(id_)
+        cat.written(id_, row.edit + 1, row.writer, row.number)
+        cat.renaming_is_done(one, row.edit + 1)
+    return links
+
+
+def _looking[Done](
     cat: DocsCatalog,
     id_: str,
     texts: Callable[[str, Current], Iterable[str]],
-    change: Callable[[Counted], Cut],
-) -> Cut:
-    """`change`, with the catalog locked. The lines that changed from each of its `texts` to the
-    next are counted before, as a long text takes seconds, and again when someone wrote
-    meanwhile."""
+    change: Callable[[Looked], Done],
+) -> Done:
+    """`change`, with the catalog locked. Its `texts`, each a version in place of the one before it,
+    are looked at before, and again when someone wrote meanwhile."""
     for tries in range(TRIES + 1):
         now = holding(cat, id_)
         row = now.row
         before = cat.text(id_, row.latest)
         assert before is not None  # a document has its versions
-        steps = pairwise(texts(before, now)) if tries < TRIES else ()
-        counted = {(a, b): _changed(a, b) for a, b in steps if a != b}
+        looked = look_at(pairwise(texts(before, now)) if tries < TRIES else ())
         with cat.transaction():
             again = found(cat, id_)
             if tries < TRIES and (again.edit, again.latest) != (row.edit, row.latest):
                 continue
-            return change(counted)
+            return change(looked)
     raise AssertionError("the last try always makes it")
 
 
@@ -240,28 +299,30 @@ def _changed(a: str, b: str) -> tuple[int, int]:
     return diff.added, diff.removed
 
 
-def _add(cat: DocsCatalog, id_: str, text: str, name: str | None, counted: Counted) -> bool:
+def _add(cat: DocsCatalog, id_: str, text: str, name: str | None, looked: Looked) -> bool:
     """Keep `text` as the last version, unless it is; whether it is a new one."""
     row = found(cat, id_)
     last = cat.text(id_, row.latest)
     assert last is not None  # a document has its versions
     if text == last:
         return False
-    changed = counted.get((last, text)) or _changed(last, text)
-    cat.add_version(id_, row.latest + 1, text, stamp(clock.now()), name, changed)
+    changed = looked.changed.get((last, text)) or _changed(last, text)
+    names = looked.names.get(text) or names_in(text)
+    at = stamp(clock.now())
+    cat.add_version(id_, row.latest + 1, text, at, name, changed=changed, names=names)
     return True
 
 
-def _aside(cat: DocsCatalog, id_: str, text: str, name: str | None, counted: Counted) -> Cut:
+def _aside(cat: DocsCatalog, id_: str, text: str, name: str | None, looked: Looked) -> Cut:
     """`aside`, with the catalog locked."""
     now = holding(cat, id_)
     latest = now.row.latest
     before = cat.version(id_, latest - 1)
     is_there = before is not None and before.name == name and cat.text(id_, latest - 1) == text
     if new := not (text == now.text or (is_there and now.row.draft_at is None)):
-        _add(cat, id_, now.text, None, counted)  # a draft: it stays the text, as a version
-        _add(cat, id_, text, name, counted)
-        _add(cat, id_, now.text, None, counted)
+        _add(cat, id_, now.text, None, looked)  # a draft: it stays the text, as a version
+        _add(cat, id_, text, name, looked)
+        _add(cat, id_, now.text, None, looked)
         cat.drop_draft(id_)
     row = found(cat, id_)
     version = cat.version(id_, row.latest - (text != now.text))
@@ -269,16 +330,16 @@ def _aside(cat: DocsCatalog, id_: str, text: str, name: str | None, counted: Cou
     return Cut(version, new, row)
 
 
-def _cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None, counted: Counted) -> Cut:
+def _cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None, looked: Looked) -> Cut:
     """`cut`, with the catalog locked."""
-    kept: bool | None = None
+    wrote: Written | None = None
     draft_kept_as = None
     if new is not None:
         now = holding(cat, id_)
-        if new.unconditional and new.text != now.text and _add(cat, id_, now.text, None, counted):
+        if new.unconditional and new.text != now.text and _add(cat, id_, now.text, None, looked):
             draft_kept_as = now.row.latest + 1  # nobody saw it: it is not lost
-        kept = write(cat, id_, new).kept
-    made = _add(cat, id_, holding(cat, id_).text, name, counted)
+        wrote = write(cat, id_, new)
+    made = _add(cat, id_, holding(cat, id_).text, name, looked)
     cat.drop_draft(id_)
     row = found(cat, id_)
     version = cat.version(id_, row.latest)
@@ -289,7 +350,9 @@ def _cut(cat: DocsCatalog, id_: str, new: Text | None, name: str | None, counted
         cat.name_version(id_, row.latest, name)
         version = cat.version(id_, row.latest)
         assert version is not None
-    return Cut(version, made, row, kept, draft_kept_as, was)
+    if wrote is None:
+        return Cut(version, made, row, None, draft_kept_as, was)
+    return Cut(version, made, row, wrote.kept, draft_kept_as, was, wrote.text)
 
 
 # -- what a report says of it ------------------------------------------------------------------
@@ -325,4 +388,6 @@ def saved(found: Document, done: Cut) -> dict[str, Any]:
         report["draft_kept_as"] = done.draft_kept_as
     if done.was_named is not None:
         report["was_named"] = done.was_named
+    if done.text is not None:
+        report["text"] = done.text
     return report
