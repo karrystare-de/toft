@@ -78,14 +78,16 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 - **A title** names a document in any case. Two active documents never share one
   (`DOCUMENT_EXISTS`); an archived one may have the title of an active one, which the title then
   names, so give the other's id. A title is one line of 1-200 characters and starts with neither
-  `@` nor `personal:`. An unknown one is `DOCUMENT_NOT_FOUND`, with the closest title. Titles
-  complete on Tab, and `@last` is the document made or changed last.
+  `@` nor `personal:`. An unknown one is `DOCUMENT_NOT_FOUND`, with the closest title, from a
+  tenant also when only personal has it (`Did you mean personal:Plan?`). Titles complete on Tab,
+  and `@last` is the document made or changed last.
 - **Kinds.** A document is a note until it is given another kind, at `new` or with `set-kind`.
   `toft docs kinds` lists them, with the sections a new one starts with. A `set-kind` leaves the
   text alone, unless it is still the old kind's template: then it becomes the new one's. A
   decision has a `status`, an idea and a design a `stage` (the artifact's own, so
   `artifacts.set_stage` changes it too). A field's value stays while the document is another
-  kind, and is there again when it comes back.
+  kind, and is there again when it comes back. An archived document can be given another kind and
+  stays archived; its new kind's first stage is set when `unarchive` shows it again.
 - **The text is kept exactly:** line ends, blanks at the end of a line, tabs, control characters,
   no last newline. It is at most 10,000,000 bytes of UTF-8 (`TEXT_TOO_LARGE`; more with
   `toft.init(docs=DocsConfig(max_text_bytes=20_000_000))`). Only half of an emoji is refused: no
@@ -102,7 +104,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   `base`: when someone else wrote since, its text is refused (`DRAFT_STALE`) and nothing changes.
   A caller that sends many texts without waiting, as a page does, also gives a `writer` (a name of
   its own, new each time it opens) and a `number`, one higher for each text: its next text then
-  follows its last, and one that comes late is dropped (`kept` is false in the report).
+  follows its last. One that comes late, with a number that is not higher, changes nothing: the
+  report says `kept: false`, and the warning `TEXT_NOT_KEPT` says so too. Two pages that share a
+  `writer` are one to toft, so their texts do replace each other.
   A `save` with a text and neither, as you type it, always goes through; a draft that it would
   replace is kept as a version of its own first (`draft_kept_as`).
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
@@ -122,13 +126,17 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   the text is one that can't be the draft.
 - **`docs.add`** makes a document of a copy of a file; its title is the file's name without the
   ending, unless `--title` gives one. With `--mode move` the file is deleted, once its text was
-  read back from the catalog and the file still held the same bytes; else it stays, and the call is
-  partial with `ORIGINAL_KEPT`. A link is read, and never moved (`MOVE_SOURCE_HAS_LINKS`).
+  read back from the catalog. It is first moved aside in its folder and compared, so a text that
+  another program saves there meanwhile is never deleted: a file with other bytes goes back to its
+  name, and the call is partial with `ORIGINAL_KEPT`. Not covered: on Linux and macOS, a program
+  that keeps the file open and writes to it in the moment after that. A link is read, and never
+  moved (`MOVE_SOURCE_HAS_LINKS`).
 - **Trash and archive.** `delete` puts a document in the trash for 30 times 24 hours, with its
   versions, its draft and its links; its title is free meanwhile. `restore` brings it back, and
   under another title with `--as` when the title was taken. After that `restore` is
   `RESTORE_TOO_LATE`; the text can be read until `toft docs gc` deletes it for good, from the
-  file too. Nothing runs `docs gc` for you yet: `toft doctor` says in a note how many wait for it.
+  file too, an hour later at the earliest, so it never overtakes a restore. No search finds a
+  document in the trash (`toft artifacts search`, the console's Ctrl+K). Nothing runs `docs gc` for you yet: `toft doctor` says in a note how many wait for it.
   `archive` only hides a document; `unarchive` shows it again.
 - **What `toft artifacts` does to a document.** Tags, links, the description, the stage, the review
   date and `superseded` are yours to change there. A document in the trash is archived there, and
@@ -147,20 +155,40 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   in `library/unsaved/` when no document could take it, and in whatever your editor keeps (a swap
   file, a history).
 - **How big.** A list reads the artifacts and a page of rows, never a text. Each version is a whole
-  text, so a long document saved often is what makes the catalog grow. Measured on Windows with
-  10,000 documents of 20 versions each (4 KB a text, a catalog of 1.05 GB): a list 32 ms, one
-  document 10 ms, a draft 14 ms, a new version 97 ms, two versions compared 7 ms. With a text of
-  10 MB: a draft 0.07 s, a new version 0.5 s (1.7 s when each line moved).
+  text, so a long document saved often is what makes the catalog grow: 20 saves of a text of 10 MB,
+  one line changed in each, took it from 30 to 228 MB. `gc` does not make the file smaller; what a
+  deleted document took is used again for the next ones.
+
+  How long a call takes hardly depends on how many documents there are: a level of 20 is about as
+  fast as one of 10,000. Measured on one Windows 11 desktop with 10,000 documents and texts of
+  about 4 KB: first with little else running (20 versions of each document, a catalog of 1.05 GB),
+  then while test runs kept every core busy.
+
+  | Call | Quiet | Busy |
+  |---|---|---|
+  | `docs.list` | 32 ms | 82 ms |
+  | `docs.show` | 10 ms | 45 ms |
+  | `docs.draft` | 14 ms | 53 ms |
+  | `docs.save`, a new version | 97 ms | 381 ms |
+  | `docs.diff` | 7 ms | 50 ms |
+
+  A text of 10 MB took 0.07 s to draft and 0.5 s to save when it was quiet. When every line of it
+  moved, a save took 1.7 s, and 10 s on the busy machine: it counts the lines that differ.
 - **Doctor.** `toft docs doctor` (and `toft doctor`, which runs it) lists what is out of step
   between a level's documents and their artifacts, each with its fix, and `--repair` fixes it:
-  - `DOCUMENT_UNFINISHED`: making a document stopped halfway, so it has no text. Repair gives it
+  - `DOCUMENT_UNFINISHED`: a document has no text, as making it stopped halfway. Repair gives it
     its kind's template; `docs new` with its title gives it the text you want;
+  - `DOCUMENT_DAMAGED`: a document's row holds what toft can't read (another program wrote it, or
+    the disk did): its kind's fields, or since when it is in the trash. Lists go on without them,
+    and `gc` leaves it. Repair gives it its kind's first values, and 30 days from now in
+    the trash;
   - `DOCUMENT_UNREGISTERED`: a text's artifact is gone, and its title with it. Repair lists it
     again as `Recovered document ID`;
   - `DOCUMENT_TRASH_STALE`: a document in the trash is still listed as an artifact. Repair takes
     it out;
   - `DOCUMENT_TEXT_UNSAVED`: a text from `docs edit` that its document could not take is in a file.
     Open it, and delete it when you have what you need;
-  - `CATALOG_OUTDATED`: from a tenant, personal's catalog is older than this toft.
+  - from a tenant, why personal's documents can't be read (`CATALOG_OUTDATED`: its catalog is older
+    than this toft).
 - New in toft: debox had no documents.
 <!-- notes: end -->
