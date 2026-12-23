@@ -97,6 +97,7 @@ def test_the_refusal_says_what_was_named_and_why():
         ("con", "con-1"),
         ("con.txt", "con-1.txt"),  # not con.txt-1: Windows reads that as con too
         ("data.", "data"),
+        ("Gämma", "gamma"),
         ("con.", "con-1"),
         ("x" * 99 + ".y", "x" * 99),  # cut to 100, then the dot it ends in
     ],

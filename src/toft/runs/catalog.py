@@ -435,8 +435,8 @@ class RunHistory:
                 if log is None and worker_log is not None and not _log_known(cat, run_id):
                     log = worker_log
                 pruned = self._update(cat, *ended, log, moment)
-            if pruned:  # the WAL still holds the pruned text: fold it in, empty it
-                cat.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            if pruned:
+                cat.empty_log()
 
     def _update(
         self,

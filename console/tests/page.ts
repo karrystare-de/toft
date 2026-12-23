@@ -44,6 +44,8 @@ const NOTHING: Record<string, object> = {
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
   '/search': { artifacts: [], more: false },
   '/search/matches': { artifacts: 0, more: false },
+  '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
+  '/api/tenants': { tenants: [] },
 }
 
 let app: VueApp | undefined

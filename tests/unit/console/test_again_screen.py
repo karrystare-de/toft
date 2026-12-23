@@ -16,10 +16,10 @@ from toft import modules
 from toft.console import run_script
 from toft.core.tenant import toft_home
 from toft.session import Session, TenantCommands
-from toft.testing import run_cli
+from toft.testing import make_tenants, run_cli
 
 from ..runs.shop import SEEN, SHOP
-from .conftest import Browser, make_tenants, over_own_sessions
+from .conftest import Browser, over_own_sessions
 from .test_commands import ended
 
 ACME = "/api/levels/acme/"
