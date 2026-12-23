@@ -3943,7 +3943,10 @@ docs.
   Windows than on Linux, and their text holds paths and values. So each reader (a fetch by name,
   a query's view, `stats`, `check`, `reconcile`, a contract, a merge) looks for the files its
   version names before it reads one: the name and the size of each, and that none is outside the
-  table's folder (45 ms for 1,000 files). A read that fails all the same opens the files to see
+  table's folder, by its path in the log or behind a link (45 ms for 1,000 files). A path's place
+  is worked out as deltalake does it: a table that deltalake reads whole is never refused for its
+  names (it keeps the `:` of a partition column's name in the log, and escapes it on Windows'
+  disk). A read that fails all the same opens the files to see
   why. Each cause is `TABLE_UNREADABLE` with a message, a category and a hint of its own: missing,
   another size than the log says, unreadable (`EXTERNAL`), held open by another program
   (`RESOURCE`), not to be read by you (`PERMISSION`). The error counts files and names none, as a

@@ -14,16 +14,16 @@ from __future__ import annotations
 import os
 import re
 import stat
+import sys
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
-from pathlib import PureWindowsPath
 from typing import Any
 from urllib.parse import unquote
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.paths import held_open
-from toft.core.scoped_paths import ReadOnlyPath
+from toft.core.scoped_paths import ReadOnlyPath, ScopedPath
 from toft_dataset.refs import DELTA_LOG, MAKE_READABLE, Located, is_there, log_denied
 
 UNREADABLE = "TABLE_UNREADABLE"
@@ -31,7 +31,11 @@ _OLDER = (
     "Without one, an older version may still be whole: toft dataset history {name} lists them, "
     "and toft dataset fetch-all {name}@N reads one."
 )
-_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")  # how one begins; a log writes a name's `:` as %3A
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")  # how one begins, and `order:id=1/part-0.parquet`
+_WINDOWS = sys.platform == "win32"
+_LINK = (
+    0x20000000  # the bit of Windows' reparse tag that says it leads elsewhere: a link, a junction
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,13 @@ class _Fault:
     hint: str
 
 
+_LINKED = _Fault(
+    ErrorCategory.EXTERNAL,
+    "is behind a link that leads out of the table's folder",
+    "are behind a link that leads out of the table's folder",
+    "A folder of the table was replaced by a link. toft reads and writes nothing outside the "
+    "table's own folder: put the folder itself back in the link's place.",
+)
 _MISSING = _Fault(
     ErrorCategory.EXTERNAL,
     "is missing",
@@ -78,7 +89,7 @@ _DENIED = _Fault(
     "can't be opened: you may not read them",
     MAKE_READABLE,
 )
-_WORST_FIRST = (_MISSING, _RESIZED, _DAMAGED, _LOCKED, _DENIED)
+_WORST_FIRST = (_LINKED, _MISSING, _RESIZED, _DAMAGED, _LOCKED, _DENIED)
 
 
 def refuse_lost_files(found: Located, table: Any) -> None:
@@ -88,23 +99,46 @@ def refuse_lost_files(found: Located, table: Any) -> None:
     table whose files are gone would pass.
 
     A log that names a file outside the table's folder is refused before any is looked at:
-    Arrow follows a `..`, and deltalake one before a backslash on Windows, and in a merge a
-    `file:` URL too."""
+    Arrow follows a `..`, and deltalake one before a backslash on Windows, and in a merge a root
+    too. So is a file behind a link that leads out of it."""
     files = _files(found, table)
-    outside = sum(1 for path, _, _ in files if _leads_out(path))
+    outside = sum(1 for _, name, _ in files if name is None)
     if outside:
-        name = found.ref.name
-        raise HandlerError(
-            ErrorCategory.EXTERNAL,
-            UNREADABLE,
-            f"the log of {name} (version {table.version()}) names {outside} data "
-            f"{'file' if outside == 1 else 'files'} outside the table's folder",
-            "The log was changed outside toft: put the table back from a backup, or read a "
-            f"version from before that (toft dataset history {name}).",
-        )
-    faults = Counter(filter(None, (_seen(file, size) for _, file, size in files)))
+        raise _outside(found, table, outside)
+    folder = _Folder(found.path)
+    seen = [(path, folder.seen(name, size)) for path, name, size in files if name is not None]
+    faults = Counter(fault for _, fault in seen if fault is not None)
+    if faults[_MISSING] and (away := [p for p, f in seen if f is _MISSING and _like_a_place(p)]):
+        raise _outside(found, table, len(away))
     if faults:
         raise _worst(found, table, faults)
+
+
+def refuse_unmergeable(found: Located, table: Any) -> None:
+    """TABLE_NOT_WRITTEN for a merge into a table whose files' paths begin like URLs, as those
+    partitioned by a column `order:id` do: deltalake's merge takes them for such, and fails, or
+    looks for a `file:` one outside the table's folder."""
+    if any(_URL.match(path) for path, _, _ in _files(found, table)):
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "TABLE_NOT_WRITTEN",
+            f"no row can be merged into {found.ref.name}: there is a `:` in the name of its "
+            "partition column",
+            "deltalake takes the paths of its files for URLs then, in a merge only. Append the "
+            "rows or overwrite the table, or make it again with another name for that column.",
+        )
+
+
+def _outside(found: Located, table: Any, count: int) -> HandlerError:
+    name = found.ref.name
+    return HandlerError(
+        ErrorCategory.EXTERNAL,
+        UNREADABLE,
+        f"the log of {name} (version {table.version()}) names {count} data "
+        f"{'file' if count == 1 else 'files'} outside the table's folder",
+        "The log was changed outside toft: put the table back from a backup, or read a "
+        f"version from before that (toft dataset history {name}).",
+    )
 
 
 def why_unread(found: Located, table: Any, exc: BaseException) -> HandlerError:
@@ -123,7 +157,9 @@ def why_unread(found: Located, table: Any, exc: BaseException) -> HandlerError:
         refuse_lost_files(found, table)
     except HandlerError as known:
         return known
-    faults = Counter(filter(None, (_opened(file) for _, file, _ in _files(found, table))))
+    root = found.path.os_path_to_read()
+    names = (name for _, name, _ in _files(found, table) if name is not None)
+    faults = Counter(filter(None, (_opened(root / name) for name in names)))
     if faults:
         return _worst(found, table, faults, kind)
     version = f"{name} (version {table.version()})"
@@ -194,40 +230,87 @@ def _worst(
     )
 
 
-def _files(found: Located, table: Any) -> list[tuple[str, ReadOnlyPath, int | None]]:
-    """Each data file of the opened version: its path as the log has it, where that is, and its
-    size by the log."""
+def _files(found: Located, table: Any) -> list[tuple[str, str | None, int | None]]:
+    """Each data file of the opened version: its path as the log has it, its name in the table's
+    folder (None: it is outside), and its size by the log."""
     adds = table.get_add_actions(flatten=True)
     paths, sizes = (adds.column(name).to_pylist() for name in ("path", "size_bytes"))
-    root = found.path.os_path_to_read()
-    # a folder's name escapes its partition's value, and the log every path, once more
-    return [(path, root / unquote(path), size) for path, size in zip(paths, sizes, strict=True)]
+    return [(path, _name(path), size) for path, size in zip(paths, sizes, strict=True)]
 
 
-def _leads_out(path: str) -> bool:
-    """Whether a path of the log is more than a name inside the table's folder: a URL, a whole
-    path, or one with a `..`. Windows takes a backslash too."""
+def _name(path: str) -> str | None:
+    """Where in the table's folder deltalake reads a path of the log; None for one outside it. A
+    folder's name escapes its partition's value, and the log every path once more, all but the
+    `:` in a column's name: Windows takes none in a file's, so there deltalake escapes it on the
+    disk. It writes no path that begins at a root, which its merge follows."""
+    if path.startswith(("/", "\\")):
+        return None
     name = unquote(path)
-    return bool(
-        _URL.match(path)
-        or name.startswith(("/", "\\"))
-        or os.path.splitdrive(name)[0]
-        or (".." in name and ".." in PureWindowsPath(name).parts)
-    )
+    if _WINDOWS:
+        name = name.replace("\\", "/").replace(":", "%3A")
+    if name.startswith("/") or "//" in name or ".." in name:
+        parts = [part for part in name.split("/") if part]
+        return None if ".." in parts else "/".join(parts)
+    return name
 
 
-def _seen(file: ReadOnlyPath, size: int | None) -> _Fault | None:
-    """What is wrong with a data file by its folder's word. One that has grown is refused with
-    one cut short: which of its bytes are read is not the same on every system."""
+def _like_a_place(path: str) -> bool:
+    """Whether a path of the log, whose file is not in the table's folder, is one of another
+    place: a URL, a drive's, or one with a `..` as another system writes it. The name of a
+    partition's folder (`order:id=1`) is none."""
+    names = re.split(r"[/\\]", unquote(path))
+    return names[0] == "" or ".." in names or (bool(_URL.match(names[0])) and "=" not in names[0])
+
+
+class _Folder:
+    """The table's folder, and what a look at a file in it tells."""
+
+    def __init__(self, path: ScopedPath) -> None:
+        self._root = path.os_path_to_read()
+        self._out = {"": False}  # which of its folders are behind a link that leads out of it
+        self._plain = not _holds_a_link(path)
+
+    def seen(self, name: str, size: int | None) -> _Fault | None:
+        """What is wrong with a data file by its folder's word. One that has grown is refused
+        with one cut short: which of its bytes are read is not the same on every system."""
+        file = self._root / name
+        try:
+            there = file.lstat()
+            if self._is_out(name.rpartition("/")[0]) or self._leads_out(file, there):
+                return _LINKED
+            if stat.S_ISLNK(there.st_mode):
+                there = file.stat()
+        except (FileNotFoundError, NotADirectoryError, ValueError):  # ValueError: a null in it
+            return _MISSING
+        except OSError as exc:
+            return _refused(exc)
+        if not stat.S_ISREG(there.st_mode):  # a folder at its name
+            return _MISSING
+        return _RESIZED if size is not None and there.st_size != size else None
+
+    def _is_out(self, name: str) -> bool:
+        if name not in self._out:
+            above, folder = name.rpartition("/")[0], self._root / name
+            linked = bool(above) or not self._plain  # a listing told it of the first ones
+            self._out[name] = self._is_out(above) or (
+                linked and self._leads_out(folder, folder.lstat())
+            )
+        return self._out[name]
+
+    def _leads_out(self, path: ReadOnlyPath, itself: os.stat_result) -> bool:
+        """Whether `path`, whose own `lstat` this is, is a link to a place outside the table."""
+        if not stat.S_ISLNK(itself.st_mode) and not getattr(itself, "st_reparse_tag", 0) & _LINK:
+            return False
+        return not path.resolve().is_relative_to(self._root.resolve())
+
+
+def _holds_a_link(folder: ScopedPath) -> bool:
+    """Whether the folder holds a link, or may: one can be a folder to go through, not to list."""
     try:
-        there = file.stat()
-    except (FileNotFoundError, NotADirectoryError, ValueError):  # ValueError: a null in its name
-        return _MISSING
-    except OSError as exc:
-        return _refused(exc)
-    if not stat.S_ISREG(there.st_mode):  # a folder at its name
-        return _MISSING
-    return _RESIZED if size is not None and there.st_size != size else None
+        with os.scandir(folder.os_path_to_read()) as entries:
+            return any(entry.is_symlink() or entry.is_junction() for entry in entries)
+    except OSError:
+        return True
 
 
 def _opened(file: ReadOnlyPath) -> _Fault | None:

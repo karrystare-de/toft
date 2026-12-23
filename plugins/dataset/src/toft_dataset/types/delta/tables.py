@@ -498,6 +498,7 @@ def fit_for_write(
     named = key_columns(found.ref.name, keys, schema, current)
     if mode == "merge":  # it reads the table's files, and an append none
         damage.refuse_lost_files(found, table)
+        damage.refuse_unmergeable(found, table)
     fit = _fit(found, table, schema, current)  # TYPE_NOT_IN_DELTA before SCHEMA_MISMATCH
     require_append_fits(found, current, schema)
     # nothing to remove afterwards: the call's scratch folder goes with the call

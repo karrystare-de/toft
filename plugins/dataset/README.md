@@ -173,6 +173,7 @@ how many files, and never which: a file's name can hold a value of the table.
 | `... is held open by another program` (Windows) | `RESOURCE` | Close that program, and run it again |
 | `... can't be opened: you may not read it` | `PERMISSION` | Make the lake's files readable to you |
 | `the log of sales.orders ... names 1 data file outside the table's folder` | `EXTERNAL` | Put the table back from a backup |
+| `... is behind a link that leads out of the table's folder` | `EXTERNAL` | Put the folder itself back where the link is |
 | `the Delta log of sales.orders could not be read (DeltaError)`, or is held open, or may not be read | as above | The same for the files in `_delta_log` |
 
 ```sh
@@ -226,9 +227,11 @@ merge that was cut short is safe to run again.
   can't both add the same new row. What takes no lock can still come between (see "Writes that
   meet").
 - **A data file that is missing or damaged** refuses the merge (`TABLE_UNREADABLE`): its rows
-  would be lost, or added again. So does one the log names outside the table's folder, which is
-  neither read nor written. A dry run with no contract opens no file: it finds a missing one,
-  or one of another size.
+  would be lost, or added again. So does one the log names outside the table's folder, or one
+  behind a link that leads out of it: that file is neither read nor written. A dry run with no
+  contract opens no file: it finds a missing one, or one of another size.
+- **A partition column with a `:` in its name,** such as `order:id` (another tool's table), keeps
+  deltalake from merging: `TABLE_NOT_WRITTEN` says so. Reads, appends and overwrites go on.
 - **Memory.** toft sets no limit: a merge that needs more memory than there is can end the
   process it runs in (the table stays as it was). Every row of a file that may hold a match can
   be in memory at once, and so can every new row, the wide columns too. So have this much free,
