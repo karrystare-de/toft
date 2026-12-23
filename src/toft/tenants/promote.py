@@ -19,6 +19,7 @@ same call again never makes a second copy."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from collections import Counter
@@ -45,7 +46,16 @@ from toft.tenants.scan import (
     Text,
     cover,
 )
-from toft.tenants.written import KINDS, Kind, Named, NotACopy, Part, Thing, counted
+from toft.tenants.written import (
+    KINDS,
+    Kind,
+    Named,
+    NotACopy,
+    Part,
+    Thing,
+    counted,
+    linked_note,
+)
 
 MOST_TEXT = 30_000_000  # characters of one call: a minute or two of scanning
 _EVERY = 1_000_000  # artifacts.find's limit: more than a level has
@@ -266,7 +276,10 @@ class Promote:
     def _read(self, one: Copy) -> None:
         """The original; one that can't be read is a problem of its own, and stops no other."""
         try:
-            one.thing = one.kind.read(self.context, one.line)
+            thing = one.kind.read(self.context, one.line)
+            linked = linked_note(self.context, one.id)
+            notes = (*thing.notes, linked) if linked else thing.notes
+            one.thing = dataclasses.replace(thing, notes=notes)
         except NotACopy as exc:
             one.problem = f"It can't be read: {exc}"
         except HandlerError as exc:
@@ -541,7 +554,7 @@ def _refuse_too_much(going: list[Copy]) -> None:
 
 # -- what is said --------------------------------------------------------------------------------
 
-# types that hold data, or a run's: what no promote takes
+# types that hold data, a run's, or the plan of the work there: what no promote takes
 _SCOPES = frozenset({"scope", "lake", "project"})
 _DATA = {
     "scope": "folder of files",
@@ -554,6 +567,7 @@ _DATA = {
     "profile": "profile, which holds a login",
     "runtime": "runtime",
     "notebook": "notebook of a session",
+    "task": "task",
 }
 
 

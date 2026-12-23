@@ -894,9 +894,11 @@ Promote copies something the owner wrote from a tenant to personal.
   the call says which were made. As a name that personal has is refused, the same call again never
   makes a second copy.
 - **What stays behind** *(owner, ticket 93)*. What a query or pipeline names (a profile, a table,
-  another saved thing) is not copied with it: the dry run warns of each. A name that personal has
-  already is refused until the copy is given another. An archived tenant can still be promoted
-  from: promote changes personal and nothing in the tenant, so it is not `TENANT_ARCHIVED`
+  another saved thing) is not copied with it: the dry run warns of each. No link is copied either,
+  and a task never goes, by itself or with the document it is linked with: the dry run says how many
+  things of each type one is linked with *(call, ticket 95)*. A name that personal has already is
+  refused until the copy is given another. An archived tenant can still be promoted from: promote
+  changes personal and nothing in the tenant, so it is not `TENANT_ARCHIVED`
   (`changes_tenant = False`), and only its run is recorded there *(call, ticket 95)*.
 - **No trace of the tenant.** The copy is made through personal's own operations, with new
   ids, no links to tenant artifacts, and no tenant name in it. A project's files are copied

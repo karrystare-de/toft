@@ -15,8 +15,11 @@ import pytest
 
 from toft.cli.main import main
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.params import Params
 from toft.core.tenant import toft_home
+from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.session import Session
 from toft.storage import projects
 from toft.tenants import promote as promoting
@@ -172,6 +175,14 @@ def test_data_and_runs_are_refused_with_what_qualifies(s, item, says):
     assert "document:TITLE" in error.hint and "project:SCOPE" in error.hint
 
 
+def test_a_task_stays_and_is_refused_by_name(s):
+    id_ = ok(s.dispatch("work.create", title="Agree the columns")).report["id"]
+    for item in (id_, "Agree the columns", "task:Agree the columns", "task:no such one"):
+        error = failed(promote(s, item))
+        assert (error.code, "item 1 is a task:" in error.message) == ("NOT_PROMOTED", True), item
+        assert "document:TITLE" in error.hint
+
+
 def test_what_is_not_there_or_not_clear_is_refused_and_not_repeated(s):
     note(s, "orders")
     query(s, "orders")
@@ -227,6 +238,13 @@ def test_every_part_of_a_thing_is_looked_through(s):
     assert "the tenant's name" in named["kestrelco_orders"]
     assert report["open"] == 10
     assert report["found"] == "1 email address, 1 IP address, 1 hostname, 5 words of the list"
+
+
+def test_the_display_name_is_looked_for_as_the_name_is():
+    tenant_command("tenant.create", name="nwt", display_name="Nordwind Handel")
+    with inline_session("nwt") as s:
+        note(s, "Rules", "Ask NordwindHandel.\n")
+        assert found(looked(s, "Rules")) == [("text", 1, "tenant", "NordwindHandel")]
 
 
 def test_what_toft_wrote_is_no_finding(s):
@@ -479,6 +497,26 @@ def test_the_dry_run_says_what_a_copy_names_and_does_not_bring(s, personal):
     assert set(notes.values()) >= {"document:Order rules", "pipeline:daily", "preset:get_orders"}
 
 
+def test_what_a_thing_is_linked_with_stays_and_the_dry_run_says_what_it_is(s, personal):
+    rules, other = note(s, text="See [[Columns]].\n"), query(s, "orders")
+    alone = note(s, "Columns")
+    for title in ("Agree the columns", "Ask for access"):
+        task = ok(s.dispatch("work.create", title=title)).report["id"]
+        ok(s.dispatch("artifacts.link", source=task, type="related_to", target=rules))
+    ok(s.dispatch("artifacts.link", source=rules, type="references", target=other))
+    report = looked(s, rules, other, alone)
+    said = {c["original"]: c["notes"] for c in report["copies"].values()}
+    nothing = "No link is copied, and nothing linked comes along by itself."
+    assert said["Order rules"] == [
+        "1 link to the tenant's own things becomes plain text. Links to personal's stay.",
+        f"It is linked with 1 query, 2 tasks. {nothing}",
+    ]
+    assert said["orders"] == [f"It is linked with 1 document. {nothing}"]
+    assert said["Columns"] == []  # the link to it is in the other's text, and told there
+    copy = ok(promote(s, rules, confirm=True)).report["things"][0]["copy"]
+    assert ok(personal.dispatch("artifacts.related", id=copy)).report["links"] == []
+
+
 def test_a_project_goes_without_its_history_its_data_and_its_notebooks_outputs(s, personal):
     book = {
         "cells": [
@@ -615,6 +653,26 @@ def test_a_credential_is_found_and_appears_in_no_result_run_or_log(s, personal, 
 def test_it_runs_in_a_tenant_and_not_in_personal(personal):
     error = failed(promote(personal, "query:orders"))
     assert error.code == "PROMOTE_FROM_TENANT" and "toft --tenant NAME" in error.hint
+
+
+class Promoter(Handler):
+    """Promote what the owner wrote, on nobody's word."""
+
+    name, module, safety_tier = "promoter.go", "promoter", "S1"
+    params_cls = Params
+
+    def on_handle(self, request: Request) -> Outcome:
+        how = {"items": ["orders"], "confirm": True}
+        done = self.context.dispatch("tenant.promote", check=False, **how)
+        return Outcome(Status.SUCCESS, report={"code": done.errors[0].code})
+
+
+def test_no_other_module_promotes(s, personal):
+    module = ModuleSpec("promoter", ModuleConfig, (Promoter,))
+    query(s)
+    with inline_session(TENANT, modules=(module,)) as other:
+        assert ok(other.dispatch("promoter.go")).report == {"code": "PROMOTE_IS_YOURS"}
+    assert names(personal) == []
 
 
 def test_an_archived_tenant_can_still_be_promoted_from(s, personal):

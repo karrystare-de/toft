@@ -215,6 +215,9 @@ tenant's name alone, and says so (`NO_PROMOTE_WORDS`).
 
 - A copy is made by personal's own operations. It has a new id, no link to the original, and nothing
   that says where it came from. Links to the tenant's other things become plain text.
+- **Tasks stay.** They are the plan of the work there, so none is promoted, and a document goes without
+  the tasks that are linked with it. The dry run says how many there are of those, and of anything
+  else it is linked with.
 - **What it names is not copied with it**: the query a preset runs, a pipeline's lake tables, a
   profile. The dry run has a note for each, and says whether personal has one of that name.
 - **A project** goes as its committed text files, into a new project with one commit. Its git

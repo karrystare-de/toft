@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -337,6 +338,20 @@ KINDS: Mapping[str, Kind] = {
 def counted(number: int, one: str, many: str | None = None) -> str:
     """`1 link`, `2 links`."""
     return f"{number:,} {one if number == 1 else many or one + 's'}"
+
+
+def linked_note(context: HandlerContext, id_: str) -> str | None:
+    """What the artifact `id_` is linked with, either way, by type: a document's tasks, say. No link
+    is copied, and what is at its other end only when it was picked too."""
+    links = context.read("artifacts.related", id=id_).report["links"]
+    others = {(one["end_type"], one["id"]) for one in links if one["end_type"] != "-"}
+    if not others:
+        return None
+    said = ", ".join(
+        counted(n, type_.replace("_", " "), KINDS[type_].many if type_ in KINDS else None)
+        for type_, n in sorted(Counter(type_ for type_, _ in others).items())
+    )
+    return f"It is linked with {said}. No link is copied, and nothing linked comes along by itself."
 
 
 # -- tags, and what a thing is for ---------------------------------------------------------------
