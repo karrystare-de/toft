@@ -176,19 +176,25 @@ describe('restoring one', () => {
   })
   it('leaves nothing of what its level could not answer meanwhile', async () => {
     let now: Partial<Started> = { ended: false }
-    const page = await open(AT, { ...restoring(), [`${LEVEL}/started/backup.restore`]: () => ({ operation: 'backup.restore', run_id: null, warnings: [], ...now }) })
+    let held = false
+    const unless = (answer: object) => () => (held ? refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.') : answer)
+    const page = await open(AT, {
+      ...restoring(),
+      [`${LEVEL}/storage/scopes`]: unless({ scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null }, left: 0 }),
+      [`${LEVEL}/storage/doctor`]: unless({ look: null }),
+      [`${LEVEL}/storage/backups`]: unless({ ...LISTED, backups: [first] }),
+      [`${LEVEL}/started/backup.restore`]: () => ({ operation: 'backup.restore', run_id: null, warnings: [], ...now }),
+    })
     await page.click(page.the('table.backups button', 'Restore'))
     await later(500)
     await typeSecrets(page, PASSPHRASE)
     await page.press('Ctrl+Enter')
     await later(700)
-    const could = { ...page.answers }
-    for (const what of ['scopes', 'doctor', 'backups']) page.answers[`${LEVEL}/storage/${what}`] = refused(503, 'LEVEL_BUSY', 'backup.restore has this level to itself', 'Wait.')
+    held = true
     await page.press('Enter')
     await later(16_000)
     expect(page.all('[role=alert]').map((said) => said.textContent).join()).toContain('LEVEL_BUSY')
-    for (const what of ['scopes', 'doctor', 'backups']) delete page.answers[`${LEVEL}/storage/${what}`]
-    Object.assign(page.answers, could)
+    held = false
     now = { ended: true, status: 'success', report: { name: 'x', replaced_level: 'y' }, errors: [] }
     for (let tries = 0; tries < 60 && !page.shown.includes('Restored acme'); tries += 1) await later(100)
     await later(500)

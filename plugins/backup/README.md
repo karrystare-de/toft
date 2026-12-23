@@ -83,7 +83,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 - **What you delete for good** (`toft docs gc`, `toft storage gc`) is still in the backups made before,
   and in a replaced level. Delete those too when it must be gone.
 - **What a restore leaves alone:** the storage trash, temp scopes and open sessions are today's. Runs
-  that ran when the backup was made show as `interrupted`. The tenant list is no part of a
+  that ran when the backup was made show as `interrupted`, the `backup create` that made it too. The tenant list is no part of a
   level: `toft tenant create NAME` first, for a tenant that is gone. An archived tenant's
   backups can be listed, and nothing else.
 - **Secrets** go back into the keyring under their profiles' ids. The report names those of no
