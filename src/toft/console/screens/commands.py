@@ -24,7 +24,8 @@ from toft.console.screens.fields import (
 )
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
-from toft.core.params import FieldInfo, describe, parse, problems_in
+from toft.core.kept import given_again
+from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
 from toft.core.redact import redact
 from toft.dispatch import Handler, OperationInfo, Returns, asked_first
 
@@ -73,8 +74,8 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
             if again
             else f"Run it in a terminal: toft {group} {verb}"
             if info.needs_terminal
-            else f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal "
-            f"(toft {group} {verb})."
+            else info.value_required  # no terminal gives it rows either, and it says what does
+            or f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal (toft {group} {verb})."
         )
         here = "Open the run or the preset in Runs and jobs: its form is there."
         raise HandlerError(
@@ -213,12 +214,36 @@ def filled_in(
     """What a page sends to start a call of `info`: the operation's fields, the words of those
     that were filled in (`params`), and the call's `once`."""
     once = asked.given.get("once")
-    if not isinstance(params, dict) or not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
+    if not (isinstance(once, str) and 0 < len(once) <= ONCE_MAX):
         raise invalid("a start needs `params` and `once`", "Reload the page.")
+    return *words_of(info, params), once
+
+
+def words_of(info: OperationInfo, params: Any) -> tuple[dict[str, FieldInfo], dict[str, Any]]:
+    """The fields of `info`, and the words of those a page filled in."""
+    if not isinstance(params, dict):
+        raise invalid("a form's `params` are its fields by name", "Reload the page.")
     fields = {f.name: f for f in describe(info.params_cls)}
     if not params.keys() <= fields.keys():
         raise invalid("the form has a param the operation does not take", "Reload the page.")
-    return fields, {name: read(fields[name], given) for name, given in params.items()}, once
+    return fields, {name: read(fields[name], given) for name, given in params.items()}
+
+
+def for_later(info: OperationInfo, params: Any) -> tuple[dict[str, Any], list[Report]]:
+    """What a form holds of a call that is not made now (a preset's, a command's): its values,
+    and what is wrong with them. One that is never kept (a secret) may be missing: it is given
+    with each call."""
+    fields, words = words_of(info, params)
+    never = given_again(info.params_cls)
+    problems = [
+        problem_said(p, fields[p.field], words.get(p.field))
+        for p in problems_in(info.params_cls, words, from_cli=True)
+        if not (p.kind is Wrong.MISSING and p.field in never)
+    ]
+    if problems:
+        return {}, problems
+    part = parse_part(info.params_cls, words, fields, from_cli=True)
+    return {name: getattr(part, name) for name in words}, []
 
 
 def begun(
