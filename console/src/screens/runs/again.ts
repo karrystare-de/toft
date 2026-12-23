@@ -28,9 +28,20 @@ export function useRerun() {
   return { of, busy, start, done }
 }
 
+const asking = new Map<string, string>()
+/** The key of the re-run of a run that is asked for (`once`): the same one until an answer says
+ * that it was started, as an answer that got lost may have been that one. */
+export function onceFor(level: string, runId: string): string {
+  const of = `${level}/${runId}`
+  const key = asking.get(of) ?? crypto.randomUUID()
+  asking.set(of, key)
+  return key
+}
+export const wasStarted = (level: string, runId: string): boolean => asking.delete(`${level}/${runId}`)
+
 /** Say which run a call that was started became, as soon as history has it, or why it became
  * none. Nobody waits for it: it goes on when the reader leaves the page. */
-export async function sayRun(level: string, startedId: string, operation: string, router: Router): Promise<void> {
+export async function sayRun(level: string, startedId: string, operation: string, router: Router, dry: boolean): Promise<void> {
   for (let wait = AGAIN; ; wait = Math.min(wait * SLOWER, SLOWEST)) {
     let now: Started
     try {
@@ -42,14 +53,18 @@ export async function sayRun(level: string, startedId: string, operation: string
     const act = run ? { label: 'Open', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
     const [error] = now.errors ?? []
     if (now.ended && error) return tellFailure({ ...error, message: `The re-run of ${operation} failed: ${error.message}` }, act)
-    if (run) return tell(`Re-run of ${operation} started as run ${shortId(run)} (runs.rerun).`, { act, hint: newParams(now) })
-    if (now.ended) return tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: newParams(now) })
+    if (run) return tell(`Re-run of ${operation} started as run ${shortId(run)} (runs.rerun).`, { act, hint: besides(now, dry) })
+    if (now.ended) return tell(`Re-run of ${operation} ended (runs.rerun).`, { hint: besides(now, dry) })
     await new Promise((later) => setTimeout(later, wait))
   }
 }
-/** That the operation has gained a param since, whose default was taken. */
-const newParams = ({ warnings }: Started): string | null =>
-  warnings.find(({ code }) => code === 'PARAMS_ADDED')?.message ?? null
+const TOLD = ['PARAMS_ADDED', 'PARAM_AS_TEXT']
+/** What the reader could not know from "started": that it does nothing, or that the call is not
+ * the first one to the letter (a param the operation gained, whose default was taken). */
+const besides = ({ warnings }: Started, dry: boolean): string | null => [
+  ...(dry ? ['It was a dry run, and so is this one: it only says what it would do.'] : []),
+  ...warnings.filter(({ code }) => TOLD.includes(code)).map(({ message }) => message),
+].join(' ') || null
 
 /** Say that a preset was saved, with an Undo that archives it. */
 export function saidSaved(level: string, { name, id }: Saved, then: () => unknown = () => undefined): void {
@@ -62,11 +77,4 @@ export function nameFor(operation: string, about: string | null): string {
   const on = about && /^[\w.:/-]{1,40}$/.test(about) ? `_${about}` : ''
   const plain = `${operation}${on}`.toLowerCase().replace(/[^a-z0-9]+/g, '_')
   return plain.replace(/^_+|_+$/g, '').slice(0, 60)
-}
-
-const DROPPED = /<redacted>|<connection string>|^<[1-9]\d* (values?|not recorded)>$/
-/** Whether a param of a run, as history shows it, holds the mark of what it did not keep. */
-export function isDropped(value: unknown): boolean {
-  if (typeof value === 'string') return DROPPED.test(value)
-  return typeof value === 'object' && value !== null && Object.values(value).some(isDropped)
 }

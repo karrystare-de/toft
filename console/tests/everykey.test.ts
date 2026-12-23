@@ -27,7 +27,7 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
   'runs/:runId': {
     at: 'runs/A',
     answers: {
-      [`${RUNS}/A`]: { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [] },
+      [`${RUNS}/A`]: { run_id: 'A', operation: 'x.y', status: 'running', job: true, params: {}, children: [], artifacts: [], asks_for: [] },
       [`${RUNS}/A/log`]: { log: 'one\n', start: 5, end: 9, size: 9, live: true },
     },
   },

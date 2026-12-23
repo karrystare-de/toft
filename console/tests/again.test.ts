@@ -6,6 +6,7 @@ import { type Answers, type Asked, close, later, open, refused, row, settled } f
 
 afterEach(close)
 const LEVEL = '/api/levels/acme'
+const toGive = (field: string) => ({ field, why: 'run history keeps only its names', kept: null })
 const MARK = 'hunter2-is-secret'
 const RUN = REAL.run.succeeded
 const AT = `${LEVEL}/runs/${RUN.run_id}`
@@ -188,9 +189,29 @@ describe('a run again', () => {
   })
   it('says on the run’s page that a dropped param is asked for', async () => {
     const said = 'asks for what the record dropped'
-    expect((await show({}, { ...RUN, params: { scope: 'raw', purpose: '<12 not recorded>' } })).text).toContain(said)
+    expect((await show({}, { ...RUN, asks_for: [toGive('file')], params: { scope: 'raw', file: 'a.csv' } })).text).toContain(said)
     close()
-    expect((await show({}, { ...RUN, params: { scope: 'raw', tags: '<0 not recorded>' } })).text).not.toContain(said)
+    // the server knows which they are: a text may read like a mark
+    expect((await show({}, { ...RUN, asks_for: [], params: { scope: '<3 values>' } })).text).not.toContain(said)
+  })
+  it('asks for the same call again when the answer got lost, and for a new one after it came', async () => {
+    const page = await show({ [`POST ${AT}/rerun`]: () => { throw new TypeError('Failed to fetch') } })
+    await page.press('Alt+R')
+    expect(notice(page)).toContain('the console does not answer')
+    page.answers[`POST ${AT}/rerun`] = BEGUN
+    await later(800)
+    await page.press('Alt+R')
+    await later(800)
+    await page.press('Alt+R')
+    const [lost, same, other] = sent(page).map(({ once }) => once)
+    expect(same).toBe(lost)
+    expect(other).not.toBe(lost)
+  })
+  it('of a dry run says that it is one', async () => {
+    const page = await show({ [`${AT}/rerun`]: { ...whole, values: { ...whole.values, dry_run: 'yes' } } })
+    await page.press('Alt+R')
+    await settled()
+    expect(notice(page)).toContain('It was a dry run, and so is this one')
   })
 })
 
@@ -232,9 +253,10 @@ describe('a preset of a run', () => {
   })
   it('says what it asks for each time, and that a name is taken', async () => {
     const taken = refused(409, 'PRESET_EXISTS', 'there is a preset `daily` here already', 'Pick another name.')
-    const page = await show({ [`POST ${LEVEL}/presets`]: taken }, { ...RUN, params: { scope: 'raw', token: '<redacted>' } })
+    const page = await show({ [`POST ${LEVEL}/presets`]: taken }, { ...RUN, asks_for: [toGive('settings')], params: { scope: 'raw', settings: ['a'], dry_run: true } })
     await page.press('Alt+P')
-    expect(page.the('dialog', '').textContent).toContain('asked for each time it runs: token')
+    expect(page.the('dialog', '').textContent).toContain('asked for each time it runs: settings')
+    expect(page.the('dialog', '').textContent).toContain('It was a dry run, and each run of the preset is one')
     await page.press('Enter')
     expect(page.the('dialog .error', '').textContent).toContain('Pick another name.')
     expect(inBox(page)).toHaveLength(1)
@@ -305,6 +327,20 @@ describe('the presets', () => {
     await page.fill('kind', '')
     await page.press('Ctrl+Enter')
     expect(sent(page, '/run').map(({ params }) => params)).toEqual([{ kind: null }])
+  })
+  it('of a dry run say so, and can be made a real run', async () => {
+    const dry = { name: 'dry_run', kind: 'flag', asked: false, secret: false, required: false, default: null, help: 'Only say it.', choices: null }
+    const field = { ...whole.fields[0], ...dry }
+    const form = { ...whole, saved_at, dry_run: true, fields: [...whole.fields.filter(({ name }) => name !== 'dry_run'), field], values: { ...whole.values, dry_run: 'yes' } }
+    const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`${own}/run`]: form })
+    expect(page.text).toContain('Kept as a dry run')
+    expect(page.all('.run-form button').map(({ textContent }) => textContent)).not.toContain('Dry runAlt+I')
+    await page.press('Ctrl+Enter')
+    await later(1500)
+    await page.click(page.the('.param', 'dry_run').querySelector('input') as HTMLElement)
+    expect(page.text).not.toContain('Kept as a dry run')
+    await page.press('Ctrl+Enter')
+    expect(sent(page, '/run').map(({ params }) => params)).toEqual([{}, { dry_run: null }])
   })
   it('of personal are copied into the tenant to run there', async () => {
     const page = await open('/l/acme/presets/personal%3Afolders', {

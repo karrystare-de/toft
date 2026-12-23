@@ -16,7 +16,7 @@ import { visible } from '../../text'
 import { useKept } from '../../visits'
 import CallResult from './CallResult.vue'
 import {
-  about, type Begun, changes, DRY_RUN, type Dropped, emptyValues, type Field, type Form, given, isMade, keepable, type Made,
+  about, type Begun, changes, DRY_RUN, type Dropped, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
   nothing, type Problem, type Started, type Values,
 } from './form'
 import FormField from './FormField.vue'
@@ -36,7 +36,9 @@ const made = computed(() => (isMade(props.form) ? props.form : null))
 const dropped = computed((): Dropped[] => made.value?.again ?? [])
 const droppedOf = (field: Field) => dropped.value.find((one) => one.field === field.name)
 
-const fields = computed(() => props.form.fields.filter((field) => field.name !== DRY_RUN))
+// a button makes a dry run, but of one that was kept the form says so, and can say no
+const wasDry = computed(() => isDry(props.form))
+const fields = computed(() => props.form.fields.filter((field) => field.name !== DRY_RUN || wasDry.value))
 const shows = (field: Field) => field.asked || !!droppedOf(field) || field.name in (made.value?.values ?? {})
 const first = computed(() => fields.value.filter(shows))
 const others = computed(() => fields.value.filter((field) => !shows(field)))
@@ -175,6 +177,7 @@ const { failure: lost } = usePoll<Started | null>({
       <p v-if="made?.added.length" class="muted small">
         New since then, with its default unless you give another: <code>{{ visible(made.added.join(', ')) }}</code>.
       </p>
+      <p v-if="wasDry && values[DRY_RUN]" class="small">Kept as a dry run: it says what it would do, and does nothing. Take <code>dry_run</code> away for a real one.</p>
       <p v-if="!fields.length" class="muted">It takes none.</p>
       <FormField
         v-for="field in first" :key="field.name" :level="level" :operation="operation" :field="field" :problem="problemOf(field)" :dropped="droppedOf(field)" :given="open"
@@ -194,8 +197,8 @@ const { failure: lost } = usePoll<Started | null>({
       <div class="row" :class="{ ends: inBox }">
         <KeyButton v-if="inBox" keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
         <KeyButton keys="Ctrl+Enter" look="main" :unavailable="cannot" @press="run()">Run</KeyButton>
-        <KeyButton v-if="form.dry_run && !inBox" keys="Alt+I" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
-        <span v-if="form.dry_run && !inBox" class="muted small">A dry run says what it would do, and does nothing.</span>
+        <KeyButton v-if="form.dry_run && !inBox && !wasDry" keys="Alt+I" :unavailable="cannot" @press="run(true)">Dry run</KeyButton>
+        <span v-if="form.dry_run && !inBox && !wasDry" class="muted small">A dry run says what it would do, and does nothing.</span>
       </div>
       <ConfirmBox v-if="asks" danger :title="`Run ${visible(operation + asks.about.on)}?`" keep="Don’t run it" act="Run it" @keep="asks = null" @act="asks && begin(asks.params, asks.sentences)">
         <span v-for="sentence in asks.sentences" :key="sentence">{{ visible(sentence) }}</span>

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -113,9 +114,33 @@ def test_the_rows_of_a_call_come_back_as_the_calls_own_do(s):
 
 
 def test_the_facade_takes_the_params_to_change_by_name(s):
-    s.runs.rerun(order(s, count=3), name="ink", note="new")
-    p = SEEN[-1][1]
-    assert (p.name, p.count, p.note) == ("ink", 3, "new")
+    first = order(s, count=3)
+    for call in (
+        lambda: s.runs.rerun(first, name="ink", note="new"),
+        lambda: s.runs.rerun(run_id=first, name="ink", note="new"),  # as any operation is called
+        lambda: s.runs.rerun(first, params={"name": "ink"}, note="new"),
+    ):
+        call()
+        p = SEEN.pop()[1]
+        assert (p.name, p.count, p.note) == ("ink", 3, "new")
+    look = s.dispatch("shop.of_run", run=first).run_id
+    s.runs.rerun(look, run="01J")  # the call's own param
+    assert SEEN[-1][1].run == "01J"
+    SEEN.clear()
+    for wrong in (
+        lambda: s.runs.rerun(name="ink"),
+        lambda: s.runs.rerun(first, "ink"),
+        lambda: s.runs.rerun(first, params={"note": "a"}, note="b"),
+    ):
+        with pytest.raises(TypeError):
+            wrong()
+    assert SEEN == []
+
+
+def test_a_dry_run_made_again_says_that_it_is_one(s):
+    dry = order(s, dry_run=True)
+    assert ok(rerun(s, dry))["dry_run"] is True
+    assert "dry_run" not in ok(rerun(s, dry, params={"dry_run": False}))
 
 
 # -- which run -------------------------------------------------------------------------------------
@@ -295,6 +320,31 @@ def test_a_param_the_operation_lost_is_named(home, s):
     edit(home, "UPDATE runs SET params_json = ? WHERE id = ?", kept, first)
     e = err(rerun(s, first))
     assert e.code == "PARAMS_CHANGED" and "`colour`" in e.message and MARK not in e.message
+
+
+def test_a_text_that_reads_like_a_count_is_asked_for(s):
+    """Of a field that history keeps whole, `<0 not recorded>` may be the very text: it is no
+    empty one."""
+    first = order(s, note="<0 not recorded>")
+    e = err(rerun(s, first))
+    assert e.code == "MISSING_PARAMS" and "`note`" in e.message
+    ok(rerun(s, first, params={"note": "x"}))
+    assert SEEN[-1][1].note == "x"
+
+
+def test_a_date_that_comes_back_as_text_is_told(s):
+    """JSON has no type for it, and nobody knows it from a text the owner gave."""
+    day = date(2026, 1, 2)
+    first = s.dispatch("shop.any", data={"when": day, "n": 1}).run_id
+    done = rerun(s, first)
+    assert ok(done) and SEEN[-1][1].data == {"when": "2026-01-02", "n": 1}
+    (told,) = done.warnings
+    assert told.code == "PARAM_AS_TEXT" and "`data`" in told.message and told.hint
+    assert "2026" not in told.message
+    done = rerun(s, first, params={"data": {"when": day}})
+    assert SEEN[-1][1].data == {"when": day} and done.warnings == ()
+    text = s.dispatch("shop.any", data={"when": "2026-01-02"}).run_id
+    assert rerun(s, text).warnings == ()
 
 
 def test_a_param_the_operation_gained_is_told(home, s):

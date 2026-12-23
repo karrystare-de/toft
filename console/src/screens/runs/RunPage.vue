@@ -17,7 +17,7 @@ import { visible } from '../../text'
 import { wholeMoment } from '../../time'
 import { useTitle } from '../../title'
 import { useKept } from '../../visits'
-import { isDropped, nameFor, saidSaved, shortId, useRerun } from './again'
+import { nameFor, saidSaved, shortId, useRerun } from './again'
 import { ranIn } from './filters'
 import RerunRun from './RerunRun.vue'
 import RunLog from './RunLog.vue'
@@ -125,7 +125,7 @@ async function copy(): Promise<void> {
       </div>
       <RerunRun v-if="of" :level="level" :run-id="of" @done="rerunDone" />
       <SavePreset
-        v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :from="{ run_id: run.run_id }"
+        v-if="saving" :level="level" title="Save as preset" :called="nameFor(run.operation, run.about)" :operation="run.operation" :params="run.params ?? {}" :asks="run.asks_for" :from="{ run_id: run.run_id }"
         @saved="saved" @cancel="saving = false"
       />
       <ConfirmBox
@@ -156,7 +156,7 @@ async function copy(): Promise<void> {
           <ValueTable v-if="run.params && Object.keys(run.params).length" :values="run.params" />
           <span v-else class="muted">It took none.</span>
           <p v-if="run.no_rerun" class="muted small">{{ visible(run.no_rerun) }}</p>
-          <p v-else-if="isDropped(run.params)" class="muted small">Re-run asks for what the record dropped, in a form, before it starts.</p>
+          <p v-else-if="run.asks_for.length" class="muted small">Re-run asks for what the record dropped, in a form, before it starts.</p>
         </section>
         <section class="card" aria-label="Result">
           <h2>Result</h2>

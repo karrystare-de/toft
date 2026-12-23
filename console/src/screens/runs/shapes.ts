@@ -22,6 +22,8 @@ export interface RunPage {
   more: boolean
   warnings?: Issue[]
 }
+/** A param to give again, why, and what is left of it. */
+export interface ToGive { field: string; why: string; kept: unknown }
 /** An artifact by its id; the rest is null once it is gone. */
 export interface NamedArtifact {
   id: string
@@ -37,6 +39,8 @@ export interface Run extends RunLine {
   rerun_of: string | null
   /** Why the console never makes its call again, and what to type instead. */
   no_rerun: string | null
+  /** What history did not keep whole of its params: a re-run asks for it, and a preset each time. */
+  asks_for: ToGive[]
   tenant: string | null
   level: string
   environment: string | null
@@ -62,7 +66,10 @@ export interface PresetLine {
   saved_at: string | null
   id: string
 }
-export interface Preset extends Omit<PresetLine, 'about'> { params: Record<string, unknown> }
+export interface Preset extends Omit<PresetLine, 'about'> {
+  params: Record<string, unknown>
+  asks_for?: ToGive[] // none for one that can't run now
+}
 export interface Saved { name: string; id: string; operation: string; asks_for: string[] }
 /** A run's call as a command: `lacks` are the params to fill in, `folder` that it works only in
  * the folder the console was started in. */

@@ -1,30 +1,36 @@
 """The runs module's Python face, `s.runs` (and `toft.runs`).
 
-It is the generic facade (one method per operation, with its real signature), with a `rerun`
-and a `preset_run` that take what they make again first and the call's own params by name, as
-the call itself takes them:
+It is the generic facade (one method per operation, with its real signature), but the three that
+hold another call take that call's own params by name, as the call itself takes them, after what
+says which call it is:
 
     s.runs.rerun("01M...", password="...")
-    s.runs.preset_run("daily-load", table="sales.orders")
-"""
+    s.runs.preset_save("daily-load", "storage.search", scope="raw", name="orders")
+    s.runs.preset_run("daily-load", name="sales")
+
+A param of the call that has the name of one of theirs (`confirm`, `description`) goes in
+`params={...}`."""
 
 from __future__ import annotations
 
 import inspect
+import itertools
 from collections.abc import Callable
 from typing import Any
 
-_OWN = {"params", "confirm"}  # what a method below takes in another way
+CALL = "call"  # how a signature shows the call's own params
 
 
 class RunsFacade:
-    """`s.runs`: the runs operations; `rerun` and `preset_run` take a call's own params."""
+    """`s.runs`: the runs operations; `rerun`, `preset_save` and `preset_run` take a call's own
+    params."""
 
     def __init__(self, facade: Any) -> None:
         self._facade = facade  # the generic facade of the runs operations (toft.api)
         # made for this wrapper alone: its listing (repr) shows them as they are here
-        self.rerun = facade.rerun = _again(facade.rerun, "run_id")
-        self.preset_run = facade.preset_run = _again(facade.preset_run, "name")
+        self.rerun = facade.rerun = _with_call(facade.rerun, "run_id")
+        self.preset_save = facade.preset_save = _with_call(facade.preset_save, "name", "operation")
+        self.preset_run = facade.preset_run = _with_call(facade.preset_run, "name")
 
     def __getattr__(self, name: str) -> Any:
         facade = self.__dict__.get("_facade")
@@ -39,23 +45,31 @@ class RunsFacade:
         return repr(self._facade)
 
 
-def _again(method: Callable[..., Any], first: str) -> Callable[..., Any]:
-    """`method`, taking what it makes again first and, by name, the params of its call."""
-
-    def again(*of: Any, confirm: bool = False, **params: Any) -> Any:
-        bound = signature.bind(*of, confirm=confirm, **params)  # its own words for a wrong call
-        return method(**{first: bound.arguments[first]}, params=params, confirm=confirm)
-
+def _with_call(method: Callable[..., Any], *first: str) -> Callable[..., Any]:
+    """`method`, taking its fields `first` in their places or by name, its others by name, and
+    every other name as a param of the call (its field `params`). A name in `first` that was
+    given in its place is the call's: `rerun("01M...", run_id="01J...")`."""
     shown = inspect.signature(method)
-    empty = inspect.Parameter.empty
-    signature = shown.replace(
-        parameters=[
-            shown.parameters[first].replace(kind=inspect.Parameter.POSITIONAL_ONLY, default=empty),
-            shown.parameters["confirm"],
-            inspect.Parameter("params", inspect.Parameter.VAR_KEYWORD, annotation="Any"),
-        ]
+    kind = inspect.Parameter
+    of = [shown.parameters[n].replace(kind=kind.POSITIONAL_OR_KEYWORD) for n in first]
+    own = [p for n, p in shown.parameters.items() if n not in first]
+    call = kind(CALL, kind.VAR_KEYWORD, annotation="Any")
+    in_place = [p.replace(kind=kind.POSITIONAL_ONLY) for p in of]
+    signature = shown.replace(parameters=[*in_place, *own, call])
+
+    def with_call(*words: Any, **given: Any) -> Any:
+        rest = itertools.takewhile(given.__contains__, first[len(words) :])
+        # its own words for a wrong call
+        bound = signature.bind(*words, *[given.pop(n) for n in rest], **given).arguments
+        by_name = bound.pop(CALL, {})
+        params = dict(bound.pop("params", None) or {})
+        if twice := params.keys() & by_name.keys():
+            raise TypeError(f"{method.__name__}() got {min(twice)!r} by name and in `params`")
+        return method(**bound, params={**params, **by_name})
+
+    with_call.__signature__ = shown.replace(  # type: ignore[attr-defined]
+        parameters=[*of, *own, call]
     )
-    again.__signature__ = signature  # type: ignore[attr-defined]
-    again.__name__ = again.__qualname__ = method.__name__
-    again.__doc__ = method.__doc__
-    return again
+    with_call.__name__ = with_call.__qualname__ = method.__name__
+    with_call.__doc__ = method.__doc__
+    return with_call

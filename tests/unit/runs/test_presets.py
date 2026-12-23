@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import date
 
 import pytest
 
@@ -78,7 +79,7 @@ def test_a_preset_that_was_saved_again_is_not_run_as_the_one_that_was_seen(s):
 def test_an_override_replaces_the_saved_value_and_no_other(s):
     ok(save(s, given={"name": "pens", "count": 3}))
     ok(run(s, params={"count": 4}))
-    s.runs.preset_run("pens", name="ink")
+    s.runs.preset_run("pens", name="ink")  # its own param, as the preset came first
     ok(run(s))
     assert [(p.name, p.count) for _, p in SEEN] == [("pens", 4), ("ink", 3), ("pens", 3)]
 
@@ -199,6 +200,68 @@ def test_a_name_or_a_description_that_holds_a_secret_of_the_call_is_refused(home
     e = err(save(s, given={"name": "pens", "token": MARK}, **options))
     assert e.code == "SECRET_IN_TEXT" and f"`{option}`" in e.message and MARK not in e.message
     assert listed(s) == [] and MARK.encode() not in catalog_bytes(home)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"tags": ["plum orchard"]},  # an unrecorded field
+        {"settings": {"tree": "plum orchard"}},  # one of which the names are kept
+        {"binds": {"id": "plum orchard"}},
+    ],
+)
+def test_nor_one_that_holds_any_value_history_leaves_out(s, given):
+    e = err(save(s, given={"name": "pens", **given}, description="From the plum orchard"))
+    assert e.code == "SECRET_IN_TEXT" and "plum" not in f"{e.message} {e.hint}"
+    assert listed(s) == []
+    ok(save(s, given={"name": "pens", **given}, description="Tree by tree"))
+
+
+def test_what_only_looks_like_a_secret_is_left_to_the_artifacts_rule(s):
+    """A call with no secret has none to keep out of its description."""
+    ok(save(s, description="token=bucket rate limiter"))
+    e = err(save(s, "other", description="token=ghp_" + "a1B2" * 9))
+    assert e.code == "SECRET_IN_TEXT" and [line["name"] for line in listed(s)] == ["pens"]
+
+
+def test_a_preset_of_a_dry_run_says_so(s):
+    made = ok(save(s, given={"name": "pens", "dry_run": True}))
+    assert made["dry_run"] is True
+    assert ok(s.dispatch("runs.preset_show", name="pens"))["dry_run"] is True
+    assert ok(run(s))["dry_run"] is True
+    assert "dry_run" not in ok(run(s, params={"dry_run": False}))
+    ok(save(s, "real"))
+    assert "dry_run" not in ok(s.dispatch("runs.preset_show", name="real"))
+
+
+def test_a_date_that_is_kept_as_text_is_told_when_it_is_saved(s):
+    done = save(s, "any", "shop.any", {"data": {"when": date(2026, 1, 2)}})
+    assert ok(done) and [w.code for w in done.warnings] == ["PARAM_AS_TEXT"]
+
+
+def test_an_operation_no_tenant_session_can_run_is_not_saved(s):
+    e = err(save(s, "new", "tenant.create", {"name": "zzz"}))
+    assert e.code == "RERUN_REFUSED" and "toft tenant create" in e.hint and listed(s) == []
+
+
+def test_the_facade_keeps_a_call_by_its_own_params(s):
+    s.runs.preset_save("pens", "shop.order", name="ink", count=3, description="Ink")
+    s.runs.preset_save(name="other", operation="shop.order", params={"name": "wax"})
+    s.runs.preset_save("pens", "shop.look", params={"name": "wax"}, if_exists="overwrite")
+    s.runs.preset_run(name="pens")
+    seen = ok(s.dispatch("runs.preset_show", name="other"))["saved_at"]
+    s.runs.preset_run("other", saved_at=seen)
+    assert [(op, p.name) for op, p in SEEN] == [("shop.look", "wax"), ("shop.order", "wax")]
+    with pytest.raises(TypeError, match="name"):
+        s.runs.preset_save(operation="shop.look")
+
+
+def test_a_preset_whose_param_is_gone_says_how_to_save_it_again(home, s):
+    ok(save(s))
+    edit(home, "UPDATE presets SET params_json = ?", json.dumps({"name": "a", "colour": "red"}))
+    e = err(run(s))
+    assert e.code == "PARAMS_CHANGED"
+    assert "toft runs preset_save --if-exists overwrite pens shop.order" in e.hint
 
 
 def test_params_too_long_to_keep_are_not_saved(s):

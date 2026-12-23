@@ -60,6 +60,16 @@ own under its parent. Runs are link targets, not artifacts. "Call", as a verb, m
 dispatch an operation, and a call is one dispatch; the work a runtime does is still a job.
 _Avoid_: execution, invocation, history entry
 
+**Re-run**:
+A call made again from its run: the same operation with the params run history kept, and what
+history left out given again. It is a new run, which names the first.
+_Avoid_: retry, replay, repeat
+
+**Preset**:
+A call kept under a name, an operation and its params, to run again as it is or with other
+params. It keeps what run history keeps, so no secret and no bound value.
+_Avoid_: template, shortcut, favourite, saved query (a query's own text, with revisions)
+
 **Log**:
 What a call wrote to stderr, kept with its run: redacted before anything else, then its end
 only, and pruned after a month while the run stays.

@@ -29,7 +29,7 @@ from typing import Any, NoReturn
 
 from toft.contracts import ExecutionResult, Issue
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.kept import CONFIRM, Dropped, Kept, marks, read_back
+from toft.core.kept import CONFIRM, Dropped, Kept, as_text, marks, read_back
 from toft.core.params import Params, describe, parse, secret_values
 from toft.core.personal import PERSONAL
 from toft.core.redact import Scrubber
@@ -58,13 +58,17 @@ MAKES_AGAIN = (RERUN, PRESET_RUN)  # a call of either is another call: neither i
 
 @dataclass(frozen=True, kw_only=True)
 class Source:
-    """What a call is made again from. `record`: its params as history keeps them. `what`
-    names it in a message (`run 01M...`), and `again` is the command that makes it."""
+    """What a call is made again from. `record`: its params as history keeps them, and `other`,
+    those of them that held a value JSON has no type for. `what` names it in a message
+    (`run 01M...`), `again` is the command that makes it, and `mend`, of a preset, the one that
+    saves it as it should be now."""
 
     operation: str
     record: Mapping[str, Any]
     what: str
     again: str
+    mend: str | None = None
+    other: tuple[str, ...] = ()
 
 
 def refused(message: str, hint: str) -> HandlerError:
@@ -86,6 +90,11 @@ def refuse_operation(
         raise refused(
             f"{what} calls {operation}, which only toft calls",
             f"See what can be called: toft {group} --help",
+        )
+    if not info.needs_tenant:
+        raise refused(
+            f"{what} calls {operation}, which runs in no tenant, and a call is made again in one",
+            f"Make the call itself: toft {group} {verb}",
         )
     if operation in MAKES_AGAIN:
         raise refused(
@@ -126,8 +135,8 @@ def kept_params(info: OperationInfo, source: Source) -> Kept:
             "PARAMS_CHANGED",
             f"{source.what} was given {_named(kept.gone)}, which {source.operation} no longer "
             "takes",
-            f"See what it takes now, and make the call itself: {command_of(source.operation)} "
-            "--help",
+            f"See what it takes now: {command_of(source.operation)} --help, and "
+            + (f"save the preset again: {source.mend}" if source.mend else "make the call itself."),
         )
     return kept
 
@@ -224,8 +233,11 @@ class Again(Handler):
             info,
             done,
             params,
-            {**says, "ran": info.name, "new_run": making.run_id},
-            [_added(source, kept.added)] if kept.added else [],
+            {**says, "ran": info.name, "new_run": making.run_id, **dry(raw)},
+            [
+                *([_added(source, kept.added)] if kept.added else []),
+                *told_as_text(info, [n for n in source.other if n not in given], source.what),
+            ],
         )
 
     def _meant(self, info: OperationInfo, given: Mapping[str, Any]) -> dict[str, Any]:
@@ -279,6 +291,24 @@ def _missing(source: Source, dropped: Mapping[str, Dropped | None]) -> HandlerEr
         f"{command_of(source.operation)}'s own flags; in Python, by name or as params "
         f"({example}).",
     )
+
+
+def dry(params: Mapping[str, Any]) -> Report:
+    """What a report says of a call that is a dry run: a call made again does no more than the
+    first one did, and nobody would know it from "success"."""
+    return {"dry_run": True} if params.get("dry_run") is True else {}
+
+
+def told_as_text(info: OperationInfo, names: Iterable[str], what: str) -> list[Issue]:
+    """A warning when params of `names` held a value JSON has no type for: its text is given."""
+    if not (changed := as_text(info.params_cls, names)):
+        return []
+    message = (
+        f"{_named(changed)} of {what} held a value that JSON has no type for (a date, say): it is "
+        "kept as its text, and that text is what the call is given again"
+    )
+    hint = "When the operation needs the value itself, give the param again in Python."
+    return [Issue("PARAM_AS_TEXT", message, hint)]
 
 
 def _added(source: Source, names: Iterable[str]) -> Issue:
@@ -365,6 +395,7 @@ def source_of(row: RunRow) -> Source:
         record=json.loads(row.params_json),
         what=f"run {row.id}",
         again=f"toft runs rerun {row.id}",
+        other=tuple(json.loads(row.other_types_json or "[]")),
     )
 
 
@@ -385,23 +416,40 @@ def refuse_run(context: HandlerContext, row: RunRow) -> None:
             "it what it needed",
             f"Run the whole again: toft runs rerun {row.parent_run_id}",
         )
+    refuse_elsewhere(context, row)
+
+
+def refuse_elsewhere(context: HandlerContext, row: RunRow, *, to_save: bool = False) -> None:
+    """Refuse a run made at another level or in another environment: here it would be another
+    call. `to_save`: for a preset of it, which keeps neither, so it runs where it is run."""
     tenant = context.tenant
     assert tenant is not None  # run history belongs to a tenant
     if row.level == PERSONAL != tenant.name:
         group, _, verb = row.operation.partition(".")
+        here = "a preset of it here" if to_save else "this call"
         raise refused(
-            f"run {row.id} ran {row.operation} at personal, and this call would run it in "
+            f"run {row.id} ran {row.operation} at personal, and {here} would run it in "
             f"{tenant.name}",
-            f"Call it there: s.personal.{group}.{verb}(...)",
+            f"Save it there: toft --tenant {PERSONAL} runs preset_save NAME {row.operation} ..."
+            if to_save
+            else f"Call it there: s.personal.{group}.{verb}(...)",
         )
-    if row.environment != tenant.environment:
-        was, now = (
-            f"the environment {e}" if e else "no environment"
-            for e in (row.environment, tenant.environment)
-        )
-        there = f"--environment {row.environment} " if row.environment else ""
+    if row.environment == tenant.environment:
+        return
+    was, now = (
+        f"the environment `{e}`" if e else "no environment"
+        for e in (row.environment, tenant.environment)
+    )
+    there = f"--environment {row.environment} " if row.environment else ""
+    without = "" if there else " in a terminal without TOFT_ENVIRONMENT"
+    if to_save:
         raise refused(
-            f"run {row.id} ran in {was}, and this session is in {now}",
-            f"Run it again there: toft {there}runs rerun {row.id}"
-            + ("" if there else " in a terminal without TOFT_ENVIRONMENT"),
+            f"run {row.id} ran in {was}, and this session is in {now}: a preset keeps no "
+            "environment, and runs in that of the session that runs it",
+            f"Save it there, and run it there: toft --tenant {tenant.name} {there}runs "
+            f"preset_save NAME {row.operation} ...{without}",
         )
+    raise refused(
+        f"run {row.id} ran in {was}, and this session is in {now}",
+        f"Run it again there: toft {there}runs rerun {row.id}{without}",
+    )

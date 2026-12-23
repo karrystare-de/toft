@@ -20,7 +20,7 @@ changed, and run only as the tenant's own copy."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
@@ -28,7 +28,7 @@ from typing import Any, Literal, cast
 from toft.contracts import Issue
 from toft.core.ages import stamp
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.kept import CONFIRM, given_again, marks
+from toft.core.kept import CONFIRM, given_again, left_out, marks, other_types
 from toft.core.params import Params, parse, parse_part, sanitize, secret_values
 from toft.core.personal import (
     PERSONAL,
@@ -51,12 +51,15 @@ from toft.runs.again import (
     Source,
     asks_for,
     call_params,
+    dry,
     found_run,
     kept_params,
     not_kept,
+    refuse_elsewhere,
     refuse_operation,
     refuse_run,
     source_of,
+    told_as_text,
 )
 from toft.runs.catalog import MAX_JSON_BYTES, PresetRow, RunCatalog
 from toft.runs.listing import about
@@ -160,7 +163,14 @@ class PresetAt:
             record=self.params or {},
             what=f"the preset `{name}`",
             again=f"toft runs preset_run {name}",
+            mend=f"{self.at_its_level} preset_save --if-exists overwrite "
+            f"{self.artifact.name.name} {self.row.operation} ...",
         )
+
+    @property
+    def at_its_level(self) -> str:
+        """What a command of the runs module on it begins with, where it may be changed."""
+        return f"toft {f'--tenant {PERSONAL} ' if self.artifact.name.personal else ''}runs"
 
 
 class Presets:
@@ -248,12 +258,19 @@ def unfinished(found: NamedArtifact) -> Issue:
 @dataclass(frozen=True, kw_only=True)
 class Call:
     """A call as a preset keeps it: its operation, its params as history keeps them, those to
-    be given each time, and the text of every value left out."""
+    be given each time, the text of every secret and bound value (`hidden`) and of every value
+    left out (`left_out`), and what to say of it (`warnings`)."""
 
     operation: str
     params_json: str
     asks: tuple[str, ...]
     hidden: frozenset[str]
+    left_out: frozenset[str]
+    warnings: tuple[Issue, ...]
+
+    @property
+    def params(self) -> Report:
+        return json.loads(self.params_json)
 
 
 def call_to_keep(info: OperationInfo, given: Mapping[str, Any], what: str) -> Call:
@@ -276,20 +293,27 @@ def call_to_keep(info: OperationInfo, given: Mapping[str, Any], what: str) -> Ca
     return Call(
         operation=info.name,
         params_json=text,
-        asks=tuple(kept_params(info, source).dropped),
+        asks=(asks := tuple(kept_params(info, source).dropped)),
         hidden=frozenset(hidden),
+        left_out=frozenset(left_out(part)),
+        warnings=(
+            *_told(asks),
+            *told_as_text(info, [n for n in other_types(record) if n not in asks], what),
+        ),
     )
 
 
-def refuse_hidden(text: str | None, field_name: str, hidden: frozenset[str]) -> None:
-    """SECRET_IN_TEXT for a name or a description that holds a value the call hides: both are
-    kept in the clear, listed and shown."""
-    if text and Scrubber(hidden).scrub(text) != text:
+def refuse_left_out(text: str | None, field_name: str, call: Call) -> None:
+    """SECRET_IN_TEXT for a name or a description that holds a value of the call that history
+    does not keep: both are kept in the clear, listed and shown. (What only looks like a secret
+    is the artifacts module's to refuse.)"""
+    if text and Scrubber(call.left_out).holds(text):
         raise HandlerError(
             ErrorCategory.INVALID_INPUT,
             "SECRET_IN_TEXT",
-            f"`{field_name}` holds one of the call's secrets or bound values, and a preset keeps "
-            "neither",
+            f"`{field_name}` holds a value of the call that a preset does not keep, as run "
+            "history doesn't: a secret, a bound value, or one of a param that is asked for each "
+            "time",
             f"Give a {field_name} without it.",
         )
 
@@ -329,8 +353,8 @@ class PresetSave(Handler):
         call = call_to_keep(info, p.params, what)
         for value in call.hidden:
             self.context.mark_secret(value)
-        refuse_hidden(p.name, "name", call.hidden)
-        refuse_hidden(p.description, "description", call.hidden)
+        refuse_left_out(p.name, "name", call)
+        refuse_left_out(p.description, "description", call)
         replace = p.if_exists == "overwrite"
         id_, undescribed = presets.save(name, call, p.description, replace)
         report = {
@@ -338,14 +362,16 @@ class PresetSave(Handler):
             "id": id_,
             "operation": call.operation,
             "asks_for": list(call.asks),
+            **dry(call.params),
         }
-        return Outcome(report=report, warnings=(*_told(call), *undescribed), artifacts=(id_,))
+        warnings = (*call.warnings, *undescribed)
+        return Outcome(report=report, warnings=warnings, artifacts=(id_,))
 
 
-def _told(call: Call) -> tuple[Issue, ...]:
-    if not call.asks:
+def _told(asks: Iterable[str]) -> tuple[Issue, ...]:
+    asked = ", ".join(f"`{name}`" for name in asks)
+    if not asked:
         return ()
-    asked = ", ".join(f"`{name}`" for name in call.asks)
     return (
         Issue(
             "PRESET_ASKS",
@@ -448,7 +474,7 @@ class PresetShow(Handler):
         p: NameParams = request.params
         presets = Presets(self.context)
         at = presets.at(presets.name(p.name))
-        shown = {**line(at), "params": at.params}
+        shown = {**line(at), "params": at.params, **dry(at.params or {})}
         shown.pop("about")
         try:
             info = refuse_operation(self.context, at.source.operation, at.source.what)
@@ -467,11 +493,12 @@ class KeptParams(Params):
     saved_at: str | None = field(
         default=None, metadata={"help": "Refuse a preset that was saved again since then."}
     )
-    whole: bool = field(
-        default=True,
+    to: Literal["run", "save", "copy"] = field(
+        default="run",
         metadata={
-            "help": "Refuse a run that runs.rerun refuses for where or when it ran: one that "
-            "still runs, a part of another. No, for a call that a person types or saves."
+            "help": "What for: to run it here, to save it here as a preset, or to copy it as a "
+            "command. What would be another call then is refused: any run may be copied, and one "
+            "that still runs, or was a part of another, may be saved."
         },
     )
 
@@ -498,8 +525,10 @@ class WhatIsKept(Handler):
             of = {"name": at.artifact.name.shown, "saved_at": at.row.saved_at}
         else:
             row = found_run(self.context, p.run_id or "")
-            if p.whole:
+            if p.to == "run":
                 refuse_run(self.context, row)
+            elif p.to == "save":
+                refuse_elsewhere(self.context, row, to_save=True)
             tenant = cast(TenantContext, self.context.tenant)
             source = source_of(row)
             of = {
@@ -508,7 +537,7 @@ class WhatIsKept(Handler):
                 "environment": row.environment,
             }
         info = refuse_operation(
-            self.context, source.operation, source.what, cursor=not p.whole and p.name is None
+            self.context, source.operation, source.what, cursor=p.to == "copy" and p.name is None
         )
         kept = kept_params(info, source)
         report = {

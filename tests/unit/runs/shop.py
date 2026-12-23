@@ -216,8 +216,20 @@ class Tool(_Shop):
     params_cls = ToolParams
 
 
+@dataclass(frozen=True, kw_only=True)
+class AnyParams(Params):
+    data: Mapping[str, Any] = field(default_factory=dict, metadata={"help": "Any values."})
+
+
+class AnyValues(_Shop):
+    """Take any values."""
+
+    name = "shop.any"
+    params_cls = AnyParams
+
+
 HANDLERS = (
     Order, Look, Broken, Partly, Wipe, Rows, Batches, Load, Hidden, OfRun, SignIn, Basket, Repeat,
-    Tool,
+    Tool, AnyValues,
 )  # fmt: skip
 SHOP = ModuleSpec("shop", ModuleConfig, HANDLERS)

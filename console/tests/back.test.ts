@@ -18,7 +18,7 @@ function level(first: string) {
       const of = has.runs.filter((id, at) => (!query.find || at % 2 === 0) && (!query.before || id < query.before))
       return { runs: of.slice(0, 2).map((id) => row(id)), more: of.length > 2 }
     },
-    [`${RUNS}/E`]: () => said().then(() => ({ ...row('E'), artifacts: [], result: null })),
+    [`${RUNS}/E`]: () => said().then(() => ({ ...row('E'), artifacts: [], asks_for: [], result: null })),
     [`${RUNS}/E/log`]: { log: null, note: null, size: 0, live: false },
   }
   return { has, answers }

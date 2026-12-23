@@ -9,15 +9,15 @@ import FormBox from '../../components/FormBox.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import { tellFailure } from '../../notices'
 import { visible } from '../../text'
-import { type Begun, type Made, type Problem } from '../search/form'
+import { type Begun, isDry, type Made, type Problem } from '../search/form'
 import RunForm from '../search/RunForm.vue'
-import { sayRun } from './again'
+import { onceFor, sayRun, wasStarted } from './again'
 
 const props = defineProps<{ level: string; runId: string }>()
 const emit = defineEmits<{ done: [] }>()
 const router = useRouter()
 const at = ['runs', props.runId, 'rerun']
-const once = crypto.randomUUID() // this press
+const once = onceFor(props.level, props.runId)
 
 const form = shallowRef<Made | null>(null)
 const found = shallowRef<Problem[]>([])
@@ -51,7 +51,9 @@ function refused(error: unknown): void {
   emit('done')
 }
 function started(id: string): void {
-  void sayRun(props.level, id, form.value?.name ?? '', router)
+  wasStarted(props.level, props.runId)
+  const dry = !inForm.value && isDry(form.value) // in the form it may have been made a real one
+  void sayRun(props.level, id, form.value?.name ?? '', router, dry)
   emit('done')
 }
 </script>

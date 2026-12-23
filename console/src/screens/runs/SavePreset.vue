@@ -8,8 +8,8 @@ import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import { visible } from '../../text'
-import { isDropped } from './again'
-import type { Saved } from './shapes'
+import { DRY_RUN } from '../search/form'
+import type { Saved, ToGive } from './shapes'
 
 const props = defineProps<{
   level: string
@@ -18,13 +18,13 @@ const props = defineProps<{
   called: string
   operation: string
   params: Record<string, unknown>
+  asks: ToGive[]
   from: { run_id: string } | { of: string }
 }>()
 const emit = defineEmits<{ saved: [Saved]; cancel: [] }>()
 const name = ref(props.called)
 const id = useId()
 const given = computed(() => Object.fromEntries(Object.entries(props.params).filter(([, value]) => value !== null)))
-const asked = computed(() => Object.entries(given.value).filter(([, value]) => isDropped(value)).map(([field]) => field))
 const saving = ref(false)
 const refused = shallowRef<Failure | null>(null)
 async function save(): Promise<void> {
@@ -55,7 +55,8 @@ const cannot = computed(() => (saving.value ? 'It is being saved' : name.value.t
       </div>
     </div>
     <ValueTable v-if="Object.keys(given).length" :values="given" />
-    <p v-if="asked.length" class="small">Not saved, and asked for each time it runs: <code>{{ visible(asked.join(', ')) }}</code>.</p>
+    <p v-if="asks.length" class="small">Not saved, and asked for each time it runs: <code>{{ visible(asks.map(({ field }) => field).join(', ')) }}</code>.</p>
+    <p v-if="params[DRY_RUN] === true" class="small">It was a dry run, and each run of the preset is one until its form says otherwise.</p>
     <ErrorBox v-if="refused" :issue="refused" />
     <div class="row ends">
       <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>

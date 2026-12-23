@@ -270,6 +270,41 @@ def test_a_run_is_saved_as_a_preset_and_run_through_its_form(browser, s):
     assert runs(browser)[0]["run_id"] == done["run_id"]
 
 
+def test_a_run_of_another_environment_or_level_is_not_saved_as_a_preset_here(browser, s):
+    """A preset keeps neither: here it would make another call, as a re-run would."""
+    with Session("acme", "prod", opened_by="script") as prod:
+        there = ordered(prod)
+    theirs = s.personal.dispatch("shop.look", name="pens").run_id
+    for run, says, where in (
+        (there, "`prod`", "toft --tenant acme --environment prod runs preset_save"),
+        (theirs, "personal", "toft --tenant personal runs preset_save"),
+    ):
+        error = refused(browser.post(f"{ACME}presets", {"name": "mine", "run_id": run}))
+        assert error["code"] == "RERUN_REFUSED" and says in error["message"]
+        assert where in error["hint"]
+    assert got(browser, "presets")["presets"] == []
+
+
+def test_a_runs_page_says_what_run_history_did_not_keep_of_it(browser, s):
+    """What a re-run asks for, in the server's words alone: names, a relative path too."""
+    given = {**DROPPED, "settings": {"a": 1}, "file": "orders.csv"}
+    shown = got(browser, f"runs/{ordered(s, **given)}")["asks_for"]
+    assert [each["field"] for each in shown] == ["token", "binds", "tags", "settings", "file"]
+    assert MARK not in json.dumps(shown)
+    assert got(browser, f"runs/{ordered(s, note='<3 values> of it')}")["asks_for"] == []
+    assert got(browser, f"runs/{ordered(s, 'shop.hidden')}")["asks_for"] == []
+
+
+def test_a_dry_run_is_shown_as_one_and_may_be_made_a_real_one(browser, s):
+    run = ordered(s, dry_run=True)
+    form = got(browser, f"runs/{run}/rerun")
+    assert form["values"]["dry_run"] == "yes"
+    ended(browser, begin(browser, f"runs/{run}/rerun", "k1")["started"])
+    assert SEEN[-1][1].dry_run is True
+    ended(browser, begin(browser, f"runs/{run}/rerun", "k2", dry_run=None)["started"])
+    assert SEEN[-1][1].dry_run is False
+
+
 def test_a_preset_saved_again_while_its_form_was_open_is_not_run(browser, s):
     def save(**given: Any) -> None:
         s.dispatch(

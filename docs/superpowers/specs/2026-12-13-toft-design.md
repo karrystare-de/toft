@@ -1536,7 +1536,9 @@ after it.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
   value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
-  (`saved_at`), not one that was saved again meanwhile. Presets are artifacts (`preset`).
+  (`saved_at`), not one that was saved again meanwhile. A preset keeps no level and no
+  environment, so a run made in another one is not saved from its page. Presets are artifacts
+  (`preset`).
   Personal's are listed in a tenant and run there only as the tenant's own copy (see "Personal,
   tenant and global") *(ticket 68)*.
 - **Copy as command.** The console gives a run's call as a `toft` command that bash and

@@ -371,6 +371,7 @@
         }
       ],
       "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "failed": {
@@ -421,6 +422,7 @@
       "artifacts": [],
       "children": [],
       "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "reached_no_runtime": {
@@ -485,6 +487,7 @@
         }
       ],
       "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "cancelled": {
@@ -522,6 +525,7 @@
       "artifacts": [],
       "children": [],
       "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "running": {
@@ -551,6 +555,7 @@
       "artifacts": [],
       "children": [],
       "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "artifact_gone": {
@@ -618,6 +623,7 @@
         }
       ],
       "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     },
     "child": {
@@ -680,6 +686,7 @@
       ],
       "children": [],
       "no_rerun": null,
+      "asks_for": [],
       "warnings": []
     }
   },
@@ -1859,6 +1866,7 @@
     "artifacts": [],
     "children": [],
     "no_rerun": null,
+    "asks_for": [],
     "warnings": []
   },
   "command": {

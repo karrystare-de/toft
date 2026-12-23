@@ -27,7 +27,6 @@ from toft.console.run_script import RUN_SCRIPT, as_typed, toft_here
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.commands import begun, filled_in, form_of, offered, why_not
 from toft.console.screens.fields import choices_of, invalid, kind_of, problem_said
-from toft.core.config import as_declared
 from toft.core.errors import HandlerError
 from toft.core.kept import Why, marks
 from toft.core.params import FieldInfo, Wrong, describe, parse, parse_part, problems_in
@@ -75,6 +74,15 @@ def not_here(asked: Asked, run: Report) -> str | None:
     return f"The console does not run {info.name}: {why}.{there}"
 
 
+def dropped(asked: Asked, run: Report) -> list[Report]:
+    """What a call of `run` made again, or a preset, has to be given (`asks_for`); nothing for
+    one whose call can't be made again, which is refused when that is asked for."""
+    try:
+        return asked.read("runs.kept", run_id=run["run_id"], to="copy")["asks_for"]
+    except HandlerError:
+        return []
+
+
 def rerun_form(asked: Asked) -> Report:
     return _form(_offered(asked, kept := _kept_run(asked)), kept)
 
@@ -87,7 +95,7 @@ def _form(info: OperationInfo, kept: Report) -> Report:
     """The operation's form; `values`: each param that is kept and not its default, as the form
     types it; `again`: those to give again, why, and what is left of each; `added`: those the
     operation has gained since; `saved_at`: when the preset it shows was saved."""
-    given = [f for f in describe(info.params_cls) if _is_said(f, kept["params"])]
+    given = [f for f in describe(info.params_cls) if spell.said(f, kept["params"])]
     values = {f.name: _typed(f, kept["params"][f.name]) for f in given}
     again = [_again(each) for each in kept["asks_for"]]
     # a text to put right is changed where it stands: a long one is not typed again
@@ -98,12 +106,6 @@ def _form(info: OperationInfo, kept: Report) -> Report:
         field["secret"] = field["secret"] or field["name"] in hidden
     made = {"values": values, "again": again, "added": kept["added"]}
     return {**form, **made, "saved_at": kept.get("saved_at")}
-
-
-def _is_said(f: FieldInfo, params: Mapping[str, Any]) -> bool:
-    return f.name in params and (
-        f.required or as_declared(params[f.name], f.type) != as_declared(f.default, f.type)
-    )
 
 
 def _again(each: Mapping[str, Any]) -> Report:
@@ -216,7 +218,7 @@ def save(asked: Action) -> Report:
     if (run_id is None) == (of is None):
         raise invalid("a preset is saved from a run or from another preset", "Reload the page.")
     if run_id is not None:
-        kept = asked.read("runs.kept", run_id=run_id, whole=False)
+        kept = asked.read("runs.kept", run_id=run_id, to="save")
         record = asked.read("runs.show", run_id=kept["run_id"])["params"]
         again = {each["field"]: record.get(each["field"], REDACTED) for each in kept["asks_for"]}
         operation, params = kept["operation"], {**kept["params"], **again}
@@ -251,7 +253,7 @@ def command(asked: Asked) -> Report:
     """The `toft` command that makes a run's call, for bash and PowerShell alike, each param
     that was dropped a placeholder (`lacks`). `folder`: it works in the folder the console was
     started in, as the script that started it does."""
-    kept = asked.read("runs.kept", run_id=asked.path["run_id"], whole=False)
+    kept = asked.read("runs.kept", run_id=asked.path["run_id"], to="copy")
     info = next(info for info in asked.operations() if info.name == kept["operation"])
     lacks = [each["field"] for each in kept["asks_for"]]
     start, hard = _started_by()

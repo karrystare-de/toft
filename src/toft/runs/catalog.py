@@ -25,6 +25,7 @@ from toft.core.ages import stamp
 from toft.core.catalog import Catalog, CatalogPaths
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.kept import other_types
 from toft.dispatch import Level, OpenedBy, RunLog, RunStart, failed_result
 
 # A run's status as readers show it. A row stores every one but `interrupted`: a `running`
@@ -96,10 +97,12 @@ MIGRATIONS = (
     ALTER TABLE runs ADD COLUMN handed_by TEXT;
     CREATE INDEX runs_handed_by ON runs (handed_by) WHERE handed_by IS NOT NULL
     """,
-    # the run a re-run repeats; and the presets: a call saved under a name, which its artifact
-    # has (its id), with its params as history keeps a run's
+    # the run a re-run repeats; the params that held a value JSON has no type for, which are
+    # kept as its text (NULL: none); and the presets: a call saved under a name, which its
+    # artifact has (its id), with its params as history keeps a run's
     """
     ALTER TABLE runs ADD COLUMN rerun_of TEXT;
+    ALTER TABLE runs ADD COLUMN other_types_json TEXT;
     CREATE TABLE presets (
         id TEXT PRIMARY KEY,
         operation TEXT NOT NULL,
@@ -173,6 +176,7 @@ class RunRow:
     runtime: str | None
     handed_by: str | None
     rerun_of: str | None
+    other_types_json: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -312,8 +316,8 @@ class RunHistory:
             cat.execute(
                 "INSERT INTO runs (id, operation, module, safety_tier, tenant, level, "
                 "environment, parent_run_id, caller, session_id, status, pid, started_at, "
-                "params_json, opened_by, notebook, handed_by, rerun_of) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "params_json, opened_by, notebook, handed_by, rerun_of, other_types_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (id) DO NOTHING",  # a runtime's run, imported before a crash
                 (
                     run.run_id,
@@ -334,6 +338,7 @@ class RunHistory:
                     opener.notebook if opener else None,
                     run.handed_by,
                     making.rerun_of if making is not None else None,
+                    json.dumps(other) if (other := other_types(run.params)) else None,
                 ),
             )
         if making is not None:

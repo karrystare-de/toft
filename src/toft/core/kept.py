@@ -10,7 +10,8 @@ longer takes, one it needs now, one it has with a default. Nothing here guesses:
 is not certain to be the one the call was given is dropped, to be given again.
 
 One thing can't be seen in a record: a value JSON has no type for (a date in a mapping of
-anything) was kept as its text, and comes back as that text."""
+anything) was kept as its text, and comes back as that text. So whoever keeps a record keeps
+which params had one (`other_types`), and `as_text` says which of them come back changed."""
 
 from __future__ import annotations
 
@@ -18,7 +19,8 @@ import dataclasses
 import json
 import os
 import re
-from collections.abc import Iterator, Mapping
+import typing
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -32,7 +34,7 @@ from toft.core.config import (
     required,
     union_members,
 )
-from toft.core.params import BIND_FIELDS, Params, sanitize
+from toft.core.params import BIND_FIELDS, Params, sanitize, secret_values
 from toft.core.redact import CONNECTION_STRING, REDACTED
 from toft.core.scoped_paths import Outside, OutsidePath, scope_path
 
@@ -111,6 +113,27 @@ def read_back(cls: type[Params], record: Mapping[str, Any]) -> Kept | None:
     return dataclasses.replace(kept, added=tuple(added), inner=tuple(inner))
 
 
+def other_types(record: Mapping[str, Any]) -> list[str]:
+    """The params of `record`, as `sanitize` gives it, that hold a value JSON has no type for."""
+    return [name for name, value in record.items() if _holds_other(value)]
+
+
+def as_text(cls: type[Params], names: Iterable[str]) -> list[str]:
+    """Those of `names` (`other_types`) that come back as another value: a field that takes any
+    value takes the text too, as one of a type of its own reads its value back from it."""
+    hints = field_types(cls)
+    return [name for name in names if name in hints and _takes_any(hints[name])]
+
+
+def left_out(params: Params) -> set[str]:
+    """The text of every value of `params` that history does not keep: a secret and a bound
+    value, what an `unrecorded` field holds, and a value of which it keeps the name or the size."""
+    kept = {str(value) for value in _leaves(sanitize(params))}
+    given = {f.name: getattr(params, f.name) for f in dataclasses.fields(params)}
+    texts = {str(value) for value in _leaves(given) if value not in (None, "", True, False)}
+    return secret_values(params) | (texts - kept)
+
+
 def marks(cls: type[Params], given: Mapping[str, Any], *, typed: bool = False) -> dict[str, Any]:
     """The params in `given` that hold the mark a record has in a value's place, and are no
     values: what `runs.show` shows of a call's params, given back. `typed`: they are the words
@@ -161,8 +184,9 @@ def _dropped(f: dataclasses.Field[Any], annotation: Any, value: Any) -> Dropped 
     if value == REDACTED:
         return Dropped(Why.BOUND if f.name in BIND_FIELDS else Why.SECRET)
     if isinstance(value, str) and (counted := _COUNTED.fullmatch(value)):
-        nothing = counted[1] == "0" and len(_empties(annotation)) == 1
-        return None if nothing else Dropped(Why.COUNTED)
+        # a field kept whole may have held this very text
+        nothing = counted[1] == "0" and f.metadata.get("unrecorded")
+        return None if nothing and len(_empties(annotation)) == 1 else Dropped(Why.COUNTED)
     if f.metadata.get("names_only") and isinstance(value, list):
         return Dropped(Why.NAMES, value) if value else None
     texts = list(_texts(value))
@@ -201,6 +225,28 @@ def _texts(value: Any) -> Iterator[str]:
     elif isinstance(value, list | tuple):
         for each in value:
             yield from _texts(each)
+
+
+def _leaves(value: Any) -> Iterator[Any]:
+    """Each value in `value` that holds no other: of a mapping, a list and a config, those in
+    it, and no key."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        value = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+    if isinstance(value, Mapping):
+        value = tuple(value.values())
+    if isinstance(value, list | tuple | set | frozenset):
+        for each in value:
+            yield from _leaves(each)
+    else:
+        yield value
+
+
+def _holds_other(value: Any) -> bool:
+    return any(not isinstance(v, str | int | float | None) for v in _leaves(value))
+
+
+def _takes_any(annotation: Any) -> bool:
+    return annotation is Any or any(map(_takes_any, typing.get_args(annotation)))
 
 
 def _is_path(annotation: Any) -> bool:

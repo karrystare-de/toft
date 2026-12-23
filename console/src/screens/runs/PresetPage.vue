@@ -57,7 +57,7 @@ function copied(saved: Saved): void {
       <KeyButton v-if="isPersonals && preset" keys="Alt+P" look="main" :unavailable="notActive(level)" @press="copying = true">Copy into {{ visible(labelOf(level)) }}</KeyButton>
     </div>
     <SavePreset
-      v-if="copying && preset" :level="level" :title="`Copy into ${visible(labelOf(level))}`" :called="own" :operation="preset.operation ?? ''" :params="preset.params" :from="{ of: name }"
+      v-if="copying && preset" :level="level" :title="`Copy into ${visible(labelOf(level))}`" :called="own" :operation="preset.operation ?? ''" :params="preset.params" :asks="preset.asks_for ?? []" :from="{ of: name }"
       @saved="copied" @cancel="copying = false"
     />
     <ErrorBox v-if="failure" :issue="failure" />

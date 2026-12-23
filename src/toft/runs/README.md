@@ -74,6 +74,9 @@ s.runs.rerun("@last-run")
 s.runs.rerun("01JF3", binds={"region": "EU"}, max_rows=100)  # give or change params by name
 ```
 
+It is your own call, as if you had typed it: what it changes can be undone, and it may do what
+your own calls may. A module that asks for a re-run gets a call of that module's.
+
 **What history did not keep, you give again.** A terminal asks for each such param, a secret
 typed hidden; the console has a form for them; anywhere else the call is `MISSING_PARAMS`, which
 names each one and says why. Nothing is guessed, and nothing runs without it:
@@ -85,6 +88,7 @@ names each one and says why. Nothing is guessed, and nothing runs without it:
 | a text with `<redacted>` or `<connection string>` in it (a SQL text with a token, say) | It was changed as it was kept: run as it stands, it would be another statement. |
 | a relative path (`--outside data.csv`) | The folder it was taken from is not kept. |
 | a param the operation needs now and did not then | It has no value for it. |
+| a text that reads just like a mark (`<0 not recorded>`) | Nobody can tell it from one. |
 
 **It is the call it was, or it is refused.** A param given as `@last` means what it meant then. A
 param the operation gained since has its default, and a warning says so (`PARAMS_ADDED`).
@@ -92,12 +96,15 @@ These are refused, each with what to do instead: a run that is still running
 (`RUN_STILL_RUNNING`), a child run, one made at personal or in another environment than this
 session's, a cursor, an operation that takes rows, one that only toft calls (`RERUN_REFUSED`,
 `VALUE_REQUIRED`), a param the operation lost (`PARAMS_CHANGED`), params too long for history to
-keep (`PARAMS_NOT_KEPT`), and an operation that is gone.
+keep (`PARAMS_NOT_KEPT`), and an operation that is gone. A value that JSON has no type for, a date
+in a field that takes any value, is kept and given again as its text, and a warning says so
+(`PARAM_AS_TEXT`). A dry run made again is a dry run: the report says so (`dry_run`), and
+`--no-dry-run` makes it a real one.
 
 **The operation's own rules hold.** The call has its operation's tier, so an S1 one in an archived
 tenant is `TENANT_ARCHIVED`. What it deletes, stops or replaces is said first: a terminal asks, and
 anywhere else it is `CONFIRM_REQUIRED` until `--confirm` (`confirm=True`). A yes the first call had
-was for that call only.
+was for that call only. After `--`, `--confirm` is a word for the operation's tool, and no yes.
 
 ## Presets
 
@@ -113,13 +120,20 @@ uv run toft --tenant acme runs preset_run eu-orders --binds region=EU
 
 ```python
 s.runs.preset_save("raw-folders", "storage.list", kind="folder", description="Where files land.")
-s.runs.preset_run("raw-folders", status="active")  # another value for this run
+s.runs.preset_run("raw-folders", status="open")  # another value for this run
 ```
+
+`preset_save`'s own flags (`--description`, `--if-exists`) go before NAME, as after OPERATION come the
+operation's. In Python, a param of the call with the name of one of these goes in `params={...}`.
 
 - **It keeps what run history keeps**, so it holds no secret and no bound value: `preset_save` says
   which params it did not save (`PRESET_ASKS`), and they are asked for each time it runs, as for a
-  re-run. Its name and description are shown to whoever lists it: one that holds one of the call's
-  secrets or bound values is refused (`SECRET_IN_TEXT`).
+  re-run. Its name and description are shown to whoever lists it: one that holds a value of the call
+  that history leaves out is refused (`SECRET_IN_TEXT`).
+- **It keeps no environment and no level**: it runs in those of the session that runs it. So a run of
+  another one is not saved here from its page (`RERUN_REFUSED`, with where to save it).
+- **A dry run saved is a dry run each time**: `preset_show` and each run's report say so (`dry_run`), and
+  `--no-dry-run` makes a real one.
 - **The params are read when it is saved**, as the operation reads them: a wrong one is
   `INVALID_PARAMS`, an operation there is not gets the closest name. `@last` is saved as the name
   it stands for then. A preset of `runs.rerun` or `runs.preset_run` is refused: save the call
@@ -127,11 +141,13 @@ s.runs.preset_run("raw-folders", status="active")  # another value for this run
 - **It is an artifact** of the type `preset`: `artifacts find --type preset` and Ctrl+K have it, tags
   and links work on it, Tab completes its name, and `@last` is the last one. To take one away, archive
   it: `toft artifacts set_status ID archived` (`preset_show` gives the id); its name is free then.
-- **A name is used once** in a level. `--if-exists overwrite` replaces the call, and asks first, as no
-  copy of the old one is kept.
+- **A name is used once** in a level. `--if-exists overwrite` replaces the call, and toft keeps no copy
+  of the old one. A terminal and Python do it without asking, as the flag says it already; the
+  console asks first. A save that is refused replaces nothing.
 - **A preset may be saved again after you looked at it.** `runs.preset_run` with `saved_at` (what
   `preset_show` said; `--saved-at` before NAME) refuses such a one: `PRESET_CHANGED`. The console's
-  form gives it always, so a run, and a yes to what it replaces, is for the params on the page.
+  form gives it always, so a run, and a yes to what it replaces, is for the params on the page. A
+  terminal does it by itself: a secret typed for one call is not given to another.
 - **Personal's presets** are listed in every tenant as `personal:NAME`, to read. A tenant's runs use
   only its own, so running one is `PERSONAL_NOT_COPIED`: save it in the tenant first, by any name
   (the console has a button for it).

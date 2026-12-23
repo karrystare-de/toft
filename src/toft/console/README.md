@@ -88,14 +88,16 @@ as open until they expire, or until **Finish now**.
 - **Re-run** (`Alt`+`R`) is `toft runs rerun`: the same call, as a new run, which the notice opens.
   It starts at once when run history kept all of it, and otherwise shows the operation's form with
   what was kept filled in and what was dropped to give again: a secret, bind values. What deletes or
-  replaces something asks first, each time. **Re-run last failed** does it for the newest run of the
+  replaces something asks first, each time. When the answer to it is lost, pressing it again asks for
+  the same call, and starts no second one. **Re-run last failed** does it for the newest run of the
   level that failed. An operation the console never runs says so, with the command to type.
 - **Copy as command** (`Alt`+`G`) puts the `toft` command that makes the run's call on the clipboard,
   for bash and PowerShell alike. What history dropped stands there as `<password>`: type it in its
   place. Copied from a console that `run.sh` or `run.bat` started, it works in that folder only.
 - **Presets**, the third tab, are calls kept under a name: the level's own, and personal's to read.
   **Save as preset** (`Alt`+`P`) on a run's page keeps that run's call. A preset's page is its
-  operation's form, filled in; a run of it is a run like any other. One of personal's is copied into
+  operation's form, filled in; a run of it is a run like any other. Of a call that was a dry run the
+  form says so, with `dry_run` as a field to take away for a real one. One of personal's is copied into
   the tenant first. To take one away, archive it on its artifact's page (**Undo** does it right after
   a save). See [runs](../runs/README.md).
 - **Open sessions** is `toft sessions list`. **Finish now** is `toft sessions finish`: it ends
@@ -264,7 +266,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `POST …/links/LINK_ID/unlink`, `…/changes/RUN_ID/undo` | `artifacts.unlink`, `artifacts.undo` |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
-| `GET …/runs/RUN_ID/command` | `runs.kept`: the call as a command |
+| `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
 | `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |
 | `POST …/presets` | `runs.preset_save`, of a run (`run_id`) or of another preset (`of`) |
 | `GET …/presets/NAME/run`, `POST` the same | `runs.kept` for the form; `runs.preset_run`, for the preset as the form showed it (`saved_at`) |

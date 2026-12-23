@@ -40,7 +40,7 @@ def command(
     """The command that calls `info`'s operation with `params`, without what starts toft: each
     param in `asks_for` is a placeholder. `hard`: see `command_line`."""
     fields = [f for f in describe(info.params_cls) if f.name not in asks_for]
-    given = {f.name: params[f.name] for f in fields if _said(f, params)}
+    given = {f.name: params[f.name] for f in fields if said(f, params)}
     group, _, verb = info.name.partition(".")
     words = [
         *_of_toft(TENANT.spelled, tenant),
@@ -72,7 +72,7 @@ def _of_toft(name: str, value: str | None) -> list[str]:
     return [] if value is None else [name, value]
 
 
-def _said(f: FieldInfo, params: Mapping[str, Any]) -> bool:
+def said(f: FieldInfo, params: Mapping[str, Any]) -> bool:
     """Whether a param has to be written: it is not what the operation takes without it."""
     if f.name not in params:
         return False

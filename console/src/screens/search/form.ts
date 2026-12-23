@@ -47,6 +47,8 @@ export interface Made extends Form {
   /** When the preset it shows was saved: one that was saved again since is not run by it. */
   saved_at: string | null
 }
+/** Whether the call that was kept is a dry run: made again it is one too, until its form says no. */
+export const isDry = (form: Form | Made | null): boolean => !!form && isMade(form) && form.values[DRY_RUN] === 'yes'
 export const isMade = (form: Form | Made): form is Made => 'again' in form
 export interface Problem { field: string; message: string; hint: string | null }
 export interface Started {

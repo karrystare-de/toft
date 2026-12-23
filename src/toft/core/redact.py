@@ -214,6 +214,10 @@ class Scrubber:
         out.append(text[pos:])
         return "".join(out)
 
+    def holds(self, text: str) -> bool:
+        """Whether one of the values is in `text`, whatever else in it looks like a secret."""
+        return any(True for _ in self._values(text))
+
     def spans(self, text: str) -> list[tuple[int, int]]:
         """Where `scrub` replaces text, in order: no two overlap."""
         return [(start, end) for start, end, _ in self._regions(text)]
