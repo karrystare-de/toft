@@ -24,6 +24,7 @@ STEPS = {
     "set aside": (level_backup.Level, "set_aside"),
     "carried over": (restoring, "carry_over"),
     "swapped": (level_swap.Restore, "swap"),
+    "settings back": (restoring.Restore, "put_settings_back"),
     "secrets back": (restoring.Restore, "put_secrets_back"),
 }
 

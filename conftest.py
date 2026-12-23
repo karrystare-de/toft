@@ -38,8 +38,6 @@ for _name in ("HOME", "USERPROFILE"):
     os.environ[_name] = _NO_TESTS_HOME
 os.environ["TOFT_HOME"] = os.path.join(_NO_TESTS_HOME, "toft_home")
 os.environ["PYTHON_KEYRING_BACKEND"] = FAIL_KEYRING
-# where toft goes when nothing says otherwise: no test may, as every other one would find it there
-DEFAULTS = tuple(Path(_NO_TESTS_HOME) / name for name in (".toft", ".toft-backups"))
 
 # How long each test file took, for `--part`. Refresh it with --store-durations (README.md).
 DURATIONS = "tests/durations.json"
@@ -103,12 +101,13 @@ def _no_real_backups(monkeypatch) -> None:
     in toft it is the owner's."""
     from toft.core.scoped_paths import OutsidePath
 
+    defaults = [Path(os.path.expanduser(f"~/{name}")) for name in (".toft", ".toft-backups")]
     real = OutsidePath.bound
 
     @functools.wraps(real)
     def bound(self: OutsidePath, *args: Any, **kwargs: Any) -> OutsidePath:
         place = Path(os.path.abspath(os.path.expanduser(self.given)))
-        if any(place.is_relative_to(default) for default in DEFAULTS):
+        if any(place.is_relative_to(default) for default in defaults):
             pytest.fail(f"a test reached for the owner's own folder, {self.given}: give it another")
         return real(self, *args, **kwargs)
 

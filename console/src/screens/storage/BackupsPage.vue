@@ -93,7 +93,7 @@ function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
               <div v-if="backup.replaced || backup.elsewhere || !backup.whole" class="under">
                 <span v-if="backup.replaced" class="pill" title="The level as it was before a restore. Prune never deletes it.">replaced by a restore</span>
                 <span v-if="backup.elsewhere" class="pill" title="Made in another TOFT_HOME, or on another machine. Prune never deletes it.">made elsewhere</span>
-                <span v-if="!backup.whole" class="pill is-partial" title="A file could not be copied: the run that made it says which.">lacks {{ backup.left_out }}</span>
+                <span v-if="!backup.whole" class="pill is-partial" title="A file could not be copied, or a job’s files were not in place yet: the run that made it says which.">lacks {{ backup.left_out }}</span>
               </div>
             </td>
             <td class="muted" :title="wholeMoment(backup.made_at)">{{ ago(backup.made_at) }}</td>

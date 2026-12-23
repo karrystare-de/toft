@@ -52,7 +52,7 @@ _inside: ContextVar[str | None] = ContextVar("toft-restoring", default=None)
 class State(StrEnum):
     CLOSED = "closed"  # nothing is renamed yet
     MOVING = "moving"  # every rename to come is in the journal
-    MOVED = "moved"  # the new level is in place; its secrets are not back yet
+    MOVED = "moved"  # the new level is in place; its secrets and settings are not back yet
 
 
 @dataclass(frozen=True)
@@ -150,7 +150,8 @@ def _settle(root: Path) -> None:
     else:
         os.replace(root / RESTORE / JOURNAL, root / RESTORE / UNFINISHED)
         _say(
-            f"a restore of {journal.backup} was cut short, and is finished but for its secrets: "
+            f"a restore of {journal.backup} was cut short, and is finished but for its secrets "
+            f"and settings: "
             f"run toft backup restore {journal.backup} again to put them back"
         )
     remove_folder(root / RESTORE / STAGE)
@@ -385,13 +386,14 @@ class Restore:
         self._write(replace(journal, state=State.MOVED))
 
     def finish(self) -> None:
-        """The level is whole, its secrets too: open it."""
+        """The level is whole, its secrets and settings too: open it."""
         (self.root / RESTORE / UNFINISHED).unlink(missing_ok=True)
         (self.root / RESTORE / JOURNAL).unlink(missing_ok=True)
         self._journal = None
 
     def stop(self) -> None:
-        """Open the level though its secrets are not all back, and say so (`unfinished`)."""
+        """Open the level though its secrets and settings are not all back, and say so
+        (`unfinished`)."""
         os.replace(self.root / RESTORE / JOURNAL, self.root / RESTORE / UNFINISHED)
         self._journal = None
 
@@ -408,7 +410,7 @@ def _key(root: str | os.PathLike[str]) -> str:
 
 
 def unfinished(root: Path) -> str | None:
-    """The backup whose restore ended before its secrets were back, if one did."""
+    """The backup whose restore ended before its secrets and settings were back, if one did."""
     try:
         found = json.loads((root / RESTORE / UNFINISHED).read_bytes())["backup"]
     except (OSError, ValueError, TypeError, KeyError, RecursionError):

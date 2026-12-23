@@ -55,6 +55,7 @@ def test_a_backup_holds_the_catalogs_the_files_and_the_secrets_encrypted(filled)
         "files",
         "files.jsonl",
         "secrets.tftvault",
+        "settings.json",
     ]
     assert tree(folder / "files") == {"raw/one.txt": b"one", "raw/deep/two.txt": b"two"}
     there = {p.name for p in (level() / "catalogs").glob("*.sqlite")}

@@ -303,6 +303,12 @@ class TenantCatalog(Catalog):
             row=SettingRecord,
         )
 
+    def settings(self, tenant: str) -> list[SettingRecord]:
+        """Every setting `tenant` has, by name."""
+        return self.query(
+            "SELECT * FROM settings WHERE tenant = ? ORDER BY name", (tenant,), row=SettingRecord
+        )
+
     def setting_changed_by(self, tenant: str, run_id: str) -> SettingRecord | None:
         """The setting of `tenant` whose last change run `run_id` made."""
         return self.one(

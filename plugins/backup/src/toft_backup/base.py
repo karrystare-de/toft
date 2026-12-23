@@ -13,7 +13,7 @@ from toft.core.level_backup import Backup, Holds, Level
 from toft.core.level_copy import LeftOut, Skips
 from toft.core.sizes import human_size
 from toft.core.tenant import TenantContext
-from toft.dispatch import Handler
+from toft.dispatch import Handler, HandlerContext
 from toft_backup.configs import BackupConfig
 
 SHOWN = 20  # how many names a report or a message lists; it counts them all
@@ -52,10 +52,28 @@ class BackupHandler(Handler):
         profiles = self.context.read("vault.list").report["profiles"]
         return tuple(p["name"] for p in profiles if p["has_secret"])
 
+    def settings(self) -> dict[str, Any]:
+        """The level's settings, as `Holds` takes them. They are the call's value, which no run
+        or log keeps."""
+        got = self.context.dispatch("tenant.copy_settings", name=self.tenant.name)
+        return {"settings": got.value, "setting_sizes": got.report["settings"]}
+
+    def waiting(self) -> tuple[LeftOut, ...]:
+        """The jobs that have ended and wait for a session of their environment: what each made
+        is in its temp scope alone, which no backup copies."""
+        return tuple(
+            LeftOut(
+                f"job {job['run_id']} ({job['operation']})",
+                "it has ended, and what it made waits for a session"
+                + (f" with environment {job['environment']}" if job["environment"] else ""),
+            )
+            for job in waiting_jobs(self.context)
+        )
+
     def holds(self, passphrase: str, skips: Skips) -> tuple[Holds, tuple[Issue, ...]]:
-        """The vault's secrets, encrypted with `passphrase`, and who has one; with a warning
-        for a profile whose secret is gone. The bytes are the call's value, which no run or
-        log keeps."""
+        """The vault's secrets, encrypted with `passphrase`, and who has one, with a warning
+        for a profile whose secret is gone; the settings; and what no copy has. The export's
+        bytes are the call's value, which no run or log keeps."""
         names = self.with_secret()
         got = self.context.dispatch("vault.export", passphrase=passphrase)
         gone = tuple(got.report["needs_secret"])
@@ -64,8 +82,17 @@ class BackupHandler(Handler):
             with_secret=tuple(n for n in names if n not in gone),
             needs_secret=gone,
             skips=skips,
+            left_out=self.waiting(),
+            **self.settings(),
         )
         return holds, got.warnings
+
+
+def waiting_jobs(context: HandlerContext) -> list[dict[str, Any]]:
+    """The level's jobs that have ended with their session gone, and that no session collected
+    yet; none when a damaged catalog can't tell."""
+    listed = context.read("sessions.waiting_jobs", check=False)
+    return listed.report["jobs"] if listed.ok else []
 
 
 def skips_of(scopes: Mapping[str, Sequence[str]]) -> Skips:
@@ -124,7 +151,8 @@ def left_out_issue(left: Sequence[LeftOut], count: int, *, restoring: bool = Fal
     else:
         what, fix = (
             "of the level are not in the backup",
-            "Close the programs that use them, or replace a link by what it leads to; then back "
-            "up again: toft backup create",
+            "Close the programs that use them, replace a link by what it leads to, and open a "
+            "session with a waiting job's environment, which puts in place what it made; then "
+            "back up again: toft backup create",
         )
     return Issue("BACKUP_LEFT_OUT", f"{count} file(s) or folder(s) {what}: {named}{more}", fix)

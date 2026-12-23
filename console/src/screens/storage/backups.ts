@@ -55,6 +55,11 @@ function listed(what: string, all: unknown): string[] {
 }
 const n = (value: unknown): number => (typeof value === 'number' ? value : 0)
 const part = (report: Report, name: string): Report => (report[name] ?? {}) as Report
+/** `12 promote words`: how many, as a backup tells nobody which. */
+function wordsIn(holds: Report): string[] {
+  const words = n(part(holds, 'settings').promote_words)
+  return words ? [count(words, 'promote word')] : []
+}
 
 const PLANS: Record<string, (report: Report) => Plan> = {
   'backup.create': (report) => {
@@ -64,6 +69,7 @@ const PLANS: Record<string, (report: Report) => Plan> = {
         `${count(n(report.catalogs), 'catalog')}, copied while they are open`,
         `${count(n(report.files), 'file')} of ${count(names(holds.scopes).length, 'scope')} (folders, projects, lakes)`,
         ...listed('the secret of each profile, encrypted', holds.secrets),
+        ...wordsIn(holds),
         `${humanSize(n(report.bytes))} in all`,
       ]],
       leaves: ['It skips (made again, or thrown away)', [
@@ -82,6 +88,7 @@ const PLANS: Record<string, (report: Report) => Plan> = {
         `${count(n(report.catalogs), 'catalog')}, in place of today’s`,
         `${count(n(report.files), 'file')} of its scopes, ${humanSize(n(report.bytes))} in all`,
         ...listed('the secret of each profile', holds.secrets),
+        ...wordsIn(holds),
       ]],
       leaves: ['It leaves', [
         'the level as it is now: it is kept, and shows here as replaced',

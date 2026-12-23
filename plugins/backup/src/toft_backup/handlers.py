@@ -26,8 +26,9 @@ LIST = "toft backup list"
 class Create(BackupHandler):
     """Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.
 
-    What toft or a project's own tools make again is skipped: runtimes (but for their
-    runtime.toml), the package store, temp scopes, .venv, node_modules and __pycache__."""
+    Its settings (the promote word list) are in it too. What toft or a project's own tools make
+    again is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,
+    .venv, node_modules and __pycache__."""
 
     name = "backup.create"
     params_cls = CreateParams
@@ -59,7 +60,8 @@ class Create(BackupHandler):
         if p.dry_run:
             names = self.with_secret()
             report["secrets"], report["holds"]["secrets"] = len(names), list(names)
-            left = measured.files.left_out
+            report["holds"]["settings"] = self.settings()["setting_sizes"]
+            left = [*self.waiting(), *measured.files.left_out]
             warnings = (left_out_issue(left, len(left)),) if left else ()
             return Outcome(report={"name": None, **report, "whole": not left}, warnings=warnings)
         passphrase = needed(p.passphrase, "create")
@@ -79,6 +81,7 @@ class Create(BackupHandler):
         report["holds"] |= {
             "catalogs": [c.name for c in m.catalogs],
             "secrets": list(m.with_secret),
+            "settings": m.settings,
         }
         if not m.whole:
             warnings = (*warnings, left_out_issue(m.left_out, m.left_out_count))
@@ -133,14 +136,15 @@ class List(BackupHandler):
 
 
 def not_finished(level: Level) -> tuple[Issue, ...]:
-    """RESTORE_UNFINISHED: a restore ended before every secret was back."""
+    """RESTORE_UNFINISHED: a restore ended before every secret and setting was back."""
     name = level.unfinished()
     if name is None:
         return ()
     return (
         Issue(
             "RESTORE_UNFINISHED",
-            "the last restore ended before the level's secrets were all back in the keyring",
+            "the last restore ended before the level's secrets were all back in the keyring, and "
+            "its settings in the tenant list",
             f"Run it again, which puts them back: toft backup restore {name}",
         ),
     )

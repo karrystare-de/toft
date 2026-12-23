@@ -19,6 +19,7 @@ from toft.testing import add_profile
 
 from . import kill_at
 from .conftest import PASSPHRASE, SECRET, back_up, level, ok, restore, tree, write
+from .test_settings import set_words, words
 
 THEN, NOW = {"raw/one.txt": b"then"}, {"raw/one.txt": b"now", "raw/new.txt": b"new"}
 
@@ -38,11 +39,13 @@ def name(store) -> str:
         write("files/raw/one.txt", b"then")
         ok(s.dispatch("lookups.set", name="currency", data="VND"))
         add_profile(s, "erp", "http", secret=SECRET)
+        set_words(s, "ORA7")
         made = back_up(s)
         write("files/raw/one.txt", b"now")
         write("files/raw/new.txt", b"new")
         ok(s.dispatch("lookups.set", name="currency", data="USD"))
         ok(s.dispatch("vault.edit", name="erp", secret="a newer secret"))
+        set_words(s, "ORA7", "NEWER-HOST")
     return made
 
 
@@ -69,13 +72,16 @@ def test_the_level_is_whole_after_a_kill_and_restores_then(name, store, step):
         assert warnings == ([] if old else ["RESTORE_UNFINISHED"])
         listed = ok(s.dispatch("backup.list"))["backups"]
         assert [b["replaced"] for b in listed] == ([False] if old else [True, False])
-        ok(restore(s, name))  # what the doctor says, or the same command again
+        assert words(s) == (["ORA7", "NEWER-HOST"] if old or step == "swapped" else ["ORA7"])
+        assert restore(s, name).ok  # what the doctor says, or the same command again
+        assert words(s) == ["ORA7"]
         assert ok(s.dispatch("lookups.get", name="currency"))["value"] == "VND"
         assert tree(level() / "files") == THEN
         assert s.dispatch("backup.doctor").warnings == ()
         # and what the first one replaced is there, its secret with it
         first = ok(s.dispatch("backup.list"))["backups"][-2 if not old else 0]["name"]
         ok(restore(s, first))
+        assert words(s) == ["ORA7", "NEWER-HOST"]
         assert ok(s.dispatch("lookups.get", name="currency"))["value"] == "USD"
         assert tree(level() / "files") == NOW
     assert list(kill_at.FileSecrets(store).entries.values()) == ["a newer secret"]

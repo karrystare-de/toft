@@ -95,6 +95,7 @@ describe('making a backup', () => {
     expect(asked(page, 'backup.create').map(({ params }) => params)).toEqual([{ dry_run: true }])
     const plan = page.the('.plan', '').textContent
     expect(plan).toMatch(/dry run.*It holds.*\d+ catalogs.*It skips.*temp scopes and the trash/)
+    expect(plan).not.toContain('promote word') // personal has none
     expect(focused()).not.toBe('')
     await typeSecrets(page, PASSPHRASE, 'another')
     await page.press('Ctrl+Enter')
@@ -152,6 +153,20 @@ describe('restoring one', () => {
     expect(asked(page, 'backup.restore').at(-1)).toMatchObject({ params: { name: first.name, passphrase: PASSPHRASE }, confirmed: ASKS })
     expect(notice(page)).toMatch(/Restored acme from personal-2026-12-22T1400 \(backup\.restore\)\. As it was, it is kept as acme-then-replaced/)
     expect(page.of('/storage/scopes').length).toBeGreaterThan(1) // what there is now shows
+  })
+  it('counts the promote words a backup has, and says when some go, before it and after', async () => {
+    const [report, taken] = [PLANS.restore.report as { holds: object }, { code: 'PROMOTE_WORDS_TAKEN_OFF', message: '2 word(s) go', hint: 'toft tenant undo-settings acme RUN' }]
+    const held = { ...report, holds: { ...report.holds, settings: { promote_words: 3 } } }
+    const page = await open(AT, restoring({ report: held, warnings: [taken] }, { warnings: [taken, { code: 'OTHER', message: 'more', hint: null }] }))
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(page.the('.plan', '').textContent).toMatch(/It would put back.*3 promote words.*It leaves.*2 word\(s\) go/)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    await later(1000)
+    expect(page.text).toMatch(/2 word\(s\) go \(and 1 more: its run has them all\).*toft tenant undo-settings acme RUN/)
   })
   it('says how far it is while it runs, also to a reader who left and came back', async () => {
     let now: Partial<Started> = { ended: false, progress: null }

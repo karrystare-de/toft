@@ -3,8 +3,9 @@
 built on it, since a plugin builds no path itself.
 
 A backup of level `acme` is `<dir>/acme-2026-12-20T0805/`: `catalogs/`, `files/`,
-`secrets.tftvault` (the vault's own encrypted export), `files.jsonl` (each file with its
-SHA-256) and `backup.json`, its manifest. It is made as `.making-<name>/`, with a lock beside
+`secrets.tftvault` (the vault's own encrypted export), `settings.json` (the level's settings, as
+the tenants module gives them), `files.jsonl` (each file with its SHA-256) and `backup.json`, its
+manifest. It is made as `.making-<name>/`, with a lock beside
 it that its maker holds, and renamed when it is whole; one that is deleted is renamed to
 `.deleting-<name>/` first. So a folder with a backup's name is always a whole one, and what a
 killed process left is told from it (`leftovers`).
@@ -25,7 +26,7 @@ import os
 import platform
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -69,10 +70,12 @@ from toft.core.scoped_paths import OutsidePath, long_form
 from toft.core.tenant import TenantContext, toft_home
 
 MANIFEST, SECRETS, LISTING = "backup.json", "secrets.tftvault", "files.jsonl"
+SETTINGS = "settings.json"
 MAKING, DELETING, LOCK = ".making-", ".deleting-", ".lock"
 FORMAT, SCHEMA = "toft-backup", 1
 MANIFEST_MAX = 8 * 1024 * 1024  # bytes; a manifest names scopes and profiles, never files
 SECRETS_MAX = 64 * 1024 * 1024  # more than the vault takes back
+SETTINGS_MAX = 8 * 1024 * 1024
 NAMED = 200  # how many of the things left out a manifest names; it counts them all
 SPARE = 32 * 1024 * 1024  # room a copy wants beside its own size
 BACKUP_ROOM = ("the backup", "the backup folder")  # what a full disk has no room for, and where
@@ -84,13 +87,17 @@ _NAME = re.compile(rf"[a-z0-9][a-z0-9_-]{{0,99}}-{_TIME}(-replaced)?(-\d{{1,4}})
 @dataclass(frozen=True, kw_only=True)
 class Holds:
     """What a level's backup holds besides its catalogs and files: the vault's export, the
-    profiles whose secret it has and those whose secret was gone already; and the scopes a
-    copy treats apart."""
+    profiles whose secret it has and those whose secret was gone already; its settings, and how
+    many values each has; the scopes a copy treats apart; and what else of the level no copy of
+    its folders has."""
 
     secrets: bytes
+    settings: bytes
+    setting_sizes: Mapping[str, int]
     with_secret: tuple[str, ...] = ()
     needs_secret: tuple[str, ...] = ()
     skips: Skips = field(default_factory=Skips)
+    left_out: tuple[LeftOut, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -108,6 +115,8 @@ class Manifest:
     skips: Skips
     with_secret: tuple[str, ...]
     needs_secret: tuple[str, ...]
+    settings: Mapping[str, int]  # how many values each setting has: what they are is told nowhere
+    settings_sha256: str
     secrets_sha256: str | None  # None: a replaced level whose vault could not be read
     listing_sha256: str | None  # None: a replaced level
     left_out: tuple[LeftOut, ...] = ()
@@ -150,6 +159,8 @@ class Manifest:
                 skips=Skips(**{k: frozenset(_names(read["skips"][k])) for k in _SKIPS}),
                 with_secret=_names(read["with_secret"]),
                 needs_secret=_names(read["needs_secret"]),
+                settings={_text(k): _count(v) for k, v in read["settings"].items()},
+                settings_sha256=_text(_digest(read["settings_sha256"])),
                 secrets_sha256=_digest(read["secrets_sha256"]),
                 listing_sha256=_digest(read["listing_sha256"]),
                 left_out=tuple(
@@ -158,7 +169,7 @@ class Manifest:
                 left_out_count=_count(read["left_out_count"]),
                 replaced=read["replaced"] is True,
             )
-        except (ValueError, TypeError, KeyError, RecursionError):
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             raise _unreadable() from None
 
 
@@ -407,6 +418,7 @@ class Level:
 
     def _fill(self, making: Path, holds: Holds, moment: datetime, report: Report) -> Manifest:
         write_atomic(making / SECRETS, holds.secrets, flush=True)
+        write_atomic(making / SETTINGS, holds.settings, flush=True)
         make_private_folder(making / CATALOGS)
         catalogs = []
         for name in catalog_names(self.root / CATALOGS):
@@ -435,8 +447,10 @@ class Level:
         listing_sha256: str | None = None,
         other_bytes: int = 0,
     ) -> Manifest:
-        size = sum(c.bytes for c in catalogs) + files.bytes + len(holds.secrets) + other_bytes
+        size = sum(c.bytes for c in catalogs) + files.bytes + other_bytes
+        size += len(holds.secrets) + len(holds.settings)
         secrets = hashlib.sha256(holds.secrets).hexdigest() if holds.secrets else None
+        left_out = [*holds.left_out, *files.left_out]
         return Manifest(
             level=self.name,
             origin=self.origin,
@@ -448,10 +462,12 @@ class Level:
             skips=holds.skips,
             with_secret=holds.with_secret,
             needs_secret=holds.needs_secret,
+            settings=dict(holds.setting_sizes),
+            settings_sha256=hashlib.sha256(holds.settings).hexdigest(),
             secrets_sha256=secrets,
             listing_sha256=listing_sha256,
-            left_out=tuple(files.left_out[:NAMED]),
-            left_out_count=len(files.left_out),
+            left_out=tuple(left_out[:NAMED]),
+            left_out_count=len(left_out),
         )
 
     # -- restoring -----------------------------------------------------------------------------
@@ -461,7 +477,7 @@ class Level:
         return Restore.begin(self.root)
 
     def unfinished(self) -> str | None:
-        """The backup whose restore ended before its secrets were back, if one did."""
+        """The backup whose restore ended before its secrets and settings were back, if one did."""
         return unfinished(self.root)
 
     def room_to_restore(self, backup: Backup) -> None:
@@ -507,7 +523,7 @@ class Level:
 
     def set_aside(self, restore: Restore, holds: Holds, moment: datetime) -> str:
         """Make the folder the level as it is goes to as `restore` replaces it, with the
-        manifest and the secrets that make it a backup. Returns its name."""
+        manifest, the secrets and the settings that make it a backup. Returns its name."""
         folder = self.root / CATALOGS
         measured = self.measure(holds.skips)
         catalogs = tuple(
@@ -520,7 +536,7 @@ class Level:
         taken = {f.name for f in replaced(self.root)}
         names = _numbered(f"{self.name}-{moment.astimezone():%Y-%m-%dT%H%M}-replaced")
         name = next(n for n in names if n not in taken)
-        files = {MANIFEST: manifest.text()}
+        files = {MANIFEST: manifest.text(), SETTINGS: holds.settings}
         if holds.secrets:
             files[SECRETS] = holds.secrets
         restore.keep(name, files)
@@ -582,15 +598,24 @@ class Level:
 def read_secrets(backup: Backup) -> bytes | None:
     """The vault's export in `backup`, or None for a replaced level that has none.
     BACKUP_DAMAGED unless it is the one that was made."""
-    if backup.manifest.secrets_sha256 is None:
-        return None
+    digest = backup.manifest.secrets_sha256
+    return None if digest is None else _read(backup, SECRETS, digest, SECRETS_MAX, "secrets")
+
+
+def read_settings(backup: Backup) -> bytes:
+    """The level's settings in `backup`: BACKUP_DAMAGED unless they are the ones it was made
+    with."""
+    return _read(backup, SETTINGS, backup.manifest.settings_sha256, SETTINGS_MAX, "settings")
+
+
+def _read(backup: Backup, file: str, digest: str, most: int, what: str) -> bytes:
     try:
-        with open(long_form(backup.folder / SECRETS), "rb") as fh:
-            data = fh.read(SECRETS_MAX + 1)
+        with open(long_form(backup.folder / file), "rb") as fh:
+            data = fh.read(most + 1)
     except OSError as exc:
-        raise damaged(f"its secrets can't be read ({type(exc).__name__})") from None
-    if hashlib.sha256(data).hexdigest() != backup.manifest.secrets_sha256:
-        raise damaged("its secrets are not the ones that were exported")
+        raise damaged(f"its {what} can't be read ({type(exc).__name__})") from None
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise damaged(f"its {what} are not the ones that were backed up")
     return data
 
 

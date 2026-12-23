@@ -6605,7 +6605,8 @@ can, otherwise in their own runtime.
   - runtime scopes, the package store, temp scopes and `temp/` are skipped. They are
     rebuildable or throwaway, and each `runtime.toml` is kept *(call)*. In a project,
     `.venv`, `node_modules` and `__pycache__` are skipped for the same reason;
-  - `tenants.sqlite` is no part of a level. A tenant that is not in the tenant list has no
+  - `tenants.sqlite` is no part of a level, but for the tenant's own settings, of which a
+    backup has a copy *(ticket 94)*. A tenant that is not in the tenant list has no
     backups to list or restore until `toft tenant create NAME` adds it again. A backup goes
     back only into the level it was made of (`BACKUP_OF_ANOTHER_LEVEL`): levels are sealed.
 - The old backup operations are the reference for the rest
@@ -6615,8 +6616,14 @@ can, otherwise in their own runtime.
 
 - **A folder of its own:** `<dir>/<level>-<date>T<time>/`, e.g. `personal-2026-12-20T0805`
   (local time; a second one in the same minute ends in `-2`). It holds `catalogs/`, `files/`,
-  `secrets.tftvault` (the export's bytes), `files.jsonl` (each file's path, size, time and
-  SHA-256) and `backup.json`, the manifest.
+  `secrets.tftvault` (the export's bytes), `settings.json`, `files.jsonl` (each file's path,
+  size, time and SHA-256) and `backup.json`, the manifest.
+- **The tenant's settings** *(call, with ticket 94)* are kept in the tenant list, one file for
+  every level, so that file is never copied: `tenant.copy_settings`, for the backup module only,
+  gives this tenant's alone. The copy has what each setting holds, never what its last change
+  replaced: that is there for an hour's undo, and is to be gone after it. A promote word can be
+  read in `settings.json` as the level's files can, and in no manifest, report or run, which say
+  how many there are. A word that is taken off the list later stays in the backups made before.
 - **Whole or not there.** `create` works in `<dir>/.making-<name>/` and holds a lock beside
   it. The manifest is written last, and then the folder is renamed to its name. So a backup
   cut short is never listed; the next `create` or `prune` of the level removes what a dead
@@ -6632,7 +6639,10 @@ can, otherwise in their own runtime.
   followed), a file another program locks, one that changes on each of three tries: each is
   a `BACKUP_LEFT_OUT` warning, the call is `partial`, and the manifest keeps the list, so
   `list` and `restore` say the backup is not whole. A file that is gone by the time the copy
-  comes to it was deleted, and is no loss. A full disk stops the backup before it starts,
+  comes to it was deleted, and is no loss. **A job that has ended and waits** for a session of its
+  environment is named the same way *(with ticket 94)*: what it made is in its temp scope alone,
+  which no backup copies. In an archived tenant all jobs wait; there no backup is made either
+  (`TENANT_ARCHIVED`), so once it is back they are finished, or named, before anything is backed up. A full disk stops the backup before it starts,
   when the sizes say so, or half way (`DISK_FULL`), and its folder is removed.
 - **`prune`** deletes only this level's backups as `list` shows them: a folder whose manifest
   can't be read, another level's, and anything else that lies there stay. So do the backups of
@@ -6658,8 +6668,8 @@ whatever ends it.
     restore/lock             # held by the process that restores
     restore/journal.json     # there while the level is closed (see below)
     restore/new/             # the stage: catalogs/ and files/ as they will be
-    restore/unfinished.json  # a restore that ended before its secrets were back
-    replaced/<name>/         # the level as it was: catalogs/, files/, secrets.tftvault
+    restore/unfinished.json  # a restore that ended before its secrets and settings were back
+    replaced/<name>/         # the level as it was: catalogs/, files/, secrets.tftvault, settings.json
   ```
 
   `temp/` is not swapped: it holds the locks of what runs, and the trash.
@@ -6667,11 +6677,11 @@ whatever ends it.
 
   | Step | What it does | A kill here leaves |
   |---|---|---|
-  | 1. look | the backup's manifest; the passphrase opens its secrets; the keyring works; nobody has the level open | the level untouched |
+  | 1. look | the backup's manifest; the passphrase opens its secrets; the keyring works; its settings can be read; nobody has the level open | the level untouched |
   | 2. stage | copies the backup into `restore/new/`, each file's SHA-256 checked; each catalog passes `integrity_check` and is migrated to this toft by its module's own class | the level untouched; the next restore clears the stage |
-  | 3. close | `journal.json` (`closed`); then looks again who has the level open; exports today's secrets into `replaced/<name>/` under the same passphrase; takes over into the stage what today's catalogs say of `temp/` | the old level: the next call removes the journal |
+  | 3. close | `journal.json` (`closed`); then looks again who has the level open; exports today's secrets into `replaced/<name>/` under the same passphrase, and copies today's settings there; takes over into the stage what today's catalogs say of `temp/` | the old level: the next call removes the journal |
   | 4. move | `journal.json` (`moving`, with every rename to come), then the renames: today's `catalogs/` and `files/` to `replaced/<name>/`, the new ones to their places, then the package store back to its place | the new level: the next call makes the renames that are left |
-  | 5. secrets | `journal.json` (`moved`); each secret back under its profile's id | the new level: the next call says its secrets are not back |
+  | 5. secrets | `journal.json` (`moved`); the settings back into the tenant list; each secret back under its profile's id | the new level: the next call says its secrets and settings are not back |
   | 6. open | removes the journal | the new level |
 
 - **The next call settles it.** `TenantContext.catalog_path` and `files_root`, which every
@@ -6687,7 +6697,9 @@ whatever ends it.
   empty catalog in one.
 - **Who may have the level open:** the restoring session alone. Another session (its lock in
   `temp/sessions/` is held), a job whose worker runs, a call that runs in any process, and a
-  JupyterLab server are `LEVEL_IN_USE`, each named with what ends it. The look comes after
+  JupyterLab server are `LEVEL_IN_USE`, each named with what ends it. So is a job that has ended
+  and waits to be collected *(call, with ticket 94)*: what it made belongs to the level as it is,
+  and the restored one may not have the scope it goes into. The look comes after
   the level is closed, so nothing slips in behind it. The console restores with its own
   session for the level; its other calls there wait (see "the console's Backups"). To open the
   level again after `sessions.sqlite` itself was damaged, move that file aside first, as
@@ -6725,6 +6737,13 @@ whatever ends it.
   passphrase). It puts a secret back under its id when an active profile has that id, and
   reports the entries with no such profile and the profiles left without a secret. A keyring
   entry no restored profile has stays: the replaced level's profile still finds it.
+- **Settings** *(call, with ticket 94)* come back as the backup has them, by
+  `tenant.restore_settings`, for the backup module only. The other way was to leave today's: safer
+  for the promote word list, where a word that is gone is looked for no more, but then a level is
+  not what it was, and a tenant made again would have none. So a restore that takes words off the
+  list warns how many (`PROMOTE_WORDS_TAKEN_OFF`), as its dry run does. It is a change as any
+  other: `toft tenant undo-settings` puts today's list back for an hour, a page that edits the
+  list is `CHANGED_SINCE`, and the replaced level has a copy.
 - **The passphrase of a dry run** is optional: what is there can be listed without it. One that
   is given is tried, so a wrong one is found before the restore.
 - **On another machine** nothing differs: the profiles come back with their ids, and the

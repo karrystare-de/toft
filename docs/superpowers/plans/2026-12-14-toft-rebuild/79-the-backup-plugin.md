@@ -72,3 +72,8 @@ setting is there).
   `interrupted` by the restore, in run history (`RunCatalog.carry_over`) and in the pipelines'
   own index (`PipelineCatalog.carry_over`). A module that keeps rows about what runs, or about
   `temp/`, needs a `carry_over` of its own (`Catalog.carry_over`, core's README).
+- 2026-12-24, with ticket 94 (tenant settings): a backup has the tenant's own settings, and a
+  restore puts them back (`tenant.copy_settings` and `tenant.restore_settings`, for the backup
+  module only). Both take every setting there is, as long as it is a list of words; one of
+  another shape needs a change in `toft.tenants.settings`. A job that has ended and waits for a
+  session is named in the backup as left out, and stops a restore (`LEVEL_IN_USE`).

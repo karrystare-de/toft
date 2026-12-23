@@ -80,8 +80,8 @@ function say(now: Started, { level, operation, then, says, undo: takeBack }: Of)
   const undo = takeBack?.(now) ?? undoOf(now, level)
   const well = says?.(now) ?? `${operation} ended well.`
   if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, () => undo().finally(() => { void then?.() }), act, now.warnings)
-  const [warning] = now.warnings
-  if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}` }, act)
+  const [warning, ...more] = now.warnings
+  if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}${more.length ? ` (and ${more.length} more: its run has them all)` : ''}` }, act)
   tell(well, { act })
 }
 /** What takes the call back, when it can be: its report says which run is undone, as every change

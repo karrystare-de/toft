@@ -1595,7 +1595,7 @@
       "name": "backup.create",
       "usage": "toft backup create",
       "help": "Back up the level: its catalogs, its files and its secrets, encrypted with a passphrase.",
-      "about": "What toft or a project's own tools make again is skipped: runtimes (but for their\nruntime.toml), the package store, temp scopes, .venv, node_modules and __pycache__.",
+      "about": "Its settings (the promote word list) are in it too. What toft or a project's own tools make\nagain is skipped: runtimes (but for their runtime.toml), the package store, temp scopes,\n.venv, node_modules and __pycache__.",
       "tier": "S1",
       "does": "changes",
       "in": "main",
@@ -1637,7 +1637,7 @@
     "backup.restore": {
       "name": "backup.restore",
       "usage": "toft backup restore NAME",
-      "help": "Put the level back as a backup has it: its catalogs, its files and its secrets.",
+      "help": "Put the level back as a backup has it: its catalogs, files, secrets and settings.",
       "about": "The level as it is now is kept: toft backup list shows it as `replaced`, and restoring that\none undoes this. Runtimes are built again from their runtime.toml when they are next used.\nNobody else may have the level open: another session, a job, JupyterLab.",
       "tier": "S2",
       "does": "loses",
@@ -2940,7 +2940,8 @@
             "scopes": [
               "snippets"
             ],
-            "secrets": []
+            "secrets": [],
+            "settings": {}
           },
           "skips": {
             "runtimes": [],
@@ -2984,7 +2985,8 @@
               "vault"
             ],
             "secrets": [],
-            "needs_secret": []
+            "needs_secret": [],
+            "settings": {}
           },
           "rebuilt": {
             "runtimes": [],
@@ -3044,7 +3046,8 @@
             "scopes": [
               "snippets"
             ],
-            "secrets": []
+            "secrets": [],
+            "settings": {}
           },
           "skips": {
             "runtimes": [],

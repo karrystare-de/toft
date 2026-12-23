@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.dispatch import HandlerContext, Request
+from toft_backup.base import waiting_jobs
 
 SHOWN = 5
 
@@ -22,8 +23,9 @@ class Holder:
 
 
 def holders(context: HandlerContext, request: Request) -> list[Holder]:
-    """Each other session, running job, running call and JupyterLab server of the level. What
-    a damaged catalog can't tell is not told; a session's lock needs none."""
+    """Each other session, job that runs or waits to be collected, running call and JupyterLab
+    server of the level. What a damaged catalog can't tell is not told; a session's lock needs
+    none."""
     return [
         *_sessions_and_jobs(context),
         *_calls(context, request),
@@ -65,6 +67,14 @@ def _sessions_and_jobs(context: HandlerContext) -> Iterator[Holder]:
                     f"job {job['run_id']} ({job['operation']})",
                     "Wait for each job, or cancel it: toft runs cancel RUN_ID.",
                 )
+    for job in waiting_jobs(context):
+        where = f" --environment {job['environment']}" if job["environment"] else ""
+        yield Holder(
+            f"job {job['run_id']} ({job['operation']}), which has ended and whose files are not in "
+            "place yet",
+            f"Let a session put in place what the job made: toft --tenant "
+            f"{context.tenant.name}{where} sessions list.",
+        )
 
 
 def _calls(context: HandlerContext, request: Request) -> Iterator[Holder]:

@@ -173,6 +173,9 @@ def test_a_field_this_toft_does_not_know_is_ignored(s):
         {"format": "something else"},
         {"with_secret": "erp"},
         {"listing_sha256": "0"},
+        {"settings": []},
+        {"settings": {"promote_words": "ORA7"}},
+        {"settings_sha256": None},
     ],
     ids=str,
 )

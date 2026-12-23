@@ -11,7 +11,7 @@ from typing import Any
 
 from toft.contracts import Issue, Status
 from toft.core.errors import HandlerError
-from toft.core.level_backup import Backup, Holds, Level, read_secrets
+from toft.core.level_backup import Backup, Holds, Level, read_secrets, read_settings
 from toft.core.level_copy import UNREADABLE, Skips, carry_over
 from toft.core.sizes import Progress
 from toft.dispatch import Outcome, Request
@@ -19,11 +19,11 @@ from toft_backup.base import BackupHandler, left_out_issue, line, needed, now, s
 from toft_backup.holders import holders, in_use
 from toft_backup.params import RestoreParams
 
-SECRETS = "vault.restore_secrets"
+SECRETS, SETTINGS = "vault.restore_secrets", "tenant.restore_settings"
 
 
 class Restore(BackupHandler):
-    """Put the level back as a backup has it: its catalogs, its files and its secrets.
+    """Put the level back as a backup has it: its catalogs, files, secrets and settings.
 
     The level as it is now is kept: toft backup list shows it as `replaced`, and restoring that
     one undoes this. Runtimes are built again from their runtime.toml when they are next used.
@@ -31,8 +31,8 @@ class Restore(BackupHandler):
 
     name = "backup.restore"
     asks_first = (
-        "The backup takes the place of the level's catalogs, files and secrets. The level as it "
-        "is now is kept, and toft backup list shows it as replaced."
+        "The backup takes the place of the level's catalogs, files, secrets and settings. The "
+        "level as it is now is kept, and toft backup list shows it as replaced."
     )
     params_cls = RestoreParams
     safety_tier = "S2"
@@ -47,6 +47,8 @@ class Restore(BackupHandler):
         blob = read_secrets(backup)
         if passphrase and blob is not None:  # a wrong one ends it here
             self.context.dispatch(SECRETS, blob, passphrase=passphrase, dry_run=True)
+        settings = read_settings(backup)
+        would = self.context.dispatch(SETTINGS, settings, name=level.name, dry_run=True).report
         found = holders(self.context, request)
         if found and not p.dry_run:
             raise in_use(found)
@@ -54,8 +56,9 @@ class Restore(BackupHandler):
         report = self.report(backup, level, dry_run=p.dry_run)
         if p.dry_run or passphrase is None:
             busy = (Issue.from_error(in_use(found)),) if found else ()
-            return Outcome(report=report, warnings=(*busy, *self.of_backup(backup)))
-        return self.restore(request, level, backup, passphrase, blob, report)
+            gone = _taken_off(would["removed"], None)
+            return Outcome(report=report, warnings=(*busy, *self.of_backup(backup), *gone))
+        return self.restore(request, level, backup, passphrase, blob, settings, report)
 
     def report(self, backup: Backup, level: Level, *, dry_run: bool) -> dict[str, Any]:
         m = backup.manifest
@@ -66,6 +69,7 @@ class Restore(BackupHandler):
                 "catalogs": [c.name for c in m.catalogs],
                 "secrets": list(m.with_secret),
                 "needs_secret": list(m.needs_secret),
+                "settings": dict(m.settings),
             },
             "rebuilt": {
                 "runtimes": sorted(m.skips.runtimes),
@@ -106,10 +110,11 @@ class Restore(BackupHandler):
         backup: Backup,
         passphrase: str,
         blob: bytes | None,
+        settings: bytes,
         report: dict[str, Any],
     ) -> Outcome:
         """Stage the backup, close the level, set aside what it is now, swap, and put the
-        secrets back. An error before the swap leaves the level as it was."""
+        settings and secrets back. An error before the swap leaves the level as it was."""
         warnings = [*self.of_backup(backup)]
         classes, progress = self.classes(), Progress(backup.manifest.bytes)
         with level.restoring() as swap:
@@ -122,14 +127,17 @@ class Restore(BackupHandler):
             report["replaced_level"] = level.set_aside(swap, holds, now())
             unread = carry_over(swap.catalogs, swap.today, classes)
             swap.swap(backup.manifest.skips.stores | holds.skips.stores)
+            gone, refused = self.put_settings_back(settings)
             secrets, problems = self.put_secrets_back(blob, passphrase)
+            problems = [*refused, *problems]
             if problems:
                 swap.stop()
             else:
                 swap.finish()
         if left:
             warnings.append(left_out_issue(left, len(left), restoring=True))
-        warnings += [*noted, *secrets.pop("warnings", ()), *_unread(unread)]
+        # the words first: the console's notice has the first alone, and they can wait an hour
+        warnings = [*gone, *warnings, *noted, *secrets.pop("warnings", ()), *_unread(unread)]
         return Outcome(
             status=Status.PARTIAL if problems or left else Status.SUCCESS,
             report={**report, **secrets},
@@ -156,7 +164,16 @@ class Restore(BackupHandler):
             "the vault's catalog can't be read, so the level as it was is kept without its secrets",
             "They are still in the OS keyring, under the ids of its profiles.",
         )
-        return Holds(secrets=b"", skips=skips), (lost,)
+        return Holds(secrets=b"", skips=skips, **self.settings()), (lost,)
+
+    def put_settings_back(self, settings: bytes) -> tuple[tuple[Issue, ...], list[Issue]]:
+        """The settings as the backup has them: what to know of it, and what failed, which is
+        told, not raised, as for the secrets."""
+        got = self.context.dispatch(SETTINGS, settings, check=False, name=self.tenant.name)
+        if not got.ok:
+            return (), [_again(e) for e in got.errors]
+        command = f"toft tenant undo-settings {self.tenant.name} {got.report['undo']}"
+        return _taken_off(got.report["removed"], command), []
 
     def put_secrets_back(
         self, blob: bytes | None, passphrase: str
@@ -178,8 +195,28 @@ class Restore(BackupHandler):
 
 
 def _again(error: Issue) -> Issue:
-    fix = "The catalogs and files are restored. Once it is fixed, restore again to put the secrets"
-    return Issue(error.code, error.message, f"{error.hint or ''} {fix} back too.".strip())
+    fix = (
+        "The catalogs and files are restored. Once it is fixed, restore again to put the secrets "
+        "and settings back too."
+    )
+    return Issue(error.code, error.message, f"{error.hint or ''} {fix}".strip())
+
+
+def _taken_off(count: int, undo: str | None) -> tuple[Issue, ...]:
+    """PROMOTE_WORDS_TAKEN_OFF: today's promote word list has `count` words that the backup's has
+    not. `undo` has today's list back, once it is restored."""
+    if not count:
+        return ()
+    return (
+        Issue(
+            "PROMOTE_WORDS_TAKEN_OFF",
+            f"{count} word(s) of the promote word list as it was before the restore are not in the "
+            "backup's, so promote looks for them no more",
+            f"To have that list back, within an hour: {undo}"
+            if undo
+            else "The restore's own warning says how to have that list back, for an hour after it.",
+        ),
+    )
 
 
 def _unread(names: Sequence[str]) -> tuple[Issue, ...]:

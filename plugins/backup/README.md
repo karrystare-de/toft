@@ -19,7 +19,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `backup.doctor` | main | S0 | List what is wrong with the level's backups, each with its fix. |
 | `backup.list` | main | S0 | List the level's backups, newest first: when each was made, its size and what it holds. |
 | `backup.prune` | main | S2 | Delete the level's oldest backups, and keep the newest ones (`keep_last`, 10). |
-| `backup.restore` | main | S2 | Put the level back as a backup has it: its catalogs, its files and its secrets. |
+| `backup.restore` | main | S2 | Put the level back as a backup has it: its catalogs, files, secrets and settings. |
 
 ## Features
 
@@ -57,7 +57,8 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   its secrets: whoever can read the folder reads the level's data. A backup on the same disk
   as toft does not outlive that disk: name a folder on another one.
 - **What is in it.** `backup.json` (what it holds), `catalogs/`, `files/`, `files.jsonl` (each
-  file with its SHA-256) and `secrets.tftvault`, an export like `toft vault export` writes.
+  file with its SHA-256), `settings.json` (the tenant's settings) and `secrets.tftvault`, an
+  export like `toft vault export` writes.
   Left out is what is made again or thrown away: runtimes (each `runtime.toml` is kept, and the
   runtime is built from it when it is next used), the package store, temp scopes, the storage
   trash and logs, and `.venv`, `node_modules` and `__pycache__` in a project. So a file that
@@ -67,9 +68,13 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   locks it, it is a link) is a `BACKUP_LEFT_OUT` warning that names it, the call is
   `partial`, and `list` shows the backup as not whole. A damaged catalog stops the backup
   (`CATALOG_CORRUPT`), as a copy of it would restore nothing.
+- **Jobs.** What a job makes is in no backup until it is in place. So a job that has ended while
+  its session was gone, and waits for the next one with its environment, is named in
+  `BACKUP_LEFT_OUT` too. `toft --tenant acme --environment dev sessions list` is such a session:
+  then back up again. A job that still runs is not named.
 - **A restore puts the whole level back** as the backup has it, and needs the level to itself:
-  another session, a running job, a call in another terminal or JupyterLab is `LEVEL_IN_USE`,
-  naming what is in the way. It copies the backup beside the level first, each file held to
+  another session, a job that runs or waits as above, a call in another terminal or JupyterLab is
+  `LEVEL_IN_USE`, naming what is in the way. It copies the backup beside the level first, each file held to
   its SHA-256, and then swaps the folders. Killed at any moment, it leaves the level as it
   was or as the backup has it: the next toft call undoes or finishes it, and says so.
 - **Nothing is lost by it.** The level as it was before stays, as a backup marked `replaced`,
@@ -82,10 +87,17 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   the console starts next: take what you need out of the trash first.
 - **What you delete for good** (`toft docs gc`, `toft storage gc`) is still in the backups made before,
   and in a replaced level. Delete those too when it must be gone.
+- **The promote word list** is in the tenant's backups, and never another tenant's words. Anyone
+  who can read the backup folder can read them, as they can the level's files; the reports say
+  only how many there are. A backup made before you took a word off the list still has it. A
+  restore brings the list back as it was. When that takes words off today's list, it says how
+  many (`PROMOTE_WORDS_TAKEN_OFF`; a dry run does too), as promote looks for those no more, and
+  gives the command that puts today's list back for an hour (`toft tenant undo-settings`).
 - **What a restore leaves alone:** the storage trash, temp scopes and open sessions are today's. Runs
-  that ran when the backup was made show as `interrupted`, the `backup create` that made it too. The tenant list is no part of a
-  level: `toft tenant create NAME` first, for a tenant that is gone. An archived tenant's
-  backups can be listed, and nothing else.
+  that ran when the backup was made show as `interrupted`, the `backup create` that made it too. The rest of the
+  tenant list (names, which are archived) is no part of a level: `toft tenant create NAME` first,
+  for a tenant that is gone. An archived tenant's backups can be listed, and nothing else: back
+  a tenant up before you archive it.
 - **Secrets** go back into the keyring under their profiles' ids. The report names those of no
   profile (`no_profile`) and the profiles left without one (`needs_secret`; `toft vault edit
   NAME --secret -` gives it again). When the keyring refuses one, the call is `partial`
@@ -104,6 +116,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 |---|---|
 | `EXPORT_NOT_DECRYPTED` | Another passphrase. Nothing was restored: type the one the backup was made with. |
 | `LEVEL_IN_USE` | Close what the message names, then restore again. Nothing was changed. |
+| `SETTINGS_UNREADABLE` | A newer toft may have made the backup: update toft here. Nothing was restored. |
 | `LEVEL_BEING_RESTORED`, `RESTORE_RUNNING` | A restore of this level runs. Wait for it to end. |
 | `LEVEL_HALF_RESTORED` | A restore was cut short, and a program has a file of the level open: close it, then run any command. |
 | `BACKUP_DAMAGED` | A file of the backup is not as it was written. Nothing was restored: take another backup. |
