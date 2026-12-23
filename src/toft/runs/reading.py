@@ -14,7 +14,7 @@ from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Dispatcher, Handler, HandlerContext, Outcome, Request
 from toft.dispatch.jobs import JobReport
-from toft.runs.catalog import INTERRUPTED, RunCatalog, RunRow, status_of
+from toft.runs.catalog import INTERRUPTED, RunCatalog, RunRow
 
 type Report = dict[str, Any]
 MAIN = "main"  # where a run ran that ran in no runtime
@@ -67,8 +67,7 @@ def local_time(stamp: str) -> str:
     return datetime.fromisoformat(stamp).astimezone().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def line(row: RunRow) -> Report:
-    status = status_of(row)
+def line(row: RunRow, status: str) -> Report:
     return {
         "run_id": row.id,
         "operation": row.operation,

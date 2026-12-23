@@ -253,6 +253,25 @@ def test_finish_never_ends_a_live_session(home, me):
         assert ok(live.dispatch("scratch.make"))  # it works on
 
 
+def test_a_session_takes_over_the_jobs_of_the_one_it_resumed_only(home, me, tmp_path):
+    """As it records itself: the running jobs of the session it finished become its own. Those
+    of a session that is open, whatever names it, stay where they are."""
+    worker = processes.ProcessIdentity(os.getpid(), processes.start_or_empty(os.getpid()))
+    dead = dead_kernel(home)
+    with catalog.SessionsCatalog.for_tenant(me.tenant) as sessions:
+        jobs = {}
+        for token in (dead.token, str(me.session_id)):
+            jobs[token] = job_record(temp=tmp_path / token, worker=worker, session=token)
+            sessions.job_started(jobs[token])
+    with session(home) as new:
+        assert ok(new.session_call("sessions.resume", token=dead.token))["resumed"]
+        for resumed in (dead.token, me.session_id, new_id()):  # its own, an open one, nobody's
+            new.session_call("sessions.open", resumed=resumed).raise_for_error()
+        held = ok(new.session_call("sessions.held_jobs"))["jobs"]
+        assert held == [jobs[dead.token].run_id]
+        assert ok(me.session_call("sessions.held_jobs"))["jobs"] == [jobs[me.session_id].run_id]
+
+
 # -- two at once ------------------------------------------------------------------------------
 
 

@@ -11,6 +11,10 @@ started them). A job is a one-shot runtime call; a cursor is never one.
   main is gone reads this file, once, by ticket id (`read_result`), and holds it against the
   job's grant record. It holds what the frame holds: what the worker scrubbed of the ticket's
   secrets, never the ticket.
+- `unsent`: made by main just before it writes the job's grant record (`mark_unsent`), and
+  deleted by the worker once it has its whole ticket, before anything of the job runs
+  (`begin`). A session that finds it still there, main and worker gone, knows that nothing of
+  the job ran (`never_began`): main died in between.
 - `stop`: written by `toft runs cancel` to tell the worker to stop (`ask_to_stop`); the worker
   watches for it (`stop_asked`), and is ended anyway once the cancel's wait is over.
 
@@ -28,6 +32,7 @@ from __future__ import annotations
 import codecs
 import dataclasses
 import json
+import logging
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -37,8 +42,9 @@ from typing import IO, Any, Self
 
 from toft.contracts import Call, DeferredGrant, ExecutionResult, RuntimeResult, Ticket
 from toft.contracts.schema import refuse_other_version
-from toft.core.errors import HandlerError
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params, parse, secret_values
+from toft.core.paths import while_held
 from toft.core.redact import Scrubber
 from toft.core.scoped_paths import ScopedPath
 from toft.dispatch.apply import Progress, apply_result
@@ -53,6 +59,9 @@ LOG_CHUNK = 64 * 1024  # how much of a job's log a session reads at a time
 LOG_FILE = "worker.log"
 RESULT_FILE = "result.json"
 STOP_FILE = "stop"
+UNSENT_FILE = "unsent"
+
+log = logging.getLogger("toft.jobs")
 
 
 def write_result(temp: ScopedPath, payload: bytes) -> None:
@@ -74,6 +83,43 @@ def read_result(folder: str) -> RuntimeResult | None:
     except FileNotFoundError:
         return None
     return RuntimeResult.from_bytes(raw)
+
+
+def mark_unsent(temp: ScopedPath) -> None:
+    """Say in the job's temp scope that its worker has no ticket yet. Where that can't be
+    written the job goes on: one that never begins then ends as lost, which says less."""
+    try:
+        (temp / UNSENT_FILE).write_bytes(b"")
+    except (OSError, HandlerError) as exc:
+        log.debug("a job starts without its %s: %s", UNSENT_FILE, type(exc).__name__)
+
+
+def begin(temp: ScopedPath) -> None:
+    """The worker has its whole ticket: from here on the job may have done something.
+    JOB_NOT_BEGUN when that can't be said, so that no job runs that later looks as if it
+    never had."""
+    file = temp / UNSENT_FILE
+    try:
+        while_held(lambda: file.unlink(missing_ok=True))
+    except FileNotFoundError:  # the scope itself is gone, and what it said with it
+        return
+    except OSError as exc:
+        raise HandlerError(
+            ErrorCategory.RESOURCE,
+            "JOB_NOT_BEGUN",
+            f"the call was not run: {UNSENT_FILE} in its temp scope can't be deleted "
+            f"({type(exc).__name__})",
+            "Another program holds the file (a virus scanner, a backup). Run the call again.",
+        ) from exc
+
+
+def never_began(folder: str) -> bool:
+    """Whether the job's worker, which is gone, never had its ticket (`mark_unsent`): nothing
+    of the job ran. False when it can't be told."""
+    try:
+        return (temp_scope(folder, writable=False) / UNSENT_FILE).exists()
+    except (OSError, HandlerError):
+        return False
 
 
 def open_log(folder: str) -> IO[bytes]:

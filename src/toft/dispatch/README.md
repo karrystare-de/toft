@@ -687,9 +687,9 @@ can do, and what changes between the plan and the run can't make it do anything 
   `START_NOT_RECORDED` or `END_NOT_RECORDED` warning. So say `at_end` first: a call refused,
   stopped or killed before it leaves no trace there.
   A call whose process was killed could tell nothing more: finishing its session does
-  (`runs.session_finished`, so the runs module is its caller then), with the run and
-  `interrupted` alone. Of a run it was never told of, the operation says so in a warning, which
-  the finish passes on. A dry run is not told of.
+  (`runs.session_finished`, or `runs.job_unbegun` for a job that never began, so the runs module
+  is its caller then), with the run and `interrupted` alone. Of a run it was never told of, the
+  operation says so in a warning, which the finish passes on. A dry run is not told of.
 
 ## Inside a runtime: grants, stand-ins and effects
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from toft.core import paths
 from toft.core.paths import (
     case_insensitive,
     has_streams,
@@ -17,6 +18,7 @@ from toft.core.paths import (
     shown_home,
     write_atomic,
 )
+from toft.testing import held_open
 
 
 @pytest.fixture
@@ -165,3 +167,47 @@ def test_the_mark_windows_puts_on_a_download_is_no_stream_of_its_maker(tmp_path)
     Path(f"{tmp_path}/a:Zone.Identifier").write_text("[ZoneTransfer]", encoding="utf-8")
     assert not has_streams(tmp_path / "a")
     assert not has_streams(tmp_path / "gone")
+
+
+# -- a file another program holds for a moment --------------------------------------------------
+
+
+def test_what_windows_refuses_for_a_held_file_is_tried_until_it_is_let_go():
+    refusals = [held_open(), held_open()]
+
+    def do() -> str:
+        if refusals:
+            raise refusals.pop()
+        return "done"
+
+    assert paths.while_held(do) == "done" and refusals == []
+
+
+def test_a_file_that_is_never_let_go_is_refused_after_a_while(monkeypatch):
+    monkeypatch.setattr(paths, "DENIED_S", 0.05)
+    tries: list[int] = []
+
+    def do() -> None:
+        tries.append(1)
+        raise held_open()
+
+    with pytest.raises(PermissionError):
+        paths.while_held(do)
+    assert len(tries) > 1
+    tries.clear()
+    with pytest.raises(PermissionError):
+        paths.while_held(do, for_s=0)  # where another look comes later
+    assert len(tries) == 1
+
+
+@pytest.mark.parametrize("error", [PermissionError(13, "no"), FileNotFoundError(2, "gone")])
+def test_any_other_refusal_is_told_at_once(error):
+    tries: list[int] = []
+
+    def do() -> None:
+        tries.append(1)
+        raise error
+
+    with pytest.raises(type(error)):
+        paths.while_held(do)
+    assert len(tries) == 1

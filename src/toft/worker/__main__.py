@@ -99,7 +99,7 @@ from toft.dispatch.channel import (
 )
 from toft.dispatch.debug import debug_on, where_it_happened
 from toft.dispatch.dispatcher import unexpected_error
-from toft.dispatch.jobs import stop_asked, write_result
+from toft.dispatch.jobs import begin, stop_asked, write_result
 from toft.dispatch.values import read_value, ticket_temp, write_value
 
 EXIT_OK = 0
@@ -278,8 +278,9 @@ def _run(
     ticket: Ticket, channel_in: IO[bytes], channel_out: IO[bytes], ends_with_main: bool
 ) -> RuntimeResult:
     _check_versions(ticket)
-    specs = _specs(ticket)
     temp = ticket_temp(ticket)
+    begin(temp)
+    specs = _specs(ticket)
     value_in = None if ticket.value_in is None else read_value(temp, ticket.value_in)
     run = TicketRun(ticket, specs, value_in)
     if run.opens_cursor:
