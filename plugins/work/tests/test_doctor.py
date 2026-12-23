@@ -1,0 +1,125 @@
+"""work.doctor, which `toft doctor` runs."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+import toft_work
+from toft.testing import act_before, inline_session
+from toft_work.catalog import WorkCatalog
+from toft_work.tasks import Tasks
+
+from .conftest import done, killed_adding, new, ok, refused, rows, show, titles
+
+
+@pytest.fixture(autouse=True)
+def later(clock):
+    """Two minutes from now: what was left halfway is old enough to be found."""
+    clock.at = datetime.now(UTC).astimezone() + timedelta(minutes=2)
+
+
+def found(s, **params) -> list[str]:
+    return [one["code"] for one in ok(s.dispatch("work.doctor", **params))["findings"]]
+
+
+def names(s) -> list[str]:
+    """The titles that artifacts has, of the tasks with a row or none."""
+    kept = ok(s.dispatch("artifacts.find", type="task", status="all"))["artifacts"]
+    return sorted(one["name"] for one in kept)
+
+
+def test_tasks_in_step_have_no_finding(s):
+    new(s, "sub", parent=new(s, "x", repeat="weekly"))
+    assert found(s) == []
+
+
+def test_a_task_made_halfway_is_found_and_taken_back(s, clock):
+    new(s, "x")
+    killed_adding("work.create", title="Half")
+    assert titles(s) == ["x"]
+    refused(s.dispatch("work.show", task="Half"), "TASK_UNFINISHED")
+    refused(s.dispatch("work.set_status", status="done", tasks=["Half"]), "TASK_UNFINISHED")
+    assert found(s) == ["TASK_UNFINISHED"]
+    assert titles(s) == ["x"]  # found, not mended
+    clock.at -= timedelta(minutes=2)
+    assert found(s) == []  # another window may be making it right now
+    clock.at += timedelta(minutes=2)
+    found(s, repair=True)
+    assert found(s) == [] and titles(s) == ["x"] == names(s)
+
+
+def test_a_task_whose_row_is_lost_becomes_an_open_task(s):
+    """Also beside a change that stopped halfway: that takes back only what it began itself, a task
+    of its title that is made after it began."""
+    older, other = new(s, "Half"), new(s, "Another")
+    killed_adding("work.create", title="Half")
+    later = new(s, "Later")
+    assert len(names(s)) == 4
+    rows("DELETE FROM tasks")
+    assert found(s) == ["TASK_UNFINISHED"] * 4
+    found(s, repair=True)
+    assert found(s) == [] and names(s) == ["Another", "Half", "Later"]
+    assert {show(s, id_)["status"] for id_ in (older, other, later)} == {"open"}
+
+
+def test_what_stopped_is_said_with_what_repair_does_about_it(s, monkeypatch, clock):
+    made = ok(s.dispatch("work.create", title="Undone"))["undo"]
+
+    def pressed():
+        raise KeyboardInterrupt
+
+    act_before(monkeypatch, Tasks, "unregister", pressed)
+    with pytest.raises(KeyboardInterrupt):
+        s.dispatch("work.undo", run_id=made)
+    killed_adding("work.create", title="Half")
+    clock.at += timedelta(minutes=2)
+    first, second = ok(s.dispatch("work.doctor"))["findings"]
+    assert (first["what"][:7], first["fix"][-7:]) == ("an undo", "ends it")
+    assert (second["what"][:8], second["fix"][-13:]) == ("a change", "what it began")
+    assert "Half" not in str(second)  # the owner's words are in no finding, which is recorded
+    found(s, repair=True)
+    assert found(s) == names(s) == []
+
+
+def test_a_task_whose_artifact_is_gone_is_listed_again_with_all_it_had(s):
+    parent = new(s, "x", due="2027-01-04", description="Text", repeat="weekly")
+    sub = new(s, "sub", parent=parent)
+    done(s, parent)
+    after = show(s, parent)["next"]["id"]
+    rows("DELETE FROM artifacts WHERE id = ?", parent, module="artifacts")
+    assert found(s) == ["TASK_UNREGISTERED"]
+    found(s, repair=True)
+    assert found(s) == []
+    task = show(s, f"Recovered task {parent}")
+    assert (task["due"], task["description"], task["status"]) == ("2027-01-04", "Text", "done")
+    assert show(s, sub)["part_of"]["id"] == task["id"] and task["next"]["id"] == after
+
+
+def test_a_rule_toft_can_t_read_is_found_and_taken_away(s):
+    id_ = new(s, "x", due="2027-01-04", repeat="weekly")
+    rows("UPDATE tasks SET repeat = 'FREQ=NEVER'")
+    assert found(s) == ["TASK_DAMAGED"]
+    found(s, repair=True)
+    assert found(s) == [] and show(s, id_)["repeat"] is None
+
+
+def test_an_older_personal_catalog_is_found_from_a_tenant(s, personal):
+    new(personal, "x")
+    rows("PRAGMA user_version = 0", level="personal")
+    assert found(s) == ["CATALOG_OUTDATED"]
+
+
+def test_two_repairs_at_once_mend_a_task_once(s, monkeypatch):
+    task = new(s, "x")
+    rows("DELETE FROM tasks")
+
+    def meanwhile():
+        with inline_session(modules=(toft_work.MODULE,)) as window:
+            found(window, repair=True)
+
+    act_before(monkeypatch, WorkCatalog, "transaction", meanwhile)
+    (mended,) = ok(s.dispatch("work.doctor", repair=True))["repaired"]
+    assert mended["outcome"] == "fixed"
+    assert show(s, task)["status"] == "open" and found(s) == []

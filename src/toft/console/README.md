@@ -71,6 +71,19 @@ as open until they expire, or until **Finish now**.
   for 6 seconds, and `toft artifacts undo RUN_ID` does it for an hour. Until then what the change
   replaced, such as a description, is in the level's catalog; after it, in no file of toft's (see
   "Undo" in [artifacts](../artifacts/README.md)).
+- **Tasks** (screen 6) starts with what is late or due today, beside what waits on others. Under it
+  is every task, on a board with a column for each status, or in a list (`Alt`+`B`). Drag a card to
+  change its status; by keyboard `Space` picks it up, the arrows move it, `Space` sets it down and
+  `Esc` puts it back. A card set down on Waiting asks what it waits for. In the list, tick several
+  tasks and give them one status, and see what would change first. What is closed shows for 7 days,
+  and longer when you ask. A page shows 2,000 tasks at most, what is to do first; then find one by
+  its title in the terminal, as the page says.
+- **A task's page** has its status, day, priority, repeat rule, description, subtasks, tags, links
+  and runs. Search, Ctrl+K and links open it for a task. Each is changed where it stands: a day is
+  typed as on the command line (`fri`, `24 Dec`). A day, a rule and what it waits for are kept when
+  you leave their line; a title, a description, a tag or a subtask once you save it, so leaving the
+  page first loses that. Every change is a run, and its notice has **Undo**, as
+  `toft work undo RUN_ID` does it. A task is archived on its artifact's page.
 - **Tabs, and two pages side by side.** `Alt`+`A` opens the page in a new tab, `Alt`+`J` beside
   itself, and `Alt`+`V` goes to the other side. Each side has its own back, and the keys work on
   the side you are in. The tabs of a level show in that level only. They are in the page's memory:
@@ -384,7 +397,8 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/artifacts/words` | `artifacts.types`, and the stages and link types there are |
 | `GET …/artifacts/ID`, `…/artifacts/ID/runs` | `artifacts.get` and `artifacts.related`; `runs.list`, the last 10 |
 | `POST …/artifacts/ID/WHAT` | `visit`, `tag`, `untag`, `describe`, `stage`, `status`, `link`: the operation of `artifacts` |
-| `POST …/links/LINK_ID/unlink`, `…/changes/RUN_ID/undo` | `artifacts.unlink`, `artifacts.undo` |
+| `POST …/links/LINK_ID/unlink` | `artifacts.unlink` |
+| `POST …/changes/RUN_ID/undo` | the `undo` of the module that made the change (`artifacts.undo`, `work.undo`) |
 | `GET …/views`, `POST …/views/WHAT` | `artifacts.saved`; `artifacts.views` to `save`, `delete`, `pin`, `unpin` |
 | `GET …/runs/RUN_ID/rerun`, `POST` the same | `runs.kept` for the form; `runs.rerun`, once it is valid and, where it asks, confirmed |
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
@@ -395,6 +409,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |
 | `GET …/started/ID` | how a started call goes, how much it has copied (`progress`), and its answer |
+| `GET …/tasks` | `work.list`: what is to do, and what was closed in the last 7 days (`closed=all`: ever), up to 2,000; `work.counts` of the level, and of personal |
+| `GET …/tasks/counts` | `work.counts`, for Global |
+| `GET …/tasks/ID` | `work.show`. Personal's is `personal:ID` |
+| `POST …/tasks/create`, `…/tasks/status`, `…/tasks/ID/update` | `work.create`, `work.set_status` (also its dry run), `work.update` |
 | `GET …/documents`, `…/documents/words` | `docs.list`; `docs.kinds` and `docs.settings` |
 | `GET …/documents/ID` | `docs.show`; with `unless_edit=N`, no text while it is still that one |
 | `GET …/documents/ID/versions`, `…/diff` | `docs.versions`, `docs.diff` |

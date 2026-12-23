@@ -1,11 +1,13 @@
 // The changes a page makes: each a run of its own, with a notice whose Undo takes back that change
-// alone (`artifacts.undo`), and one at a time.
+// alone (the `undo` of the module that made it), and one at a time.
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
 import { type Failure, inLevel, post } from './api'
 import { attempt, changed, tell, tellFailure } from './notices'
 
 /** What a change says: the run that `changes/RUN_ID/undo` takes back, when it can be. */
 export interface Changed { undo?: string | null }
+/** What was done, in words: said before the answer comes, or made of it. */
+type Said<Answer> = string | ((answer: Answer) => string)
 export type Change = ReturnType<typeof useChanges>['change']
 
 const REST = 400 // ms: the second of two quick presses may come after the first was answered
@@ -45,24 +47,43 @@ export function useRefused() {
 export function useChanges(level: () => string, then: () => Promise<unknown>) {
   const { alone, making } = useOneAtATime()
 
-  /** Do one: true when it was done. `what` says what was done, and by which operation. */
-  const change = async (path: string[], body: object, what: string): Promise<boolean> =>
-    await alone(() => make(path, body, what)) ?? false
-  async function make(path: string[], body: object, what: string): Promise<boolean> {
+  /** Do one: true when it was done. `what` says what was done, and by which operation; `refused`
+   * shows why not in place of a notice. */
+  const change = async <Answer extends Changed>(
+    path: string[], body: object, what: Said<Answer>, refused?: (failure: Failure) => void,
+  ): Promise<boolean> => await alone(() => inTurn(path, body, what, refused)) ?? false
+
+  let last: Promise<unknown> | null = null // null: none is being made
+  /** The same after the one that is being made, and never instead of it: for what nobody does
+   * twice by a slip of the hand, such as a text they typed or a card they moved. */
+  function inTurn<Answer extends Changed>(
+    path: string[], body: object, what: Said<Answer>, refused?: (failure: Failure) => void,
+  ): Promise<boolean> {
     const there = level() // where it was made, wherever the reader is by the time of an undo
+    const now = () => make(there, path, body, what, refused)
+    const mine = last ? last.then(now) : now()
+    const over = mine.catch(() => undefined).then(() => { if (last === over) last = null })
+    last = over
+    return mine
+  }
+  async function make<Answer extends Changed>(
+    there: string, path: string[], body: object, what: Said<Answer>, refused?: (failure: Failure) => void,
+  ): Promise<boolean> {
+    let said = ''
     let run: string | null | undefined
     const done = await attempt(async () => {
-      const answer = await post<Changed>(inLevel(there, ...path), body)
+      const answer = await post<Answer>(inLevel(there, ...path), body)
       run = answer.undo
+      said = typeof what === 'string' ? what : what(answer)
       return answer
-    })
+    }, refused)
     if (done && run) {
       const id = run
       // what there is now shows also when it was not undone: something else changed it since
-      changed(what, () => post(inLevel(there, 'changes', id, 'undo')).finally(then))
+      changed(said, () => post(inLevel(there, 'changes', id, 'undo')).finally(then))
     } else if (done) tell('Nothing changed: it was so already.')
     await then()
     return done
   }
-  return { change, making }
+  return { change, inTurn, making }
 }

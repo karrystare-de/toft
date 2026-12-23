@@ -21,13 +21,14 @@ from toft.session import Session, TenantCommands
 from toft.vault import portable
 
 # each operation that sets `reads_only`, with params that make it read what the level has:
-# {artifact} is one of its artifacts, {document} a document, {run} a run that ended, {job} one
-# that runs
+# {artifact} is one of its artifacts, {document} a document, {task} a task, {run} a run that
+# ended, {job} one that runs
 CASES: dict[str, dict[str, Any] | str] = {
     "artifacts.counts": {"level": "all", "tags": ["star"]},
     "artifacts.find": {"text": "raw", "status": "all", "level": "all", "wide": True},
     "artifacts.get": {"id": "{artifact}"},
     "artifacts.graph": {"id": "{artifact}", "depth": 2},
+    "artifacts.marks": {"ids": ["{artifact}"]},
     "artifacts.named": {"ids": ["{artifact}", "01MAENN4PR486KWMXGZ5NGHNR0"]},
     "artifacts.names": {},
     "artifacts.recent": {},
@@ -69,6 +70,10 @@ CASES: dict[str, dict[str, Any] | str] = {
     "tenant.settings": {"name": "acme"},
     "tenant.show": {"name": "acme"},
     "toolkit.list": {"kind": "utility", "ready": True},
+    "work.counts": {},
+    "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
+    "work.names": {},
+    "work.show": {"task": "{task}"},
 }
 MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
@@ -76,7 +81,8 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 @pytest.fixture
 def level(start_job, monkeypatch) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
-    and a draft, a backup, a job that runs and an open session; the ids that CASES name."""
+    and a draft, a task that repeats and has a subtask, a backup, a job that runs and an open
+    session; the ids that CASES name."""
     monkeypatch.setattr(portable, "LOG2_N", min(portable.LOG2_N_ACCEPTED))  # a quick export
     with TenantCommands() as commands:
         commands.dispatch("tenant.create", name="acme").raise_for_error()
@@ -98,9 +104,12 @@ def level(start_job, monkeypatch) -> Iterator[dict[str, str]]:
         s.dispatch("docs.save", doc=doc, text="two").raise_for_error()
         edit = s.dispatch("docs.show", doc=doc).raise_for_error().report["edit"]
         s.dispatch("docs.draft", id=doc, text="three", base=edit).raise_for_error()
+        task = {"title": "Load raw", "due": "2027-01-04", "repeat": "weekly"}
+        made_task = s.dispatch("work.create", **task).raise_for_error().artifacts[0]
+        s.dispatch("work.create", title="Ask for it", parent=made_task).raise_for_error()
         s.dispatch("backup.create", passphrase="a passphrase").raise_for_error()
         job = start_job(s)
-        ids = {"artifact": made.artifacts[0], "document": doc}
+        ids = {"artifact": made.artifacts[0], "document": doc, "task": made_task}
         yield ids | {"run": made.run_id, "job": job.run_id}
 
 

@@ -48,11 +48,11 @@ function see(now: Started | null): void {
 
 const counted = (n: number) => `${n} backup${n === 1 ? '' : 's'}`
 /** What came of a call, in words. */
-function says({ operation, report }: Started): string | null {
-  const [of, its] = [name.value, visible(String(report?.name ?? ''))]
+const said = (operation: string) => (report: Record<string, unknown>): string => {
+  const [of, its] = [name.value, visible(String(report.name ?? ''))]
   if (operation === 'backup.create') return `Backed up ${of} as ${its} (backup.create).`
-  if (operation === 'backup.restore') return `Restored ${of} from ${its} (backup.restore). As it was, it is kept as ${visible(String(report?.replaced_level ?? ''))}.`
-  if (operation === 'backup.prune') return `Pruned ${counted(Number(report?.deleted ?? 0))} (backup.prune). Deleted backups can’t be restored.`
+  if (operation === 'backup.restore') return `Restored ${of} from ${its} (backup.restore). As it was, it is kept as ${visible(String(report.replaced_level ?? ''))}.`
+  if (operation === 'backup.prune') return `Pruned ${counted(Number(report.deleted ?? 0))} (backup.prune). Deleted backups can’t be restored.`
   return `Deleted ${its} (backup.delete).`
 }
 /** A backup that was just made is taken back by deleting it. */
@@ -66,7 +66,7 @@ function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
     <StorageHead :level="level" :storage="storage" :doctor="doctor" :backups="backups" />
     <CallBox
       v-if="asked" :key="asked.title" :level="level" :operation="asked.operation" :title="asked.title" :act="asked.act" :filled="asked.filled" fixed :waits="!ready"
-      :then="touch" :says="says" :undo="undo" :see="see" @done="asked = null"
+      :then="touch" :said="said(asked.operation)" :undo="undo" :see="see" @done="asked = null"
     >
       <BackupPlan :level="level" :operation="asked.operation" :params="asked.filled" @ready="ready = true" />
     </CallBox>

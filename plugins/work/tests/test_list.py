@@ -1,0 +1,207 @@
+"""work.list, work.counts and work.names."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from .conftest import done, listed, new, ok, refused, rows, runs, show, titles
+
+
+@pytest.fixture
+def week(s):
+    """Tasks of each kind of date: Monday 21 December is today."""
+    for title, due in (
+        ("late", "18 Dec"), ("today", "today"), ("sunday", "27 Dec"), ("monday", "28 Dec"),
+        ("someday", None),
+    ):  # fmt: skip
+        new(s, title, **({"due": due} if due else {}))
+    return s
+
+
+def test_a_list_has_what_is_left_to_do_the_soonest_first(week):
+    done(week, "sunday")
+    ok(week.dispatch("work.set_status", status="dropped", tasks=["monday"]))
+    assert titles(week) == ["late", "today", "someday"]
+    assert titles(week, status="all")[:3] == ["late", "today", "someday"]
+    assert titles(week, status="done") == ["sunday"]
+
+
+def test_of_one_day_the_most_pressing_comes_first(s):
+    for title, priority in (("c", "low"), ("b", "normal"), ("a", "high")):
+        new(s, title, due="today", priority=priority)
+    assert titles(s) == ["a", "b", "c"]
+    assert titles(s, priority="low") == ["c"]
+
+
+@pytest.mark.parametrize(
+    ("due", "found"),
+    [
+        ("overdue", ["late"]),
+        ("today", ["today"]),
+        ("week", ["today", "sunday"]),
+        ("none", ["someday"]),
+        ("28 Dec", ["monday"]),
+        ("2026-12-21..2026-12-27", ["today", "sunday"]),
+        ("..21 Dec", ["late", "today"]),
+        ("tomorrow..", ["sunday", "monday"]),
+    ],
+)
+def test_a_list_by_due_date(week, due, found):
+    assert titles(week, due=due) == found
+
+
+@pytest.mark.parametrize("due", ["someday", "..", "2026-12-27..2026-12-21", "a..b"])
+def test_what_is_no_day_or_range_is_refused(week, due):
+    assert "`due`" in refused(week.dispatch("work.list", due=due), "INVALID_PARAMS").message
+
+
+def test_a_task_is_late_from_the_day_after_it_was_due_at_the_owner_s_clock(s, clock):
+    new(s, "x", due="today")
+    clock.set(2026, 12, 21, 23, 59)
+    assert [one["late"] for one in listed(s)] == [False]
+    clock.set(2026, 12, 22, 0, 1)  # still the 21st in UTC
+    assert [one["late"] for one in listed(s)] == [True]
+    done(s, "x")
+    assert [one["late"] for one in listed(s, status="done")] == [False]
+
+
+def test_a_list_says_how_many_there_are_past_its_limit(s):
+    for n in range(5):
+        new(s, f"Task {n}")
+    report = ok(s.dispatch("work.list", limit=2))
+    assert (len(report["tasks"]), report["total"]) == (2, 5)
+    refused(s.dispatch("work.list", limit=0), "INVALID_PARAMS")
+
+
+def test_a_list_of_closed_ones_can_stop_at_an_age(s, clock):
+    for day in ("2026-12-01", "2026-12-20"):
+        clock.on(day)
+        done(s, new(s, day))
+    new(s, "left")
+    clock.on("2026-12-21")
+    report = ok(s.dispatch("work.list", status="all", closed="7d"))
+    assert [one["title"] for one in report["tasks"]] == ["left", "2026-12-20"]
+    assert report["total"] == 2 and ok(s.dispatch("work.counts"))["done"] == 2
+
+
+def test_subtasks_are_listed_with_their_task_and_alone_when_asked_for(s):
+    parent = new(s, "Build it")
+    new(s, "a part", parent=parent, due="today")
+    done(s, new(s, "another", parent=parent))
+    (line,) = listed(s)
+    assert (line["title"], line["subtasks"], line["subtasks_done"]) == ("Build it", 2, 1)
+    for asked in ({"due": "today"}, {"title": "PART"}, {"subtasks": True, "limit": 1}):
+        assert "a part" in titles(s, **asked), asked
+    (part,) = listed(s, due="today")
+    assert (part["part_of"], part["parent_id"]) == ("Build it", parent)
+    assert titles(s, parent=parent) == ["a part"]
+    assert len(titles(s, parent="build it", status="all")) == 2
+
+
+def test_an_archived_task_is_in_no_list_and_no_count(s):
+    id_ = new(s, "x", due="today")
+    ok(s.dispatch("artifacts.set_status", id=id_, status="archived"))
+    report = ok(s.dispatch("work.list", status="all"))
+    assert (report["tasks"], report["total"]) == ([], 0)
+    assert ok(s.dispatch("work.counts"))["open"] == 0
+    assert show(s, id_)["archived"] is True
+    ok(s.dispatch("artifacts.set_status", id=id_, status="active"))
+    assert titles(s) == ["x"]
+
+
+def test_an_archived_subtask_is_no_part_of_its_task_any_more(s):
+    parent = new(s, "Compare the engines")
+    new(s, "Run them", parent=parent)
+    away = new(s, "Draw a chart", parent=parent)
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+    assert [sub["title"] for sub in show(s, parent)["subtasks"]] == ["Run them"]
+    (line,) = listed(s)
+    assert line["subtasks"] == 1
+
+
+def test_a_subtask_of_an_archived_task_is_put_away_with_it(s):
+    parent = new(s, "x")
+    new(s, "part", parent=parent, due="today")
+    ok(s.dispatch("artifacts.set_status", id=parent, status="archived"))
+    assert titles(s, due="today") == []
+    assert ok(s.dispatch("work.names"))["tasks"] == []
+
+
+def test_counts_are_of_whole_tasks(s):
+    parent = new(s, "a", due="18 Dec")
+    new(s, "b", parent=parent, due="today")
+    new(s, "c", due="today")
+    done(s, new(s, "d"))
+    ok(s.dispatch("work.set_status", status="waiting", tasks=["c"]))
+    assert ok(s.dispatch("work.counts")) == {
+        "open": 1, "in_progress": 0, "waiting": 1, "done": 1, "dropped": 0, "late": 1, "today": 1,
+    }  # fmt: skip
+
+
+def test_a_list_in_a_level_with_no_tasks_makes_no_catalog(s):
+    from .conftest import catalog_file
+
+    assert listed(s) == [] and ok(s.dispatch("work.counts"))["open"] == 0
+    assert not catalog_file().exists()
+
+
+def test_reading_tasks_records_no_run(s):
+    id_ = new(s, "x", due="today")
+    before = runs()
+    for operation, params in (
+        ("work.list", {"title": "x", "due": "today"}), ("work.show", {"task": "x"}),
+        ("work.show", {"task": id_}), ("work.counts", {}), ("work.names", {}),
+    ):  # fmt: skip
+        ok(s.dispatch(operation, **params))
+    assert runs() == before
+
+
+def test_the_names_to_complete_are_the_unfinished_titles_once_each(s):
+    for title in ("Test it", "Test it", "Write it", "Old"):
+        new(s, title)
+    done(s, "Old")
+    names = ok(s.dispatch("work.names"))["tasks"]
+    assert [one["name"] for one in names] == ["Test it", "Write it"]
+    assert [n["name"] for n in ok(s.dispatch("work.names", typed="wr"))["tasks"]] == ["Write it"]
+
+
+def test_a_task_whose_artifact_is_lost_breaks_no_list(s):
+    lost = new(s, "x")
+    new(s, "y")
+    rows("DELETE FROM artifacts WHERE id = ?", lost, module="artifacts")
+    result = s.dispatch("work.list")
+    assert [one["title"] for one in ok(result)["tasks"]] == ["y"]
+    assert [w.code for w in result.warnings] == ["TASK_UNREGISTERED"]
+    refused(s.dispatch("work.show", task=lost), "TASK_UNREGISTERED")
+
+
+def test_five_thousand_tasks_are_listed_in_a_moment(s):
+    """The rows are made in SQL, as making 5,000 tasks one by one takes minutes."""
+    new(s, "x")
+    ids = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)"
+    of = "'01ARZ3NDEKTSV4RRFFQ' || printf('%07d', i)"
+    rows(
+        f"""INSERT INTO tasks (id, status, closed_at, due) {ids} SELECT {of},
+        iif(i % 2, 'open', 'done'), iif(i % 2, NULL, '2026-12-20T08:00:00.000+00:00'),
+        '2026-12-21' FROM n"""
+    )
+    columns = [c for _, c, *_ in rows("PRAGMA table_info(artifacts)", module="artifacts")]
+    taken = {"id": of, "name": "'Task ' || i", "name_key": "'task ' || i"}
+    rows(
+        f"""INSERT INTO artifacts ({", ".join(columns)}) {ids}
+        SELECT {", ".join(taken.get(c, f"a.{c}") for c in columns)} FROM n, artifacts a
+        WHERE a.type = 'task'""",
+        module="artifacts",
+    )
+    start = time.perf_counter()
+    report = ok(s.dispatch("work.list", status="all", limit=2000))
+    took = time.perf_counter() - start
+    assert (len(report["tasks"]), report["total"]) == (2000, 5001)
+    assert took < 2, f"{took:.2f} s"  # a fifth of this on an idle machine
+
+
+def test_a_mistyped_status_is_answered_with_the_closest(s):
+    error = refused(s.dispatch("work.list", status="opn"), "INVALID_PARAMS")
+    assert "Did you mean `open`?" in error.hint and "all" in error.hint

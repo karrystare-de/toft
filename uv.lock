@@ -18,6 +18,7 @@ members = [
     "toft-query",
     "toft-toolkit",
     "toft-transfer",
+    "toft-work",
 ]
 
 [[package]]
@@ -3234,6 +3235,7 @@ all = [
     { name = "toft-query" },
     { name = "toft-toolkit" },
     { name = "toft-transfer", extra = ["run", "sftp"] },
+    { name = "toft-work" },
     { name = "tornado" },
 ]
 main = [
@@ -3257,6 +3259,7 @@ main = [
     { name = "toft-query" },
     { name = "toft-toolkit" },
     { name = "toft-transfer" },
+    { name = "toft-work" },
     { name = "tornado" },
 ]
 notebook = [
@@ -3312,6 +3315,8 @@ requires-dist = [
     { name = "toft-toolkit", extras = ["run"], marker = "extra == 'all'", editable = "plugins/toolkit" },
     { name = "toft-transfer", marker = "extra == 'main'", editable = "plugins/transfer" },
     { name = "toft-transfer", extras = ["run", "sftp"], marker = "extra == 'all'", editable = "plugins/transfer" },
+    { name = "toft-work", marker = "extra == 'main'", editable = "plugins/work" },
+    { name = "toft-work", extras = ["run"], marker = "extra == 'all'", editable = "plugins/work" },
     { name = "tornado", marker = "extra == 'main'", specifier = ">=6.5,<7" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
 ]
@@ -4288,6 +4293,18 @@ requires-dist = [
     { name = "toft", editable = "." },
 ]
 provides-extras = ["run", "sftp"]
+
+[[package]]
+name = "toft-work"
+version = "0.1.0"
+source = { editable = "plugins/work" }
+dependencies = [
+    { name = "toft" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "toft", editable = "." }]
+provides-extras = ["run"]
 
 [[package]]
 name = "tomli-w"

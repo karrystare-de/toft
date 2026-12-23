@@ -7,7 +7,7 @@ import { visible } from '../../text'
 import ArtifactPicker from './ArtifactPicker.vue'
 import type { Artifact } from './shapes'
 
-const props = defineProps<{ level: string; artifact: Artifact; types: string[] }>()
+const props = defineProps<{ level: string; artifact: Pick<Artifact, 'id' | 'name'>; types: string[] }>()
 const emit = defineEmits<{ add: [type: string, target: { id: string; name: string }]; cancel: [] }>()
 useOwnKeys()
 const type = ref('related_to')

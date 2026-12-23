@@ -18,19 +18,18 @@ import RunForm from './RunForm.vue'
 import { follow, make } from './started'
 
 const props = defineProps<{
-  level: string
-  operation: string
-  filled: Values
-  then?: (ended?: Started) => unknown
+  level: string; operation: string; filled: Values; then?: (ended?: Started) => unknown
+  /** The optional params that show at once; the others wait under Options. */
+  shown?: string[]
   title?: string
   waits?: boolean
   /** What its button says, for `Run`. */
   act?: string
   /** What is filled in is what the slot is about: it does not show, and can't be changed. */
   fixed?: boolean
-  /** What the notice says of a call that ended well, and what takes it back, when the page knows
-   * better than its report. */
-  says?: (now: Started) => string | null
+  /** What was done, in words, made of the call's report; and what takes it back, when the page knows
+   * better than the report. */
+  said?: (report: Record<string, unknown>) => string
   undo?: (now: Started) => (() => Promise<unknown>) | null
   /** Told how the call goes, from its start until it has ended (null). */
   see?: (now: Started | null) => void
@@ -56,7 +55,7 @@ watch(() => props.waits, async () => { // the form came: its first field has the
 
 const ended = ({ ended: over }: Started) => over
 async function started(id: string): Promise<void> {
-  const { level, operation, then, says, undo, see } = props // the box is gone when it ends
+  const { level, operation, then, said, undo, see } = props // the box is gone when it ends
   emit('begun')
   emit('done')
   tell(`Started ${operation}.`)
@@ -64,21 +63,21 @@ async function started(id: string): Promise<void> {
   see?.({ operation, ended: false, run_id: null, warnings: [] })
   try {
     now = await follow(level, id, ended, see)
-    say(now, { level, operation, then, says, undo })
+    say(now, { level, operation, then, said, undo })
   } catch (error) {
     tellFailure(failureOf(error))
   }
   see?.(null)
   await then?.(now)
 }
-type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'says' | 'undo'>
-function say(now: Started, { level, operation, then, says, undo: takeBack }: Of): void {
-  const { run_id: run } = now
+type Of = Pick<typeof props, 'level' | 'operation' | 'then' | 'said' | 'undo'>
+function say(now: Started, { level, operation, then, said, undo: takeBack }: Of): void {
+  const { run_id: run, report } = now
   const act = run ? { label: 'Open its run', run: () => router.push(pageIn(level, 'runs', run)) } : undefined
   const [error] = now.errors ?? []
   if (error) return tellFailure({ ...error, message: `${operation} failed: ${error.message}` }, act)
   const undo = takeBack?.(now) ?? undoOf(now, level)
-  const well = says?.(now) ?? `${operation} ended well.`
+  const well = report && said ? said(report) : `${operation} ended well.`
   if (undo) return changed(operation === 'storage.trash' ? `Moved it to the trash (${operation}).` : well, () => undo().finally(() => { void then?.() }), act, now.warnings)
   const [warning, ...more] = now.warnings
   if (warning) return tellFailure({ ...warning, message: `${operation} ended, and says: ${warning.message}${more.length ? ` (and ${more.length} more: its run has them all)` : ''}` }, act)
@@ -98,7 +97,7 @@ function undoOf({ operation, report }: Started, level: string): (() => Promise<u
     <slot />
     <div v-if="waits" class="row ends"><KeyButton keys="Escape" @press="emit('done')">Cancel</KeyButton></div>
     <div v-else ref="box">
-      <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :act="act" :fixed="fixed" in-box @started="started" @cancel="emit('done')" />
+      <RunForm :level="level" :form="form" :at="['commands', operation, 'start']" :filled="filled" :shown="shown" :act="act" :fixed="fixed" in-box @started="started" @cancel="emit('done')" />
     </div>
   </FormBox>
 </template>

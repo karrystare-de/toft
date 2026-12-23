@@ -23,6 +23,9 @@ import ScopePage from './screens/storage/ScopePage.vue'
 import ScopesPage from './screens/storage/ScopesPage.vue'
 import StorageAcross from './screens/storage/StorageAcross.vue'
 import UsagePage from './screens/storage/UsagePage.vue'
+import TaskPage from './screens/tasks/TaskPage.vue'
+import TasksAcross from './screens/tasks/TasksAcross.vue'
+import TasksPage from './screens/tasks/TasksPage.vue'
 import TenantPage from './screens/tenants/TenantPage.vue'
 import TenantsPage from './screens/tenants/TenantsPage.vue'
 
@@ -83,6 +86,18 @@ const SEARCH: Screen = {
     { path: 'commands/:operation', view: CommandPage, title: 'Operation' },
   ],
   across: SearchAcross,
+}
+
+const TASKS: Screen = {
+  number: 6,
+  label: 'Tasks',
+  path: 'tasks',
+  about: 'Tasks on a board or in a list, and a page for each.',
+  pages: [
+    { path: 'tasks', view: TasksPage, title: 'Tasks' },
+    { path: 'tasks/:id', view: TaskPage, title: 'Task' },
+  ],
+  across: TasksAcross,
 }
 
 const ARTIFACTS: Screen = {
@@ -165,7 +180,7 @@ export const GROUPS: Group[] = [
     name: 'Work',
     open: false,
     screens: [
-      later(6, 'Tasks', 'tasks', 'Tasks on a board or in a list, and a page for each.'),
+      TASKS,
       later(7, 'Schedule', 'schedule', 'The week and the month, and their entries.'),
       later(8, 'Initiatives', 'initiatives', 'Longer work, with its tasks and documents.'),
     ],

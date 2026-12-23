@@ -31,6 +31,8 @@ const props = defineProps<{
   found?: Problem[]
   /** What is filled in when it opens; `fixed`: it stays so, and does not show. */
   filled?: Values
+  /** The optional params that show at once; the others wait under Options. */
+  shown?: string[]
   fixed?: boolean
   /** What its button says, for `Run`. */
   act?: string
@@ -44,7 +46,7 @@ const droppedOf = (field: Field) => dropped.value.find((one) => one.field === fi
 // a button makes a dry run, but of one that was kept the form says so, and can say no
 const wasDry = computed(() => isDry(props.form))
 const fields = computed(() => props.form.fields.filter((field) => field.name !== DRY_RUN || wasDry.value))
-const shows = (field: Field) => field.asked || !!droppedOf(field) || field.name in (made.value?.values ?? {})
+const shows = (field: Field) => field.asked || !!props.shown?.includes(field.name) || !!droppedOf(field) || field.name in (made.value?.values ?? {})
 const changeable = computed(() => fields.value.filter(({ name }) => !(props.fixed && props.filled?.[name])))
 const first = computed(() => changeable.value.filter(shows))
 const others = computed(() => changeable.value.filter((field) => !shows(field)))
