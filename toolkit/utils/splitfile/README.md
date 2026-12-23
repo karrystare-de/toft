@@ -102,7 +102,8 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 |---|---|---|---|
 | `MISSING_INPUT` | 2 | No file given. | uv run splitfile.py <file> --rows N, or set SPLITFILE_FILE. |
 | `FILE_NOT_FOUND` | 2 | The file does not exist. | Check the path, or SPLITFILE_FILE. |
-| `BAD_SETTING` | 2 | Give exactly one of --rows, --size and --by, above zero. | Set one of SPLITFILE_ROWS, SPLITFILE_SIZE and SPLITFILE_BY (or the flags); SPLITFILE_ENCODING must be a codec Python knows. |
+| `BAD_SETTING` | 2 | Give exactly one of --rows, --size and --by, above zero. | Set one of SPLITFILE_ROWS, SPLITFILE_SIZE and SPLITFILE_BY (or the flags). |
+| `BAD_ENCODING` | 2 | The encoding is not one Python knows. | Give a codec such as utf-8 or cp1252: --encoding, or SPLITFILE_ENCODING. |
 | `NO_COLUMN` | 2 | The --by column is not in the header. | The message lists the columns. |
 | `TOO_MANY_FILES` | 2 | --by would make more files than --max-files. | Raise --max-files. |
 | `OUTPUT_EXISTS` | 2 | The output folder already has files. | Add --force to write into it. |
@@ -114,5 +115,5 @@ Passwords, tokens and keys it reads are replaced by `***` everywhere in the outp
 
 <!-- notes: begin (hand-written; kept when the README is regenerated) -->
 - **Header in every part;** quoted fields with line breaks stay in one row.
-- **`--by` values become file names,** cleaned to letters, digits, `.`, `-` and `_`; two values that clean to the same name get `~2`. Parts keep the input encoding.
+- **`--by` values become file names,** cleaned to letters, digits, `.`, `-` and `_`; two values that clean to the same name, or to names that differ only in case (`A`, `a`), get `~2`. Parts keep the input encoding.
 <!-- notes: end -->

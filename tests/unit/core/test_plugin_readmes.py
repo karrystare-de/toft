@@ -37,6 +37,17 @@ def _copy_echo(tmp_path: Path, readme: bool = False) -> Path:
     return plugins
 
 
+def test_the_operations_a_plugin_makes_for_each_kit_are_one_row():
+    """A row for each would go stale with every kit's summary, and a list of them is
+    `toft toolkit list`."""
+    rows = gen.operation_rows("toolkit", {"name": "<kit>", "help": "One | each."})
+    (made,) = [r for r in rows if "<kit>" in r]
+    assert made == "| `toolkit.<kit>` | main or runtime | S0 or S1 | One \\| each. |"
+    assert rows[-1] == made and "| `toolkit.list` | main | S0 |" in rows[4]
+    assert len(rows) == len([h for h in rows if h.startswith("| `toolkit.")]) < 12
+    assert len(gen.operation_rows("toolkit")) > 180  # nothing says what to call them
+
+
 def _run(plugins: Path, *args: str, monkeypatch, capsys) -> tuple[int, str, str]:
     monkeypatch.setattr(gen, "PLUGINS", plugins)
     code = gen.main(list(args))
@@ -206,7 +217,7 @@ def test_a_plugin_that_is_not_installed_says_how_to_install_it(tmp_path):
     with pytest.raises(gen.ReadmeError) as e:
         gen.sync(plugins, check=True)
     assert "toft_nosuch" in e.value.message
-    assert "uv sync --all-packages --all-extras" in e.value.hint
+    assert "uv sync --all-packages --extra all" in e.value.hint
 
 
 def test_the_plugins_pyproject_is_read_into_plugin_info():

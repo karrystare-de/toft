@@ -32,7 +32,7 @@ Plugin `toft-files` (import `toft_files`), module `files`.
 
 ## Tests
 
-`uv run pytest plugins/files` (set up the workspace first with `uv sync --all-packages --all-extras`).
+`uv run pytest plugins/files` (set up the workspace first with `uv sync --all-packages --extra all`).
 
 ## Notes
 

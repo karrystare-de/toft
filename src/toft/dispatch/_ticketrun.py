@@ -29,6 +29,7 @@ them, and of what looks like one, before it is returned (`_scrubbed`).
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -477,7 +478,7 @@ class TicketRun:
             "__module__": __name__,
             "name": real.name,
             "module": real.module,
-            "params_cls": real.params_cls,
+            "params_cls": inspect.getattr_static(real, "params_cls"),  # late ones stay unread
             "safety_tier": real.safety_tier,
             "hidden": real.hidden,
             "child_only": real.child_only,

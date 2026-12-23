@@ -186,7 +186,7 @@ def _workbook(sheet: str) -> tuple[dict[str, bytes], dict[str, int]]:
             "NOT_INSTALLED",
             "openpyxl is not installed, so no Excel file can be written",
             "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-            "uv sync --all-packages --all-extras).",
+            "uv sync --all-packages --extra all).",
         ) from None
     book = openpyxl.Workbook()
     page = book.active

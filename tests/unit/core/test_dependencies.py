@@ -11,6 +11,9 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
+from toft.core.checkout import kit_projects
+from toft.modules import FIRST_PARTY
+
 ROOT = Path(__file__).parents[3]
 BASE = {"pyarrow", "tzdata"}
 DRIVERS = {"oracledb", "psycopg", "paramiko", "exchangelib"}
@@ -60,6 +63,8 @@ def broken_rules(pyproject: dict, locked: Mapping[str, str]) -> list[str]:
 
     for req in base + extras + groups + build:
         name = canonicalize_name(req.name)
+        if name == canonicalize_name(project.get("name", "")):
+            continue  # its own extras, by name: each is bounded where it is
         if name in DRIVERS:
             problems.append(f"{name}: a driver belongs in a plugin's extra")
         caps = [Version(spec.version) for spec in req.specifier if spec.operator == "<"]
@@ -201,7 +206,7 @@ def test_main_and_its_first_party_plugins_bound_each_package_alike():
     main = read(ROOT / "pyproject.toml")
     sources = main["tool"]["uv"]["sources"]
     plugins = {
-        folder.name: read(folder / "pyproject.toml")
+        folder.name: own_extras(folder)
         for folder in sorted((ROOT / "plugins").iterdir())
         if f"toft-{folder.name}" in sources
     }
@@ -219,6 +224,32 @@ def test_main_reads_writes_and_queries_lakes_itself_so_its_main_extra_has_their_
     assert {"deltalake", "duckdb", "toft-dataset"} <= set(named)
     assert named["toft-dataset"].extras == set()
     assert str(named["duckdb"].specifier) == "<3,>=2.0"
+
+
+def own_extras(folder: Path) -> dict:
+    """The plugin's pyproject.toml without the extras of the toolkit's kits: a kit bounds its
+    own packages (the kit contract holds it to a lower bound and a cap), many kits name one
+    package, and scripts/gen_kit_extras.py copies them (test_kit_extras.py)."""
+    pyproject = tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+    if folder.name == "toolkit":
+        extras = pyproject["project"]["optional-dependencies"]
+        for kit in kit_projects(ROOT):
+            del extras[kit.name]
+    return pyproject
+
+
+def test_all_names_every_feature_of_every_plugin_and_no_kits():
+    """`uv sync --all-packages --extra all` is how a checkout is set up: every plugin's
+    packages and main's, and none of what only a kit needs."""
+    main = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    extras = main["project"]["optional-dependencies"]
+    named = {r.name: r.extras for r in map(Requirement, extras["all"])}
+
+    assert named.pop("toft") == set(extras) - {"all"}
+    assert named == {
+        f"toft-{name}": set(own_extras(ROOT / "plugins" / name)["project"]["optional-dependencies"])
+        for name in FIRST_PARTY
+    }
 
 
 def plugin_bounds(plugins: Mapping[str, dict], locked: Mapping[str, str]) -> list[str]:
@@ -277,7 +308,7 @@ def test_every_plugin_bounds_its_extras_by_the_rules():
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     locked = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
     plugins = {
-        folder.name: tomllib.loads((folder / "pyproject.toml").read_text(encoding="utf-8"))
+        folder.name: own_extras(folder)
         for folder in sorted((ROOT / "plugins").iterdir())
         if (folder / "pyproject.toml").is_file()
     }

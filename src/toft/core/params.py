@@ -586,8 +586,11 @@ def _read(
             what = f"`{key}` is internal and cannot be set directly"
             refuse(key, Wrong.INTERNAL, what, f"Remove `{key}`.")
         else:
-            words = isinstance(value, str | list) and not fields[key].metadata.get("rest")
-            try:  # a `rest` field's words stay as given
+            meta = fields[key].metadata
+            if from_cli and meta.get("as_typed") and isinstance(value, str):
+                value = [value]
+            words = isinstance(value, str | list) and not (meta.get("rest") or meta.get("as_typed"))
+            try:  # a `rest` or an `as_typed` field's words stay as given
                 value = _taken(value, hints[key], from_cli=from_cli and words)
             except _TooDeep:
                 refuse(key, Wrong.TOO_DEEP, f"`{key}`: {_TOO_DEEP}", _too_deep_fix(key))

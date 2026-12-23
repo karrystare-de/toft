@@ -15,3 +15,6 @@ script = "fixedwidth.py"
 kind = "utility"
 shape = "oneshot"
 tags = ["utility", "data", "duckdb", "fixed-width", "mainframe"]
+
+[tool.kit.interface]
+writes = true

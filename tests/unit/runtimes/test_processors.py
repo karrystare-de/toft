@@ -256,4 +256,4 @@ def test_a_broken_toolkit_plugin_is_why_kits_fail(tmp_path):
 def test_plugins_outside_a_checkout_says_where_to_run_from(d, monkeypatch):
     monkeypatch.setattr(runtimes_common, "checkout", lambda: None)
     e = err(d.dispatch("runtimes.plugins"), "NOT_A_CHECKOUT")
-    assert "uv sync --all-packages --all-extras" in e.hint
+    assert "uv sync --all-packages --extra all" in e.hint

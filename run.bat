@@ -5,7 +5,7 @@ rem   C:\path\to\toft\run.bat [TENANT]
 rem TENANT is the level the console opens at; its switcher has the others. Anything after it
 rem goes to `toft console` (--no-browser). Any other toft command, with this folder as its home:
 rem   C:\path\to\toft\run.bat -- tenant create NAME
-rem It uses the checkout's .venv, which this makes: uv sync --all-packages --all-extras
+rem It uses the checkout's .venv, which this makes: uv sync --all-packages --extra all
 rem
 rem A path may hold a mark that cmd reads as its own, so each one stays between quotes, and none
 rem is in a ( ) block, which a `)` in it would end.
@@ -13,7 +13,7 @@ setlocal DisableDelayedExpansion
 set "TOFT=%~dp0.venv\Scripts\toft.exe"
 if exist "%TOFT%" goto found
 echo error: toft is not installed in "%~dp0">&2
-echo hint: run this there first: uv sync --all-packages --all-extras>&2
+echo hint: run this there first: uv sync --all-packages --extra all>&2
 exit /b 2
 :found
 set "TOFT_HOME=%CD%"

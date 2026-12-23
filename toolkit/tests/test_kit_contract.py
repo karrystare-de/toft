@@ -264,6 +264,17 @@ def process(config: Config, params: Params) -> dict[str, Any]:
 """
 
 
+def _with_interface(kit_copy: Path) -> Path:
+    """The demo tool given the interface, and the mark that says so: its script."""
+    script = kit_copy / TOOL / "demo.py"
+    _edit(script, "\n\ndef main(", TOOL_INTERFACE + "\n\ndef main(")
+    pyproject = script.with_name("pyproject.toml")
+    text = pyproject.read_text(encoding="utf-8").rstrip("\n")
+    mark = '\n\n[tool.kit.interface]\nplatform = "demo"\n'
+    pyproject.write_text(text + mark, encoding="utf-8", newline="\n")
+    return script
+
+
 @pytest.mark.parametrize(
     ("old", "new", "problem"),
     [
@@ -277,8 +288,7 @@ def process(config: Config, params: Params) -> dict[str, Any]:
 )  # fmt: skip
 def test_a_tool_with_process_keeps_the_interface_contract(kit_copy, old, new, problem):
     """The interface check runs for every kit, a tool's too."""
-    script = kit_copy / TOOL / "demo.py"
-    _edit(script, "\n\ndef main(", TOOL_INTERFACE + "\n\ndef main(")
+    script = _with_interface(kit_copy)
     if old is not None:
         _edit(script, old, new)
     found = _problems(kit_copy, kit_copy / TOOL)
@@ -289,8 +299,7 @@ def test_a_tool_with_process_keeps_the_interface_contract(kit_copy, old, new, pr
 
 
 def test_a_tool_lists_missing_input_in_its_rules_for_a_required_params_field(kit_copy):
-    script = kit_copy / TOOL / "demo.py"
-    _edit(script, "\n\ndef main(", TOOL_INTERFACE + "\n\ndef main(")
+    script = _with_interface(kit_copy)
     _edit(script, 'field(default="", metadata={"positional"', 'field(metadata={"positional"')
     found = _problems(kit_copy, kit_copy / TOOL)
     assert found == ["Params field target is required, so ERRORS lists MISSING_INPUT"]

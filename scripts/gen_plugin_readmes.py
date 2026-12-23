@@ -5,7 +5,7 @@
 
 The generated part comes from the plugin's ``pyproject.toml`` (``[tool.toft]``: title, summary,
 module, tags, features) and the operations of its ``MODULE`` (``toft_<name>``, so the workspace
-must be synced: ``uv sync --all-packages --all-extras``). The part between the ``notes``
+must be synced: ``uv sync --all-packages --extra all``). The part between the ``notes``
 markers is hand-written and kept. Ported from ``toolkit/template/gen_readmes.py``.
 """
 
@@ -16,9 +16,11 @@ import importlib
 import os
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from toft.dispatch.handler import has_late_params
 
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 NOTES_BEGIN = "<!-- notes: begin (hand-written; kept when the README is regenerated) -->"
@@ -48,8 +50,11 @@ def _help(handler: type) -> str:
     return next(iter((handler.__doc__ or "").strip().splitlines()), "")
 
 
-def operation_rows(name: str) -> list[str]:
-    """Table rows (operation, runs in, tier, help) for the plugin's MODULE, hidden ones too."""
+def operation_rows(name: str, made: Mapping[str, str] | None = None) -> list[str]:
+    """Table rows (operation, runs in, tier, help) for the plugin's MODULE, hidden ones too.
+    `made` (`[tool.toft.made]`: a name and a help) is one row for all the operations the
+    plugin makes from files of its own, whose params load late (the toolkit's kits): a row for
+    each would go stale with every one of those files."""
     package = f"toft_{name}"
     try:
         module = importlib.import_module(package).MODULE
@@ -58,13 +63,21 @@ def operation_rows(name: str) -> list[str]:
             raise
         raise ReadmeError(
             f"plugins/{name}: its package {package} is not installed",
-            "Install every plugin of the workspace: uv sync --all-packages --all-extras",
+            "Install every plugin of the workspace: uv sync --all-packages --extra all",
         ) from None
     handlers = sorted(module.handlers, key=lambda h: h.name)
-    return [
+    late = [h for h in handlers if made and has_late_params(h)]
+    rows = [
         f"| `{h.name}` | {h.runs_in} | {h.safety_tier} | {_cell(_help(h)) or '-'} |"
         for h in handlers
+        if h not in late
     ]
+    if made and late:
+        where = " or ".join(sorted({h.runs_in for h in late}))
+        tiers = " or ".join(sorted({h.safety_tier for h in late}))
+        operation = f"{module.name}.{made['name']}"
+        rows.append(f"| `{operation}` | {where} | {tiers} | {_cell(made['help'])} |")
+    return rows
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -77,6 +90,7 @@ class PluginInfo:
     module: str
     tags: tuple[str, ...] = ()
     features: dict[str, str] = field(default_factory=dict)
+    made: dict[str, str] = field(default_factory=dict)  # one row for operations it makes
     internal: bool = False
 
 
@@ -106,6 +120,8 @@ def read_plugin(folder: Path) -> PluginInfo:
     if not isinstance(info, dict):
         raise ReadmeError(f"{where} has no [tool.toft] table", hint)
     missing = [key for key in REQUIRED if key not in info]
+    if "made" in info:
+        missing += [f"made.{key}" for key in ("name", "help") if key not in info["made"]]
     if missing:
         raise ReadmeError(f"{where}: [tool.toft] has no {', '.join(missing)}", hint)
     return PluginInfo(
@@ -115,6 +131,7 @@ def read_plugin(folder: Path) -> PluginInfo:
         module=info["module"],
         tags=tuple(info.get("tags", ())),
         features=dict(info.get("features", {})),
+        made=dict(info.get("made", {})),
         internal=bool(info.get("internal", False)),
     )
 
@@ -140,7 +157,7 @@ def render(folder: Path, notes: str) -> str:
             "does not list it; tests register it.",
         ]
     out += ["", "## Operations", ""]
-    rows = operation_rows(name)
+    rows = operation_rows(name, info.made)
     if rows:
         out += ["| Operation | Runs in | Tier | Help |", "|---|---|---|---|", *rows, ""]
     else:  # a plugin whose tickets have not built its operations yet
@@ -153,7 +170,7 @@ def render(folder: Path, notes: str) -> str:
         "## Tests",
         "",
         f"`uv run pytest plugins/{name}` (set up the workspace first with "
-        "`uv sync --all-packages --all-extras`).",
+        "`uv sync --all-packages --extra all`).",
         "",
         "## Notes",
         "",
