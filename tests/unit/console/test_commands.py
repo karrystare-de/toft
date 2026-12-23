@@ -105,6 +105,7 @@ def test_a_page_offers_each_operation_a_person_may_run_but_those_that_give_rows(
         ("db.fetch_all", "OPERATION_NOT_OFFERED", "s.db.fetch_all(...)"),
         ("db.fetch_many", "OPERATION_NOT_OFFERED", "toft db fetch_many"),
         ("dataset.write", "OPERATION_NOT_OFFERED", "s.dataset.write('sales.orders', value="),
+        ("storage.write_file", "OPERATION_NOT_OFFERED", "toft storage copy_in"),
         ("docs.edit", "OPERATION_NOT_OFFERED", "Run it in a terminal: toft docs edit"),
         ("artifacts.fnd", "UNKNOWN_OPERATION", "artifacts.find"),
         ("vault.secret", "UNKNOWN_OPERATION", "toft --help"),

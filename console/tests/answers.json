@@ -2559,7 +2559,7 @@
           "name": "files.fetch_all",
           "help": "Fetch every row as one table, up to `max_rows`.",
           "tier": "S0",
-          "does": "keeps",
+          "does": "changes",
           "changes_with": [
             "--to"
           ],

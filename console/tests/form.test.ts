@@ -350,6 +350,25 @@ describe('a call that did not start, or whose answer is gone', () => {
   })
 })
 
+it('that is too large is not sent, and says what to do', async () => {
+  const page = await show('storage.create', { [`POST ${at('storage.create')}/start`]: { problems: [], asks: [], started: 'S1' } })
+  await page.press('Alt+O')
+  await page.fill('scope', 'raw')
+  const large = 'é'.repeat(524_288) // 1 MiB, as the server counts it
+  await page.fill('purpose', large)
+  await page.press('Ctrl+Enter')
+  const said = page.the('.run-form .error', '').textContent
+  expect(said).toContain('FORM_TOO_LARGE')
+  expect(said).toContain('1.0 MiB')
+  expect(said).toContain('s.storage.create(')
+  expect(said).not.toContain('Start it again')
+  expect(page.of('/start', 'POST')).toEqual([])
+  for (const key of ['Alt+G', 'Alt+S']) await page.press(key)
+  expect(page.of('/command', 'POST')).toEqual([])
+  await page.fill('purpose', large.slice(1000))
+  await page.press('Ctrl+Enter')
+  expect(page.of('/start', 'POST')).toHaveLength(1)
+})
 it('a dry run is asked for as one, and Run then does it', async () => {
   const form = { ...formOf('storage.create'), dry_run: true, fields: [...formOf('storage.create').fields, { ...formOf('storage.create').fields[0], name: 'dry_run', flag: '--dry-run', kind: 'flag', required: false }] }
   const page = await show('storage.create', { [at('storage.create')]: form })

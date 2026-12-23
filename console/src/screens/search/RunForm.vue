@@ -5,7 +5,7 @@
 // changed or given again. In a dialog (`inBox`) it says `started`, and what comes of the call is for
 // whoever opened it. A page may add what else it does with a filled-in form (its slots).
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { type Failure, failureOf, get, inLevel, post } from '../../api'
+import { type Failure, failureOf, get, inLevel } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
@@ -17,7 +17,7 @@ import { useKept } from '../../visits'
 import CallResult from './CallResult.vue'
 import {
   about, type Begun, changes, DRY_RUN, type Dropped, emptyValues, type Field, type Form, given, isDry, isMade, keepable, type Made,
-  nothing, type Problem, shownOf, type Started, type Values,
+  nothing, postForm, type Problem, shownOf, type Started, type Values,
 } from './form'
 import FormField from './FormField.vue'
 import { useLeft } from './left'
@@ -151,7 +151,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   const of = JSON.stringify(what)
   if (of !== asking.of) asking = { of, once: crypto.randomUUID() }
   try {
-    const begun = await post<Begun>(inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
+    const begun = await postForm<Begun>(operation.value, inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
     await show(begun.problems)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
     if (begun.asks.length && still) {

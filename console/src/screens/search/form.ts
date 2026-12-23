@@ -1,7 +1,8 @@
 // A run form: what `params.describe` says of an operation's params, and what is typed in it. The
 // server holds the rules (`commands/NAME/start` says every problem on its field), so the page
 // has none of its own but what only it can know: that a secret was typed twice alike.
-import type { Issue } from '../../api'
+import { Failure, type Issue, post } from '../../api'
+import { humanSize } from '../../size'
 
 export interface Field {
   name: string
@@ -26,18 +27,18 @@ export interface Field {
 export interface Does {
   /** Its safety tier: S0 reads, S1 changes things, S2 asks twice. */
   tier: string
-  /** It only `reads`, `keeps` what is there, `changes` something, or `loses` something and so asks first. */
+  /** It only `reads`, `keeps` what is there, `changes` something (only with one of `changes_with`, if
+   * there are any), or `loses` something and so asks first. */
   does: string
-  /** The params that make one that reads change something, as the command line has them. */
+  /** The params that make one that reads without them change something, as the command line has them. */
   changes_with: string[]
 }
 /** The same in words, and how a list marks it: not at all, when it changes nothing. */
 export function safetyOf({ tier, does, changes_with: asked }: Does): { mark: '' | 'changes' | 'twice'; said: string } {
   if (tier === 'S2') return { mark: 'twice', said: 'asks twice' }
   if (does === 'loses') return { mark: 'changes', said: 'asks first' }
-  if (does === 'changes') return { mark: 'changes', said: 'changes things' }
-  const said = does === 'reads' ? 'reads' : 'keeps your data'
-  return asked.length ? { mark: 'changes', said: `reads; ${asked.join(', ')} changes` } : { mark: '', said }
+  if (does === 'changes') return { mark: 'changes', said: asked.length ? `reads; ${asked.join(', ')} changes` : 'changes things' }
+  return { mark: '', said: does === 'reads' ? 'reads' : 'keeps your data' }
 }
 export interface Form extends Does {
   name: string
@@ -117,6 +118,19 @@ export function changes(form: Made, values: Values): Record<string, unknown> {
     } else if (JSON.stringify(now[name]) !== JSON.stringify(was[name])) all[name] = now[name] ?? null
   }
   return all
+}
+
+/** Bytes of a request that carries no document's text: the server's own limit (`Limits.body`). It cuts
+ * off a larger one while it is sent, which a browser can't tell from a console that has stopped. */
+const MOST = 1024 * 1024
+/** Send what a form of `operation` holds; FORM_TOO_LARGE, before it is sent, for more than the server takes. */
+export async function postForm<T>(operation: string, path: string, body: object): Promise<T> {
+  const size = new TextEncoder().encode(JSON.stringify(body)).length
+  if (size <= MOST) return post<T>(path, body)
+  throw new Failure({
+    code: 'FORM_TOO_LARGE', message: `the form holds ${humanSize(size)}, and a page may send ${humanSize(MOST)} at most: nothing was sent`,
+    hint: `Make the call in a notebook or a script, which take any size: s.${operation}(...). Or put the data in a file, if the operation reads one.`,
+  })
 }
 
 const HIDDEN = 'typed hidden'

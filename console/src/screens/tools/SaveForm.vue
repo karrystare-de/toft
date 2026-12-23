@@ -2,14 +2,14 @@
 // What a form holds as a preset. The server says first what is wrong with it, on its fields, and
 // what the preset would ask for each time, so its dialog opens on a call that can be kept.
 import { ref, shallowRef } from 'vue'
-import { failureOf, inLevel, post } from '../../api'
+import { failureOf, inLevel } from '../../api'
 import KeyButton from '../../components/KeyButton.vue'
 import { notActive } from '../../levels'
 import { tellFailure } from '../../notices'
 import { nameFor, saidSaved } from '../runs/again'
 import SavePreset from '../runs/SavePreset.vue'
 import type { Command, Saved } from '../runs/shapes'
-import { about, type Field, type Problem } from '../search/form'
+import { about, type Field, postForm, type Problem } from '../search/form'
 
 const props = defineProps<{ level: string; operation: string; fields: Field[]; typed: () => Record<string, unknown>; show: (found: Problem[]) => Promise<void> }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -20,7 +20,7 @@ async function open(): Promise<void> {
   looking.value = true
   const params = props.typed()
   try {
-    const said = await post<Command | { problems: Problem[] }>(inLevel(props.level, 'commands', props.operation, 'command'), { params })
+    const said = await postForm<Command | { problems: Problem[] }>(props.operation, inLevel(props.level, 'commands', props.operation, 'command'), { params })
     if ('problems' in said) return await props.show(said.problems)
     const on = about(props.fields, params).on.replace(' on ', '')
     keeping.value = { params, asks: said.lacks, called: nameFor(props.operation, on || null) }

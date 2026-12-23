@@ -35,6 +35,11 @@ ROWS_SHOWN = 200  # rows of each table of a report
 REPORT_MAX = 512 * 1024  # characters of a report a page takes
 ONCE_MAX = 64
 MADE_AGAIN = ("runs.rerun", "runs.preset_run")  # `screens/again.py` has their forms
+# without its bytes it makes a dry run alone, so it is not `value_required`: how to give them
+TAKES_BYTES = {
+    "storage.write_file": "Run it in a notebook: s.storage.write_file(SCOPE, PATH, value=b'...'). "
+    "To copy a file in, in a terminal: toft storage copy_in SCOPE SOURCE",
+}
 ARTIFACT = "artifact"  # the `complete` of a field that takes an artifact
 TWICE = "toft asks twice before this one: nothing has started yet, and no Undo takes it back."
 
@@ -48,6 +53,8 @@ def why_not(info: OperationInfo) -> str | None:
         return "it makes a run's or a preset's call again, in the form of that call"
     if info.value_required is not None:
         return "it takes rows, which only code can give it"
+    if info.name in TAKES_BYTES:
+        return "it takes bytes, which only code can give it"
     if info.returns in (Returns.VALUE, Returns.CURSOR):
         return "its answer is rows for code, which no form shows"
     if info.needs_terminal:
@@ -69,15 +76,6 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
             f"{near} Pick one in Tools, or with Ctrl+K; toft --help lists every command.".lstrip(),
         )
     if (why := why_not(info)) is not None:
-        group, _, verb = name.partition(".")
-        elsewhere = (
-            f"Run it in a terminal: {again}"
-            if again
-            else f"Run it in a terminal: toft {group} {verb}"
-            if info.needs_terminal
-            else info.value_required  # no terminal gives it rows either, and it says what does
-            or f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal (toft {group} {verb})."
-        )
         here = "Open the run or the preset in Runs and jobs: its form is there."
         raise HandlerError(
             ErrorCategory.PERMISSION,
@@ -85,9 +83,20 @@ def offered(asked: Asked, name: str, again: str | None = None) -> OperationInfo:
             f"the console does not run {name} by itself: {why}"
             if name in MADE_AGAIN
             else f"the console does not run {name}: {why}",
-            here if name in MADE_AGAIN else elsewhere,
+            here if name in MADE_AGAIN else _elsewhere(info, again),
         )
     return info
+
+
+def _elsewhere(info: OperationInfo, again: str | None) -> str:
+    group, _, verb = info.name.partition(".")
+    if again:
+        return f"Run it in a terminal: {again}"
+    if info.needs_terminal:
+        return f"Run it in a terminal: toft {group} {verb}"
+    if given := info.value_required or TAKES_BYTES.get(info.name):  # no terminal gives it either
+        return given
+    return f"Run it in a notebook (s.{group}.{verb}(...)) or a terminal (toft {group} {verb})."
 
 
 def commands(asked: Asked) -> Report:
@@ -130,12 +139,12 @@ def does(info: OperationInfo) -> Report:
     """What the operation does to what is there, for a person to know before they open it or fill
     it in: the one rule of every page. Its `tier` alone doesn't say: `notebook.stop` is S0, and what
     the kernels hold is gone. `does`: it `loses` something, so it asks before each call; `changes`
-    something; only `reads`; or `keeps` what is there, though it may do more than read (a program
-    it starts). `changes_with`: the params that make one of the last two change something. No
-    params are read here: a kit's are in its script, and the list has a hundred."""
+    something, or does so when one of `changes_with` asks it to, and reads without; only `reads`;
+    or `keeps` what is there, though it may do more than read (a program it starts). No params
+    are read here: a kit's are in its script, and the list has a hundred."""
     if info.asks_first:
         what = "loses"
-    elif info.safety_tier != "S0":
+    elif info.safety_tier != "S0" or info.handler.changes_with:
         what = "changes"
     else:
         what = "reads" if info.handler.reads_only else "keeps"

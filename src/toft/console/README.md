@@ -79,8 +79,8 @@ as open until they expire, or until **Finish now**.
   the page, and `Alt`+`E` empties it. **Options** are open when something is filled in under them; closed,
   they say what they hold. What is typed hidden goes to the call and nowhere else: a preset
   or a command asks for it each time.
-- **An operation without a form** says where it starts instead: one that takes rows or gives them
-  (`dataset.fetch_all`) in a notebook, one that opens your editor in a terminal. So does a kit that
+- **An operation without a form** says where it starts instead: one that takes rows or bytes, or gives rows
+  (`dataset.fetch_all`), in a notebook, one that opens your editor in a terminal. So does a kit that
   toft can't call yet: its page has the command that runs it by itself, and the kits on the same
   subject that have a form.
 - **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a
@@ -525,6 +525,7 @@ It is for the console's own page, which is built with it, and changes with it.
 | `STARTED_NOT_FOUND` | The console was started again, or 50 later calls ended: the call's run is in Runs and jobs. |
 | `LEVEL_NOT_FOUND` | Pick a level that `toft tenant list` shows. |
 | `PATH_OUTSIDE_SCOPE` | An address was changed by hand to lead out of its scope. Go back to the scope's page. |
+| `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The page is older than the console: reload it. |
 | `CONSOLE_NOT_BUILT` | `git checkout -- src/toft/console/web`, or build it: `console/README.md`. |
 | `CONSOLE_NOT_INSTALLED` | `uv sync --all-packages --extra all` in the checkout. |

@@ -56,7 +56,7 @@ describe('the list', () => {
     expect(mark('toolkit.kafka')).toBeNull() // toft can't run it
   })
   it('says of one that changes something when it is asked to what asks it, and counts it with those that change', async () => {
-    const page = await list(only(tool('work.doctor', { does: 'keeps', changes_with: ['--repair'] }), tool('db.list', { does: 'keeps' }), tool('storage.list')))
+    const page = await list(only(tool('work.doctor', { does: 'changes', changes_with: ['--repair'] }), tool('db.list', { does: 'keeps' }), tool('storage.list')))
     const marks = page.all('.tool-groups li').map((li) => li.querySelector('.safety')?.textContent ?? '')
     expect(marks.sort()).toEqual(['', '', 'reads; --repair changes'])
     await page.click(page.the('[aria-label=Safety] label', 'Keep your data').querySelector('input') as HTMLElement)

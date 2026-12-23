@@ -3,13 +3,13 @@
 // its params; the one a form holds (`{ operation, params }`); or that of one of personal's presets
 // (`{ of }`) as one of the tenant's own. A name that is taken is replaced only when that is asked for.
 import { computed, ref, shallowRef, useId } from 'vue'
-import { Failure, failureOf, inLevel, post } from '../../api'
+import { Failure, failureOf, inLevel } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import FormBox from '../../components/FormBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
 import { visible } from '../../text'
-import { DRY_RUN, type Problem } from '../search/form'
+import { DRY_RUN, postForm, type Problem } from '../search/form'
 import type { Saved, ToGive } from './shapes'
 
 const props = defineProps<{
@@ -40,7 +40,7 @@ async function save(replace = false): Promise<void> {
   refused.value = null
   const called = name.value.trim()
   try {
-    const said = await post<Saved | { problems: Problem[] }>(inLevel(props.level, 'presets'), {
+    const said = await postForm<Saved | { problems: Problem[] }>(props.operation, inLevel(props.level, 'presets'), {
       name: called, ...props.from, description: description.value.trim() || undefined, replace: replace || undefined,
     })
     if (!('problems' in said)) return emit('saved', { ...said, replaced: replace })

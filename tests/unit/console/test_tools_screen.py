@@ -61,6 +61,7 @@ def test_the_list_has_every_operation_a_level_may_call_by_name(start):
     [
         ("db.fetch_all", "python", "s.db.fetch_all(...)"),
         ("dataset.write", "python", "s.dataset.write(...)"),
+        ("storage.write_file", "python", "s.storage.write_file(...)"),
         ("docs.edit", "terminal", "docs edit"),
         ("runs.rerun", "runs", None),
         ("runs.preset_run", "runs", None),
@@ -82,9 +83,9 @@ def test_what_has_no_form_says_where_it_starts(start, operation, where, how):
         ("storage.trash", "S1", "loses", []),
         ("runtimes.remove", "S2", "loses", []),
         ("notebook.stop", "S0", "loses", []),  # what its kernels hold is gone
-        ("dataset.doctor", "S0", "keeps", ["--repair"]),
-        ("artifacts.views", "S0", "keeps", ["ACTION other than list"]),
-        ("db.fetch_all", "S0", "keeps", ["--to"]),
+        ("dataset.doctor", "S0", "changes", ["--repair"]),
+        ("artifacts.views", "S0", "changes", ["ACTION other than list"]),
+        ("db.fetch_all", "S0", "changes", ["--to"]),
     ],
 )
 def test_what_an_operation_does_is_said_by_one_rule(start, operation, tier, does, changes_with):
