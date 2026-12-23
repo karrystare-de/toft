@@ -7,14 +7,17 @@ import re
 import shlex
 import sys
 import textwrap
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 import toft
 from toft.testing import python_examples
 from toft_docs.configs import DocsConfig
 
-from .conftest import show
+from .conftest import MONDAY, show
 
 README = Path(__file__).parents[1] / "README.md"
 
@@ -29,17 +32,28 @@ def test_the_readme_s_example_makes_a_document_and_compares_its_versions(s, monk
     assert show(s, "Kafka naming")["kind"] == "decision"
 
 
-def test_each_command_the_readme_shows_runs(cli, monkeypatch, tmp_path):
-    text = README.read_text(encoding="utf-8")
-    (shown,) = re.findall(r"(?s)```sh\n(.*?)```", text)
-    lines = [line.strip() for line in shown.strip().splitlines()]
-    assert len(lines) > 12 and all("toft docs" in line for line in lines)
-    said = [part for line in lines for part in line.split("#")[1:] if "toft " in part]
-    others = re.findall(r"`(toft [^`]+ [^`]+ [^`]+)`", " ".join(text.split()))
+def commands(block: int) -> list[str]:
+    """The lines of one of the README's two blocks of commands: documents, and the daily log."""
+    blocks = re.findall(r"(?s)```sh\n(.*?)```", README.read_text(encoding="utf-8"))
+    assert len(blocks) == 2
+    lines = [line.strip() for line in blocks[block].strip().splitlines()]
+    assert len(lines) > 8 and all("toft docs" in line for line in lines)
+    return lines
+
+
+@pytest.fixture
+def editor(monkeypatch, tmp_path) -> None:
+    """An editor that types a word at the end."""
     editor = tmp_path / "editor.py"
     editor.write_text("import sys\nopen(sys.argv[1], 'a').write('typed')\n", encoding="utf-8")
     monkeypatch.setenv("VISUAL", f'"{sys.executable}" "{editor}"')
     monkeypatch.setattr("toft_docs.editing.at_terminal", lambda: True)
+
+
+def test_each_command_the_readme_shows_runs(cli, editor, monkeypatch, tmp_path):
+    text, lines = README.read_text(encoding="utf-8"), commands(0)
+    said = [part for line in lines for part in line.split("#")[1:] if "toft " in part]
+    others = re.findall(r"`(toft [^`]+ [^`]+ [^`]+)`", " ".join(text.split()))
     monkeypatch.chdir(tmp_path)
     Path("kafka.md").write_text("Topics: domain.event, and the reload hours\n", encoding="utf-8")
     for line in [*lines, *(part[part.index("toft ") :] for part in said), *others]:
@@ -51,6 +65,22 @@ def test_each_command_the_readme_shows_runs(cli, monkeypatch, tmp_path):
         assert words[0] == "toft"
         code, out, err = cli(*words[1:])
         assert code == 0, (line, out, err)
+
+
+def test_each_command_the_readme_shows_of_the_daily_log_runs(cli, on, editor):
+    on(MONDAY - timedelta(days=1))  # its yesterday
+    assert cli("docs", "daily")[0] == 0
+    text = "## Plan\n\n- [ ] Ask Ana\n\n## Log\n\n- [ ] Read the grants\n"
+    assert cli("docs", "save", "Daily log 2026-12-13", "--text", text)[0] == 0
+    on(MONDAY)
+    run_id = ""
+    for line in commands(1):
+        words = shlex.split(line.replace("RUN_ID", run_id), comments=True)
+        code, out, err = cli(*words[1:])
+        assert code == 0, (line, out, err)
+        if undo := re.search(r"(?m)^undo: (\S+)$", out):
+            run_id = undo[1]
+    assert run_id
 
 
 def test_the_readme_s_config_is_one_toft_takes(s):
