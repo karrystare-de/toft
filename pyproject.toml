@@ -115,7 +115,7 @@ markers = [
 line-length = 100
 target-version = "py312"
 src = ["src", "tests", "plugins/*/src"]
-extend-exclude = ["docs"]
+extend-exclude = ["docs/*"]  # not plugins/docs: a bare name is any folder of that name
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]

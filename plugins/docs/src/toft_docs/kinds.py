@@ -75,7 +75,7 @@ class Kind:
                 f"a document of kind `{self.name}` has no such field",
                 f"Its fields: {has}."
                 if has
-                else f"That kind has no fields of its own; a decision has a status, an idea "
+                else "That kind has no fields of its own; a decision has a status, an idea "
                 "and a design a stage (toft docs kinds).",
             )
         plain = given.strip().casefold().replace(" ", "_").replace("-", "_")
