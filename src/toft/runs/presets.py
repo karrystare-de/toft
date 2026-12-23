@@ -66,6 +66,7 @@ from toft.runs.reading import Report
 ARTIFACT_TYPE = "preset"  # also the `complete` type of a preset's name
 NOT_FOUND = "PRESET_NOT_FOUND"
 EXISTS = "PRESET_EXISTS"
+CHANGED = "PRESET_CHANGED"
 LIST = "toft runs presets"
 # opens personal's catalog where it can be written, which brings it up to date
 UPGRADE = f"toft --tenant {PERSONAL} runs presets"
@@ -130,6 +131,13 @@ class PresetSaveParams(NameParams):
 @dataclass(frozen=True, kw_only=True)
 class PresetRunParams(AgainParams, NameParams):
     params: Mapping[str, Any] = call_params("name")
+    saved_at: str | None = field(
+        default=None,
+        metadata={
+            "help": "Run it only as it was saved then (`saved_at` of toft runs preset_show): "
+            "refused when it was saved again since."
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -368,14 +376,15 @@ class PresetRun(Again):
 
     def on_handle(self, request: Request) -> Outcome:
         p: PresetRunParams = request.params
-        at = runnable(self.context, p.name)
+        at = runnable(self.context, p.name, p.saved_at)
         return self.call(at.source, p, {"preset": at.artifact.name.shown})
 
 
-def runnable(context: HandlerContext, text: str) -> PresetAt:
+def runnable(context: HandlerContext, text: str, saved_at: str | None = None) -> PresetAt:
     """The preset `text` names, one that may run here: PERSONAL_NOT_COPIED for one of
     personal's in a tenant session, through the prefix or through `s.personal`, as a tenant's
-    runs use only its own (Copy to use)."""
+    runs use only its own (Copy to use). PRESET_CHANGED for one that was saved again after
+    `saved_at`: who saw it then, and said yes to what it does, saw another call."""
     presets = Presets(context)
     name = presets.name(text)
     at = presets.at(name)
@@ -389,6 +398,14 @@ def runnable(context: HandlerContext, text: str) -> PresetAt:
             f"`{shown}` is personal's preset, and a tenant's runs use only the tenant's own",
             f"Copy it first, then run the copy: toft runs preset_show {shown} gives its params, "
             f"for toft runs preset_save {name.name} {at.row.operation} ...",
+        )
+    if saved_at is not None and at.row is not None and at.row.saved_at != saved_at:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            CHANGED,
+            f"the preset `{name.shown}` was saved again since then, so it may make another call",
+            f"See what it calls now, then run that: toft runs preset_show {name.shown} (in the "
+            "console, reload the page).",
         )
     return at
 
@@ -456,6 +473,9 @@ class KeptParams(Params):
         default=None, metadata={"help": "A run's id, or @last-run.", "complete": "run"}
     )
     name: str | None = field(default=None, metadata={"help": NAME_HELP, "complete": ARTIFACT_TYPE})
+    saved_at: str | None = field(
+        default=None, metadata={"help": "Refuse a preset that was saved again since then."}
+    )
     whole: bool = field(
         default=True,
         metadata={
@@ -481,8 +501,10 @@ class WhatIsKept(Handler):
     def on_handle(self, request: Request) -> Outcome:
         p: KeptParams = request.params
         if p.name is not None:
-            at = runnable(self.context, p.name)
-            source, of = at.source, {"name": at.artifact.name.shown}
+            at = runnable(self.context, p.name, p.saved_at)
+            assert at.row is not None
+            source = at.source
+            of = {"name": at.artifact.name.shown, "saved_at": at.row.saved_at}
         else:
             row = found_run(self.context, p.run_id or "")
             if p.whole:

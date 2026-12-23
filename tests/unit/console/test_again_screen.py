@@ -62,7 +62,10 @@ def refused(reply) -> dict[str, Any]:
 
 
 def begin(browser: Browser, path: str, once: str = "k1", confirmed: Any = None, /, **params: Any):
+    """Start the call of a form that was opened just now, as a page does."""
     body = {"params": params, "once": once, "confirmed": confirmed}
+    if path.startswith("presets/"):
+        body["saved_at"] = got(browser, path)["saved_at"]
     return browser.post(f"{ACME}{path}", body).json()
 
 
@@ -265,6 +268,27 @@ def test_a_run_is_saved_as_a_preset_and_run_through_its_form(browser, s):
     done = ended(browser, begin(browser, "presets/pens-3/run", token="t2", count="4")["started"])
     assert done["report"]["preset"] == "pens-3" and SEEN[-1][1].count == 4
     assert runs(browser)[0]["run_id"] == done["run_id"]
+
+
+def test_a_preset_saved_again_while_its_form_was_open_is_not_run(browser, s):
+    def save(**given: Any) -> None:
+        s.dispatch(
+            "runs.preset_save", name="mine", operation="shop.order", if_exists="overwrite",
+            params={"if_exists": "overwrite", **given},
+        ).raise_for_error()  # fmt: skip
+
+    save(name="pens")
+    form = got(browser, "presets/mine/run")
+    asks = begin(browser, "presets/mine/run")["asks"]
+    assert form["values"]["name"] == "pens" and asks
+    save(name="ink", count=9)
+    body = {"params": {}, "once": "k2", "confirmed": asks, "saved_at": form["saved_at"]}
+    error = refused(browser.post(f"{ACME}presets/mine/run", body))
+    assert error["code"] == "PRESET_CHANGED" and "reload the page" in error["hint"]
+    # a page that does not say what it showed is not one of these
+    body["saved_at"] = None
+    error = refused(browser.post(f"{ACME}presets/mine/run", body))
+    assert error["code"] == "INVALID_REQUEST" and SEEN == []
 
 
 def test_a_name_that_is_taken_and_a_run_that_is_no_whole_call_are_refused(browser, s):

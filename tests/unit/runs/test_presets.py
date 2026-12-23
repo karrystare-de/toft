@@ -55,6 +55,24 @@ def test_a_preset_makes_its_call_as_a_recorded_run_of_the_operation(s):
     assert show(s, report["new_run"])["rerun_of"] is None
 
 
+def test_a_preset_that_was_saved_again_is_not_run_as_the_one_that_was_seen(s):
+    ok(save(s, given={"name": "pens"}))
+    seen = ok(s.dispatch("runs.preset_show", name="pens"))["saved_at"]
+    assert ok(s.dispatch("runs.kept", name="pens"))["saved_at"] == seen
+    ok(run(s, saved_at=seen))
+    ok(save(s, given={"name": "ink", "count": 9}, if_exists="overwrite"))
+    SEEN.clear()
+    # what was seen is not what it calls now, so a yes to it was for another call
+    for refused in (
+        run(s, saved_at=seen, confirm=True),
+        s.dispatch("runs.kept", name="pens", saved_at=seen),
+    ):
+        error = err(refused)
+        assert (error.code, error.category) == ("PRESET_CHANGED", ErrorCategory.CONFLICT)
+        assert "toft runs preset_show pens" in error.hint
+    assert SEEN == []
+
+
 def test_an_override_replaces_the_saved_value_and_no_other(s):
     ok(save(s, given={"name": "pens", "count": 3}))
     ok(run(s, params={"count": 4}))

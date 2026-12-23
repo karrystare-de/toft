@@ -43,7 +43,7 @@ const others = computed(() => fields.value.filter((field) => !shows(field)))
 
 // what is typed; what is typed hidden, or not kept by run history, is not kept for a reader who comes back
 const kept = shallowRef<Values>({})
-if (!props.inBox) useKept('form', kept)
+if (!props.inBox) useKept(`form ${made.value?.saved_at ?? ''}`, kept) // not for a preset saved again since
 const values = ref<Values>({ ...emptyValues(props.form.fields), ...made.value?.values, ...kept.value })
 watch(values, (now) => { kept.value = keepable(fields.value, now, dropped.value) }, { deep: true })
 const again = ref<Record<string, string>>({})
@@ -119,7 +119,7 @@ async function begin(what: Record<string, unknown>, confirmed?: string[]): Promi
   const of = JSON.stringify(what)
   if (of !== asking.of) asking = { of, once: crypto.randomUUID() }
   try {
-    const begun = await post<Begun>(inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed })
+    const begun = await post<Begun>(inLevel(props.level, ...props.at), { params: what, once: asking.once, confirmed, saved_at: made.value?.saved_at ?? undefined })
     await show(begun.problems)
     const still = JSON.stringify({ ...params(), ...(what[DRY_RUN] ? { [DRY_RUN]: true } : {}) }) === of // it may have been changed meanwhile
     if (begun.asks.length && still) {

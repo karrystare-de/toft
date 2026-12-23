@@ -19,7 +19,7 @@ const show = (more: Answers = {}, run: object = RUN) => open(`/l/acme/runs/${RUN
   [`${LEVEL}/started/S1`]: STARTED, [`${LEVEL}/runs/${REAL.reran.run_id}`]: REAL.reran,
   [`${LEVEL}/runs/${REAL.reran.run_id}/log`]: REAL.log.none, ...more,
 })
-interface Sent { params: Record<string, unknown>; once: string; confirmed?: string[] }
+interface Sent { params: Record<string, unknown>; once: string; confirmed?: string[]; saved_at?: string }
 const sent = (page: Page, path = '/rerun') => page.of(path, 'POST').map((asked) => asked.body as Sent)
 const notice = (page: Page) => page.all('.notice')[0]?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 const inBox = (page: Page) => page.all('dialog[open]')
@@ -273,8 +273,9 @@ describe('a run’s command', () => {
 
 describe('the presets', () => {
   const own = `${LEVEL}/presets/say-why`
+  const saved_at = '2026-12-22T14:00:00.000+00:00'
   const PRESETS: Answers = {
-    [`${LEVEL}/presets`]: REAL.presets, [own]: REAL.preset, [`${own}/run`]: asks, [`POST ${own}/run`]: BEGUN,
+    [`${LEVEL}/presets`]: REAL.presets, [own]: REAL.preset, [`${own}/run`]: { ...asks, saved_at }, [`POST ${own}/run`]: BEGUN,
     [`${LEVEL}/started/S1`]: REAL.ended.table,
   }
   it('are listed, the level’s own and personal’s, and open their form', async () => {
@@ -288,8 +289,16 @@ describe('the presets', () => {
     await page.fill('text', 'Because.')
     await page.press('Ctrl+Enter')
     await settled()
-    expect(sent(page, '/run')).toEqual([{ params: { text: 'Because.' }, once: expect.any(String) }])
+    expect(sent(page, '/run')).toEqual([{ params: { text: 'Because.' }, once: expect.any(String), saved_at }])
     expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
+  })
+  it('are not run when they were saved again since, and say so', async () => {
+    const again = refused(409, 'PRESET_CHANGED', 'the preset `say-why` was saved again since then', 'Reload the page.')
+    const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`POST ${own}/run`]: again })
+    await page.fill('text', 'Because.')
+    await page.press('Ctrl+Enter')
+    expect(page.the('.error', '').textContent).toContain('was saved again since then')
+    expect(page.of('/started')).toEqual([])
   })
   it('send what was changed, and a cleared one as its default', async () => {
     const page = await open('/l/acme/presets/say-why', { ...PRESETS, [`${own}/run`]: whole })

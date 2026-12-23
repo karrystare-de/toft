@@ -129,6 +129,9 @@ s.runs.preset_run("raw-folders", status="active")  # another value for this run
   it: `toft artifacts set_status ID archived` (`preset_show` gives the id); its name is free then.
 - **A name is used once** in a level. `--if-exists overwrite` replaces the call, and asks first, as no
   copy of the old one is kept.
+- **A preset may be saved again after you looked at it.** `runs.preset_run` with `saved_at` (what
+  `preset_show` said; `--saved-at` before NAME) refuses such a one: `PRESET_CHANGED`. The console's
+  form gives it always, so a run, and a yes to what it replaces, is for the params on the page.
 - **Personal's presets** are listed in every tenant as `personal:NAME`, to read. A tenant's runs use
   only its own, so running one is `PERSONAL_NOT_COPIED`: save it in the tenant first, by any name
   (the console has a button for it).
@@ -214,7 +217,7 @@ and a child process writing to the file descriptor itself, reaches the terminal 
 | `runs.cancel RUN_ID` | S1 | Cancels a running job, from any session or a terminal: its worker is told to stop (the call is interrupted), ended with what it started after 5 s, and the run is recorded `cancelled`, keeping where it ran (`runtime`, `installed`, `ticket_id` under `result.report`, as `--where` reads them) and what its worker wrote, though its kernel is gone; nothing it would have written is applied. |
 | `runs.rerun RUN_ID` | its operation's | Makes a run's call again as a new run (see "Run it again"). `--confirm` says yes to what the call deletes, stops or replaces; the operation's own flags after RUN_ID give or change a param. |
 | `runs.preset_save NAME OPERATION` | S1 | Keeps a call under a name; the operation's own flags after OPERATION. `--description`, `--if-exists overwrite`. |
-| `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. |
+| `runs.preset_run NAME` | its operation's | Runs a preset; the operation's own flags after NAME take the place of what it saved. `--saved-at` refuses one that was saved again since. |
 | `runs.presets` | S0 | The presets by name: the tenant's, then personal's, each with its operation and what it is about. |
 | `runs.preset_show NAME` | S0 | One preset: its params, and those it asks for each time, with why. |
 | `runs.kept` | S0, hidden | What is kept of a run's or a preset's call, for a terminal or a form that asks for the rest; it holds what `runs show` does. |
@@ -286,6 +289,7 @@ latest run ids and `@last-run`.
 | `CONFIRM_REQUIRED`, `NOT_CONFIRMED` | The call deletes, stops or replaces something, and nobody said yes. | `--confirm`, or answer `y`. |
 | `PRESET_NOT_FOUND` | No preset has that name; the closest one is named. | `toft runs presets`. |
 | `PRESET_EXISTS` | The name is taken. | Another name, or `--if-exists overwrite`. |
+| `PRESET_CHANGED` | The preset was saved again after the time the call gave (`saved_at`), so it may make another call. | `toft runs preset_show NAME`, then run what it calls now; in the console, reload the page. |
 | `PERSONAL_NOT_COPIED` | Personal's preset was run in a tenant. | Save it in the tenant first. |
 | `SECRET_IN_TEXT` | A preset's name or description holds a secret or a bound value of its call. | Leave it out. |
 | `INVALID_CONFIG` | `RunsConfig` out of range (`max_log_bytes` below 0, `keep_log_days` below 1). | The range, with an example. |

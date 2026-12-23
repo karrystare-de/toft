@@ -267,7 +267,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/RUN_ID/command` | `runs.kept`: the call as a command |
 | `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |
 | `POST …/presets` | `runs.preset_save`, of a run (`run_id`) or of another preset (`of`) |
-| `GET …/presets/NAME/run`, `POST` the same | `runs.kept` for the form; `runs.preset_run` |
+| `GET …/presets/NAME/run`, `POST` the same | `runs.kept` for the form; `runs.preset_run`, for the preset as the form showed it (`saved_at`) |
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
 | `GET …/commands/OPERATION/names` | what the command line completes a field with |
 | `POST …/commands/OPERATION/start` | the operation, once its params are valid and, where it asks, confirmed |

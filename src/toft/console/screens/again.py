@@ -4,8 +4,10 @@ run's call as a command to copy.
 **One form.** A call made again has the form of its operation (`commands.form_of`), filled in
 with what is kept (`runs.kept`), and says what has to be given again and why. The page sends
 back only what the person changed or gave, so a value the form can't show as it is stays the
-one that was kept. The console runs again only what it runs at all (`commands.offered`), and
-asks first what the operation asks first, whatever the page says.
+one that was kept. A preset can be saved again while its form is open: the page says which one it
+shows (`saved_at`), and another is not run (PRESET_CHANGED). The console runs again only what it
+runs at all (`commands.offered`), and asks first what the operation asks first, whatever the page
+says.
 
 **No value that was dropped is known here**, so none can be in a form, a command or a preset;
 a text that still holds the mark of what was taken out of it is refused on its field."""
@@ -51,7 +53,8 @@ def _kept_run(asked: Asked) -> Report:
 
 
 def _kept_preset(asked: Asked) -> Report:
-    return asked.read("runs.kept", name=asked.path["name"])
+    seen = asked.given.get("saved_at")
+    return asked.read("runs.kept", name=asked.path["name"], saved_at=seen)
 
 
 def _offered(asked: Asked, kept: Report) -> OperationInfo:
@@ -83,7 +86,7 @@ def preset_form(asked: Asked) -> Report:
 def _form(info: OperationInfo, kept: Report) -> Report:
     """The operation's form; `values`: each param that is kept and not its default, as the form
     types it; `again`: those to give again, why, and what is left of each; `added`: those the
-    operation has gained since."""
+    operation has gained since; `saved_at`: when the preset it shows was saved."""
     given = [f for f in describe(info.params_cls) if _is_said(f, kept["params"])]
     values = {f.name: _typed(f, kept["params"][f.name]) for f in given}
     again = [_again(each) for each in kept["asks_for"]]
@@ -93,7 +96,8 @@ def _form(info: OperationInfo, kept: Report) -> Report:
     hidden = {one["field"] for one in again if one["why"] == Why.SECRET}
     for field in form["fields"]:  # a block with a secret in it is typed hidden as a whole
         field["secret"] = field["secret"] or field["name"] in hidden
-    return {**form, "values": values, "again": again, "added": kept["added"]}
+    made = {"values": values, "again": again, "added": kept["added"]}
+    return {**form, **made, "saved_at": kept.get("saved_at")}
 
 
 def _is_said(f: FieldInfo, params: Mapping[str, Any]) -> bool:
@@ -137,7 +141,11 @@ def rerun(asked: Action) -> Report:
 
 def preset_run(asked: Action) -> Report:
     kept = _kept_preset(asked)
-    return _start(asked, kept, "runs.preset_run", {"name": kept["name"]})
+    if asked.given.get("saved_at") is None:
+        raise invalid("a preset's start needs `saved_at`", "Reload the page.")
+    # the call may wait for its turn, and the preset be saved again meanwhile
+    of = {"name": kept["name"], "saved_at": kept["saved_at"]}
+    return _start(asked, kept, "runs.preset_run", of)
 
 
 def _start(asked: Action, kept: Report, operation: str, of: Report) -> Report:
@@ -261,5 +269,7 @@ ROUTES = (
     Route("POST", "presets", save, takes=("name", "run_id", "of")),
     Route("GET", "presets/{name}", preset),
     Route("GET", "presets/{name}/run", preset_form),
-    Route("POST", "presets/{name}/run", preset_run, takes=("params", "once", "confirmed")),
+    Route(
+        "POST", "presets/{name}/run", preset_run, takes=("params", "once", "confirmed", "saved_at")
+    ),
 )

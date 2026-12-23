@@ -44,6 +44,8 @@ export interface Made extends Form {
   again: Dropped[]
   /** Params the operation has gained since: they have their default. */
   added: string[]
+  /** When the preset it shows was saved: one that was saved again since is not run by it. */
+  saved_at: string | null
 }
 export const isMade = (form: Form | Made): form is Made => 'again' in form
 export interface Problem { field: string; message: string; hint: string | null }

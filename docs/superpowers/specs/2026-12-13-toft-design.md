@@ -1526,7 +1526,8 @@ after it.
   yes is for one call *(ticket 68)*.
 - **Presets *(owner)*.** `runs.preset_save(name, operation, params)` keeps a named set of
   params for any operation, sanitized the same way (a preset never holds a secret or a bound
-  value). `runs.preset_run(name, **overrides)` runs it. Presets are artifacts (`preset`).
+  value). `runs.preset_run(name, **overrides)` runs it; the console's form runs it only as it showed it
+  (`saved_at`), not one that was saved again meanwhile. Presets are artifacts (`preset`).
   Personal's are listed in a tenant and run there only as the tenant's own copy (see "Personal,
   tenant and global") *(ticket 68)*.
 - **Copy as command.** The console gives a run's call as a `toft` command that bash and

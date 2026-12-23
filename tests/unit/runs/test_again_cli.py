@@ -222,6 +222,16 @@ def test_a_preset_is_saved_with_the_operations_own_flags_and_run_with_others(s, 
     assert code == 0 and "daily" in out and "Daily" in out and "shop.order" in out
 
 
+def test_a_preset_is_run_as_it_was_seen_or_not_at_all(s, toft_):
+    ok(save(s))
+    seen = ok(s.dispatch("runs.preset_show", name="pens"))["saved_at"]
+    call = ("pens", "--count", "2")
+    code, _, err = toft_("runs", "preset_run", "--saved-at", seen.replace("20", "19", 1), *call)
+    assert code != 0 and "PRESET_CHANGED" in err and SEEN == []
+    code, _, err = toft_("runs", "preset_run", "--saved-at", seen, *call)
+    assert code == 0 and SEEN[-1][1].count == 2, err
+
+
 def test_a_secret_is_not_asked_for_to_save_and_is_to_run(s, toft_, monkeypatch):
     asked = answer_prompts(monkeypatch, "me")
     code, _, err = toft_("runs", "preset_save", "in", "shop.sign_in", tty=True)
