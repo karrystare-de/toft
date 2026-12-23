@@ -680,6 +680,13 @@ def secret_values(params: Params) -> set[str]:
     return _walked(params, _same)[1]
 
 
+def texts_of(value: Any) -> set[str]:
+    """The text of each value in `value`, as `secret_values` gives those of a bind."""
+    hidden: set[str] = set()
+    _walk(value, True, hidden, _same)
+    return hidden
+
+
 def _same(text: str) -> str:
     return text
 

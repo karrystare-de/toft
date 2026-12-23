@@ -234,6 +234,7 @@ class Run(PipelineHandler):
     ends_with = RECORD_RUN
     # never `samples` or `verdicts`, which hold rows; the run index has `steps` and `writes`
     history_keys = ("id", "name", "rev", "sha256", "dry_run", "failed")
+    report_names = report.NAMES
     tables = report.TABLES
 
     @classmethod
@@ -253,6 +254,7 @@ class Run(PipelineHandler):
         assert isinstance(config, PipelineConfig)
         what = asked(request.params, ask, config)
         run = ready(what, ask)
+        self.context.mark_open(*run.constants)  # the owner wrote them in the document
         revision = {"id": what.id, "rev": what.rev, "sha256": what.sha256}
         if what.dry_run:
             done = run_pipeline(self.context, request, run)

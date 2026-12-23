@@ -10,6 +10,7 @@ sessions all reach a handler through the `Dispatcher`. It has no operations of i
 | `handler.py` | `Handler` and its lifecycle, `Request`, `Outcome`, `HandlerContext` (child dispatch). |
 | `module.py` | `ModuleSpec`: what every module and plugin exports as `MODULE`. |
 | `dispatcher.py` | The `Dispatcher`, `RunStore`, `RunStart` and `NullRunStore`. |
+| `scrubbing.py` | What of a result goes through the scrubber of its call's secrets, and the names that never do. |
 | `runlog.py` | `RunLog` and how a call's log is caught: what it writes to `sys.stderr`, redacted, its end kept. |
 | `executor.py` | The `Executor` interface and `RuntimeCall`, for `runs_in="runtime"` operations, with a cursor's steps; `no_executor`, the refusal where no module provides one. |
 | `handoff.py` | `HandOff`: what a `fetch_many` that runs in main gives instead of a cursor, for the Dispatcher to open one with a call of its own ("Cursors" below). |
@@ -63,6 +64,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. Default `()`: none (`vault.secret` names none, so its secret is never stored). |
+| `report_names` | The places in the report that hold a name, never a text of a source, a driver or a value the call was given: each the keys down to it, `*` for each item (`("steps.*.id", "writes.*.table")`). What stands there is not redacted for a secret whose letters it holds, as toft reads it again; of a mapping there, that goes for its keys. Default `()`: none. |
 | `needs_tenant` | `False` only for the tenant commands, which run without a tenant (and refuse a tenant's Dispatcher). Default `True`. |
 | `value_required` | The hint for a call with no value, for an operation whose data comes only as the call's value (`dataset.write`'s rows). A top-level call with none is `VALUE_REQUIRED` once its params parse, before it plans or runs, with no run recorded; the CLI, which never has a value, refuses it before any prompt. A child call reaches the handler. Its facade method takes `value`. Default `None`. |
 
@@ -383,6 +385,10 @@ pool.submit(contextvars.copy_context().run, work)
 call's redaction set: the call's log, its runs' errors and the text in their params are
 redacted of it, as of a secret param. The vault marks each secret it resolves, so a caller
 that prints or raises it leaves no trace of it.
+
+`context.mark_open(*values)` says the opposite of values it gives its children as binds: the owner
+wrote them down where toft keeps them (a constant of a saved pipeline), so nothing is redacted for
+them. A value the call was given itself, or that was marked secret, stays one.
 
 `context.dispatch_for(module, operation, value=None, check=True, **params)` dispatches a
 child as another module: `request.caller` is `module`. It is for the module that provides
@@ -779,11 +785,15 @@ carries the effects and child runs.
 its texts (`mark_secret`), as the vault does in main. Before `TicketRun` returns the
 envelope it scrubs every text the job made in it of the secrets the call met
 (`Dispatcher.ticket_secrets`: its secret params, the secret answers it read, what its
-handlers marked): the outcome's report, keys included, its metrics' names, every warning's
-and error's code, message and hint, the child runs' params and results, and the effects'
-params. A code stays a code (`SAID_REDACTED`), and a scrubbed effect no longer matches its
-grant, so main refuses it rather than receive the secret. No part of the envelope holds the
-secret. Main scrubs what it records again with the call's own secrets.
+handlers marked): the outcome's report, keys included, every warning's and error's code,
+message and hint, the child runs' params and results, and the effects' params. A code stays a
+code (`SAID_REDACTED`), and a scrubbed effect no longer matches its grant, so main refuses it
+rather than receive the secret. Main scrubs what it records again with the call's own secrets.
+
+**A name is no secret** (`scrubbing.py`). A scrubber goes by the letters alone, and a value may be
+any word: a run given `sales` lost its table `sales.a`, and main refused the write. So three things
+stay as they are: a result's own fields and its metrics' names, what stands at the operation's
+`report_names`, and each param of an effect that is what main planned for it.
 
 Back in main, `apply_result(context, ticket, result)` takes the envelope against the ticket
 main planned, and trusts nothing else:

@@ -214,6 +214,13 @@ class HandlerContext:
         planner fetched). A caller that prints or raises it then leaves no trace of it."""
         self.dispatcher.mark_secret(self, value)
 
+    def mark_open(self, *values: Any) -> None:
+        """Say that `values`, which this handler gives calls it makes as binds, are no secrets: the
+        owner wrote them down where toft keeps them (a constant of a saved pipeline's). Nothing
+        is redacted for them, unless the call was given the same value itself, or met it as a
+        secret."""
+        self.dispatcher.mark_open(self, values)
+
 
 def child_result(result: ExecutionResult, check: bool = True) -> ExecutionResult:
     """`result`, or with `check` its error raised, the hint naming the child run."""
@@ -368,6 +375,11 @@ class Handler(ABC):
     # the report keys run history keeps of each call, when their values are short text,
     # numbers or yes/no; nothing else of the report is ever stored
     history_keys: ClassVar[tuple[str, ...]] = ()
+    # the places in the report that hold a name and never a text of a source, a driver or a value
+    # the call was given: a table's, a step's id. Each is the keys down to it, `*` for each item:
+    # `steps.*.id`. What stands there is never taken for a secret it happens to hold, as toft
+    # reads it again; of a mapping there, that goes for its keys
+    report_names: ClassVar[tuple[str, ...]] = ()
     # the report's lists of records, each with its columns' types (str, int, float, bool,
     # list, dict), so a facade gives each as a table whose Arrow columns are typed even with
     # no row

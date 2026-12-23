@@ -632,12 +632,14 @@ worker: its other steps too, and its writes. It is still one run, with one id, i
   leaves the steps it had told of. A write it committed in its last moment is in the table's own
   history alone (`toft dataset history`), not in `toft pipeline runs`. If that made the table, it
   has no artifact until the next write to it.
-- **Its answer has `<redacted>` for a value the run was given,** in each text: a dry run with
-  `region="HN"` shows no `HN` in its `samples`. The rows it reads and writes are whole. A run in
-  main has this only in what is kept of it.
-- **One that ends with its kernel after all:** when a value the run was given is, letter for letter, a
-  text in what main writes for it later (the name of a new table, say), nothing of it may be kept on
-  disk, and the job is stopped with its kernel.
+- **Its answer has `<redacted>` for a value the run was given,** in what a source says, in a cell and
+  in a sentence: a dry run with `region="HN"` shows no `HN` in its `samples`. The rows it reads and
+  writes are whole, and so are the names of the run: its tables, steps and ops, also when the value
+  is one of them (`region="sales"`, and it writes `sales.orders`). A value the pipeline holds itself
+  is shown as it is. A run in main has this only in what is kept of it.
+- **One that ends with its kernel after all:** when a value the run was given stands in what main
+  writes for it later (the name of a new table, say), nothing of that may be kept on disk, and the
+  job is stopped with its kernel. Else it runs and ends as any other.
 
 **The runs of a pipeline.** `toft pipeline runs NAME` lists its real runs, the newest first:
 the revision, how each ended, what each step did and what was written. A listing shows each

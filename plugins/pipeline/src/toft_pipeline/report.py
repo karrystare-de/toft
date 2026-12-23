@@ -39,6 +39,29 @@ TABLES: Mapping[str, Mapping[str, type]] = {
     "writes": {"step": str, "table": str, "version": int, "rows": int},
 }
 
+# What in a run's report is a name: the pipeline's, a step's, an op's, a table's, a variable's, a
+# rule's type and level. Never a value given for the run, nor what a source or a driver says
+# (`Handler.report_names`)
+NAMES = (
+    "id",
+    "name",
+    "sha256",
+    "failed",
+    "steps.*.id",
+    "steps.*.op",
+    "steps.*.findings.*.type",
+    "steps.*.findings.*.level",
+    "steps.*.error.code",
+    "variables.*.name",
+    "variables.*.kind",
+    "writes.*.step",
+    "writes.*.table",
+    "samples",
+    "verdicts.*.step",
+    "verdicts.*.type",
+    "verdicts.*.level",
+)
+
 _SHOWN = 10  # the most writes, or steps, an issue names
 BIND = "bind"  # the kind of one of a source's binds, beside the variables'
 CHECK_FAILED = "CHECK_FAILED"

@@ -158,6 +158,12 @@ class Ready:
         return {**self.asked.values, **read}
 
     @property
+    def constants(self) -> list[Any]:
+        """The values the document itself holds for the binds of its sources."""
+        held = source_binds(self.asked.document.steps)
+        return [value for values in held.values() for value in values]
+
+    @property
     def is_job(self) -> bool:
         """Whether the run is one job in a runtime: a step of it calls what only runs there."""
         return any(step.op.in_runtime for step in self.steps)

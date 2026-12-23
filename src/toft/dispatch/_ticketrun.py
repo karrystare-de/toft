@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
-import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,6 +57,7 @@ from toft.dispatch.handler import Handler, HandlerContext, Outcome, Request, Ret
 from toft.dispatch.module import ModuleSpec
 from toft.dispatch.planner import call_of
 from toft.dispatch.runlog import RunLog
+from toft.dispatch.scrubbing import Scrub, scrubbed_json, scrubbed_result
 from toft.dispatch.values import answered_path
 from toft.dispatch.wire import fields_from_json, to_json
 
@@ -152,56 +152,35 @@ def _texts(value: Any) -> list[str]:
     return []
 
 
-# what toft itself writes in a result or a run record, from the ticket or its own clock
-_RESULT_FIELDS = frozenset({"schema_version", "run_id", "operation", "status"})
 _RUN_FIELDS = ("params", "reason")  # a run record's texts the job made, with its result
-_MARK = re.compile(r"<[^<>]*>")  # what a scrubbed text holds in place of a secret
 
 
-def _scrubbed(envelope: RuntimeResult, scrub: Callable[[str], str]) -> RuntimeResult:
-    """`envelope` with every text the job made scrubbed (`scrub`), keys included: its
-    outcome, its child runs' params and results, its effects' params. A scrubbed effect no
-    longer matches its grant, so main refuses it rather than receive the secret."""
+def _scrubbed(
+    envelope: RuntimeResult,
+    scrub: Scrub,
+    names: Sequence[str],
+    planned: Sequence[Mapping[str, Any]],
+) -> RuntimeResult:
+    """`envelope` with every text the job made scrubbed (`scrub`), keys included: its outcome but
+    for the names in its report (`names`), its child runs' params and results, its effects' params
+    but for those main `planned` (each effect's grant's), which it knows. An effect scrubbed of
+    anything no longer matches its grant, so main refuses it rather than receive the secret."""
     data = envelope.to_dict()
-    data["outcome"] = _scrubbed_result(data["outcome"], scrub)
+    data["outcome"] = scrubbed_result(data["outcome"], scrub, names)
     data["child_runs"] = [_scrubbed_run(run, scrub) for run in data["child_runs"]]
-    for effect in data["effects"]:
-        effect["params"] = _scrubbed_json(effect["params"], scrub)
+    for effect, known in zip(data["effects"], planned, strict=True):
+        effect["params"] = {
+            name: value if name in known and known[name] == value else scrubbed_json(value, scrub)
+            for name, value in effect["params"].items()
+        }
     return RuntimeResult.from_dict(data)
 
 
-def _scrubbed_run(run: dict[str, Any], scrub: Callable[[str], str]) -> dict[str, Any]:
-    out = {k: _scrubbed_json(v, scrub) if k in _RUN_FIELDS else v for k, v in run.items()}
+def _scrubbed_run(run: dict[str, Any], scrub: Scrub) -> dict[str, Any]:
+    out = {k: scrubbed_json(v, scrub) if k in _RUN_FIELDS else v for k, v in run.items()}
     if run.get("result") is not None:
-        out["result"] = _scrubbed_result(run["result"], scrub)
+        out["result"] = scrubbed_result(run["result"], scrub)
     return out
-
-
-def _scrubbed_result(result: dict[str, Any], scrub: Callable[[str], str]) -> dict[str, Any]:
-    """An `ExecutionResult` as JSON, scrubbed but for what toft wrote. An issue's code stays
-    a code: what replaced a secret in it is `REDACTED`."""
-    out = {k: v if k in _RESULT_FIELDS else _scrubbed_json(v, scrub) for k, v in result.items()}
-    for key in ("warnings", "errors"):
-        for issue in out.get(key) or ():
-            if isinstance(issue, dict) and isinstance(issue.get("code"), str):
-                issue["code"] = _code(issue["code"])
-    return out
-
-
-def _code(scrubbed: str) -> str:
-    """An issue's code once scrubbed, still a code (main raises an error by it)."""
-    return _MARK.sub("REDACTED", scrubbed)
-
-
-def _scrubbed_json(value: Any, scrub: Callable[[str], str]) -> Any:
-    """`value`, JSON values, with every text scrubbed, the keys of a mapping included."""
-    if isinstance(value, str):
-        return scrub(value)
-    if isinstance(value, Mapping):
-        return {scrub(k): _scrubbed_json(v, scrub) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return [_scrubbed_json(v, scrub) for v in value]
-    return value
 
 
 def _stamp(moment: datetime | None) -> str:
@@ -221,6 +200,7 @@ class TicketRun:
         self._grants = Grants.from_ticket(ticket)
         self._store = BufferedRunStore()
         self._effects: list[Effect] = []
+        self._planned: list[Mapping[str, Any]] = []  # each effect's params as main planned them
         self._secrets: frozenset[str] = frozenset()  # what the call met, once it ran
         self._used = False
         # a cursor's state between batches: the open Dispatcher, the opening call's result,
@@ -441,7 +421,9 @@ class TicketRun:
             child_runs=self._store.records(),
             effects=tuple(self._effects),
         )
-        return _scrubbed(envelope, Scrubber(self._secrets).scrub)
+        own = (h for spec in self._modules for h in spec.handlers if h.name == operation)
+        names = next((h.report_names for h in own), ())
+        return _scrubbed(envelope, Scrubber(self._secrets).scrub, names, self._planned)
 
     # -- the runtime's Dispatcher ------------------------------------------------------
 
@@ -518,6 +500,7 @@ class TicketRun:
         used = self._grants.use(call)
         params = {**call.params, **used.ids}  # allocated params carry main's ids
         self._effects.append(Effect(Call(call.module, call.operation, params)))
+        self._planned.append({**used.call.to_dict()["params"], **used.ids})
         return Outcome(report={"deferred": True, **used.ids})
 
     def _run(self, dispatcher: Dispatcher, *, cursor: bool) -> ExecutionResult:

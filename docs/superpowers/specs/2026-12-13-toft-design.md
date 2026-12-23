@@ -1577,7 +1577,9 @@ after it.
 - The Dispatcher writes through the `RunStore` protocol that `runs` implements, injected when
   the session is built.
 - **Params are sanitized** before storing: secret fields and every bind value are dropped,
-  and an `unrecorded` field (a batch's names) is kept as how many it holds.
+  and an `unrecorded` field (a batch's names) is kept as how many it holds. A bind that is a
+  constant of a saved document is no secret: a handler says so (`mark_open`), and only the
+  param itself stays dropped *(call, ticket 103 review)*.
 - **History keys.** A handler names report keys that run history keeps (`history_keys`). A
   runtime call also keeps `runtime`, `installed` and `ticket_id`, never the ticket.
 - **A log per run *(owner)*.** What a call writes to stderr (progress, warnings, a worker's
@@ -1805,7 +1807,10 @@ plugin's light part, and goes through the normal gates.
     and whether the report is a secret (`secret`: a profile's, from `vault.secret`). The
     runtime marks each text of a secret answer when the job reads it, so the child runs, the
     errors, the warnings and the outcome are scrubbed before the envelope is built: no part of
-    the envelope holds it, and main scrubs again *(ticket 18 review)*;
+    the envelope holds it, and main scrubs again *(ticket 18 review)*. The names a run goes by
+    are never scrubbed, whatever letters they hold: a result's own fields, what an operation
+    says are names in its report (`report_names`), and an effect's params as main planned them
+    *(call, ticket 103 review)*;
   - `children`: the runtime operations allowed, with their params;
   - `deferred`: the main-side writes allowed, with their params and allocated ids;
   - `temp`: the path of the call's temp scope, which storage created for this ticket;
