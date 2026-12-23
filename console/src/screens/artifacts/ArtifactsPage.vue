@@ -123,7 +123,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
         <h1>Artifacts</h1>
         <div class="muted">{{ scope }}</div>
       </div>
-      <RouterLink class="button" title="Doctor is not built yet: this lists the artifacts that have one" :to="withQuery(pageIn(level, 'artifacts'), BROKEN)">Broken links in Doctor</RouterLink>
+      <RouterLink class="button" :to="withQuery(pageIn(level, 'storage', 'doctor'), { of: 'artifacts' })">Broken links in Doctor</RouterLink>
     </div>
     <SavedViews :level="level" :filters="filters" :whole="whole" />
     <div class="with-aside">

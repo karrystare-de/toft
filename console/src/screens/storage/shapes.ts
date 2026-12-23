@@ -1,0 +1,71 @@
+import type { Issue } from '../../api'
+import type { Values } from '../search/form'
+
+/** What is known of what a scope takes: nothing yet, or its bytes and when they were counted. */
+export interface Sized {
+  bytes: number | null
+  sized_at: string | null
+  size_problem: Issue | null
+}
+export interface ScopeLine extends Sized {
+  id: string
+  name: string
+  kind: string
+  status: string
+  classification: string | null
+  /** The module it belongs to; null: the owner's own. */
+  owner: string | null
+  purpose: string | null
+  updated_at: string
+  /** Why a temp scope could not be removed. */
+  discard_problem?: string | null
+}
+export interface Trash { entries: number; bytes: number; oldest: string | null }
+export interface Scopes {
+  scopes: ScopeLine[]
+  /** Personal's, beside a tenant's own. */
+  personal: ScopeLine[]
+  trash: Trash
+  /** How many sizes are still to come. */
+  left: number
+}
+export interface OneScope {
+  scope: ScopeLine & { scoped_path: string; created_at: string; alias: string | null; made_for?: string; fix?: string }
+  /** The level it is of: personal's scopes show in a tenant too. */
+  level: string
+  left: number
+}
+export interface Entry {
+  name: string
+  kind: string
+  bytes: number | null
+  modified: string | null
+  /** Why toft can't open it. */
+  why: string | null
+}
+export interface Folder { scope: string; dir: string; entries: Entry[]; total: number; more: boolean }
+export interface Used { scopes: number; bytes: number; left: number }
+
+/** A command that a fix names: to copy, and with an `operation` to run here, its form filled in. */
+export interface Fix {
+  command: string
+  operation: string | null
+  level: string | null
+  values: Values | null
+  /** The words of it that stand for the reader's own. */
+  fill: string[]
+  /** It works in the folder the console was started in, or in toft's checkout. */
+  folder: boolean
+  checkout: boolean
+}
+export interface Finding extends Issue { kind: string; fixes: Fix[] }
+export interface Doctor {
+  operation: string
+  /** `waiting`, `running` (for so many `seconds`), `ok`, `found`, or how it failed. */
+  state: string
+  seconds: number | null
+  issues: Finding[]
+  /** Findings that are not among `issues`. */
+  more: number
+}
+export interface Look { at: string; going: boolean; doctors: Doctor[] }

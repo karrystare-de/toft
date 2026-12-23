@@ -13,6 +13,11 @@ import SessionsPage from './screens/runs/SessionsPage.vue'
 import CommandPage from './screens/search/CommandPage.vue'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
+import DoctorPage from './screens/storage/DoctorPage.vue'
+import ScopePage from './screens/storage/ScopePage.vue'
+import ScopesPage from './screens/storage/ScopesPage.vue'
+import StorageAcross from './screens/storage/StorageAcross.vue'
+import UsagePage from './screens/storage/UsagePage.vue'
 
 export interface Page {
   /** Its address after `/l/LEVEL/` (Global's own begin with `global`); a `:name` part is a prop
@@ -81,6 +86,20 @@ const ARTIFACTS: Screen = {
     { path: 'artifacts/:id', view: ArtifactPage, title: 'Artifact' },
   ],
   across: ArtifactsAcross,
+}
+
+const STORAGE: Screen = {
+  number: 33,
+  label: 'Storage and Doctor',
+  path: 'storage',
+  about: 'Scopes and their files, what they take, and what Doctor finds.',
+  pages: [
+    { path: 'storage', view: ScopesPage, title: 'Scopes' },
+    { path: 'storage/usage', view: UsagePage, title: 'Storage usage' },
+    { path: 'storage/doctor', view: DoctorPage, title: 'Doctor' },
+    { path: 'storage/scopes/:scope', view: ScopePage, title: 'Scope' },
+  ],
+  across: StorageAcross,
 }
 
 export const GLOBAL: Screen = later(
@@ -167,7 +186,7 @@ export const GROUPS: Group[] = [
       later(30, 'Vault', 'vault', 'Profiles, and their secrets copied without being shown.'),
       later(31, 'Promote', 'promote', 'Copy work from a tenant to personal, after a scan.'),
       later(32, 'Tenants and settings', 'tenants', 'The tenants, and the settings of each.'),
-      later(33, 'Storage, Doctor and backups', 'storage', 'Scopes and files, findings, and backups.'),
+      STORAGE,
     ],
   },
 ]
