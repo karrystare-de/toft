@@ -36,3 +36,14 @@ templates, review queue, 59 Quick capture and the inbox
 - [ ] Loading either screen records no run.
 - [ ] Matches the approved mockup (ticket 56).
 - [ ] The plugin's README, the help text and this ticket's status are updated (`Status: done`, criteria ticked).
+
+## Comments
+
+- 2026-12-23, from ticket 56 (the owner approved screens 14 and 15): fill-ins are written
+  `{{date}}`; saving a changed built-in template makes it the level's own, and "Back to the
+  built-in one" undoes that; "Still right" on a document starts its 90 days again.
+- For this ticket to settle: how "still right" is kept, since `updated_at` also says when a
+  document changed, and the queue shows that date; where templates live (they are constants in the
+  docs plugin's `kinds.py` now) and which fields a kind's own can have (choices only now); how one
+  template a kind (screen 14) fits a design's five (ticket 62). Only the design's and the daily
+  log's templates have "Open questions" today.

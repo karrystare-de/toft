@@ -40,6 +40,8 @@ writing the tickets"
 
 ## Comments
 
+- 2026-12-23, from ticket 56: the approved Templates screen (14) shows personal's own templates
+  inside a tenant with "Use here"; ticket 61 builds that button.
 - 2026-12-23, from ticket 68's review: a personal preset is copied into a tenant already, by its
   page's button (`POST …/presets` with `of`, a `runs.preset_save`). That copy has no
   `derived_from` link; the operation behind "Use here" makes it.
