@@ -2,6 +2,7 @@
 // confirm once nothing is open.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Call, Copy, Finding, Past, Thing } from '../src/screens/promote/shapes'
+import { promoteOf } from '../src/screens/promote/store'
 import { REAL } from './answers'
 import { type Answers, type Asked, close, focused, later, open, refused, START, settled, type ShownPage } from './page'
 
@@ -359,6 +360,7 @@ describe('a dry run', () => {
     await look(page, 'orders_taken')
     expect(verdict(page)).toContain('1 name to changeOne copy can’t have the name it has.')
     expect(things(page)[0]).toContain('name to change')
+    expect(confirmButton(page).getAttribute('aria-disabled')).toBe('true')
     expect(page.the('.copy [role=alert]', '').textContent).toContain('Personal has a query of this name already.')
     await page.fill('Its name in Personal', '  ')
     expect(page.the('.copy [role=alert]', '').textContent).toBe('It needs a name.')
@@ -522,6 +524,35 @@ describe('the copies', () => {
     await later(5000)
     expect([page.of('/promote/copy', 'POST'), page.of('/promote/scan', 'POST')].map((all) => all.length)).toEqual([1, 2])
     expect(page.the('h1', '').textContent).toContain('Promoted 2 things')
+  })
+  it('are made by no other way while something is open, or a text is typed', async () => {
+    const world = server()
+    const page = await open('/l/acme/promote', world.answers)
+    const promote = promoteOf('acme')
+    await look(page, 'Order rules')
+    expect(await promote.confirm()).toBeNull() // findings
+    await put(page, 0, 'the team')
+    await put(page, 1, '<from the vault>')
+    expect(await promote.confirm()).toBeNull() // changed since
+    world.world.slow = true
+    void promote.scan()
+    void promote.scan() // from another page of this level
+    expect(await promote.confirm()).toBeNull()
+    world.world.end()
+    await later(5000)
+    expect(page.of('/promote/scan', 'POST')).toHaveLength(2)
+    promote.edit('D1', 'text')
+    expect(await promote.confirm()).toBeNull() // a text that is typed
+    expect(page.of('/promote/copy', 'POST')).toEqual([])
+  })
+  it('may be there when no answer came: it is scanned again first, which says so', async () => {
+    const page = await ready()
+    page.answers[`POST ${AT}/copy`] = refused(500, 'CONSOLE_FAILED', 'the console failed', 'Try again.')
+    await page.press('Alt+P')
+    await later(300)
+    expect(page.the('.error', '').textContent).toContain('CONSOLE_FAILED')
+    expect(verdict(page)).toContain('2 copies changed since the last scan.')
+    expect(confirmButton(page).getAttribute('aria-disabled')).toBe('true')
   })
   it('are not made when something changed since: it is scanned again first', async () => {
     const world = server()
