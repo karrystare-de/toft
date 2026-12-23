@@ -200,7 +200,7 @@ QoL as a finding.**
   its own `tmp_path` and `TOFT_HOME`, so a test must not rely on another test's files or on a
   fixed port.
 - CI runs the unit tests in parts, each on a runner of its own: six for Windows, four for
-  macOS, two for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
+  macOS, three for Linux. `--part I/N` (the root `conftest.py`) runs only the test files dealt to
   part I of N by their stored times in `tests/durations.json` (a file longer than a part's share
   has its tests dealt one by one), so a test must not rely on another test running in the same
   run. A new test file is dealt by its size until it has a stored time, so don't add one by
