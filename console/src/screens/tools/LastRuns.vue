@@ -28,7 +28,7 @@ usePoll<RunPage>({
     <h2>Its last runs</h2>
     <ul v-if="runs?.length" class="recent">
       <li v-for="run in runs" :key="run.run_id">
-        <RouterLink :to="pageIn(level, 'runs', run.run_id)" :title="wholeMoment(run.started_at)"><StatusDot :status="run.status" /> {{ startedAt(run.started_at) }}</RouterLink>
+        <span class="named"><StatusDot :status="run.status" /><RouterLink :to="pageIn(level, 'runs', run.run_id)" :title="wholeMoment(run.started_at)">{{ startedAt(run.started_at) }}</RouterLink></span>
         <span v-if="run.about" class="muted small">{{ visible(run.about) }}</span>
       </li>
     </ul>

@@ -25,7 +25,8 @@ defineExpose({ now })
           <LevelDot :personal="isPersonals(one) || level === 'personal'" :read-only="isPersonals(one)" />
           <RouterLink class="mono strong" :to="pageIn(level, 'presets', one.name)">{{ visible(one.name) }}</RouterLink>
         </div>
-        <div class="muted small">{{ visible([one.description, givenEachTime(one)].filter(Boolean).join(' · ')) }}</div>
+        <div v-if="one.description" class="muted small clamped">{{ visible(one.description) }}</div>
+        <div class="muted small">{{ visible(givenEachTime(one)) }}</div>
       </div>
       <KeyButton v-if="isPersonals(one)" alike small :unavailable="notActive(level)" @press="using = one.name">Use here<span class="hidden">: {{ visible(one.name) }}</span></KeyButton>
       <RouterLink v-else class="button small" :to="pageIn(level, 'presets', one.name)">Fill in<span class="hidden">: {{ visible(one.name) }}</span></RouterLink>
