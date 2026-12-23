@@ -1,4 +1,4 @@
-"""toft.core.credentials: where a text holds a credential and of what kind, for whoever covers
+"""toft.tenants.credentials: where a text holds a credential and of what kind, for whoever covers
 one and says so (promote). Every credential here is made up at run time or plainly false."""
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-from toft.core.credentials import Kind, credentials
 from toft.core.redact import redact
+from toft.tenants.credentials import Kind, credentials
 
 # the same in every process of a run, which name a test by its values
 CHANCE = random.Random(95)

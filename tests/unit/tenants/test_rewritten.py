@@ -1,11 +1,11 @@
-"""toft.core.rewritten: a text with some places rewritten knows where each part came from."""
+"""toft.tenants.rewritten: a text with some places rewritten knows where each part came from."""
 
 from __future__ import annotations
 
 import random
 import re
 
-from toft.core.rewritten import Rewritten, rewritten
+from toft.tenants.rewritten import Rewritten, rewritten
 
 
 def test_each_part_says_where_it_came_from() -> None:

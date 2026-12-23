@@ -13,7 +13,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
 
-from toft.core.rewritten import Place, Rewritten
+from toft.tenants.rewritten import Place, Rewritten
 
 _OTHER = re.compile(r"[^\x00-\x7f]+")
 _BETWEEN = re.compile(r"[\s\-_.]+")

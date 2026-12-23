@@ -23,7 +23,7 @@ from urllib.parse import unquote
 from toft.core.descriptions import secret_shaped
 from toft.core.private_keys import PUTTY_KEY
 from toft.core.redact import Shape, Sight, is_random, is_secret_name, pairs, sights
-from toft.core.rewritten import Rewritten, rewritten, unescaped
+from toft.tenants.rewritten import Rewritten, rewritten, unescaped
 
 
 class Kind(StrEnum):

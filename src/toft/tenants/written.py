@@ -25,11 +25,11 @@ from toft.core.descriptions import DESCRIPTION_MAX, shows
 from toft.core.errors import HandlerError
 from toft.core.names import ROW_NAME, is_segment, name_problem, same_name_key
 from toft.core.params import describe
-from toft.core.rewritten import Place
 from toft.dispatch import HandlerContext
 from toft.dispatch.asking import operation_named
 from toft.tenants.links import unlinked
 from toft.tenants.notebooks import without_outputs
+from toft.tenants.rewritten import Place
 
 ABOUT = "about"  # the part with a thing's tags and what it is for
 FILES = "file names"  # a project's part with the path of each file, one a line

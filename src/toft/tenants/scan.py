@@ -1,6 +1,6 @@
 """What gives a tenant away in a text: promote's scan.
 
-It finds credentials (`toft.core.credentials`), email addresses, IP addresses and hostnames
+It finds credentials (`toft.tenants.credentials`), email addresses, IP addresses and hostnames
 (`toft.tenants.addresses`), the words of the tenant's list and the tenant's own names
 (`toft.tenants.wanted`), in the text as it is and as it reads with its URL codes and escapes
 undone.
@@ -21,10 +21,10 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from toft.core.credentials import Credential, Kind, apart, credentials, secrets_of
 from toft.core.redact import REDACT_MIN, Scrubber, is_secret_name
-from toft.core.rewritten import Place, Rewritten, unescaped
 from toft.tenants.addresses import Address, addresses
+from toft.tenants.credentials import Credential, Kind, apart, credentials, secrets_of
+from toft.tenants.rewritten import Place, Rewritten, unescaped
 from toft.tenants.wanted import folded, pattern_of, places_of, short_of
 
 
