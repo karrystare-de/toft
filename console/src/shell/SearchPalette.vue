@@ -220,7 +220,7 @@ const said = computed(() => {
       <input
         ref="field" v-model="typed" type="search" role="combobox" aria-label="Search and commands" aria-expanded="true"
         aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="optionId(active)" maxlength="500"
-        autocomplete="off" spellcheck="false"
+        autocomplete="one-time-code" form="nowhere" spellcheck="false"
         :placeholder="level === null ? 'Count what matches in each level, or go to a screen' : 'Open any artifact by part of its name, or type an operation'"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)"
       >

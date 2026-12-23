@@ -42,9 +42,9 @@ const save = () => alone(async () => {
 <template>
   <FormBox title="New query" @cancel="emit('cancel')">
     <p class="muted">The first save keeps it as rev 1. It must be one SELECT, or WITH … SELECT.</p>
-    <label class="stack">Name<input v-model="text.name" class="line mono" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="for example returns_by_reason"></label>
+    <label class="stack">Name<input v-model="text.name" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" placeholder="for example returns_by_reason"></label>
     <label class="stack">Engine<select v-model="text.engine" aria-label="Engine"><option v-for="engine in ENGINES" :key="engine">{{ engine }}</option></select></label>
-    <label class="stack">What it answers, in a few words<input v-model="text.description" class="line" type="text" maxlength="2000" autocomplete="off"></label>
+    <label class="stack">What it answers, in a few words<input v-model="text.description" class="line" type="text" maxlength="2000" autocomplete="one-time-code" form="nowhere"></label>
     <div class="stack">
       <span>Its SQL</span>
       <SqlEditor v-model="text.sql" label="The query's SQL" />

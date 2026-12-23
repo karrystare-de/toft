@@ -30,7 +30,7 @@ const rename = () => alone(async () => {
 <template>
   <FormBox :title="`Rename ${name}`" @cancel="emit('cancel')">
     <p class="muted">Its revisions, tags and links go with it. What asks for it by the old name finds none.<template v-if="live"> The rows on the page go, and their cursor closes.</template></p>
-    <label class="stack">The new name<input v-model="to" class="line mono" type="text" maxlength="100" autocomplete="off" spellcheck="false" :aria-invalid="!!failure"></label>
+    <label class="stack">The new name<input v-model="to" class="line mono" type="text" maxlength="100" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-invalid="!!failure"></label>
     <ErrorBox v-if="failure" :issue="failure" />
     <p class="small"><TypedCommand :command="`--tenant ${level} query rename ${name} ${/^[a-z0-9._-]+$/.test(to.trim()) ? to.trim() : 'NAME'}`" /></p>
     <div class="row end">

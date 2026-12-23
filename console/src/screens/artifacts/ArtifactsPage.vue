@@ -134,7 +134,7 @@ const heads = computed(() => [...HEADS, ...columns.value.map((column): [string, 
         <div class="row">
           <label class="field grow">
             <ShapeIcon shape="search" />
-            <input ref="textBox" v-model="text" type="search" aria-label="Filter artifacts" maxlength="500" placeholder="Filter by name, description or tag">
+            <input ref="textBox" v-model="text" type="search" aria-label="Filter artifacts" maxlength="500" autocomplete="one-time-code" form="nowhere" placeholder="Filter by name, description or tag">
             <KeyHint keys="Alt+Q" />
           </label>
           <ChoiceRow v-model="since" name="Updated" keys="Alt+W" :choices="DATES" chips />

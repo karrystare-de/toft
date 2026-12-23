@@ -94,7 +94,7 @@ function made(query: string): void {
     <div class="row">
       <label class="field grow">
         <ShapeIcon shape="search" />
-        <input ref="textBox" v-model="typed" type="search" aria-label="Search queries" maxlength="500" autocomplete="off" placeholder="Search names, tags and the SQL itself: a table, a column, a word">
+        <input ref="textBox" v-model="typed" type="search" aria-label="Search queries" maxlength="500" autocomplete="one-time-code" form="nowhere" placeholder="Search names, tags and the SQL itself: a table, a column, a word">
         <KeyHint keys="Alt+Q" />
       </label>
       <KeyButton v-if="text || tag" keys="Alt+X" @press="clear">Clear</KeyButton>

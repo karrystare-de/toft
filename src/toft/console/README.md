@@ -252,9 +252,10 @@ as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202
 
 A secret typed in a form is typed hidden. It is in the page's memory until the call starts, and in
 the request's body: never in an address, the browser's storage, a tab, an answer or run history.
-Nothing typed in a run form, a bind value too, is offered to the browser to remember: its fields say
-that they take a code for once (`one-time-code`), as Edge writes what is typed in any other to its
-profile, also where the page asks it not to. A copied command is on the clipboard, where the system
+Nothing typed in a field, a bind value or a search too, is for the browser to remember: each says so
+in the two ways that Edge heeds, as it writes what is typed in any other to its profile, to offer it
+again and to restore a closed tab. What it kept of an earlier toft goes with Edge's own **Clear
+browsing data**: **Autofill form data** and **Browsing history**. A copied command is on the clipboard, where the system
 may keep a history of it: it holds what run history shows, and never what history dropped.
 
 A query's rows and the values of its binds are in the page's memory and the console's, and nowhere

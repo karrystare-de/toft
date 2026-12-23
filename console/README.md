@@ -175,8 +175,10 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   again goes back. A screen that offers an operation of its own uses a `CallBox`: the form over the
   page, `filled` with what the page knows, and `then` once the call has ended (the Storage screen's
   Mark, Trash and fixes).
-- **What is typed in a run form is not for the browser to remember**: its fields have
-  `autocomplete="one-time-code"`. With `off`, Edge writes the text to its profile all the same.
+- **What is typed in a field is not for the browser to remember**: each has
+  `autocomplete="one-time-code" form="nowhere"`, and `tests/fields.test.ts` finds one that has not.
+  It says why: with `autocomplete="off"`, or without the form (`App.vue`), Edge writes the text to
+  its profile.
 - **What a level alone may show is in the memory of the component that shows it**: a tenant's promote
   words are not given to `useKept`, which would hold them for Back in another level.
 - **A secret is typed in a `HiddenInput`** (`screens/search/`), and goes nowhere but the request's

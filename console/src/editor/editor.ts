@@ -90,6 +90,12 @@ const keys = keymap.of([
   ...standardKeymap,
 ])
 
+/** What is looked for in a text is no more for the browser to keep than the text is: see
+ * tests/fields.test.ts. The editor makes these fields itself, as their panel opens. */
+const forNobody = EditorView.updateListener.of(({ view }) => {
+  for (const field of view.dom.querySelectorAll('.cm-panels input')) field.setAttribute('autocomplete', 'one-time-code')
+})
+
 export function openEditor({ box, text, name, language = 'markdown', readOnly, place, typed }: Opening): Editor {
   const root = box.shadowRoot ?? box.attachShadow({ mode: 'open' })
   const fixed = new Compartment()
@@ -107,7 +113,7 @@ export function openEditor({ box, text, name, language = 'markdown', readOnly, p
       extensions: [
         exact(ends), history(), keys, language === 'sql' ? sql : [colours(doc), EditorView.lineWrapping], look,
         lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), highlightSpecialChars(),
-        highlightSelectionMatches(), search({ top: true }),
+        highlightSelectionMatches(), search({ top: true }), forNobody,
         EditorView.contentAttributes.of({ 'aria-label': name, 'aria-description': 'Tab leaves the text' }),
         EditorView.updateListener.of(({ docChanged }) => { if (docChanged && own) typed() }),
         fixed.of(fixedBy(readOnly)),

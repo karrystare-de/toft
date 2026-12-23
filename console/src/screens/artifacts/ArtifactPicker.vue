@@ -73,7 +73,7 @@ const shown = computed({
   <span class="picker">
     <span class="field short">
       <input
-        ref="box" v-model="shown" type="text" role="combobox" :aria-label="label" :placeholder="label" autocomplete="off" maxlength="500"
+        ref="box" v-model="shown" type="text" role="combobox" :aria-label="label" :placeholder="label" autocomplete="one-time-code" form="nowhere" maxlength="500"
         :aria-expanded="open" aria-autocomplete="list" :aria-controls="`${id}-list`" :aria-activedescendant="open ? optionId(active) : undefined"
         @keydown.down.exact.prevent="move(1)" @keydown.up.exact.prevent="move(-1)" @keydown.enter.exact="enter"
       >

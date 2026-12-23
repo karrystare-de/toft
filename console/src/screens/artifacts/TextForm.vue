@@ -14,7 +14,7 @@ onMounted(() => box.value?.focus())
 
 <template>
   <div class="stack">
-    <textarea ref="box" v-model="draft" aria-label="Description" rows="4" maxlength="2000" autocomplete="off" />
+    <textarea ref="box" v-model="draft" aria-label="Description" rows="4" maxlength="2000" autocomplete="one-time-code" form="nowhere" />
     <div class="row end">
       <KeyButton keys="Escape" @press="emit('cancel')">Cancel</KeyButton>
       <KeyButton keys="Ctrl+Enter" look="main" @press="emit('save', draft)">Save</KeyButton>

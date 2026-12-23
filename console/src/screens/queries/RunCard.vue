@@ -73,12 +73,12 @@ async function run(): Promise<void> {
           <select :value="typed[name]?.kind" :aria-label="`What ${bindIn(engine, name)} is`" @change="setKind(name, ($event.target as HTMLSelectElement).value)">
             <option v-for="[kind, label] in KINDS" :key="kind" :value="kind">{{ label }}</option>
           </select>
-          <select v-if="typed[name]?.kind === 'yes_no'" :id="`${id}-${name}`" v-model="typed[name].value">
+          <select v-if="typed[name]?.kind === 'yes_no'" :id="`${id}-${name}`" v-model="typed[name].value" form="nowhere">
             <option value="true">true</option><option value="false">false</option>
           </select>
           <input
             v-else-if="typed[name] && isGiven({ kind: typed[name].kind, value: '' }) === false" :id="`${id}-${name}`" v-model="typed[name].value"
-            :type="typed[name].kind === 'date' ? 'date' : 'text'" autocomplete="off" spellcheck="false"
+            :type="typed[name].kind === 'date' ? 'date' : 'text'" autocomplete="one-time-code" form="nowhere" spellcheck="false"
             :aria-invalid="!!problem(name)" :aria-describedby="problem(name) ? `${id}-${name}-why` : undefined"
           >
         </span>

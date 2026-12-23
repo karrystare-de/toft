@@ -74,7 +74,7 @@ async function saveIt(): Promise<void> {
   <div class="stack" :class="{ wrong: refused }">
     <label :for="id" class="small muted">One word, name or code a line</label>
     <textarea
-      :id="id" ref="box" v-model="draft" class="mono" rows="8" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false"
+      :id="id" ref="box" v-model="draft" class="mono" rows="8" autocomplete="one-time-code" form="nowhere" autocapitalize="none" autocorrect="off" spellcheck="false"
       placeholder="One a line, for example the short name of a system" :aria-invalid="!!refused" :aria-describedby="refused ? `${id}-wrong ${id}-help` : `${id}-help`"
     />
     <div v-if="meanwhile" class="warnings changed-meanwhile" role="alert">
