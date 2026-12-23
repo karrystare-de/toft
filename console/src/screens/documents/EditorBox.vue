@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The editor of a document, on its page. It is asked for when a document is opened, so the other
 // pages don't wait for it. What it does with the text is the keeper's (`keeper.ts`).
-import { onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { Failure } from '../../api'
 import ErrorBox from '../../components/ErrorBox.vue'
 import type { Editor, Place } from '../../editor/editor'
@@ -39,7 +39,8 @@ onMounted(async () => {
   props.keeper.attach({ text, show: (other) => { show(other); leftOut.value = editor?.leftOut() ?? null } })
   leftOut.value = editor.leftOut()
   open.value = true
-  if (props.first) editor.focus()
+  await nextTick() // what is not shown yet takes no focus
+  if (props.first) editor?.focus()
 })
 onBeforeUnmount(() => {
   gone = true

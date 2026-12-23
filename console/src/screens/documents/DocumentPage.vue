@@ -109,6 +109,7 @@ const naming = ref<'version' | 'title' | 'restored' | null>(null)
 const saveButton = useTemplateRef('saveButton')
 watch(naming, (now, was) => { if (!now) void nextTick(() => (was === 'version' ? saveButton : moreButton).value?.focus()) })
 async function saveVersion(called: string): Promise<void> {
+  if (naming.value !== 'version') return // the second of a double click
   naming.value = null
   let saved: Saved | undefined
   if (!await attempt(async () => { saved = await keeper.value?.keepVersion(called || undefined) }) || !saved) return

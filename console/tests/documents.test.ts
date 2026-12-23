@@ -183,6 +183,13 @@ it('keeps a version under a name with Ctrl+S, or without one', async () => {
   await page.press('Ctrl+S')
   await page.press('Enter')
   expect(posted(page, 'save').at(-1)).not.toHaveProperty('name')
+  const saves = posted(page, 'save').length
+  await page.press('Ctrl+S')
+  const twice = page.the('.document-acts button', 'Save')
+  twice.click()
+  twice.click()
+  await settled()
+  expect(posted(page, 'save').length).toBe(saves + 1)
 })
 
 it('keeps a version as the page is left, and nothing when nothing was typed', async () => {
