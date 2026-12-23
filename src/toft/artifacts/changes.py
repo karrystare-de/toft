@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from toft.artifacts import fields
 from toft.artifacts.base import ID, ArtifactsHandler, Report, change, move, writer
 from toft.artifacts.catalog import (
+    OWNER,
     ArchivedBecause,
     ArtifactCatalog,
     ArtifactStatus,
@@ -261,8 +262,13 @@ class Link(Change):
         report: Report = {"id": source.ref, "type": p.type, "target": target}
         cat = self.catalog(levels)
         same = cat.link_between(source.row.id, p.type, target)
-        if same is not None:
+        if same is not None and (same.written_by == OWNER or r.caller is not None):
             return {**report, "link_id": same.id, "note": "already linked; nothing changed"}
+        if same is not None:  # its module would drop it one day; the owner's own, nobody does
+            cat.drop_link(same.id)
+            cat.add_link(replace(same, written_by=OWNER))
+            note = f"already linked by {same.written_by}; it is yours now, and stays"
+            return {**report, "link_id": same.id, "note": note}
         if p.type == "supersedes":  # the link and the target's status go together
             old = levels.resolve(target).row
             link = move(cat, old, writer(r), status="superseded", by=source.row.id)

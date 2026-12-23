@@ -133,10 +133,12 @@ class Editing:
                     if exc.code != "DRAFT_STALE":
                         raise
                     mine = cut(catalog, self.id_, Text(text=text), None).version.version
-                    return (
-                        "Someone else changed the document meanwhile. What you saved is a version "
-                        f"after theirs: {compare(self.id_, mine)}."
-                    )
+                    row = None
+            if row is None:
+                return (
+                    "Someone else changed the document meanwhile. What you saved is a version "
+                    f"after theirs: {compare(self.id_, mine)}."
+                )
         except HandlerError as exc:
             return self.set_aside(exc)
         where = "the draft" if row.draft_at is not None else "what the document holds"
@@ -171,7 +173,7 @@ class Edit(DocsChange):
     history_keys = ("id", "version", "new", "bytes", "added", "removed")
     needs_terminal = True
 
-    def on_handle(self, request: Request[DocParams]) -> Outcome:
+    def change(self, request: Request[DocParams]) -> Outcome:
         documents = self.documents
         if not at_terminal():
             raise HandlerError(

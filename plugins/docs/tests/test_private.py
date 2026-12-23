@@ -15,12 +15,12 @@ from toft.testing import inline_session
 
 from .conftest import MODULES, catalog_file, new, ok, rows
 
-TITLE, TEXT, DRAFT, NAME, TAG, ABOUT, FILE, SHORT = (
+TITLE, TEXT, DRAFT, NAME, TAG, ABOUT, FILE, SHORT, LINK = (
     "Marker-title-9f1", "marker-text-9f2", "marker-draft-9f3", "marker-name-9f4", "marker-tag-9f5",
-    "marker-about-9f6", "marker-file-9f7", "Qu7",
+    "marker-about-9f6", "marker-file-9f7", "Qu7", "marker-link-9f8",
 )  # fmt: skip
 # (a short one is told from a run's id by its u, which no id has)
-WORDS = (TITLE, TEXT, DRAFT, NAME, TAG, ABOUT, FILE, SHORT)
+WORDS = (TITLE, TEXT, DRAFT, NAME, TAG, ABOUT, FILE, SHORT, LINK)
 
 
 def holding(word: str) -> set[str]:
@@ -46,6 +46,7 @@ def test_no_run_log_or_error_holds_what_the_owner_wrote(tmp_path, caplog, capfd)
         made = {"text": f"{TEXT} one", "tags": [TAG], "description": ABOUT}
         id_ = ok(call("docs.new", title=TITLE, kind="decision", **made))["id"]
         ok(call("docs.new", title=SHORT, text=TEXT))
+        ok(call("docs.new", title="Linking", text=f"[[{TITLE}#{LINK}]] [[{LINK}]] [[{SHORT}|x]]"))
         call("docs.new", title=TITLE.upper(), text=TEXT)
         call("docs.new", title=f"{TITLE}\n", kind=TEXT, text=TEXT)
         call("docs.new", title=f"@{TITLE}", text=TEXT)
@@ -75,6 +76,8 @@ def test_no_run_log_or_error_holds_what_the_owner_wrote(tmp_path, caplog, capfd)
                 ("docs.restore", {}),
             ):
                 call(operation, doc=doc, **params)
+        for to, dry_run in ((f"{TITLE} two", True), (f"{TITLE} two", False), (TITLE, False)):
+            assert ok(call("docs.rename", doc=id_, to=to, dry_run=dry_run))["changed"] == 1
         call("docs.draft", id=id_, text=DRAFT, base=999)
         ok(call("docs.draft", id=id_, text=DRAFT, base=call("docs.show", doc=id_).report["edit"]))
         call("docs.add", file=str(outside), tags=[TAG], description=ABOUT)
@@ -82,6 +85,14 @@ def test_no_run_log_or_error_holds_what_the_owner_wrote(tmp_path, caplog, capfd)
         call("docs.add", file=str(bad))
         call("docs.add", file=str(tmp_path / f"{FILE}-none.md"))
         call("docs.list", title=TITLE, tags=[TAG])
+        assert ok(call("docs.search", text=LINK))["documents"]
+        call("docs.search", text=TEXT[:-1], part=True, tags=[TAG], kind="decision")
+        for wrong in ({"kind": TITLE}, {"tags": [f"{TAG}//{TAG}"]}, {"limit": 0}, {"since": "x"}):
+            assert not call("docs.search", text=f"'{TEXT}'", **wrong).ok, wrong
+        with closing(sqlite3.connect(catalog_file(module="artifacts"))) as con:
+            con.execute("DELETE FROM links WHERE type = 'mentions'")
+            con.commit()
+        assert call("docs.doctor").report["findings"]
         call("docs.doctor", repair=True)
         call("docs.gc")
         runs = json.dumps(
@@ -102,7 +113,7 @@ def test_no_run_log_or_error_holds_what_the_owner_wrote(tmp_path, caplog, capfd)
         assert word.lower() not in f"{caplog.text}{out}{err}".lower(), word
         assert not [text for text in said if word.lower() in text.lower()], word
         assert kept[word] <= {"docs", "artifacts"}, (word, kept[word])
-    assert kept[TEXT] == kept[DRAFT] == {"docs"}  # the text is in the one catalog
+    assert kept[TEXT] == kept[DRAFT] == kept[LINK] == {"docs"}  # the text is in the one catalog
 
 
 def test_a_document_deleted_for_good_leaves_no_text_behind(s):

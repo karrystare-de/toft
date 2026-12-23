@@ -65,6 +65,9 @@ A module that is asked to take back one it made holds `marks` of it (when it was
 its links both ways, whether it is pinned) against what they were when it was made: anything
 else is something its owner did.
 
+A former name goes on naming the artifact in the `[[links]]` of a text, until another artifact has
+that name: a rename breaks none. Nothing else finds an artifact by a name it gave up.
+
 Nothing an artifact keeps may hold a secret: a name, description, tag or saved view that
 looks like one is `SECRET_IN_TEXT`, which names the field and never the text. Keep
 credentials in the vault. The text is read as given and URL-decoded, for what run logs
@@ -209,11 +212,11 @@ snippet.
 
 ## Links
 
-`link SOURCE TYPE TARGET` says how one artifact relates to another, to a run
-(`run:RUN_ID`), or, from a tenant, to a personal artifact (`personal:NAME`). A link keeps its
-target's id, so a rename breaks nothing. Linking twice changes nothing; an artifact can't link
-to itself (`SELF_LINK`). When two types have an artifact of the source's name (a saved query and a
-lake table called `sales.orders`), `--source-type lake_table` says which.
+`link SOURCE TYPE TARGET` says how one artifact relates to another, to a run (`run:RUN_ID`), or,
+from a tenant, to a personal artifact (`personal:NAME`). A link keeps its target's id, so a rename
+breaks nothing. Linking twice changes nothing; an artifact can't link to itself (`SELF_LINK`). When
+two types have an artifact of the source's name (a saved query and a lake table called
+`sales.orders`), `--source-type lake_table` says which.
 
 | Type | Source ... target |
 |---|---|
@@ -233,14 +236,25 @@ lake table called `sales.orders`), `--source-type lake_table` says which.
 | `validates` | confirms it works. |
 | `mentions` | names it in passing. |
 
-Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's
-links both ways (`--direction out|in`, `--depth 1-5`), each with its link id, who wrote it
-(`owner`, or the module that did) and when; `unlink LINK_ID` (or its first characters) removes
-one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown as
-`personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
-`PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes`
-link are one: each sets the other, `set_status ID active` drops the link, and unlinking it
-makes the artifact it superseded active again.
+Any other type is `INVALID_PARAMS`, with the closest one. `related ID` shows an artifact's links
+both ways (`--direction out|in`, `--depth 1-5`), each with its link id, the type and kind of its
+other end, who wrote it (`owner`, or the module that did) and when; `unlink LINK_ID` (or its first
+characters) removes one (`LINK_NOT_FOUND`). From a tenant, a link personal's catalog keeps is shown
+as `personal:LINK_ID`, and is read-only there like personal's artifacts (`unlink` is
+`PERSONAL_READ_ONLY`). `set_status ID superseded --superseded-by NEW` and the `supersedes` link are
+one: each sets the other, `set_status ID active` drops the link, and unlinking it makes the artifact
+it superseded active again.
+
+**`[[Name]]` in a text** is a `mentions` link that the text's module writes, a document's today
+(`plugins/docs/README.md` says what may stand between the brackets). Two hidden operations are for
+such a module. `artifacts.mentioned` says what each target names, for the artifact whose text it is
+in; `artifacts.mention` brings that artifact's `mentions` links in step with its targets. It writes
+and drops only those of the module that calls it: one the owner wrote to the same artifact counts as
+there, and linking over a module's own makes it the owner's. The longest start of a target that is a
+name is the name, whether its artifact is active or put away. Of several artifacts with it, it is
+an active one before one put away, a document before any other type, then the one made first: also
+of active ones that share it, as tasks may. A tenant's text names personal's with `personal:`, and
+personal's text never a tenant's.
 
 ## The graph
 

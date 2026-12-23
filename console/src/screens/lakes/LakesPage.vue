@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // Screen 19: a level's lakes with their tables, and personal's read-only beside them. The names
-// come at once, and what there is to say of each table after them, a part at a time. What is
-// searched for is kept with the visit, in the page's memory, and never in the address.
-import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+// come at once, and what there is to say of each table after them, a part at a time.
+import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { RouterLink } from 'vue-router'
 import { get, inLevel } from '../../api'
 import EmptyState from '../../components/EmptyState.vue'
@@ -39,26 +38,11 @@ const lakes = computed(() => found.value?.lakes ?? [])
 const { facts, left } = useFacts(props.level, () => lakes.value.flatMap(({ tables }) => tables.map(({ table }) => table)))
 const { last } = useLast(() => props.level)
 
-const { filters, pick } = useFilters(['show'] as const)
+const { filters, filtered, pick, clear, typing } = useFilters(['show'], ['text'])
 const SHOWS: [Group | '', string][] = [['', 'All'], ['look', 'Need a look'], ['kept', 'Contract kept'], ['none', 'No contract']]
-const show = computed(() => filters.value.show)
-/** What is searched for; `typed` is it once its reader pauses. */
-const text = shallowRef('')
-useKept('text', text)
-const typed = ref(text.value)
-let pause: number | undefined
-watch(typed, (now) => {
-  clearTimeout(pause)
-  pause = window.setTimeout(() => { text.value = now.trim() }, 300)
-})
-onBeforeUnmount(() => clearTimeout(pause))
+const text = typing('text')
 const textBox = useTemplateRef('textBox')
 useKey(() => 'Alt+Q', () => textBox.value?.focus())
-function clear(): void {
-  clearTimeout(pause)
-  typed.value = text.value = ''
-  if (show.value) void pick({ show: '' })
-}
 
 interface Line { table: string; artifact: string | null; fact: Fact | undefined; trust: Trust | null; group: Group | null; at: string[] }
 const lines = computed(() => new Map(lakes.value.map((lake) => [lake.alias, lake.tables.map(({ table, artifact_id: artifact }): Line => {
@@ -72,15 +56,14 @@ const count = (group: Group | '') => (group ? all.value.filter((line) => line.gr
 /** The line, with the columns that a search found when nothing else of it has the word; undefined
  * when it is no answer. */
 function answering(line: Line): Line | undefined {
-  if (show.value && line.group !== show.value) return undefined
-  const word = text.value.toLowerCase()
+  if (filters.value.show && line.group !== filters.value.show) return undefined
+  const word = filters.value.text.toLowerCase()
   if (!word || `${line.table}\n${line.fact?.note ?? ''}`.toLowerCase().includes(word)) return line
   const at = line.fact?.columns.filter((column) => column.toLowerCase().includes(word)) ?? []
   return at.length ? { ...line, at } : undefined
 }
 const [FIRST, MORE] = [50, 200] // rows of a lake
 const longer = ref<Record<string, number>>({})
-const filtered = computed(() => !!(text.value || show.value))
 interface Part { lake: Lake; rows: Line[]; found: number }
 const parts = computed(() => lakes.value.flatMap((lake): Part[] => {
   const rows = (lines.value.get(lake.alias) ?? []).flatMap((line) => answering(line) ?? [])
@@ -127,11 +110,11 @@ const writeOf = (line: Line) => last.value?.writes[line.table]
       <div class="row">
         <label class="field grow">
           <ShapeIcon shape="search" />
-          <input ref="textBox" v-model="typed" type="search" aria-label="Find a table or a column" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find a table or a column">
+          <input ref="textBox" v-model="text" type="search" aria-label="Find a table or a column" maxlength="200" autocomplete="one-time-code" form="nowhere" placeholder="Find a table or a column">
           <KeyHint keys="Alt+Q" />
         </label>
         <div class="row tight" role="group" aria-label="Trust">
-          <KeyButton v-for="[group, label] in SHOWS" :key="group" alike look="chip" :current="show === group" @press="pick({ show: group })">{{ label }}<span class="count">{{ number(count(group)) }}</span></KeyButton>
+          <KeyButton v-for="[group, label] in SHOWS" :key="group" alike look="chip" :current="filters.show === group" @press="pick({ show: group })">{{ label }}<span class="count">{{ number(count(group)) }}</span></KeyButton>
         </div>
         <KeyButton v-if="filtered" keys="Alt+X" @press="clear">Clear</KeyButton>
       </div>

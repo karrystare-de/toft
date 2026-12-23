@@ -3,6 +3,7 @@
 import { RouterLink } from 'vue-router'
 import { type CountLevel, useAcross } from '../across'
 import { labelOf, start } from '../levels'
+import type { Place } from '../looking'
 import { visible } from '../text'
 
 const props = defineProps<{
@@ -10,7 +11,7 @@ const props = defineProps<{
   /** What to ask of a level; when the words it was asked with change, all are asked again. */
   count: CountLevel
   asked?: string
-  to: (level: string) => string
+  to: (level: string) => Place
 }>()
 const said = useAcross((...asked) => props.count(...asked), () => props.asked ?? '')
 </script>

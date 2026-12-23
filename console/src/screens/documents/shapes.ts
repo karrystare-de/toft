@@ -46,6 +46,8 @@ export interface Document {
   edit: number
   /** Null when it was asked for `unless_edit`, and is still that one. */
   text: string | null
+  /** Whether only names in its links changed since that one: what it links to has another title. */
+  renamed: boolean
 }
 export interface Version {
   version: number
@@ -73,7 +75,11 @@ export interface Words {
 
 /** A document that was just made. */
 export interface Made { id: string; title: string; version: number; edit: number }
-/** What a text that was sent says back. */
-export interface Drafted { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number }
-export interface Saved extends Version { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string }
+/** What a text that was sent says back. `text`: as it is kept, when a rename changed a name in it. */
+export interface Drafted { kept: boolean; edit: number; draft: boolean; draft_at: string | null; latest: number; text?: string }
+export interface Saved extends Version { new: boolean; kept: boolean; edit: number; draft_kept_as?: number; was_named?: string; text?: string }
+/** What renaming one changed: the documents that say its title. */
+export interface Renamed { changed: number }
+/** What a `[[link]]` names. */
+export interface Named { id: string; type: string; name: string; status: string; heading: string | null }
 export interface Aside { mine: number; theirs: number; edit: number }

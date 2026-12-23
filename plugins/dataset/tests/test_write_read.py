@@ -65,6 +65,7 @@ def test_the_plugin_registers_its_operations_with_whole_sentences_of_help():
         "dataset.contract_rules",
         "dataset.doctor",
         "dataset.inspect_tables",
+        "dataset.facts",
     }
     # main reads and writes lake tables, a cursor included, and keeps their contracts
     assert {n for n, o in ops.items() if o.runs_in == "runtime"} == {
@@ -386,12 +387,16 @@ def test_show_reports_the_table_the_lake_level_and_the_artifact(s):
     (artifact,) = s.dispatch("artifacts.find", type="lake_table").report["artifacts"]
     ok(s.dispatch("storage.mark", scope="work/sales", classification="confidential"))
     report = dict(ok(s.dispatch("dataset.show", table="sales.orders")).report)
-    assert report.pop("bytes") > 0
+    history = ok(s.dispatch("dataset.history", table="sales.orders")).report["versions"]
+    made = {key: history[0][key] for key in ("at", "operation", "run_id")}
+    assert report.pop("bytes") > 0 and report.pop("mark")
     assert report == {
         "table": "sales.orders",
         "lake": "sales",
         "scope": "work/sales",
         "version": 0,
+        **made,
+        "outside": False,
         "rows": 3,
         "files": 1,
         "columns": [

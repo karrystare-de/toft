@@ -260,6 +260,32 @@ it('says that nothing matches, and what to try', async () => {
   expect(page.the('.palette', '').textContent).toContain('Nothing matches “zzz”. Try part of a name')
 })
 
+it('finds a document by its text, shows where, and opens it', async () => {
+  const said = hit('Plan', { id: 'D', type: 'document', kind: 'decision', snippet: 'we keep the **orders** <b>for</b> ever' })
+  const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [said], more: false } })
+  await page.press('Ctrl+K')
+  await look(page, 'orders')
+  expect(picks(page)[0]).toBe('Planwe keep the orders <b>for</b> everdecision')
+  expect(page.all('.palette-under mark').map((e) => e.textContent)).toEqual(['orders'])
+  await page.press('Enter')
+  expect(at()).toBe('/l/acme/documents/D')
+})
+
+it('shows what one of the two searches found, and that the other’s is missing', async () => {
+  const missing = { code: 'SEARCH_INDEX_STALE', message: 'this list is without the documents that say it in their text', hint: 'Run: toft docs doctor --repair' }
+  const answers = { ...ANSWERS, [`${LEVEL}/search`]: { artifacts: [hit('Plan')], more: false, warnings: [missing] } }
+  const page = await open('/l/acme/runs', answers)
+  await page.press('Ctrl+K')
+  await look(page, 'plan')
+  expect(picks(page)[0]).toContain('Plan')
+  expect(page.the('.palette-besides', '').textContent).toContain('without the documents that say it in their text')
+  expect(page.the('.palette-besides', '').textContent).toContain('toft docs doctor --repair')
+  close()
+  const whole = await open('/l/acme/search', answers, { text: 'plan' })
+  expect(whole.the('.result', 'Plan')).toBeTruthy()
+  expect(whole.text).toContain('without the documents that say it in their text')
+})
+
 it('says a failure where the reader is, with its fix', async () => {
   const page = await open('/l/acme/runs', { ...ANSWERS, [`${LEVEL}/search`]: refused(400, 'INVALID_PARAMS', 'too long', 'Type less.') })
   await page.press('Ctrl+K')
@@ -288,7 +314,7 @@ it('in Global says how many match in each level, never which, and asks for no na
   expect(page.of('/search/matches').map((a) => a.query.level)).toEqual(['personal', 'tenant', 'tenant'])
   await page.press('ArrowDown')
   await page.press('Enter')
-  expect(at()).toBe('/l/acme/search?text=orders')
+  expect([at(), window.history.state.typed]).toEqual(['/l/acme/search', { text: 'orders' }])
 })
 
 it('in Global, opens a level’s page there also when it was asked for beside', async () => {

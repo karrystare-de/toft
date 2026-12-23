@@ -38,8 +38,9 @@ const name = computed(() => visible(labelOf(props.level)))
 const inTenant = computed(() => props.level !== 'personal')
 const words = useDocumentWords(props.level)
 
-const FILTERS = ['title', 'kind', 'stage', 'level', 'status', 'tags'] as const
-const { filters, pick, clear, one, typing } = useFilters([...FILTERS, 'sort'] as const)
+const PICKED = ['kind', 'stage', 'level', 'status', 'tags'] as const
+const FILTERS = ['title', ...PICKED] as const
+const { filters, pick, clear, one, typing } = useFilters([...PICKED, 'sort'] as const, ['title'])
 const filtered = computed(() => FILTERS.some((filter) => filters.value[filter]))
 const narrowed = computed(() => FILTERS.some((filter) => filter !== 'level' && filters.value[filter]))
 const isTrash = computed(() => filters.value.status === 'trashed')

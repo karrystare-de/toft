@@ -293,10 +293,12 @@ def test_what_a_level_was_asked_before_it_was_archived_is_still_answered(start):
     """Its session is let go of: not closed under a call that runs, nor under one that waits."""
     began, go = threading.Event(), threading.Event()
     state = {"status": "active"}
+    told: list[str] = []
 
     def tenants(commands, **params):
         rows = [{"name": n, "status": "active"} for n in ("personal", "acme")]
         rows[1]["status"] = state["status"]
+        told.append(state["status"])
         return {"tenants": rows}
 
     def answer(session, **params):
@@ -309,8 +311,10 @@ def test_what_a_level_was_asked_before_it_was_archived_is_still_answered(start):
         first = pool.submit(up.browser.get, f"{ACME}/runs")
         try:
             assert began.wait(START_S)
+            before = len(told)
             second = pool.submit(up.browser.get, f"{ACME}/runs")
-            assert until(lambda: len(up.console.answering) == 2)  # it waits for its turn
+            # it was told that the tenant is active, and waits for its turn
+            assert until(lambda: len(told) > before)
             state["status"] = "archived"
             assert up.browser.get("/api/start").status == 200
             assert [s.closed for s in up.opened] == [False]

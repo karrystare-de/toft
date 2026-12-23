@@ -1,18 +1,21 @@
 // The editor itself (`editor.ts`): what it leaves out for a text that would make each letter wait.
+import { Text } from '@codemirror/state'
 import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, keymap } from '@codemirror/view'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
+import { sectionAt } from '../src/editor/sections'
 
 let editor: Editor | undefined
 let typed = 0
+const followed: (string | null)[] = []
 function opened(text: string, readOnly = false): EditorView {
   typed = 0
   const box = document.body.appendChild(document.createElement('div'))
-  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 } })
+  editor = openEditor({ box, text, name: 'Text of Plan', readOnly, typed: () => { typed += 1 }, follow: (target) => followed.push(target) })
   return EditorView.findFromDOM(box.shadowRoot?.querySelector('.cm-content') as HTMLElement) as EditorView
 }
-afterEach(() => { editor?.close(); document.body.replaceChildren() })
+afterEach(() => { editor?.close(); document.body.replaceChildren(); followed.length = 0 })
 
 it('changes no letter of a text that is read-only, whatever key is pressed', () => {
   const text = 'one two\n  three\ntwo\n'
@@ -37,6 +40,67 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
     }
   }
 }, 20_000) // each of 100 keys has an editor of its own
+
+describe('the [[links]] of a text', () => {
+  const marks = (view: EditorView) => [...view.contentDOM.querySelectorAll('.cm-mention')].map((one) => one.textContent)
+  const ENTER = { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }
+  it('show as links, but for those Markdown shows as they are typed', () => {
+    const view = opened('a [[One]] and ![[Two#x|y]] [[T\\]hree]] `[[code]]` \\[[no]]\n[[]] [[[Four]] [[a [[Five]]\n\n```\n[[block]]\n```\n')
+    expect(marks(view)).toEqual(['[[One]]', '[[Two#x|y]]', '[[T\\]hree]]', '[[Four]]', '[[Five]]'])
+    view.dispatch({ changes: { from: 0, insert: '[[Six]] ' } })
+    expect(marks(view)[0]).toBe('[[Six]]')
+  })
+  it.each([[0, null], [2, 'One'], [5, 'One'], [9, 'One'], [10, null]])('Ctrl+Enter with the cursor at %i follows %s', (at, target) => {
+    const view = opened('a [[One]] b', true) // of one that is read-only too
+    view.dispatch({ selection: { anchor: at } })
+    const enter = new KeyboardEvent('keydown', ENTER)
+    view.contentDOM.dispatchEvent(enter)
+    expect([followed, typed, enter.defaultPrevented]).toEqual([[target], 0, true])
+  })
+  it('a click with Ctrl follows one, and leaves the cursor; a plain click does not', () => {
+    const view = opened('a [[One]] b')
+    const link = view.contentDOM.querySelector('.cm-mention') as HTMLElement
+    for (const ctrlKey of [false, true]) {
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey }))
+    }
+    expect([followed, view.state.selection.main.head]).toEqual([['One'], 0])
+  })
+  it('are found in no time, whatever the text is', () => {
+    const view = opened(`${'[[a'.repeat(300_000)}\n${'[[x]] '.repeat(50_000)}\n${'\\'.repeat(500_000)}`)
+    const began = performance.now()
+    for (const at of [0, 450_000, 1_000_000, view.state.doc.length]) {
+      view.dispatch({ selection: { anchor: at } })
+      view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', ENTER))
+    }
+    expect(followed[2]).toBe('x')
+    expect(performance.now() - began).toBeLessThan(1000)
+  })
+})
+
+describe('a section of a text', () => {
+  const at = (text: string, heading: string) => {
+    const place = sectionAt(Text.of(text.split('\n')), heading)
+    return place === null ? null : text.slice(place).split('\n')[0]
+  }
+  it.each([
+    ['# One\n\n## Two words ##', 'two  WORDS', '## Two words ##'],
+    ['x\n\nUnder\n===\n', 'Under', 'Under'],
+    ['## `code` and *more*', 'code and more', '## `code` and *more*'],
+    ['```\n# One\n```\n# One more\n# One', 'One', '# One'],
+    ['~~~\n```\n# One\n~~~\n### One', 'One', '### One'],
+    ['#One\n    # One', 'One', null],
+    ['# One', 'Two', null],
+    ['# One', '#', null],
+    ['# Cafe\u0301', 'Caf\u00e9', '# Cafe\u0301'],
+  ])('%j has %j at %j', (text, heading, line) => {
+    expect(at(text, heading)).toBe(line)
+  })
+  it('is found in a long text in no time', () => {
+    const began = performance.now()
+    expect(at(`${'# \t '.repeat(1_000_000)}\n${'# x\n'.repeat(200_000)}# Last`, 'last')).toBe('# Last')
+    expect(performance.now() - began).toBeLessThan(2000)
+  })
+})
 
 it.each([['find', openSearchPanel], ['go to a line', gotoLine]])('lets the browser keep nothing that is typed to %s', (_what, open) => {
   const view = opened('one two')

@@ -103,8 +103,7 @@ NEEDS_NO_QUESTION = {
 }
 NEEDS_NO_QUESTION |= dict.fromkeys(
     [
-        "dataset.check", "dataset.history", "dataset.reconcile", "dataset.show", "dataset.stats",
-        "dataset.tables", "db.list", "db.probe", "db.show", "files.show", "httpapi.probe",
+        "dataset.check", "dataset.reconcile", "dataset.stats", "db.list", "db.probe", "db.show", "files.show", "httpapi.probe",
         "lookups.get", "lookups.list", "lookups.search", "mail.list", "mail.probe",
         "notebook.doctor", "notebook.list", "runtimes.doctor",
         "runtimes.list", "runtimes.plugins",
