@@ -12,14 +12,13 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from toft.console.screens.base import Action, Asked, Report, Route
+from toft.console.screens.base import MOST, Action, Asked, Report, Route, limit_of
 from toft.console.screens.commands import ONCE_MAX, begun
 from toft.console.screens.fields import invalid
 from toft.core.diff import text_diff
 from toft.core.personal import PREFIX
 from toft.core.sql_text import bind_names
 
-MOST = 1000  # queries in one answer
 REVISIONS = 200  # revisions a query's page lists
 SIZES = (50, 200, 500)  # rows at a time
 PRODUCTION = "prod"  # the environment whose profiles are asked about first
@@ -32,7 +31,7 @@ FETCHES = ("query.fetch_many", "query.fetch_one", "query.fetch_all")
 def queries(asked: Asked) -> Report:
     """The first `limit` queries by name, or the best that hold every word of `text`; of those
     that have the tag `tag`, when it is given; and how many have each tag."""
-    limit = _limit(asked)
+    limit = limit_of(asked)
     text = str(asked.given.get("text", "")).strip()
     every = asked.read("query.list", wide=True)["queries"]
     found = every
@@ -51,11 +50,6 @@ def queries(asked: Asked) -> Report:
         "personal": personal,
         "tags": [{"tag": name, "queries": n} for name, n in sorted(tags.items())],
     }
-
-
-def _limit(asked: Asked) -> int:
-    given = str(asked.given.get("limit", ""))
-    return min(int(given), MOST) if given.isascii() and given.isdecimal() and int(given) else 100
 
 
 def _last_runs(asked: Asked) -> dict[str, Report]:

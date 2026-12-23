@@ -1,0 +1,48 @@
+// The changes a page makes of documents: each a run of its own, one at a time, with a notice. What
+// takes one back is another operation of `docs` (`docs.restore` after `docs.delete`).
+import { inLevel, post } from '../../api'
+import { useOneAtATime } from '../../changes'
+import { attempt, changed, tell } from '../../notices'
+
+/** An operation of `docs` on one document, by the end of its address, and what it is given. */
+export type Step = [what: string, given?: object]
+interface Told {
+  text: string
+  /** What takes it back, when something does. */
+  back?: Step
+  /** Whether it changed nothing. */
+  same?: boolean
+}
+interface How {
+  /** Done before it: have what was typed kept, say. */
+  first?: () => Promise<unknown>
+  /** Whether it can give the document another text, and so can its Undo. */
+  rewrites?: boolean
+}
+type Within = <T>(make: () => Promise<T>) => Promise<T>
+
+/** `then` shows what there is after each change; `rewriting` has those in it that rewrite. */
+export function useDocumentChanges(level: () => string, then: () => Promise<unknown>, rewriting: Within = (make) => make()) {
+  const { alone, making } = useOneAtATime()
+  /** Do one of the document `id`; `said` tells what was done, from its answer. True when it was done. */
+  const change = async <T>(id: string, [what, given]: Step, said: (answer: T) => Told, { first, rewrites }: How = {}): Promise<boolean> => {
+    const there = level() // where it was made, wherever the reader is by the time of an undo
+    const one = ([path, body]: Step) => post<T>(inLevel(there, 'documents', id, path), body)
+    const within: Within = rewrites ? rewriting : (make) => make()
+    return await alone(() => within(async () => {
+      let answer: T | undefined
+      const done = await attempt(async () => {
+        await first?.()
+        return (answer = await one([what, given]))
+      })
+      if (done) {
+        const { text, back, same } = said(answer as T)
+        if (same) tell(text)
+        else changed(text, back && (() => within(() => one(back).finally(then))))
+      }
+      await then()
+      return done
+    })) ?? false
+  }
+  return { change, making }
+}

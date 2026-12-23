@@ -5,15 +5,17 @@ would change are refused (Python reads ``ｔｒｉｍ`` as ``trim``), each varia
 noted and dropped (``:since`` reads as the name ``since`` at a place noted as a variable's),
 and the tree ``ast`` makes of it (``mode="eval"``) is checked node by node. Only these nodes
 are accepted: a literal (text, a number, ``None``, or a negative number), a name (a column),
-a variable, a call to one of ``FUNCTIONS`` (positional arguments only), a comparison
-(``== != < <= > >=``, one per pair of operands, and ``in`` / ``not in`` a tuple, a list or a
-list variable), and ``and``, ``or`` and ``not``. Nothing is evaluated: there is no ``eval``,
-no attribute access, no subscripts and no arithmetic. A valid expression compiles to DuckDB
-SQL (``to_sql``); every call in it is written from its ``FUNCTIONS`` entry, never from the
-text a person wrote. A variable's value is never in the SQL: a scalar is the DuckDB parameter
-``$name``, and a list is a subquery over its Parquet file, whose path is ``$name``. ``parse``
-reads the syntax only; column and variable names are matched to the caller's when the
-expression compiles.
+a variable, a call to one of ``FUNCTIONS`` (positional arguments only), a calculation
+(``+ - * /`` and ``-x``), a comparison (``== != < <= > >=``, one per pair of operands, and
+``in`` / ``not in`` a tuple, a list or a list variable), and ``and``, ``or`` and ``not``.
+Nothing is evaluated: there is no ``eval``, no attribute access and no subscripts. A valid
+expression compiles to DuckDB SQL (``to_sql``); every call in it is written from its
+``FUNCTIONS`` entry, never from the text a person wrote. A calculation that divides by zero or
+overflows fails the query with toft's own words (``Compiled.raises``), where DuckDB would give
+an infinite number or its own words with the values. A variable's value is never in the SQL:
+a scalar is the DuckDB parameter ``$name``, and a list is a subquery over its Parquet file,
+whose path is ``$name``. ``parse`` reads the syntax only; column and variable names are matched
+to the caller's when the expression compiles.
 
 Where the caller reads lookups (``lookups=True``: a pipeline's steps), ``lookup('vat_rate')`` is
 the value of the lookup of that name. The name is a text literal, so an expression says before
@@ -34,11 +36,12 @@ import tokenize
 import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 from typing import TypeGuard
 
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.sql import ident, literal
+from toft.core.sql import NUMBER_OVERFLOW, RaisedError, ident, literal
 
 EXPRESSION_INVALID = "EXPRESSION_INVALID"
 
@@ -63,7 +66,17 @@ CAST_TYPE = re.compile(
     r"varchar|integer|bigint|double|boolean|date|timestamp"
     r"|decimal\((?P<width>[0-9]{1,2}), ?(?P<scale>[0-9]{1,2})\)"
 )
-_WIDEST_DECIMAL = 38  # DuckDB's
+_WIDEST_DECIMAL = 38  # DuckDB's, in digits
+CAST_TYPES = (
+    "Types: varchar, integer, bigint, double, boolean, date, timestamp, "
+    f"decimal(p,s) with p from 1 to {_WIDEST_DECIMAL} and s from 0 to p."
+)
+
+
+def cast_type(text: str) -> str | None:
+    """The type `text` names as DuckDB writes it, None when a cast makes no such type."""
+    found = CAST_TYPE.fullmatch(text.lower())
+    return text.upper() if found is not None and _decimal_fits(found) else None
 
 
 def _text(node: ast.expr) -> str | None:
@@ -127,18 +140,15 @@ class _Group:
 
 @dataclass(frozen=True)
 class _CastType:
-    """A type from `CAST_TYPE`, in any case, written in upper case."""
+    """A type a cast makes (`cast_type`)."""
 
     def word(self, function: str, node: ast.expr) -> str:
-        text = _text(node) or ""
-        found = CAST_TYPE.fullmatch(text.lower())
-        if found is None or not _decimal_fits(found):
+        made = cast_type(_text(node) or "")
+        if made is None:
             raise ExpressionError(
-                f"{function}: the type must be a literal such as 'decimal(12,2)'",
-                "Types: varchar, integer, bigint, double, boolean, date, timestamp, "
-                f"decimal(p,s) with p from 1 to {_WIDEST_DECIMAL} and s from 0 to p.",
+                f"{function}: the type must be a literal such as 'decimal(12,2)'", CAST_TYPES
             )
-        return text.upper()
+        return made
 
     def sql(self, word: str) -> str:
         return literal(word)
@@ -260,6 +270,7 @@ VARIABLE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 # where an operand starts, so that a `:` there is a variable's, not Python's own
 _OPERAND_AFTER = frozenset(
     {"(", "[", ",", "==", "!=", "<", "<=", ">", ">=", "in", "not", "and", "or"}
+    | {"+", "-", "*", "/"}
 )
 
 
@@ -278,13 +289,14 @@ class Compiled:
     each once) to its value as `$name`, and each name in `lists` (the same, for list
     variables) to its Parquet file's path as `$name`, whose one column is `v`. A list is read
     as `(SELECT "_list"."v" FROM read_parquet($name) AS "_list")`: the SQL around it names no
-    table `_list`. `lookups` are the lookups it reads, each to bind as
-    `lookup_parameter(name)`."""
+    table `_list`. `lookups` are the lookups it reads, each to bind as `lookup_parameter(name)`.
+    `raises` holds the errors the SQL may raise itself, for `sql_error` to know them again."""
 
     sql: str
     scalars: tuple[str, ...] = ()
     lists: tuple[str, ...] = ()
     lookups: tuple[str, ...] = ()
+    raises: tuple[RaisedError, ...] = ()
 
     @property
     def values(self) -> tuple[str, ...]:
@@ -349,9 +361,18 @@ def _lookup_name(node: ast.Call) -> str:
 _OPS = {
     ast.Eq: "=", ast.NotEq: "<>", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=",
 }  # fmt: skip
+_ARITHMETIC = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
+# every other operator Python reads, as it is written
+_NO_OPERATORS = {
+    ast.Mod: "%", ast.FloorDiv: "//", ast.Pow: "**", ast.MatMult: "@", ast.BitOr: "|",
+    ast.BitAnd: "&", ast.BitXor: "^", ast.LShift: "<<", ast.RShift: ">>", ast.Invert: "~",
+    ast.UAdd: "+ before a value",
+}  # fmt: skip
 _SHAPE_HINT = (
-    "An expression is a column name, a literal, a :variable, a call such as trim(name), or "
-    "a comparison joined by and, or, not; the calls are " + ", ".join(FUNCTIONS) + "."
+    "An expression is a column name, a literal, a :variable, a call such as trim(name), a "
+    "calculation with + - * /, or a comparison joined by and, or, not; the calls are "
+    + ", ".join(FUNCTIONS)
+    + "."
 )
 _VARIABLE_HINT = "A variable is : and a name of a-z, 0-9 and _ that starts with a letter: :since."
 # SQL's words a person may write in upper case: the language's, like Python's, are lower case
@@ -380,11 +401,13 @@ def _too_deep() -> ExpressionError:
 
 
 @_not_too_deep
-def parse(expr: str, *, lookups: bool = False) -> Expression:
+def parse(expr: str, *, lookups: bool = False, stored: bool = False) -> Expression:
     """`expr` read, refused unless its syntax is the language's. Column and variable names
     are matched later (`to_sql`). `lookups`: whether it may name lookups, for a caller that
-    reads them (`Expression.lookups`)."""
-    expression = _read(expr)
+    reads them (`Expression.lookups`). `stored`: it was let through before, by this toft or an
+    older one, and means what it meant then: a number with more digits than Python keeps of it,
+    which is refused in new text, is read as it always was."""
+    expression = _read(expr, stored)
     _Reader(expression, lookups).accept(expression.tree)
     return expression
 
@@ -396,17 +419,19 @@ def to_sql(
     *,
     variables: Mapping[str, VariableKind] = {},
     lookups: bool = False,
+    place: str = "",
 ) -> Compiled:
     """`expr`, a text or what `parse` gave for one, as DuckDB SQL over `columns`, with
     `variables` (name -> kind; its text, `scalar` or `list`, is taken too) as parameters, and
     the lookups a text may name when the caller reads them (`lookups`). Their values are never
-    given here: they are bound when the SQL runs (`Compiled`)."""
+    given here: they are bound when the SQL runs (`Compiled`). `place` is where the expression
+    stands, for the errors its SQL raises; messages keep it."""
     kinds = _kinds(variables)
     expression = expr if isinstance(expr, Expression) else parse(expr, lookups=lookups)
-    return _Compiler(expression, frozenset(columns), kinds).compiled()
+    return _Compiler(expression, frozenset(columns), kinds, place).compiled()
 
 
-def _read(expr: object) -> Expression:
+def _read(expr: object, stored: bool) -> Expression:
     if not isinstance(expr, str) or not expr.strip():
         raise ExpressionError("the expression must be non-empty text", _SHAPE_HINT)
     # Python reads \r\n and \r as \n in source; the marks count lines as it does
@@ -414,6 +439,8 @@ def _read(expr: object) -> Expression:
     tokens = _tokens(text)
     source, marks = _mark_variables(text, tokens)
     _refuse_look_alikes(tokens)
+    if not stored:
+        _refuse_lost_digits(tokens)
     try:
         tree = ast.parse(source, mode="eval").body
     except SyntaxError as exc:
@@ -459,6 +486,30 @@ def _refuse_look_alikes(tokens: list[tokenize.TokenInfo]) -> None:
                 "Write names in plain letters: Python reads a look-alike letter as another one "
                 "(a fullwidth ｔｒｉｍ is trim), so it could name another column or call.",
             )
+
+
+def _refuse_lost_digits(tokens: list[tokenize.TokenInfo]) -> None:
+    """Refuse a number with more digits than Python keeps of it: it reads
+    `0.12345678901234567890` as another number, without a word."""
+    for tok in tokens:
+        if tok.type != tokenize.NUMBER or tok.string[-1] in "jJ":
+            continue
+        try:
+            value = ast.literal_eval(tok.string)
+        except (SyntaxError, ValueError):  # what Python's parser says of it is said next
+            continue
+        if isinstance(value, int):
+            if abs(value) >= 10**_WIDEST_DECIMAL:
+                raise _too_many_digits(f"more than {_WIDEST_DECIMAL} digits")
+        elif math.isfinite(value) and Decimal(tok.string) != Decimal(repr(value)):
+            raise _too_many_digits("more digits than a number written so keeps")
+
+
+def _too_many_digits(what: str) -> ExpressionError:
+    return ExpressionError(
+        f"a number in the expression has {what}",
+        "Write it as text and cast it: cast('0.10', 'decimal(38,20)') keeps every digit.",
+    )
 
 
 def _mark_variables(
@@ -517,14 +568,10 @@ class _Reader:
     def accept(self, node: ast.AST) -> None:
         if isinstance(node, ast.Constant):
             _accept_constant(node)
-        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-            if not (
-                isinstance(node.operand, ast.Constant) and type(node.operand.value) in (int, float)
-            ):
-                raise ExpressionError("'-' is only allowed before a number", _SHAPE_HINT)
-            _finite(node.operand.value)
         elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             self.accept(node.operand)
+        elif isinstance(node, ast.BinOp | ast.UnaryOp):
+            self.calculation(node)
         elif isinstance(node, ast.BoolOp):
             for value in node.values:
                 self.accept(value)
@@ -543,6 +590,32 @@ class _Reader:
             raise ExpressionError(
                 f"{type(node).__name__} is not allowed in the expression", _SHAPE_HINT
             )
+
+    def calculation(self, node: ast.BinOp | ast.UnaryOp) -> None:
+        if type(node.op) in _NO_OPERATORS:
+            raise ExpressionError(
+                f"the operator {_NO_OPERATORS[type(node.op)]} is not in the language",
+                "The operators are + - * /. Write floor(a / b) for a whole division and "
+                "power(a, b) for a power; a remainder takes SQL.",
+            )
+        operands = [node.left, node.right] if isinstance(node, ast.BinOp) else [node.operand]
+        for operand in operands:
+            if _text(operand) is not None:
+                raise ExpressionError(
+                    "a calculation takes numbers and dates, and no text",
+                    "Join text with concat(a, b), and cast a number or a date that is text: "
+                    "cast(amount, 'double').",
+                )
+            if isinstance(operand, ast.Compare | ast.BoolOp) or (
+                isinstance(operand, ast.UnaryOp) and isinstance(operand.op, ast.Not)
+            ):
+                raise ExpressionError(
+                    "a calculation takes numbers and dates, and no condition",
+                    "Write what it counts as: case(amount > 0, 1, 0).",
+                )
+            self.accept(operand)
+        if isinstance(node.op, ast.Div) and _is_zero(operands[-1]):
+            raise ExpressionError("the expression divides by 0", _DIVIDE_SAFELY)
 
     def compare(self, node: ast.Compare) -> None:
         if len(node.ops) != 1 or type(node.ops[0]) not in (*_OPS, ast.In, ast.NotIn):
@@ -610,6 +683,17 @@ def _finite(value: object) -> None:
         )
 
 
+def _is_number(node: ast.AST) -> bool:
+    """Whether `node` is a number as a person writes one: `-2.5` too."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        node = node.operand
+    return isinstance(node, ast.Constant) and type(node.value) in (int, float)
+
+
+def _is_zero(node: ast.expr) -> bool:
+    return _is_number(node) and float(ast.literal_eval(node)) == 0
+
+
 def _plain_name(name: str) -> None:
     # a variable's name starts with a letter, so a dunder is always a column's or a call's
     if name.startswith("__") and name.endswith("__"):
@@ -666,33 +750,68 @@ def _kinds(variables: Mapping[str, VariableKind]) -> dict[str, VariableKind]:
     return kinds
 
 
+_DIVIDE_SAFELY = (
+    "Write safe_divide(a, b), which is null where b is 0, or say what it is there: "
+    "case(b != 0, a / b, 0)."
+)
+_WIDER = (
+    "Cast a side to a wider type first, such as cast(a, 'bigint') * b, 'decimal(38,2)' or 'double'."
+)
+
+
 class _Compiler:
-    """Writes one accepted expression as SQL, noting each variable it uses."""
+    """Writes one accepted expression as SQL, noting each variable it uses and each error it may
+    raise."""
 
     def __init__(
-        self, expression: Expression, columns: frozenset[str], kinds: Mapping[str, VariableKind]
+        self,
+        expression: Expression,
+        columns: frozenset[str],
+        kinds: Mapping[str, VariableKind],
+        place: str,
     ) -> None:
         self.expression, self.columns, self.kinds = expression, columns, kinds
         self.used: dict[str, None] = {}  # in the order first used: dicts keep it
         self.lookups: dict[str, None] = {}
+        self.raises: dict[RaisedError, None] = {}
+        at = f"{place}: " if place else ""
+        self.by_zero = RaisedError("DIVISION_BY_ZERO", f"{at}a division by zero", _DIVIDE_SAFELY)
+        self.overflow = RaisedError(
+            NUMBER_OVERFLOW, f"{at}a result is too large for its type", _WIDER
+        )
+        self.of_lists = RaisedError(
+            EXPRESSION_INVALID,
+            f"{at}a calculation adds lists",
+            "Write concat(a, b) to join two lists.",
+        )
+        # what a calculation holds is under a name no column has: DuckDB would read the column's
+        self.held = "_held"
+        lower = {column.lower() for column in columns}
+        while self.held in lower:
+            self.held += "_"
+
+    def error(self, raised: RaisedError) -> str:
+        self.raises.setdefault(raised)
+        return raised.sql
 
     def compiled(self) -> Compiled:
         text = self.sql(self.expression.tree)
         scalars = tuple(n for n in self.used if self.kinds[n] is VariableKind.SCALAR)
         lists = tuple(n for n in self.used if self.kinds[n] is VariableKind.LIST)
-        return Compiled(text, scalars, lists, tuple(self.lookups))
+        return Compiled(text, scalars, lists, tuple(self.lookups), tuple(self.raises))
 
     def sql(self, node: ast.expr) -> str:
         if isinstance(node, ast.Constant):
             if node.value is None:
                 return "NULL"
-            if isinstance(node.value, str):
-                return literal(node.value)
-            return repr(node.value)
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-            return "-" + self.sql(node.operand)  # a number: the reader took nothing else
-        if isinstance(node, ast.UnaryOp):  # not
+            # a number as Python writes it: DuckDB takes 0.1 as a DECIMAL and 1e-05 as a DOUBLE
+            return literal(node.value) if isinstance(node.value, str) else repr(node.value)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return f"(NOT {self.sql(node.operand)})"
+        if _is_number(node):
+            return "-" + self.sql(node.operand)
+        if isinstance(node, ast.BinOp | ast.UnaryOp):
+            return _Calculation(self).sql(node)
         if isinstance(node, ast.BoolOp):
             glue = " AND " if isinstance(node.op, ast.And) else " OR "
             return "(" + glue.join(self.sql(v) for v in node.values) + ")"
@@ -776,6 +895,85 @@ class _Compiler:
         if callable(function.sql):
             return function.sql(args, word)
         return f"{function.sql or name}({', '.join(args)})"
+
+
+class _Calculation:
+    """A calculation of `+ - * /` and `-x`, from its outermost operator in to the columns, the
+    numbers, the variables and the calls it is made of (its operands).
+
+    DuckDB's own rules make each step's type and value, but for two: a division by zero gives an
+    infinite number or NaN there, and so does a DOUBLE that overflows, while a whole number, a
+    decimal or a date that does fails with the values in DuckDB's words. Here each is an error
+    of toft's (`Compiled.raises`), and a null operand gives null whatever the others are. What
+    was infinite or NaN before stays so: a DOUBLE that is one has overflowed only when all
+    operands are none. `+` joins two lists there, and is refused.
+
+    The tests stand round the whole calculation, not round each operator, as an overflow inside
+    shows in the result: all but in a divisor, since a number divided by infinity is 0. So a
+    calculation that is a divisor is an operand, tested by itself. Operands that are more than a
+    name are worked out first, in a list of one that a lambda takes: the tests name each of them
+    again, and SQL that repeated their text would double with each call round another."""
+
+    def __init__(self, compiler: _Compiler) -> None:
+        self.compiler = compiler
+        self.operands: dict[str, None] = {}  # but the numbers, in the order written
+        self.divisors: dict[str, None] = {}
+        self.held: list[str] = []
+        self.adds = False
+
+    def sql(self, node: ast.BinOp | ast.UnaryOp) -> str:
+        made = f"TRY({self.write(node)})"  # null, where DuckDB would fail
+        whens = []
+        if self.adds:
+            joined = self.compiler.error(self.compiler.of_lists)
+            whens.append(f"WHEN typeof({made}) LIKE '%]' THEN {joined}")
+        if self.operands:
+            empty = " OR ".join(f"{operand} IS NULL" for operand in self.operands)
+            whens.append(f"WHEN {made} IS NULL AND ({empty}) THEN NULL")
+        if self.divisors:
+            zero = " OR ".join(f"{divisor} = 0" for divisor in self.divisors)
+            whens.append(f"WHEN {zero} THEN {self.compiler.error(self.compiler.by_zero)}")
+        finite = "".join(f" AND {_finite_sql(operand)}" for operand in self.operands)
+        overflow = self.compiler.error(self.compiler.overflow)
+        whens.append(f"WHEN {made} IS NULL OR (NOT {_finite_sql(made)}{finite}) THEN {overflow}")
+        case = f"(CASE {' '.join(whens)} ELSE {made} END)"
+        if not self.held:
+            return case
+        held = ", ".join(f"'a{n}': {text}" for n, text in enumerate(self.held))
+        return f"list_transform([{{{held}}}], lambda {self.compiler.held}: {case})[1]"
+
+    def write(self, node: ast.expr) -> str:
+        if _is_number(node):
+            return self.compiler.sql(node)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return f"(- {self.write(node.operand)})"  # the space: `--` begins a comment
+        if isinstance(node, ast.BinOp):
+            self.adds |= isinstance(node.op, ast.Add)
+            left = self.write(node.left)
+            over = isinstance(node.op, ast.Div)
+            right = self.divisor(node.right) if over else self.write(node.right)
+            return f"({left} {_ARITHMETIC[type(node.op)]} {right})"
+        return self.operand(node)
+
+    def divisor(self, node: ast.expr) -> str:
+        if _is_number(node):  # and not 0, which the reader refuses
+            return self.compiler.sql(node)
+        text = self.operand(node)
+        self.divisors.setdefault(text)
+        return text
+
+    def operand(self, node: ast.expr) -> str:
+        text = self.compiler.sql(node)
+        if not isinstance(node, ast.Name | ast.Constant):
+            self.held.append(text)
+            text = f"{self.compiler.held}.a{len(self.held) - 1}"
+        self.operands.setdefault(text)
+        return text
+
+
+def _finite_sql(value: str) -> str:
+    """Whether `value` is no infinity and no NaN: true for a type that has none, such as a date."""
+    return f"coalesce(isfinite(TRY_CAST({value} AS DOUBLE)), true)"
 
 
 def _is_none(node: ast.AST) -> bool:

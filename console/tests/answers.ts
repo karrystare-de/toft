@@ -4,10 +4,11 @@
 import type { Changed } from '../src/changes'
 import type { Counts } from '../src/counts'
 import type { ArtifactCount, ArtifactPage, Found, Hits, Saved, Words } from '../src/screens/artifacts/shapes'
+import type { Aside, Diff, Document, Drafted, Found as Documents, Saved as Kept, Versions, Words as DocumentWords } from '../src/screens/documents/shapes'
 import type { Command, Log, Preset, PresetLine, Run, RunPage, Saved as Saved_, Session } from '../src/screens/runs/shapes'
 import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
-import type { BegunRows, Diff, Library, QueryAnswer, Told } from '../src/screens/queries/shapes'
+import type { BegunRows, Diff as SqlDiff, Library, QueryAnswer, Told } from '../src/screens/queries/shapes'
 import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
@@ -41,6 +42,24 @@ interface Real {
   presets: { presets: PresetLine[] } & Warned
   preset: Preset & Warned
   saved: Saved_ & Warned
+  documents: {
+    made: { id: string; title: string }
+    saved: Kept
+    drafted: Drafted
+    aside: Aside
+    fielded: { fields: Record<string, string> }
+    kinded: { was: string; edit: number }
+    deleted: { restore_by: string }
+    words: DocumentWords & Warned
+    list: Documents & Warned
+    trash: Documents & Warned
+    document: Document & Warned
+    same: Document & Warned
+    trashed: Document & Warned
+    versions: Versions & Warned
+    diff: Diff & Warned
+    stale: { error: Issue }
+  }
   storage: {
     scopes: Scopes & Warned
     scope: Record<keyof typeof answers.storage.scope, OneScope & Warned>
@@ -54,8 +73,8 @@ interface Real {
     searched: Library & Warned
     query: Record<keyof typeof answers.queries.query, QueryAnswer & Warned>
     earlier: QueryAnswer & Warned
-    diff: Diff & Warned
-    compared: Diff & Warned
+    diff: SqlDiff & Warned
+    compared: SqlDiff & Warned
     saved: { rev: number; latest: number } & Warned
     conflict: { error: Issue }
     begun: BegunRows & Warned

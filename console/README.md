@@ -26,6 +26,8 @@ CI builds the page again and fails when it is not what is committed.
 | `src/shell/` | What is around every page: the navigation, the header, Ctrl+K, the tabs, the page beside, Global. |
 | `src/tabs.ts` | The pages that are open, by level: in the page's memory only. The page beside has a router of its own (`shell/SidePane.vue`), so a page asks `useRoute` and `useRouter`, never `window.location`. |
 | `src/levels.ts` | The levels there are. `pageIn(level, 'runs', id)`: every page's address (ESLint refuses one built by hand). |
+| `src/editor/` | The editor of a text, CodeMirror 6 (`openEditor`). It is larger than all the rest, so only a page that needs it asks for it (`await import`). `exact.ts`: a text in, and the same one out. `more` takes a CodeMirror extension: suggestions, a preview, dropped files. |
+| `src/screens/documents/keeper.ts` | `keepText`: what keeps a document's text as it is typed, also once its page was left. The one place that sends one. |
 | `src/components/` | The parts screens are made from. A `toft` command is a `TypedCommand`, so it works as it is typed. |
 | `src/api.ts` | `get`, `post` and `inLevel`: asking the server. `Failure`: why not, with its hint. |
 | `src/poll.ts` | `usePoll`: ask now and again while the page is open and seen. The shell shows what it could not ask, with **Try again** (`shell/NotAnswered.vue`), and the warnings of the answers (`shell/LeftOut.vue`): a page has nothing to do for either. |
@@ -157,6 +159,12 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **Text that came from the server goes through `visible()`**, in tips and titles too. A name, a
   param or a log line is another program's text. `v-html` and `innerHTML` are refused by ESLint, a
   `style="…"` by the console's Content-Security-Policy: use a class.
+- **What an editor shows is in a tree of its own** (a shadow root): there CodeMirror's styles are
+  sheets made by script, which the Content-Security-Policy allows, so it stays as strict as it is.
+  `src/style.css` doesn't reach in: `src/editor/look.ts` does, with the page's colours by name. A
+  key the editor takes is not the page's too (`defaultPrevented`), and `Tab` always leaves it.
+- **A text that is being typed is never replaced, nor dropped, without a word**: ask the keeper
+  (`flush`) before a change that is about the text, and have it show another one (`seen`).
 - **A call's params are typed in a `RunForm`** (`screens/search/`), on an operation's page, a preset's,
   and over the page (`in-box`) for a run again. There is no second one. What a call is made again
   with comes from the server beside the form (`values`, `again`), and only what was changed or given

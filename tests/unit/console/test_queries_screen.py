@@ -70,7 +70,7 @@ def test_the_library_gives_a_part_and_says_how_many_there_are(start):
                "runs.latest": {"latest": []}}  # fmt: skip
     up = start(answers)
     said = up.browser.get(ACME + "queries").json()
-    assert (len(said["queries"]), said["found"]) == (100, 300)
+    assert (len(said["queries"]), said["found"]) == (50, 300)
     assert len(up.browser.get(ACME + "queries?limit=200").json()["queries"]) == 200
 
 

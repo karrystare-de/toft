@@ -26,11 +26,10 @@ from functools import partial
 from typing import Any, Protocol, Self
 
 from toft.core.errors import did_you_mean, with_names
-from toft_pipeline._common import is_name, refused
+from toft_pipeline._common import bad_args, is_name, refused
 from toft_pipeline.calls import (
     Holds,
     WorksOn,
-    bad_call,
     hinted,
     holds_inputs,
     in_words,
@@ -131,7 +130,7 @@ class Pipeline:
             )
             for place, step in enumerate(_listed(steps), 1):
                 if not isinstance(step, Step):
-                    raise bad_call(
+                    raise bad_args(
                         f"`steps`: number {place} is {in_words(step)}, and no step",
                         "Make a step as toft.pipeline.filter('amount > 0') does: without a table.",
                     )
@@ -216,7 +215,7 @@ class Pipeline:
             return Handle(self, id)
         what = f"no step `{id}`" if isinstance(id, str) and is_name(id) else "no such step"
         with hinted():
-            raise bad_call(
+            raise bad_args(
                 f"the pipeline has {what}",
                 with_names("", str(id), ids, "Its steps") or "It has no steps yet.",
             )
@@ -251,12 +250,12 @@ class Pipeline:
 
     def _id_of(self, place: int, given: Any, usage: str) -> str:
         if not isinstance(given, Handle):
-            raise bad_call(
+            raise bad_args(
                 f"input {place} is {in_words(given)}, and a step takes handles",
                 _way_to_a_handle(given, usage),
             )
         if given.pipeline is not self:
-            raise bad_call(
+            raise bad_args(
                 f"input {place} is a handle of another pipeline (`{given.pipeline.name}`)",
                 "Add the step it stands for to this pipeline, and give that one's handle.",
             )
@@ -321,7 +320,7 @@ class Pipeline:
         a lake that holds less strict ones."""
         with hinted():
             if allow_classification is not None and _ALLOW in self.vars:
-                raise bad_call(
+                raise bad_args(
                     f"`{_ALLOW}` is a variable of this pipeline, and a permission of a run too",
                     f"Say which: toft.pipeline.run(name={self.name!r}, "
                     f"vars={{'{_ALLOW}': ...}}) gives the variable a value.",
@@ -329,7 +328,7 @@ class Pipeline:
             self._refuse_other_than_variables(vars)
             if self._draft:
                 what = "was never saved" if self._saved is None else "has unsaved changes"
-                raise bad_call(
+                raise bad_args(
                     f"the pipeline {what}, and only a saved one runs",
                     "Save it first: p.save(). To try it as it is: p.dry_run().",
                 )
@@ -347,7 +346,7 @@ class Pipeline:
                 hint = f"{did_you_mean(name, known)} {hint}".lstrip()
             hint = _NO_VARIABLES.get(name, hint)
             shown = f"`{name}`" if is_name(name.lower()) else "a name given"
-            raise bad_call(f"{shown} is no variable of the pipeline", hint)
+            raise bad_args(f"{shown} is no variable of the pipeline", hint)
 
     def _what_runs(self) -> dict[str, Any]:
         if self._saved is None or self._draft:
@@ -457,7 +456,7 @@ def _whose_rows(op: Op, on: WorksOn) -> str:
 def _variables(given: Any) -> dict[str, Any]:
     """The `vars` a caller gives, as the document takes them; None is none."""
     if given is not None and not isinstance(given, Mapping):
-        raise bad_call(
+        raise bad_args(
             f"`vars` is {in_words(given)}, and no dict",
             "Give each variable its value, or None for one that is given when the pipeline runs: "
             "vars={'since': None}.",
@@ -467,7 +466,7 @@ def _variables(given: Any) -> dict[str, Any]:
 
 def _listed(steps: Any) -> Iterable[Any]:
     if isinstance(steps, str | Mapping) or not isinstance(steps, Iterable):
-        raise bad_call(
+        raise bad_args(
             f"`steps` is {in_words(steps)}, and no list",
             "Put the steps in one: Pipeline(name, [step]).",
         )

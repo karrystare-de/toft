@@ -1,0 +1,238 @@
+"""Screens 9 and 10: the Knowledge home, a level's documents and their trash, and a document's
+page, which reads and writes one.
+
+A document's text comes from its own answer (`docs.show`), exactly as it is kept, and goes back in
+a request that may be as large as the longest text `docs` takes.
+
+No text that was typed is given up for another. One that `docs` refuses, since another came before
+it (DRAFT_STALE), is kept `aside`: a version of its own, under the text the document has. A page
+that closes gets no answer it could show, so what it leaves (`left`) is put there at once, or as
+soon as it can be."""
+
+from __future__ import annotations
+
+import zlib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from toft.console.screens.base import Action, Asked, Report, Route, limit_of, limited
+from toft.contracts import Issue
+from toft.core.errors import ErrorCategory, HandlerError
+
+TEXT_MAX = 10_000_000  # bytes of UTF-8 a document holds (`DocsConfig`)
+# of a request that carries one: JSON writes a control character, one byte, as six
+BODY = 6 * TEXT_MAX + 64 * 1024
+WRITING = ("text", "base", "writer", "number")
+ASIDE = "Kept aside"  # the name of a version whose text another one came before
+PART = "Kept aside: only what was typed last"
+
+
+def found(asked: Asked) -> Report:
+    """The first `limit` documents, and whether there are more, as the artifacts' list."""
+    limit = limit_of(asked)
+    rows = asked.read("docs.list", **{**asked.given, "limit": limit + 1})
+    if asked.given.get("status") == "trashed" and (why := asked.untidied) is not None:
+        asked.warnings.append(
+            Issue(
+                "TRASH_NOT_EMPTIED",
+                "documents whose 30 days here are over were not deleted as the console started "
+                f"({why.code}: {why.message})",
+                f"{why.hint or ''} Then delete them: toft docs gc".strip(),
+            )
+        )
+    return limited("documents", rows, limit)
+
+
+def words(asked: Asked) -> Report:
+    """The kinds there are, each with its fields, and what the page edits by."""
+    return {
+        "kinds": asked.read("docs.kinds").get("kinds", []),
+        "settings": asked.read("docs.settings"),
+    }
+
+
+def document(asked: Asked) -> Report:
+    """The document, and what of the text that was typed last there is not in it."""
+    waits, lost = asked.leaving.of(asked.level, asked.path["id"])
+    typed = "what was typed last in this document, on a page that was closed,"
+    if waits is not None:
+        asked.warnings.append(
+            Issue(
+                "LAST_TEXT_WAITS",
+                f"{typed} is not kept yet ({waits.code}: {waits.message})",
+                f"{waits.hint or ''} The console tries again until it is.".strip(),
+            )
+        )
+    if lost is not None:
+        asked.warnings.append(
+            Issue(
+                "LAST_TEXT_NOT_KEPT",
+                f"{typed} could not be kept ({lost.code}: {lost.message})",
+                "Look what is missing, and type it again: then this goes.",
+            )
+        )
+    return asked.read("docs.show", doc=asked.path["id"], **asked.given)
+
+
+def versions(asked: Asked) -> Report:
+    limit = limit_of(asked)
+    rows = asked.read("docs.versions", doc=asked.path["id"], limit=limit + 1)
+    return limited("versions", rows, limit)
+
+
+def diff(asked: Asked) -> Report:
+    return asked.read("docs.diff", doc=asked.path["id"], **asked.given)
+
+
+def new(asked: Action) -> Report:
+    return asked.do("docs.new", **asked.given)
+
+
+def draft(asked: Action) -> Report:
+    done = asked.do("docs.draft", id=asked.path["id"], **asked.given)
+    asked.leaving.seen(asked.level, asked.path["id"])
+    return done
+
+
+def aside(asked: Action) -> Report:
+    """Keep a text as a version, before the one the document has."""
+    return _aside(asked, asked.given.get("text"))
+
+
+def _aside(asked: Action, text: Any, name: str = ASIDE) -> Report:
+    kept = asked.do("docs.save", doc=asked.path["id"], text=text, name=name, aside=True)
+    mine = kept["version"]
+    return {"mine": mine, "theirs": kept.get("latest", mine), "edit": kept["edit"]}
+
+
+def left(asked: Action) -> Report:
+    """Keep what a page leaves as it closes as a version: the `text` it had, or of one too long to
+    send then, the `pieces` that make it of the text there is; without either, the draft. When
+    another text came before that, nobody can tell what the whole one was: what was typed is
+    kept alone. It may be done twice (`Route.insists`): the second adds nothing."""
+    id_, given = asked.path["id"], dict(asked.given)
+    pieces, text = given.pop("pieces", None), given.pop("text", None)
+    if pieces is not None or text is not None:
+        now = asked.read("docs.show", doc=id_)
+        if pieces is not None:
+            (text, typed), given["base"] = _whole(now["text"], pieces), now["edit"]
+            if text is None:
+                if typed:
+                    _aside(asked, typed, PART)
+                return {"kept": "part" if typed else "none"}
+        if not _drafted(asked, {**given, "text": text}):
+            _aside(asked, text)
+            return {"kept": "aside"}
+        try:
+            asked.do("docs.save", doc=id_)
+        except HandlerError:  # the text is the draft, which the next page keeps as a version
+            return {"kept": "draft"}
+        return {"kept": "latest"}
+    asked.do("docs.save", doc=id_)
+    return {"kept": "latest"}
+
+
+def _drafted(asked: Action, writing: Mapping[str, Any]) -> bool:
+    """Whether the document took the text; False when another one came before it."""
+    try:
+        return bool(asked.do("docs.draft", id=asked.path["id"], **writing)["kept"])
+    except HandlerError as exc:
+        if exc.code != "DRAFT_STALE":
+            raise
+        return False
+
+
+@dataclass(frozen=True)
+class _Piece:
+    """What a page changed of a text too long to send whole. It says which text that was by its
+    length and CRC-32, and counts as JavaScript does, in UTF-16."""
+
+    length: int
+    sum: int
+    start: int
+    end: int
+    insert: str
+
+    @classmethod
+    def read(cls, given: Mapping[str, Any]) -> _Piece:
+        numbers = [given[name] for name in ("length", "sum", "from", "to")]
+        if not all(type(number) is int for number in numbers):
+            raise TypeError
+        given["insert"].encode("utf-8")  # half of a character is no text
+        return cls(*numbers, given["insert"])
+
+    def of(self, raw: bytes) -> bool:
+        return (self.length * 2, self.sum) == (len(raw), zlib.crc32(raw))
+
+    def into(self, raw: bytes) -> str:
+        start, end = 2 * self.start, 2 * self.end
+        if not 0 <= start <= end <= len(raw):
+            raise ValueError
+        return (raw[:start] + self.insert.encode("utf-16-le") + raw[end:]).decode("utf-16-le")
+
+
+def _whole(text: str, given: Any) -> tuple[str | None, str]:
+    """The text a page had, by the first of the pieces `given` that was made from `text`; None
+    when none was. And what was typed, as the first piece has it: all since the text the page
+    last saw kept."""
+    raw = text.encode("utf-16-le")
+    try:
+        pieces = [_Piece.read(piece) for piece in given]
+        return next((one.into(raw) for one in pieces if one.of(raw)), None), pieces[0].insert
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_REQUEST",
+            "a piece of a text is not one the console can put in",
+            "Reload the page: it may be older than the console.",
+        ) from None
+
+
+def _changing(operation: str, takes: tuple[str, ...] = (), body: int = 0) -> Route:
+    """A POST that changes the document its path names, by the operation of that name."""
+
+    def answer(asked: Action) -> Report:
+        return asked.do(f"docs.{operation}", doc=asked.path["id"], **asked.given)
+
+    path = f"documents/{{id}}/{operation.removeprefix('set_')}"
+    return Route("POST", path, answer, takes=takes, body=body)
+
+
+ROUTES = (
+    Route(
+        "GET",
+        "documents",
+        found,
+        takes=("kind", "title", "tags", "stage", "status", "level", "sort", "limit"),
+    ),
+    Route("GET", "documents/words", words),
+    Route("GET", "documents/{id}", document, takes=("from_version", "unless_edit"), exact=True),
+    Route("GET", "documents/{id}/versions", versions, takes=("limit",)),
+    Route("GET", "documents/{id}/diff", diff, takes=("a", "b", "context")),
+    Route(
+        "POST",
+        "documents/new",
+        new,
+        takes=("title", "kind", "text", "tags", "description"),
+        body=BODY,
+    ),
+    Route("POST", "documents/{id}/draft", draft, takes=WRITING, body=BODY),
+    Route("POST", "documents/{id}/aside", aside, takes=("text",), body=BODY),
+    # a browser lets a closing page send no more than the console takes of any request
+    Route(
+        "POST",
+        "documents/{id}/left",
+        left,
+        takes=("pieces", *WRITING),
+        insists=("text", "pieces"),
+    ),
+    _changing("save", ("name", "from_version", *WRITING), BODY),
+    _changing("rename", ("to",)),
+    _changing("set_kind", ("kind",)),
+    _changing("set_fields", ("fields",)),
+    _changing("delete"),
+    _changing("restore", ("as_",)),
+    _changing("archive"),
+    _changing("unarchive"),
+)

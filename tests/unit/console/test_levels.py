@@ -19,7 +19,7 @@ from toft.console.pages import Pages
 from toft.console.server import Console, Limits
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import TenantContext, toft_home
-from toft.session import current_session
+from toft.session import TenantCommands, current_session
 from toft.sessions import catalog as sessions_catalog
 
 from .conftest import PAGES, START_S, FakeSession, failed
@@ -183,6 +183,21 @@ def test_requests_still_there_when_the_console_stops_are_answered(start):
     assert [op for _, op, _ in up.calls] == ["runs.list"]
 
 
+def test_a_level_that_changed_its_status_gets_another_session_and_the_old_one_is_closed(start):
+    status = {"acme": "active"}
+
+    def tenants(session, **params):
+        return {"tenants": [{"name": n, "status": s} for n, s in status.items()]}
+
+    up = start(tenants=tenants)
+    assert up.browser.get(runs("acme")).status == 200
+    status["acme"] = "archived"
+    assert up.browser.get(runs("acme")).status == 200
+    assert up.browser.get(runs("acme")).status == 200
+    assert len(up.opened) == 2 and until(lambda: up.opened[0].closed)
+    assert not up.opened[1].closed
+
+
 def test_a_session_that_does_not_open_says_why_and_is_tried_again(start):
     tried = []
 
@@ -315,3 +330,20 @@ def test_pages_come_from_a_folder_read_once(web):
     pages = Pages.read(web)
     assert pages.files["/assets/app-1.js"] == (b"export {}", "text/javascript")
     assert set(pages.files) == {"/index.html", "/assets/app-1.js"}
+
+
+def test_a_tenant_archived_while_the_console_runs_is_read_only_at_once_and_back_again(real):
+    """Its session was opened when it was not, and goes by what it found then."""
+    at = "/api/levels/acme/"
+
+    def status(change: str) -> None:
+        with TenantCommands() as commands:
+            commands.dispatch(f"tenant.{change}", name="acme").raise_for_error()
+
+    assert real.post(f"{at}documents/new", {"title": "one"}).status == 200
+    status("archive")
+    assert real.post(f"{at}documents/new", {"title": "two"}).error["code"] == "TENANT_ARCHIVED"
+    (one,) = real.get(f"{at}documents").json()["documents"]
+    assert real.get(f"{at}documents/{one['id']}").json()["read_only"] is True
+    status("unarchive")
+    assert real.post(f"{at}documents/new", {"title": "two"}).status == 200

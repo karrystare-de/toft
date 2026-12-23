@@ -60,9 +60,11 @@ export function get<T>(path: string, query: Query = {}, signal?: AbortSignal): P
   return ask<T>(asked ? `${path}?${asked}` : path, { signal })
 }
 
-/** Change something, or start a job: a recorded run of the level. */
-export function post<T>(path: string, body: object = {}): Promise<T> {
+/** Change something, or start a job: a recorded run of the level. `how` it is sent: until a
+ * signal, or so that it outlives the page. */
+export function post<T>(path: string, body: object = {}, how: Pick<RequestInit, 'signal' | 'keepalive'> = {}): Promise<T> {
   return ask<T>(path, {
+    ...how,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

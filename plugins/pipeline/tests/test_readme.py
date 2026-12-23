@@ -1,12 +1,15 @@
 """What the README shows runs as it is written: its Python, in order and in one notebook, and its
-commands."""
+commands. Its step catalogue has every op, with an example that gives what it says."""
 
 from __future__ import annotations
 
+import doctest
 import re
 import shlex
 from pathlib import Path
 from typing import Any
+
+import pyarrow as pa
 
 import toft
 from toft.cli import main
@@ -14,12 +17,14 @@ from toft.core.params import cli_value, describe
 from toft.runtimes.configs import RuntimesConfig
 from toft.testing import MemorySecrets
 from toft.vault.configs import VaultConfig
+from toft_pipeline.ops import OPS
 from toft_pipeline.params import RunParams
 
 from .conftest import ok
 from .running import ids
 
 README = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+STEPS = README.partition("**The steps.**")[2].partition("**Building a pipeline.**")[0]
 TYPED = re.findall(r"(?m)^\| (`[^|]*) \|", README.split("| You type |")[1])[:8]
 # what the table says each becomes, on a variable that takes one value
 BECOMES = {
@@ -89,3 +94,21 @@ def test_the_table_of_what_var_makes_of_a_text_is_true():
         read = cli_value([text], variables.type)
         assert read == {text.partition("=")[0]: value}, text
         assert type(next(iter(read.values()))) is type(value), text
+
+
+def test_the_readme_lists_every_step_with_its_args_and_an_example():
+    listed = dict(re.findall(r"(?m)^\| `(\w+)` \| ([^|]*) \|", STEPS))
+    assert set(listed) == set(OPS)
+    for name, op in OPS.items():
+        for arg in op.args.__dataclass_fields__:
+            assert f"`{arg}`" in listed[name], (name, arg)
+        assert re.search(rf"(?m)^(?:>>>|\.\.\.) .*\bpl\.{name}\(", STEPS), name
+
+
+def test_the_readme_s_examples_give_what_it_says(lakes):
+    said: list[str] = []
+    names = {"pa": pa, "pl": lakes.pipeline}
+    example = "".join(re.findall(r"(?s)```pycon\n(.*?)```", STEPS))
+    test = doctest.DocTestParser().get_doctest(example, names, "README", "README.md", 0)
+    doctest.DocTestRunner(verbose=False).run(test, out=said.append)
+    assert test.examples and said == []

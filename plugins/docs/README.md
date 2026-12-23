@@ -108,8 +108,12 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   follows its last. One that comes late, with a number that is not higher, changes nothing: the
   report says `kept: false`, and the warning `TEXT_NOT_KEPT` says so too. Two pages that share a
   `writer` are one to toft, so their texts do replace each other.
+  A page that asks again and again what the document is gives the `edit` it knows (`show` with
+  `unless_edit`): it gets the text only when that is another one.
   A `save` with a text and neither, as you type it, always goes through; a draft that it would
   replace is kept as a version of its own first (`draft_kept_as`).
+  With `aside` it replaces nothing: it is a version before the document's own text, which is kept
+  as the last one (`latest`) in the same change. The same text and name again adds nothing.
 - **`docs.edit`** opens a copy in your editor, waits until it ends, and keeps what you saved as one
   version. Each save on the way is the draft within 2 seconds. An editor with a window has to wait
   for it: toft adds `--wait` to VS Code, Cursor, Sublime Text and Zed; give any other its own
@@ -137,8 +141,10 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
   under another title with `--as` when the title was taken. After that `restore` is
   `RESTORE_TOO_LATE`; the text can be read until `toft docs gc` deletes it for good, from the
   file too, an hour later at the earliest, so it never overtakes a restore. No search finds a
-  document in the trash (`toft artifacts search`, the console's Ctrl+K). Nothing runs `docs gc` for you yet: `toft doctor` says in a note how many wait for it.
-  `archive` only hides a document; `unarchive` shows it again.
+  document in the trash (`toft artifacts search`, the console's Ctrl+K). The console runs `docs gc`
+  each time it starts, in personal and each tenant that is not archived; without it nothing does,
+  and `toft doctor` says in a note how many wait for it. `archive` only hides a document;
+  `unarchive` shows it again.
 - **What `toft artifacts` does to a document.** Tags, links, the description, the stage, the review
   date and `superseded` are yours to change there. A document in the trash is archived there, and
   making it active there does not bring it back: `docs.restore` does (`docs.doctor` finds it).
