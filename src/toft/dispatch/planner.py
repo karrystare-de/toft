@@ -239,6 +239,8 @@ class _State:
     planned_at: datetime
     features: dict[str, None] = field(default_factory=dict)  # an ordered set
     answers: dict[str, Answer] = field(default_factory=dict)  # by Call.key()
+    # what each question's caller was given: its report, and the value that stays in main
+    heard: dict[str, tuple[Mapping[str, Any], Any]] = field(default_factory=dict)
     children: dict[str, Call] = field(default_factory=dict)  # by Call.key()
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
     outside: dict[str, PlannedOutside] = field(default_factory=dict)  # by the text given
@@ -459,7 +461,8 @@ class Planner:
 
     def ask(self, operation: str, /, **params: Any) -> Mapping[str, Any]:
         """Run the read-only (S0) main-side `operation` now, as this module, and keep its
-        report for the job, which gets it without asking main again. Returns the report as
+        report for the job, which gets it without asking main again. The same question again,
+        from the hook of a child too, has the same answer. Returns the report as
         the job will see it (JSON values). A write is planned with `defer`, never asked, and a
         secret with `profile`."""
         return self._ask(operation, params)[0]
@@ -474,7 +477,7 @@ class Planner:
 
     def _ask(self, operation: str, params: dict[str, Any]) -> tuple[Mapping[str, Any], Any]:
         """`ask`, returning the call's value too (storage.path's `ScopedPath`), which stays in
-        main."""
+        main. A question the plan asked before, as the same module, is not asked again."""
         if operation == SECRET_OPERATION:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
@@ -504,7 +507,10 @@ class Planner:
                 "write with `planner.defer`.",
             )
         self._refuse_personal_path(parsed)
-        return self._answer(operation, params, parsed)
+        key = call_of(self._context.module, operation, parsed).key()
+        if key not in self._state.heard:
+            self._state.heard[key] = self._answer(operation, params, parsed)
+        return self._state.heard[key]
 
     def _refuse_personal_path(self, parsed: Params) -> None:
         """PERSONAL_NOT_COPIED for a scope of personal's in a tenant's plan. In main, storage
