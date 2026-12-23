@@ -11,7 +11,12 @@ The search index (`query_search`, FTS5) holds the SQL of each query's latest rev
 the query's `num`. `keep` writes it in the transaction that makes the revision the latest, so no
 crash falls between the two. The text is in no row, so the search index is made again from the
 files (`make_index`), and the sha256 of each revision tells whether it holds the right one. A
-save goes on without a broken one (`toft_query.saving`): the queries are whole."""
+save goes on without a broken one (`toft_query.saving`): the queries are whole.
+
+A revision's row says what it changed in the one before it (`Change`), for lists to show without
+reading two files of each query. Nothing is decided by it, and a revision may have none: the first,
+one kept before toft wrote it, one after a revision whose file was damaged, and one the doctor
+read in."""
 
 from __future__ import annotations
 
@@ -65,8 +70,13 @@ MIGRATIONS = (
     ) STRICT;
     {SEARCH_TABLE}
     """,
+    """
+    ALTER TABLE revisions ADD COLUMN added INTEGER;
+    ALTER TABLE revisions ADD COLUMN removed INTEGER;
+    ALTER TABLE revisions ADD COLUMN changed TEXT
+    """,
 )
-_REVISION = "query_id, rev, sha256, bytes, saved_at"
+_REVISION = "query_id, rev, sha256, bytes, saved_at, added, removed, changed"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -79,14 +89,35 @@ class QueryRow:
 
 
 @dataclass(frozen=True)
+class Change:
+    """What a revision changed in the one before it: how many lines it added and removed, and the
+    first line it added (or, when it only removed some, the first of those), cut."""
+
+    added: int | None = None
+    removed: int | None = None
+    changed: str | None = None
+
+
+NO_CHANGE = Change()
+
+
+@dataclass(frozen=True)
 class RevisionRow:
-    """A revision: its number, the sha256 and the size of its SQL, and when it was saved."""
+    """A revision: its number, the sha256 and the size of its SQL, when it was saved, and what it
+    changed (`Change`)."""
 
     query_id: str
     rev: int
     sha256: str
     bytes: int
     saved_at: str
+    added: int | None = None
+    removed: int | None = None
+    changed: str | None = None
+
+    @property
+    def change(self) -> Change:
+        return Change(self.added, self.removed, self.changed)
 
 
 def digest(sql: bytes) -> str:
@@ -111,10 +142,21 @@ class QueryCatalog(IndexedCatalog):
             "SELECT id, engine, latest FROM queries WHERE id = ?", (query_id,), row=QueryRow
         )
 
-    def every(self) -> dict[str, tuple[QueryRow, str]]:
-        """Every query by its id, with when its latest revision became the latest."""
-        rows = self.query("SELECT id, engine, latest, updated_at FROM queries")
-        return {r["id"]: (QueryRow(**_without(r, "updated_at")), r["updated_at"]) for r in rows}
+    def every(self) -> dict[str, tuple[QueryRow, str, Change]]:
+        """Every query by its id, with when its latest revision became the latest, and what that
+        one changed."""
+        rows = self.query(
+            "SELECT id, engine, latest, updated_at, added, removed, changed FROM queries"
+            " LEFT JOIN revisions ON query_id = id AND rev = latest"
+        )
+        return {
+            r["id"]: (
+                QueryRow(id=r["id"], engine=r["engine"], latest=r["latest"]),
+                r["updated_at"],
+                Change(r["added"], r["removed"], r["changed"]),
+            )
+            for r in rows
+        }
 
     def revision(self, query_id: str, rev: int) -> RevisionRow | None:
         """Revision `rev`, or None when there is none (nor could be: SQLite's numbers end)."""
@@ -163,7 +205,13 @@ class QueryCatalog(IndexedCatalog):
         return found["rev"]
 
     def keep(
-        self, query: QueryRow, *, sha256: str, sql: bytes, indexed: bool = True
+        self,
+        query: QueryRow,
+        *,
+        sha256: str,
+        sql: bytes,
+        change: Change = NO_CHANGE,
+        indexed: bool = True,
     ) -> RevisionRow:
         """Revision `query.latest` of `query`, which holds `sql`: made if it is not there, and
         the latest from now on, the one a search reads (unless not `indexed`: the search index
@@ -179,7 +227,8 @@ class QueryCatalog(IndexedCatalog):
                 (query.id, query.engine, query.latest, at, at),
             )
         )
-        self.add(RevisionRow(query.id, query.latest, sha256, len(sql), at))
+        row = RevisionRow(query.id, query.latest, sha256, len(sql), at, **vars(change))
+        self.add(row)
         if indexed:
             self.execute(f"DELETE FROM {SEARCH} WHERE rowid = ?", (num,))
             self._index(num, sql.decode("utf-8"))
@@ -190,9 +239,16 @@ class QueryCatalog(IndexedCatalog):
     def add(self, row: RevisionRow) -> None:
         """A revision's row, unless the query has one with that text."""
         self.execute(
-            f"INSERT INTO revisions ({_REVISION}) VALUES (?, ?, ?, ?, ?)"
+            f"INSERT INTO revisions ({_REVISION}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (query_id, sha256) DO NOTHING",
-            (row.query_id, row.rev, row.sha256, row.bytes, row.saved_at),
+            (
+                row.query_id,
+                row.rev,
+                row.sha256,
+                row.bytes,
+                row.saved_at,
+                *vars(row.change).values(),
+            ),
         )
 
     def _index(self, num: int, sql: str) -> None:

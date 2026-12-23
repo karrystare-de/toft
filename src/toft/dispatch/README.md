@@ -966,6 +966,17 @@ Ctrl-C during a batch records the run `cancelled` and drops its effects. A sessi
 process died with a cursor open leaves the run `running`; finishing that session ends it
 `interrupted` (`runs.session_finished`).
 
+**Stopping one from another thread.** No Ctrl-C reaches a thread, so a program that reads a cursor
+in one (the console does) calls `Session.interrupt()` from another: the call or the batch that waits
+for a runtime ends as with Ctrl-C, its worker stopped and its run `cancelled`, and
+`KeyboardInterrupt` is raised where it waited. It is for good: each later runtime call of that
+session ends so too. So use it on a session that has one thing to do, then close it: `close()`
+raises nothing for it, and a cursor still open is dropped as Ctrl-C drops one, its run `cancelled`.
+
+**Letting go of a batch at once.** A batch read from a runtime is a file in the call's temp scope,
+memory-mapped, and goes at the session's next call once nothing holds the table. A program that
+waits long between two batches drops the table and calls `Session.close_released()`.
+
 Only a top-level call opens a cursor: a child's `fetch_many` is `CURSOR_IN_CHILD`, because
 nothing lets a handler step a cursor (read with `fetch_all` or `fetch_one` there). The one
 exception is a runtime call that is a `fetch_many` itself and gives its child's cursor as its

@@ -103,7 +103,7 @@ const total = computed(() => (counts.value.length ? countOf(counts.value, 'total
           <label class="field grow">
             <ShapeIcon shape="search" />
             <input
-              ref="textBox" v-model="text" type="search" aria-label="Filter runs" maxlength="500"
+              ref="textBox" v-model="text" type="search" aria-label="Filter runs" maxlength="500" autocomplete="one-time-code" form="nowhere"
               placeholder="Filter by operation, artifact or run id"
               title="Or by a param that run history keeps: table=sales.orders"
             >

@@ -569,13 +569,14 @@ class Show(ProfileHandler):
         return Outcome(report=profiles.summary(profiles.find(cat, p.name)))
 
 
-class ListProfiles(ProfileHandler):
+class ListProfiles(VaultHandler):
     """List the active profiles: platform, environment, classification and whether each has a
     secret."""
 
     name = "vault.list"
     params_cls = ListParams
     history_keys = ()
+    reads_only = True
     tables = {
         "profiles": {
             "name": str,
@@ -587,8 +588,13 @@ class ListProfiles(ProfileHandler):
         }
     }
 
-    def run(self, cat: VaultCatalog, p: ListParams) -> Outcome:
-        environment = profiles.check_environment_name(p.tag)
+    def on_handle(self, request: Request[ListParams]) -> Outcome:
+        environment = profiles.check_environment_name(request.params.tag)
+        cat = VaultCatalog.existing(self.tenant)
+        if cat is None:  # no profile was ever added, and a read makes no catalog
+            return Outcome(report={"profiles": []}, metrics={"profiles": 0})
+        with cat:
+            found = cat.all(environment)
         rows = [
             {
                 "name": r.name,
@@ -598,7 +604,7 @@ class ListProfiles(ProfileHandler):
                 "has_secret": r.has_secret,
                 "updated_at": r.updated_at,
             }
-            for r in cat.all(environment)
+            for r in found
         ]
         return Outcome(report={"profiles": rows}, metrics={"profiles": len(rows)})
 
@@ -695,6 +701,7 @@ class Resolve(_Answer):
     and whether it has a secret (never the secret), so a plan refuses one without."""
 
     name = "vault.resolve"
+    reads_only = True
     history_keys = ()  # the ticket: no answer keeps any of its report
 
     def run(self, cat: VaultCatalog, p: NameParams) -> Outcome:

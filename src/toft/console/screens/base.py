@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from toft import modules
 from toft.cli.complete import LazyRunner, NameFinder
+from toft.console.cursors import Cursor, Cursors
 from toft.console.doctors import Doctors, Look, Tell
 from toft.console.leaving import Leaving
 from toft.console.levels import LevelSession, OpenSession
@@ -35,6 +36,7 @@ class Place:
     level: str
     open_reader: OpenSession
     starts: Starts
+    cursors: Cursors
     sizes: Sizes
     doctors: Doctors
     environment: str | None
@@ -45,13 +47,19 @@ class Place:
 @dataclass
 class Asked:
     """One request to a level, or to the tenant commands: the values its path names (`path`),
-    what else it gives (`given`), and the session that answers it, to read from."""
+    what else it gives (`given`), and the session that answers it, to read from (None for a route
+    `beside` it)."""
 
-    _session: LevelSession
+    _asked: LevelSession | None
     path: Mapping[str, str]
     given: Mapping[str, Any]
     _place: Place
     warnings: list[Issue] = field(default_factory=list)
+
+    @property
+    def _session(self) -> LevelSession:
+        assert self._asked is not None, "a route beside the level's session makes no call in it"
+        return self._asked
 
     def read(self, operation: str, /, **params: Any) -> Report:
         """The report of a read, recorded as no run; its error raised, with its hint, for the
@@ -98,6 +106,10 @@ class Asked:
         """A call a page of this level started (`Action.start`)."""
         return self._place.starts.of(self._place.level, started_id)
 
+    def cursor(self, cursor_id: str) -> Cursor:
+        """A cursor a page of this level opened (`Action.open`)."""
+        return self._place.cursors.of(self._place.level, cursor_id)
+
     @property
     def leaving(self) -> Leaving:
         """What pages left as they closed, and the console could not keep at once."""
@@ -141,6 +153,15 @@ class Action(Asked):
         `once` again starts nothing more."""
         return self._place.starts.start(self._place.level, operation, params, once)
 
+    def open(
+        self, operation: str, params: Mapping[str, Any], once: str, environment: str | None
+    ) -> str:
+        """Open a cursor (a `fetch_many`) in a session of its own, in `environment`, and wait for
+        nothing: its id, for `cursors/ID`. The same `once` again opens no other."""
+        return self._place.cursors.start(
+            self._place.level, environment or self.environment, operation, params, once
+        )
+
     def look(self, ops: Sequence[OperationInfo], once: str, tell: Tell) -> Look:
         """Run every doctor among `ops`, each a recorded run, and wait for none of them."""
         return self._place.doctors.look(self.level, ops, once, tell)
@@ -161,7 +182,10 @@ class Route:
     back, so it is refused where another answer has the console's link taken out of it.
 
     A POST that `insists` is sent once, by a page that closes: when it fails and gives one of those
-    names, the console does it again by itself (`Leaving`, by the path's `id`)."""
+    names, the console does it again by itself (`Leaving`, by the path's `id`).
+
+    A route `beside` asks only what the console itself holds for the level's pages (its cursors),
+    so it waits for no call of the level's."""
 
     method: Literal["GET", "POST"]
     path: str
@@ -169,6 +193,7 @@ class Route:
     takes: tuple[str, ...] = ()
     opens: bool = True
     of: Literal["level", "tenants"] = "level"
+    beside: bool = False
     body: int = 0
     exact: bool = False
     insists: tuple[str, ...] = ()

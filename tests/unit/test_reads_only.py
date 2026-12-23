@@ -11,11 +11,14 @@ from typing import Any
 
 import pytest
 
+from toft.core.config import ModuleConfig
 from toft.core.ids import new_id
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import Dispatcher, NullRunStore
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome, Request
 from toft.modules import MODULES
 from toft.session import Session, TenantCommands
+from toft.storage import MODULE as STORAGE
+from toft.testing import add_profile
 
 # each operation that sets `reads_only`, with params that make it read what the level has:
 # {artifact} is one of its artifacts, {document} a document, {task} a task, {run} a run that
@@ -44,27 +47,40 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.load": {"name": "daily"},
     "pipeline.runs": {"name": "daily"},
     "pipeline.show": {"name": "daily"},
-    "query.list": {},
-    "query.search": {"text": "raw"},
+    "query.binds": {"sql": "SELECT :x", "engine": "sqlite"},
+    "query.compare": {"name": "orders", "sql": "SELECT 1"},
+    "query.diff": {"name": "orders", "a": 1, "b": 1},
+    "query.list": {"wide": True},
+    "query.search": {"text": "raw", "wide": True},
+    "query.show": {"name": "orders"},
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
+    "runs.latest": {"operations": ["query.save"], "key": "id"},
     "runs.list": {"all": True, "wide": True},
     "runs.log": {"run_id": "{job}"},
     "runs.preset_show": {"name": "raw"},
     "runs.presets": {},
     "runs.recent": {},
     "runs.show": {"run_id": "{run}"},
+    "runtimes.explain": {
+        "operation": "db.fetch_one",
+        "params": {"profile": "app", "sql": "SELECT 1"},
+    },
     "sessions.list": {},
     "sessions.waiting_jobs": {},
     "sessions.running_job": "a child of runs.show and runs.log",
     "storage.browse": {"scope": "raw"},
+    "storage.env_status": "a child of runtimes.explain, which another test runs",
     "storage.list": {},
+    "storage.read_path": "a child of query.show and query.diff",
     "storage.show": {"scope": "raw", "size": True},
     "storage.trash_list": {},
     "tenant.list": {},
     "tenant.settings": {"name": "acme"},
     "tenant.show": {"name": "acme"},
     "toolkit.list": {"kind": "utility", "ready": True},
+    "vault.list": {},
+    "vault.resolve": "a child of runtimes.explain",
     "work.counts": {},
     "work.list": {"status": "all", "due": "2026-12-01..2027-01-31", "title": "raw"},
     "work.names": {},
@@ -74,7 +90,7 @@ MARKED = {h.name: h for m in MODULES for h in m.handlers if h.reads_only}
 
 
 @pytest.fixture
-def level(start_job) -> Iterator[dict[str, str]]:
+def level(start_job, tmp_path) -> Iterator[dict[str, str]]:
     """Tenant acme with artifacts, runs, a saved query, a preset, a document with two versions
     and a draft, a task that repeats and has a subtask, a job that runs and an open session; the
     ids that CASES name."""
@@ -87,6 +103,7 @@ def level(start_job) -> Iterator[dict[str, str]]:
         s.dispatch("artifacts.tag", id=made.artifacts[0], tags=["star"]).raise_for_error()
         saved = {"name": "orders", "sql": "SELECT * FROM raw", "engine": "sqlite"}
         s.dispatch("query.save", **saved).raise_for_error()
+        add_profile(s, "app", "sqlite", settings={"path": str(tmp_path / "app.db")})
         for table in ("raw.a", "raw.b"):
             read = {"op": "lake", "args": {"table": table}}
             pipeline = {"schema_version": 1, "name": "daily", "steps": [read]}
@@ -144,6 +161,31 @@ def test_it_changes_nothing(level, operation):
         d.read(operation, **params).raise_for_error()
         assert contents() == before
     assert len(before) > 3
+
+
+class LookAtRuntime(Handler):
+    """Make a runtime's scope as the runtimes module does, and look at it with recording off."""
+
+    name = "runtimes.look"
+    module = "runtimes"
+    safety_tier = "S1"
+
+    def on_handle(self, request: Request) -> Outcome:
+        for scope, kind in (("runtimes/store", "store"), ("runtimes/dev", "runtime")):
+            self.context.dispatch("storage.create", scope=scope, kind=kind)
+        before = contents()
+        seen = self.context.read("storage.env_status", scope="runtimes/dev")
+        assert contents() == before
+        return Outcome(report={"built": seen.report["built"]})
+
+
+def test_a_look_at_a_runtime_changes_nothing():
+    with TenantCommands() as commands:
+        commands.dispatch("tenant.create", name="acme").raise_for_error()
+    with Dispatcher(TenantContext.at(toft_home(), "acme"), {}, NullRunStore()) as d:
+        d.register(STORAGE)
+        d.register(ModuleSpec("runtimes", ModuleConfig, (LookAtRuntime,)))
+        assert d.dispatch("runtimes.look").raise_for_error().report["built"] is False
 
 
 @pytest.mark.parametrize(

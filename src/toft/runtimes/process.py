@@ -39,12 +39,19 @@ class _NoAnswer(Exception):
 class Worker:
     """One worker process for one ticket: its channel, its stderr copied to main's, and a
     `stop` that leaves nothing running. `log` opens a job's log, which its stderr goes to
-    when it has no pipe for it (it outlives main): that is followed instead."""
+    when it has no pipe for it (it outlives main): that is followed instead. A wait ends in
+    KeyboardInterrupt once `interrupted` is set (`Dispatcher.interrupt`)."""
 
     def __init__(
-        self, process: WorkerProcess, runtime: str, log: Callable[[], IO[bytes]] | None = None
+        self,
+        process: WorkerProcess,
+        runtime: str,
+        log: Callable[[], IO[bytes]] | None = None,
+        *,
+        interrupted: threading.Event | None = None,
     ) -> None:
         self.process = process
+        self._interrupted = interrupted or threading.Event()  # never set
         self.runtime = runtime
         self.channel = WorkerChannel(process, runtime=runtime)
         stderr: IO[bytes] | None = getattr(process, "stderr", None)
@@ -129,6 +136,8 @@ class Worker:
         self._step.start()
         deadline = None if limit is None else time.monotonic() + limit
         while not done.wait(POLL_S):
+            if self._interrupted.is_set():
+                raise KeyboardInterrupt
             if deadline is not None and time.monotonic() >= deadline:
                 self.channel.stop()
                 if not done.wait(JOIN_S) or "value" not in box:

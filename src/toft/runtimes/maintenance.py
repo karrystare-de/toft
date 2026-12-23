@@ -107,7 +107,7 @@ class RuntimeUse(CatalogHandler):
                 yield not_being_removed(row)
                 return
         stays = locks.remove(where)  # its lock released first: remove takes the change lock
-        gone = not_found(cat, name)
+        gone = not_found(cat.names(), name)
         if stays is not None:
             gone.hint += f"; its lock folder stays: {stays} (the next toft runtimes gc deletes it)"
         raise gone

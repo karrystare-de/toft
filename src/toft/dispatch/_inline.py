@@ -150,6 +150,9 @@ class InlineExecutor:
         if cursor is None:
             raise cursor_not_found(cursor_id)
         request = BatchRequest.from_bytes(request.to_bytes())
+        if self.context.dispatcher.interrupted.is_set():
+            self._abandon(cursor_id, discard=True)
+            raise KeyboardInterrupt
         if request.close:
             return self._close(cursor_id)
         try:

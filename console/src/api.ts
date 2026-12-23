@@ -71,6 +71,14 @@ export function post<T>(path: string, body: object = {}, how: Pick<RequestInit, 
   })
 }
 
+/** Say something as the page goes, and wait for no answer: the request outlives the page. */
+export function sayLast(path: string, body: object): void {
+  void fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    credentials: 'same-origin', redirect: 'error', keepalive: true,
+  }).catch(() => undefined) // nobody is there to be told: the server lets go by itself, in time
+}
+
 async function ask<T>(path: string, init: RequestInit): Promise<T> {
   let answer: Response
   let said: unknown

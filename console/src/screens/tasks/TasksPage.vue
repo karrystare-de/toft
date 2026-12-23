@@ -145,7 +145,7 @@ const added = (report: Record<string, unknown>) => saidOfNew(report as unknown a
           </div>
           <label class="field find">
             <ShapeIcon shape="search" />
-            <input ref="textBox" v-model="text" type="search" aria-label="Find a task" maxlength="200" placeholder="Find a task">
+            <input ref="textBox" v-model="text" type="search" autocomplete="one-time-code" form="nowhere" aria-label="Find a task" maxlength="200" placeholder="Find a task">
             <KeyHint keys="Alt+Q" />
           </label>
           <select v-model="priority" aria-label="Priority">

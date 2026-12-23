@@ -52,7 +52,7 @@ useTaskFocus(() => box.value)
     </div>
     <p v-if="task.part_of" class="muted">Subtasks go one level deep. To split this one, add subtasks to “{{ titleOf(task.part_of) }}”.</p>
     <div v-else-if="!fixed" class="row">
-      <input ref="field" v-model="typed" type="text" class="line grow" aria-label="Add a subtask" placeholder="Add a subtask, Enter saves" maxlength="200" autocomplete="off" @keydown.enter.prevent="send">
+      <input ref="field" v-model="typed" type="text" class="line grow" aria-label="Add a subtask" placeholder="Add a subtask, Enter saves" maxlength="200" autocomplete="one-time-code" form="nowhere" @keydown.enter.prevent="send">
       <KeyButton keys="Alt+S" @press="send">Add</KeyButton>
     </div>
     <span v-if="task.subtasks.length > 1" class="hidden">{{ many(task.subtasks.length, 'subtask') }}</span>

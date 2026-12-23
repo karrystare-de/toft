@@ -27,7 +27,7 @@ import pytest
 import toft_echo
 from toft.artifacts.changes import Link
 from toft.core.catalog import Catalog
-from toft.dispatch import ModuleSpec, channel
+from toft.dispatch import ModuleSpec, calls, channel
 from toft.dispatch.channel import write_frame
 from toft.modules import MODULES
 from toft.session import Session
@@ -74,7 +74,7 @@ def session(
     worker: str | None = None,
     **options: Any,
 ) -> Session:
-    configs = {"vault": VaultConfig(secret_store=MemorySecrets())}
+    configs = {"vault": VaultConfig(secret_store=MemorySecrets()), **options.pop("configs", {})}
     return Session(tenant, environment, configs=configs, specs=specs(worker), **options)
 
 
@@ -102,9 +102,9 @@ runpy.run_module("toft.worker", run_name="__main__")
 def halt_at(step: str | None) -> None:
     """This process goes no further than `step`, and says "halted" there. Of starting a worker:
     `unrecorded` (the worker runs, its job has no grant record yet), `unsent` (its ticket is
-    still to be sent) or `half` (half of the ticket is). `unlinked`: it is about to link an
-    artifact. What it is then, main killed there or only slow, is the test's to say. None: it never
-    halts."""
+    still to be sent), `half` (half of the ticket is) or `unread` (the worker wrote its cursor's
+    first batch, which is still to be read). `unlinked`: it is about to link an artifact. What it
+    is then, main killed there or only slow, is the test's to say. None: it never halts."""
 
     def halt(*_: Any) -> None:
         print("halted", flush=True)
@@ -121,6 +121,8 @@ def halt_at(step: str | None) -> None:
         SessionsCatalog.job_started = halt  # type: ignore[method-assign, assignment]
     elif step == "unlinked":
         Link.on_handle = halt  # type: ignore[method-assign]
+    elif step == "unread":
+        calls.read_value = halt  # type: ignore[assignment]
     elif step is not None:
         channel.write_frame = {"unsent": halt, "half": half}[step]
 

@@ -30,11 +30,14 @@ from toft_query.catalog import INDEX, RevisionRow
 from toft_query.configs import QueriesConfig
 from toft_query.listing import LINE, found, levels
 from toft_query.params import (
+    BindsParams,
+    CompareParams,
     DiffParams,
     FetchAllParams,
     FetchManyParams,
     FetchOneParams,
     FetchParams,
+    ListParams,
     RenameParams,
     SaveParams,
     SearchParams,
@@ -77,7 +80,7 @@ class Save(QueryHandler):
         if sql is None:
             assert p.file is not None  # the params take one of the two
             sql = sql_in(p.file, most)
-        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most)
+        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most, p.after)
         report = {
             "name": name.name,
             "id": saved.id,
@@ -100,6 +103,7 @@ class Show(QueryHandler):
 
     name = "query.show"
     params_cls = ShowParams
+    reads_only = True
     history_keys = ("name", "engine", "rev", "latest", "sha256")
 
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
@@ -170,12 +174,14 @@ class List(QueryHandler):
     """List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME)."""
 
     name = "query.list"
+    params_cls = ListParams
     reads_only = True
     tables = {"queries": LINE}
 
-    def on_handle(self, request: Request) -> Outcome:
+    def on_handle(self, request: Request[ListParams]) -> Outcome:
         warnings: list[Issue] = []
-        rows = [one.line for level in levels(self.saved, warnings) for one in level.queries]
+        wide = request.params.wide
+        rows = [one.told(wide) for level in levels(self.saved, warnings) for one in level.queries]
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 
@@ -200,7 +206,7 @@ class Search(QueryHandler):
         rows: list[Report] = []
         for level in levels(self.saved, warnings):
             hits = found(level, words, p.limit - len(rows))
-            rows += [{**hit.query.line, "snippet": hit.snippet} for hit in hits]
+            rows += [{**hit.query.told(p.wide), "snippet": hit.snippet} for hit in hits]
         report, metrics = {"queries": rows}, {"queries": len(rows)}
         return Outcome(report=report, warnings=tuple(warnings), metrics=metrics)
 
@@ -210,6 +216,7 @@ class Diff(QueryHandler):
 
     name = "query.diff"
     params_cls = DiffParams
+    reads_only = True
     history_keys = ("name", "a", "b", "added", "removed")  # never the SQL
 
     def on_handle(self, request: Request[DiffParams]) -> Outcome:
@@ -234,7 +241,54 @@ class Diff(QueryHandler):
             "coarse": diff.coarse,
             "diff": diff.text,
         }
-        return Outcome(report=report, warnings=tuple(told_of_diff(diff, p.a, p.b)))
+        return Outcome(report=report, warnings=tuple(told_of_diff(diff, p.a, f"revision {p.b}")))
+
+
+class Compare(QueryHandler):
+    """Compare a text that is not saved with a revision of a query: what the edit changes."""
+
+    name = "query.compare"
+    params_cls = CompareParams
+    hidden = True
+    reads_only = True
+    history_keys = ("name", "a", "added", "removed")  # never the SQL
+
+    def on_handle(self, request: Request[CompareParams]) -> Outcome:
+        p, saved = request.params, self.saved
+        name = saved.name(p.name)
+        refuse_uncopied(name, request)
+        at = saved.at(name, p.rev)
+        rev = at.revision.rev
+        diff = text_diff(
+            saved.text(at),
+            p.sql,
+            before=f"{name.shown} revision {rev}",
+            after=f"{name.shown} edited",
+        )
+        report = {
+            "name": name.shown,
+            "a": rev,
+            "b": None,
+            "added": diff.added,
+            "removed": diff.removed,
+            "coarse": diff.coarse,
+            "diff": diff.text,
+        }
+        return Outcome(report=report, warnings=tuple(told_of_diff(diff, rev, "the edited text")))
+
+
+class Binds(QueryHandler):
+    """The binds that a text which is not saved names, for a form that asks for their values."""
+
+    name = "query.binds"
+    params_cls = BindsParams
+    hidden = True
+    reads_only = True
+    history_keys = ()
+
+    def on_handle(self, request: Request[BindsParams]) -> Outcome:
+        p = request.params
+        return Outcome(report={"binds": list(bind_names(p.sql, p.engine))})
 
 
 class Rename(QueryHandler):
@@ -254,7 +308,7 @@ class QueryFetch(QueryHandler):
     """Base of the fetch verbs: the db call a saved query is."""
 
     params_cls = FetchParams
-    history_keys = ("query", "rev", "engine")
+    history_keys = ("query", "id", "rev", "engine")
     operation: ClassVar[str]  # db's verb
     verb: ClassVar[type[FetchOne] | type[FetchMany] | type[FetchAll]]
 
@@ -299,6 +353,7 @@ class QueryFetch(QueryHandler):
         """What a fetch's report says of the query it ran."""
         return {
             "query": at.artifact.name.shown,
+            "id": at.artifact.id,  # a rename leaves it, so `runs.latest` finds the query's runs
             "rev": at.revision.rev,
             "engine": at.query.engine,
         }
@@ -373,8 +428,8 @@ def own(issue: Issue) -> Issue:
     return dataclasses.replace(issue, message=message, hint=hint)
 
 
-def told_of_diff(diff: TextDiff, a: int, b: int) -> Iterator[Issue]:
-    """What a reader of the diff's text would not see in it."""
+def told_of_diff(diff: TextDiff, a: int, other: str) -> Iterator[Issue]:
+    """What a reader of the text of the diff between revision `a` and `other` would not see."""
     if diff.coarse:
         yield Issue(
             "DIFF_COARSE",
@@ -382,7 +437,7 @@ def told_of_diff(diff: TextDiff, a: int, b: int) -> Iterator[Issue]:
             "its blocks of changed lines hold lines that did not change",
         )
     if diff.endings:
-        which = f"line{'s' * (len(diff.endings) > 1)} {ranges(diff.endings)} of revision {b}"
+        which = f"line{'s' * (len(diff.endings) > 1)} {ranges(diff.endings)} of {other}"
         differ = "differ" if len(diff.endings) > 1 else "differs"
         yield Issue(
             "LINE_ENDINGS",
@@ -418,7 +473,8 @@ def told(name: LevelName, saved: Saved) -> Iterator[Issue]:
 
 
 def revision_line(row: RevisionRow) -> Report:
-    return {"rev": row.rev, "saved_at": row.saved_at, "bytes": row.bytes, "sha256": row.sha256}
+    line = {"rev": row.rev, "saved_at": row.saved_at, "bytes": row.bytes, "sha256": row.sha256}
+    return {**line, **vars(row.change)}
 
 
 def refuse_uncopied(name: LevelName, request: Request) -> None:
@@ -446,6 +502,8 @@ HANDLERS: tuple[type[Handler], ...] = (
     List,
     Search,
     Diff,
+    Compare,
+    Binds,
     Rename,
     QueryFetchOne,
     QueryFetchMany,

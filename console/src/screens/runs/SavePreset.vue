@@ -50,7 +50,7 @@ const cannot = computed(() => (saving.value ? 'It is being saved' : name.value.t
     <div class="param">
       <div class="param-name"><label :for="id"><b>Name</b></label></div>
       <div class="param-value">
-        <input :id="id" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" spellcheck="false" :aria-describedby="`${id}-help`" @focus="($event.target as HTMLInputElement).select()">
+        <input :id="id" v-model="name" type="text" maxlength="200" autocomplete="one-time-code" form="nowhere" spellcheck="false" :aria-describedby="`${id}-help`" @focus="($event.target as HTMLInputElement).select()">
         <div :id="`${id}-help`" class="muted small">Lower-case letters, digits, _, . and -.</div>
       </div>
     </div>

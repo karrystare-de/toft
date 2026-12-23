@@ -62,7 +62,8 @@ class Executor(Protocol):
         """The next batch of an open cursor: up to `size` rows (None: the cursor's own size)
         in `value`, `cursor` set while it stays open. The batch in which the source runs out
         closes the cursor: its outcome is the cursor's final one. CURSOR_NOT_FOUND for an id
-        with no open cursor. Raising anything else abandons the cursor first."""
+        with no open cursor. Raising anything else abandons the cursor first: a
+        KeyboardInterrupt too, which each step ends in once `Dispatcher.interrupted` is set."""
         ...
 
     def close_cursor(self, cursor_id: str) -> Outcome:
