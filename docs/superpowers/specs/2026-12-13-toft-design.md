@@ -861,7 +861,8 @@ Promote copies something the owner wrote from a tenant to personal.
   tables, files in scopes, a project's `inputs/` and `outputs/`, run history.
 - **The scan.** Before anything is copied, promote scans the text of every item for:
   - the tenant's word list (set per tenant in "Tenants and settings": company names, system
-    names, hosts, codes);
+    names, hosts, codes) and the tenant's own name, in any case and inside longer words
+    *(owner, ticket 93)*;
   - credentials (key and token shapes, `password=` and connection strings), email addresses,
     IP addresses and hostnames.
 
@@ -871,6 +872,10 @@ Promote copies something the owner wrote from a tenant to personal.
 - **The owner confirms.** `promote(items, dry_run=True)` is the default in a terminal and in
   the console: it lists what would be copied and every finding. The copy needs
   `confirm=True`.
+- **What stays behind** *(owner, ticket 93)*. What a query or pipeline names (a profile, a table,
+  another saved thing) is not copied with it: the dry run warns of each. A name that personal has
+  already is refused until the copy is given another. An archived tenant can still be promoted
+  from.
 - **No trace of the tenant.** The copy is made through personal's own operations, with new
   ids, no links to tenant artifacts, and no tenant name in it. A project's files are copied
   without its git history (a fresh repository with one commit). The tenant's run history
@@ -6447,7 +6452,11 @@ CLI stays for small lookups, record changes and triggers.
 - **Host and Origin validation** refuses any request whose `Host` is not the console's own address,
   or whose `Origin` is another site. What this does not stop (whoever opens the URL
   first, the owner's other programs) is in the console's README.
-- **It never shows a secret.** Profiles show names, platforms and settings only.
+- **It never shows a secret.** Profiles show names, platforms and settings only. A secret is typed
+  into a field that shows nothing, not even how long it is *(owner, ticket 93)*.
+- **Production asks first.** Testing, changing or archiving a production profile asks, and a test
+  runs in a session of its own opened in production: the rest of the console stays where it is
+  *(owner, ticket 93)*.
 - **Copy without showing.** The vault's copy button asks main to put the secret on the
   clipboard. Main marks it to stay out of clipboard history and cloud sync (Windows' clipboard
   exclusion formats; the closest each other OS offers), clears it after 30 seconds unless it
@@ -6475,7 +6484,8 @@ viewer and a data grid.
 - **Operations:** 28 Runs and jobs (live and past, with log, cancel and re-run, and open
   sessions), 29 Artifacts (every artifact, with a generic page for types without their own).
 - **Safety and admin:** 30 Vault, 31 Promote, 32 Tenants and settings (each tenant's promote
-  word list; the global schedule always shows tenants as busy-only), 33 Storage, Doctor and
+  word list, which can be read only in that tenant; the global schedule always shows tenants as
+  busy-only), 33 Storage, Doctor and
   backups (browse scopes and their files, storage usage, Doctor's findings, backups).
 - **Global:** 34 Global schedule and metrics.
 
