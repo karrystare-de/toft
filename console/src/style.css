@@ -396,7 +396,7 @@ aside.document-panel { width: 320px; padding: 12px; gap: 10px; border-left: 1px 
 .version.on { border-color: var(--accent); }
 .version:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* the daily log */
-.days { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
+.days { flex-flow: row wrap; width: auto; align-items: center; gap: 4px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
 .day { padding: 3px 10px; border-radius: 13px; border: 1px solid var(--line-strong); color: var(--ink); font-size: 12px; text-decoration: none; }
 a.day:hover { border-color: #9c9c95; }
 .day.none { border-color: transparent; color: #6a6c72; }

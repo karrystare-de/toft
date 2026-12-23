@@ -181,6 +181,13 @@ it('a second press carries nothing over twice', async () => {
   expect(posted(page, '/daily/carry')).toHaveLength(1)
 })
 
+it('says how many more there are than it lists', async () => {
+  const { offer } = DAILY.offered
+  const page = await show({ ...DAILY.offered, offer: offer && { ...offer, more: 40 } })
+  expect(page.the('.carry', '').textContent).toContain('43 unticked lines in your last log')
+  expect(page.text).toContain('The other 40 are offered after these.')
+})
+
 it('needs a line to carry over', async () => {
   const page = await show()
   for (const line of ['Draft', 'for ORDERS', 'Ask Ana']) await tick(page, line)
