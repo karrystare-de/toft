@@ -76,7 +76,7 @@ def test_a_backup_names_the_job_whose_files_it_has_not(filled, job):
 
 def test_no_restore_takes_the_level_away_under_it(filled, job):
     name = filled.dispatch("backup.create", passphrase=PASSPHRASE).report["name"]
-    refused = failed(restore(filled, name), "LEVEL_IN_USE")
+    refused = failed(restore(filled, name, incomplete=True), "LEVEL_IN_USE")
     assert job.run_id in refused.message and "--environment" in refused.hint
     assert still_waits(job) and not (level() / "replaced").exists()
     would = restore(filled, name, dry_run=True)

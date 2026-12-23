@@ -139,20 +139,42 @@ def line(backup: Backup, level: Level) -> dict[str, Any]:
     }
 
 
-def left_out_issue(left: Sequence[LeftOut], count: int, *, restoring: bool = False) -> Issue:
+def left_out_issue(left: Sequence[LeftOut], count: int) -> Issue:
     """BACKUP_LEFT_OUT: what of the level is not in the copy, each with why."""
+    return Issue(
+        "BACKUP_LEFT_OUT",
+        f"{count} file(s) or folder(s) of the level are not in the backup: {_named(left, count)}",
+        "Close the programs that use them, replace a link by what it leads to, and open a session "
+        "with a waiting job's environment, which puts in place what it made; then back up again: "
+        "toft backup create",
+    )
+
+
+def lacking_issue(backup: Backup) -> Issue:
+    """BACKUP_LEFT_OUT: what a restore of `backup` does not bring back, each with why."""
+    m = backup.manifest
+    whose = "that level's own folder" if m.replaced else "the level as it was before the restore"
+    return Issue(
+        "BACKUP_LEFT_OUT",
+        f"{m.left_out_count} file(s) or folder(s) do not come back, as the backup lacks them: "
+        + _named(m.left_out, m.left_out_count),
+        f"What there is of them stays in {whose}: toft backup list shows it (replaced).",
+    )
+
+
+def refuse_lacking(backup: Backup) -> None:
+    """BACKUP_NOT_WHOLE when `backup` lacks a file."""
+    if backup.manifest.whole:
+        return
+    raise HandlerError(
+        ErrorCategory.CONFLICT,
+        "BACKUP_NOT_WHOLE",
+        f"nothing was restored: {lacking_issue(backup).message}",
+        f"To restore it without them: toft backup restore {backup.name} --incomplete. toft backup "
+        "list shows which backups are whole.",
+    )
+
+
+def _named(left: Sequence[LeftOut], count: int) -> str:
     named = "; ".join(f"{one.path}: {one.why}" for one in left[:SHOWN])
-    more = f"; and {count - SHOWN} more" if count > SHOWN else ""
-    if restoring:
-        what, fix = (
-            "of the replaced level do not come back",
-            "They stay in that level's own folder: toft backup list shows it (replaced).",
-        )
-    else:
-        what, fix = (
-            "of the level are not in the backup",
-            "Close the programs that use them, replace a link by what it leads to, and open a "
-            "session with a waiting job's environment, which puts in place what it made; then "
-            "back up again: toft backup create",
-        )
-    return Issue("BACKUP_LEFT_OUT", f"{count} file(s) or folder(s) {what}: {named}{more}", fix)
+    return named + (f"; and {count - SHOWN} more" if count > SHOWN else "")

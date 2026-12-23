@@ -69,8 +69,11 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   take out of the trash meanwhile is in it, where it went. A lake's table is copied at one version,
   whoever writes to it. What can't be copied (another program locks it, it is a link, it moves
   all the time) is a `BACKUP_LEFT_OUT` warning that names it, the call is `partial`, and `list`
-  shows the backup as not whole. A damaged catalog stops the backup
-  (`CATALOG_CORRUPT`), as a copy of it would restore nothing.
+  shows the backup as not whole. `--dry-run` opens every file, so it says the same beforehand. A
+  damaged catalog stops the backup (`CATALOG_CORRUPT`), as a copy of it would restore nothing.
+- **A backup that is not whole** is restored only when you say so: `toft backup restore NAME`
+  names what does not come back and changes nothing (`BACKUP_NOT_WHOLE`); with `--incomplete` it
+  restores the rest, and the call is `partial`.
 - **Jobs.** What a job makes is in no backup until it is in place. So a job that has ended while
   its session was gone, and waits for the next one with its environment, is named in
   `BACKUP_LEFT_OUT` too. `toft --tenant acme --environment dev sessions list` is such a session:
@@ -129,6 +132,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `SETTINGS_UNREADABLE` | A newer toft may have made the backup: update toft here. Nothing was restored. |
 | `LEVEL_BEING_RESTORED`, `RESTORE_RUNNING` | A restore of this level runs. Wait for it to end. |
 | `LEVEL_HALF_RESTORED` | A restore was cut short, and a program has a file of the level open: close it, then run any command. |
+| `BACKUP_NOT_WHOLE` | The backup lacks the files it names. Restore a whole one (`toft backup list`), or this one with `--incomplete`. |
 | `BACKUP_DAMAGED` | A file of the backup is not as it was written. Nothing was restored: take another backup. |
 | `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |

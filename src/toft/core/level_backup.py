@@ -311,15 +311,16 @@ class KeptIn(Protocol):
 
 
 class Level:
-    """The backups of the level `name`, whose own folder is `root`: those in `place`, the
-    folder it is configured to keep them in, and the earlier states its restores set aside."""
+    """The backups of the level `name`, whose own folder is `root`: those in `place`, the real
+    path of the folder it is configured to keep them in, and the earlier states its restores set
+    aside."""
 
     def __init__(self, name: str, root: Path, place: Path) -> None:
         self.name = name
-        # where they really are: each file of them that is opened is held to its own path, so that
-        # no link in them is followed, and TOFT_HOME or `place` may itself lie behind one
+        # where it really is, as `place` is: each file that is opened is held to its own path, so
+        # that no link in the level is followed, and TOFT_HOME may itself lie behind one
         self.root = Path(os.path.realpath(root))
-        self.place = Path(os.path.realpath(place))
+        self.place = place
         self.origin = _origin(self.root)
 
     @classmethod
@@ -463,13 +464,22 @@ class Level:
 
     # -- making ------------------------------------------------------------------------------
 
-    def measure(self, skips: Skips) -> Measured:
-        """What a backup made now would hold; nothing is read but names and sizes."""
+    def measure(self, skips: Skips, *, opened: bool = False) -> Measured:
+        """What a backup made now would hold; nothing is read but names and sizes. With `opened`
+        it is held to what the copy itself is: each file is opened, and CATALOG_CORRUPT for a
+        damaged catalog."""
         folder = self.root / CATALOGS
         names = catalog_names(folder)
+        if opened:
+            self.check_catalogs()
         # with what is still in each one's -wal file
         size = sum(_size(folder / f"{n}{SUFFIX}{part}") for n in names for part in ("", "-wal"))
-        return Measured(tuple(names), size, measure_files(self.root / FILES, skips))
+        return Measured(tuple(names), size, measure_files(self.root / FILES, skips, opened=opened))
+
+    def check_catalogs(self) -> None:
+        """CATALOG_CORRUPT when one of the level's catalogs is damaged; none is changed."""
+        with one_moment(self.root / CATALOGS) as now:
+            now.check()
 
     def make(self, holds: Holds, moment: datetime, report: Report) -> Backup:
         """Back the level up as it is now, `moment` being now: see the module. DISK_FULL when
@@ -516,8 +526,7 @@ class Level:
         write_atomic(making / SECRETS, holds.secrets, flush=True)
         write_atomic(making / SETTINGS, holds.settings, flush=True)
         make_private_folder(making / CATALOGS)
-        with one_moment(self.root / CATALOGS) as now:
-            now.check()
+        self.check_catalogs()
         copying = Copying(self.root / FILES, making / FILES, holds.skips, report)
         copying.round()  # the long one
         for last in (n == ROUNDS for n in range(2, ROUNDS + 1)):

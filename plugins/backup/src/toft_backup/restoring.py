@@ -15,7 +15,15 @@ from toft.core.level_backup import Backup, Holds, Level, read_secrets, read_sett
 from toft.core.level_copy import UNREADABLE, Skips, carry_over
 from toft.core.sizes import Progress
 from toft.dispatch import Outcome, Request
-from toft_backup.base import BackupHandler, left_out_issue, line, needed, now, skips_of
+from toft_backup.base import (
+    BackupHandler,
+    lacking_issue,
+    line,
+    needed,
+    now,
+    refuse_lacking,
+    skips_of,
+)
 from toft_backup.holders import holders, in_use
 from toft_backup.params import RestoreParams, TakeSecretParams
 
@@ -43,6 +51,8 @@ class Restore(BackupHandler):
         p = request.params
         level = self.level()
         backup = level.get(p.name)
+        if not (p.dry_run or p.incomplete):
+            refuse_lacking(backup)
         passphrase = p.passphrase if p.dry_run else needed(p.passphrase, "restore NAME")
         blob = read_secrets(backup)
         stay: list[str] = []
@@ -85,11 +95,7 @@ class Restore(BackupHandler):
         """What to know of the backup itself: it lacks a file, or a module that is not here
         kept a catalog in it."""
         m = backup.manifest
-        left = (
-            (left_out_issue(m.left_out, m.left_out_count, restoring=m.replaced),)
-            if not m.whole
-            else ()
-        )
+        left = () if m.whole else (lacking_issue(backup),)
         return (*left, *self.unknown([c.name for c in m.catalogs]))
 
     def classes(self) -> dict[str, Any]:
@@ -113,7 +119,7 @@ class Restore(BackupHandler):
 
     def restore(
         self,
-        request: Request,
+        request: Request[RestoreParams],
         level: Level,
         backup: Backup,
         passphrase: str,
@@ -130,6 +136,8 @@ class Restore(BackupHandler):
         with level.restoring() as swap, level.using(backup):
             if unchecked:
                 backup = level.seal(backup)
+                if not request.params.incomplete:
+                    refuse_lacking(backup)  # only now it is known
             level.stage(swap, backup, classes, progress.add)
             swap.close(backup.name)
             if found := holders(self.context, request):  # again: nobody can come in now
@@ -153,7 +161,7 @@ class Restore(BackupHandler):
             *_kept(secrets["kept_secrets"], backup.name, restored=True),
             *_unread(unread), *unread_through,
         ]  # fmt: skip
-        whole = not problems and (backup.manifest.whole or not backup.manifest.replaced)
+        whole = not problems and backup.manifest.whole
         return Outcome(
             status=Status.SUCCESS if whole else Status.PARTIAL,
             report={**report, "replaced_level": aside, **secrets},

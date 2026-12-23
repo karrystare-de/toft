@@ -42,7 +42,7 @@ class Create(BackupHandler):
         p = request.params
         level, scopes = self.level(), self.scopes()
         skips = skips_of(scopes)
-        measured = level.measure(skips)
+        measured = level.measure(skips, opened=p.dry_run)
         report = {
             "level": level.name,
             "dry_run": p.dry_run,

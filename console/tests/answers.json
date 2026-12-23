@@ -1679,6 +1679,21 @@
           "names_typed": false
         },
         {
+          "name": "incomplete",
+          "flag": "--incomplete",
+          "kind": "flag",
+          "required": false,
+          "default": "no",
+          "help": "Restore a backup that lacks files too: a dry run says which. What the level has of them now is kept with it.",
+          "choices": [],
+          "secret": false,
+          "confirm": false,
+          "asked": false,
+          "names": false,
+          "names_need": [],
+          "names_typed": false
+        },
+        {
           "name": "dry_run",
           "flag": "--dry-run",
           "kind": "flag",
@@ -1700,7 +1715,7 @@
       "name": "backup.prune",
       "usage": "toft backup prune",
       "help": "Delete the level's oldest backups, and keep the newest ones (`keep_last`, 10).",
-      "about": "When none of those is whole, the newest whole one is kept too. The levels that restores\nreplaced are never pruned, nor are backups made in another TOFT_HOME or on another\nmachine: toft backup delete NAME deletes one.",
+      "about": "When none of those is whole, the newest whole one is kept too. The levels that restores\nreplaced are never pruned, nor are backups made in another TOFT_HOME or on another\nmachine: toft backup delete NAME deletes one. One that a restore still needs, one that is\nbeing made, and one dated in the future (the clock was wrong) are spared, and named.",
       "tier": "S2",
       "does": "loses",
       "in": "main",
@@ -3013,6 +3028,7 @@
           "kept": [
             "personal-2026-12-22T1400"
           ],
+          "spared": [],
           "deleted": 0,
           "backups": [],
           "bytes": 262144,

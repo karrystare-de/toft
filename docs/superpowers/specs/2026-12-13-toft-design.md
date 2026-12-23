@@ -6608,7 +6608,7 @@ can, otherwise in their own runtime.
   one in a git worktree is `PATH_IN_SOURCE_TREE`. The CLI has no settings file, so the
   variable `TOFT_BACKUP_DIR`, when it is set, is `dir`'s default *(call, ticket 79)*.
 - **Operations:** `create(passphrase, dry_run=False)` (S1), `list` (S0),
-  `restore(name, passphrase, dry_run=False)` (S2), `prune(dry_run=False)` (S2), which keeps
+  `restore(name, passphrase, incomplete=False, dry_run=False)` (S2), `prune(dry_run=False)` (S2), which keeps
   `keep_last`, `delete(name, dry_run=False)` (S2), which deletes the one named,
   `take_secret(name, profile, passphrase)` (S2), which puts one secret back, and `doctor`.
 - **What a backup holds.** One level's folder:
@@ -6670,7 +6670,12 @@ can, otherwise in their own runtime.
 - **What can't be copied is named, and the backup says so.** A link or a junction (never
   followed), a file another program locks, one that moves or changes in each round: each is
   a `BACKUP_LEFT_OUT` warning, the call is `partial`, and the manifest keeps the list, so
-  `list` and `restore` say the backup is not whole. A file that is gone by the time the copy
+  `list` says the backup is not whole. **Its restore is asked for in so many words**: without
+  `incomplete` it is refused (`BACKUP_NOT_WHOLE`, naming what does not come back) and changes
+  nothing, with it the restore is `partial`. The console shows what is missing above a box to tick.
+  A dry run of `create` opens each file and tests each catalog, so it names what the copy would.
+  `TOFT_HOME` and `TOFT_BACKUP_DIR` may lie behind a junction, a symbolic link, a mapped or a
+  `subst` drive: real paths are compared with real paths. A file that is gone by the time the copy
   comes to it was deleted, and is no loss. **A job that has ended and waits** for a session of its
   environment is named the same way *(with ticket 94)*: what it made is in its temp scope alone,
   which no backup copies. In an archived tenant all jobs wait; there no backup is made either

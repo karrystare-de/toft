@@ -154,6 +154,28 @@ describe('restoring one', () => {
     expect(notice(page)).toMatch(/Restored acme from personal-2026-12-22T1400 \(backup\.restore\)\. As it was, it is kept as acme-then-replaced/)
     expect(page.of('/storage/scopes').length).toBeGreaterThan(1) // what there is now shows
   })
+  it('says first what one that is not whole lacks, and asks whether to restore it all the same', async () => {
+    const lacks = { code: 'BACKUP_LEFT_OUT', message: '1 file(s) or folder(s) do not come back: raw/link', hint: null }
+    const page = await open(AT, { ...restoring({ warnings: [lacks] }), ...listed([{ ...first, whole: false, left_out: 1 }]) })
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(page.the('.plan', '').textContent).toContain(lacks.message)
+    const box = page.the('.form-box input[type=checkbox]', '') as HTMLInputElement // it shows, not only under Options
+    expect(box.checked).toBe(false)
+    await page.click(box)
+    await typeSecrets(page, PASSPHRASE)
+    await page.press('Ctrl+Enter')
+    await later(700)
+    await page.press('Enter')
+    await later(1000)
+    expect(asked(page, 'backup.restore').at(-1)?.params).toEqual({ name: first.name, passphrase: PASSPHRASE, incomplete: true })
+  })
+  it('does not ask that of a whole one', async () => {
+    const page = await open(AT, restoring())
+    await page.click(page.the('table.backups button', 'Restore'))
+    await later(500)
+    expect(page.all('.form-box input[type=checkbox]')).toHaveLength(0)
+  })
   it('counts the promote words a backup has, and says when some go, before it and after', async () => {
     const [report, taken] = [PLANS.restore.report as { holds: object }, { code: 'PROMOTE_WORDS_TAKEN_OFF', message: '2 word(s) go', hint: 'toft tenant undo-settings acme RUN' }]
     const held = { ...report, holds: { ...report.holds, settings: { promote_words: 3 } } }

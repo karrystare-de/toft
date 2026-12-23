@@ -30,12 +30,13 @@ const PAGE = 50
 const shown = ref(PAGE)
 const rows = computed(() => found.value?.backups.slice(0, shown.value) ?? [])
 
-const asked = shallowRef<{ operation: string; title: string; act: string; filled: Values } | null>(null)
+const asked = shallowRef<{ operation: string; title: string; act: string; filled: Values; shown: string[] } | null>(null)
 const ACTS = { create: 'Back up now', restore: 'Restore', prune: 'Prune', delete: 'Delete' }
 const ready = ref(false)
-function ask(verb: keyof typeof ACTS, title: string, filled: Values = {}): void {
+/** `shown`: the optional params that this one is asked for. */
+function ask(verb: keyof typeof ACTS, title: string, filled: Values = {}, shown: string[] = []): void {
   ready.value = false
-  asked.value = { operation: `backup.${verb}`, title, act: ACTS[verb], filled }
+  asked.value = { operation: `backup.${verb}`, title, act: ACTS[verb], filled, shown }
 }
 
 const going = computed(() => goingOn(props.level, name.value))
@@ -65,7 +66,7 @@ function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
   <section class="page">
     <StorageHead :level="level" :storage="storage" :doctor="doctor" :backups="backups" />
     <CallBox
-      v-if="asked" :key="asked.title" :level="level" :operation="asked.operation" :title="asked.title" :act="asked.act" :filled="asked.filled" fixed :waits="!ready"
+      v-if="asked" :key="asked.title" :level="level" :operation="asked.operation" :title="asked.title" :act="asked.act" :filled="asked.filled" :shown="asked.shown" fixed :waits="!ready"
       :then="touch" :said="said(asked.operation)" :undo="undo" :see="see" @done="asked = null"
     >
       <BackupPlan :level="level" :operation="asked.operation" :params="asked.filled" @ready="ready = true" />
@@ -101,7 +102,7 @@ function undo({ operation, report }: Started): (() => Promise<unknown>) | null {
             <td class="muted small">{{ holdsOf(backup) }}</td>
             <td>
               <div v-if="!notActive(level)" class="row ends">
-                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, { name: backup.name })">Restore…<span class="hidden"> {{ visible(backup.name) }}</span></KeyButton>
+                <KeyButton alike small :unavailable="going" @press="ask('restore', `Restore ${visible(backup.name)}?`, { name: backup.name }, backup.whole ? [] : ['incomplete'])">Restore…<span class="hidden"> {{ visible(backup.name) }}</span></KeyButton>
                 <KeyButton v-if="backup.replaced || backup.elsewhere" alike small look="danger" :unavailable="going" @press="ask('delete', `Delete ${visible(backup.name)}?`, { name: backup.name })">Delete…<span class="hidden"> {{ visible(backup.name) }}</span></KeyButton>
               </div>
             </td>

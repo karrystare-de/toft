@@ -545,12 +545,21 @@ class Files:
     left_out: list[LeftOut] = field(default_factory=list)
 
 
-def measure_files(root: Path, skips: Skips) -> Files:
-    """What `Copying` would copy now, and what it would leave out for being a link or no
-    file; nothing is read or written."""
+def measure_files(root: Path, skips: Skips, *, opened: bool = False) -> Files:
+    """What `Copying` would copy now, and what it would leave out for being a link; nothing is
+    read or written. With `opened` each file is opened as it would be copied, so one that another
+    program locks, or that has other names, is told too."""
     held = Files()
     for found in _walk(long_form(root), skips):
         if isinstance(found, _File):
+            if opened:
+                try:
+                    open_to_copy(Path(found.at)).close()
+                except FileNotFoundError:
+                    continue
+                except CantCopyError as exc:
+                    held.left_out.append(LeftOut(found.path, str(exc)))
+                    continue
             held.files, held.bytes = held.files + 1, held.bytes + found.bytes
         elif isinstance(found, _Skipped):
             held.skipped.append(found.path)
@@ -727,19 +736,14 @@ class Copying:
         """Copy a file that is new, or not as the copy has it; whether it had moved. What the copy
         has of it stays until there is a whole new one."""
         try:
-            source = open_plain(Path(found.at))
+            source = open_to_copy(Path(found.at))
         except FileNotFoundError:
             return True  # wherever it went, the next round finds it there
-        except OSError as exc:
-            held = held_open(exc)
-            why = "another program holds it open" if held else type(exc).__name__
-            self._leave(found.path, f"it can't be read ({why})")
+        except CantCopyError as exc:
+            self._leave(found.path, str(exc))
             return False
         with source:
             before = os.fstat(source.fileno())
-            if (why := _not_ours(before)) is not None:
-                self._leave(found.path, why)
-                return False
             to = self._place(found.path, again=found.path in lines)
             try:
                 digest, size = _stream(source, to, self._report)
@@ -854,6 +858,26 @@ def _there(found: Iterable[Found]) -> set[tuple[str, bool]]:
 
 def _tables(found: Iterable[Found]) -> set[str]:
     return {one.path for one in found if isinstance(one, _TableAt)}
+
+
+class CantCopyError(Exception):
+    """Why a file is left out of a copy, in words."""
+
+
+def open_to_copy(path: Path) -> IO[bytes]:
+    """The file at `path`, open to be copied: CantCopyError for one that no copy can have, and a
+    FileNotFoundError when it went."""
+    try:
+        source = open_plain(path)
+    except FileNotFoundError:
+        raise
+    except OSError as exc:
+        why = "another program holds it open" if held_open(exc) else type(exc).__name__
+        raise CantCopyError(f"it can't be read ({why})") from None
+    if (not_ours := _not_ours(os.fstat(source.fileno()))) is not None:
+        source.close()
+        raise CantCopyError(not_ours)
+    return source
 
 
 def _not_ours(found: os.stat_result) -> str | None:
