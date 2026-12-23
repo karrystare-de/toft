@@ -48,19 +48,34 @@ _SET = ("description", "name", "runtime", "vars")  # what is changed by setting 
 _NO_VARIABLES = {"dry_run", "rows"}  # what a run of `pipeline.run` takes beside its variables
 
 
+class Shown(Protocol):
+    """What a notebook shows as a table: `Rows` of toft.api, which a plugin may not import."""
+
+    def _repr_html_(self) -> str: ...
+
+
+class Report(Shown, Protocol):
+    """What an operation tells of its call: an `Item` of toft.api, whose keys are attributes
+    too."""
+
+    def __getitem__(self, key: str, /) -> Any: ...
+
+    def __getattr__(self, name: str, /) -> Any: ...
+
+
 class Operations(Protocol):
     """What a pipeline is saved, run and shown through: the facade of the pipeline operations
-    (`toft.api.Facade`). A report is an `Item`."""
+    (`toft.api.Facade`)."""
 
-    def save(self, *, document: Mapping[str, Any]) -> Mapping[str, Any]: ...
+    def save(self, *, document: Mapping[str, Any]) -> Report: ...
 
-    def run(self, **params: Any) -> Mapping[str, Any]: ...
+    def run(self, **params: Any) -> Report: ...
 
-    def load(self, *, name: str, rev: int | None) -> Mapping[str, Any]: ...
+    def load(self, *, name: str, rev: int | None) -> Report: ...
 
     def as_rows(
         self, records: Sequence[Mapping[str, Any]], columns: Mapping[str, type] | None = None
-    ) -> Any: ...
+    ) -> Shown: ...
 
 
 @dataclass(frozen=True)
@@ -108,7 +123,7 @@ class Pipeline:
             for place, step in enumerate(_listed(steps), 1):
                 if not isinstance(step, Step):
                     raise bad_call(
-                        f"`steps`: number {place} is a {type(step).__name__}, and no step",
+                        f"`steps`: number {place} is {in_words(step)}, and no step",
                         "Make a step as toft.pipeline.filter('amount > 0') does: without a table.",
                     )
                 if not step.inputs:
@@ -257,7 +272,7 @@ class Pipeline:
         """Whether it holds what no revision it knows of does."""
         return self._saved is None or self._saved.sha256 != self._document.sha256()
 
-    def save(self) -> Any:
+    def save(self) -> Report:
         """Keep the pipeline as a new revision, through `pipeline.save`: the report, with its
         `name`, `rev` and `sha256`. A document that is the latest revision's already makes no
         new one."""
@@ -266,14 +281,14 @@ class Pipeline:
         self._saved = _Saved(kept["rev"], document.sha256())
         return kept
 
-    def dry_run(self, rows: int | None = None) -> Any:
+    def dry_run(self, rows: int | None = None) -> Report:
         """Run every step on the first `rows` rows of each source (`PipelineConfig.dry_run_rows`
         without it) through `pipeline.run`, and write nothing. The report says of each step how
         many rows it made, its columns, what it took and what is wrong; a notebook shows it as a
         table. A pipeline with unsaved changes runs as it is now."""
         return self._operations.run(**self._what_runs(), dry_run=True, rows=rows)
 
-    def run(self, /, **vars: Any) -> Any:
+    def run(self, /, **vars: Any) -> Report:
         """Run the saved pipeline through `pipeline.run`, with `vars` for its variables: the
         report. One with unsaved changes is refused: what runs is always a revision."""
         with hinted():

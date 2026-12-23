@@ -22,7 +22,7 @@ from toft_pipeline.document import PipelineDocument, Step
 from toft_pipeline.ops import OPS, OWN_NAMES, Input, Op, OpKind, register
 
 from .conftest import ok, refused
-from .fakes import CsvOptions, ReadArgs
+from .fakes import FAKES, CsvOptions, ReadArgs
 from .operations import document
 from .running import ids, lake_files, orders
 
@@ -378,9 +378,11 @@ def test_steps_and_vars_of_another_shape_are_refused_with_a_fix(pl):
 
 
 def test_a_list_holds_steps_only(pl):
-    for wrong in (orders(1), "lake", {"op": "lake"}, pl.Pipeline("y").lake("a.b")):
+    handle = pl.Pipeline("y").lake("a.b")
+    given = {"a Table": orders(1), "text": "lake", "a dict": {"op": "lake"}, "a Handle": handle}
+    for said, wrong in given.items():
         error = refusal(lambda wrong=wrong: pl.Pipeline("x", [wrong]), "INVALID_PARAMS")
-        assert f"number 1 is a {type(wrong).__name__}" in error.message
+        assert f"number 1 is {said}, and no step" in error.message
     refusal(lambda: pl.Pipeline("x", [Step(op="fliter")]), "INVALID_PIPELINE")
 
 
@@ -789,5 +791,15 @@ def test_a_copy_goes_its_own_way(pl):
     other = copy.copy(p)
     other.filter("id > 1")
     assert (len(p.document.steps), len(other.document.steps)) == (3, 4)
-    p.lake("a.b")  # the fourth step here, whose columns the copy's fourth has nothing to do with
-    assert other.filter("id > 2").id == "s5" and p.filter("day > 2").id == "s5"
+
+
+def test_a_copy_s_steps_have_their_own_columns(pl):
+    """A step of the same id in the other pipeline has nothing to do with them."""
+    register(next(op for op in FAKES if op.name == "fake_pick"))
+    p = pl.Pipeline("x")
+    p.lake("sales.orders")
+    other = copy.copy(p)
+    assert (other.fake_pick(["id"]).id, p.fake_pick(["day"]).id) == ("s2", "s2")
+    assert other.filter("id > 2").id == "s3"
+    error = refusal(lambda: p.filter("id > 2"), "INVALID_PIPELINE")
+    assert "'id' is not a column here" in error.message

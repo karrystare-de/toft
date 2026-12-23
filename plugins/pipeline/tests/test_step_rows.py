@@ -74,9 +74,10 @@ def nullable(s: Session, table: str) -> dict[str, bool]:
 
 def test_what_the_first_day_held_makes_no_column_required(lakes):
     """DuckDB marks a column required in the file it writes when it knows of no null in it, and
-    a lake table keeps that: the next day's null would be refused."""
+    a lake table keeps that: the next day's null would be refused. It knows of none in a file of
+    its own, which says so, as the second step reads."""
     every = {"id": True, "amount": True, "n": True}
-    steps = (lake("sales.raw"), KEEP_ALL, write("sales.t"))
+    steps = (lake("sales.raw"), KEEP_ALL, KEEP_ALL, write("sales.t"))
     put(lakes, "sales.raw", day(1.0, 2.0))
     ok(run(lakes, *steps))
     assert nullable(lakes, "sales.t") == every
@@ -84,7 +85,7 @@ def test_what_the_first_day_held_makes_no_column_required(lakes):
     ok(run(lakes, *steps))
     assert ok(lakes.dispatch("dataset.show", table="sales.t"))["rows"] == 4
     put(lakes, "sales.raw", day(1.0, 2.0))
-    ok(run(lakes, lake("sales.raw"), KEEP_ALL, write("sales.t", "overwrite")))
+    ok(run(lakes, *steps[:3], write("sales.t", "overwrite")))
     assert nullable(lakes, "sales.t") == every
 
 

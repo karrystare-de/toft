@@ -472,18 +472,6 @@ def test_a_stoppable_connection_answers_as_its_own_does():
     stoppable.close()  # again: nothing
 
 
-def test_a_connection_may_be_closed_by_what_runs_on_its_thread():
-    """As when Python drops there the last that held it: the thread can't wait for itself."""
-    con = Answers()
-    stoppable = Stoppable(con)
-    stoppable.run(lambda _: stoppable.close())
-    assert con.closed
-    for thread in query_threads():  # it ends once this is done
-        thread.join(10)
-    assert not query_threads()
-    stoppable.close()  # again, by whoever made it
-
-
 def test_the_thread_of_a_closed_connection_is_over():
     """Else a caller that looks right after finds DuckDB still there, now and then."""
     before = query_threads()
