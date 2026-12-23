@@ -7,7 +7,8 @@ folder is `toft.core.paths.refuse_other_tenant`."""
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -188,15 +189,30 @@ class SettingRecord:
     run_id: str
     replaced: str | None
 
+    @property
+    def undoable(self) -> bool:
+        """Whether what the last change replaced can still be put back. Once its time is over it
+        is in no answer, also while it waits to be erased (`TenantCatalog.changing`)."""
+        after, until = _undo_time()
+        return self.replaced is not None and after < self.changed_at <= until
+
 
 REPLACED_KEPT = timedelta(hours=1)  # how long a setting keeps what its last change replaced
+
+
+def _undo_time() -> tuple[str, str]:
+    """A change made after the first moment, and not after the second, can be undone. One made
+    after now was made before the clock was set back: over as well, or it would be kept longer."""
+    now = datetime.now(UTC)
+    return _iso(now - REPLACED_KEPT), _iso(now)
 
 
 class TenantCatalog(Catalog):
     """The tenant list with each tenant's settings, and every statement on them: one file for
     the whole home, `TOFT_HOME/tenants.sqlite`. It sets no `Catalog.NAME`, so `for_tenant`
-    refuses it: no tenant holds a copy. What a setting held before is overwritten on disk
-    (`SECURE_DELETE`, `empty_log`): a promote word taken off the list is gone."""
+    refuses it: no tenant holds a copy. Every change of it is made in `changing`, and what a
+    setting held before is overwritten on disk (`SECURE_DELETE`): a promote word taken off the
+    list is gone once no undo can put it back."""
 
     SECURE_DELETE = True
     MIGRATIONS = (
@@ -230,6 +246,20 @@ class TenantCatalog(Catalog):
         """`home`'s tenant list, or None when there is none yet: reading makes nothing."""
         path = home / LIST_FILE
         return cls(path) if path.exists() else None
+
+    @contextmanager
+    def changing(self) -> Iterator[None]:
+        """Change the list in the block, as one transaction. It also erases what the settings'
+        changes replaced, once their undo is over (`REPLACED_KEPT`): with the next change of the
+        list, as a read changes nothing and waits for no writer."""
+        with self.transaction():
+            yield
+            self.execute(
+                "UPDATE settings SET replaced = NULL "
+                "WHERE replaced IS NOT NULL AND NOT (changed_at > ? AND changed_at <= ?)",
+                _undo_time(),
+            )
+        self.empty_log()
 
     def records(self) -> list[TenantRecord]:
         """Every tenant, personal first, then by name."""
@@ -268,6 +298,17 @@ class TenantCatalog(Catalog):
             row=SettingRecord,
         )
 
+    def setting_changed_by(self, tenant: str, run_id: str) -> SettingRecord | None:
+        """The setting of `tenant` whose last change run `run_id` made."""
+        return self.one(
+            "SELECT * FROM settings WHERE tenant = ? AND run_id = ?",
+            (tenant, run_id),
+            row=SettingRecord,
+        )
+
+    def has_settings(self, tenant: str) -> bool:
+        return self.one("SELECT 1 FROM settings WHERE tenant = ?", (tenant,)) is not None
+
     def setting_sizes(self, name: str) -> dict[str, int]:
         """How many values setting `name` holds in each tenant that has it, never which: a list
         of tenants says how many promote words each has."""
@@ -287,20 +328,6 @@ class TenantCatalog(Catalog):
             "run_id = excluded.run_id, replaced = excluded.replaced",
             (tenant, name, value, edit, _now(), run_id, replaced),
         )
-
-    def forget_replaced(self) -> None:
-        """Erase what changes older than `REPLACED_KEPT` replaced: it is kept to undo them, and
-        for nothing else. It waits for no writer when there is none, as a read does this too."""
-        old = (_iso(datetime.now(UTC) - REPLACED_KEPT),)
-        stale = "replaced IS NOT NULL AND changed_at <= ?"
-        if self.one(f"SELECT 1 FROM settings WHERE {stale} LIMIT 1", old):
-            self.execute(f"UPDATE settings SET replaced = NULL WHERE {stale}", old)
-            self.empty_log()
-
-    def empty_log(self) -> None:
-        """Fold SQLite's write-ahead log into the file and empty it: it still holds what a
-        change overwrote."""
-        self.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 def _now() -> str:

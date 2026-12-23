@@ -7,10 +7,11 @@ tenant: every other report, each error, warning and run says how many there are,
 place. Personal has none, as nothing is promoted out of it.
 
 **A change keeps the list it replaced** in the setting's own record, under its run's id, so that
-`undo` can put it back: for an hour, then the next tenant command erases it. An undo is a change
-like any other, so it can be undone too. Each change counts up `edit`; a caller that names the
-`edit` its list was made from is refused once another change came between (CHANGED_SINCE), so two
-pages that edit one list never lose each other's words without saying so."""
+`undo` can put it back: for an hour. Then no answer has it, and the next change of the tenant list
+erases it. An undo is a change like any other, so it can be undone too. Each change counts up the
+setting's `edit`; a caller that names the `edit` its list was made from is refused once another
+change came between (CHANGED_SINCE), so two pages that edit one list never lose each other's words
+without saying so."""
 
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from toft.tenants.words import read_words, word_key
 
 
 def show(home: Path, name: str) -> Report:
-    """Tenant `name`'s settings, its words included."""
+    """Tenant `name`'s settings, its words included, and the last change of each setting."""
     reachable(name)
     with opened(home, name) as catalog:
         record = find(catalog, name)
@@ -41,9 +42,18 @@ def show(home: Path, name: str) -> Report:
         "personal": record.name == PERSONAL,
         PROMOTE_WORDS: words,
         "word_count": len(words),
+        "changes": [_last_change(PROMOTE_WORDS, kept)],
+    }
+
+
+def _last_change(setting: str, kept: SettingRecord | None) -> Report:
+    """When a setting was last changed, how many times it was so far, and the run whose change
+    can be undone."""
+    return {
+        "setting": setting,
         "changed_at": kept.changed_at if kept else None,
         "edit": kept.edit if kept else 0,
-        "undo": kept.run_id if kept and kept.replaced is not None else None,
+        "undo": kept.run_id if kept and kept.undoable else None,
     }
 
 
@@ -62,23 +72,23 @@ def set_words(
     _refuse_personal(name)
     reachable(name)
     new = read_words(given)
-    with opened(home, name) as catalog:
-        with catalog.transaction():
-            _refuse_archived(home, catalog, name, operation)
-            kept = catalog.setting(name, PROMOTE_WORDS)
-            old, edit = _words(kept), kept.edit if kept else 0
-            changed = list(new.kept) != old
-            if changed and base is not None and base != edit:
-                raise _changed_since(
-                    f"{name}'s promote word list was changed since yours was read",
-                    f"Nothing was saved. Read the list as it is now (toft tenant settings {name}), "
-                    "then change that.",
-                )
-            written = changed and not dry_run
-            if written:
-                _write(catalog, name, new.kept, old, edit + 1, run_id)
+    with (
+        opened(home, name) as catalog,
+        catalog.transaction() if dry_run else catalog.changing(),
+    ):
+        _refuse_archived(home, catalog, name, operation)
+        kept = catalog.setting(name, PROMOTE_WORDS)
+        old, edit = _words(kept), kept.edit if kept else 0
+        changed = list(new.kept) != old
+        if changed and base is not None and base != edit:
+            raise _changed_since(
+                f"{name}'s promote word list was changed since yours was read",
+                f"Nothing was saved. Read the list as it is now (toft tenant settings {name}), "
+                "then change that.",
+            )
+        written = changed and not dry_run
         if written:
-            catalog.empty_log()
+            _write(catalog, name, PROMOTE_WORDS, new.kept, old, edit + 1, run_id)
     report = {
         **_compared(name, old, new.kept),
         "repeated": new.repeated,
@@ -91,32 +101,32 @@ def set_words(
 
 
 def undo(home: Path, name: str, undone: str, *, run_id: str, operation: str) -> Report:
-    """Put back the list that run `undone` replaced, while its change is the last one."""
+    """Put back what run `undone` replaced, while its change is the setting's last one. Every
+    setting so far is a list of words."""
     _refuse_personal(name)
     reachable(name)
-    with opened(home, name) as catalog:
-        with catalog.transaction():
-            _refuse_archived(home, catalog, name, operation)
-            kept = catalog.setting(name, PROMOTE_WORDS)
-            if kept is not None and kept.run_id != undone:
-                raise _changed_since(
-                    f"the last change of {name}'s settings was made by another run",
-                    f"Undo takes back the last change alone, so nothing was changed. See the list "
-                    f"as it is now: toft tenant settings {name}",
-                )
-            if kept is None or kept.replaced is None:
-                raise HandlerError(
-                    ErrorCategory.NOT_FOUND,
-                    "CHANGE_NOT_FOUND",
-                    f"no change of {name}'s settings by that run can be undone",
-                    "The last change can be undone once, and for an hour. Set the words as you "
-                    f"want them now: toft tenant set-promote-words {name} WORDS",
-                )
-            old, back = _words(kept), json.loads(kept.replaced)
-            _write(catalog, name, back, old, kept.edit + 1, run_id)
-        catalog.empty_log()
+    with opened(home, name) as catalog, catalog.changing():
+        _refuse_archived(home, catalog, name, operation)
+        kept = catalog.setting_changed_by(name, undone)
+        if kept is None and catalog.has_settings(name):
+            raise _changed_since(
+                f"the last change of {name}'s settings was made by another run",
+                f"Undo takes back the last change alone, so nothing was changed. See the settings "
+                f"as they are now: toft tenant settings {name}",
+            )
+        if kept is None or not kept.undoable:
+            raise HandlerError(
+                ErrorCategory.NOT_FOUND,
+                "CHANGE_NOT_FOUND",
+                f"no change of {name}'s settings by that run can be undone",
+                "The last change can be undone once, and for an hour. Set the words as you "
+                f"want them now: toft tenant set-promote-words {name} WORDS",
+            )
+        old, back = _words(kept), json.loads(kept.replaced or "[]")
+        _write(catalog, name, kept.name, back, old, kept.edit + 1, run_id)
     return {
         **_compared(name, old, back),
+        "setting": kept.name,
         "undone": undone,
         "edit": kept.edit + 1,
         "undo": run_id,
@@ -130,6 +140,7 @@ def _words(kept: SettingRecord | None) -> list[str]:
 def _write(
     catalog: TenantCatalog,
     name: str,
+    setting: str,
     words: Sequence[str],
     replaced: Sequence[str],
     edit: int,
@@ -137,7 +148,7 @@ def _write(
 ) -> None:
     catalog.keep_setting(
         name,
-        PROMOTE_WORDS,
+        setting,
         json.dumps(list(words), ensure_ascii=False),
         replaced=json.dumps(list(replaced), ensure_ascii=False),
         edit=edit,

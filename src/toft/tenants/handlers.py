@@ -280,7 +280,7 @@ class UndoSettings(_SettingsHandler):
     full_help = True
     params_cls = UndoSettingsParams
     safety_tier = "S1"
-    history_keys = ("word_count", "added", "removed", "undone")
+    history_keys = ("setting", "word_count", "added", "removed", "undone")
 
     def run(self, request: Request) -> Outcome:
         p = request.params

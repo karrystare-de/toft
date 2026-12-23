@@ -6,14 +6,15 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Mapping
-from contextlib import closing
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from toft.contracts import ExecutionResult, Issue, Status
+from toft.core import catalog
 from toft.core.errors import ErrorCategory
 from toft.core.tenant import TenantCatalog, TenantContext, toft_home
 from toft.dispatch import Dispatcher, NullRunStore
@@ -40,6 +41,13 @@ def words(d: Dispatcher, name: str = "acme") -> list[str]:
     return ok(d.dispatch(SHOW, name=name))["promote_words"]
 
 
+def last_change(d: Dispatcher, name: str = "acme") -> Mapping[str, Any]:
+    """The last change of the word list, as `tenant.settings` gives it."""
+    (change,) = ok(d.dispatch(SHOW, name=name))["changes"]
+    assert change["setting"] == "promote_words"
+    return change
+
+
 def rows(home: Path) -> list[dict[str, Any]]:
     """The settings' records, read with sqlite3 itself."""
     with closing(sqlite3.connect(home / "tenants.sqlite")) as con:
@@ -61,7 +69,9 @@ def test_a_new_tenant_has_no_words_and_no_record(tenants, create):
     home = create("acme")
     shown = ok(tenants.dispatch(SHOW, name="acme"))
     assert (shown["promote_words"], shown["word_count"]) == ([], 0)
-    assert (shown["changed_at"], shown["edit"], shown["undo"]) == (None, 0, None)
+    assert shown["changes"] == [
+        {"setting": "promote_words", "changed_at": None, "edit": 0, "undo": None}
+    ]
     assert (shown["name"], shown["status"], shown["personal"]) == ("acme", "active", False)
     assert rows(home) == []  # a read makes no record
 
@@ -141,6 +151,18 @@ def test_words_are_cleaned_as_they_are_read(tenants, create, given, kept):
     assert words(tenants) == kept and report["word_count"] == len(kept)
 
 
+def test_a_letter_written_in_two_ways_is_one_letter(tenants, create):
+    """An accent of its own or one with its letter, which case folding can take apart again:
+    a list with the word written the other way is the same list."""
+    create("acme")
+    ways = ["Café", "CAFE\u0301", "\u0390ota", "\u03b9\u0308\u0301OTA"]
+    report = ok(tenants.dispatch(SET, name="acme", words=ways))
+    assert (report["word_count"], report["repeated"]) == (2, 2)
+    assert words(tenants) == ["Café", "\u0390ota"]
+    again = ok(tenants.dispatch(SET, name="acme", words=["café", "\u0399\u0308\u0301ota"]))
+    assert (again["added"], again["removed"]) == (0, 0)
+
+
 def test_a_word_given_twice_is_kept_once_and_the_report_says_so(tenants, create):
     create("acme")
     report = ok(tenants.dispatch(SET, name="acme", words=["Contoso", "ORA7", "contoso", "ora7"]))
@@ -198,11 +220,11 @@ def test_undo_puts_back_the_list_from_before_and_can_be_undone(tenants, create):
     create("acme")
     ok(tenants.dispatch(SET, name="acme", words=["Contoso"]))
     change = tenants.dispatch(SET, name="acme", words=["Fabrikam", "ORA7"])
-    assert ok(tenants.dispatch(SHOW, name="acme"))["undo"] == change.run_id
+    assert last_change(tenants)["undo"] == change.run_id
     undone = tenants.dispatch(UNDO, name="acme", run_id=change.run_id.lower())
     report = ok(undone)
     assert (report["word_count"], report["added"], report["removed"]) == (1, 1, 2)
-    assert report["undone"] == change.run_id
+    assert (report["undone"], report["setting"]) == (change.run_id, "promote_words")
     assert words(tenants) == ["Contoso"]
     ok(tenants.dispatch(UNDO, name="acme", run_id=undone.run_id))  # taken back too
     assert words(tenants) == ["Fabrikam", "ORA7"]
@@ -230,30 +252,93 @@ def test_undo_is_refused_when_nothing_is_kept_to_put_back(tenants, create):
     assert e.code == "CHANGE_NOT_FOUND" and "an hour" in e.hint
 
 
-def age(home: Path, by: str) -> None:
-    """Make every change of the settings one hour (say) older."""
+def age(home: Path, by: str, name: str = "acme") -> None:
+    """Make the last change of a tenant's settings one hour (say) older."""
     with closing(sqlite3.connect(home / "tenants.sqlite")) as con, con:
         con.execute(
-            "UPDATE settings SET changed_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', changed_at, ?)",
-            (by,),
+            "UPDATE settings SET changed_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', changed_at, ?) "
+            "WHERE tenant = ?",
+            (by, name),
         )
 
 
-@pytest.mark.parametrize("operation", ["tenant.list", "tenant.show", SHOW])
-def test_after_an_hour_the_list_from_before_is_gone_from_the_disk(tenants, create, operation):
-    """What Undo keeps is kept for Undo alone: any tenant command after the hour erases it."""
-    home = create("acme", "beta")
+OVER = ["-1 hour", "+1 day"]  # an hour ago; and the clock was set back a day since
+
+
+@pytest.mark.parametrize("by", OVER)
+def test_after_an_hour_no_answer_has_the_list_from_before(tenants, create, by):
+    home = create("acme")
     ok(tenants.dispatch(SET, name="acme", words=["Contoso", "ORA7"]))
     change = tenants.dispatch(SET, name="acme", words=["ORA7"])
-    ok(tenants.dispatch("tenant.list"))
-    assert b"Contoso" in on_disk(home)  # kept for Undo
-    age(home, "-1 hour")
-    ok(tenants.dispatch(operation, **({} if operation == "tenant.list" else {"name": "acme"})))
-    assert b"Contoso" not in on_disk(home)
-    assert words(tenants) == ["ORA7"]
-    assert ok(tenants.dispatch(SHOW, name="acme"))["undo"] is None
+    age(home, by)
+    assert last_change(tenants)["undo"] is None
     e = err(tenants.dispatch(UNDO, name="acme", run_id=change.run_id))
     assert e.code == "CHANGE_NOT_FOUND"
+    assert words(tenants) == ["ORA7"]
+
+
+def test_a_read_erases_nothing_and_waits_for_no_writer(tenants, create, monkeypatch):
+    """What Undo kept for its hour is erased by who changes the list next, never by a read: it
+    would be refused while another writes, or where the file can only be read."""
+    home = create("acme")
+    ok(tenants.dispatch(SET, name="acme", words=["Contoso", "ORA7"]))
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7"]))
+    age(home, "-1 hour")
+    monkeypatch.setattr(catalog, "BUSY_TIMEOUT_MS", 0)
+    with closing(sqlite3.connect(home / "tenants.sqlite", autocommit=True)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        for operation, params in (("tenant.list", {}), ("tenant.show", ACME), (SHOW, ACME)):
+            ok(tenants.dispatch(operation, **params))
+        writer.execute("ROLLBACK")
+    assert b"Contoso" in on_disk(home)
+
+
+ACME = {"name": "acme"}
+MADE_BY_BETA = "the run that made beta's list"
+CHANGES: list[tuple[str, dict[str, Any]]] = [
+    ("tenant.create", {"name": "gamma"}),
+    ("tenant.archive", {"name": "beta"}),
+    ("tenant.unarchive", {"name": "old"}),
+    (SET, {"name": "beta", "words": ["Kontor"]}),
+    (SET, {"name": "acme", "words": ["Kontor"]}),
+    (UNDO, {"name": "beta", "run_id": MADE_BY_BETA}),
+]
+
+
+@pytest.mark.parametrize("by", OVER)
+@pytest.mark.parametrize("operation,params", CHANGES)
+def test_the_next_change_erases_the_list_from_before(tenants, create, operation, params, by):
+    """Whatever it changes in the tenant list: where the words lay in the file, and in SQLite's
+    log, which stays while another program (a console, say) has the list open."""
+    home = create("acme", "beta", "old")
+    ok(tenants.dispatch("tenant.archive", name="old"))
+    ok(tenants.dispatch(SET, name="acme", words=[f"Contoso-{n}" for n in range(300)]))
+    ok(tenants.dispatch(SET, name="acme", words=["ORA7"]))
+    made = tenants.dispatch(SET, name="beta", words=["Fabrikam"])
+    assert b"Contoso" in on_disk(home)  # kept for Undo
+    age(home, by, "acme")
+    if operation == UNDO:
+        params = {**params, "run_id": made.run_id}
+    with held_open(home):
+        ok(tenants.dispatch(operation, **params))
+        assert b"Contoso" not in on_disk(home)
+
+
+def test_a_list_is_gone_once_no_undo_can_put_it_back(tenants, create):
+    """The second change after it, with no hour to wait for."""
+    home = create("acme")
+    with held_open(home):
+        for given in ([f"Contoso-{n}" for n in range(300)], ["ORA7"], ["Kontor"]):
+            ok(tenants.dispatch(SET, name="acme", words=given))
+        assert b"Contoso" not in on_disk(home)
+
+
+@contextmanager
+def held_open(home: Path) -> Iterator[None]:
+    """The tenant list open in another program too, so that SQLite's log stays beside it."""
+    with closing(sqlite3.connect(home / "tenants.sqlite")) as other:
+        other.execute("SELECT name FROM tenants").fetchall()
+        yield
 
 
 def on_disk(home: Path) -> bytes:
@@ -267,13 +352,13 @@ def test_a_list_made_from_an_older_one_is_refused(tenants, create):
     """Two tabs edit the list: the second to save says so, and nobody's words are lost."""
     create("acme")
     ok(tenants.dispatch(SET, name="acme", words=["Contoso"]))
-    base = ok(tenants.dispatch(SHOW, name="acme"))["edit"]
+    base = last_change(tenants)["edit"]
     ok(tenants.dispatch(SET, name="acme", words=["Contoso", "Fabrikam"], base=base))
     e = err(tenants.dispatch(SET, name="acme", words=["Contoso", "ORA7"], base=base))
     assert (e.code, e.category) == ("CHANGED_SINCE", ErrorCategory.CONFLICT)
     assert "Fabrikam" not in e.message + e.hint
     assert words(tenants) == ["Contoso", "Fabrikam"]
-    now = ok(tenants.dispatch(SHOW, name="acme"))["edit"]
+    now = last_change(tenants)["edit"]
     ok(tenants.dispatch(SET, name="acme", words=["Contoso", "Fabrikam", "ORA7"], base=now))
     assert len(words(tenants)) == 3
 
@@ -281,7 +366,7 @@ def test_a_list_made_from_an_older_one_is_refused(tenants, create):
 def test_an_undo_makes_a_list_read_before_it_an_older_one(tenants, create):
     create("acme")
     change = tenants.dispatch(SET, name="acme", words=["Contoso"])
-    base = ok(tenants.dispatch(SHOW, name="acme"))["edit"]
+    base = last_change(tenants)["edit"]
     ok(tenants.dispatch(UNDO, name="acme", run_id=change.run_id))
     e = err(tenants.dispatch(SET, name="acme", words=["Contoso", "ORA7"], base=base))
     assert e.code == "CHANGED_SINCE"
@@ -291,6 +376,53 @@ def test_the_first_list_of_two_tabs_is_not_replaced_by_the_second(tenants, creat
     create("acme")
     ok(tenants.dispatch(SET, name="acme", words=["Contoso"], base=0))
     assert err(tenants.dispatch(SET, name="acme", words=["ORA7"], base=0)).code == "CHANGED_SINCE"
+
+
+def test_the_same_list_is_no_conflict_whatever_it_was_made_from(tenants, create):
+    """Both tabs want what is there by now: nothing is lost, so nothing is refused."""
+    create("acme")
+    ok(tenants.dispatch(SET, name="acme", words=["Contoso"], base=0))
+    report = ok(tenants.dispatch(SET, name="acme", words=["Contoso"], base=0))
+    assert (report["changed"], report["edit"]) == (False, 1)
+
+
+@pytest.mark.parametrize("operation", [SET, UNDO])
+def test_no_change_comes_between_what_another_reads_and_writes(
+    tenants, create, monkeypatch, operation
+):
+    """Two saves, or an undo and a save, that overlap: the second is refused, or says what came
+    before it. Were both done, the first one's words would be gone without a word."""
+    create("acme")
+    made = tenants.dispatch(SET, name="acme", words=["Contoso"])
+    monkeypatch.setattr(catalog, "BUSY_TIMEOUT_MS", 50)
+    others: list[ExecutionResult] = []
+
+    def save() -> None:
+        with Dispatcher(None, {}, NullRunStore()) as d:
+            d.register(MODULE)
+            others.append(d.dispatch(SET, name="acme", words=["theirs"], base=1))
+
+    def once(read: Callable[..., Any]) -> Callable[..., Any]:
+        """`read`, and as its first answer is there, a whole save by another program."""
+
+        def reading(self: TenantCatalog, *args: Any) -> Any:
+            found = read(self, *args)
+            if not others and threading.current_thread() is threading.main_thread():
+                other = threading.Thread(target=save)
+                other.start()
+                other.join()
+            return found
+
+        return reading
+
+    for name in ("setting", "setting_changed_by"):
+        monkeypatch.setattr(TenantCatalog, name, once(getattr(TenantCatalog, name)))
+    if operation == SET:
+        ok(tenants.dispatch(SET, name="acme", words=["mine"], base=1))
+    else:
+        ok(tenants.dispatch(UNDO, name="acme", run_id=made.run_id))
+    assert err(others[0]).code == "CATALOG_BUSY"
+    assert words(tenants) == (["mine"] if operation == SET else [])
 
 
 def test_lists_saved_at_once_from_one_base_keep_one(create):

@@ -2444,6 +2444,7 @@
     "word_count": 0,
     "added": 0,
     "removed": 3,
+    "setting": "promote_words",
     "undone": "01K00000000000000000000043",
     "edit": 2,
     "undo": "01K00000000000000000000044",

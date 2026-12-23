@@ -62,7 +62,10 @@ def _done(asked: Action, report: Report) -> Report:
 
 
 def settings(asked: Asked) -> Report:
-    return asked.read("tenant.settings", name=asked.level)
+    """The level's settings; of the word list, its last change too."""
+    shown = dict(asked.read("tenant.settings", name=asked.level))
+    (change,) = (c for c in shown.pop("changes") if c["setting"] == "promote_words")
+    return {**shown, **{key: change[key] for key in ("changed_at", "edit", "undo")}}
 
 
 def set_words(asked: Action) -> Report:

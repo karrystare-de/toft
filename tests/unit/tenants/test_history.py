@@ -11,8 +11,10 @@ from typing import Any
 import pytest
 
 from toft.contracts import Status
+from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.tenant import toft_home
 from toft.dispatch.dispatcher import Dispatcher
+from toft.runs.catalog import RunHistory
 from toft.session import Session, TenantCommands
 
 WORD = "Zanzibarium"  # a word nothing else in a home would hold
@@ -148,6 +150,26 @@ def test_a_run_history_that_cannot_be_written_never_stops_a_tenant_command(comma
     assert done.status is Status.SUCCESS and done.report["status"] == "archived"
     # nor can what still runs there be told, which is said too
     assert [w.code for w in done.warnings] == ["RUNS_GO_ON", "SECRETS_STAY", "RUN_NOT_RECORDED"]
+
+
+@pytest.mark.parametrize("operation,name", [("tenant.create", "beta"), ("tenant.archive", "acme")])
+def test_a_run_whose_end_could_not_be_written_is_tried_once_more(
+    commands, monkeypatch, operation, name
+):
+    """As a session's is: a history that another program holds for a moment misses no run."""
+    commands.dispatch("tenant.create", name="acme").raise_for_error()
+    finished, tries = RunHistory.finished, []
+
+    def busy_once(self: RunHistory, *args: Any, **kwargs: Any) -> None:
+        tries.append(1)
+        if len(tries) == 1:
+            raise HandlerError(ErrorCategory.RESOURCE, "CATALOG_BUSY", "in use", "Try again.")
+        finished(self, *args, **kwargs)
+
+    monkeypatch.setattr(RunHistory, "finished", busy_once)
+    assert commands.dispatch(operation, name=name).ok
+    (*_, last) = runs(name)
+    assert (last["operation"], last["status"]) == (operation, "success")
 
 
 def test_an_interrupted_command_is_recorded_as_cancelled(commands, monkeypatch):

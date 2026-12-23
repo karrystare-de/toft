@@ -40,7 +40,7 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
     if not home.exists():  # an existing home may be a folder the owner chose: keep its mode
         home.mkdir(mode=0o700, parents=True, exist_ok=True)  # two creates may race to it
         home.chmod(0o700)  # mkdir's mode is masked by the umask
-    with TenantCatalog.at(home) as catalog, catalog.transaction():
+    with TenantCatalog.at(home) as catalog, catalog.changing():
         # inside the write lock: a create running at the same moment waits for this one
         if catalog.record(name) is not None:
             raise _exists(name)
@@ -58,7 +58,6 @@ def list_tenants(home: Path) -> list[Report]:
     if catalog is None:
         return []
     with catalog:
-        catalog.forget_replaced()
         records, sizes = catalog.records(), catalog.setting_sizes(PROMOTE_WORDS)
     current = default_tenant(records)
     locked = locked_tenant()
@@ -84,7 +83,7 @@ def set_archived(home: Path, name: str, archived: bool) -> Report:
     reachable(name)
     if archived and name == PERSONAL:
         raise _personal_not_archivable()
-    with opened(home, name) as catalog, catalog.transaction():
+    with opened(home, name) as catalog, catalog.changing():
         record = find(catalog, name)
         if record.archived == archived:
             return {**_report(home, record), "already": True}
@@ -111,7 +110,6 @@ def opened(home: Path, name: str) -> Iterator[TenantCatalog]:
     if catalog is None:
         raise tenant_not_found(name, [])
     with catalog:
-        catalog.forget_replaced()
         yield catalog
 
 
