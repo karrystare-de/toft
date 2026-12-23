@@ -51,6 +51,7 @@ EXACT_DIGITS = 15  # of a decimal, that a 64-bit float gives back as they were
 GROUP_ROWS = 2**20  # the most rows of a row group: deltalake's own default
 GROUP_BYTES = 64 * 2**20  # about the most of it, of rows of up to `WIDE_ROW` bytes
 WIDE_ROW = 1024
+RULE_BROKEN = "failed validation check"  # in deltalake's text for a CHECK some row breaks
 # for the error of a write that was beaten to its commit (only an append's files are known)
 FILES_LEFT = (
     " What it had written stays in the table's folder, in files no version names, as they can't "
@@ -193,6 +194,27 @@ def refuse_missing_files(found: Located, table: Any) -> None:
             "The table's folder was changed outside toft: put its files back from a backup, "
             f"or read a version whose files are all there (toft dataset history {ref.name}).",
         )
+
+
+def refuse_damaged_files(found: Located) -> None:
+    """TABLE_UNREADABLE when a row of the table can't be read. It reads them all, so it is for a
+    call that failed, to say why: what the engines say of a damaged file names no table, and it
+    can hold values."""
+    import pyarrow as pa
+
+    try:
+        for _ in read_batches(found, READ_ROWS)[1]:
+            pass
+    except (OSError, pa.ArrowException) as exc:
+        name = found.ref.name
+        raise HandlerError(
+            ErrorCategory.EXTERNAL,
+            "TABLE_UNREADABLE",
+            f"a data file of {name} can't be read ({type(exc).__name__})",
+            "It was changed or cut short outside toft, or its disk fails: put the table's files "
+            "back from a backup. Without one, an older version may still be whole: toft dataset "
+            f"history {name} lists them, and toft dataset fetch-all {name}@N reads one.",
+        ) from None
 
 
 def to_filter(table: Any) -> pads.Dataset:
@@ -597,7 +619,7 @@ def _write(
         if append is not None:
             append.discard()
         left = _remove_made(found, made)
-        failed = _why_not(found, before, pieces, data.schema, exc)
+        failed = _why_not(found, before, pieces, data.schema, exc, merging=False)
         if failed is None:
             raise
         raise _and_left(failed, left) from None
@@ -640,7 +662,7 @@ def _merge(
         except Exception as exc:
             version = _in_spite_of(exc, found, rows, seen.identity, run_id, alone=True)
     except Exception as exc:
-        failed = _why_not(found, seen.identity, pieces, data.schema, exc)
+        failed = _why_not(found, seen.identity, pieces, data.schema, exc, merging=True)
         if failed is None:
             raise
         raise failed from None
@@ -682,10 +704,13 @@ def _why_not(
     pieces: _Pieces,
     given: pa.Schema,
     exc: Exception,
+    *,
+    merging: bool,
 ) -> Exception | None:
     """The error of a write of `given`'s columns that `exc` ended, by its type only: deltalake's
     text can hold values. None for a bug, not the table: the Dispatcher names its type
-    (UNEXPECTED_ERROR)."""
+    (UNEXPECTED_ERROR). When the table is the cause, the hint says what to do about it, and
+    never to throw the table away."""
     dl = deltalake()
     if isinstance(exc, HandlerError | _Beaten):
         return exc
@@ -697,14 +722,45 @@ def _why_not(
         return table_gone(found)
     if isinstance(exc, dl.exceptions.SchemaMismatchError):
         return schema_mismatch(found, _schema(dl.DeltaTable(_read_form(found.path))), given)
-    return HandlerError(
-        ErrorCategory.EXTERNAL,
-        "TABLE_NOT_WRITTEN",
-        f"{found.ref.name} was not written ({type(exc).__name__})",
-        "Nothing was written. Check that every value fits its column's type (see them "
-        f"with: toft dataset show {found.ref.name}), or replace the table with "
-        "--mode overwrite; if it repeats, report it with the run id.",
+    name = found.ref.name
+    why, hint = (
+        f" ({type(exc).__name__})",
+        (
+            "No version was made. Check that every value fits its column's type (see them with: "
+            f"toft dataset show {name}); if it repeats, report it with the run id."
+        ),
     )
+    if RULE_BROKEN in str(exc):
+        why = ": some of its rows break a rule of the table's own"
+        hint = (
+            "Another tool set the rule (a CHECK, which Delta keeps in the table's property "
+            "delta.constraints.NAME). Put those rows right, or have that tool change the rule, "
+            "then run it again: no version was made."
+        )
+    elif isinstance(exc, dl.exceptions.CommitFailedError) and _appends_only(found):
+        why = ": it takes appends only"
+        hint = (
+            "Another tool set the table's property delta.appendOnly, so no row in it may be "
+            "changed or taken away. Append the rows, or merge only rows whose keys are new, or "
+            "have that tool turn the property off: no version was made."
+        )
+    elif merging:
+        try:
+            refuse_damaged_files(found)
+        except HandlerError as damaged:
+            return damaged
+        hint = (
+            "The table is as it was. Run the merge again; if it fails again, report it with the "
+            "run id."
+        )
+    return HandlerError(
+        ErrorCategory.EXTERNAL, "TABLE_NOT_WRITTEN", f"{name} was not written{why}", hint
+    )
+
+
+def _appends_only(found: Located) -> bool:
+    configuration = open_table(found).metadata().configuration
+    return configuration.get("delta.appendOnly", "").lower() == "true"
 
 
 def _same_key(seen: Writable, nulls: Collection[str]) -> str:

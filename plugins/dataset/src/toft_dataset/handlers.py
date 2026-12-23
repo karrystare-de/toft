@@ -285,7 +285,8 @@ class Write(DatasetHandler):
             rows = held.enter_context(delta.staged(write.data, scratch, batch_rows, first.fit))
             nulls = _nulls_in_keys(found.ref, rows.source, first.keys, scratch)
             if not p.dry_run:
-                held.enter_context(locking.one_write(found))
+                run = _run_to_name(write.request)
+                held.enter_context(locking.one_write(found, run, p.mode))
             for _ in range(TRIES):
                 fits, verdicts = first, []
                 if not delta.unchanged(found, first):
@@ -413,16 +414,22 @@ class _Writing:
 
 @contextlib.contextmanager
 def _held(found: refs.Located, request: Request) -> Iterator[str | None]:
-    """The write's hold on its table (`locking.writing`), which gives the contract's stamp,
-    named by the run a user finds in history first: the fetch's or the job's this write is a
-    step of. A dry run commits nothing, so it holds nothing."""
+    """The write's hold on its table (`locking.writing`), which gives the contract's stamp. It
+    is named by the run a user looks up (`_run_to_name`), and its own when that is another. A dry
+    run commits nothing, so it holds nothing."""
     if request.params.dry_run:
         yield locking.stamp_of(found)
         return
-    run = request.run_id
-    named = run if request.parent_run_id is None else f"{request.parent_run_id}-{run}"
+    run, own = _run_to_name(request), request.run_id
+    named = run if run == own else f"{run}-{own}"
     with locking.writing(found, named) as stamp:
         yield stamp
+
+
+def _run_to_name(request: Request) -> str:
+    """The run that a user finds in history first: the fetch's or the job's a write is a step
+    of, or its own."""
+    return request.parent_run_id or request.run_id
 
 
 @contextlib.contextmanager

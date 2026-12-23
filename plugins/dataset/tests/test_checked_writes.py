@@ -651,9 +651,9 @@ def after_staging(monkeypatch: Any, change: Any) -> None:
     another process does while a slow source is read."""
     real = locking.one_write
 
-    def changed(found: Any) -> Any:
+    def changed(*write: Any) -> Any:
         change()
-        return real(found)
+        return real(*write)
 
     monkeypatch.setattr(locking, "one_write", changed)
 

@@ -49,6 +49,8 @@ FOR_QUALITY = Needed(
 FOR_SQL = Needed("lake tables cannot be queried with SQL", IN_MAIN_OR_A_RUNTIME)
 FOR_CONTRACT = Needed("a table with a contract cannot be written", IN_MAIN_OR_A_RUNTIME)
 FOR_MERGE = Needed("rows cannot be merged into a table", IN_MAIN_OR_A_RUNTIME)
+# how DuckDB names a failed scan of Arrow data, such as a table's: a damaged file ends one
+SCAN_FAILED = "InvalidInputException"
 # the table a catalog or binder error names: `Table with name x does not exist`, `Table
 # with name "a.x" does not exist because ...`, `Referenced table "a.x" not found`
 _MISSING_TABLE = re.compile(
@@ -210,7 +212,8 @@ def contract(
     with connected(spill) as con:
         con.register(added, new)
         rows, version = f"SELECT * FROM {ident(added)}", None
-        if tables.exists(found) and mode != "overwrite":
+        read = tables.exists(found) and mode != "overwrite"
+        if read:
             version = _register(con, found, current)
             rows = (
                 _merged(current, added, keys)
@@ -223,7 +226,7 @@ def contract(
             con.execute(f"CREATE VIEW {ident(DATA)} AS {rows}")
         except db.Error as exc:
             raise sql_error(exc, "") from None
-        return version, _verdicts(con, found, rules, targets, now=now, sample=sample)
+        return version, _verdicts(con, found, rules, targets, now=now, sample=sample, read=read)
 
 
 def _merged(current: str, added: str, keys: Sequence[str]) -> str:
@@ -264,10 +267,18 @@ def _verdicts(
     *,
     now: datetime,
     sample: int,
+    read: bool = True,
 ) -> list[core_rules.Verdict]:
     """The verdicts of `found`'s own contract over view `data`, which a relationship rule that
     names the table itself reads too. One that cannot run is named by its place, and refuses
-    the call only at level `error` (`rule_cannot_run`)."""
+    the call only at level `error` (`rule_cannot_run`), unless the table is to blame: `data`
+    has its rows (`read`) and one of its files is damaged."""
+
+    def unable(exc: core_rules.RuleNotRun) -> core_rules.Verdict:
+        if read and SCAN_FAILED in exc.safe:
+            tables.refuse_damaged_files(found)
+        return rule_cannot_run(exc, found.ref.name)
+
     needed = {r["to"] for r in rules if "to" in r and r["level"] == core_rules.RuleLevel.ERROR}
     views = _targets(con, targets, optional=targets.keys() - needed)
     return core_rules.evaluate(
@@ -277,7 +288,7 @@ def _verdicts(
         now,
         sample=sample,
         views={found.ref.name: DATA, **views},
-        unable=lambda exc: rule_cannot_run(exc, found.ref.name),
+        unable=unable,
     )
 
 

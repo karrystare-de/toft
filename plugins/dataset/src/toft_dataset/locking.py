@@ -14,7 +14,7 @@ table's own folder: a drop holds them while that folder moves away.
   a dropped table again.
 - **A write under a contract, and every merge,** holds the write lock too, while it tests the
   rows and commits (`one_write`): two can't both pass a `unique` rule with the same rows, nor
-  both add the row of a new key.
+  both add the row of a new key. A second one that gave up waiting names the first one's run.
 - **The contract's stamp** (`contract-<id>.stamp`, an empty file) has a new id after each
   change. A job reads the contract as it is planned and writes later, where it can ask main
   nothing: it asks for the rules by the stamp it finds then, and only the planned one has an
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 from toft.core import locks
 from toft.core.errors import ErrorCategory, HandlerError
@@ -35,12 +36,16 @@ from toft.core.locks import LockFolder
 from toft.core.scoped_paths import ScopedPath
 from toft_dataset.refs import Located, is_table_name
 
+if TYPE_CHECKING:
+    from toft.dispatch.fetch import WriteMode
+
 LOCKS = "toft.locks"  # in the lake's folder: a folder for each table that was written
 STAMP = "contract-{}.stamp"  # its id is in its name: a look at it opens no file
 CHANGE, WRITE = "change", "write"  # the locks one holder takes at a time (`<name>.lock`)
 _LOCK_FILES = (f"{CHANGE}.lock", f"{WRITE}.lock")
 CHANGE_WAIT_S = 5.0  # how long a change waits for the writes under way, or another change
 WRITE_WAIT_S = 60.0  # how long a write waits for a change, or for the write lock
+_DOES = {"merge": "a merge", "append": "an append", "overwrite": "an overwrite"}  # by its mode
 
 
 @contextlib.contextmanager
@@ -93,11 +98,19 @@ def unchanged(found: Located) -> Iterator[str | None]:
 
 
 @contextlib.contextmanager
-def one_write(found: Located) -> Iterator[None]:
+def one_write(found: Located, run_id: str, mode: WriteMode) -> Iterator[None]:
     """The table's write lock: one merge, or write under a contract, at a time, each other
-    waiting up to `WRITE_WAIT_S` for it (TABLE_BUSY)."""
-    with _one_at_a_time(found, _folder(found), WRITE, wait_s=WRITE_WAIT_S):
-        yield
+    waiting up to `WRITE_WAIT_S` for it. Then it is TABLE_BUSY, naming the run that holds it
+    and its mode: a use lock whose id says both is held beside the write lock."""
+    folder = _folder(found)
+    with _one_at_a_time(found, folder, WRITE, wait_s=WRITE_WAIT_S):
+        with _failing(found):
+            named = folder.take_use(f"{run_id.lower()}-{mode}")
+        try:
+            yield
+        finally:
+            if named is not None:
+                locks.drop(*named)
 
 
 def stamp_of(found: Located) -> str | None:
@@ -184,7 +197,8 @@ def _one_at_a_time(
     with _failing(found):
         handle = locks.wait_for(lambda: folder.take(name), wait_s=wait_s)
     if handle is None:
-        raise _held(found, name, wait_s)
+        with _failing(found):
+            raise _held(found, name, wait_s, folder.uses() if name == WRITE else [])
     try:
         yield
     finally:
@@ -210,17 +224,29 @@ def _failing(found: Located) -> Iterator[None]:
         ) from None
 
 
-def _held(found: Located, name: str, wait_s: float) -> HandlerError:
+def _held(found: Located, name: str, wait_s: float, uses: list[str]) -> HandlerError:
+    """TABLE_BUSY for a call that waited for the lock `name`. The write lock's holder is named
+    by the one use whose id ends in a mode (`one_write`), unless it was gone by now."""
+    hint = "Run it again when the other one is done"
     if name == WRITE:
         what = "is being written by another call: a merge, or a write under a contract, waits"
+        writers = [use.rpartition("-") for use in uses]
+        for run, _, mode in [w for w in writers if w[2] in _DOES][:1]:
+            run = run.upper()
+            what = f"is being written by another call: {_DOES[mode]}, run {run}"
+            hint += f", or stop that one first: {_stop(run)}"
     else:
         what = "is being changed by another call (its contract, a drop or a restore)"
     return HandlerError(
         ErrorCategory.CONFLICT,
         "TABLE_BUSY",
         f"{found.ref.name} {what}",
-        f"This call waited {wait_s:g} s. Run it again when the other one is done.",
+        f"This call waited {wait_s:g} s. {hint}.",
     )
+
+
+def _stop(run: str) -> str:
+    return f"toft runs cancel {run} ends a job (toft runs show {run} says what it is)"
 
 
 def _being_written(found: Located, uses: list[str]) -> HandlerError:
@@ -234,6 +260,5 @@ def _being_written(found: Located, uses: list[str]) -> HandlerError:
         f"{found.ref.name} is being written by run{'s' * (len(runs) != 1)} {shown}, under the "
         "contract it has now",
         f"This call waited {CHANGE_WAIT_S:g} s. Run it again when the write is done, or stop "
-        f"the write first: toft runs cancel {runs[0]} ends a job (toft runs show {runs[0]} "
-        "says what it is).",
+        f"the write first: {_stop(runs[0])}.",
     )

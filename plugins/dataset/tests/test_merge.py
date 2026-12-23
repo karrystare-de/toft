@@ -10,12 +10,14 @@ import decimal
 import json
 import shutil
 import struct
+import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import deltalake
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 import toft_dataset
@@ -24,6 +26,7 @@ from toft.core.errors import ErrorCategory
 from toft.testing import inline_session
 from toft_dataset import locking
 from toft_dataset.configs import DatasetConfig
+from toft_dataset.types.delta import tables
 from toft_dataset.types.duckdb import engine
 
 from .conftest import (
@@ -434,11 +437,68 @@ def test_a_table_another_tool_partitioned_is_merged(s, keys):
     assert deltalake.DeltaTable(folder(s, "t")).metadata().partition_columns == ["day"]
 
 
+def advises_no_loss(e: Any) -> bool:
+    """A failure the table is the cause of is no reason to throw the table away."""
+    return "overwrite" not in e.hint and SENTINEL not in e.message + e.hint
+
+
 def test_a_table_that_takes_appends_only_refuses_an_update(s):
     config = {"delta.appendOnly": "true"}
     deltalake.write_deltalake(folder(s, "t"), keyed([1], "old"), configuration=config)
-    e = error(merge(s, keyed([1], "new"), "k", table="sales.t"))
+    e = error(merge(s, keyed([1], SENTINEL), "k", table="sales.t"))
     assert e.code == "TABLE_NOT_WRITTEN" and tags(s) == ["old"]
+    assert "takes appends only" in e.message and "delta.appendOnly" in e.hint
+    assert advises_no_loss(e)
+    assert ok(merge(s, keyed([2], "new"), "k", table="sales.t")).report["version"] == 1
+    e = error(write(s, "sales.t", keyed([3], "new"), mode="overwrite"))
+    assert "takes appends only" in e.message and tags(s) == ["new", "old"]
+
+
+@pytest.mark.parametrize("mode", ["merge", "append", "overwrite"])
+def test_rows_that_break_a_rule_of_the_tables_own_are_told_so(s, mode):
+    """A CHECK, which another tool set. deltalake's words show the rows."""
+    deltalake.write_deltalake(folder(s, "t"), keyed([1], "old"))
+    deltalake.DeltaTable(folder(s, "t")).alter.add_constraint(
+        {"old_only": "v <> '" + SENTINEL + "'"}
+    )
+    keys = {"keys": ["k"]} if mode == "merge" else {}
+    res = write(s, "sales.t", keyed([1], SENTINEL), mode=mode, **keys)
+    e = error(res)
+    assert e.code == "TABLE_NOT_WRITTEN" and tags(s) == ["old"]
+    assert "a rule of the table's own" in e.message and "CHECK" in e.hint
+    assert advises_no_loss(e) and SENTINEL not in as_json(res)
+
+
+@pytest.mark.parametrize("ruled", [True, False])
+@pytest.mark.parametrize("damage", ["cut", "empty", "junk", "a page"])
+def test_a_table_with_a_damaged_file_is_not_merged_into(s, damage, ruled):
+    ok(write(s, "sales.t", keyed(list(range(2000)), *["old"] * 2000)))
+    if ruled:
+        ok(contract(s, "sales.t", rules=[{"type": "unique", "columns": ["k"]}]))
+    (file,) = (lake_folder(s) / "t").glob("*.parquet")
+    data = file.read_bytes()
+    left = {
+        "cut": data[: len(data) // 2],
+        "empty": b"",
+        "junk": b"x" * len(data),
+        "a page": data[:40] + b"\xff" * 60 + data[100:],
+    }
+    file.write_bytes(left[damage])
+    res = merge(s, keyed([1, 9000], "new", SENTINEL), "k", table="sales.t")
+    e = error(res)
+    assert (e.code, e.category) == ("TABLE_UNREADABLE", ErrorCategory.EXTERNAL)
+    assert "a data file of sales.t" in e.message and "backup" in e.hint
+    assert "toft dataset history sales.t" in e.hint and advises_no_loss(e)
+    assert shown(s, "sales.t")["version"] == 0 and file.name not in as_json(res)
+
+
+def test_a_merge_that_fails_for_another_reason_says_the_table_is_as_it_was(t, monkeypatch):
+    def failing(self: Any) -> None:
+        raise deltalake.exceptions.DeltaError(SENTINEL)
+
+    monkeypatch.setattr(deltalake.table.TableMerger, "execute", failing)
+    e = error(merge(t, with_ids(1)))
+    assert e.code == "TABLE_NOT_WRITTEN" and "as it was" in e.hint and advises_no_loss(e)
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
@@ -578,6 +638,125 @@ def test_a_table_another_tool_made_meanwhile_is_merged_into(s, monkeypatch):
     monkeypatch.setattr(deltalake, "write_deltalake", writing)
     assert ok(merge(s, with_ids(1, 2, note="new"))).report["version"] == 1
     assert notes(s) == [(1, "new"), (2, "new")]
+
+
+def as_its_rows_are_taken(monkeypatch: Any, act: Callable[[], Any]) -> None:
+    """`act`, once, after deltalake has looked at the table and before it commits: on its own
+    thread, as deltalake nests no write in another's rows."""
+    todo = [act]
+
+    def taking(reader: pa.RecordBatchReader) -> pa.RecordBatchReader:
+        def rows() -> Iterator[pa.RecordBatch]:
+            for batch in reader:
+                while todo:
+                    other = threading.Thread(target=todo.pop())
+                    other.start()
+                    other.join()
+                yield batch
+
+        return pa.RecordBatchReader.from_batches(reader.schema, rows())
+
+    write_, merge_ = deltalake.write_deltalake, deltalake.DeltaTable.merge
+
+    def writing(target: Any, rows: Any, **kwargs: Any) -> Any:
+        toft_s = isinstance(rows, pa.RecordBatchReader)  # not `act`'s, nor the columns tried out
+        return write_(target, taking(rows) if toft_s else rows, **kwargs)
+
+    monkeypatch.setattr(deltalake, "write_deltalake", writing)
+    monkeypatch.setattr(
+        deltalake.DeltaTable,
+        "merge",
+        lambda self, rows, *a, **k: merge_(self, taking(rows), *a, **k),
+    )
+
+
+def test_a_first_merge_adds_no_key_another_first_write_did(s, monkeypatch):
+    """deltalake would commit it as the next version, with each of their keys twice."""
+    other = with_ids(1, 5, note="other")
+    as_its_rows_are_taken(monkeypatch, lambda: deltalake.write_deltalake(folder(s), other))
+    assert ok(merge(s, with_ids(1, 2, note="new"))).report["version"] == 1
+    assert notes(s) == [(1, "new"), (2, "new"), (5, "other")]
+
+
+@pytest.mark.parametrize(
+    ("mode", "want"),
+    [("append", None), ("merge", [(0, "x"), (1, "x"), (5, "new")]), ("overwrite", [(5, "new")])],
+)
+def test_no_write_under_a_contract_commits_on_rows_it_was_not_tested_with(
+    t, monkeypatch, mode, want
+):
+    """Another tool's, which take no lock; as deltalake commits an append after an append."""
+    ok(contract(t, rules=UNIQUE))
+    as_its_rows_are_taken(monkeypatch, add(t, 5))
+    keys = {"keys": ["id"]} if mode == "merge" else {}
+    res = write(t, TABLE, with_ids(5, note="new"), mode=mode, **keys)
+    if want is None:
+        assert error(res).code == "CONTRACT_FAILED" and res.report["version"] == 1
+        assert notes(t) == [(0, "x"), (1, "x"), (5, "other")]
+    else:
+        assert ok(res).report["version"] == 2 and notes(t) == want
+
+
+@pytest.mark.parametrize("ruled", [True, False])
+@pytest.mark.parametrize("when", ["before its contract is read", "as deltalake is asked"])
+def test_a_merge_never_makes_a_table_that_went_anew(t, monkeypatch, when, ruled):
+    """Its folder was removed by hand, which no lock keeps from happening: the new table would
+    have the new rows alone, and the old ones would be lost without a word."""
+    if ruled:
+        ok(contract(t, rules=UNIQUE))
+    if when.startswith("as"):
+        as_it_merges(monkeypatch, lambda: shutil.rmtree(folder(t)))
+    else:
+        unchanged, gone = tables.unchanged, []
+
+        def looking(found: Any, seen: Any) -> bool:
+            if not gone:
+                gone.append(shutil.rmtree(folder(t)))
+            return unchanged(found, seen)
+
+        monkeypatch.setattr(tables, "unchanged", looking)
+    e = error(merge(t, with_ids(1, 2, note="new")))
+    assert (e.code, e.category) == ("TABLE_GONE", ErrorCategory.CONFLICT)
+    assert not (lake_folder(t) / "orders" / "_delta_log").exists()
+
+
+def test_keys_that_come_twice_are_refused_before_a_lock_is_waited_for(t, monkeypatch):
+    monkeypatch.setattr(locking, "WRITE_WAIT_S", 0.2)
+    ok(merge(t, with_ids(1)))  # which makes the locks' folder
+    held = locks.try_lock(table_locks(t) / "write.lock")
+    try:
+        assert error(merge(t, with_ids(5, 5))).code == "MERGE_DUPLICATE_KEYS"
+        assert error(merge(t, with_ids(5))).code == "TABLE_BUSY"
+    finally:
+        locks.drop(held, table_locks(t) / "write.lock")
+
+
+@pytest.mark.parametrize("mode", ["merge", "append", "overwrite"])
+def test_a_write_that_waits_is_told_which_one_it_waits_for(t, monkeypatch, mode):
+    """By the run its owner can look up, the fetch's here, and by what it does."""
+    ok(write(t, "sales.changes", with_ids(5)))
+    ok(contract(t, rules=UNIQUE))
+    monkeypatch.setattr(locking, "WRITE_WAIT_S", 0.1)
+    waited: list[Any] = []
+    as_its_rows_are_taken(monkeypatch, lambda: waited.append(merge(t, with_ids(7))))
+    keys = {"keys": ["id"]} if mode == "merge" else {}
+    first = ok(read(t, "sales.changes", to=TABLE, mode=mode, **keys))
+    e = error(waited[0])
+    assert (e.code, e.category) == ("TABLE_BUSY", ErrorCategory.CONFLICT)
+    what = {"merge": "a merge", "append": "an append", "overwrite": "an overwrite"}[mode]
+    assert f"{TABLE} is being written by another call: {what}, run {first.run_id}" in e.message
+    assert f"toft runs cancel {first.run_id}" in e.hint
+    assert not [*table_locks(t).glob("*.lock")]
+
+
+def test_a_merge_sizes_its_row_groups_by_the_rows_width(t, monkeypatch):
+    """deltalake's own are of a million rows: a read holds one, however wide its rows are."""
+    monkeypatch.setattr(tables, "FEW_ROWS", 100)
+    monkeypatch.setattr(tables, "GROUP_BYTES", 1)
+    ok(merge(t, with_ids(*range(1000))))
+    (new,) = deltalake.DeltaTable(folder(t)).file_uris()
+    groups = pq.ParquetFile(new).metadata
+    assert max(groups.row_group(i).num_rows for i in range(groups.num_row_groups)) == 100
 
 
 def test_a_table_replaced_at_the_same_version_is_looked_at_again(t, monkeypatch):
