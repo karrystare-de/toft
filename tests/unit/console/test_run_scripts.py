@@ -109,7 +109,7 @@ def test_without_its_venv_it_says_what_to_run(checkout, tmp_path, script, name):
     done = run(here / script, "acme", cwd=tmp_path)
     assert done.returncode == 2 and done.stdout == ""
     assert "toft is not installed in" in done.stderr
-    assert "uv sync --all-packages --all-extras" in done.stderr
+    assert "uv sync --all-packages --extra all" in done.stderr
     if name.isascii():  # cmd writes the letters of its own code page
         assert name in done.stderr
 

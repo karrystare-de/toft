@@ -68,6 +68,7 @@ def test_modules_lists_exactly_the_plugins_the_main_extra_installs():
     meta = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     extra = meta["project"].get("optional-dependencies", {}).get("main", [])
     installed = {_distribution(r) for r in extra if _distribution(r).startswith("toft-")}
+    installed -= {"toft-kit"}  # the kit command's own code, which the toolkit plugin imports
     expected, packages, internal = [], set(), []
     for path in sorted((ROOT / "plugins").glob("*/pyproject.toml")):
         plugin = tomllib.loads(path.read_text(encoding="utf-8"))

@@ -4,7 +4,8 @@ A module that connects to something lists its `ConnectorConfig` classes in
 `ModuleSpec.connector_configs` (platform -> class) and adds `connector_schema_handler(name)` to
 its handlers: one core implementation, never a copy per plugin. The operation checks a
 profile's connector values where the class lives (`from_dict`, with the core's close-name
-hint), so the vault checks them by child dispatch, never by importing a plugin.
+hint), and the names of its settings when the class says which there are
+(`profile_settings`), so the vault checks them by child dispatch, never by importing a plugin.
 A platform has one owner: a second module that names it is refused when it registers.
 `platform_owner` is the one owner lookup: the planner adds the owner's engine feature for a
 profile (`<plugin>[<platform>]`), and the vault finds the owner's schema and probe with it.
@@ -18,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from toft.core.config import ConnectorConfig, field_default, field_types, required, type_text
-from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
+from toft.core.errors import ErrorCategory, HandlerError, did_you_mean, with_names
 from toft.core.params import Params
 from toft.dispatch.handler import Handler, Outcome, Request
 from toft.dispatch.module import ModuleSpec
@@ -39,10 +40,19 @@ class ConnectorSchemaParams(Params):
             "names_only": True,  # a person typed them: a secret may be in the wrong place
         },
     )
+    settings: Mapping[str, Any] | None = field(
+        default=None,
+        metadata={
+            "help": "Settings to test the names of (a profile's `settings`).",
+            "names_only": True,
+        },
+    )
 
 
 class ConnectorSchema(Handler):
-    """List a platform's connector fields; with `values`, test them (vault.add, vault.edit)."""
+    """List a platform's connector fields and settings; test the ones given (vault.add, vault.edit).
+
+    The settings are there only for a platform whose class says them (`profile_settings`)."""
 
     params_cls = ConnectorSchemaParams
     safety_tier = "S0"
@@ -58,7 +68,27 @@ class ConnectorSchema(Handler):
         if p.values is not None:
             cls.from_dict(p.values)  # INVALID_CONFIG with a close name, never the key
         fields = to_json(describe_config(cls), f"the fields of {cls.__name__}")
-        return Outcome(report={"platform": p.platform, "fields": fields})
+        report: dict[str, Any] = {"platform": p.platform, "fields": fields}
+        known = cls.profile_settings()
+        if known is not None:
+            _refuse_unknown(p.platform, p.settings or {}, known)
+            report["settings"] = [{"name": n, "help": h} for n, h in known.items()]
+        return Outcome(report=report)
+
+
+def _refuse_unknown(platform: str, settings: Mapping[str, Any], known: Mapping[str, str]) -> None:
+    """SETTINGS_INVALID for a setting no profile on `platform` takes, whose value nothing would
+    ever read."""
+    for name in settings:
+        if name not in known:
+            raise HandlerError(
+                ErrorCategory.INVALID_INPUT,
+                "SETTINGS_INVALID",
+                f"`{name}` is no setting of a profile on {platform}",
+                with_names("", name, known, "Settings")
+                if known
+                else f"A profile on {platform} takes no settings, only its secret (--secret -).",
+            )
 
 
 def connector_schema_handler(module: str) -> type[Handler]:

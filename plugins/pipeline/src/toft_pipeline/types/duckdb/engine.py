@@ -28,7 +28,7 @@ from toft.core.sql import Stoppable, ident, literal, sandboxed, single_select, s
 SAMPLE_CHARS = 200  # the most a sample row's value shows of a long text or list
 _IN_MAIN_OR_A_RUNTIME = (
     "Main gets it with the `main` extra: uv sync --extra main (in a checkout: "
-    "uv sync --all-packages --all-extras); a runtime with the `pipeline` feature "
+    "uv sync --all-packages --extra all); a runtime with the `pipeline` feature "
     "(toft runtimes install RUNTIME pipeline)."
 )
 # A step's file: a row group ends at this many bytes of rows, as its reader holds one at a time

@@ -20,20 +20,26 @@ run").
   dropped the front, the first `Scrubber.reach` characters held (and the rest of any
   replacement they fall in) are dropped as well: a secret the drop cut through can't be
   recognised there, and so no part of one is kept.
+- **Code that is not toft's** (a kit of the toolkit, run in main) writes what it likes, also to
+  `sys.stdout`, where the caller's `--json` document goes. While `scrubbed` runs it, all it
+  writes goes to stderr alone, and so to the call's log, scrubbed of its secrets before it
+  reaches either: as a job's output does. Threads it starts are its own. What it writes to a
+  descriptor itself, or a program it starts, still reaches the terminal as it is.
 """
 
 from __future__ import annotations
 
+import io
 import logging
 import sys
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from typing import Any, TextIO
 
-from toft.core.redact import Scrubber
+from toft.core.redact import Scrubber, StreamScrubber
 
 # Memory keeps at least this much beyond the cap, so what is dropped with the front of a
 # trimmed log (`Scrubber.reach`) is not taken from the end that is kept.
@@ -139,6 +145,94 @@ def _size(text: str) -> int:
     return len(_encoded(text)) if not text.isascii() else len(text)
 
 
+# -- the output of code that is not toft's -----------------------------------------------------
+
+
+class _Output:
+    """What one piece of such code writes, from every thread it starts, on its way to stderr
+    (`sink`) and to the logs its call keeps."""
+
+    def __init__(self, secrets: Callable[[], Iterable[str]], sink: TextIO | None) -> None:
+        self._stream = StreamScrubber(secrets)
+        self._sink = sink
+        self._lock = threading.RLock()
+        self._context = copy_context()  # the call's: a thread of the code's has none
+        self._before = set(threading.enumerate())
+
+    def started(self, thread: threading.Thread) -> bool:
+        return thread not in self._before
+
+    def write(self, text: str) -> None:
+        with self._lock:
+            self._give(self._stream.feed(text))
+
+    def finish(self) -> None:
+        with self._lock:
+            self._give(self._stream.finish())
+
+    def _give(self, text: str) -> None:
+        if not text or self._sink is None:
+            return
+        _GIVING.on = True
+        try:
+            self._context.copy().run(self._sink.write, text)
+        finally:
+            _GIVING.on = False
+
+
+_OUTPUT: ContextVar[_Output | None] = ContextVar("toft-other-output", default=None)
+_RUNNING: list[_Output] = []  # each one of now, for a thread that has no context of its call's
+_GIVING = threading.local()  # set while an `_Output` writes on what it scrubbed
+
+
+def _output_of_writer() -> _Output | None:
+    """The `_Output` that what this thread writes now belongs to."""
+    if getattr(_GIVING, "on", False):
+        return None
+    own = _OUTPUT.get()
+    if own is not None or not _RUNNING or _CAPTURES.get():
+        return own
+    me = threading.current_thread()
+    return next((o for o in reversed(_RUNNING) if o.started(me)), None)
+
+
+class _Bytes(io.RawIOBase):
+    """The `buffer` of a stream while such code writes to it: its bytes, as text."""
+
+    def __init__(self, output: _Output) -> None:
+        self._output = output
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Any) -> int:
+        given = bytes(data)
+        self._output.write(given.decode("utf-8", "replace"))
+        return len(given)
+
+
+@contextmanager
+def scrubbed(secrets: Callable[[], Iterable[str]] = tuple) -> Iterator[None]:
+    """While the block runs code that is not toft's, what it writes to `sys.stdout` and
+    `sys.stderr` goes to stderr, and to the call's log, scrubbed of `secrets()` (read again for
+    each write) and of what looks like a secret."""
+    _STDERR.enter()
+    _STDOUT.enter()
+    output = _Output(secrets, sys.stderr)
+    _RUNNING.append(output)
+    token = _OUTPUT.set(output)
+    try:
+        yield
+    finally:
+        _OUTPUT.reset(token)
+        _RUNNING.remove(output)
+        try:
+            output.finish()
+        finally:
+            _STDOUT.leave()
+            _STDERR.leave()
+
+
 # -- the tee on sys.stderr --------------------------------------------------------------------
 
 # the logs being kept in this context: each write to the tee goes to all of them
@@ -150,21 +244,31 @@ _FORWARDING = threading.local()
 
 class _Tee:
     """`sys.stderr` while a session is open or a call keeps a log: writes go to the stream it
-    wraps, and a copy to each log kept in the writer's context. Anything else is the
-    stream's own."""
+    wraps, and a copy to each log kept in the writer's context (`logs`; `sys.stdout`'s, there
+    while `scrubbed` runs, keeps no copy). What code that is not toft's writes goes to its
+    `_Output` instead. Anything else is the stream's own."""
 
-    def __init__(self, stream: TextIO) -> None:
+    def __init__(self, stream: TextIO, *, logs: bool = True) -> None:
         self.stream = stream
+        self.logs = logs
+
+    @property
+    def buffer(self) -> Any:
+        output = _output_of_writer()
+        return self.stream.buffer if output is None else _Bytes(output)
 
     def write(self, text: str) -> int:
         if getattr(_FORWARDING, "on", False):
             return self.stream.write(text)
+        if isinstance(text, str) and (output := _output_of_writer()) is not None:
+            output.write(text)
+            return len(text)
         _FORWARDING.on = True
         try:
             written = self.stream.write(text)
         finally:
             _FORWARDING.on = False
-        if isinstance(text, str):
+        if self.logs and isinstance(text, str):
             for capture in _CAPTURES.get():
                 capture.write(text)
         return written
@@ -177,16 +281,17 @@ class _Tee:
         return getattr(self.stream, name)
 
 
-class _Stderr:
-    """Puts a tee on `sys.stderr` for its first holder and the wrapped stream back after its
-    last one, unless something else replaced `sys.stderr` meanwhile. A holder finding
-    `sys.stderr` replaced (a test's capture, a library's wrapper) puts a tee over that.
+class _Stream:
+    """Puts a tee on `sys.stderr` (or `sys.stdout`: `name`) for its first holder and the wrapped
+    stream back after its last one, unless something else replaced it meanwhile. A holder
+    finding it replaced (a test's capture, a library's wrapper) puts a tee over that.
 
-    A logging handler made before the tee went on holds the stream stderr was then: each
-    one writing to that stream, or to the process's own stderr, is pointed at a tee over
-    it while the tee is on, and back after the last holder."""
+    A logging handler made before the tee went on holds the stream that was there then: each
+    one writing to that stream, or to the process's own, is pointed at a tee over it while the
+    tee is on, and back after the last holder."""
 
-    def __init__(self) -> None:
+    def __init__(self, name: str) -> None:
+        self._name = name
         self._lock = threading.RLock()
         self._holders = 0
         self._tee: _Tee | None = None
@@ -195,23 +300,23 @@ class _Stderr:
     def enter(self) -> None:
         with self._lock:
             self._holders += 1
-            current = sys.stderr
+            current = getattr(sys, self._name)
             if current is None or current is self._tee:
                 return
             if isinstance(current, _Tee):  # one of ours, put back by whoever replaced it
                 self._tee = current
                 return
-            self._tee = _Tee(current)
-            sys.stderr = self._tee  # type: ignore[assignment]
+            self._tee = _Tee(current, logs=self._name == "stderr")
+            setattr(sys, self._name, self._tee)
             self._point_handlers(current, self._tee)
 
     def _point_handlers(self, stream: Any, tee: _Tee) -> None:
         tees = {id(stream): tee}
         for handler in _stream_handlers():
             held = handler.stream
-            if held is not stream and held is not sys.__stderr__:
+            if held is not stream and held is not getattr(sys, f"__{self._name}__"):
                 continue
-            to = tees.setdefault(id(held), _Tee(held))
+            to = tees.setdefault(id(held), _Tee(held, logs=tee.logs))
             _set_stream(handler, to)
             self._pointed.append((handler, held, to))
 
@@ -220,8 +325,8 @@ class _Stderr:
             self._holders = max(self._holders - 1, 0)
             if self._holders or self._tee is None:
                 return
-            if sys.stderr is self._tee:
-                sys.stderr = self._tee.stream
+            if getattr(sys, self._name) is self._tee:
+                setattr(sys, self._name, self._tee.stream)
             self._tee = None
             pointed, self._pointed = self._pointed, []
             for handler, held, to in pointed:
@@ -253,7 +358,8 @@ def _stream_handlers() -> list[logging.StreamHandler[Any]]:
     return list(found.values())
 
 
-_STDERR = _Stderr()
+_STDERR = _Stream("stderr")
+_STDOUT = _Stream("stdout")
 
 
 def hold() -> None:

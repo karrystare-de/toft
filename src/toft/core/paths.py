@@ -50,6 +50,7 @@ LONG_PATHS_HINT = (
     "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem /v LongPathsEnabled /t REG_DWORD "
     "/d 1 /f, then sign in again), or set TOFT_HOME to a shorter folder, e.g. C:\\toft."
 )
+_OWN_STREAMS = ("::$DATA", ":Zone.Identifier:$DATA")  # a file's data, a download's mark
 WIN_HELD_OPEN = (32, 33)  # Windows' sharing and lock violations; access denied (5) is not one
 # what Windows gives for moving a folder that holds a file another program has open
 WIN_ACCESS_DENIED = 5
@@ -117,6 +118,40 @@ def _open_error(path: str) -> int | None:
         return getattr(exc, "winerror", None)
     _winapi.CloseHandle(handle)
     return None
+
+
+def has_streams(path: str | os.PathLike[str]) -> bool:
+    """Whether a file or folder on Windows holds more than its own data. A file written by the
+    name `a:b` is a stream of a file `a`, no file of its own: a list shows `a`, and what copies
+    `a` by its data leaves the stream behind. The mark Windows puts on a download
+    (`Zone.Identifier`) does not count. False elsewhere, where `a:b` is a name like another,
+    and for a path that can't be looked at."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class Stream(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_longlong), ("name", ctypes.c_wchar * (MAX_PATH + 36))]
+
+    k32 = ctypes.WinDLL("kernel32")
+    k32.FindFirstStreamW.restype = wintypes.HANDLE
+    k32.FindFirstStreamW.argtypes = [
+        wintypes.LPCWSTR, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+    ]  # fmt: skip
+    k32.FindNextStreamW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    k32.FindClose.argtypes = [wintypes.HANDLE]
+    found = Stream()
+    handle = k32.FindFirstStreamW(os.fspath(path), 0, ctypes.byref(found), 0)
+    if handle in (None, wintypes.HANDLE(-1).value):  # a folder with none; no such file
+        return False
+    try:
+        while found.name in _OWN_STREAMS:
+            if not k32.FindNextStreamW(handle, ctypes.byref(found)):
+                return False
+        return True
+    finally:
+        k32.FindClose(handle)
 
 
 @dataclass(frozen=True)

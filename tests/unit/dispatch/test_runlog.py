@@ -5,6 +5,7 @@ from a finalizer while a log holds its lock does not deadlock."""
 from __future__ import annotations
 
 import io
+import logging
 import sys
 import threading
 
@@ -12,7 +13,7 @@ import pytest
 
 from toft.core.sizes import Progress
 from toft.dispatch import runlog
-from toft.dispatch.runlog import MARGIN, Capture, capturing
+from toft.dispatch.runlog import MARGIN, Capture, capturing, scrubbed
 
 SECRET = "LEAKMARK0123456789abcdefghijklmnopqrstuvwxyzQQ"  # 46 characters
 
@@ -205,3 +206,93 @@ def test_a_write_made_while_the_log_holds_its_lock_does_not_deadlock(monkeypatch
     worker.join(10)
     assert not worker.is_alive(), "a write from inside the log's lock hung"
     assert done[0] is not None and "outer\n" in done[0].text and "from inside\n" in done[0].text
+
+
+# -- code that is not toft's (a kit in main) ---------------------------------------------------
+
+
+def streams(monkeypatch) -> tuple[io.StringIO, io.StringIO]:
+    """sys.stdout and sys.stderr as a terminal would get them."""
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    return out, terminal(monkeypatch)
+
+
+def test_what_other_code_writes_is_a_jobs_log_scrubbed_and_off_stdout(monkeypatch):
+    out, err = streams(monkeypatch)
+    handler = logging.StreamHandler()  # bound to stderr before any call
+    logger = logging.getLogger("other-code")
+    logger.addHandler(handler)
+    capture = Capture(1 << 20)
+    try:
+        with capturing(capture):
+            print("before")
+            with scrubbed(lambda: [SECRET]):
+                print("printed", SECRET)
+                print("on stderr", SECRET, file=sys.stderr)
+                sys.stdout.buffer.write(f"bytes {SECRET}\n".encode())
+                logger.warning("logged %s", SECRET)
+                sys.stdout.write(SECRET[:20])  # in two pieces
+                sys.stdout.write(SECRET[20:] + "\n")
+            print("after")
+    finally:
+        logger.removeHandler(handler)
+    said = ["printed", "on stderr", "bytes", "logged"]
+    want = "".join(f"{s} <redacted>\n" for s in said) + "<redacted>\n"
+    assert out.getvalue() == "before\nafter\n"
+    assert err.getvalue() == want and capture.log().text == want
+    assert sys.stdout is out and sys.stderr is err  # both as they were
+
+
+def test_a_thread_that_code_starts_is_its_own_and_another_is_not(monkeypatch):
+    out, err = streams(monkeypatch)
+    go, done = threading.Event(), threading.Event()
+
+    def other() -> None:  # a notebook's thread, there before
+        go.wait(10)
+        print("mine")
+        done.set()
+
+    bystander = threading.Thread(target=other)
+    bystander.start()
+    capture = Capture(1000)
+    with capturing(capture), scrubbed(lambda: [SECRET]):
+        inner = threading.Thread(target=lambda: print("inner", SECRET))
+        inner.start()
+        inner.join()
+        go.set()
+        assert done.wait(10)
+    bystander.join()
+    assert out.getvalue() == "mine\n"
+    assert err.getvalue() == capture.log().text == "inner <redacted>\n"
+
+
+def test_two_at_once_keep_their_own_output(monkeypatch):
+    out, err = streams(monkeypatch)
+    logs: dict[str, str] = {}
+    both = threading.Barrier(2, timeout=10)
+
+    def call(name: str) -> None:
+        capture = Capture(1 << 20)
+        with capturing(capture), scrubbed(lambda: [f"{name}-secret"]):
+            both.wait()
+            for _ in range(200):
+                print(name, f"{name}-secret")
+            both.wait()
+        logs[name] = capture.log().text
+
+    workers = [threading.Thread(target=call, args=(n,)) for n in ("one", "two")]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    assert logs == {n: f"{n} <redacted>\n" * 200 for n in ("one", "two")}
+    assert out.getvalue() == "" and "secret" not in err.getvalue().replace("<redacted>", "")
+
+
+def test_what_was_written_before_an_error_is_shown(monkeypatch):
+    out, err = streams(monkeypatch)
+    with pytest.raises(KeyboardInterrupt), scrubbed(lambda: [SECRET]):
+        print("half", SECRET, end="")
+        raise KeyboardInterrupt
+    assert (out.getvalue(), err.getvalue()) == ("", "half <redacted>")

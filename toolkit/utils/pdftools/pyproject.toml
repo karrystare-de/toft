@@ -15,3 +15,7 @@ script = "pdftools.py"
 kind = "utility"
 shape = "oneshot"
 tags = ["utility", "files", "office", "pdf"]
+
+[tool.kit.interface]
+writes = true
+platform = "pdftools"

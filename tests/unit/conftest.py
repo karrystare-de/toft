@@ -29,6 +29,7 @@ import pytest
 
 from toft.contracts import DeferredGrant, Ticket
 from toft.core import jupyter
+from toft.core.errors import HandlerError
 from toft.core.ids import new_id
 from toft.core.processes import (
     Liveness,
@@ -39,7 +40,7 @@ from toft.core.processes import (
     started_at,
 )
 from toft.core.tenant import TenantContext, toft_home
-from toft.dispatch import RunStart
+from toft.dispatch import Handler, RunStart
 from toft.dispatch.channel import write_frame
 from toft.dispatch.jobs import GRANTS_VERSION, STOP_FILE
 from toft.notebook import machine
@@ -443,6 +444,17 @@ def start_job(tmp_path, process_watch) -> Callable[..., JobRecord]:
 # to the job's log) or that of a job that ends with main ("tied": `--ends-with-main`, as for a
 # deferred write that holds a secret). It hands the worker the ticket frame it reads on its
 # stdin, prints the worker's pid and waits to be killed, never reading the worker's output.
+def opens(handler: type[Handler]) -> bool:
+    """Whether an operation has params to read. A kit that isn't ready for toft yet has none, and
+    says so when it is opened (KIT_NOT_READY); anything else wrong with one fails here."""
+    try:
+        return handler.params_cls is not None
+    except HandlerError as exc:
+        if exc.code != "KIT_NOT_READY":
+            raise
+        return False
+
+
 MAIN_STAND_IN = """
 import os, sys, time
 from pathlib import Path
