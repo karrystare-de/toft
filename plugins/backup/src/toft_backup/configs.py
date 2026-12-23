@@ -12,10 +12,11 @@ DIR_VARIABLE = "TOFT_BACKUP_DIR"
 DEFAULT_DIR = "~/.toft-backups"
 
 
-def default_dir() -> OutsidePath:
-    """`dir` when no config names it: `TOFT_BACKUP_DIR`, the one way the CLI has to choose it
-    (toft has no settings file), or a folder in the user's own."""
-    return OutsidePath(os.environ.get(DIR_VARIABLE) or DEFAULT_DIR)
+def default_dir() -> str:
+    """`dir` when no config names it, as text (the config makes an `OutsidePath` of it):
+    `TOFT_BACKUP_DIR`, the one way the CLI has to choose it (toft has no settings file), or a
+    folder in the user's own."""
+    return os.environ.get(DIR_VARIABLE) or DEFAULT_DIR
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -23,7 +24,7 @@ class BackupConfig(ModuleConfig):
     """Where backups go and how many `prune` keeps."""
 
     dir: OutsidePath = field(
-        default_factory=default_dir,
+        default_factory=default_dir,  # type: ignore[arg-type]
         metadata={
             "help": f"The folder the backups of every level go to, outside TOFT_HOME and any "
             f"git worktree (default: {DIR_VARIABLE}, or {DEFAULT_DIR}).",

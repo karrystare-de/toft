@@ -1,0 +1,411 @@
+"""A level's `catalogs/` and `files/` replaced by others, whole or not at all: the renames of a
+restore, and what settles them when the restorer was killed (the design, "Settled when it was
+built (ticket 79): the restore").
+
+- `Restore` is a restore while it runs: it holds `restore/lock` and stages the new folders in
+  `restore/new/`. `close` closes the level to every other call, `swap` renames, `finish` opens
+  it again. Leaving the `with` block in between puts the level back as it was.
+- `restore/journal.json` is there from `close` to `finish`, and says what a killed restore had
+  got to. `settle`, which `TenantContext.catalog_path` and `files_root` call, finishes or
+  undoes it. While its restorer lives, a call waits, then is LEVEL_BEING_RESTORED.
+- The level as it was goes to `replaced/<name>/`, and stays."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from collections.abc import Collection, Mapping, Sequence
+from contextvars import ContextVar, Token
+from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
+from pathlib import Path
+from typing import IO, Any, Self
+
+from toft.core.errors import ErrorCategory, HandlerError
+from toft.core.interrupts import finishes
+from toft.core.locks import try_lock, unlock, wait_for
+from toft.core.paths import (
+    CATALOGS,
+    FILES,
+    WIN_ACCESS_DENIED,
+    held_open,
+    make_private_folder,
+    write_atomic,
+)
+from toft.core.scoped_paths import long_form
+
+RESTORE, REPLACED = "restore", "replaced"
+LOCK, JOURNAL, UNFINISHED, STAGE = "lock", "journal.json", "unfinished.json", "new"
+WAIT_S = 10.0  # how long a call waits for a restore that is swapping the level
+RENAME_S = 5.0  # how long a rename Windows refuses is tried again
+_POLL_S = 0.05
+_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # a name in a path of the journal's
+
+# the level this thread restores (its folder): the restorer's own calls go in while it is closed
+_inside: ContextVar[str | None] = ContextVar("toft-restoring", default=None)
+
+
+class State(StrEnum):
+    CLOSED = "closed"  # nothing is renamed yet
+    MOVING = "moving"  # every rename to come is in the journal
+    MOVED = "moved"  # the new level is in place; its secrets are not back yet
+
+
+@dataclass(frozen=True)
+class Move:
+    """A rename to make, by paths below the level's folder. `rebuilt`: of the package store,
+    which toft can make again, so the level is whole without it (an empty folder does)."""
+
+    source: str
+    target: str
+    rebuilt: bool = False
+
+
+@dataclass(frozen=True)
+class Journal:
+    """What a restore had got to: the backup it restores, the name the level as it was goes
+    under in `replaced/`, and every rename."""
+
+    state: State
+    backup: str
+    replaced: str = ""
+    moves: tuple[Move, ...] = ()
+
+    def text(self) -> bytes:
+        return json.dumps(asdict(self), indent=2).encode()
+
+    @classmethod
+    def read(cls, root: Path) -> Journal | None:
+        """The journal in `root`, or None when it can't be read: toft writes it whole, so
+        something else changed it."""
+        try:
+            found = json.loads((root / RESTORE / JOURNAL).read_bytes())
+            moves = tuple(Move(**m) for m in found["moves"])
+            read = cls(State(found["state"]), str(found["backup"]), str(found["replaced"]), moves)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            return None
+        named = [str(p) for m in moves for p in (m.source, m.target)]
+        inside = all(all(_PART.fullmatch(part) for part in path.split("/")) for path in named)
+        return read if inside else None
+
+    def write(self, root: Path) -> None:
+        write_atomic(root / RESTORE / JOURNAL, self.text(), flush=True)
+
+
+# -- what every call meets ------------------------------------------------------------------------
+
+
+def settle(root: Path) -> None:
+    """Return once the level at `root` is whole: at once unless a restore closed it. One whose
+    restorer was killed is finished or undone here, by whoever comes first; one that runs is
+    waited for, up to WAIT_S, then LEVEL_BEING_RESTORED."""
+    journal = os.path.join(root, RESTORE, JOURNAL)
+    if not os.path.lexists(journal) or _inside.get() == _key(root):
+        return
+    real = Path(os.fspath(root))  # writable, whoever reads: this only ends what was begun
+
+    def take() -> IO[bytes] | bool | None:
+        if not os.path.lexists(journal):
+            return True  # its restorer opened the level again
+        return try_lock(real / RESTORE / LOCK)
+
+    got = wait_for(take, wait_s=WAIT_S)
+    if got is None:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "LEVEL_BEING_RESTORED",
+            "this level is being restored from a backup",
+            "Try again when the restore is over: toft backup restore says when it is.",
+        )
+    if isinstance(got, bool):
+        return
+    try:
+        if os.path.lexists(journal):
+            _settle(real)
+    finally:
+        unlock(got)
+
+
+def _settle(root: Path) -> None:
+    """Finish or undo a restore whose process is gone, holding its lock."""
+    journal = Journal.read(root)
+    if journal is None:
+        raise _half_restored(root, "what it had got to can't be read")
+    if journal.state is State.CLOSED:
+        _reopen(root, journal)
+    elif journal.state is State.MOVING and (refused := _forward(root, journal.moves)) is not None:
+        if not _back(root, journal.moves):
+            raise _half_restored(root, f"a rename is refused ({type(refused).__name__})")
+        _reopen(root, journal)
+        _say(f"a restore of {journal.backup} was cut short, and is undone: the level is as it was")
+    else:
+        os.replace(root / RESTORE / JOURNAL, root / RESTORE / UNFINISHED)
+        _say(
+            f"a restore of {journal.backup} was cut short, and is finished but for its secrets: "
+            f"run toft backup restore {journal.backup} again to put them back"
+        )
+    _remove(root / RESTORE / STAGE)
+
+
+def _say(line: str) -> None:
+    print(f"toft: {line}", file=sys.stderr, flush=True)
+
+
+def _half_restored(root: Path, why: str) -> HandlerError:
+    return HandlerError(
+        ErrorCategory.RESOURCE,
+        "LEVEL_HALF_RESTORED",
+        f"a restore of this level was cut short, and can be neither finished nor undone: {why}",
+        "Close every program that has a file of the level open (an editor, Excel, a terminal in "
+        f"its folder), then run any command again. Nothing is lost: {root / RESTORE / JOURNAL} "
+        "says which folder goes where.",
+    )
+
+
+# -- the renames -----------------------------------------------------------------------------------
+
+
+def _made(root: Path, moves: Sequence[Move]) -> int:
+    """How many of the renames are made: they are made in order, so all up to the last one
+    whose folder is at its new name alone. (An earlier one's old name is taken again by then:
+    the new `catalogs/` stands where today's was.) The package store tells nothing: the level
+    may have one at that name before any."""
+
+    def is_made(move: Move) -> bool:
+        source, target = root / move.source, root / move.target
+        return not move.rebuilt and not os.path.lexists(source) and os.path.lexists(target)
+
+    return max((n for n, move in enumerate(moves, 1) if is_made(move)), default=0)
+
+
+def _forward(root: Path, moves: Sequence[Move]) -> OSError | None:
+    """Make each rename that is not made yet; the error of the one that is refused."""
+    for move in moves[_made(root, moves) :]:
+        source, target = root / move.source, root / move.target
+        if move.rebuilt:
+            with contextlib.suppress(OSError):
+                if os.path.lexists(source):
+                    _rename(source, target)
+            with contextlib.suppress(OSError):  # its scope's folder, for toft to fill again
+                os.makedirs(target, exist_ok=True)
+            continue
+        try:
+            _rename(source, target)
+        except OSError as exc:
+            return exc
+    return None
+
+
+def _back(root: Path, moves: Sequence[Move]) -> bool:
+    """Undo each rename that is made, the last one first; whether the level is as it was."""
+    made = moves[: _made(root, moves)]
+    if len(made) == len([m for m in moves if not m.rebuilt]):
+        for move in moves[len(made) :]:  # the package store goes back with its own files
+            with contextlib.suppress(OSError):
+                _rename(root / move.target, root / move.source)
+    try:
+        for move in reversed(made):
+            _rename(root / move.target, root / move.source)
+    except OSError:
+        return False
+    return True
+
+
+def _rename(source: Path, target: Path) -> None:
+    """Rename a folder to a name nothing has. Windows refuses while any program has a file in
+    it open (a virus scanner, for a moment): it is tried again for RENAME_S."""
+    until = time.monotonic() + RENAME_S
+    while True:
+        if os.path.lexists(target):  # POSIX would put it over an empty folder
+            raise FileExistsError(target)
+        try:
+            os.rename(source, target)
+            return
+        except PermissionError as exc:
+            denied = getattr(exc, "winerror", None) == WIN_ACCESS_DENIED or held_open(exc)
+            if not denied or time.monotonic() >= until:
+                raise
+        time.sleep(_POLL_S)
+
+
+def _reopen(root: Path, journal: Journal) -> None:
+    """The level is as it was: drop what was made for the restore, then its journal."""
+    if journal.replaced:
+        _remove(root / REPLACED / journal.replaced)
+    (root / RESTORE / JOURNAL).unlink(missing_ok=True)
+
+
+def _remove(folder: Path) -> None:
+    """Delete a folder toft staged. One that can't go now is in nobody's way: the next restore
+    deletes it."""
+
+    def writable(remove: Any, path: str, _: BaseException) -> None:
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o700)
+            remove(path)
+
+    if os.path.lexists(folder):
+        shutil.rmtree(long_form(folder), onexc=writable)
+
+
+# -- the restore -----------------------------------------------------------------------------------
+
+
+class Restore:
+    """A restore of the level at `root` while it runs, in a `with` block: see the module."""
+
+    def __init__(self, root: Path, lock: IO[bytes]) -> None:
+        self.root = root
+        self._lock = lock
+        self._journal: Journal | None = None
+        self._token: Token[str | None] | None = None
+
+    @classmethod
+    def begin(cls, root: Path) -> Self:
+        """Hold the level at `root` for a restore, its stage made and empty. The level stays
+        open to every call. RESTORE_RUNNING while another process restores it."""
+        settle(root)
+        root = Path(os.fspath(root))
+        with contextlib.suppress(FileExistsError):
+            make_private_folder(root / RESTORE)
+        lock = try_lock(root / RESTORE / LOCK)
+        if lock is None:
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "RESTORE_RUNNING",
+                "another restore of this level is running",
+                "Wait for it to end: one restore of a level runs at a time.",
+            )
+        try:
+            _remove(root / RESTORE / STAGE)  # a dead restore's
+            make_private_folder(root / RESTORE / STAGE)
+            make_private_folder(root / RESTORE / STAGE / CATALOGS)
+        except BaseException:
+            unlock(lock)
+            raise
+        return cls(root, lock)
+
+    @property
+    def catalogs(self) -> Path:
+        """The staged catalogs' folder."""
+        return self.root / RESTORE / STAGE / CATALOGS
+
+    @property
+    def files(self) -> Path:
+        """Where the staged files' folder is to be made."""
+        return self.root / RESTORE / STAGE / FILES
+
+    @property
+    def today(self) -> Path:
+        """The folder of the catalogs the level has now."""
+        return self.root / CATALOGS
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Let go of the level: as it was, unless `swap` was through."""
+        try:
+            journal = self._journal
+            if journal is not None and journal.state is State.MOVED:
+                self.stop()
+            elif journal is not None:
+                _settle(self.root)
+            _remove(self.root / RESTORE / STAGE)
+        finally:
+            if self._token is not None:
+                _inside.reset(self._token)
+            unlock(self._lock)
+
+    def close(self, backup: str) -> None:
+        """Close the level to every call but this thread's, to restore `backup`."""
+        self._write(Journal(State.CLOSED, backup))
+        self._token = _inside.set(_key(self.root))
+
+    def keep(self, name: str, files: Mapping[str, bytes]) -> None:
+        """Make `replaced/<name>/`, where the level as it is will go, holding `files`."""
+        assert self._journal is not None  # `close` comes first
+        self._write(replace(self._journal, replaced=name))  # first: a kill leaves none behind
+        with contextlib.suppress(FileExistsError):
+            make_private_folder(self.root / REPLACED)
+        make_private_folder(self.root / REPLACED / name)
+        for file, data in files.items():
+            write_atomic(self.root / REPLACED / name / file, data, flush=True)
+
+    @finishes  # Ctrl-C waits for the renames: a level is never left between two
+    def swap(self, stores: Collection[str] = ()) -> None:
+        """Put the staged folders in the level's place, and the level's own in
+        `replaced/<name>/`. `stores` are the package stores the staged level has, by scope:
+        the level's own is moved over, so nothing is fetched again. LEVEL_IN_USE, and the
+        level as it was, when a program has a file of it open."""
+        assert self._journal is not None and self._journal.replaced  # `keep` comes first
+        aside = f"{REPLACED}/{self._journal.replaced}"
+        moves = [Move(f, f"{aside}/{f}") for f in (CATALOGS, FILES) if (self.root / f).exists()]
+        moves += [Move(f"{RESTORE}/{STAGE}/{f}", f) for f in (CATALOGS, FILES)]
+        for store in stores:
+            if (self.root / FILES / store).is_dir():
+                _remove(self.files / store)  # the empty folder in its place
+                os.makedirs((self.files / store).parent, exist_ok=True)
+                moves.append(Move(f"{aside}/{FILES}/{store}", f"{FILES}/{store}", rebuilt=True))
+        journal = replace(self._journal, state=State.MOVING, moves=tuple(moves))
+        self._write(journal)
+        refused = _forward(self.root, moves)
+        if refused is not None:
+            if not _back(self.root, moves):
+                self._journal = None  # it stays: the next call settles it
+                raise _half_restored(self.root, f"a rename is refused ({type(refused).__name__})")
+            self._write(replace(journal, state=State.CLOSED, moves=()))
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "LEVEL_IN_USE",
+                "another program has a file or folder of the level open, so nothing was changed",
+                "Close what works in the level's folder (an editor, Excel, a terminal, a file "
+                "browser), then restore again.",
+            )
+        self._write(replace(journal, state=State.MOVED))
+
+    def finish(self) -> None:
+        """The level is whole, its secrets too: open it."""
+        (self.root / RESTORE / UNFINISHED).unlink(missing_ok=True)
+        (self.root / RESTORE / JOURNAL).unlink(missing_ok=True)
+        self._journal = None
+
+    def stop(self) -> None:
+        """Open the level though its secrets are not all back, and say so (`unfinished`)."""
+        os.replace(self.root / RESTORE / JOURNAL, self.root / RESTORE / UNFINISHED)
+        self._journal = None
+
+    def _write(self, journal: Journal) -> None:
+        journal.write(self.root)
+        self._journal = journal
+
+
+def _key(root: str | os.PathLike[str]) -> str:
+    return os.path.normcase(os.path.abspath(os.fspath(root)))
+
+
+# -- what restores left ----------------------------------------------------------------------------
+
+
+def unfinished(root: Path) -> str | None:
+    """The backup whose restore ended before its secrets were back, if one did."""
+    try:
+        found = json.loads((root / RESTORE / UNFINISHED).read_bytes())["backup"]
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return None
+    return found if isinstance(found, str) else None
+
+
+def replaced(root: Path) -> list[Path]:
+    """The folders the level's earlier states were moved to, by name."""
+    try:
+        with os.scandir(root / REPLACED) as found:
+            names = sorted(e.name for e in found if e.is_dir(follow_symlinks=False))
+    except FileNotFoundError:
+        return []
+    return [root / REPLACED / n for n in names if not n.startswith(".")]

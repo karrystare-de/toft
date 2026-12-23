@@ -9,6 +9,7 @@ handler starts in main."""
 from __future__ import annotations
 
 from toft.dispatch import ModuleSpec, NameSource
+from toft.vault.catalog import VaultCatalog
 from toft.vault.configs import VaultConfig
 from toft.vault.doctor import HANDLERS as DOCTOR
 from toft.vault.exports import HANDLERS as EXPORTS
@@ -27,6 +28,7 @@ MODULE = ModuleSpec(
     "vault",
     VaultConfig,
     HANDLERS + EXPORTS + DOCTOR,
+    catalog=VaultCatalog,
     artifact_types=(ARTIFACT_TYPE,),
     names=NAMES,
 )

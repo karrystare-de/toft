@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from toft.dispatch import ModuleSpec
 from toft_pipeline import steps as _steps  # noqa: F401 (registers the ops)
+from toft_pipeline.catalog import PipelineCatalog
 from toft_pipeline.configs import PipelineConfig
 from toft_pipeline.facade import PipelineFacade
 from toft_pipeline.saved import ARTIFACT_TYPE
@@ -19,6 +20,7 @@ MODULE = ModuleSpec(
     PipelineConfig,
     (),
     artifact_types=(ARTIFACT_TYPE,),
+    catalog=PipelineCatalog,
     facade=PipelineFacade,
 )
 

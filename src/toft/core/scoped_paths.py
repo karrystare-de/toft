@@ -255,24 +255,30 @@ def as_named(path: Path) -> Path:
     """`path`, whose last name may end in a space or a dot: Windows drops those from any path
     but one in its long form, and would act on `x` for `x `. As it is, for any other name and
     on other systems."""
-    if not _WINDOWS or not path.name.endswith((" ", ".")):
+    return long_form(path) if _WINDOWS and path.name.endswith((" ", ".")) else path
+
+
+def long_form(path: Path) -> Path:
+    """Absolute `path` in Windows' long form (`\\\\?\\C:\\x`), which takes any name as it is and
+    more than 260 characters whatever the system's setting; as it is on other systems."""
+    if not _WINDOWS:
         return path
     plain = _plain(str(path))
     unc = plain.startswith("\\\\")
     return Path("\\\\?\\UNC\\" + plain[2:] if unc else "\\\\?\\" + plain)
 
 
-def _same_path(a: str | Path, b: str | Path) -> bool:
+def same_path(a: str | Path, b: str | Path) -> bool:
     return os.path.normcase(_plain(str(a))) == os.path.normcase(_plain(str(b)))
 
 
-def _final_path_of_file(fd: int) -> str:
+def final_path_of_file(fd: int) -> str:
     import msvcrt
 
     return _final_path(msvcrt.get_osfhandle(fd))
 
 
-def _open_shared(real: Path) -> int:
+def open_shared(real: Path) -> int:
     """`real` opened to read on Windows as POSIX opens it: others may move or remove it
     meanwhile, which Python's own open refuses them."""
     import _winapi
@@ -318,7 +324,7 @@ def _delete_as_it_is(path: Path) -> None:
         _FILE_FLAG_OPEN_REPARSE_POINT, 0,
     )  # fmt: skip
     try:
-        if not _same_path(_final_path(handle), path):
+        if not same_path(_final_path(handle), path):
             raise PermissionError(errno.EACCES, "it is no longer where it was held", str(path))
         set_info = ctypes.WinDLL("kernel32", use_last_error=True).SetFileInformationByHandle
         set_info.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
@@ -409,7 +415,7 @@ class _Held:
                 str(folder), _FILE_TRAVERSE, _SHARE_READ_WRITE, 0, _winapi.OPEN_EXISTING,
                 _FILE_FLAG_BACKUP_SEMANTICS, 0,
             )  # fmt: skip
-            if not _same_path(_final_path(self._pin), folder):
+            if not same_path(_final_path(self._pin), folder):
                 self.close()
                 raise refuse
 
@@ -430,8 +436,8 @@ class _Held:
         close it, drop it where it is, by the path its handle gives, and refuse."""
         if not _WINDOWS or self.fd is not None:
             return  # made next to the handle: it can be nowhere else
-        made = _final_path_of_file(fd)
-        if not _same_path(made, self.folder / name):
+        made = final_path_of_file(fd)
+        if not same_path(made, self.folder / name):
             os.close(fd)
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(made)
@@ -447,7 +453,7 @@ class _Held:
             tag = getattr(os.lstat(self.folder), "st_reparse_tag", 0)
             moved = bool(tag & _NAME_SURROGATE)
         else:
-            moved = not _same_path(os.path.realpath(self.folder), self.folder)
+            moved = not same_path(os.path.realpath(self.folder), self.folder)
         if moved:
             raise self._refuse
 
@@ -755,8 +761,8 @@ class _Guarded:
                         raise self._led_out() from None
                     raise
         else:
-            fd = _open_shared(real) if shared and _WINDOWS else os.open(real, _READING)
-            if _WINDOWS and not _same_path(_final_path_of_file(fd), real):
+            fd = open_shared(real) if shared and _WINDOWS else os.open(real, _READING)
+            if _WINDOWS and not same_path(final_path_of_file(fd), real):
                 os.close(fd)
                 raise self._led_out()
         try:
