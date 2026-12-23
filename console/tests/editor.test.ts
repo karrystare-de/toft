@@ -1,4 +1,5 @@
 // The editor itself (`editor.ts`): what it leaves out for a text that would make each letter wait.
+import { gotoLine, openSearchPanel } from '@codemirror/search'
 import { EditorView, keymap } from '@codemirror/view'
 import { afterEach, expect, it } from 'vitest'
 import { type Editor, openEditor } from '../src/editor/editor'
@@ -36,6 +37,14 @@ it('changes no letter of a text that is read-only, whatever key is pressed', () 
     }
   }
 }, 20_000) // each of 100 keys has an editor of its own
+
+it.each([['find', openSearchPanel], ['go to a line', gotoLine]])('lets the browser keep nothing that is typed to %s', (_what, open) => {
+  const view = opened('one two')
+  open(view)
+  const fields = [...view.dom.querySelectorAll('input:not([type=checkbox])')]
+  expect(fields.length).toBeGreaterThan(0)
+  expect(new Set(fields.map((field) => field.getAttribute('autocomplete')))).toEqual(new Set(['one-time-code']))
+})
 
 it('shows another text also in one that is read-only', () => {
   const view = opened('one', true)

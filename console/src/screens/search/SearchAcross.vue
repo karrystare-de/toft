@@ -23,7 +23,7 @@ const to = (level: string) => withQuery(pageIn(level, 'search'), looked.value ? 
   <AcrossLevels title="Search and commands" :count="count" :asked="looked" :to="to">
     <label class="field">
       <ShapeIcon shape="search" />
-      <input ref="textBox" v-model="text" type="search" aria-label="Search every level" maxlength="500" autocomplete="off" placeholder="Count what matches in each level"><KeyHint keys="Alt+Q" />
+      <input ref="textBox" v-model="text" type="search" aria-label="Search every level" maxlength="500" autocomplete="one-time-code" form="nowhere" placeholder="Count what matches in each level"><KeyHint keys="Alt+Q" />
     </label>
     <p><b>Global shows counts only.</b> Pick a level to see what matches there{{ looked ? '' : ', and to run an operation in it' }}.</p>
   </AcrossLevels>

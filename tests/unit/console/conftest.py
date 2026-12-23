@@ -110,6 +110,7 @@ class FakeSession:
     calls: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     closed: bool = False
     token: str = field(default_factory=new_id)
+    cursor_idle_s: float = 600.0
 
     @functools.cached_property
     def _real(self) -> Dispatcher:
@@ -210,12 +211,13 @@ class Browser:
         return reply
 
 
-def until(true: Callable[[], object]) -> None:
-    """Wait for `true` to say so."""
+def until[T](true: Callable[[], T]) -> T:
+    """Wait for `true` to say so: what it gives then."""
     by = time.monotonic() + START_S
-    while not true():
+    while not (found := true()):
         assert time.monotonic() < by, "it did not come to be"
         time.sleep(0.01)
+    return found
 
 
 type Tells = Callable[[str, Issue], None]
@@ -319,6 +321,7 @@ def start() -> Iterator[Callable[..., Setup]]:
             console = Console(
                 **openers,
                 open_passing=fields.pop("open_passing", open_session or open_fake),
+                open_in=fields.pop("open_in", lambda level, _: open_fake(level)),
                 tidy=_tidy(tidies, **openers),
                 pages=fields.pop("pages", PAGES),
                 limits=limits or Limits(),
@@ -352,6 +355,9 @@ def over_own_sessions(
     console = Console(
         **openers,
         open_passing=lambda level: passing(level, None),
+        open_in=fields.pop(
+            "open_in", lambda level, other: Session(level, other, opened_by="console")
+        ),
         tidy=_tidy(tidies, **openers),
         pages=PAGES,
         **fields,

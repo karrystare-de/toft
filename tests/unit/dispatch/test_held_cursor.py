@@ -165,6 +165,20 @@ def test_a_cursor_in_use_is_not_idle(events, monkeypatch):
         assert "close 9" in events
 
 
+def test_a_session_told_to_stop_drops_the_cursors_it_holds(events):
+    """A step then ends as with Ctrl-C, and closing them raises nothing."""
+    with inline_session(modules=(LINES,)) as s:
+        stepped, left = (ok(s.dispatch("lines.fetch_many", n=n, size=1)) for n in (5, 6))
+        s.interrupt()
+        with pytest.raises(KeyboardInterrupt):
+            s.next_batch(stepped.run_id)
+        assert events[-2:] == ["close 5", "shutdown"]
+    assert events[-2:] == ["close 6", "shutdown"]
+    with inline_session(modules=(LINES,)) as s:
+        for cur in (stepped, left):
+            assert ok(s.dispatch("runs.show", run_id=cur.run_id)).report["status"] == "cancelled"
+
+
 def test_the_session_s_end_closes_a_cursor_it_holds(events):
     with inline_session(modules=(LINES,)) as s:
         cur = ok(s.dispatch("lines.fetch_many", n=5, size=1))

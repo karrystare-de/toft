@@ -54,6 +54,7 @@ import dataclasses
 import functools
 import html
 import logging
+import math
 import os
 import re
 import sys
@@ -760,6 +761,37 @@ class Session(_Facades):
         for dispatcher in (self._own, self._reader):
             if dispatcher is not None:
                 dispatcher.release_cursor(cursor_id)
+
+    @property
+    def cursor_idle_s(self) -> float:
+        """After how many seconds without a request a cursor opened here may be closed: the
+        shortest time that a module's config gives one (`cursor_idle_s`). A program that holds a
+        cursor for a person closes it before, so that it can say so."""
+        configs = (self._configs.get(spec.name) or spec.config_cls() for spec in self._specs)
+        return min(getattr(config, "cursor_idle_s", math.inf) for config in configs)
+
+    def close_released(self) -> None:
+        """Do now what the session's next call does first: close the cursors that were dropped,
+        and give back what released values and batches hold on disk (a batch's file)."""
+        with self._lock:
+            dispatchers = [d for d in (self._own, self._reader) if d is not None]
+            for dispatcher in dispatchers:
+                self._running[dispatcher] = self._running.get(dispatcher, 0) + 1
+        try:
+            for dispatcher in dispatchers:
+                dispatcher.close_released()
+        finally:
+            for dispatcher in dispatchers:
+                self._ended(dispatcher)
+
+    def interrupt(self) -> None:
+        """End, from another thread, what this session waits for in a runtime, as Ctrl-C does
+        in a terminal (`Dispatcher.interrupt`): a cursor's batch, its opening or its close. For
+        good, so only for a session that is used for one thing and then closed (`close`, which
+        drops the cursors still open)."""
+        for dispatcher in (self._own, self._reader):
+            if dispatcher is not None:
+                dispatcher.interrupt()
 
     def _cursor_step(
         self, cursor_id: str, step: Callable[[Dispatcher], ExecutionResult]

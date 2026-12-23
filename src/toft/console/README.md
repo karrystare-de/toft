@@ -161,6 +161,32 @@ as open until they expire, or until **Finish now**.
     archived, the console tries again by itself, and once more for up to 10 seconds as it stops.
     What is lost then, or was refused for good (the document was deleted meanwhile, say), the terminal tells with the document's id,
     and so does the document's page, until something is typed there again.
+- **Queries** (screen 21) lists the level's saved queries, and personal's beside them, read-only in a
+  tenant: what each answers, its engine, tags, what its last save changed, and when it last ran,
+  from where, and how that went if it did not succeed ("no run since 4 March" when only the newest
+  part of a long history was looked at). The search (`Alt`+`Q`) finds words in names, tags and the SQL itself.
+  **New query** (`Alt`+`N`) keeps a first text. A query that is archived or superseded is among the
+  artifacts only.
+- **A query's page** has its SQL in an editor, with colours, kept to the letter as a document's is.
+  **Save** (`Ctrl`+`S`) makes a new revision, and **Revisions** lists them with what each changed
+  and shows what differs between any two, or in your edit (`Alt`+`S`). An earlier one can be made
+  the latest again, with **Undo**. When another revision is the latest since your edit began, a new
+  one or an earlier one again, the page says so, shows what changed, and saves over it only when you
+  say so. What you edited and did not save is in the page's memory only: it is there when you
+  come back from another screen, and the browser asks before a reload or a closed tab throws it
+  away.
+- **Run a query** (`Ctrl`+`Enter`), saved or edited, with a profile and a value for each bind: a
+  text, a number, a date, true or false, an empty text, or null. Only what reads runs: `db` refuses
+  the rest (`READ_ONLY_SQL`). A profile of the environment `prod` asks first, each time. The rows
+  come 200 at a time (or 50, or 500), the next ones with `Alt`+`N`, and the page keeps the last
+  5,000. A value shows as it is, a number to its last digit, and a null apart from an empty text.
+  The arrows go through the cells, and `Enter` shows a long one whole.
+
+  The rows come from a cursor, which stays open at the database while there may be more. It closes
+  when they run out, when you press **Close the cursor** (`Alt`+`C`) or leave the page, and after 8
+  minutes without a request for rows: the rows stay on the page, and running it again starts over.
+  `Alt`+`C` also cancels a query that takes too long. To keep the rows of a large one, write them to
+  a lake table: `toft query fetch_all NAME PROFILE --to TABLE`.
 - **Storage and Doctor** (screen 33) lists the level's scopes, each with its kind, status,
   classification, owner and size; filter by those, or by part of a name or a purpose. A module's
   scope, a lake and a temp scope are read-only here, and in a tenant so are personal's, which show
@@ -187,7 +213,10 @@ as open until they expire, or until **Finish now**.
   its fix in words. A doctor that takes over 15 s shows as running, and the others go on. It never
   runs by itself. What the last look found stands beside the screen in the navigation.
 - **In an archived tenant** nothing can be changed. The pages say so with the command that ends it
-  (`toft tenant unarchive NAME`), and offer no command that it would refuse.
+  (`toft tenant unarchive NAME`), and offer no command that it would refuse. A query still runs
+  there, as that only reads, if a runtime with the database's driver was made before the tenant was
+  archived. Where none was, **Run** says so and does nothing. Rows that a page shows as its tenant
+  is archived stay, and the next ones come.
 - **Keys.** Every button shows its key, in it or in its tip. `Alt`+`1`…`9` picks a level,
   `Alt`+`0` Global, `Alt`+`←` and `Alt`+`→` go back and forward, `Esc` and `Enter` answer a
   question.
@@ -239,10 +268,19 @@ as `^[[31m`, and a mark that would turn text around shows as its number, `⟨202
 
 A secret typed in a form is typed hidden. It is in the page's memory until the call starts, and in
 the request's body: never in an address, the browser's storage, a tab, an answer or run history.
-Nothing typed in a run form, a bind value too, is offered to the browser to remember: its fields say
-that they take a code for once (`one-time-code`), as Edge writes what is typed in any other to its
-profile, also where the page asks it not to. A copied command is on the clipboard, where the system
+Nothing typed in a field, a bind value or a search too, is for the browser to remember: each says so
+in the two ways that Edge heeds, as it writes what is typed in any other to its profile, to offer it
+again and to restore a closed tab. What it kept of an earlier toft goes with Edge's own **Clear
+browsing data**: **Autofill form data** and **Browsing history**. A copied command is on the clipboard, where the system
 may keep a history of it: it holds what run history shows, and never what history dropped.
+
+A query's rows and the values of its binds are in the page's memory and the console's, and stay
+nowhere else: in no run, address, log or error, nor in the browser's storage. A batch of rows passes
+through a file in the level's temp folder, on its way from the process that reads the database: the
+console removes it as it reads it, before the page shows the batch, and one that a killed console had
+not read goes as a session next opens in that level. The SQL that ran is in
+the run (**Runs and jobs**), an edited one that you did not save too, as when a notebook runs it. So
+a value that must not be kept goes in a bind, not in the SQL.
 
 A document's text is in its editor's memory and in requests' bodies: never in an address, the
 browser's storage, a log or an error. The page shows it as text and runs nothing of it: no HTML, no
@@ -275,10 +313,11 @@ up nothing: 20 may run at once, and the answers of the last 50 that ended are ke
 Sizes and Doctor hold up nothing either: each has a session of its own for each level, and four
 levels' sizes are counted at once. An answer has 100 findings of each doctor at most, and says how
 many more there are. Sizes and what Doctor found are in the console's memory only: they go when it
-stops.
+stops. Eight cursors are open at once at most (`TOO_MANY_CURSORS`), each in a session of its own, and
+the console keeps up to 32 MB of the long cells of each (`cursors.py`).
 A request's body is at most 1 MiB and its headers 32 KiB; only one that carries a document's text
-may be larger, up to what 10,000,000 bytes take as JSON (a control character takes six), and all of
-those together are 128 MiB at most: the next waits, and is `CONSOLE_BUSY` after 30 s, before it is
+or a query's SQL may be larger, up to what 10,000,000 bytes and 1,000,000 take as JSON (a control
+character takes six), and all of those together are 128 MiB at most: the next waits, and is `CONSOLE_BUSY` after 30 s, before it is
 read. That counts what is sent: the text read from it takes as much again for a moment, and more (a
 request of 60 MB took the console from 66 MB of memory to 242). While Python reads the JSON of one,
 the other requests wait, 0.4 s for 60 MB. A client has 15 s to send a request and as long to read the answer; 100 connections at once
@@ -325,6 +364,11 @@ A route whose requests carry a long text says how long, `body=` in bytes; any ot
 `exact=True`: it is the text as it is kept, or an error, never one with something taken out.
 A `POST` that a page sends as it closes, and hears no answer to, has `insists=` with the names of
 what only that request holds: the console does it again until it succeeds (`leaving.py`).
+
+A screen that shows rows opens a cursor with `Action.open` and gives the page its id; the page then
+asks `cursors/ID` (`screens/cursors.py`), whichever screen it is of. Such a route is `beside=True`: it
+asks only what the console itself holds, so it is answered while the level is busy. Who closes the
+cursor, and when, is in the design ("The Queries screen's cursor").
 
 A `GET` that Global also asks, of every level, has `opens=False` in its route: it opens no session
 of a level that has none.
@@ -406,6 +450,14 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/storage/used` | `storage.list` and `storage.trash_list`: how many scopes and bytes, for Global |
 | `POST …/storage/sizes` | `storage.show --size` of each scope, or of one (`scope`), beside the page |
 | `GET …/storage/doctor`, `POST` the same | none: what the last look found; every `<module>.doctor`, once |
+| `GET …/queries`, `…/queries/count` | `query.list` and `query.search`; how many, for Global |
+| `GET …/queries/last` | `runs.latest`: when each query last ran, asked as its page opens or is shown again |
+| `GET …/queries/ready` | `runtimes.explain`: whether an archived tenant has the runtime that a run with this profile needs |
+| `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `artifacts.related` and `vault.list`; `query.diff` |
+| `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
+| `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
+| `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text, in a session and a thread of its own |
+| `GET …/cursors/ID`, `…/cursors/ID/cell`, `POST …/cursors/ID/next`, `…/end` | none: how those rows go, the next batch and its end |
 
 It is for the console's own page, which is built with it, and changes with it.
 

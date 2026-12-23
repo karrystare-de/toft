@@ -114,6 +114,7 @@ def _console(args: argparse.Namespace) -> Console:
         open_session=open_session,
         open_reader=open_reader,
         open_passing=lambda level: passing(level, environment),
+        open_in=lambda level, other: Session(level, other, opened_by="console"),
         open_commands=open_commands,
         tidy=Tidy(open_commands, open_reader, open_session, _untidied),
         unkept=_unkept,
