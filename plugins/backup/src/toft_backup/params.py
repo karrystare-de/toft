@@ -60,6 +60,22 @@ class RestoreParams(Params):
 
 
 @dataclass(frozen=True, kw_only=True)
+class TakeSecretParams(Params):
+    name: str = _name()
+    profile: str = field(
+        metadata={"help": "The profile's name.", "positional": True, "complete": "profile"}
+    )
+    passphrase: str | None = field(
+        default=None,
+        metadata={
+            "help": "The passphrase the backup was made with.",
+            "secret": True,
+            "ask": True,
+        },
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
 class PruneParams(Params):
     dry_run: bool = _dry_run("delete")
 

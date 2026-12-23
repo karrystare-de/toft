@@ -227,9 +227,9 @@ The document is JSON: `format` `toft.vault.profiles`, `schema_version` 2, `expor
 `connector`, `classification`, `secret` (null for none) and `needs_secret`. The `id` is for a
 backup's restore, which puts each secret back under the profile's id
 (`vault.restore_secrets`, for the backup module alone, `NOT_FOR_CALLER` for another: it reports
-the entries whose profile is not there, `no_profile`, and the profiles left without a secret);
-`vault import` adds new
-profiles with new ids and ignores it. A reader ignores fields it does not know and refuses
+the entries whose profile is not there, `no_profile`, the profiles left without a secret, and
+those whose secret in the store it did not write over, `kept`: one that neither the backup nor the
+level as it was has a copy of); `vault import` adds new profiles with new ids and ignores it. A reader ignores fields it does not know and refuses
 other schema versions. `cryptography` (main's extra) is imported only when a file is sealed
 or opened.
 

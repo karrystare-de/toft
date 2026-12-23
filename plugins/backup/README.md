@@ -20,6 +20,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `backup.list` | main | S0 | List the level's backups, newest first: when each was made, its size and what it holds. |
 | `backup.prune` | main | S2 | Delete the level's oldest backups, and keep the newest ones (`keep_last`, 10). |
 | `backup.restore` | main | S2 | Put the level back as a backup has it: its catalogs, files, secrets and settings. |
+| `backup.take_secret` | main | S2 | Take one profile's secret from a backup, in place of the one the OS keyring has now. |
 
 ## Features
 
@@ -102,6 +103,11 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
   tenant list (names, which are archived) is no part of a level: `toft tenant create NAME` first,
   for a tenant that is gone. An archived tenant's backups can be listed, and nothing else: back
   a tenant up before you archive it.
+- **The keyring is one for every `TOFT_HOME` on a computer.** So a restore into another home, or over
+  a vault that can't be read, may find a secret there that is newer than the backup's. A restore
+  writes over a secret only when it has just set it aside with the level as it was. Any other
+  stays, for both homes, and `SECRET_KEPT` names its profile and the command that takes the backup's
+  instead: `toft backup take-secret NAME PROFILE`. A dry run with the passphrase says so before.
 - **Secrets** go back into the keyring under their profiles' ids. The report names those of no
   profile (`no_profile`) and the profiles left without one (`needs_secret`; `toft vault edit
   NAME --secret -` gives it again). When the keyring refuses one, the call is `partial`
@@ -126,6 +132,7 @@ Plugin `toft-backup` (import `toft_backup`), module `backup`.
 | `BACKUP_DAMAGED` | A file of the backup is not as it was written. Nothing was restored: take another backup. |
 | `BACKUP_OF_ANOTHER_LEVEL` | A backup goes back only into the level it was made of. |
 | `DISK_FULL` | A restore needs room for the backup beside the level as it is. |
+| `SECRET_KEPT` | The keyring has another secret for the profile, and no copy of it: it stays. The hint has the command that takes the backup's. |
 | `BACKUP_IN_USE` | A program has a file of the backup open: close it, then delete again. |
 | `CATALOG_OF_NO_MODULE` | The backup has a plugin's catalog, and the plugin isn't installed. It is back; install the plugin to use it. |
 

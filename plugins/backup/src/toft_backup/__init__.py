@@ -9,12 +9,12 @@ from toft_backup.configs import BackupConfig
 from toft_backup.doctor import Doctor
 from toft_backup.handlers import Create, Delete, List, Prune
 from toft_backup.params import BACKUP
-from toft_backup.restoring import Restore
+from toft_backup.restoring import Restore, TakeSecret
 
 MODULE = ModuleSpec(
     "backup",
     BackupConfig,
-    (Create, List, Restore, Prune, Delete, Doctor),
+    (Create, List, Restore, TakeSecret, Prune, Delete, Doctor),
     names={BACKUP: NameSource("backup.list", key="backups")},
 )
 

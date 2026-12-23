@@ -6609,7 +6609,8 @@ can, otherwise in their own runtime.
   variable `TOFT_BACKUP_DIR`, when it is set, is `dir`'s default *(call, ticket 79)*.
 - **Operations:** `create(passphrase, dry_run=False)` (S1), `list` (S0),
   `restore(name, passphrase, dry_run=False)` (S2), `prune(dry_run=False)` (S2), which keeps
-  `keep_last`, `delete(name, dry_run=False)` (S2), which deletes the one named, and `doctor`.
+  `keep_last`, `delete(name, dry_run=False)` (S2), which deletes the one named,
+  `take_secret(name, profile, passphrase)` (S2), which puts one secret back, and `doctor`.
 - **What a backup holds.** One level's folder:
   - catalogs are copied with SQLite's backup API, which is safe while they are open;
   - keyring entries are exported encrypted through `vault.export` (child); restore copies
@@ -6764,6 +6765,16 @@ whatever ends it.
   own `carry_over`. **B** *(call)*: it is in the stage, so a kill leaves both ended or neither,
   while A is a call after the swap. Without the plugin the index goes back with the run still
   `running`, as with A.
+- **No secret is lost to a restore** *(call, after the review of losses)*. The OS keyring is one for
+  every `TOFT_HOME` of the person, and the vault's catalog may be what is damaged. So the keyring
+  can have a secret, newer than the backup's, that no copy has. `vault.restore_secrets` gets the
+  export of the level as it was beside the backup's own, and looks at each entry before it writes:
+  none there, or one that is in that export, is written over; the backup's own is left; any other
+  stays, and `SECRET_KEPT` names its profile. When the export can't be made for another reason than
+  a vault that can't be read, the restore stops before the swap. Options for taking the backup's
+  after all. A: a param of `restore`, for all of them. B: `backup.take_secret(name, profile)`, for
+  one, once the person has seen which. **B**: with A one more restore would be needed, and it takes
+  every secret or none. The dry run says which would stay, by today's vault.
 - **No undo reaches over a restore** *(call, with ticket 57)*. The artifacts and the work catalog
   keep what the owner's last changes replaced, for an hour. A: hand it over with the rest, since
   the catalogs are of one moment and know the same changes. B: erase it. **B**: what one replaced
@@ -6788,8 +6799,9 @@ whatever ends it.
   and says that nothing tells what changed until then. A damaged catalog, a link or a file with
   other names that its restore will not bring back is named then too, as for any backup.
 - **Secrets.** `vault.restore_secrets`, for the backup module only, takes the export's bytes
-  as its value. With `dry_run` it only opens them (`EXPORT_NOT_DECRYPTED` for another
-  passphrase). It puts a secret back under its id when an active profile has that id, and
+  as its value, and those of the level as it was. With `dry_run` it only opens them (`EXPORT_NOT_DECRYPTED` for another
+  passphrase). It puts a secret back under its id when an active profile has that id and
+  nothing newer would be lost by it (see "No secret is lost to a restore"), and
   reports the entries with no such profile and the profiles left without a secret. A keyring
   entry no restored profile has stays: the replaced level's profile still finds it.
 - **Settings** *(call, with ticket 94)* come back as the backup has them, by
