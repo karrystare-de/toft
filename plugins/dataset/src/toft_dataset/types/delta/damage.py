@@ -30,7 +30,7 @@ from toft_dataset.types.delta import commits
 UNREADABLE = "TABLE_UNREADABLE"
 _OLDER = (
     "Without one, an older version may still be whole: toft dataset history {name} lists them, "
-    "and toft dataset fetch-all {name}@N reads one."
+    "and a fetch of {name}@N reads version N."
 )
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")  # how one begins, and `order:id=1/part-0.parquet`
 _WINDOWS = sys.platform == "win32"
