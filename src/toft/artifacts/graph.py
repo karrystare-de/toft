@@ -4,19 +4,32 @@ a depth. From a tenant, personal's artifacts and links are in it too, read-only,
 `personal:<id>`; from personal, no tenant is ever read.
 
 A node is an artifact. A link to a run keeps `run:<run_id>` as its target, and no run
-becomes a node; a link whose artifact is gone (doctor lists it) is left out."""
+becomes a node; a link whose artifact is gone (doctor lists it) is left out, and so is what is in
+the trash, with its links."""
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field, replace
 
 from toft.artifacts import fields
 from toft.artifacts.base import ID, WARNINGS, Report
-from toft.artifacts.catalog import LinkRow
+from toft.artifacts.catalog import LINK_TYPES, ArtifactRow, LinkRow
 from toft.artifacts.filters import FilterParams, Narrow, known_types
 from toft.artifacts.levels import Found, Levels, as_seen, is_run
-from toft.artifacts.reads import DEPTH_MAX, Read, check_depth, link_ref, links_of
+from toft.artifacts.reads import (
+    DEPTH_MAX,
+    TAGS_MAX,
+    Read,
+    above,
+    check_depth,
+    link_ref,
+    links_of,
+    most,
+)
 from toft.contracts import Issue
+from toft.core.errors import did_you_mean
 from toft.core.personal import PREFIX
 from toft.core.search import check_limit
 from toft.dispatch import Request
@@ -36,6 +49,27 @@ class GraphParams(FilterParams):
         default=1,
         metadata={"help": f"With an artifact: follow links this many steps (1-{DEPTH_MAX})."},
     )
+    kinds: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Only these, in any case: a document's kind (design), or the type of an "
+            "artifact that has no kind (scope)."
+        },
+    )
+    link_types: list[str] = field(
+        default_factory=list,
+        metadata={
+            "help": "Only links of these types (explains), and with an artifact, only the "
+            "neighbours they lead to."
+        },
+    )
+    linked: bool = field(
+        default=False, metadata={"help": "Only artifacts that a link shown joins to another."}
+    )
+    counted: bool = field(
+        default=False,
+        metadata={"help": "How many artifacts and links there are of each filter's values too."},
+    )
     limit: int = field(default=500, metadata={"help": "At most this many nodes (default 500)."})
 
 
@@ -49,6 +83,7 @@ def node(levels: Levels, found: Found) -> Report:
         "level": levels.level_of(found),
         "stage": row.stage,
         "status": row.status,
+        "tags": list(row.tags),
     }
 
 
@@ -64,14 +99,60 @@ def link_report(link: LinkRow, personal: bool, source: str, target: str) -> Repo
     }
 
 
+def called(row: ArtifactRow) -> str:
+    """What `--kinds` finds an artifact by: its kind, or its type when it has none."""
+    return row.kind or row.type
+
+
+def in_trash(row: ArtifactRow) -> bool:
+    """Archived because what it stands for went to the trash (`Filter.trash`)."""
+    return row.archived_because == "gone"
+
+
+@dataclass(frozen=True)
+class Picked:
+    """What the graph narrows on besides `Narrow`, checked: the kinds, and the types of link
+    (each None: any)."""
+
+    kinds: frozenset[str] | None
+    link_types: frozenset[str] | None
+
+    @classmethod
+    def of(cls, p: GraphParams) -> Picked:
+        """INVALID_PARAMS for a kind off its rules, or a type no link has (with the closest)."""
+        kinds = (fields.name_key(fields.kind(one) or "") for one in _split(p.kinds))
+        types = list(_split(p.link_types))
+        for one in types:
+            if one not in LINK_TYPES:
+                raise fields.invalid(
+                    f"no link has the type {fields.shown(one)}",
+                    f"{did_you_mean(one, LINK_TYPES)} Pass --link-types with one or more of: "
+                    f"{', '.join(LINK_TYPES)}.".lstrip(),
+                )
+        return cls(frozenset(kinds) or None, frozenset(types) or None)
+
+    def keeps(self, found: Found) -> bool:
+        return self.kinds is None or fields.name_key(called(found.row)) in self.kinds
+
+    def follows(self, link_type: str) -> bool:
+        return self.link_types is None or link_type in self.link_types
+
+
+def _split(given: Iterable[str]) -> list[str]:
+    """Each value given may hold several, split by commas, as `--tags` takes them."""
+    return [part.strip() for one in given for part in one.split(",")]
+
+
 class Graph(Read):
     """Give the nodes and links of the level, or of one artifact's neighbours to a depth."""
 
     name = "artifacts.graph"
     params_cls = GraphParams
     tables = {
-        "nodes": dict.fromkeys(("id", "type", "kind", "name", "level", "stage", "status"), str),
+        "nodes": dict.fromkeys(("id", "type", "kind", "name", "level", "stage", "status"), str)
+        | {"tags": list},
         "links": dict.fromkeys(("id", "source", "type", "target", "written_by"), str),
+        "counts": {"filter": str, "value": str, "count": int},
     }
 
     def run(self, levels: Levels, p: GraphParams, r: Request) -> Report:
@@ -83,75 +164,88 @@ class Graph(Read):
             )
         check_depth(p.depth)
         narrow = Narrow.of(p, known_types(self.context.dispatcher), levels.from_tenant)
+        narrow = replace(narrow, filter=replace(narrow.filter, trash=False))
+        picked = Picked.of(p)
         if p.id is None:
-            nodes, links = self.level(levels, narrow)
+            start = None
+            # a count of the other level reads it too
+            found, links = self.level(levels, narrow, None if p.counted else narrow.level)
         else:
-            nodes, links = self.around(levels, levels.resolve(p.id), p.depth, narrow)
+            start = levels.resolve(p.id)
+            found, links = self.around(levels, start, p.depth, narrow, picked)
+        kept = [f for f in found if f is start or (picked.keeps(f) and narrow.keeps(levels, f))]
+        shown = [x for x in links if picked.follows(x["type"])]
         report: Report = {}
-        if len(nodes) > p.limit:
+        if p.linked:
+            kept = joined(kept, shown, start)
+        total = len(kept)
+        if p.counted:
+            report["counts"] = counts(levels, found, links, narrow, picked, total)
+        if total > p.limit:
+            kept = kept[: p.limit]
+            if p.linked:  # the other end of the link may be one of those cut
+                kept = joined(kept, shown, start)
+            which = "changed last" if start is None else "nearest"
             cut = Issue(
                 "GRAPH_CUT",
-                f"showing {p.limit} of {len(nodes)} artifacts, and the links between them",
-                "Narrow it (--type, --tags, --level, --since) or raise --limit.",
+                f"showing {len(kept)} of {total} artifacts, those {which}, and the links "
+                "between them",
+                "Narrow it (--kinds, --tags, --link-types, --level, --since) or raise --limit.",
             )
             report[WARNINGS] = (cut,)
-            nodes = nodes[: p.limit]
-        drawn = {n["id"] for n in nodes}
-        kept = [x for x in links if x["source"] in drawn and drawn_end(x["target"], drawn)]
-        return {"nodes": nodes, "links": kept, **report}
+        drawn = {f.ref for f in kept}
+        return {
+            "nodes": [node(levels, f) for f in kept],
+            "links": [x for x in shown if x["source"] in drawn and drawn_end(x["target"], drawn)],
+            **report,
+        }
 
     @staticmethod
-    def level(levels: Levels, narrow: Narrow) -> tuple[list[Report], list[Report]]:
-        """Every artifact of the level `narrow` keeps (the newest change first), and every
-        link the level keeps."""
-        nodes: list[Report] = []
+    def level(levels: Levels, narrow: Narrow, read: str | None) -> tuple[list[Found], list[Report]]:
+        """Every artifact `narrow.filter` keeps of the level `read` (None: of each one the call
+        reads), the newest change first, and every link they keep."""
+        found: list[Found] = []
         links: list[Report] = []
-        for at in levels.readable(narrow.level):
+        for at in levels.readable(read):
             cat, mine = at.catalog, at.personal
-            for row in cat.found(narrow.filter):
-                found = Found(row, personal=mine)
-                if narrow.keeps(levels, found):
-                    nodes.append(node(levels, found))
+            found += [Found(row, personal=mine) for row in cat.found(narrow.filter)]
             for link in cat.every_link():
                 ends = as_seen(link.source_id, mine), as_seen(link.target, mine)
                 links.append(link_report(link, mine, *ends))
-        return nodes, links
+        return sorted(found, key=lambda f: f.row.updated_at, reverse=True), links
 
     @staticmethod
     def around(
-        levels: Levels, start: Found, depth: int, narrow: Narrow
-    ) -> tuple[list[Report], list[Report]]:
-        """`start` and the artifacts its links reach both ways within `depth` steps that
-        `narrow` keeps (`start` always), the links walked, and the links between the
-        artifacts reached last (a step further would reach no one new)."""
+        levels: Levels, start: Found, depth: int, narrow: Narrow, picked: Picked
+    ) -> tuple[list[Found], list[Report]]:
+        """`start` and the artifacts that links of the types `picked` lead to both ways within
+        `depth` steps, those `narrow.filter` keeps (`start` always), and every link of each."""
         reached: dict[str, Found] = {start.ref: start}
         links: dict[str, Report] = {}
         frontier = [start.ref]
-        for step in range(depth + 1):
+        for step in range(depth + 1):  # the last step reads only the links between them
             following: list[str] = []
             for ref in frontier:
                 for seen in links_of(levels, ref, "both"):
                     other = seen.other
                     ends = (ref, other) if seen.arrow == "->" else (other, ref)
-                    if other not in reached and step == depth:
-                        continue  # beyond the depth: only links between those reached
-                    if not is_run(other) and other not in reached:
-                        found = levels.find(other)
-                        if found is None:
-                            continue  # a broken link: nothing to draw it to
-                        reached[other] = found
-                        following.append(other)
-                    shown = link_report(seen.link, seen.personal, *ends)
-                    links.setdefault(shown["id"], shown)
+                    links.setdefault(seen.ref, link_report(seen.link, seen.personal, *ends))
+                    ends_here = step == depth or is_run(other) or other in reached
+                    if ends_here or not picked.follows(seen.link.type):
+                        continue
+                    found = levels.find(other)
+                    if found is None or in_trash(found.row):
+                        continue  # a broken link, or no way through the trash
+                    reached[other] = found
+                    following.append(other)
             frontier = following
-        kept = Graph.kept(levels, [f for ref, f in reached.items() if ref != start.ref], narrow)
-        nodes = [node(levels, f) for f in reached.values() if f is start or f.ref in kept]
-        return nodes, list(links.values())
+        kept = Graph.kept(levels, [f for f in reached.values() if f is not start], narrow)
+        return [f for f in reached.values() if f is start or f.ref in kept], list(links.values())
 
     @staticmethod
     def kept(levels: Levels, found: list[Found], narrow: Narrow) -> set[str]:
-        """The references of the artifacts in `found` that `narrow` keeps: its filter asked of
-        each one's catalog, then the rest of it."""
+        """The references of the artifacts in `found` that `narrow.filter`, asked of each one's
+        catalog, keeps."""
         kept: set[str] = set()
         for personal in (False, True):
             mine = [f for f in found if f.personal is personal]
@@ -159,14 +253,60 @@ class Graph(Read):
             if not mine or at.catalog is None:
                 continue
             rows = at.catalog.found(replace(narrow.filter, ids=tuple(f.row.id for f in mine)))
-            passed = (Found(row, personal=personal) for row in rows)
-            kept |= {f.ref for f in passed if narrow.keeps(levels, f)}
+            kept |= {Found(row, personal=personal).ref for row in rows}
         return kept
 
 
-def drawn_end(target: str, drawn: set[str]) -> bool:
+def drawn_end(target: str, drawn: Collection[str]) -> bool:
     """Whether a link's target is drawn: a node, or a run (kept as the link's target)."""
     return target in drawn or is_run(target)
+
+
+def between(links: Iterable[Report], drawn: Collection[str]) -> list[Report]:
+    """The links with an artifact of `drawn` at both ends: none to a run."""
+    return [x for x in links if x["source"] in drawn and x["target"] in drawn]
+
+
+def joined(found: list[Found], links: Iterable[Report], start: Found | None) -> list[Found]:
+    """Those of `found` that one of `links` joins to another of them, and `start`."""
+    ends = {x[end] for x in between(links, {f.ref for f in found}) for end in ("source", "target")}
+    return [f for f in found if f is start or f.ref in ends]
+
+
+def counts(
+    levels: Levels,
+    found: list[Found],
+    links: list[Report],
+    narrow: Narrow,
+    picked: Picked,
+    total: int,
+) -> list[Report]:
+    """How many artifacts each level, kind and tag has, and how many links each type of link: of
+    each filter, with every other one but `linked` as it is given, so what picking another of
+    its values would show. `total` artifacts and `links` are what all the filters keep, before a
+    limit cuts."""
+    by = {name: Counter[str]() for name in ("level", "kind", "tag", "link_type")}
+    kept: set[str] = set()
+    for one in found:
+        in_level, in_kind = narrow.keeps(levels, one), picked.keeps(one)
+        if in_kind:
+            by["level"][levels.level_of(one)] += 1
+        if in_level:
+            by["kind"][called(one.row)] += 1
+        if in_level and in_kind:
+            kept.add(one.ref)
+            by["tag"].update({tag for each in one.row.tags for tag in above(each)})
+    joins = between(links, kept)
+    by["link_type"].update(x["type"] for x in joins)
+    return [
+        {"filter": "total", "value": None, "count": total},
+        {"filter": "links", "value": None, "count": sum(picked.follows(x["type"]) for x in joins)},
+        *(
+            {"filter": name, "value": value, "count": n}
+            for name, counted in by.items()
+            for value, n in most(counted, TAGS_MAX if name == "tag" else None)
+        ),
+    ]
 
 
 HANDLERS = (Graph,)

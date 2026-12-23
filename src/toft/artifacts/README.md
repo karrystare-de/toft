@@ -258,18 +258,30 @@ personal's text never a tenant's.
 
 ## The graph
 
-`graph` gives the **nodes** (id, type, kind, name, level, stage, status) and **links** (id,
-source, type, target, written_by) that a picture of the work draws: the console's graph
-reads it. With no artifact, it is every artifact of the level the filters keep (the same
-filters as search, every status), and the links between them. With an artifact, it is that
-artifact (first) and its neighbours in both directions, `--depth` steps out (1 to 5), with
-the links walked and those between the neighbours; the filters narrow the neighbours shown,
-never the one asked for.
+`graph` gives the **nodes** (id, type, kind, name, level, stage, status, tags) and **links**
+(id, source, type, target, written_by) that a picture of the work draws: the console's graph
+reads it. With no artifact, it is every artifact of the level the filters keep, the newest change
+first, and the links between them. With an artifact, it is that artifact (first) and its
+neighbours in both directions, `--depth` steps out (1 to 5), with the links walked and those
+between the neighbours; the filters narrow the neighbours shown, never the one asked for.
+
+The filters are search's (every status), and those of a picture:
+
+- `--kinds design,runbook,scope`: several at once, each a document's kind, or the type of an
+  artifact that has no kind.
+- `--link-types explains,part_of`: only links of these types, and with an artifact only the
+  neighbours they lead to.
+- `--linked`: only artifacts that a link shown joins to another one.
+
+`--counted` adds **counts** (filter, value, count): how many artifacts each level, kind and tag
+has and how many links each type of link, each with every other filter but `--linked` as it is
+given, and the `total` of artifacts and `links` that all the filters keep.
 
 ```sh
 toft --tenant acme artifacts graph                          # the whole level
 toft --tenant acme artifacts graph --type scope --tags finance
 toft --tenant acme artifacts graph work/q3 --depth 2 --json
+toft --tenant acme artifacts graph --kinds design,runbook --linked --counted
 ```
 
 ```python
@@ -280,13 +292,15 @@ links = g.links.to_arrow()  # g.to_arrow() is RESULT_HAS_TABLES: take one of the
 ```
 
 A run is never a node: a link to one keeps `run:RUN_ID` as its target. A link whose target
-artifact is gone is left out (`toft artifacts doctor` lists it). From a tenant, personal's
+artifact is gone is left out (`toft artifacts doctor` lists it), and so is what is in the trash,
+with its links; asked for itself, it is shown with its neighbours. From a tenant, personal's
 artifacts and links are in the graph too, read-only, their ids and names after `personal:`
 (`personal:<id>`, and a personal link's id too); a personal link to a run keeps
 `personal:run:RUN_ID`, a run in personal's history, which `related` shows as `unread`
 (`toft --tenant personal runs show RUN_ID` shows it). From personal, no tenant is ever read,
 so `--level tenant` is `INVALID_PARAMS`, as in `search`.
-More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`.
+More nodes than `--limit` (500) keeps are cut, with the warning `GRAPH_CUT`: those changed last
+stay, or with an artifact those nearest to it.
 
 ## Stages
 

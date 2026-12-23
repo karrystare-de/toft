@@ -266,7 +266,7 @@ def test_graph_is_s0_and_the_facade_gives_html_and_arrow(s):
     assert "<i>x" not in html and "&lt;i&gt;" in html
     assert html.count("<table>") == 2 and "<p>nodes</p>" in html  # each list a table
     nodes, links = got.nodes.to_arrow(), got.links.to_arrow()
-    assert nodes.column_names == ["id", "type", "kind", "name", "level", "stage", "status"]
+    assert nodes.column_names == ["id", "type", "kind", "name", "level", "stage", "status", "tags"]
     assert nodes.num_rows == 2 and nodes.schema.field("kind").type == pa.string()  # all None
     assert links.column_names == ["id", "source", "type", "target", "written_by"]
     with pytest.raises(HandlerError) as caught:
@@ -275,3 +275,147 @@ def test_graph_is_s0_and_the_facade_gives_html_and_arrow(s):
     empty = s.artifacts.graph(type="note")  # typed columns with no row at all
     assert empty.nodes.to_arrow().schema == nodes.schema
     assert empty.links.to_arrow().schema == links.schema
+
+
+# -- what the console's graph narrows by, and counts (ticket 54) -------------------------------
+
+
+def counts_of(found: dict, name: str) -> dict[str | None, int]:
+    return {c["value"]: c["count"] for c in found["counts"] if c["filter"] == name}
+
+
+def test_several_kinds_are_a_document_s_kind_or_another_artifact_s_type(s):
+    plan = reg(s, "plan", "document", who="writer", kind="design")
+    idea = reg(s, "spark", "document", who="writer", kind="idea")
+    note = reg(s, "jot", "note")
+    reg(s, "sums")  # a report
+    assert node_ids(graph(s, kinds=["Design", "NOTE"])) == {plan, note}  # in any case
+    assert node_ids(graph(s, kinds=["idea,note"])) == {idea, note}  # split by commas, as tags
+    # one that is called by its kind is not found by its type: the filter is what it is called
+    assert node_ids(graph(s, kinds=["document"])) == set()
+    assert node_ids(graph(s, kinds=["design"], type="note")) == set()
+
+
+def test_link_types_narrow_the_links_and_the_neighbours_followed(s):
+    a, b, c, d = (reg(s, n) for n in ("a", "b", "c", "d"))
+    link(s, a, "explains", b)
+    link(s, a, "related_to", c)
+    link(s, b, "explains", d)
+    assert link_ends(graph(s, link_types=["explains"])) == {
+        (a, "explains", b),
+        (b, "explains", d),
+    }
+    assert node_ids(graph(s, link_types=["explains"])) == {a, b, c, d}
+    assert node_ids(graph(s, id=a, depth=2, link_types=["explains"])) == {a, b, d}
+    assert node_ids(graph(s, id=a, depth=2, link_types=["related_to,solves"])) == {a, c}
+    e = err(s.dispatch("artifacts.graph", link_types=["explain"]), "INVALID_PARAMS")
+    assert "Did you mean `explains`?" in e.hint and "--link-types" in e.hint
+
+
+def test_linked_leaves_out_what_no_link_shown_joins(s):
+    a, b, alone, made = (reg(s, n) for n in ("a", "b", "alone", "made"))
+    link(s, a, "explains", b)
+    run_id = as_(s, "maker", "artifacts.register", type="note", name="by a run").run_id
+    link(s, made, "produced_by", f"run:{run_id}")  # a run is no artifact of the graph
+    assert node_ids(graph(s, linked=True)) == {a, b}
+    assert node_ids(graph(s, linked=True, link_types=["solves"])) == set()
+    assert node_ids(graph(s, linked=True, type="note")) == set()
+    # the one asked for is always there, and its limit leaves no one without a link
+    assert node_ids(graph(s, id=alone, linked=True)) == {alone}
+    found = s.dispatch("artifacts.graph", linked=True, limit=1)
+    assert ok(found)["nodes"] == [] and [w.code for w in found.warnings] == ["GRAPH_CUT"]
+
+
+def test_linked_is_asked_before_the_limit_cuts(s):
+    a, b = reg(s, "a"), reg(s, "b")
+    link(s, a, "explains", b)
+    for n in range(5):  # newer, with no link
+        reg(s, f"n{n}")
+    assert node_ids(graph(s, linked=True, limit=2)) == {a, b}
+
+
+def test_what_is_in_the_trash_is_in_no_graph(s):
+    ok(s.dispatch("storage.create", scope="old"))
+    scope = next(n["id"] for n in graph(s)["nodes"] if n["name"] == "old")
+    a, b = reg(s, "a"), reg(s, "b")
+    link(s, a, "references", scope)
+    link(s, b, "references", scope)
+    assert node_ids(graph(s, id=a, depth=2)) == {a, b, scope}
+    ok(s.dispatch("storage.trash", scope="old"))
+    assert node_ids(graph(s)) == {a, b} and link_ends(graph(s)) == set()
+    assert node_ids(graph(s, id=a, depth=2)) == {a}  # and no way to b through it
+    # its own page still shows what it is linked to
+    mine = graph(s, id=scope)
+    assert node_ids(mine) == {scope, a, b} and mine["nodes"][0]["status"] == "archived"
+    # one put away by a person is drawn, and says so
+    ok(s.dispatch("artifacts.set_status", id=b, status="archived"))
+    assert {(n["id"], n["status"]) for n in graph(s)["nodes"]} == {(a, "active"), (b, "archived")}
+
+
+def test_a_node_says_its_tags(s):
+    a = reg(s, "a", tags=["oracle/performance", "q3"])
+    assert graph(s)["nodes"][0]["tags"] == ["oracle/performance", "q3"]
+    assert graph(s, id=a)["nodes"][0]["tags"] == ["oracle/performance", "q3"]
+
+
+def test_counts_say_what_each_filter_s_other_values_would_show(personal_pair, s):
+    plan = reg(s, "plan", "document", who="writer", kind="design", tags=["oracle/sql"])
+    note = reg(s, "jot", "note", tags=["oracle", "q3"])
+    reg(s, "sums")
+    link(s, plan, "explains", note)
+    link(s, plan, "references", "personal:orders")
+    assert "counts" not in graph(s)  # only when they are asked for
+    found = graph(s, counted=True)
+    assert counts_of(found, "total") == {None: 5} and counts_of(found, "links") == {None: 3}
+    assert counts_of(found, "level") == {"tenant": 3, "personal": 2}
+    assert counts_of(found, "kind") == {"note": 3, "design": 1, "report": 1}
+    assert counts_of(found, "tag") == {"oracle": 2, "oracle/sql": 1, "q3": 1}
+    assert counts_of(found, "link_type") == {"explains": 1, "references": 1, "derived_from": 1}
+    # each filter's counts take every other one
+    found = graph(s, counted=True, kinds=["note"], level="tenant")
+    assert node_ids(found) == {note} and counts_of(found, "total") == {None: 1}
+    assert counts_of(found, "level") == {"tenant": 1, "personal": 2}
+    assert counts_of(found, "kind") == {"note": 1, "design": 1, "report": 1}
+    assert counts_of(found, "tag") == {"oracle": 1, "q3": 1} and counts_of(found, "link_type") == {}
+    # a link type's count is of the links between what is kept, whichever types are picked
+    found = graph(s, counted=True, link_types=["explains"])
+    assert counts_of(found, "links") == {None: 1}
+    assert counts_of(found, "link_type") == {"explains": 1, "references": 1, "derived_from": 1}
+    # `linked` narrows the total, and no other count
+    found = graph(s, counted=True, linked=True, level="tenant")
+    assert counts_of(found, "total") == {None: 2} and counts_of(found, "links") == {None: 1}
+    assert counts_of(found, "kind") == {"note": 1, "design": 1, "report": 1}
+    # the total is of all that the filters keep, with those a limit cuts
+    result = s.dispatch("artifacts.graph", counted=True, limit=2)
+    assert counts_of(ok(result), "total") == {None: 5} and len(result.report["nodes"]) == 2
+    assert counts_of(ok(result), "links") == {None: 3}
+
+
+def test_counts_of_a_neighbourhood_are_of_what_was_reached(s):
+    a, b, c, _ = (reg(s, n) for n in ("a", "b", "c", "apart"))
+    link(s, a, "explains", b)
+    link(s, b, "part_of", c)
+    found = graph(s, id=a, depth=2, counted=True)
+    assert counts_of(found, "total") == {None: 3} and counts_of(found, "kind") == {"report": 3}
+    assert counts_of(found, "link_type") == {"explains": 1, "part_of": 1}
+
+
+def test_counted_is_a_table_of_its_own_in_a_notebook(s):
+    reg(s, "a")
+    got = s.artifacts.graph(counted=True)
+    assert got.counts.to_arrow().column_names == ["filter", "value", "count"]
+    assert got.nodes.to_arrow().schema.field("tags").type == pa.list_(pa.string())
+
+
+def test_a_cut_keeps_what_changed_last_of_both_levels(personal_pair, home):
+    orders, source, _ = personal_pair  # made before the tenant's
+    with Session("acme") as s:
+        a, b = reg(s, "a"), reg(s, "b")
+        result = s.dispatch("artifacts.graph", limit=3)
+        assert [n["id"] for n in ok(result)["nodes"]] == [b, a, f"personal:{source}"]
+        assert "3 of 4 artifacts, those changed last" in result.warnings[0].message
+    with Session("personal") as p:
+        ok(p.dispatch("artifacts.tag", id=orders, tags=["now"]))
+    with Session("acme") as s:
+        found = [n["id"] for n in graph(s)["nodes"]]
+        assert found == [f"personal:{orders}", b, a, f"personal:{source}"]
