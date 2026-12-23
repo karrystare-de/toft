@@ -80,6 +80,27 @@ def test_a_file_s_own_name_may_hold_a_percent_sign(s):
     assert held(s) == [("a", 1, "new")]
 
 
+OUT = ["../outside.parquet", "%2E%2E/outside.parquet", "p=a/../../outside.parquet"]
+OUT += ["..%5Coutside.parquet"]  # a backslash, which Windows takes too
+
+
+@pytest.mark.parametrize("name", OUT)
+def test_a_file_outside_the_table_s_folder_is_never_read(s, name):
+    """A log changed outside toft may name one. The scope ends where the table's folder does."""
+    folder = partitioned(s, rows(["a"], [1], "old"))
+    (file,) = folder.glob("p=a/*.parquet")
+    log = folder / "_delta_log" / f"{0:020}.json"
+    text = log.read_text(encoding="utf-8")
+    assert f"p=a/{file.name}" in text
+    log.write_text(text.replace(f"p=a/{file.name}", name), encoding="utf-8")
+    shutil.copy(file, folder.parent / "outside.parquet")
+    e = error(read(s, TABLE))
+    assert e.code == "TABLE_UNREADABLE"
+    assert "the log of sales.t (version 0) names 1 data file outside" in e.message
+    (skipped,) = ok(s.dispatch("dataset.fetch_all", sql="SELECT 1 AS n")).warnings
+    assert skipped.code == "TABLE_SKIPPED" and "(TABLE_UNREADABLE)" in skipped.message
+
+
 # -- what such a column can't keep -------------------------------------------------------------
 
 
