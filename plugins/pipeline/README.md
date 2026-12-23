@@ -590,7 +590,9 @@ artifact of type `pipeline`, with no folder and no file.
 - **Levels.** From a tenant, `personal:NAME` is one of personal's, to list, load, show and
   compare; saving or renaming it is `PERSONAL_READ_ONLY`. A tenant runs only its own pipelines,
   so running or dry running one of personal's is `PERSONAL_NOT_COPIED`, and its hint says how to
-  take a copy: load it, set `p.name`, save it. A tenant reads personal's catalog read-only, so an
+  take a copy: load it, set `p.name`, save it. So is any name in a pipeline that is personal's
+  (`personal:NAME`: a profile, a query, a lookup, a scope, a lake), each with how to take a copy of
+  it. A tenant reads personal's catalog read-only, so an
   older one is left out of a listing with a `CATALOG_OUTDATED` warning.
 
 **Running a pipeline.** `toft pipeline run NAME`, or `p.run()`, runs the steps in order. Without a
@@ -733,6 +735,9 @@ of which three are kept, its run gives this report:
     refused it: a contract, a level, other columns, no such lake. The write changed nothing, and
     the steps after it take the rows it was given. So one dry run finds every such fault, and it
     ends as failed.
+  - **It says of a step what a real run says of it,** which is refused before its first step: a
+    scope, a profile or a lookup that isn't there, a path out of its scope, an option that is
+    misspelt.
 - **Levels.** A step's rows are as strict as its strictest input, and so is the report. A write
   into a lake below them is `CLASSIFICATION_BLOCKED`, before a row is read. Write to a lake that
   holds that level, or let this one run do it: `--allow-classification restricted`, or

@@ -58,6 +58,32 @@ def test_an_answer_keeps_no_report_key_in_run_history(s, op, args):
     assert json.loads(row["result_json"]).get("report", {}) == {}
 
 
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("vault.resolve", {"name": "personal:erp"}),
+        ("vault.secret", {"name": "personal:erp"}),
+        ("vault.secret_env", {"names": {"ERP": "personal:erp"}}),
+    ],
+)
+@pytest.mark.parametrize("there", [True, False])
+def test_a_tenant_s_call_uses_no_profile_of_personal_s(s, op, args, there):
+    """By the name's form alone, so it says nothing of what personal has."""
+    if there:
+        with session("personal") as mine:
+            add_profile(mine, "erp", "echo", secret=SECRET)
+            failed(ask(mine, op, **args), "PROFILE_NOT_FOUND")  # its own has no such name
+    e = failed(ask(s, op, **args), "PERSONAL_NOT_COPIED")
+    assert e.category == "PERMISSION" and "`personal:erp`" in e.message
+    assert SECRET not in f"{e.message} {e.hint}"
+    for command in (
+        "toft vault add erp --platform PLATFORM",
+        "toft --tenant personal vault export --path FILE",
+        "toft vault import --path FILE --on-conflict skip",
+    ):
+        assert command in e.hint
+
+
 def test_resolve_and_secret_answer_shapes(s):
     add_profile(s, "erp", "echo", secret=SECRET, settings={"host": "db1"}, connector={"retries": 3})
     add_profile(s, "plain", "echo")

@@ -233,6 +233,28 @@ def test_a_job_s_plan_may_name_no_child_that_runs_in_main(s):
     s.dispatch("port.trip").raise_for_error()
 
 
+def test_a_child_whose_plan_is_refused_says_so_in_a_job_and_never_runs(s, monkeypatch):
+    """A plan may take a child's refusal for an answer. The job that makes the call all the same
+    hears that refusal: NOT_GRANTED, of a question the child's plan never came to put, would say
+    nothing of what is wrong."""
+
+    def plan(cls: type[Handler], params: NameParams, planner: Planner) -> None:
+        if params.name == "b":
+            raise HandlerError(ErrorCategory.NOT_FOUND, "NO_BOAT", "there is none", "Build one.")
+
+    def planned(planner: Planner) -> None:
+        with pytest.raises(HandlerError, match="NO_BOAT"):
+            planner.child("port.far", name="b")
+
+    monkeypatch.setattr(Far, "plan", classmethod(plan))
+    Trip.planned = staticmethod(planned)
+    Trip.act = staticmethod(lambda context, request: context.dispatch("port.far", name="b"))
+    error = refused(s.dispatch("port.trip", far=True), "NO_BOAT")
+    assert (error.category, error.message) == ("NOT_FOUND", "there is none")
+    assert error.hint.startswith("Build one.")
+    assert [given.name for name, given in _Port.done if name == "port.far"] == ["a"]
+
+
 def test_a_planned_call_that_makes_it_has_it_run_as_a_job_of_its_own_run(s):
     res = s.dispatch("port.tour").raise_for_error()
     assert res.report["trip"]["in_runtime"]

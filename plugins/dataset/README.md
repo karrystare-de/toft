@@ -50,7 +50,9 @@ Plugin `toft-dataset` (import `toft_dataset`), module `dataset`.
 A **lake** is a storage scope of kind `lake`; its alias names it (`toft storage create
 work/sales --kind lake` makes the lake `sales`). A **lake table** is a Delta table in a lake's
 folder, named `alias.table` (`sales.orders`); `sales.orders@3` is its version 3. Each table has
-a `lake_table` artifact of that name, registered by its first write.
+a `lake_table` artifact of that name, registered by its first write. A tenant's calls reach its
+own lakes only: a table of personal's, `personal:sales.orders`, is `PERSONAL_NOT_COPIED`, and the
+hint has the Python that takes a copy of it.
 
 Main writes and reads lake tables itself, with no runtime (ADR 0004):
 

@@ -6609,7 +6609,10 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **What main can know refuses a real run before its first step:** a table or a lake that is
     not there (or the version of one, `sales.orders@99`), and rows too strict for their lake. So a
     step can't read a table that an earlier step of the same run makes, and takes that step's rows
-    instead. A dry run is for finding all that is wrong, so there it is that step's finding.
+    instead. A dry run is for finding all that is wrong, so there it is that step's finding. As
+    a job it can't find it again, as what the step's operation would ask was never planned past the
+    refusal: the ticket carries it (`refused`), and the step's call is answered with it *(ticket
+    103)*.
   - **A write is planned with the level of its rows,** which each source's plan says
     (`FetchHandler.planned_classification`). Rows that turn out at another level are not written
     (`LEVEL_NOT_PLANNED`).
@@ -6628,7 +6631,9 @@ Its `plan()` walks the document (the saved revision's, or the draft), which name
   - **Each lake table's `produced_by` link is made as the table is written,** so it stands when a
     later step fails.
   - **A tenant runs only its own pipelines:** one of personal's is `PERSONAL_NOT_COPIED`, and the
-    hint says how to take a copy.
+    hint says how to take a copy. So is every `personal:` name in a plan *(owner, 2026-12-24)*: a
+    profile's, a lake's, a scope's, a query's and a lookup's. The form of the name alone refuses it,
+    so the refusal says nothing of what personal has.
 
 ### Each pipeline's own runtime *(owner)*
 

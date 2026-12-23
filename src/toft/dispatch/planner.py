@@ -55,7 +55,16 @@ from enum import StrEnum
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-from toft.contracts import Answer, AnsweredPath, Call, DeferredGrant, PlannedOutside, Ticket
+from toft.contracts import (
+    Answer,
+    AnsweredPath,
+    Call,
+    DeferredGrant,
+    Issue,
+    PlannedOutside,
+    RefusedCall,
+    Ticket,
+)
 from toft.core.classification import Classification, check_classification
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError, did_you_mean
@@ -156,6 +165,7 @@ class Plan:
     deferred: tuple[DeferredGrant, ...]
     # the outside paths main bound for the call and its children, which the runtime binds
     outside: tuple[PlannedOutside, ...] = ()
+    refused: tuple[RefusedCall, ...] = ()  # the children whose own plan refused them, and why
     runtime: str | None = None  # the runtime the call must run in; None: the executor picks
     made_for: str | None = None  # what that runtime was made for (a pipeline's id)
     # a call planned in main that said it is a job: main's own plan of it says no more than what
@@ -224,6 +234,7 @@ class Plan:
             children=self.children,
             deferred=self.deferred,
             outside=self.outside,
+            refused=self.refused,
             temp=self.temp,
             value_in=value_in,
             planned_at=self.planned_at,
@@ -250,6 +261,7 @@ class _State:
     children: dict[str, Call] = field(default_factory=dict)  # by Call.key()
     deferred: list[DeferredGrant] = field(default_factory=list)  # each one grants one write
     outside: dict[str, PlannedOutside] = field(default_factory=dict)  # by the text given
+    refused: dict[str, RefusedCall] = field(default_factory=dict)  # children, by Call.key()
     profiles: dict[str, _Profile] = field(default_factory=dict)  # by name
     would_ask: dict[str, Call] = field(default_factory=dict)  # explain: by Call.key()
     would_defer: list[DeferredGrant] = field(default_factory=list)  # explain
@@ -367,6 +379,7 @@ class Planner:
             children=tuple(s.children.values()),
             deferred=tuple(s.deferred),
             outside=tuple(s.outside.values()),
+            refused=tuple(s.refused.values()),
             runtime=s.runtime,
             made_for=s.made_for,
             as_job=s.as_job,
@@ -557,12 +570,16 @@ class Planner:
         scope, tenant = getattr(parsed, "scope", None), self._context.tenant
         if tenant is None or not from_tenant(tenant) or not isinstance(scope, str):
             return
-        if personal_part(scope) is not None:
+        theirs = personal_part(scope)
+        if theirs is not None:
             raise HandlerError(
                 ErrorCategory.PERMISSION,
                 "PERSONAL_NOT_COPIED",
-                "a tenant's jobs use only its own files, and this one asks for personal's",
-                "Take a copy into one of this tenant's scopes, and run the job on that.",
+                f"a tenant's runs and jobs use only its own files, and `{scope}` is personal's",
+                "Take a copy into a scope of this tenant's, in a notebook with s = toft.init(): "
+                f"data = s.personal.dispatch('storage.path', scope={theirs!r}, "
+                "relative='FILE').value.read_bytes(), then s.dispatch('storage.write_file', "
+                "data, scope='SCOPE', path='FILE').",
             )
 
     def _answer(
@@ -595,9 +612,9 @@ class Planner:
         main one marked `child_in_runtime`: dataset's lake reads and writes, ADR 0004); a call
         that is `planned_in_main` may name any operation. It is planned too (its features,
         profiles, questions and writes join this plan), so what refuses it refuses this call;
-        it is granted before that, for a plan that takes its refusal for an answer. Returns the
-        level its rows will have, when it is a fetch that knows it
-        (`FetchHandler.planned_classification`)."""
+        it is granted before that, for a plan that takes its refusal for an answer: the job
+        that calls it then hears that refusal, and it does not run. Returns the level its rows
+        will have, when it is a fetch that knows it (`FetchHandler.planned_classification`)."""
         cls, parsed = self._parse(_Verb.CHILD, operation, params)
         self._context.dispatcher.refuse_by_tenant(cls)
         # its outside paths checked now, as the Dispatcher checks a call's: the runtime binds
@@ -606,10 +623,14 @@ class Planner:
         call = call_of(self._context.module, operation, parsed)
         self._state.children.setdefault(call.key(), call)
         planner = self._for_module(cls.module)
-        planner._plan_handler(cls, parsed)
-        if not issubclass(cls, FetchHandler):
-            return None
-        return cls.planned_classification(parsed, planner.ask)
+        try:
+            planner._plan_handler(cls, parsed)
+            if not issubclass(cls, FetchHandler):
+                return None
+            return cls.planned_classification(parsed, planner.ask)
+        except HandlerError as exc:
+            self._state.refused[call.key()] = RefusedCall(call, Issue.from_error(exc))
+            raise
 
     def defer(
         self,

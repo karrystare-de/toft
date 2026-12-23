@@ -318,6 +318,59 @@ def test_a_dry_run_reads_the_first_rows_and_a_step_s_own_most_still_holds(jobs, 
     assert ids(jobs) == [1, 2]
 
 
+WRONG = {
+    "a scope that is not there": (
+        source("file", scope="rwa", path="a.csv"),
+        "SCOPE_NOT_FOUND",
+    ),
+    "a path out of its scope": (
+        source("file", scope="raw", path="../a.csv"),
+        "PATH_OUTSIDE_SCOPE",
+    ),
+    "a file that is not there": (source("file", scope="raw", path="no.csv"), "FILE_NOT_FOUND"),
+    "a database's profile": (
+        source("source", profile="locla", query="select 1 as id"),
+        "PROFILE_NOT_FOUND",
+    ),
+    "an API's profile": (source("api", profile="cmr", path="v1"), "PROFILE_NOT_FOUND"),
+    "a profile of another environment": (
+        source("api", profile="live", path="v1"),
+        "PROFILE_WRONG_ENVIRONMENT",
+    ),
+    "a lookup": (source("api", profile="crm", path="v1/{{lookup:nope}}"), "LOOKUP_NOT_FOUND"),
+    "a table": (source("lake", table="sales.nope"), "TABLE_NOT_FOUND"),
+    "a lake": (source("lake", table="sale.orders"), "LAKE_NOT_FOUND"),
+}
+
+
+@pytest.mark.parametrize("what", WRONG)
+def test_a_dry_run_says_what_a_real_run_says_is_wrong(jobs, local, api, raw, what):
+    """The plan's refusal is lost on no step: it is what its call is answered with in the job."""
+    raw("a.csv", "id\n1\n")
+    settings = {"base_url": "https://api.test/base", "login": "none"}
+    add_profile(jobs, "live", "http", settings=settings, environment="prod")
+    step, code = WRONG[what]
+    # beside a step that has nothing wrong, so that the run is a job whatever this one is
+    fine = source("file", scope="raw", path="a.csv")
+    ok(jobs.dispatch("pipeline.save", document=chain(step, fine)))
+    real = refused(jobs.dispatch("pipeline.run", name="p"), code)
+    dry = refused(jobs.dispatch("pipeline.run", name="p", dry_run=True), code)
+    assert (dry.message, dry.category) == (real.message, real.category)
+
+    def way_out(hint: str) -> str:  # without the run it names, which is each one's own
+        return hint.partition(" (child run ")[0]
+
+    assert way_out(dry.hint) == way_out(real.hint)
+
+
+def test_a_dry_run_reads_an_api_s_file_with_its_login(jobs, api):
+    """The download is a call of its own that a dry run, elsewhere, plans without the secret."""
+    api.on("/base/v1", http_answer(b"id\n1\n2\n", content_type="text/csv"))
+    document = chain(source("api", profile="crm", path="v1", format="csv"), write("sales.a"))
+    res = ok(jobs.dispatch("pipeline.run", document=document, dry_run=True))
+    assert res["samples"]["s1"] == [{"id": 1}, {"id": 2}]
+
+
 # -- api ---------------------------------------------------------------------------------------
 
 
