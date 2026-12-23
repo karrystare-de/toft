@@ -11,6 +11,13 @@ export function focusIfLost(to: Focusable | null | undefined): void {
   if (lost()) to?.focus({ preventScroll: true })
 }
 
+/** Give the focus to `to`, part of a page that was just opened, when the reader is still at the page's
+ * start. A page the browser loaded has no start yet: it puts the focus where it was. */
+export function focusFrom(to: HTMLElement | null | undefined): void {
+  const at = document.activeElement
+  if (at && at !== document.body && at !== to && at.contains(to ?? null)) to?.focus({ preventScroll: true })
+}
+
 /** When what shows because of `what` is made anew without the thing that `had` the focus, whoever
  * changed it, the focus goes to what `to` names. */
 export function followLost(what: WatchSource, to: (had: Element) => Focusable | null | undefined): void {

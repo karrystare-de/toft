@@ -4,12 +4,13 @@
 // that is made again (`isMade`) has what was kept of it filled in, and sends only what was
 // changed or given again. In a dialog (`inBox`) it says `started`, and what comes of the call is for
 // whoever opened it. A page may add what else it does with a filled-in form (its slots).
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { type Failure, failureOf, get, inLevel } from '../../api'
 import ConfirmBox from '../../components/ConfirmBox.vue'
 import ErrorBox from '../../components/ErrorBox.vue'
 import KeyButton from '../../components/KeyButton.vue'
 import ValueTable from '../../components/ValueTable.vue'
+import { focusFrom } from '../../focus'
 import { notActive } from '../../levels'
 import { usePoll } from '../../poll'
 import { saidOf, visible } from '../../text'
@@ -97,8 +98,12 @@ async function show(found: Problem[], later = false): Promise<void> {
   if (later && document.activeElement?.matches('input, select, textarea')) return
   box.value?.querySelector('.param.wrong')?.querySelector<HTMLElement>('input, select, textarea')?.focus()
 }
-const known = props.found ?? made.value?.wrong ?? []
-if (known.length && !asLeft.value) void show(known)
+if (props.found?.length) void show(props.found)
+else if (made.value?.wrong?.length && !asLeft.value) void show(made.value.wrong, true)
+onMounted(() => { // a dialog does it by itself
+  const find = (among: string) => box.value?.querySelector<HTMLElement>(`${among} :is(input, textarea, select)`)
+  if (!props.inBox) focusFrom(find('.param.wrong') ?? find('.param'))
+})
 /** A change of the form takes a question back: what is confirmed is what the form shows. */
 function changed(field: Field): void {
   asks.value = null

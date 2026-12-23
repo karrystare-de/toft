@@ -60,7 +60,8 @@ as open until they expire, or until **Finish now**.
   its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
   with what each asks for and how it went, and the operations that were used lately.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
-  names, each beside the flag or the word it is there (`--kind`, `SCOPE`). A wrong or missing
+  names, each beside the flag or the word it is there (`--kind`, `SCOPE`). It opens at its first
+  field. A wrong or missing
   value is said on its field with its fix, and nothing starts until every value is valid. A field
   left empty is not given; two quote marks (`''`) are an empty text, which clears what an operation
   lets you clear. JSON may be pasted with a shell's quotes around it, as the help shows it. What

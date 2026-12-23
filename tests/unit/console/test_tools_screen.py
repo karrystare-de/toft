@@ -222,6 +222,8 @@ def test_a_name_that_is_taken_is_replaced_only_when_it_may_be(shop):
     assert typed(shop, "mine", {"name": "pens"}).status == 200
     taken = typed(shop, "mine", {"name": "ink"})
     assert taken.error["code"] == "PRESET_EXISTS" and presets(shop)["mine"]["about"] == "pens"
+    for unsure in ("yes", 1, "false", [0]):  # only a plain yes gives up what it keeps
+        assert typed(shop, "mine", {"name": "ink"}, replace=unsure).status == 409
     assert typed(shop, "mine", {"name": "ink"}, replace=True).status == 200
     assert presets(shop)["mine"]["about"] == "ink"
 

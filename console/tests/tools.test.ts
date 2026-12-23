@@ -316,6 +316,21 @@ describe('an operation’s page', () => {
     expect(page.the('[aria-label=Result]', '').textContent).toContain('succeeded')
     expect(page.the('[aria-label=Result]', '').textContent).not.toContain('is running')
   })
+  it('starts at its first field, and leaves a reader where they are already', async () => {
+    const page = await list({ [at('storage.create')]: formOf('storage.create') })
+    await page.click(page.all('.tool-groups a[href$="/storage.create"]')[0] as HTMLElement)
+    expect(document.activeElement).toBe(input(page, 'SCOPE'))
+    // one that comes late takes the focus from nobody
+    let answer: (form: unknown) => void = () => undefined
+    await page.click(page.the('.crumbs a', 'Tools'))
+    page.answers[at('storage.create')] = () => new Promise((ok) => { answer = ok })
+    await page.click(page.all('.tool-groups a[href$="/storage.create"]')[0] as HTMLElement)
+    page.the('.crumbs a', 'storage').focus()
+    answer(formOf('storage.create'))
+    await settled()
+    expect(input(page, 'SCOPE')).toBeTruthy()
+    expect(document.activeElement?.textContent).toBe('storage')
+  })
   it('has its own presets and its own last runs beside the form', async () => {
     const [folders] = REAL.tools.presets.presets
     const presets = [{ ...folders, operation: 'storage.create' }, { ...folders, id: 'x', name: 'other', operation: 'storage.create_all' }]
@@ -456,6 +471,25 @@ describe('what is typed in a form', () => {
     expect(document.activeElement).toBe(input(page, 'SCOPE'))
     await leaveAndComeBack(page)
     expect(input(page, 'SCOPE').value).toBe('')
+  })
+  it('that is emptied takes back the question about it, and what was wrong with it', async () => {
+    const page = await show('storage.create', { [`POST ${at('storage.create')}/start`]: { ...BEGUN, asks: ['It goes.'], started: null } })
+    await page.fill('scope', 'raw')
+    await leaveAndComeBack(page)
+    await page.press('Ctrl+Enter')
+    expect(page.all('[role=alertdialog]')).toHaveLength(1)
+    await page.press('Alt+E')
+    expect(page.all('[role=alertdialog]')).toEqual([])
+    await later(700)
+    await page.press('Enter')
+    expect(sent(page)).toHaveLength(1) // nothing was said yes to
+    page.answers[`POST ${at('storage.create')}/start`] = REAL.begun.wrong
+    await page.fill('scope', 'x y')
+    await leaveAndComeBack(page)
+    await page.press('Ctrl+Enter')
+    expect(page.all('.param .problem').length).toBeGreaterThan(0)
+    await page.press('Alt+E')
+    expect(page.all('.param .problem')).toEqual([])
   })
   it('of one level is not in the form of another', async () => {
     const page = await show('storage.create', { '/api/levels/borealis/commands/storage.create': formOf('storage.create'), '/api/levels/borealis/tools': REAL.tools.list })
@@ -602,6 +636,20 @@ describe('a form', () => {
     expect(saves(page).map((body) => (body as { replace?: boolean }).replace)).toEqual([undefined, undefined, true])
     expect(notice(page)).toContain('Replaced the preset folders')
     expect(notice(page)).not.toContain('Undo')
+  })
+  it('is not offered a replacement for what else keeps it from being saved', async () => {
+    const page = await show('storage.create', { [looked]: COMMAND, [`POST ${LEVEL}/presets`]: refused(409, 'PRESET_EXISTS', 'there is one', 'Pick another.') })
+    await page.fill('scope', 'raw')
+    await page.press('Alt+S')
+    await page.fill('Name', 'folders')
+    const offered = () => page.all('dialog button').some((button) => button.textContent?.includes('Replace it'))
+    expect(offered()).toBe(false)
+    await page.press('Enter')
+    expect(offered()).toBe(true)
+    page.answers[`POST ${LEVEL}/presets`] = refused(422, 'SECRET_IN_TEXT', 'its name holds a secret', 'Leave it out.')
+    await page.press('Alt+R')
+    expect(page.the('dialog', '').textContent).toContain('its name holds a secret')
+    expect(offered()).toBe(false) // it would be refused again
   })
   it('is copied as a command, which stands until the form changes', async () => {
     const copied: string[] = []
