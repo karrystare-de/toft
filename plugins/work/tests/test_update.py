@@ -10,9 +10,9 @@ import toft_work
 from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome
-from toft.testing import inline_session
+from toft.testing import inline_session, tenant_command
 
-from .conftest import listed, new, ok, refused, rows, show, tenant_command, titles
+from .conftest import listed, new, ok, refused, rows, show, titles
 
 
 def update(s, task, **given):

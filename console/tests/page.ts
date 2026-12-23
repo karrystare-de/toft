@@ -46,6 +46,8 @@ const NOTHING: Record<string, object> = {
   '/tasks/counts': { open: 0, in_progress: 0, waiting: 0, done: 0, dropped: 0, late: 0, today: 0 },
   '/search': { artifacts: [], more: false },
   '/search/matches': { artifacts: 0, more: false },
+  '/settings': { promote_words: [], word_count: 0, changed_at: null, edit: 0, undo: null },
+  '/api/tenants': { tenants: [] },
 }
 
 let app: VueApp | undefined

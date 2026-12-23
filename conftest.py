@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import functools
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import zlib
 from collections.abc import Iterable, Iterator, Mapping
 from http.server import HTTPServer
@@ -18,6 +21,23 @@ import pytest
 from toft.core import catalog
 
 pytest_plugins = ["pytester"]  # the suite's own setup is tested by running a suite inside it
+
+# What this process has where no test set its own (`_toft_env`): never the owner's real home nor
+# the OS keyring. It is set here, not by a fixture, as `monkeypatch.undo()` in a test takes the
+# fixture's back: the test, and each program it starts, would then open the owner's home, which
+# the first read of a newer toft migrates. The user's folder is the test run's own too, as toft's
+# home is in it when no TOFT_HOME says so. Out of reach stays a program that a test starts with
+# neither: POSIX then has the user's folder from the system's list of users.
+_NO_TESTS_HOME = tempfile.mkdtemp(prefix="toft-tests-")
+atexit.register(shutil.rmtree, _NO_TESTS_HOME, ignore_errors=True)
+FAIL_KEYRING = "keyring.backends.fail.Keyring"
+if os.name == "posix":  # where uv has its cache and its Pythons: a test's uv finds them there
+    os.environ.setdefault("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+    os.environ.setdefault("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+for _name in ("HOME", "USERPROFILE"):
+    os.environ[_name] = _NO_TESTS_HOME
+os.environ["TOFT_HOME"] = os.path.join(_NO_TESTS_HOME, "toft_home")
+os.environ["PYTHON_KEYRING_BACKEND"] = FAIL_KEYRING
 
 # How long each test file took, for `--part`. Refresh it with --store-durations (README.md).
 DURATIONS = "tests/durations.json"
@@ -70,7 +90,7 @@ def _toft_env(tmp_path, monkeypatch):
     monkeypatch.delenv("TOFT_ENVIRONMENT", raising=False)
     # keyring's fail backend: a test that reaches the OS keyring by mistake fails, never
     # reading or writing the owner's real secrets (a test gives the vault a MemorySecrets)
-    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", FAIL_KEYRING)
 
 
 NO_VS_CODE = (

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .conftest import listed, new, ok, refused, rows, runs, show, tenant_command, titles
+from .conftest import listed, new, ok, refused, rows, runs, show, titles
 
 
 def test_personal_s_tasks_are_read_from_a_tenant(s, personal):
@@ -54,7 +54,7 @@ def test_no_change_reaches_personal_from_a_tenant(s, personal):
 )
 def test_an_archived_tenant_s_tasks_are_read_and_never_changed(operation, params, s):
     import toft_work
-    from toft.testing import inline_session
+    from toft.testing import inline_session, tenant_command
 
     new(s, "x")
     s.close()

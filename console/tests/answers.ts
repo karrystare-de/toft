@@ -10,6 +10,7 @@ import type { Begun, Form, Made, Started } from '../src/screens/search/form'
 import type { Operation } from '../src/screens/search/operations'
 import type { Folder, Look, OneScope, Scopes, Used } from '../src/screens/storage/shapes'
 import type { Counts as TaskCounts, Found as Tasks, StatusSet, Updated, Whole } from '../src/screens/tasks/tasks'
+import type { Changed as TenantChanged, Settings, Tenant, WordsChanged } from '../src/screens/tenants/shapes'
 import type { Issue } from '../src/api'
 import type { Start } from '../src/levels'
 import answers from './answers.json'
@@ -44,6 +45,16 @@ interface Real {
   presets: { presets: PresetLine[] } & Warned
   preset: Preset & Warned
   saved: Saved_ & Warned
+  tenants: { tenants: Tenant[] } & Warned
+  settings: Record<keyof typeof answers.settings, Settings & Warned>
+  words_saved: WordsChanged & Warned
+  words_undone: Omit<WordsChanged, 'changed'> & Warned
+  words_refused: { error: Issue }
+  word_refused: { error: Issue }
+  tenant_made: TenantChanged & Warned
+  tenant_refused: { error: Issue }
+  tenant_archived: TenantChanged & Warned
+  tenant_command: { command: string } & Warned
   documents: {
     made: { id: string; title: string }
     saved: Kept

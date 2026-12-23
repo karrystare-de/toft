@@ -28,9 +28,9 @@ from toft.console import pages
 from toft.console.command import OPENED
 from toft.core.tenant import TenantContext, toft_home
 from toft.sessions.catalog import SessionsCatalog
-from toft.testing import refused_imports
+from toft.testing import make_tenants, refused_imports
 
-from .conftest import START_S, Browser, make_tenants
+from .conftest import START_S, Browser
 
 ROOT = Path(__file__).parents[3]
 

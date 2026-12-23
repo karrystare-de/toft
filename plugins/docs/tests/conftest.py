@@ -15,7 +15,7 @@ import pytest
 import toft_docs
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
-from toft.session import Session, TenantCommands
+from toft.session import Session
 from toft.testing import TenantCli, inline_session, tenant_cli
 
 MODULES = (toft_docs.MODULE,)
@@ -91,9 +91,3 @@ def rows(sql: str, *args: Any, level: str = "t", module: str = "docs") -> list[t
 def runs(level: str = "t") -> list[tuple[Any, ...]]:
     """Every run of the level: its operation and its caller, oldest first."""
     return rows("SELECT operation, caller FROM runs ORDER BY rowid", level=level, module="runs")
-
-
-def tenant_command(operation: str, **params: Any) -> None:
-    """A tenant command (`tenant.archive`), as `toft tenant ...` runs it."""
-    with TenantCommands() as tenants:
-        ok(tenants.dispatch(operation, **params))

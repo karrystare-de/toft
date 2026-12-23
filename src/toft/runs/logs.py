@@ -33,6 +33,9 @@ from toft.runs.reading import Read, Report, RunParams, find, invalid, running_jo
 
 type Reader = Callable[[int, int], bytes]  # the log's bytes from one position to another
 
+# what is said of a job whose worker is gone while its run has no end yet
+ENDED = "it has ended, and a session has yet to collect it"
+
 
 @dataclass(frozen=True, kw_only=True)
 class LogParams(RunParams):
@@ -172,7 +175,10 @@ class Log(Read):
             return {**report, **part.report()}
         job = running_job(self.context, row) if row.status == RUNNING else None
         if job is not None:
-            return {**report, "live": True, **self._live(job, p, config.max_log_bytes or MIB)}
+            live = self._live(job, p, config.max_log_bytes or MIB)
+            if "note" in live and status_of(row) == INTERRUPTED:  # its worker is gone
+                live["note"] = ENDED if live["log"] is None else f"{ENDED}: this is what it wrote"
+            return {**report, "live": True, **live}
         if row.parent_run_id and row.log_written is None:
             report["kept_in"] = _top_level(cat, row.id)
         return {**report, "log": None, "note": self._none(cat, row, config)}

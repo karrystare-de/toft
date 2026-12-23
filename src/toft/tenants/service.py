@@ -5,11 +5,15 @@ The handlers pass `TOFT_HOME` in. A lookup never makes the list, nor `TOFT_HOME`
 from __future__ import annotations
 
 import dataclasses
+import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from toft.core.descriptions import shows
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.core.names import validate_tenant_name
+from toft.core.names import tenant_slug, validate_tenant_name
 from toft.core.paths import TENANTS
 from toft.core.personal import PERSONAL
 from toft.core.tenant import (
@@ -26,18 +30,23 @@ from toft.core.tenant import (
 
 type Report = dict[str, Any]
 
+PROMOTE_WORDS = "promote_words"  # the setting that holds a tenant's promote word list
+DISPLAY_NAME_MAX = 200  # as an artifact's title
+
 
 def create(home: Path, name: str, display_name: str | None = None) -> Report:
     """Make tenant `name`: its folders and its row. On a home without personal, personal is
-    made first, the same way. A name that is taken, reserved or breaks the rule is refused."""
-    _reachable(name)
-    validate_tenant_name(name)
+    made first, the same way. A name that is taken, reserved or breaks the rule is refused, and
+    so is a display name that can't be shown on one line."""
+    reachable(name)
+    _check_name(home, name)
     if name == PERSONAL:
         raise _reserved()
+    display_name = _display_name(display_name)
     if not home.exists():  # an existing home may be a folder the owner chose: keep its mode
         home.mkdir(mode=0o700, parents=True, exist_ok=True)  # two creates may race to it
         home.chmod(0o700)  # mkdir's mode is masked by the umask
-    with TenantCatalog.at(home) as catalog, catalog.transaction():
+    with TenantCatalog.at(home) as catalog, catalog.changing():
         # inside the write lock: a create running at the same moment waits for this one
         if catalog.record(name) is not None:
             raise _exists(name)
@@ -51,35 +60,44 @@ def create(home: Path, name: str, display_name: str | None = None) -> Report:
 def list_tenants(home: Path) -> list[Report]:
     """Every tenant, personal first, or while `TOFT_TENANT` is set its tenant and personal.
     `current` marks the tenant toft takes when none is named."""
-    records = read_tenants(home)
+    catalog = TenantCatalog.existing(home)
+    if catalog is None:
+        return []
+    with catalog:
+        records, sizes = catalog.records(), catalog.setting_sizes(PROMOTE_WORDS)
     current = default_tenant(records)
     locked = locked_tenant()
     if locked:
         records = [r for r in records if r.name in (locked, PERSONAL)]
-    return [{**_report(home, r), "current": r.name == current} for r in records]
+    return [
+        {**_report(home, r), "word_count": sizes.get(r.name, 0), "current": r.name == current}
+        for r in records
+    ]
 
 
 def show(home: Path, name: str) -> Report:
-    _reachable(name)
-    with _existing(home, name) as catalog:
-        return _report(home, _find(catalog, name))
+    """Tenant `name`, with how many promote words it has: which they are is in its settings."""
+    reachable(name)
+    with opened(home, name) as catalog:
+        report = _report(home, find(catalog, name))
+        return {**report, "word_count": catalog.setting_sizes(PROMOTE_WORDS).get(name, 0)}
 
 
 def set_archived(home: Path, name: str, archived: bool) -> Report:
     """Archive or unarchive tenant `name`. When it already is, nothing changes and the report
     says `already`. Personal is never archived."""
-    _reachable(name)
+    reachable(name)
     if archived and name == PERSONAL:
         raise _personal_not_archivable()
-    with _existing(home, name) as catalog, catalog.transaction():
-        record = _find(catalog, name)
+    with opened(home, name) as catalog, catalog.changing():
+        record = find(catalog, name)
         if record.archived == archived:
             return {**_report(home, record), "already": True}
         catalog.set_archived(name, archived)
-        return {**_report(home, _find(catalog, name)), "already": False}
+        return {**_report(home, find(catalog, name)), "already": False}
 
 
-def _reachable(name: str) -> None:
+def reachable(name: str) -> None:
     """TENANT_LOCKED for any tenant but the one `TOFT_TENANT` names and personal, while it is
     set: checked before the lookup, so not even whether `name` exists comes out."""
     locked = locked_tenant()
@@ -91,15 +109,17 @@ def _reachable(name: str) -> None:
         )
 
 
-def _existing(home: Path, name: str) -> TenantCatalog:
-    """The tenant list, to look `name` up in; TENANT_NOT_FOUND when there is none yet."""
+@contextmanager
+def opened(home: Path, name: str) -> Iterator[TenantCatalog]:
+    """The tenant list, open to look `name` up in; TENANT_NOT_FOUND when there is none yet."""
     catalog = TenantCatalog.existing(home)
     if catalog is None:
         raise tenant_not_found(name, [])
-    return catalog
+    with catalog:
+        yield catalog
 
 
-def _find(catalog: TenantCatalog, name: str) -> TenantRecord:
+def find(catalog: TenantCatalog, name: str) -> TenantRecord:
     record = catalog.record(name)
     if record is None:
         raise tenant_not_found(name, [r.name for r in catalog.records()])
@@ -112,7 +132,7 @@ def _add(catalog: TenantCatalog, home: Path, name: str, display_name: str | None
     for folder in (home / TENANTS, *TenantContext.at(home, name).folders.values()):
         _make_folder(home, folder)
     catalog.add(name, display_name)
-    return _find(catalog, name)
+    return find(catalog, name)
 
 
 def _make_folder(home: Path, folder: Path) -> None:
@@ -125,6 +145,33 @@ def _make_folder(home: Path, folder: Path) -> None:
         raise _blocked(home, folder, "a file, not a folder")
     folder.mkdir(mode=0o700, exist_ok=True)
     folder.chmod(0o700)  # mkdir's mode is masked by the umask; a half-made folder kept its own
+
+
+def _check_name(home: Path, name: str) -> None:
+    """INVALID_NAME for a name that breaks the rule, with one to try that is free. That one
+    follows the rule, so the refusal still holds nothing of what was typed but its letters."""
+    try:
+        validate_tenant_name(name)
+    except HandlerError as exc:
+        fix = tenant_slug(name)
+        if fix and fix not in (PERSONAL, *(r.name for r in read_tenants(home))):
+            exc.hint = f"{exc.hint} Try {fix}: toft tenant create {fix}"
+        raise
+
+
+def _display_name(given: str | None) -> str | None:
+    """A display name as it is kept: in NFC, trimmed; an empty one is none."""
+    text = unicodedata.normalize("NFC", given or "").strip()
+    if text and (len(text) > DISPLAY_NAME_MAX or not shows(text)):
+        raise HandlerError(
+            ErrorCategory.INVALID_INPUT,
+            "INVALID_PARAMS",
+            f"`display_name` must be at most {DISPLAY_NAME_MAX} characters on one line, each one "
+            "that shows",
+            "Pass a shorter one, without line breaks or invisible characters; left out, the "
+            "tenant is called by its name.",
+        )
+    return text or None
 
 
 def _report(home: Path, record: TenantRecord) -> Report:

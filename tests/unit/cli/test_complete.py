@@ -40,7 +40,10 @@ def test_the_top_level_offers_groups_commands_and_global_flags(complete):
 
 
 def test_a_group_offers_its_operations_and_their_dashed_names_once_a_dash_is_typed(complete):
-    assert complete("tenant", "") == ["archive", "create", "list", "show", "unarchive"]
+    offered = ["archive", "create", "list", "set_promote_words", "settings", "show", "unarchive"]
+    assert complete("tenant", "") == [*offered, "undo_settings"]
+    assert complete("tenant", "set-") == ["set-promote-words"]
+
     ops = complete("demo", "")
     assert "fetch_many" in ops and "fetch-many" not in ops
     assert "peek" not in ops and "helper" not in ops  # hidden, child-only
@@ -75,6 +78,9 @@ def test_names_complete_through_each_field_s_complete_type(acme, run, complete):
     run("tenant", "create", "old")
     run("tenant", "archive", "old")
     assert complete("tenant", "show", "") == ["acme", "old", "personal"]
+    assert complete("tenant", "settings", "") == ["acme", "old", "personal"]
+    assert complete("tenant", "set-promote-words", "a") == ["acme"]
+    assert complete("tenant", "set-promote-words", "acme", "") == []  # never a word
     assert complete("--tenant", "") == ["acme", "personal"]  # archived tenants are left out
     assert complete("--tenant", "a") == ["acme"]
     assert complete("demo", "say", "--table", "") == ["customers", "orders"]  # kept ones
@@ -163,7 +169,9 @@ def cli_output(*argv: str) -> bytes:
 
 
 def test_completion_prints_unix_line_ends_on_every_os():
-    assert cli_output("_complete", "tenant", "") == b"archive\ncreate\nlist\nshow\nunarchive\n"
+    assert cli_output("_complete", "tenant", "") == (
+        b"archive\ncreate\nlist\nset_promote_words\nsettings\nshow\nunarchive\nundo_settings\n"
+    )
     for shell in ("bash", "zsh"):
         assert b"\r" not in cli_output("completion", shell)
 
@@ -256,4 +264,6 @@ def test_the_bash_script_completes_through_the_real_cli(run):
         "TOFT_CLI": "import sys; from toft.cli import main; sys.exit(main())",
     }
     out = subprocess.run([BASH, "-c", probe], capture_output=True, env=env).stdout
-    assert out == b"[archive][create][list][show][unarchive]"
+    assert out == (
+        b"[archive][create][list][set_promote_words][settings][show][unarchive][undo_settings]"
+    )
