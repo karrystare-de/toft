@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from toft.core.ages import stamp
 from toft.core.errors import HandlerError
 from toft_docs import clock
-from toft_docs.documents import Documents, exists_error
+from toft_docs.documents import Documents, exists_error, of_title
 from toft_docs.kinds import STAGE, Kind
 from toft_docs.params import DOCUMENT
 
@@ -39,7 +39,7 @@ def make(documents: Documents, new: NewDocument) -> str:
         id_ = register(documents, new)
     except HandlerError as exc:
         if exc.code != "ARTIFACT_EXISTS":
-            raise
+            raise of_title(exc) from None
         return in_place_of(documents, new)
     if not add_text(documents, id_, new.text):  # someone finished it for us, with its own text
         raise exists_error(id_, ANOTHER)

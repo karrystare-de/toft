@@ -70,10 +70,22 @@ def test_a_title_no_document_can_have_is_refused_before_anything_is_made(s, titl
     assert not [op for op, _ in runs() if op == "artifacts.register"]
 
 
-def test_a_title_that_holds_a_secret_is_refused_and_not_repeated(s):
+def test_a_title_that_holds_a_secret_is_refused_and_not_repeated(s, tmp_path):
     title = "prod password=Hunter2-Zx91!"
-    e = refused(s.dispatch("docs.new", title=title), "SECRET_IN_TEXT")
-    assert "Hunter2" not in f"{e.message} {e.hint}"
+    id_ = new(s, "Plain")
+    file = tmp_path / f"{title}.md"
+    file.write_text("x", encoding="utf-8")
+    calls = (
+        ("docs.new", {"title": title}),
+        ("docs.add", {"file": str(file)}),
+        ("docs.rename", {"doc": id_, "to": title}),
+    )
+    for operation, params in calls:
+        e = refused(s.dispatch(operation, **params), "SECRET_IN_TEXT")
+        assert "Hunter2" not in f"{e.message} {e.hint}"
+        assert e.message.startswith("the title looks like it holds a secret")
+    e = refused(s.dispatch("docs.new", title="x", description=title), "SECRET_IN_TEXT")
+    assert e.message.startswith("`description` looks like")
 
 
 def test_tags_and_a_description_are_the_artifacts(s):

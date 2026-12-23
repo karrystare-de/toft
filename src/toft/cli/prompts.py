@@ -150,9 +150,8 @@ def read_stdin(raw: dict[str, Any], fields: list[FieldInfo]) -> dict[str, Any]:
         dash = raw.get(f.name) in ("-", ["-"])  # a repeated flag's list too
         if not (dash and (f.secret or f.piped)):
             continue
-        if f.secret and is_terminal(
-            sys.stdin
-        ):  # a pipe gives one line: only a terminal is asked twice
+        # a pipe gives one line: only a terminal is asked twice
+        if f.secret and is_terminal(sys.stdin):
             raw[f.name] = _confirmed(f, lambda f=f: _hidden(f"{f.name}: "))
             continue
         if used:

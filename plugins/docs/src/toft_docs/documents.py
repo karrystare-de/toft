@@ -345,8 +345,16 @@ def rename(documents: Documents, id_: str, title: str) -> None:
         documents.context.dispatch("artifacts.rename", id=id_, name=title)
     except HandlerError as exc:
         if exc.code != "ARTIFACT_EXISTS":
-            raise
+            raise of_title(exc) from None
         raise taken(documents, title, "Pick another title.") from None
+
+
+def of_title(error: HandlerError) -> HandlerError:
+    """What artifacts refused, for the owner, who gave a title: it calls it a `name`."""
+    if error.code != "SECRET_IN_TEXT":
+        return error
+    message = error.message.replace("`name`", "the title", 1)
+    return HandlerError(error.category, error.code, message, error.hint)
 
 
 def taken(documents: Documents, title: str, otherwise: str) -> HandlerError:
