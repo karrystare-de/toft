@@ -212,11 +212,12 @@ class SavedPipelines:
 
     # -- changes -----------------------------------------------------------------------------
 
-    def save(self, given: Mapping[str, Any]) -> SavedRevision:
+    def save(self, given: Mapping[str, Any], *, new_only: bool = False) -> SavedRevision:
         """Validate a document and keep it as a revision of the pipeline it names, the latest
         from now on. The first of a name makes the pipeline and its artifact. A document the
         pipeline has kept before is that revision again: nothing new is stored. A field no
-        document has is refused, as is anything `validate` refuses."""
+        document has is refused, as is anything `validate` refuses. With `new_only` a name that
+        a pipeline has is PIPELINE_EXISTS, and nothing is kept."""
         document = PipelineDocument.from_dict(given, strict=True)
         name = self._name(document.name)
         refuse_change(name.personal, "pipeline.save")
@@ -228,7 +229,18 @@ class SavedPipelines:
             self.named.for_save(name) as pipeline,
             catalog.transaction(),
         ):
-            row, new = catalog.keep(pipeline.id, document)
+            # read under the lock: another save may have completed a name that was just made
+            taken = new_only and catalog.latest(pipeline.id) is not None
+            kept = None if taken else catalog.keep(pipeline.id, document)
+        if kept is None:  # after the block, whose hint is for a name not completed
+            raise HandlerError(
+                ErrorCategory.CONFLICT,
+                "PIPELINE_EXISTS",
+                f"there is a pipeline `{name.name}` here already",
+                "Pick another name, or rename that one first: toft pipeline rename "
+                f"{name.name} NAME",
+            )
+        row, new = kept
         return SavedRevision(
             id=row.pipeline_id,
             name=name.name,

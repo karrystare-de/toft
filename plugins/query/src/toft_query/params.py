@@ -57,6 +57,12 @@ class SaveParams(Params):
             "unrecorded": True,
         },
     )
+    if_exists: Literal["revise", "fail"] = field(
+        default="revise",
+        metadata={
+            "help": "For a name a query here has: keep the SQL as a revision of it, or refuse."
+        },
+    )
 
     def __post_init__(self) -> None:
         if (self.sql is None) == (self.file is None):

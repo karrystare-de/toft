@@ -45,6 +45,7 @@ CASES: dict[str, dict[str, Any] | str] = {
     "pipeline.show": {"name": "daily"},
     "query.list": {},
     "query.search": {"text": "raw"},
+    "query.show": {"name": "orders"},
     "runs.counts": {"all": True},
     "runs.kept": {"run_id": "{run}"},
     "runs.list": {"all": True, "wide": True},

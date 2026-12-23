@@ -59,9 +59,11 @@ class Saving:
         engine: str,
         text: bytes,
         description: str | None,
+        new_only: bool = False,
     ) -> None:
         self.named, self.catalog, self.files = named, catalog, files
         self.name, self.engine, self.text, self.description = name, engine, text, description
+        self.new_only = new_only  # a name that a query has is refused
         self.sha256 = digest(text)
         self._wrote: tuple[str, int] | None = None  # the file: a query's id and a number
         self._restored = False  # a damaged file is put back, by whichever attempt
@@ -74,12 +76,17 @@ class Saving:
                 self._take_back()
                 raise
         if isinstance(kept, QueryRow):  # after the block, whose hint is for a name not completed
-            raise _other_engine(artifact, kept, self.engine)
+            raise (
+                name_taken(self.name)
+                if self.new_only
+                else _other_engine(artifact, kept, self.engine)
+            )
         undescribed = self.named.describe(artifact, self.description)
         return dataclasses.replace(kept, undescribed=undescribed)
 
     def _keep(self, artifact: NamedArtifact) -> Saved | QueryRow:
-        """What the save kept, or the query, which is for another engine: then nothing."""
+        """What the save kept, or the query, which it may not add to (it is for another engine,
+        or only a new one was wanted): then nothing."""
         try:
             return self._keep_once(artifact, indexed=True)
         except HandlerError as exc:
@@ -91,7 +98,7 @@ class Saving:
         with self.catalog.transaction():
             # read here, also for an artifact just made: another save may have completed it
             query = self.catalog.entry(artifact.id)
-            if query is not None and query.engine != self.engine:
+            if query is not None and (self.new_only or query.engine != self.engine):
                 return query
             return self._revision(artifact.id, query, indexed)
 
@@ -137,6 +144,16 @@ class Saving:
         with contextlib.suppress(HandlerError), self.catalog.transaction():
             if self.catalog.revision(*self._wrote) is None:
                 self.files.discard(*self._wrote)
+
+
+def name_taken(name: LevelName) -> HandlerError:
+    """QUERY_EXISTS: another query of this level is called `name`."""
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "QUERY_EXISTS",
+        f"there is a query `{name.name}` here already",
+        f"Pick another name, or rename that one first: toft query rename {name.name} NAME",
+    )
 
 
 def _other_engine(held: NamedArtifact, query: QueryRow, engine: str) -> HandlerError:

@@ -83,7 +83,9 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   one became so (`updated`). The SQL is kept
   byte for byte, at most 1,000,000 bytes of UTF-8 (`QUERY_TOO_LARGE`; more with
   `toft.init(query=QueriesConfig(max_text_bytes=5_000_000))`). A query is written for one engine:
-  saving it for another is `ENGINE_MISMATCH`, so give that text another name. Run history
+  saving it for another is `ENGINE_MISMATCH`, so give that text another name. A save that must
+  make a new query says `--if-exists fail` (`if_exists="fail"`): a name that a query has is
+  `QUERY_EXISTS` then, and nothing is kept. Run history
   keeps the revision's number and sha256, never the text or the description.
 - **A first save that fails,** or whose process dies halfway, can leave the query's name with no
   revision. `list` always says so, and saving that name again completes it. The error says so too,

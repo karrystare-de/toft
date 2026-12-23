@@ -352,6 +352,8 @@ again = toft.pipeline.load("big_orders")  # in another notebook, or with rev=1
   pipeline, and `p.document` its document.
 - **`p.name = "mine"`** gives it another name, and saving it then makes another pipeline. That is
   how one of personal's is kept in a tenant: `p = toft.pipeline.load("personal:big_orders")`.
+  (`pipeline.save` with `if_exists="fail"` refuses a name that a pipeline has, `PIPELINE_EXISTS`,
+  and keeps no revision of it.)
   `p.description`, `p.vars` and `p.runtime` are set in the same way, and nothing else is.
 - **Variables** are given with the pipeline: `pl.Pipeline("x", vars={"since": None})`, null for
   one that is given as it runs, `p.run(since="2026-03-01")`. A run takes no other name: rows and

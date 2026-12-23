@@ -78,7 +78,9 @@ class Save(QueryHandler):
         if sql is None:
             assert p.file is not None  # the params take one of the two
             sql = sql_in(p.file, most)
-        name, saved = self.saved.save(p.name, sql, p.engine, p.description, most)
+        name, saved = self.saved.save(
+            p.name, sql, p.engine, p.description, most, new_only=p.if_exists == "fail"
+        )
         report = {
             "name": name.name,
             "id": saved.id,
@@ -102,6 +104,7 @@ class Show(QueryHandler):
     name = "query.show"
     params_cls = ShowParams
     history_keys = ("name", "engine", "rev", "latest", "sha256")
+    reads_only = True
 
     def on_handle(self, request: Request[ShowParams]) -> Outcome:
         p, saved = request.params, self.saved

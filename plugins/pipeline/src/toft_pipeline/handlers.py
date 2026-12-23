@@ -87,7 +87,7 @@ class Save(PipelineHandler):
     history_keys = ("id", "name", "rev", "sha256", "new")
 
     def on_handle(self, request: Request[SaveParams]) -> Outcome:
-        kept = self.saved.save(request.params.document)
+        kept = self.saved.save(request.params.document, new_only=request.params.if_exists == "fail")
         return Outcome(report=dataclasses.asdict(kept), artifacts=(kept.id,))
 
 

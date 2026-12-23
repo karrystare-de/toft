@@ -282,3 +282,38 @@ def test_a_description_that_is_refused_changes_nothing(s, text, code):
         assert "hunter2" not in issue.message + (issue.hint or "")
     assert artifacts(s) == [("orders", "active")] and len(files()) == 1
     assert (shown(s)["sql"], shown(s)["description"]) == (ORDERS, "Weekly")
+
+
+# -- a new query only -----------------------------------------------------------------------------
+
+
+def test_with_fail_a_name_that_a_query_has_is_refused_and_nothing_is_kept(s):
+    ok(s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite", if_exists="fail"))
+    before = (files(), shown(s))
+    for engine, sql in (("sqlite", "SELECT 2"), ("sqlite", ORDERS), ("oracle", "SELECT 2")):
+        again = s.dispatch(
+            "query.save", name="orders", sql=sql, engine=engine, description="x", if_exists="fail"
+        )
+        assert "toft query rename orders NAME" in refused(again, "QUERY_EXISTS").hint
+    assert (files(), shown(s)) == before
+
+
+def test_with_fail_a_query_that_another_save_made_meanwhile_keeps_its_one_revision(s, monkeypatch):
+    with inline_session(modules=MODULES) as other:
+        act_before(monkeypatch, Register, "on_handle", lambda: save(other, sql="SELECT 2"))
+        late = s.dispatch(
+            "query.save", name="orders", sql=ORDERS, engine="sqlite", if_exists="fail"
+        )
+    assert "saving it again completes" not in refused(late, "QUERY_EXISTS").hint
+    assert (shown(s)["sql"], len(files())) == ("SELECT 2", 1)
+
+
+def test_with_fail_a_first_save_that_stopped_halfway_is_completed(s, monkeypatch):
+    def stopped() -> None:
+        raise OSError("no disk")
+
+    act_before(monkeypatch, QueryCatalog, "transaction", stopped)
+    assert not s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite").ok
+    assert artifacts(s) == [("orders", "active")]
+    ok(s.dispatch("query.save", name="orders", sql=ORDERS, engine="sqlite", if_exists="fail"))
+    assert shown(s)["sql"] == ORDERS and len(artifacts(s)) == 1
