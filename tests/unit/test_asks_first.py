@@ -42,6 +42,7 @@ NEEDS_NO_QUESTION = {
     "the file deleted",
     "docs.archive": PUT_BACK,
     "docs.daily": MAKES,
+    "docs.daily_carry": "docs.undo takes the lines out again, and the last log keeps them",
     "docs.draft": "it replaces the document's draft with its next text, as a page does every few "
     "seconds, and never one its caller has not seen",
     "docs.edit": "it opens your editor, and every version is kept",
@@ -52,6 +53,7 @@ NEEDS_NO_QUESTION = {
     "docs.set_fields": PUT_BACK,
     "docs.set_kind": PUT_BACK,
     "docs.unarchive": PUT_BACK,
+    "docs.undo": "it keeps what you typed since, and docs.daily_carry carries the lines over again",
     "files.pack": MAKES,
     "files.unpack": MAKES,
     "files.write": MAKES,

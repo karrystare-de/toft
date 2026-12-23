@@ -11,9 +11,9 @@ own texts this is (`writer`, a name it gives itself, and `number`, higher each t
 - any other text must have been made from the current one, or be the same as it; else it is
   refused as DRAFT_STALE, and nothing changes. Someone else wrote meanwhile: a page shows both.
 
-One more change is no stranger's: a rename puts another name in the links of a text
-(`toft_docs.renaming`), whoever is writing in it. A text made before one gets the same names changed
-as it is written, and the answer has it as it is kept then (`text`).
+One more change is no stranger's: toft's own, a rename's other name in the links of a text, or the
+lines carried over into a daily log (`toft_docs.meanwhile`), whoever is writing in it. A text made
+before one gets the same change as it is written, and the answer has it as it is kept then (`text`).
 
 A cut takes the current text as it is when it is made, so a draft that arrives at the same moment is
 in that version or in the draft after it, whole."""
@@ -42,6 +42,7 @@ from toft_docs.catalog import (
     size,
 )
 from toft_docs.documents import Document, trashed_error
+from toft_docs.meanwhile import changes_since
 from toft_docs.params import invalid
 
 NAME_MAX = 100
@@ -85,7 +86,7 @@ class Text:
 @dataclass(frozen=True)
 class Written:
     """What a write did: whether the document has the text now, its row after it, and the text
-    when it is another than the one given (a rename changed a name in it)."""
+    when it is another than the one given (toft changed something in it: `changes_since`)."""
 
     kept: bool
     row: DocumentRow
@@ -196,10 +197,10 @@ def write(cat: DocsCatalog, id_: str, new: Text) -> Written:
     if new.late(row):
         return Written(new.text == now.text, row)
     if new.base is not None and new.base < row.edit:
-        since = cat.renamed_since(id_, new.base)
+        since = changes_since(cat, id_, new.base)
         if mine or new.base + len(since) == row.edit:  # nothing else happened to it since
-            for one in since:
-                new = replace(new, text=reworded(new.text, one.targets), base=row.edit)
+            for change in since:
+                new = replace(new, text=change(new.text), base=row.edit)
     same = new.text == now.text
     if not (mine or same or new.unconditional or new.base == row.edit):
         raise HandlerError(
@@ -270,6 +271,39 @@ def renamed(cat: DocsCatalog, one: Renaming) -> int | None:
         cat.written(id_, row.edit + 1, row.writer, row.number)
         cat.renaming_is_done(one, row.edit + 1)
     return links
+
+
+def revise(
+    cat: DocsCatalog,
+    id_: str,
+    change: Callable[[str], str],
+    also: Callable[[DocumentRow, bool], None],
+) -> VersionRow:
+    """Make of the document's text what `change` makes of it, as a version, and do `also` in the
+    same transaction, with the row after it and whether anything changed. Whoever writes in the
+    document goes on. Its last version after that."""
+    made: tuple[int, str] | None = None
+
+    def changed(now: Current) -> str:
+        nonlocal made
+        if made is None or made[0] != now.row.edit:
+            made = (now.row.edit, change(now.text))
+        return made[1]
+
+    def keep(looked: Looked) -> VersionRow:
+        now = holding(cat, id_)
+        new = changed(now)
+        if is_new := new != now.text:
+            _add(cat, id_, new, None, looked)
+            cat.drop_draft(id_)
+            cat.written(id_, now.row.edit + 1, now.row.writer, now.row.number)
+        row = found(cat, id_)
+        also(row, is_new)
+        version = cat.version(id_, row.latest)
+        assert version is not None  # it is the last one
+        return version
+
+    return _looking(cat, id_, lambda before, now: (before, changed(now)), keep)
 
 
 def _looking[Done](

@@ -340,7 +340,7 @@ def _alone(chunk: str) -> tuple[str, ...]:
 def take_out(text: str, at: int, added: str) -> tuple[str, int, int]:
     """`text` without the lines that were put into it (`Put.at`, `Put.added`): it, how many went,
     and how many stay, as they were changed since."""
-    read, chunks = _Text(text), _chunks(added)
+    read, chunks = _Text(text), chunks_of(added)
     firsts = {c.split("\n", 1)[0] for c in chunks}
     whole: dict[str, list[_Point]] = {}
     for p in reversed(read.points):
@@ -354,7 +354,7 @@ def take_out(text: str, at: int, added: str) -> tuple[str, int, int]:
     return read.without({n for p in found for n in range(p.start, p.end)}), len(found), left
 
 
-def _chunks(added: str) -> list[str]:
+def chunks_of(added: str) -> list[str]:
     """The lines that were put into a text, as `picked` gave them."""
     chunks: list[list[str]] = []
     for m in _LINE.finditer(added):

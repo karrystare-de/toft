@@ -40,6 +40,7 @@ from toft_docs.documents import Document, Documents, exists_error, restore_by, t
 from toft_docs.handlers import made
 from toft_docs.kinds import KINDS
 from toft_docs.making import NewDocument, make
+from toft_docs.offers import offer_for
 from toft_docs.params import invalid
 
 KIND = KINDS["daily log"]
@@ -169,11 +170,24 @@ class Daily(DocsChange):
         documents, day = self.documents, clock.today().isoformat()
         log = open_log(documents, day)
         report = {**made(documents, log.id), "day": day, "made": log.made}
+        notes = []
         if log.instead_of is not None:
-            report["note"] = (
-                "the log you deleted today is still in the trash: toft docs restore "
-                f"{log.instead_of} --as NEW-TITLE"
+            notes.append(
+                "The log you deleted today is still in the trash: toft docs restore "
+                f"{log.instead_of} --as NEW-TITLE."
             )
+        with documents.to_write() as catalog:
+            row = catalog.log_of(day)
+            offer = None if row is None else offer_for(catalog, row)
+        if offer is not None and not offer.answered:
+            report["offered"] = many = len(offer.lines)
+            notes.append(
+                f"{many} unticked line{'s' if many > 1 else ''} of your log of {offer.day} can be "
+                "carried over: toft docs daily-carry (--dry-run lists them first, --leave leaves "
+                "them)."
+            )
+        if notes:
+            report["note"] = " ".join(notes)
         return Outcome(report=report, artifacts=(log.id,))
 
 
@@ -216,6 +230,13 @@ def no_log(day: date, beside: Beside, *, step: str | None = None) -> HandlerErro
     return HandlerError(ErrorCategory.NOT_FOUND, "DAILY_LOG_NOT_FOUND", message, hint)
 
 
+def no_log_today(log: DayRow | None) -> HandlerError:
+    """Why nothing can be carried over into today's log: there is none, or it is in the trash."""
+    if log is not None:
+        return trashed_error(log.document_id)
+    return no_log(clock.today(), Beside(None, None))
+
+
 class ShowDay(DocsRead):
     """Show the daily log of a day, or the one before or after it; docs daily makes today's."""
 
@@ -252,7 +273,7 @@ class Days(DocsRead):
         p, documents, today = request.params, self.documents, clock.today()
         day = log_day(p.day, today)
         first, last = strip(day, today, p.count)
-        catalog, held = documents.catalog(), None
+        catalog, held, offer = documents.catalog(), None, None
         logs: Mapping[str, str] = {}
         beside = Beside(None, None)
         if catalog is not None:
@@ -260,6 +281,8 @@ class Days(DocsRead):
                 held = catalog.log_of(day.isoformat())
                 logs = catalog.logs_between(first.isoformat(), last.isoformat())
                 beside = Beside.of(catalog, day.isoformat())
+                if day == today and held is not None and held.trashed_at is None:
+                    offer = offer_for(catalog, held)
         log, warnings = about(documents, held)
         every = [(first + timedelta(days=n)).isoformat() for n in range(p.count)]
         report = {
@@ -269,6 +292,7 @@ class Days(DocsRead):
             **beside.report(),
             "read_only": documents.tenant.read_only or documents.tenant.archived,
             "days": [{"day": d, "id": logs.get(d)} for d in every],
+            "offer": None if offer is None else offer.report(),
         }
         return Outcome(report=report, warnings=warnings)
 

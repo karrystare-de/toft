@@ -5,8 +5,9 @@ check a result."""
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +18,10 @@ from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.tenant import toft_home
 from toft.session import Session
 from toft.testing import TenantCli, inline_session, tenant_cli
+from toft_docs import clock
 
 MODULES = (toft_docs.MODULE,)
+MONDAY, FRIDAY = date(2026, 12, 14), date(2026, 12, 11)
 TEXT = "## Problem\n\nThe reload takes 3 h 40 min.\n"
 
 
@@ -39,6 +42,19 @@ def personal(s) -> Iterator[Session]:
 def cli(capsys, monkeypatch) -> TenantCli:
     """`cli(*argv, tty=False)` on tenant acme, with this plugin (`toft.testing.tenant_cli`)."""
     return tenant_cli(capsys, monkeypatch, *MODULES)
+
+
+@pytest.fixture
+def on(monkeypatch) -> Callable[..., None]:
+    """`on(day, at)`: it is that day from now on, and that time (noon), on this computer's clock.
+    Monday 14 December 2026 to begin with."""
+
+    def move(day: date, at: time = time(12)) -> None:
+        moment = datetime.combine(day, at).astimezone(UTC)
+        monkeypatch.setattr(clock, "now", lambda: moment)
+
+    move(MONDAY)
+    return move
 
 
 def ok(result: ExecutionResult) -> dict[str, Any]:
@@ -67,6 +83,15 @@ def refused(result: ExecutionResult, code: str) -> Issue:
 def new(s: Session, title: str = "Extract by SCN", text: str | None = TEXT, **params: Any) -> str:
     """Make a document; its id."""
     return ok(s.dispatch("docs.new", title=title, text=text, **params))["id"]
+
+
+def daily(s: Session) -> dict[str, Any]:
+    """Open today's daily log."""
+    return ok(s.dispatch("docs.daily"))
+
+
+def days(s: Session, day: str = "today", **params: Any) -> dict[str, Any]:
+    return ok(s.dispatch("docs.daily_days", day=day, **params))
 
 
 def show(s: Session, doc: str, **params: Any) -> dict[str, Any]:

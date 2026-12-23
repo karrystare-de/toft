@@ -17,6 +17,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
+| `docs.daily_carry` | main | S1 | Carry unticked checklist lines of your last daily log over into today's plan. |
 | `docs.daily_days` | main | S0 | List the last days, each with its daily log, and say what there is of one of them. |
 | `docs.daily_show` | main | S0 | Show the daily log of a day, or the one before or after it; docs daily makes today's. |
 | `docs.delete` | main | S1 | Move a document to the trash; docs restore brings it back within 30 days. |
@@ -37,6 +38,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.settings` | main | S0 | What a page that edits a document goes by: when to ask for a version, how much it holds. |
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.unarchive` | main | S1 | Show an archived document in lists again. |
+| `docs.undo` | main | S1 | Take lines that were carried over into a daily log out of it again, within the hour. |
 | `docs.versions` | main | S0 | List a document's versions, the newest first: when each was kept, its name, its size. |
 
 ## Features

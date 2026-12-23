@@ -21,7 +21,19 @@ from toft.core.scoped_paths import ScopedPath
 from toft.core.tenant import toft_home
 from toft.testing import inline_session
 
-from .conftest import MODULES, TEXT, catalog_file, new, ok, refused, runs, show
+from .conftest import (
+    FRIDAY,
+    MODULES,
+    MONDAY,
+    TEXT,
+    catalog_file,
+    daily,
+    new,
+    ok,
+    refused,
+    runs,
+    show,
+)  # fmt: skip
 
 # What an editor does to the file it is given, by name. Each is a program of its own; a
 # line in `log` says it ran.
@@ -482,3 +494,25 @@ def test_a_page_that_asks_again_gets_the_text_only_when_it_was_edited(s):
     after = show(s, id_, unless_edit=drafted["edit"])
     assert after["draft"] is False and after["latest"] == 2
     refused(s.dispatch("docs.show", doc=id_, unless_edit=1, from_version=1), "INVALID_PARAMS")
+
+
+@pytest.mark.parametrize("undone", [False, True])
+def test_lines_carried_over_while_the_editor_is_open_are_in_its_text_too(
+    s, on, editor, meanwhile, undone
+):
+    on(FRIDAY)
+    ok(s.dispatch("docs.save", doc=daily(s)["id"], text="- [ ] Ask Ana\n"))
+    on(MONDAY)
+    id_ = daily(s)["id"]
+    editor("types")
+
+    def carry() -> None:
+        done = ok(s.dispatch("docs.daily_carry"))
+        if undone:
+            ok(s.dispatch("docs.undo", run_id=done["undo"]))
+
+    meanwhile(carry)
+    done = ok(s.dispatch("docs.edit", doc=id_))
+    text = show(s, id_)["text"]
+    assert text.endswith("Đà Nẵng 😀\r\nno end") and done["version"] == show(s, id_)["latest"]
+    assert ("- [ ] Ask Ana" in text) is not undone

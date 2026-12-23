@@ -9,44 +9,34 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 
 from toft.core.errors import HandlerError
 from toft.core.tenant import TenantContext, toft_home
 from toft.testing import inline_session, tenant_command
-from toft_docs import clock
 from toft_docs import daily as module
 from toft_docs.catalog import MIGRATIONS, DocsCatalog, names_in
 from toft_docs.daily import log_day
 
-from .conftest import MODULES, catalog_file, new, ok, refused, rows, runs, show, titles
+from .conftest import (
+    FRIDAY,
+    MODULES,
+    MONDAY,
+    catalog_file,
+    daily,
+    days,
+    new,
+    ok,
+    refused,
+    rows,
+    runs,
+    show,
+    titles,
+)  # fmt: skip
 
-MONDAY = date(2026, 12, 14)
-FRIDAY = date(2026, 12, 11)
 TITLE = "Daily log 2026-12-14"
-
-
-@pytest.fixture
-def on(monkeypatch):
-    """`on(day)`: it is noon of that day from now on, on this computer's clock. Monday 14 December
-    2026 to begin with."""
-
-    def move(day: date) -> None:
-        noon = datetime(day.year, day.month, day.day, 12).astimezone(UTC)
-        monkeypatch.setattr(clock, "now", lambda: noon)
-
-    move(MONDAY)
-    return move
-
-
-def daily(s) -> dict:
-    return ok(s.dispatch("docs.daily"))
-
-
-def days(s, day: str = "today", **params) -> dict:
-    return ok(s.dispatch("docs.daily_days", day=day, **params))
 
 
 def logs_on(s, on, *which: date) -> dict[date, str]:
