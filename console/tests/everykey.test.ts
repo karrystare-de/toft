@@ -59,6 +59,14 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: `artifacts/personal%3AA`,
     answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
   },
+  queries: {
+    at: 'queries?tag=sales',
+    answers: { '/api/levels/acme/queries': { ...REAL.queries.library, found: 120 } },
+  },
+  'queries/:name': {
+    at: 'queries/orders?rev=1',
+    answers: { '/api/levels/acme/query/orders': REAL.queries.earlier },
+  },
   storage: { at: 'storage?text=s', answers: { [`${STORAGE}/scopes`]: many } },
   'storage/usage': { at: 'storage/usage', answers: { [`${STORAGE}/scopes`]: REAL.storage.scopes } },
   'storage/doctor': { at: 'storage/doctor', answers: { [`${STORAGE}/doctor`]: { look: { ...LOOK, doctors: LOOK.doctors.map((each) => ({ ...each, issues: Array.from({ length: 30 }, () => each.issues).flat() })) } } } },

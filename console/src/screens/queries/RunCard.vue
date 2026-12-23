@@ -1,0 +1,107 @@
+<script setup lang="ts">
+// What a run of the query needs: a profile of its engine, a value for each bind its SQL names,
+// and how many rows come at a time.
+import { computed, reactive, ref, useId, watch } from 'vue'
+import KeyButton from '../../components/KeyButton.vue'
+import TypedCommand from '../../components/TypedCommand.vue'
+import type { Issue } from '../../api'
+import { visible } from '../../text'
+import { type BindKind, isGiven, KINDS, NOT_GIVEN, sent, type Typed } from './binds'
+import { bindIn, type Profile } from './shapes'
+
+const props = defineProps<{
+  level: string
+  engine: string
+  profiles: Profile[]
+  binds: string[]
+  /** What the button does: `Run`, `Run the edit`, `Run rev 2`. */
+  act: string
+  /** Why it can't run now. */
+  unavailable: string | null
+  edited: boolean
+  /** Waits until `binds` are those of the text that would run: an edited one is asked about once
+   * its reader pauses. False when they can't be known. */
+  ready: () => Promise<boolean>
+  /** What the server said of a value. */
+  problems: { field: string; message: string; hint: string }[]
+}>()
+const emit = defineEmits<{ run: [given: { profile: string; size: number; binds: ReturnType<typeof sent>[] }] }>()
+const id = useId()
+
+const picked = ref('')
+const profile = computed(() => props.profiles.find(({ name }) => name === picked.value) ?? props.profiles[0])
+const size = ref(200)
+const typed = reactive<Record<string, Typed>>({})
+watch(() => props.binds, (names) => { for (const name of names) typed[name] ??= { kind: 'text', value: '' } }, { immediate: true })
+const tried = ref(false)
+const problem = (name: string): Pick<Issue, 'message' | 'hint'> | undefined =>
+  tried.value && !isGiven(typed[name] as Typed) ? NOT_GIVEN : props.problems.find(({ field }) => field === name)
+function setKind(name: string, kind: string): void {
+  const now = typed[name]
+  if (!now) return
+  now.kind = kind as BindKind
+  if (kind === 'yes_no') now.value = 'true'
+  else if (kind === 'date' && !/^\d{4}-\d\d-\d\d$/.test(now.value)) now.value = ''
+}
+const why = computed(() => props.unavailable ?? (props.profiles.length ? null : `There is no profile on ${props.engine}`))
+async function run(): Promise<void> {
+  if (!await props.ready()) return
+  tried.value = true
+  const missing = props.binds.find((name) => !isGiven(typed[name] as Typed))
+  if (missing !== undefined) {
+    document.getElementById(`${id}-${missing}`)?.focus()
+    return
+  }
+  if (!profile.value) return
+  emit('run', {
+    profile: profile.value.name, size: size.value, binds: props.binds.map((name) => sent(name, typed[name] as Typed)),
+  })
+}
+</script>
+
+<template>
+  <section class="card" aria-label="Run it">
+    <div class="run-fields">
+      <label class="run-field">
+        <span>Profile</span>
+        <select aria-label="Profile" :value="profile?.name" :disabled="!profiles.length" @change="picked = ($event.target as HTMLSelectElement).value">
+          <option v-for="one in profiles" :key="one.name" :value="one.name">{{ visible(one.name) }}{{ one.environment ? ` (${visible(one.environment)})` : '' }}</option>
+        </select>
+      </label>
+      <div v-for="name in binds" :key="name" class="run-field" :class="{ wrong: problem(name) }" role="group" :aria-label="bindIn(engine, name)">
+        <label :for="`${id}-${name}`" class="mono">{{ bindIn(engine, name) }}</label>
+        <span class="row tight">
+          <select :value="typed[name]?.kind" :aria-label="`What ${bindIn(engine, name)} is`" @change="setKind(name, ($event.target as HTMLSelectElement).value)">
+            <option v-for="[kind, label] in KINDS" :key="kind" :value="kind">{{ label }}</option>
+          </select>
+          <select v-if="typed[name]?.kind === 'yes_no'" :id="`${id}-${name}`" v-model="typed[name].value">
+            <option value="true">true</option><option value="false">false</option>
+          </select>
+          <input
+            v-else-if="typed[name] && isGiven({ kind: typed[name].kind, value: '' }) === false" :id="`${id}-${name}`" v-model="typed[name].value"
+            :type="typed[name].kind === 'date' ? 'date' : 'text'" autocomplete="off" spellcheck="false"
+            :aria-invalid="!!problem(name)" :aria-describedby="problem(name) ? `${id}-${name}-why` : undefined"
+          >
+        </span>
+        <span v-if="problem(name)" :id="`${id}-${name}-why`" class="problem">{{ problem(name)?.message }}. {{ problem(name)?.hint }}</span>
+      </div>
+      <label class="run-field">
+        <span>Rows at a time</span>
+        <select v-model.number="size" aria-label="Rows at a time"><option v-for="n in [50, 200, 500]" :key="n" :value="n">{{ n }}</option></select>
+      </label>
+      <KeyButton keys="Ctrl+Enter" look="main" :unavailable="why" @press="run">{{ act }}</KeyButton>
+    </div>
+    <p v-if="!profiles.length" class="small">
+      No profile of this level is on {{ engine }}. Add one first: <TypedCommand :command="`--tenant ${level} vault add NAME --platform ${engine}`" />.
+    </p>
+    <p v-if="profile?.production" class="small"><b>This reads production.</b> It asks before each run.</p>
+    <p v-if="profile && !profile.has_secret && engine !== 'sqlite'" class="small">
+      {{ visible(profile.name) }} has no secret. If it needs one: <TypedCommand :command="`--tenant ${level} vault edit ${profile.name} --secret -`" />.
+    </p>
+    <p class="muted small">
+      <template v-if="binds.length">The values reach only the database: no run, error or log keeps them. </template>
+      <template v-if="edited">The edited text runs as it is, saved or not, and Runs and jobs keeps it with the run: put values in binds, which are not kept.</template>
+      <template v-else>Only what reads runs: the database refuses the rest.</template>
+    </p>
+  </section>
+</template>

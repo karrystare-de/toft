@@ -43,6 +43,7 @@ const NOTHING: Record<string, object> = {
   '/storage/doctor': { look: null },
   '/storage/used': { scopes: 0, bytes: 0, left: 0 },
   '/search': { artifacts: [], more: false },
+  '/queries': { queries: [], found: 0, own: 0, personal: 0, tags: [] },
   '/search/matches': { artifacts: 0, more: false },
 }
 

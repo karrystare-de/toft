@@ -1,0 +1,169 @@
+// The rows of a run, from a cursor that the console's server holds: this page has its id. It asks
+// for the next batch when its reader does, and says that it goes when they leave; the server
+// closes the cursor for either, and by itself ten minutes after the last batch was asked for.
+import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue'
+import { failureOf, get, inLevel, type Issue, post, sayLast } from '../../api'
+import type { BegunRows, Cell, Column, Told } from './shapes'
+
+/** The rows one page keeps: the first go as more come. */
+export const KEPT = 5000
+const QUICK = 100 // ms between two looks at a batch on its way, at first
+const SLOW = 1000
+const OPEN = 15_000 // between two looks at a cursor that waits for its reader: it may have closed
+const UNREACHED = 5000 // after no answer
+
+/** What was run, to say it over its rows. */
+export interface Ran {
+  profile: string
+  /** The revision; null for an edited text. */
+  rev: number | null
+  size: number
+}
+export interface Shown {
+  ran: Ran
+  cursor: string
+  state: string
+  how: string | null
+  error: Issue | null
+  runId: string | null
+  columns: Column[]
+  rows: Cell[][]
+  /** The batch each row came in, and its place there: what a cut cell is asked for by. */
+  places: [batch: number, row: number][]
+  /** Rows that came before the first one here, and went. */
+  before: number
+  batches: number
+  /** When its first rows came. */
+  at: Date | null
+  /** Why the console said nothing the last time: it is asked again. */
+  unreached: Issue | null
+}
+
+/** `left` is told when its reader leaves the page and a cursor was open. */
+export function useRows(level: () => string, left: () => void) {
+  const shown = shallowRef<Shown | null>(null)
+  let timer: number | undefined
+  let gone = false
+  let turn = 0 // of the runs this page started: an answer for an earlier one is nobody's
+  const there = level() // where its cursor is
+
+  const live = computed(() => !!shown.value && shown.value.state !== 'ended')
+  const at = (...more: string[]) => inLevel(there, 'cursors', shown.value?.cursor ?? '', ...more)
+
+  /** Start a run: what keeps it from starting, or nothing. The rows of the one before go. */
+  async function start(path: string[], body: object, ran: Ran): Promise<Pick<BegunRows, 'problems' | 'asks'>> {
+    const mine = ++turn
+    const begun = await post<BegunRows>(inLevel(there, ...path), body)
+    if (!begun.started) return begun
+    if (gone || mine !== turn) {
+      sayLast(inLevel(there, 'cursors', begun.started, 'end'), { why: 'left' })
+      return { problems: [], asks: [] }
+    }
+    leave()
+    shown.value = {
+      ran, cursor: begun.started, state: 'opening', how: null, error: null, runId: null, columns: [], rows: [], places: [],
+      before: 0, batches: 0, at: null, unreached: null,
+    }
+    look(0)
+    return begun
+  }
+
+  function look(after: number): void {
+    clearTimeout(timer)
+    if (gone || !live.value) return
+    timer = window.setTimeout(() => void ask(after), after)
+  }
+  async function ask(waited: number): Promise<void> {
+    const was = shown.value
+    if (!was || gone) return
+    const same = () => !gone && shown.value?.cursor === was.cursor && live.value
+    try {
+      const told = await get<Told>(at(), { have: was.batches })
+      if (!same()) return
+      took(told)
+    } catch (error) {
+      if (!same()) return
+      const { code, message, hint } = failureOf(error)
+      const now = shown.value ?? was
+      // its rows here are all there will be; any other failure may pass
+      if (code === 'ROWS_NOT_FOUND') shown.value = { ...now, state: 'ended', how: 'failed', error: { code, message, hint } }
+      else {
+        shown.value = { ...now, unreached: { code, message, hint } }
+        look(UNREACHED)
+        return
+      }
+    }
+    look(shown.value?.state === 'open' ? OPEN : Math.min(SLOW, Math.max(QUICK, 1.5 * waited)))
+  }
+  function took(told: Told): void {
+    const now = shown.value
+    if (!now) return
+    const { batch } = told
+    const fresh = batch && batch.number > now.batches ? batch : null
+    const rows = fresh ? [...now.rows, ...fresh.rows] : now.rows
+    const places = fresh ? [...now.places, ...fresh.rows.map((_, row): [number, number] => [fresh.number, row])] : now.places
+    const over = Math.max(0, rows.length - KEPT)
+    shown.value = {
+      ...now,
+      // the server has a batch that did not come with this answer: it is on its way still
+      state: !fresh && told.batches > now.batches ? 'reading' : told.state,
+      how: told.how, error: told.error, runId: told.run_id ?? now.runId,
+      columns: fresh && !now.columns.length ? fresh.columns : now.columns,
+      rows: over ? rows.slice(over) : rows, places: over ? places.slice(over) : places, before: now.before + over,
+      batches: fresh ? fresh.number : now.batches, at: now.at ?? (fresh ? new Date() : null), unreached: null,
+    }
+  }
+
+  async function next(): Promise<void> {
+    const now = shown.value
+    if (now?.state !== 'open') return
+    shown.value = { ...now, state: 'reading' }
+    await say('next', { after: now.batches })
+  }
+  /** Close it, or stop the batch that is on its way. */
+  async function end(): Promise<void> {
+    if (!live.value) return
+    await say('end', { why: shown.value?.state === 'open' ? 'closed' : 'cancelled' })
+  }
+  async function say(what: string, body: object): Promise<void> {
+    const cursor = shown.value?.cursor
+    try {
+      await post(at(what), body)
+    } catch (error) {
+      const { code, message, hint } = failureOf(error)
+      if (shown.value?.cursor === cursor && code !== 'ROWS_NOT_FOUND') shown.value = { ...shown.value as Shown, unreached: { code, message, hint } }
+    }
+    if (shown.value?.cursor === cursor) look(0)
+  }
+
+  /** The whole text of a cell that is cut. */
+  async function whole(row: number, column: number): Promise<string> {
+    const [batch, place] = shown.value?.places[row] ?? [0, 0]
+    return (await get<{ text: string }>(at('cell'), { batch, row: place, column })).text
+  }
+
+  /** Let the server close it and forget its rows. Whether a cursor was open. */
+  function leave(): boolean {
+    clearTimeout(timer)
+    const now = shown.value
+    if (!now) return false
+    const was = live.value
+    sayLast(at('end'), { why: 'left' })
+    shown.value = null
+    return was
+  }
+  // a closed tab, a reload, another address: `pagehide` is the last a page hears. It may be shown
+  // again as it was (the browser's back): its rows are still here, and its cursor is not
+  function hidden(): void {
+    const now = shown.value
+    leave()
+    if (now) shown.value = now.state === 'ended' ? now : { ...now, state: 'ended', how: 'left' }
+  }
+  onMounted(() => window.addEventListener('pagehide', hidden))
+  onBeforeUnmount(() => {
+    gone = true
+    window.removeEventListener('pagehide', hidden)
+    if (leave()) left()
+  })
+  return { shown, live, start, next, end, whole }
+}
