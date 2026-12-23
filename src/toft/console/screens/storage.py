@@ -38,13 +38,14 @@ def scopes(asked: Asked) -> Report:
     """Every scope of the level, and personal's beside a tenant's, each with what is known of its
     size; and the trash. A size that nobody counted yet is started on, and comes later."""
     own = _all(asked.read)
+    others = [] if asked.level == PERSONAL else _of_personal(asked)
     known = asked.sizes.of(asked.level, _names(own))
-    of_personal, more = _personal(asked)
+    of_personal = asked.sizes.of(PERSONAL, _names(others), whole=False)
     return {
         "scopes": _sized(own, known),
-        "personal": of_personal,
+        "personal": _sized(others, of_personal),
         "trash": _trash(asked),
-        "left": known.left + more,
+        "left": known.left + of_personal.left,
     }
 
 
@@ -61,18 +62,13 @@ def _sized(rows: Sequence[Report], known: Known) -> list[Report]:
     return [{**row, **shown(known.sizes.get(row["id"]))} for row in rows]
 
 
-def _personal(asked: Asked) -> tuple[list[Report], int]:
-    """Personal's scopes, from a tenant, and how many of their sizes are still to come; none,
-    with a warning, when they can't be read."""
-    if asked.level == PERSONAL:
-        return [], 0
+def _of_personal(asked: Asked) -> list[Report]:
+    """Personal's scopes, from a tenant; none, with a warning, when they can't be read."""
     try:
-        rows = asked.personal("storage.list")["scopes"]
+        return asked.personal("storage.list")["scopes"]
     except HandlerError as exc:  # its catalog is older than this toft, say
         asked.warnings.append(Issue.from_error(exc))
-        return [], 0
-    known = asked.sizes.of(PERSONAL, _names(rows), whole=False)
-    return _sized(rows, known), known.left
+        return []
 
 
 def _trash(asked: Asked) -> Report:
@@ -87,12 +83,16 @@ def _trash(asked: Asked) -> Report:
 
 
 def count_again(asked: Action) -> Report:
-    """Count the sizes again: every scope's, or that of one (`scope`)."""
-    name = asked.given.get("scope")
-    rows = _all(asked.read)
+    """Count the sizes that show here again: every scope's, or that of one (`scope`)."""
+    name, again = asked.given.get("scope"), asked.sizes.again
     if name is not None:
-        rows = [row for row in rows if row["name"] == name]
-    return {"left": asked.sizes.again(asked.level, _names(rows), whole=name is None).left}
+        read, level, own = _reached(asked, str(name))
+        row = read("storage.show", scope=own)
+        return {"left": again(level, _names([row]), whole=False).left}
+    left = again(asked.level, _names(_all(asked.read))).left
+    if asked.level != PERSONAL:
+        left += again(PERSONAL, _names(_of_personal(asked)), whole=False).left
+    return {"left": left}
 
 
 def used(asked: Asked) -> Report:
@@ -106,9 +106,8 @@ def used(asked: Asked) -> Report:
 # -- one scope -------------------------------------------------------------------------------------
 
 
-def _reached(asked: Asked) -> tuple[Any, str, str]:
-    """How the scope the path names is read, the level it is of, and its name there."""
-    name = asked.path["scope"]
+def _reached(asked: Asked, name: str) -> tuple[Any, str, str]:
+    """How the scope that a page calls `name` is read, the level it is of, and its name there."""
     if asked.level != PERSONAL and name.startswith(OF_PERSONAL):
         return asked.personal, PERSONAL, name.removeprefix(OF_PERSONAL)
     return asked.read, asked.level, name
@@ -116,7 +115,7 @@ def _reached(asked: Asked) -> tuple[Any, str, str]:
 
 def scope(asked: Asked) -> Report:
     """One scope, with what is known of its size. Where its folder is stays out."""
-    read, level, name = _reached(asked)
+    read, level, name = _reached(asked, asked.path["scope"])
     row = read("storage.show", scope=name)
     known = asked.sizes.of(level, {row["id"]: row["name"]}, whole=False)
     kept = {key: value for key, value in row.items() if key not in ("path", "snapshot")}
@@ -126,7 +125,7 @@ def scope(asked: Asked) -> Report:
 
 def files(asked: Asked) -> Report:
     """What is in a folder of the scope, its first `limit` entries."""
-    read, _, name = _reached(asked)
+    read, _, name = _reached(asked, asked.path["scope"])
     return read("storage.browse", scope=name, **{"limit": FILES, **asked.given})
 
 

@@ -92,19 +92,37 @@ def test_looking_is_no_run_and_leaves_no_temp_scope(real):
 def test_a_size_is_counted_once_however_often_a_page_asks_until_it_is_asked_for_again(start):
     rows = [{"id": f"i{n}", "name": f"s{n}", "kind": "folder"} for n in range(3)]
     up = start({"storage.list": lambda _, kind=None: {"scopes": [] if kind else rows},
-                "storage.show": {"bytes": 5, "unread": 0}})  # fmt: skip
+                "storage.show": lambda _, scope, size=False: {
+                    "id": f"i{scope[1:]}", "name": scope, "bytes": 5}})  # fmt: skip
     until(lambda: got(up.browser, "storage/scopes")["left"] == 0 or None)
     for _ in range(5):
         got(up.browser, "storage/scopes")
 
     def sized() -> list[str]:
-        return [p["scope"] for how, op, p in up.calls if op == "storage.show" and p["size"]]
+        return [p["scope"] for how, op, p in up.calls if op == "storage.show" and p.get("size")]
 
     assert sized() == ["s0", "s1", "s2"]
     up.browser.post(f"{ACME}storage/sizes", {"scope": "s1"})
     until(lambda: sized()[3:] == ["s1"] or None)
     up.browser.post(f"{ACME}storage/sizes")
     until(lambda: sorted(sized()[4:]) == ["s0", "s1", "s2"] or None)
+
+
+def test_personals_scopes_are_counted_again_from_a_tenant_too(real):
+    make("personal", notes="folder")
+    until(lambda: got(real, "storage/scopes")["left"] == 0 or None)
+    write("notes", "a.txt", b"hello", "personal")
+
+    def size() -> int:
+        until(lambda: got(real, "storage/scopes")["left"] == 0 or None)
+        return got(real, "storage/scopes")["personal"][0]["bytes"]
+
+    assert size() == 0
+    for body, more in (({"scope": "personal:notes"}, b"hello!"), ({}, b"hello, all")):
+        write("notes", "a.txt", more, "personal")
+        assert real.post(f"{ACME}storage/sizes", body).status == 200
+        assert size() == len(more)
+    assert real.post(f"{ACME}storage/sizes", {"scope": "nowhere"}).status == 404
 
 
 def test_what_is_known_shows_while_the_rest_comes_and_the_level_answers(start):
@@ -151,11 +169,7 @@ def test_a_session_that_does_not_open_is_said_of_each_size_and_is_not_tried_at_e
                open_reader=open_reader)  # fmt: skip
     until(lambda: got(up.browser, "storage/scopes")["left"] == 0 or None)
     (row,) = got(up.browser, "storage/scopes")["scopes"]
-    assert (row["bytes"], row["size_problem"]["code"]) == (
-        None,
-        "NEWER_CATALOG",
-        ErrorCategory.CONFLICT,
-    )
+    assert (row["bytes"], row["size_problem"]["code"]) == (None, "NEWER_CATALOG")
     assert tried == ["acme"]
 
 
