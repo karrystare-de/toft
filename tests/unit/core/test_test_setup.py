@@ -77,3 +77,48 @@ def test_two_tests_never_share_a_toft_home(suite, monkeypatch):
     for home, tmp, tenant in seen:
         assert Path(home).is_relative_to(Path(tmp))
         assert tenant == "None"
+
+
+DOCTOR = """
+import pytest
+
+from toft.contracts import Issue
+from toft.core.config import ModuleConfig
+from toft.core.params import Params
+from toft.dispatch import Dispatcher, Handler, ModuleSpec, NullRunStore, Outcome
+
+
+@pytest.mark.parametrize("hint", {hints})
+def test_a_doctor(hint):
+    class Doctor(Handler):
+        \"\"\"Look.\"\"\"
+
+        name, params_cls, safety_tier, module = "mine.doctor", Params, "S0", "mine"
+        needs_tenant = False
+
+        def on_handle(self, request):
+            return Outcome(warnings=(Issue("X", "it is wrong", hint),))
+
+    dispatcher = Dispatcher(None, {{}}, NullRunStore())
+    dispatcher.register(ModuleSpec("mine", ModuleConfig, (Doctor,)))
+    assert dispatcher.dispatch("mine.doctor").ok
+"""
+
+
+def test_a_doctor_s_fix_that_the_console_can_t_open_fails_the_doctor_s_own_test(suite):
+    good = [
+        "Trash it: toft storage trash raw. Or run any toft command again, and toft makes it.",
+        "Save it again: toft query save years --engine sqlite --file FILE",
+    ]
+    bad = [
+        "Trash it: toft storage trush raw",  # no such operation
+        "Trash it: toft storage trash raw --all",  # no such flag
+        "See it (toft docs show). Then trash it: toft storage trash",  # of what?
+    ]
+    suite.makeconftest((ROOT / "conftest.py").read_text(encoding="utf-8"))
+    suite.makepyfile(test_good=DOCTOR.format(hints=good), test_bad=DOCTOR.format(hints=bad))
+
+    result = suite.runpytest_subprocess("-p", "no:xdist")  # else this test's own setup hears it
+
+    result.assert_outcomes(passed=len(good + bad), errors=len(bad))
+    result.stdout.fnmatch_lines(["*the console can't open these commands*trush raw*"])

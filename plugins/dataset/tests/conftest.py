@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import deltalake
 import pyarrow as pa
 import pytest
 
@@ -24,6 +25,9 @@ from toft.testing import LINK_KINDS as LINK_KINDS
 from toft.testing import MemorySecrets, inline_session, ok
 from toft.vault.configs import VaultConfig
 from toft_dataset.catalog import DatasetCatalog
+
+MARK = "PLANTED"  # in the rows of `rows`, and in the names of the folders `one_file` has
+BIG = 4_300_000  # numbers that weigh more than one scan reads (32 MiB), so each file has its own
 
 
 @pytest.fixture
@@ -163,3 +167,48 @@ def history(s: Session) -> str:
 def as_json(res: Any) -> str:
     """The whole result as JSON text, as it is kept and shown: what no value may be in."""
     return json.dumps(res.to_dict(), default=str)
+
+
+def rows(n: int, first: int = 0) -> pa.Table:
+    """Rows in partition `p`, with the mark in every text."""
+    ids = range(first, first + n)
+    return pa.table(
+        {
+            "id": pa.array(ids, pa.int64()),
+            "note": [f"{MARK} {i % 7}" for i in ids],
+            "u": [f"{MARK} {i * 7919}" for i in ids],
+            "p": [MARK] * n,
+        }
+    )
+
+
+@pytest.fixture
+def one_file(s: Session, capfd: pytest.CaptureFixture[str]) -> Iterator[Session]:
+    """`s` with sales.good, and sales.t at version 0, in one file, in a folder named by a value.
+    Whatever is done with them, the mark is then in nothing toft kept or printed."""
+    ok(write(s, "sales.good", rows(1000)))
+    folder = lake_folder(s)
+    deltalake.write_deltalake(str(folder / "t"), rows(1000), partition_by=["p"])
+    yield s
+    out, err = capfd.readouterr()
+    assert MARK not in out + err
+    outside = [p for p in toft_home().rglob("*") if not p.is_relative_to(folder) and p.is_file()]
+    kept = [p for p in outside if p.stat().st_size]  # not the session's lock, which is empty
+    assert kept and [p for p in kept if MARK.encode() in p.read_bytes()] == []
+
+
+@pytest.fixture
+def big(s: Session) -> Session:
+    """`s` with sales.t in six files, too big for a read to have opened them all at its start,
+    and small on disk."""
+    numbers = pa.table({"id": pa.nulls(BIG, pa.int64()).fill_null(0)})
+    plain = deltalake.WriterProperties(
+        compression="ZSTD",
+        max_row_group_size=BIG,
+        default_column_properties=deltalake.ColumnProperties(dictionary_enabled=False),
+    )
+    for _ in range(6):
+        deltalake.write_deltalake(
+            str(lake_folder(s) / "t"), numbers, mode="append", writer_properties=plain
+        )
+    return s
