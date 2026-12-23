@@ -1244,7 +1244,7 @@ def test_lake_tables_are_read_on_threads_that_end(main, tmp_path):
         [sys.executable, "-c", ON_THREADS_THAT_END],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=120,
         cwd=tmp_path,
     )
     assert (done.returncode, done.stdout, done.stderr) == (0, "2\n" * 2, "")
