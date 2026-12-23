@@ -7,7 +7,7 @@ with `sql=` is skipped with a warning that names it.
 
 **Blocked by:** 87 Pipeline: merge writes
 
-**Status:** ready-for-agent
+**Status:** claimed
 
 **Design:** "Dataset (`toft-dataset`)"
 
