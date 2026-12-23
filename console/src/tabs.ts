@@ -3,13 +3,14 @@
 // shows in its own level alone, and the page beside closes when its level is left.
 import { computed, ref, shallowRef } from 'vue'
 import type { RouteLocationNormalized, Router } from 'vue-router'
+import { type Place, placeOf } from './looking'
 import { present, type Visit } from './visits'
 
 export interface Tab {
   readonly id: string
   /** The level its page is in; null in Global. */
   readonly level: string | null
-  readonly address: string
+  readonly place: Place
   readonly name: string
 }
 /** How a tab was left: what its page held, and how far down it was. */
@@ -23,8 +24,8 @@ let returning: Left | undefined // to a tab, and not by the browser's history
 export const current = computed(() => tabs.value.find((tab) => tab.id === open.value) ?? null)
 /** The tabs of the level the page is in, in the order they were opened. */
 export const shownTabs = computed(() => tabs.value.filter((tab) => tab.level === current.value?.level))
-/** The address the page beside opened with, in the level it is of. */
-export const beside = shallowRef<{ level: string | null; address: string } | null>(null)
+/** The place the page beside opened with, in the level it is of. */
+export const beside = shallowRef<{ level: string | null; place: Place } | null>(null)
 
 export const levelOf = (to: RouteLocationNormalized): string | null =>
   typeof to.params.level === 'string' ? to.params.level : null
@@ -40,7 +41,7 @@ export function followTabs(router: Router): void {
     const { state } = window.history
     const id: string = state?.tab ?? (open.value || crypto.randomUUID())
     if (state?.tab !== id) window.history.replaceState({ ...state, tab: id }, '')
-    const now = { id, level: levelOf(to), address: to.fullPath, name: String(to.meta.title ?? '') }
+    const now = { id, level: levelOf(to), place: placeOf(to, router), name: String(to.meta.title ?? '') }
     if (beside.value?.level !== now.level) beside.value = null
     const had = tabs.value.some((tab) => tab.id === id)
     tabs.value = had ? tabs.value.map((tab) => (tab.id === id ? now : tab)) : [...tabs.value, now]
@@ -72,18 +73,19 @@ export function forgetTabs(): void {
   beside.value = null
 }
 
-function goIn(router: Router, id: string, address: string): void {
-  const { path, query } = router.resolve(address)
-  void router.push({ path, query, force: true, state: { tab: id } })
+function goIn(router: Router, id: string, place: Place): void {
+  const { path, query } = router.resolve(place)
+  const beside = typeof place === 'string' ? {} : place.state
+  void router.push({ path, query, force: true, state: { ...beside, tab: id } })
 }
 
-/** Open `address` in a tab of its own, and go to it. */
-export const openTab = (router: Router, address: string): void => goIn(router, crypto.randomUUID(), address)
+/** Open `place` in a tab of its own, and go to it. */
+export const openTab = (router: Router, place: Place): void => goIn(router, crypto.randomUUID(), place)
 
 export function goToTab(router: Router, tab: Tab | undefined): void {
   if (!tab || tab.id === open.value) return
   returning = left.get(tab.id)
-  goIn(router, tab.id, tab.address)
+  goIn(router, tab.id, tab.place)
 }
 
 /** The tab `step` after this one, around the end. */

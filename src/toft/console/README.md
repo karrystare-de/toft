@@ -50,8 +50,10 @@ as open until they expire, or until **Finish now**.
   move, `Enter` opens, `Ctrl`+`Enter` opens in a tab, `Alt`+`Enter` beside the page, `Esc` closes.
   Start with `>` for operations only. In Global it says how many match in each level, never which.
 - **Search and commands** (screen 4) is the same on a page of its own, with filters. It shows the
-  best 200 matches, and its filters count those. What you search for is in this page's address, so
-  back and a bookmark find it again; no name or text that was found is.
+  best 200 matches, and its filters count those. What you search for is in no address, as it may be
+  words of a text that is yours alone: it is kept with the page's step in the browser's history, so
+  back, forward and a reload find it again, and a bookmark opens the page empty. The filters are in
+  the address.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
   names, each beside the flag or the word it is there (`--kind`, `SCOPE`). A wrong or missing
   value is said on its field with its fix, and nothing starts until every value is valid. A field
@@ -260,8 +262,10 @@ A document's text is in its editor's memory and in requests' bodies: never in an
 browser's storage, a log or an error. The page shows it as text and runs nothing of it: no HTML, no
 script. A `[[link]]` in it opens an artifact of toft and nothing else, by its id, and the name and
 the section it says are in a request's body, never in an address; a web address in it is not one to
-click. The snippets a search shows are pieces of texts too, and stay on the page. A text that holds
-a link that lets a browser in here is refused, so that none is kept.
+click. The snippets a search shows are pieces of texts too, and stay on the page. What is searched
+for is in no address either; a browser that opens its tabs again after a restart keeps it with the
+tab, as it does what is typed in any page. A text that holds a link that lets a browser in here is
+refused, so that none is kept.
 
 **What this does not stop:**
 

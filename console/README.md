@@ -35,6 +35,7 @@ CI builds the page again and fails when it is not what is committed.
 | `src/across.ts` | `useAcross`: what each level says in Global. |
 | `src/size.ts` | `humanSize`: bytes as the command line writes them. |
 | `src/filters.ts` | `useFilters`: a list screen's filters, kept in the address, and typed text that waits for a pause. |
+| `src/looking.ts` | What the Search page looks for: never in an address, but in the state of the page's step in the browser's history. `lookingFor(pageIn(level, 'search'), text)` leads there; `placeOf` is where a page is, with it, for a tab and the page beside. |
 | `src/list.ts` | `useList`: the rows of a list screen, the newest asked again and again, older ones a page at a time. Never a gap, nor a row of other filters. For a list that is newest first. `useSortedList`: one its reader sorts, which asks again for all it shows (`own`: the page shows its failure itself; `now` asks at once). |
 | `src/goto.ts` | The screens by part of their name. |
 | `src/picker.ts`, `src/marks.ts` | One of a list that the arrows pick from a text field; the words that were looked for, marked as text. |

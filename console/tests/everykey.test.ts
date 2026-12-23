@@ -21,7 +21,7 @@ const lots = { ...TASKS, tasks: Array.from({ length: 30 }, (_, at) => ({ ...TASK
 const weekly = { ...taskOf('repeats_and_is_done'), id: 'W', repeat: 'FREQ=WEEKLY;BYDAY=MO;COUNT=6', status: 'waiting' }
 /** What each page is shown with: its address after the level, and what the server says there, so
  * that every button it can have is there. */
-const SAMPLES: Record<string, { at: string; answers: Answers }> = {
+const SAMPLES: Record<string, { at: string; text?: string; answers: Answers }> = {
   runs: {
     at: 'runs?status=failed',
     answers: { [RUNS]: { runs: [row('A'), row('B', { status: 'failed' })], more: true } },
@@ -53,7 +53,7 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     answers: { '/api/levels/acme/presets/say-why': REAL.preset, '/api/levels/acme/presets/say-why/run': { ...madeOf('asks'), dry_run: true } },
   },
   search: {
-    at: 'search?text=sales&type=scope',
+    at: 'search?type=scope', text: 'sales',
     answers: { '/api/levels/acme/search': REAL.search, '/api/levels/acme/commands': { operations: REAL.operations } },
   },
   'commands/:operation': {
@@ -90,14 +90,14 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
 const SCREENS = GROUPS.flatMap((group) => group.screens)
 const addresses = [
   ...SCREENS.flatMap((screen) => (screen.pages ?? [screen]).map(({ path }) => ({
-    path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, answers: SAMPLES[path]?.answers ?? {},
+    path, address: `/l/acme/${SAMPLES[path]?.at ?? path}`, text: SAMPLES[path]?.text, answers: SAMPLES[path]?.answers ?? {},
   }))),
-  { path: GLOBAL.path, address: '/global', answers: {} },
+  { path: GLOBAL.path, address: '/global', text: undefined, answers: {} },
 ]
 
 /** The page with a notice that can be undone, and goes on, and a question that got no answer. */
-async function all(address: string, answers: Answers) {
-  const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers })
+async function all(address: string, answers: Answers, text?: string) {
+  const page = await open(address, { [`${RUNS}/counts`]: refused(500, 'X', 'no counts', 'Look.'), ...answers }, text)
   changed('Moved', async () => {}, { label: 'Open', run: () => undefined })
   await settled()
   return page
@@ -109,10 +109,10 @@ const [, letters = ''] = /A letter alone is ([^.]*)\./.exec(readme.replace(/\s+/
 const LETTERS = [...letters.matchAll(/`([A-Z])`/g)].map(([, key]) => key).sort()
 const isLetter = (key: string) => /^[A-Z]$/.test(key)
 
-it.each(addresses)('$address: every button shows its key, no key is twice, and a letter alone is one the README names', async ({ path, address, answers }) => {
+it.each(addresses)('$address: every button shows its key, no key is twice, and a letter alone is one the README names', async ({ path, address, text, answers }) => {
   const built = SCREENS.some((screen) => screen.pages?.some((page) => page.path === path))
   expect(!built || path in SAMPLES, `give ${path} its line in SAMPLES`).toBe(true)
-  const page = await all(address, answers)
+  const page = await all(address, answers, text)
   const buttons = page.all('button')
   expect(buttons.length).toBeGreaterThan(5)
   for (const button of buttons) expect(button.querySelector('kbd'), button.textContent ?? '').not.toBeNull()
@@ -127,8 +127,8 @@ it.each(addresses)('$address: every button shows its key, no key is twice, and a
 it('each letter alone that the README names is on a page', async () => {
   expect(LETTERS.length).toBeGreaterThan(0)
   const missing = new Set(LETTERS)
-  for (const { address, answers } of addresses.filter(({ path }) => path && path in SAMPLES)) {
-    for (const key of keysOf(await all(address, answers))) missing.delete(key)
+  for (const { address, text, answers } of addresses.filter(({ path }) => path && path in SAMPLES)) {
+    for (const key of keysOf(await all(address, answers, text))) missing.delete(key)
     close()
     if (!missing.size) return // each page is opened above already: no more of them than it takes
   }

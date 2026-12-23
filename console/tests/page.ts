@@ -183,10 +183,12 @@ export async function later(ms: number): Promise<void> {
   await settled()
 }
 
-export async function open(address: string, answers: Answers = {}): Promise<ShownPage> {
+/** Open the page at `address`; `text` is what it looks for, as a reload finds it. */
+export async function open(address: string, answers: Answers = {}, text = ''): Promise<ShownPage> {
   vi.useFakeTimers({ now: new Date('2026-12-22T15:00:00Z') })
   const page = new ShownPage(answers)
-  window.history.replaceState(null, '', address)
+  const step = { back: null, current: address, forward: null, position: window.history.length - 1, replaced: true, scroll: null }
+  window.history.replaceState(text ? { ...step, text } : null, '', address)
   const place = document.createElement('div')
   place.id = 'app'
   document.body.replaceChildren(place)

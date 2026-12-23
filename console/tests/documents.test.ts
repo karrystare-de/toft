@@ -194,6 +194,19 @@ it('keeps a version under a name with Ctrl+S, or without one', async () => {
   expect(posted(page, 'save').length).toBe(saves + 1)
 })
 
+it('says what a version could not do besides: be found by a search, say', async () => {
+  const stale = {
+    code: 'SEARCH_INDEX_STALE', message: 'the text is kept, but a search does not find it: the search index is damaged',
+    hint: 'Make the index again from the documents: toft docs doctor --repair',
+  }
+  const page = await show({ [`POST ${AT}/${ID}/save`]: { ...DOCS.saved, warnings: [stale] } })
+  await page.press('Ctrl+S', page.all('.editor')[0])
+  await page.press('Enter')
+  expect(page.text).toContain('Kept version')
+  expect(page.text).toContain(stale.message)
+  expect(page.text).toContain('toft docs doctor --repair')
+})
+
 it('keeps a version as the page is left, and nothing when nothing was typed', async () => {
   const page = await show()
   await type(page, '!')

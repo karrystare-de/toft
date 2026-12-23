@@ -33,7 +33,7 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 const props = defineProps<{ level: string }>()
 const name = computed(() => visible(labelOf(props.level)))
 const NAMES = ['text', 'type', 'kind', 'tags', 'level', 'stage', 'since', 'sort'] as const
-const { filters, pick, one, typing } = useFilters(NAMES)
+const { filters, pick, one, typing } = useFilters(NAMES, { search: true })
 const text = typing('text')
 const [type, kind, ofLevel, stage, since, sort] = [one('type'), one('kind'), one('level'), one('stage'), one('since'), one('sort')]
 const textBox = useTemplateRef('textBox')

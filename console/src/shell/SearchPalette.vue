@@ -14,6 +14,7 @@ import WarningList from '../components/WarningList.vue'
 import { screensLike, type Way } from '../goto'
 import { useKey, useOwnKeys } from '../keys'
 import { labelOf, pageIn, start, withQuery } from '../levels'
+import { lookingFor, type Place } from '../looking'
 import { marked, type Piece, piecesOf, wordsOf } from '../marks'
 import { usePicker } from '../picker'
 import { usePoll } from '../poll'
@@ -25,7 +26,7 @@ import { askOperations, lookedFor, matching, onlyOperations, type Operation } fr
 
 const props = defineProps<{ level: string | null }>()
 type Where = 'here' | 'tab' | 'beside'
-const emit = defineEmits<{ close: []; open: [address: string, where: Where] }>()
+const emit = defineEmits<{ close: []; open: [place: Place, where: Where] }>()
 
 const PAUSE = 80 // ms without typing, before the artifacts are asked for
 const MOST = 8 // artifacts, and operations beside them
@@ -154,7 +155,7 @@ const groups = computed<Group[]>(() => {
       picks: (start.value?.levels ?? []).map(({ name }) => ({
         key: `level ${name}`, label: plain(labelOf(name)), hint: looked.value ? (counts.value[name] ?? '…') : 'level',
         to: looked.value && !onlyOperations(typed.value)
-          ? withQuery(pageIn(name, 'search'), { text: looked.value })
+          ? lookingFor(pageIn(name, 'search'), looked.value)
           : pageIn(name, 'artifacts'),
       })),
     })
@@ -197,7 +198,7 @@ function openAt(event: MouseEvent, pick: Pick): void {
   chosen.value = pick.key
   open(event.ctrlKey || event.metaKey ? 'tab' : event.altKey ? 'beside' : 'here', pick)
 }
-const all = computed(() => withQuery(pageIn(props.level, 'search'), { text: typed.value.trim() }))
+const all = computed(() => lookingFor(pageIn(props.level, 'search'), typed.value.trim()))
 function openAll(): void {
   picked = true
   emit('open', all.value, 'here')

@@ -11,6 +11,7 @@ import KeyButton from '../../components/KeyButton.vue'
 import LevelDot from '../../components/LevelDot.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
+import { lookingFor } from '../../looking'
 import { attempt, tell } from '../../notices'
 import { usePoll } from '../../poll'
 import { visible } from '../../text'
@@ -95,7 +96,7 @@ const facts = computed(() => {
       <span>It was deleted by what made it, or it is of another level. {{ visible(gone.hint ?? '') }}</span>
       <span class="row">
         <RouterLink class="button" :to="pageIn(level, 'artifacts')">See the artifacts of {{ name }}</RouterLink>
-        <RouterLink v-if="page" class="button" :to="withQuery(pageIn(level, 'search'), { text: page.artifact.name.replace(/^personal:/, '') })">Search for its name</RouterLink>
+        <RouterLink v-if="page" class="button" :to="lookingFor(pageIn(level, 'search'), page.artifact.name.replace(/^personal:/, ''))">Search for its name</RouterLink>
       </span>
     </EmptyState>
     <ErrorBox v-else-if="failure" :issue="failure" />

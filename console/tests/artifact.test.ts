@@ -80,7 +80,9 @@ describe('an artifact’s page', () => {
     page.answers[AT] = refused(404, 'ARTIFACT_NOT_FOUND', 'no', 'Find them.')
     await later(15_000)
     expect(page.all('main h1')).toEqual([])
-    expect(page.link('Search for its name').getAttribute('href')).toBe('/l/acme/search?text=sales')
+    expect(page.link('Search for its name').getAttribute('href')).toBe('/l/acme/search')
+    await page.click(page.link('Search for its name'))
+    expect(window.history.state.text).toBe('sales')
   })
 })
 

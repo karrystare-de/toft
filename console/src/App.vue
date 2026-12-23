@@ -6,6 +6,7 @@ import NoticeBar from './components/NoticeBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
 import { followFocus } from './focus'
 import { firstLevel, labelOf, loadStart, pageIn, start } from './levels'
+import { type Place, placeOf } from './looking'
 import { usePoll } from './poll'
 import { FIRST } from './screens'
 import LeftOut from './shell/LeftOut.vue'
@@ -54,15 +55,15 @@ onUnmounted(followFocus(router, () => main.value, () => present.value))
 
 // two pages side by side
 const inSide = () => !!side.value?.here()
-async function openBeside(address: string): Promise<void> {
-  beside.value = { level: level.value, address }
+async function openBeside(place: Place): Promise<void> {
+  beside.value = { level: level.value, place }
   await nextTick()
   toOther(true)
 }
 /** Go to the page, or to the one beside it, and scroll neither. */
 const toOther = (aside: boolean) => (aside ? side.value : main.value)?.focus({ preventScroll: true })
 function toggleBeside(): void {
-  if (!beside.value) return void openBeside(route.fullPath)
+  if (!beside.value) return void openBeside(placeOf(route, router))
   if (inSide()) toOther(false)
   beside.value = null
 }
@@ -76,11 +77,11 @@ function search(): void {
 }
 watch(() => route.fullPath, () => { searching.value = false })
 /** Open what was picked: where the reader is, in a new tab, or beside. The focus goes with it. */
-async function openPicked(address: string, where: 'here' | 'tab' | 'beside'): Promise<void> {
+async function openPicked(place: Place, where: 'here' | 'tab' | 'beside'): Promise<void> {
   searching.value = false
-  if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(address)
-  if (where === 'tab') openTab(router, address)
-  else await router.push(address)
+  if (where === 'beside' || (where === 'here' && fromSide)) return openBeside(place)
+  if (where === 'tab') openTab(router, place)
+  else await router.push(place)
   await nextTick()
   toOther(false)
 }
