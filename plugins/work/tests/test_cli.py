@@ -83,3 +83,10 @@ def test_last_among_several_tasks(s):
     first, second = new(s, "a"), new(s, "b")
     assert ok(s.dispatch("work.set_status", status="done", tasks=[first, "@last"]))["changed"] == 2
     assert show(s, second)["status"] == "done"
+
+
+def test_last_is_filled_in_for_a_call_that_is_made_again(s):
+    run = s.dispatch("work.set_status", status="done", tasks=[new(s, "First")]).run_id
+    second = new(s, "Second")
+    again = ok(s.dispatch("runs.rerun", run_id=run, params={"tasks": ["@last"]}))
+    assert again["changed"] == 1 and show(s, second)["status"] == "done"

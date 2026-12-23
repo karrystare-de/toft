@@ -29,7 +29,7 @@ const line = computed(() => {
   const now = next.value.length - late
   return next.value.length ? [late ? `${late} late` : '', now ? `${now} due today` : 'nothing due today'].filter(Boolean).join(', ') : ''
 })
-const after = computed(() => left.value.find((task) => task.status !== 'waiting' && !task.parent_id && !!task.due && task.due > props.today))
+const after = computed(() => left.value.find((task) => task.status !== 'waiting' && !!task.due && task.due > props.today))
 const about = (task: Task) =>
   [partOf(task), task.repeats && `repeats ${task.repeats}`].filter(Boolean).join(' · ')
 const box = useTemplateRef('box')

@@ -67,6 +67,21 @@ describe('a task’s page', () => {
     expect([field(page, 'Due').value, field(page, 'Waiting for').value]).toEqual(['1 Dec', 'the DBA team'])
     expect(page.the('main .row .due-late', '').textContent).toBe('21 days late')
   })
+  it('of one that is due today is late once the day is over', async () => {
+    const page = await show({ ...waiting, due: '2026-12-22' })
+    expect(page.all('.due-late')).toEqual([])
+    vi.setSystemTime(new Date('2026-12-23T15:00:00Z'))
+    await later(10_000)
+    expect(page.the('.due-late', '').textContent).toBe('1 day late')
+  })
+  it('is there at once for a reader who comes back', async () => {
+    const page = await show()
+    await page.click(page.the('main a', 'Tasks'))
+    page.answers[AT(waiting.id)] = () => new Promise(() => undefined)
+    window.history.back()
+    await vi.waitFor(async () => { await settled(); part(page, 'Repeats') })
+    expect(page.the('h1', '').textContent).toContain(waiting.title)
+  })
   it('of one that repeats and is done leads to the next one, and that one back', async () => {
     const task = taskOf('repeats_and_is_done')
     const page = await show(task)
@@ -357,6 +372,11 @@ describe('how it repeats', () => {
     await page.click(chip(page, 'Repeats', 'does not repeat'))
     expect(notice(page)).toContain('It no longer repeats (work.update).')
     expect(asked(page)).toEqual(['FREQ=WEEKLY', 'none'])
+  })
+  it('a press on what it has already is no change', async () => {
+    const page = await show(rule('FREQ=WEEKLY;BYDAY=TH'))
+    await page.click(chip(page, 'Repeats', 'every week'))
+    expect(asked(page)).toEqual([]) // it would lose its day
   })
   it('on which days of the week, one of them at least', async () => {
     const page = await show(rule('FREQ=WEEKLY;BYDAY=TH', { coming: ['2026-12-24', '2026-12-31', '2027-01-07'] }))

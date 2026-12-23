@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 import toft_work
+from toft.testing import act_before, inline_session
+from toft_work.tasks import Tasks
 
 from .conftest import listed, new, ok, refused, rows, runs, show, titles
 
@@ -131,9 +133,10 @@ def test_run_history_keeps_no_word_of_the_owner_s(s):
     parent = new(s, "Call Atreyu", description="About Bastian", due="today")
     new(s, sub, parent="call atreyu")
     s.dispatch("work.set_status", status="waiting", tasks=["Call Atreyu"], waiting_for="Morla")
-    s.dispatch("work.update", task=parent, title="Call Artax", description="Swamp")
+    renamed = s.dispatch("work.update", task=parent, title="Call Artax", description="Swamp")
     s.dispatch("work.update", task="Call Artex", due="today")  # not found, and close
     s.dispatch("work.undo", run_id="01ARZ3NDEKTSV4RRFFQ69G5FAV")
+    assert ok(s.dispatch("work.undo", run_id=ok(renamed)["undo"]))["tasks"] == [parent]
     kept = str(rows("SELECT * FROM runs", module="runs"))
     assert "work.create" in kept
     for word in ("Atreyu", "atreyu", "Bastian", "Falkor", "Morla", "Artax", "Artex", "Swamp"):
@@ -143,3 +146,22 @@ def test_run_history_keeps_no_word_of_the_owner_s(s):
 def test_making_a_task_is_one_run_and_the_artifact_s(s):
     new(s, "x")
     assert runs()[-2:] == [("work.create", None), ("artifacts.register", "work")]
+
+
+def test_a_subtask_that_can_t_be_made_makes_no_artifact_for_a_moment(s):
+    sub = new(s, "Agree the columns", parent=new(s, "Build customer billing"))
+    before = [op for op, _ in runs()].count("artifacts.register")
+    refused(s.dispatch("work.create", title="Deeper", parent=sub), "SUBTASK_DEPTH")
+    assert [op for op, _ in runs()].count("artifacts.register") == before
+
+
+def test_a_parent_that_becomes_a_subtask_meanwhile_takes_none(s, monkeypatch):
+    parent, other = new(s, "Becomes a subtask"), new(s, "Build customer billing")
+
+    def meanwhile():
+        with inline_session(modules=(toft_work.MODULE,)) as window:
+            ok(window.dispatch("work.update", task=parent, parent=other))
+
+    act_before(monkeypatch, Tasks, "marks", meanwhile)
+    refused(s.dispatch("work.create", title="Too deep", parent=parent), "SUBTASK_DEPTH")
+    assert "Too deep" not in str(rows("SELECT * FROM artifacts", module="artifacts"))

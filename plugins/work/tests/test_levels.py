@@ -74,6 +74,21 @@ def test_an_older_personal_catalog_is_left_out_with_how_to_bring_it_in(s, person
     (warning,) = result.warnings
     assert warning.code == "CATALOG_OUTDATED" and "personal work list" in warning.hint
     refused(s.dispatch("work.list", level="personal"), "CATALOG_OUTDATED")
+    parted = s.dispatch("work.list", parent="Call")  # whose subtasks are of its own level
+    assert ok(parted)["tasks"] == [] and parted.warnings == ()
+
+
+def test_the_order_and_the_limit_are_of_both_levels_together(s, personal):
+    for session, title, given in (
+        (s, "3", {"due": "24 Dec"}), (s, "1", {"due": "today", "priority": "high"}),
+        (s, "5", {}), (personal, "2", {"due": "today"}), (personal, "4", {"due": "25 Dec"}),
+    ):  # fmt: skip
+        new(session, title, **given)
+    own = [title.removeprefix("personal:") for title in titles(s)]
+    assert own == ["1", "2", "3", "4", "5"]
+    report = ok(s.dispatch("work.list", limit=3))
+    assert [one["due"][-2:] for one in report["tasks"]] == ["21", "21", "24"]
+    assert report["total"] == 5
 
 
 def test_a_personal_session_has_no_tenant_level(personal):

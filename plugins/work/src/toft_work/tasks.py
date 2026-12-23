@@ -243,7 +243,6 @@ class Tasks:
         near = closest(title, level)
         if not near and not personal:  # is it one of personal's?
             near = closest(title, [t for t in titles if t.startswith(PREFIX)])
-        self.unsaid(*(own_part(t) for t in titles if near and f"`{t}`" in near))
         return HandlerError(
             ErrorCategory.NOT_FOUND,
             "TASK_NOT_FOUND",

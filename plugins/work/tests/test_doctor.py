@@ -6,7 +6,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from toft.testing import act_before
+import toft_work
+from toft.testing import act_before, inline_session
+from toft_work.catalog import WorkCatalog
 from toft_work.tasks import Tasks
 
 from .conftest import done, killed_adding, new, ok, refused, rows, show, titles
@@ -107,3 +109,17 @@ def test_an_older_personal_catalog_is_found_from_a_tenant(s, personal):
     new(personal, "x")
     rows("PRAGMA user_version = 0", level="personal")
     assert found(s) == ["CATALOG_OUTDATED"]
+
+
+def test_two_repairs_at_once_mend_a_task_once(s, monkeypatch):
+    task = new(s, "x")
+    rows("DELETE FROM tasks")
+
+    def meanwhile():
+        with inline_session(modules=(toft_work.MODULE,)) as window:
+            found(window, repair=True)
+
+    act_before(monkeypatch, WorkCatalog, "transaction", meanwhile)
+    (mended,) = ok(s.dispatch("work.doctor", repair=True))["repaired"]
+    assert mended["outcome"] == "fixed"
+    assert show(s, task)["status"] == "open" and found(s) == []

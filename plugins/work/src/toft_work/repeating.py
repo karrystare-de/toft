@@ -16,7 +16,7 @@ call killed between the two leaves the old task as it was (`toft_work.halfway`).
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 
 from toft.contracts import Issue
 from toft.core.errors import HandlerError
@@ -116,12 +116,7 @@ def _again(row: TaskRow) -> TaskRow:
 
 
 def _moved(due: str | None, days: int) -> str | None:
-    if due is None:
-        return None
-    try:
-        return str(date.fromordinal(date.fromisoformat(due).toordinal() + days))
-    except (ValueError, OverflowError):  # past the calendar's end
-        return due
+    return None if due is None else str(date.fromisoformat(due) + timedelta(days=days))
 
 
 def _links_along(tasks: Tasks, from_: str, to: str) -> tuple[Issue, ...]:

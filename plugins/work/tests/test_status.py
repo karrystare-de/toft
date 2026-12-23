@@ -9,6 +9,7 @@ import pytest
 import toft_work
 from toft.testing import act_before, inline_session
 from toft_work.catalog import WorkCatalog
+from toft_work.tasks import Tasks
 
 from .conftest import done, listed, new, ok, refused, rows, runs, show
 
@@ -200,3 +201,28 @@ def test_an_archived_task_takes_no_change_until_it_is_active_again(s, status):
     assert (show(s, away), show(s, other)["status"]) == (was, "open")
     ok(s.dispatch("artifacts.set_status", id=away, status="active"))
     assert ok(set_status(s, "done", away, other))["changed"] == 2
+
+
+def test_a_change_that_others_keep_overtaking_is_refused_whole(s, monkeypatch):
+    task = new(s, "x", due="today", repeat="weekly")
+    titles_were = rows("SELECT id, name FROM artifacts", module="artifacts")
+    real, days = Tasks.marks, iter(range(22, 31))
+
+    def overtaken(self, ids):
+        with inline_session(modules=(toft_work.MODULE,)) as window:
+            ok(window.dispatch("work.update", task=task, due=f"2026-12-{next(days)}"))
+        return real(self, ids)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Tasks, "marks", overtaken)
+        error = refused(set_status(s, "done", task), "TASK_BUSY")
+    assert "again" in error.hint and show(s, task)["status"] == "open"
+    assert rows("SELECT id, name FROM artifacts", module="artifacts") == titles_were
+
+
+def test_a_title_names_the_active_one_of_two(s):
+    away, here = new(s, "Reply"), new(s, "Reply")
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+    assert show(s, "Reply")["id"] == here
+    ok(s.dispatch("artifacts.set_status", id=here, status="archived"))
+    assert refused(s.dispatch("work.show", task="Reply"), "TASK_AMBIGUOUS").hint.count("open") == 2

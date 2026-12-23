@@ -41,6 +41,12 @@ def test_a_name_several_have_names_none_of_them(s):
     assert ok(s.dispatch("artifacts.get", type="entry", name="weekly look"))["id"] == second
 
 
+def test_a_name_of_two_types_that_are_each_its_only_one_is_the_newest_s(s):
+    reg(s, "weekly look", "report")
+    newest = reg(s, "weekly look", "note")
+    assert ok(s.dispatch("artifacts.get", name="weekly look"))["id"] == newest
+
+
 def test_a_name_is_listed_once_for_completion(s):
     reg(s, "weekly look", "entry")
     reg(s, "weekly look", "entry")

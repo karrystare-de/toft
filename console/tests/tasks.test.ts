@@ -1,6 +1,6 @@
 // Screen 6: what is to do, on a board and in a list; cards moved with the mouse and with the keys;
 // and a change of several at once. The page's clock says Tuesday 22 December 2026.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { monday, monthDay, near, plus, wholeDay } from '../src/days'
 import { dueText, kindOf, partsOf, ruleOf, saidOfStatus, type Status, type StatusSet, type Task } from '../src/screens/tasks/tasks'
 import { REAL } from './answers'
@@ -151,6 +151,10 @@ describe('the start of the page', () => {
     expect(did(page)).toEqual([])
     expect(page.button('move Task gift to tomorrow').textContent).toContain('open it in Personal')
   })
+  it('says that a subtask comes next too', async () => {
+    const page = await show([task('whole', { due: '2026-12-29' }), task('part', { due: '2026-12-24', parent_id: 'whole', part_of: 'Task whole' })])
+    expect(page.text).toContain('Next comes “Task part”, due Thu 24 Dec.')
+  })
   it('says what comes next when nothing is due', async () => {
     const page = await show([task('soon', { due: '2026-12-24' }), task('none')])
     expect(page.the('section[aria-label=Next]', '').textContent).toContain('Nothing is late or due today. Next comes “Task soon”, due Thu 24 Dec.')
@@ -228,6 +232,59 @@ describe('the board', () => {
     await settled()
     expect(page.all('.moving')).toEqual([])
     expect(inColumn(page, 'Open')).toContain('today')
+  })
+  it('Esc puts a card back wherever the focus went meanwhile', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    for (const key of [' ', 'ArrowRight']) await page.press(key)
+    card(page, 'today').blur()
+    await page.press('Escape')
+    expect(page.all('.moving')).toEqual([])
+    expect(inColumn(page, 'Open')).toContain('today')
+    expect(did(page)).toEqual([])
+  })
+  it('a key that is held down picks a card up once, and does not set it down', async () => {
+    const page = await show()
+    card(page, 'today').focus()
+    await page.press(' ')
+    await page.press('ArrowRight')
+    const held = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true, repeat: true })
+    card(page, 'today').dispatchEvent(held)
+    await settled()
+    expect(held.defaultPrevented).toBe(true) // nor does the page scroll
+    expect(page.all('.moving')).toHaveLength(1)
+    expect(did(page)).toEqual([])
+  })
+  it('leaves the keys that are the browser’s or the page’s to them', async () => {
+    const page = await show()
+    card(page, 'late').focus()
+    for (const keys of ['Ctrl+ArrowDown', 'Alt+ArrowRight', 'Shift+ArrowDown', 'Ctrl+ ']) await page.press(keys)
+    expect(at()).toBe('late')
+    expect(page.all('.moving')).toEqual([])
+  })
+  it('counts a card in the column it is over, also of those that do not all show', async () => {
+    const old = over('new', 'done', '2026-12-20')
+    const page = await show([], { [TASKS]: { ...found([task('x'), old]), counts: { acme: countsOf([task('x'), old], { open: 2, done: 5 }) } } })
+    const heads = () => ['Open', 'In progress', 'Done'].map((name) => /\d+/.exec(column(page, name).textContent ?? '')?.[0])
+    expect(heads()).toEqual(['3', '0', '6'])
+    card(page, 'x').focus()
+    for (const key of [' ', 'ArrowRight']) await page.press(key)
+    expect(heads()).toEqual(['2', '1', '6'])
+    for (const key of ['ArrowRight', 'ArrowRight']) await page.press(key)
+    expect(heads()).toEqual(['2', '0', '7'])
+  })
+  it('is as it was left for a reader who comes back, before the server answers', async () => {
+    const many = Array.from({ length: 9 }, (_, n) => task(`t${n}`, { due: `2027-01-0${n + 1}` }))
+    const page = await show([...many, over('old', 'done', '2026-12-01')])
+    await page.click(page.button('Show 4 more, due later'))
+    await page.click(page.button('Show 1 from before'))
+    await page.click(page.link('Task t3'))
+    page.answers[TASKS] = () => new Promise(() => undefined)
+    window.history.back()
+    await vi.waitFor(async () => { await settled(); column(page, 'Open') })
+    expect(inColumn(page, 'Open')).toHaveLength(9)
+    expect(inColumn(page, 'Done')).toEqual(['old'])
+    expect(page.of('/tasks').at(-1)?.query).toEqual({ closed: 'all' })
   })
   it('goes from card to card with the arrows, over an empty column', async () => {
     const page = await show(SOME.filter((one) => one.id !== 'waits'))
@@ -518,6 +575,18 @@ describe('the list', () => {
     expect(page.text).toContain('The first 200 tasks of 250.')
     await page.click(page.button('Show more'))
     expect(rows(page)).toHaveLength(250)
+  })
+  it('changes no more at once than one call takes, and says so', async () => {
+    const page = await list(Array.from({ length: 501 }, (_, n) => task(`t${n}`)))
+    await page.click(page.button('Show more'))
+    await page.click(page.button('Show more'))
+    await tick(page, 'Select every task shown')
+    for (const name of ['See what would change', 'Change 501 tasks']) expect(page.the('.picked button', name).textContent).toContain('At most 500 at once')
+    for (const keys of ['Alt+W', 'Alt+M']) await page.press(keys)
+    expect(did(page)).toEqual([])
+    await tick(page, 'Select Task t0')
+    await page.press('Alt+W')
+    expect(did(page)).toHaveLength(1)
   })
   it('has those closed before when they are asked for', async () => {
     const old = [over('new', 'done', '2026-12-16'), over('old', 'dropped', '2026-12-01')]

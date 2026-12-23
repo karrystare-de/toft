@@ -13,7 +13,6 @@ from toft.core.config import ModuleConfig
 from toft.core.params import Params
 from toft.dispatch import Handler, ModuleSpec, Outcome
 from toft.testing import inline_session
-from toft_work.catalog import CHANGES_KEPT
 
 from .conftest import catalog_file, listed, new, ok, refused, rows, show, titles
 
@@ -168,8 +167,11 @@ def test_the_next_change_after_the_hour_erases_what_one_replaced(s, clock):
 
     assert kept()
     clock.set(2026, 12, 21, 10, 1)
-    ok(update(s, id_, priority="high"))
-    assert not kept() and len(rows("SELECT * FROM changes")) == 1
+    with closing(sqlite3.connect(catalog_file())) as window:  # which keeps the log from going
+        window.execute("SELECT id FROM tasks").fetchall()
+        ok(update(s, id_, priority="high"))
+        assert not kept()
+    assert len(rows("SELECT * FROM changes")) == 1
 
 
 @pytest.mark.parametrize("read", ["work.list", "work.show", "work.counts", "work.doctor"])
@@ -187,13 +189,13 @@ def test_a_read_after_the_hour_changes_nothing_and_waits_for_nobody(s, clock, re
 def test_only_the_last_changes_are_kept(s):
     a, b = new(s, "a"), new(s, "b")
     runs = [ok(update(s, a, due="fri"))["undo"]]
-    for n in range(CHANGES_KEPT - 1):
+    for n in range(99):
         ok(update(s, b, priority="high" if n % 2 else "low"))
     runs.append(ok(update(s, b, title="c"))["undo"])
     refused(s.dispatch("work.undo", run_id=runs[0]), "CHANGE_NOT_FOUND")
     assert show(s, a)["due"] == "2026-12-25"
     ok(s.dispatch("work.undo", run_id=runs[1]))
-    assert len(rows("SELECT * FROM changes")) == CHANGES_KEPT - 1
+    assert len(rows("SELECT * FROM changes")) == 99
 
 
 @dataclass(frozen=True, kw_only=True)
