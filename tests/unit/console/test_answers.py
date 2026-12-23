@@ -175,6 +175,7 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
         "words_saved": saved,
         "words_undone": post(f"{at}/undo", {"run_id": saved["undo"]}),
         "words_refused": post(f"{at}/words", given),
+        "word_refused": post(f"{at}/words", {"words": ["Acme", "or\x00a7"], "base": 2}),
         "tenant_made": post("/api/tenants", {"name": "gamma", "display_name": "Gamma Sons"}),
         "tenant_refused": post("/api/tenants", {"name": "Gamma Sons"}),
         "tenant_archived": post("/api/tenants/gamma/archive"),

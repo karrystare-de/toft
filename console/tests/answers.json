@@ -2048,6 +2048,13 @@
       "hint": "Nothing was saved. Read the list as it is now (toft tenant settings acme), then change that."
     }
   },
+  "word_refused": {
+    "error": {
+      "code": "INVALID_WORD",
+      "message": "word 2 holds a character that does not show, so no text would ever match it",
+      "hint": "Type the word again: a word pasted from a page or a chat may carry one along."
+    }
+  },
   "tenant_made": {
     "name": "gamma",
     "display_name": "Gamma Sons",

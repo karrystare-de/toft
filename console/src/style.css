@@ -246,6 +246,20 @@ mark { padding: 0 1px; border-radius: 2px; background: #ffe9a8; color: inherit; 
 .picker { position: relative; }
 .picker-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; width: 340px; max-width: 80vw; max-height: 300px; overflow: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--white); box-shadow: 0 8px 24px rgb(0 0 0 / .14); }
 
+/* tenants */
+.group { display: flex; flex-direction: column; gap: 6px; }
+.group > .row { gap: 8px; }
+.none { padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--white); color: #4a4c52; }
+.tenants { min-width: 720px; table-layout: fixed; }
+.tenants th:nth-child(1) { width: 32%; }
+.tenants th:nth-child(5) { width: 230px; }
+.tenants .row { flex-wrap: nowrap; }
+.lacking, .warn { color: #8a4b00; }
+.words { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.steps { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; }
+.steps li > * { vertical-align: middle; }
+.changed-meanwhile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 12px; }
+
 /* search */
 .palette { position: fixed; top: 90px; width: 600px; max-width: calc(100% - 32px); margin: 0 auto; padding: 0; overflow: hidden; border: 0; border-radius: 12px; background: var(--white); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
 .palette::backdrop { background: rgb(20 21 24 / .32); }

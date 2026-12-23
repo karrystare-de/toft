@@ -56,6 +56,11 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: `artifacts/personal%3AA`,
     answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
   },
+  tenants: { at: 'tenants', answers: { '/api/tenants': REAL.tenants } },
+  'tenants/:name': {
+    at: 'tenants/acme?new=yes',
+    answers: { '/api/tenants': REAL.tenants, '/api/levels/acme/settings': REAL.settings.set },
+  },
 }
 const SCREENS = GROUPS.flatMap((group) => group.screens)
 const addresses = [

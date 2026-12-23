@@ -13,6 +13,8 @@ import SessionsPage from './screens/runs/SessionsPage.vue'
 import CommandPage from './screens/search/CommandPage.vue'
 import SearchAcross from './screens/search/SearchAcross.vue'
 import SearchPage from './screens/search/SearchPage.vue'
+import TenantPage from './screens/tenants/TenantPage.vue'
+import TenantsPage from './screens/tenants/TenantsPage.vue'
 
 export interface Page {
   /** Its address after `/l/LEVEL/` (Global's own begin with `global`); a `:name` part is a prop
@@ -20,6 +22,8 @@ export interface Page {
   path: string
   view: Component
   title: string
+  /** It shows in Global too, at `/global/PATH`, where `level` is left out. */
+  global?: boolean
 }
 export interface Screen {
   /** Its number in the design. */
@@ -81,6 +85,17 @@ const ARTIFACTS: Screen = {
     { path: 'artifacts/:id', view: ArtifactPage, title: 'Artifact' },
   ],
   across: ArtifactsAcross,
+}
+
+const TENANTS: Screen = {
+  number: 32,
+  label: 'Tenants and settings',
+  path: 'tenants',
+  about: 'The tenants, and the settings of each.',
+  pages: [
+    { path: 'tenants', view: TenantsPage, title: 'Tenants and settings', global: true },
+    { path: 'tenants/:name', view: TenantPage, title: 'Tenant', global: true },
+  ],
 }
 
 export const GLOBAL: Screen = later(
@@ -166,7 +181,7 @@ export const GROUPS: Group[] = [
     screens: [
       later(30, 'Vault', 'vault', 'Profiles, and their secrets copied without being shown.'),
       later(31, 'Promote', 'promote', 'Copy work from a tenant to personal, after a scan.'),
-      later(32, 'Tenants and settings', 'tenants', 'The tenants, and the settings of each.'),
+      TENANTS,
       later(33, 'Storage, Doctor and backups', 'storage', 'Scopes and files, findings, and backups.'),
     ],
   },
