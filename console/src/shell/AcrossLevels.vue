@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // A screen in Global: each level with a count, and the way to it. Never a name of what it holds.
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { type CountLevel, useAcross } from '../across'
 import { labelOf, start } from '../levels'
@@ -11,7 +12,10 @@ const props = defineProps<{
   count: CountLevel
   asked?: string
   to: (level: string) => string
+  /** Personal is not one of them. */
+  tenants?: boolean
 }>()
+const levels = computed(() => (start.value?.levels ?? []).filter(({ name }) => !props.tenants || name !== 'personal'))
 const said = useAcross((...asked) => props.count(...asked), () => props.asked ?? '')
 </script>
 
@@ -21,7 +25,7 @@ const said = useAcross((...asked) => props.count(...asked), () => props.asked ??
       <h1>{{ title }}</h1>
       <slot />
       <div class="levels">
-        <RouterLink v-for="level in start?.levels" :key="level.name" class="button level" :to="to(level.name)">
+        <RouterLink v-for="level in levels" :key="level.name" class="button level" :to="to(level.name)">
           <b>{{ visible(labelOf(level.name)) }}</b><span class="muted">{{ visible(said[level.name] ?? '…') }}</span>
         </RouterLink>
       </div>

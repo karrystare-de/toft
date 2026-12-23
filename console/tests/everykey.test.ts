@@ -70,6 +70,10 @@ const SAMPLES: Record<string, { at: string; answers: Answers }> = {
     at: `artifacts/personal%3AA`,
     answers: { '/api/levels/acme/artifacts/personal%3AA': personal },
   },
+  promote: {
+    at: 'promote?type=preset', // its dry run has no address of its own: promote.test.ts opens it
+    answers: { '/api/levels/acme/promote': { things: [], counts: [{ type: 'preset', things: 0 }], words: 0 } },
+  },
   tenants: { at: 'tenants', answers: { '/api/tenants': REAL.tenants } },
   'tenants/:name': {
     at: 'tenants/acme?new=yes',

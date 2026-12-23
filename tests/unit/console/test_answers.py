@@ -50,6 +50,7 @@ SAME = {
     "created_at": "2026-12-22T14:00:00.000+00:00",
     "updated_at": "2026-12-22T14:00:00.000+00:00",
     "saved_at": "2026-12-22T14:00:00.000+00:00",
+    "made_at": "2026-12-22T14:00:00.000+00:00",
     "archived_at": "2026-12-22T14:00:00.000+00:00",
     "changed_at": "2026-12-22T14:00:00.000+00:00",
     "draft_at": "2026-12-22T14:00:00.000+00:00",
@@ -198,6 +199,53 @@ def tenants_of(browser: Browser) -> dict[str, Any]:
     }
 
 
+def promotes(browser: Browser) -> dict[str, Any]:
+    """What is said of a promote: a dry run that finds something of every kind in a document, the
+    one that finds nothing in the changed copy, its copy in personal, and one that is refused."""
+    at = "/api/levels/acme/promote"
+
+    def get(path: str) -> Any:
+        return browser.get(f"{at}{path}").json()
+
+    def ended(what: str, copy: dict[str, Any]) -> Any:
+        body = {"items": [rules], "copies": {rules: copy}, "once": f"{what}-{len(copy)}"}
+        started = browser.post(f"{at}/{what}", body).json()["started"]
+
+        def call() -> Any:
+            return said if (said := get(f"/calls/{started}"))["ended"] else None
+
+        return until(call)
+
+    text = (
+        "# Refunds\n\nAsk ops@ora7.internal, on 10.20.30.9 or ora7.corp.internal.\n"
+        "Contoso pays; Acme keeps.\npassword: made-up-Vq9-Lx27\n"
+    )
+    with TenantCommands() as commands:
+        words = commands.dispatch("tenant.set_promote_words", name="acme", words=["Contoso"])
+        words.raise_for_error()
+    with Session("acme", opened_by="script") as s:
+        made = s.dispatch("docs.new", title="Refunds at Contoso", kind="design", text=text)
+        made.raise_for_error()
+        s.dispatch("query.save", name="refunds", sql="SELECT 1", engine="sqlite").raise_for_error()
+    rules = made.report["id"]
+    found = ended("scan", {})
+    (copy,) = found["copies"]
+    changed = {
+        "name": "Refunds",
+        "parts": {"text": "# Refunds\n\nAsk them.\n"},
+        "seen": copy["seen"],
+    }
+    return {
+        "list": get("?text=refund"),
+        "count": get("/count"),
+        "found": found,
+        "refused": ended("copy", {"seen": copy["seen"]}),
+        "clean": ended("scan", changed),
+        "copied": ended("copy", changed),
+        "before": get("/before"),
+    }
+
+
 def documents(browser: Browser) -> dict[str, Any]:
     """What is said of documents: a decision of three versions with a draft, one of personal's, and
     one in the trash."""
@@ -335,6 +383,7 @@ def answers(tmp_path, start_job, gone_session) -> dict[str, Any]:
                 "documents": documents(browser),
                 "storage": storage_of(browser),
                 **tenants_of(browser),
+                "promote": promotes(browser),
             }
         )
 

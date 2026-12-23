@@ -2912,5 +2912,217 @@
     "command": "toft tenant create gamma",
     "folder": false,
     "warnings": []
+  },
+  "promote": {
+    "list": {
+      "things": [
+        {
+          "id": "01K00000000000000000000051",
+          "type": "query",
+          "kind": null,
+          "name": "refunds",
+          "description": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00"
+        },
+        {
+          "id": "01K00000000000000000000050",
+          "type": "document",
+          "kind": "design",
+          "name": "Refunds at Contoso",
+          "description": null,
+          "updated_at": "2026-12-22T14:00:00.000+00:00"
+        }
+      ],
+      "counts": [
+        {
+          "type": "document",
+          "things": 1
+        },
+        {
+          "type": "query",
+          "things": 1
+        },
+        {
+          "type": "pipeline",
+          "things": 0
+        },
+        {
+          "type": "preset",
+          "things": 0
+        },
+        {
+          "type": "project",
+          "things": 0
+        }
+      ],
+      "words": 1,
+      "warnings": []
+    },
+    "count": {
+      "things": 4,
+      "warnings": []
+    },
+    "found": {
+      "ended": true,
+      "run_id": "01K00000000000000000000052",
+      "copied": 0,
+      "made": [],
+      "copies": [
+        {
+          "type": "document",
+          "kind": "design",
+          "original": "Refunds at Contoso",
+          "name": "Refunds at Contoso",
+          "name_problem": "The name says “Contoso”: that is a word of the list. Give it another one.",
+          "problem": null,
+          "leave_out": false,
+          "seen": "b98c9f512c8db72e",
+          "count": 6,
+          "findings": [
+            {
+              "part": "text",
+              "kind": "email",
+              "line": 3,
+              "start": 15,
+              "end": 32,
+              "first": 15,
+              "last": 32
+            },
+            {
+              "part": "text",
+              "kind": "ip",
+              "line": 3,
+              "start": 37,
+              "end": 47,
+              "first": 37,
+              "last": 47
+            },
+            {
+              "part": "text",
+              "kind": "host",
+              "line": 3,
+              "start": 51,
+              "end": 69,
+              "first": 51,
+              "last": 69
+            },
+            {
+              "part": "text",
+              "kind": "word",
+              "line": 4,
+              "start": 71,
+              "end": 78,
+              "first": 71,
+              "last": 78
+            },
+            {
+              "part": "text",
+              "kind": "tenant",
+              "line": 4,
+              "start": 85,
+              "end": 89,
+              "first": 85,
+              "last": 89
+            },
+            {
+              "part": "text",
+              "kind": "credential",
+              "line": 5,
+              "start": 107,
+              "end": 126,
+              "first": 107,
+              "last": 126
+            }
+          ],
+          "notes": [],
+          "parts": [
+            {
+              "name": "text",
+              "text": "# Refunds\n\nAsk ops@ora7.internal, on 10.20.30.9 or ora7.corp.internal.\nContoso pays; Acme keeps.\npassword: ‹password, covered›\n",
+              "length": 127,
+              "findings": 6
+            }
+          ],
+          "id": "01K00000000000000000000050"
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    "refused": {
+      "ended": true,
+      "run_id": "01K00000000000000000000053",
+      "copied": 0,
+      "made": [],
+      "copies": [],
+      "errors": [
+        {
+          "code": "PROMOTE_FINDINGS_OPEN",
+          "message": "nothing is copied: 6 findings, 1 name to change in 1 of 1 thing",
+          "hint": "Edit the copy, or drop the thing. See what was found: the same call without confirm. Then put something else in every copy (--replace OLD=NEW; for a credential --replace '‹password, covered›=<from the vault>'), give one another name (--rename THING=NAME), or leave the thing out of the call."
+        }
+      ],
+      "warnings": []
+    },
+    "clean": {
+      "ended": true,
+      "run_id": "01K00000000000000000000054",
+      "copied": 0,
+      "made": [],
+      "copies": [
+        {
+          "type": "document",
+          "kind": "design",
+          "original": "Refunds at Contoso",
+          "name": "Refunds",
+          "name_problem": null,
+          "problem": null,
+          "leave_out": false,
+          "seen": "b98c9f512c8db72e",
+          "count": 0,
+          "findings": [],
+          "notes": [],
+          "parts": [
+            {
+              "name": "text",
+              "text": "# Refunds\n\nAsk them.\n",
+              "length": 21,
+              "findings": 0
+            }
+          ],
+          "id": "01K00000000000000000000050"
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    "copied": {
+      "ended": true,
+      "run_id": "01K00000000000000000000055",
+      "copied": 1,
+      "made": [
+        {
+          "id": "01K00000000000000000000050",
+          "copy": "personal:01K00000000000000000000056",
+          "name": "Refunds"
+        }
+      ],
+      "copies": [],
+      "errors": [],
+      "warnings": []
+    },
+    "before": {
+      "copies": [
+        {
+          "id": "personal:01K00000000000000000000056",
+          "type": "document",
+          "name": "personal:Refunds",
+          "made_at": "2026-12-22T14:00:00.000+00:00",
+          "run_id": "01K00000000000000000000055"
+        }
+      ],
+      "more": false,
+      "warnings": []
+    }
   }
 }
