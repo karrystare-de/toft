@@ -209,11 +209,7 @@ class SavedPipelines:
     def rename(self, name: str, to: str) -> str:
         """Give a pipeline another name, in the artifacts catalog; its id. Its revisions are
         not touched. A name another active pipeline has is ARTIFACT_EXISTS."""
-        old, new = self._name(name), self._name(to)
-        refuse_change(old.personal or new.personal, "pipeline.rename")
-        pipeline = self._found(old)
-        self.context.dispatch("artifacts.rename", id=pipeline.id, name=new.name)
-        return pipeline.shown_id
+        return self.named.rename(self._name(name), self._name(to)).id
 
     # -- reads -------------------------------------------------------------------------------
 

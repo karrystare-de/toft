@@ -1470,8 +1470,9 @@ after it.
   it. Sorting files the item at once, with Undo, and asks nothing *(owner)*. The Inbox screen
   is the current level's unsorted artifacts.
 - **Operations:**
-  - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`,
-    `remove`, `set_classification`;
+  - **owner-only** (`request.caller` must equal the artifact's module): `register`, `rename`
+    (with `expected`, only when it still has that name: `ARTIFACT_RENAMED`), `remove`,
+    `set_classification`;
   - **open:** `get`, `find` (type, part of a name or with `exact` the whole name, tags,
     text; search's filters, both levels and sorted *(ticket 47)*), `counts` (how many each
     filter of `find` would leave *(ticket 47)*), `search`, `recent`, `related` (both
@@ -5217,7 +5218,8 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   a file system takes.
   - A save finds or registers the artifact first, and then holds the catalog's write lock over
     its file and the row that makes it count. A rename changes the artifact alone, and takes no
-    lock. A save that fails takes its file back. One that fails, or whose process dies, leaves an
+    lock of this catalog: it passes `artifacts.rename` the name it found (`expected`), so the
+    second of two renames of one query at once is `QUERY_NOT_FOUND`. A save that fails takes its file back. One that fails, or whose process dies, leaves an
     artifact with no revision, listed as such, and a dead one can leave a file no row
     names. The next save of that name completes the one, and never writes over the other: it
     takes the file as it is when it holds the same text, and else the number after it, with a
@@ -5934,7 +5936,8 @@ recorded run.
   - **A number is never used twice.** The next is one more than the highest of the latest,
     the revisions and the run index, so a recorded run never comes to mean another document.
   - **A pipeline is kept under its artifact's id,** and its name is only the artifact's, so a
-    rename changes one catalog. A document is given back under the pipeline's name now.
+    rename changes one catalog. A document is given back under the pipeline's name now. The
+    second of two renames of one pipeline at once is `PIPELINE_NOT_FOUND`, as a query's is.
   - **The artifact first, then the revision,** which alone is under the pipeline catalog's
     write lock. A first save that fails, or whose process dies, between them leaves an artifact
     with no revision: listed as such, and completed by the next save of that name.

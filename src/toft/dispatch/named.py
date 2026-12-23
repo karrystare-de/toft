@@ -24,14 +24,22 @@ from typing import TYPE_CHECKING, Any, cast
 from toft.contracts import Issue
 from toft.core.descriptions import description
 from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
-from toft.core.personal import OUTDATED, PERSONAL, PREFIX, LevelName, from_tenant, personal_part
+from toft.core.personal import (
+    OUTDATED,
+    PERSONAL,
+    PREFIX,
+    LevelName,
+    from_tenant,
+    personal_part,
+    refuse_change,
+)
 from toft.core.tenant import TenantContext
 
 if TYPE_CHECKING:
     from toft.dispatch.handler import HandlerContext
 
 _EVERY_ARTIFACT = 1_000_000  # artifacts.find's limit: more than a level has
-_REGISTER_TRIES = 5  # each one fails only when the name was taken, and let go again, meanwhile
+_TRIES = 5  # of a step that fails only when another call gave the name, or took it, meanwhile
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -143,7 +151,7 @@ class NamedArtifacts:
     def _find_or_register(self, name: LevelName, text: str | None) -> tuple[NamedArtifact, bool]:
         """The active one called `name`, and whether this call registered it. When another call
         takes the name between the two steps (a save, a rename), that one is it."""
-        for last in range(_REGISTER_TRIES - 1, -1, -1):
+        for left in reversed(range(_TRIES)):
             found = self.active(name)
             if found is not None:
                 return found, False
@@ -153,10 +161,27 @@ class NamedArtifacts:
                 )
                 break
             except HandlerError as exc:
-                if exc.code != "ARTIFACT_EXISTS" or not last:
+                if exc.code != "ARTIFACT_EXISTS" or not left:
                     raise
         id_ = str(made.report["id"])
         return NamedArtifact(id=id_, name=name, status="active", description=text, tags=()), True
+
+    def rename(self, name: LevelName, to: LevelName) -> NamedArtifact:
+        """Give the active one called `name` the name `to`; what it was. One another call
+        renames meanwhile is no longer called `name`: that is the same refusal as for a name
+        that is none, unless another one got the name. ARTIFACT_EXISTS when `to` is taken."""
+        refuse_change(name.personal or to.personal, f"{self.context.module}.rename")
+        for left in reversed(range(_TRIES)):
+            found = self.found(name)
+            try:
+                self.context.dispatch(
+                    "artifacts.rename", id=found.id, name=to.name, expected=found.name.name
+                )
+                break
+            except HandlerError as exc:
+                if exc.code != "ARTIFACT_RENAMED" or not left:
+                    raise
+        return found
 
     def describe(self, one: NamedArtifact, text: str | None) -> tuple[Issue, ...]:
         """Say what `one`, just saved, is for ('' clears it, None leaves it), unless it says so

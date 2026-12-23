@@ -138,6 +138,18 @@ def test_a_rename_to_a_name_a_save_took_meanwhile_is_refused(s, monkeypatch):
     assert (shown(s, "sales")["sql"], shown(s)["sql"]) == ("SELECT 1", "SELECT 2")
 
 
+def test_of_two_renames_of_one_query_at_once_the_second_finds_none(s, monkeypatch):
+    save(s)
+    with inline_session(modules=MODULES) as other:
+        act_before(
+            monkeypatch, Rename, "on_handle",
+            lambda: ok(other.dispatch("query.rename", name="orders", to="customers")),
+        )  # fmt: skip
+        res = s.dispatch("query.rename", name="orders", to="sales")
+    assert refused(res, "QUERY_NOT_FOUND").message == "there is no query `orders` here"
+    assert artifacts(s) == [("customers", "active")]
+
+
 def test_a_save_of_the_old_name_during_a_rename_is_kept_under_the_new_one(s, monkeypatch):
     """As if the save had come first."""
     made = save(s, sql="SELECT 1")

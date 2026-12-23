@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from toft.artifacts.owners import Register
+from toft.artifacts.owners import Register, Rename
 from toft.core import catalog as core_catalog
 from toft.testing import SlowDisk, act_before, inline_session
 from toft_pipeline.catalog import PipelineCatalog
@@ -126,6 +126,18 @@ def test_a_save_finds_the_pipeline_that_took_the_name_by_a_rename(s, monkeypatch
         kept = save(s, "orders", expr="amount > 2")
     assert (kept["id"], kept["rev"]) == (made["id"], 2)
     assert pipelines(s) == [("orders", "active")]
+
+
+def test_of_two_renames_of_one_pipeline_at_once_the_second_finds_none(s, monkeypatch):
+    save(s)
+    with inline_session() as other:
+        act_before(
+            monkeypatch, Rename, "on_handle",
+            lambda: ok(other.dispatch("pipeline.rename", name="orders", to="customers")),
+        )  # fmt: skip
+        res = s.dispatch("pipeline.rename", name="orders", to="sales")
+    assert refused(res, "PIPELINE_NOT_FOUND").message == "there is no pipeline `orders` here"
+    assert pipelines(s) == [("customers", "active")]
 
 
 @pytest.mark.parametrize("stopped", [OSError("full"), KeyboardInterrupt()])

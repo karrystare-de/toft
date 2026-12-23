@@ -20,6 +20,7 @@ from toft.dispatch import Request
 # The one module that registers an artifact under an id it gives (the design: a scope's
 # artifact has the scope's id); any other gets a new one.
 ID_GIVER = "storage"
+RENAMED = "ARTIFACT_RENAMED"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -59,6 +60,10 @@ class IdParams(Params):
 class RenameParams(Params):
     id: str = field(metadata=ID)
     name: str = field(metadata={"help": "The new name.", "positional": True})
+    expected: str | None = field(
+        default=None,
+        metadata={"help": "The name it was found by: refused when it has another by now."},
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -149,10 +154,19 @@ class Rename(ArtifactsHandler):
     hidden = True
 
     def run(self, levels: Levels, p: RenameParams, r: Request) -> Report:
-        row = self.changeable(levels, p.id).row
-        owned(row, r.caller)
-        name = fields.name(p.name)
-        change(self.catalog(levels), row, name=name)
+        name, cat = fields.name(p.name), self.catalog(levels)
+        with cat.transaction():  # no other rename comes between the look and the change
+            row = self.changeable(levels, p.id).row
+            owned(row, r.caller)
+            if p.expected is not None and row.name != p.expected:
+                raise HandlerError(
+                    ErrorCategory.CONFLICT,
+                    RENAMED,
+                    f"the {row.type} {row.id} is called {row.name!r} now, not "
+                    f"{fields.shown(p.expected)}",
+                    f"Another call renamed it: see toft artifacts get {row.id}",
+                )
+            change(cat, row, name=name)
         return {"id": row.id, "from": row.name, "to": name}
 
 

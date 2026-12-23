@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from toft.artifacts.catalog import ArtifactCatalog
-from toft.artifacts.owners import Register
+from toft.artifacts.owners import Register, Rename
 from toft.contracts import ExecutionResult
 from toft.core.config import ModuleConfig
 from toft.core.errors import ErrorCategory, HandlerError
@@ -20,13 +20,14 @@ from toft.core.params import Params
 from toft.core.personal import level_name
 from toft.dispatch import Handler, ModuleSpec, Outcome, Request
 from toft.dispatch.named import NamedArtifacts, ranges
-from toft.testing import failed, inline_session, ok
+from toft.testing import act_before, failed, inline_session, ok
 
 
 @dataclass(frozen=True, kw_only=True)
 class BoxParams(Params):
     act: str
     name: str = ""
+    to: str = ""
     text: str | None = None
 
 
@@ -53,6 +54,9 @@ class Box(Handler):
                 if p.act == "fail":
                     raise HandlerError(ErrorCategory.RESOURCE, "FULL", "no space", "Free some.")
             return Outcome(report={"id": one.id, "description": one.description})
+        if p.act == "rename":
+            to = level_name(p.to, "the note's name", from_tenant=notes.from_tenant)
+            return Outcome(report={"id": notes.rename(name, to).id})
         if p.act == "active":
             one = notes.active(name)
             return Outcome(report={"id": None if one is None else one.id})
@@ -182,6 +186,49 @@ def test_a_name_taken_and_let_go_again_meanwhile_is_registered(s, monkeypatch):
         around_register(monkeypatch, take, let_go, times=100)
         failed(s.dispatch("box.do", act="save", name="orders"), "ARTIFACT_EXISTS")
         assert 2 < len(ids) < 100
+
+
+def rename(s, name: str, to: str) -> ExecutionResult:
+    return s.dispatch("box.do", act="rename", name=name, to=to)
+
+
+def test_a_rename_gives_the_active_one_another_name(s, personal):
+    id_ = do(s, "register", "orders")["id"]
+    assert ok(rename(s, "orders", "sales")).report["id"] == id_
+    assert do(s, "found", "sales")["id"] == id_
+    refusal(rename(s, "orders", "customers"))
+    failed(rename(s, "sales", "personal:sales"), "PERSONAL_READ_ONLY")
+    do(personal, "register", "theirs")
+    failed(rename(s, "personal:theirs", "mine"), "PERSONAL_READ_ONLY")
+    do(s, "register", "taken")
+    failed(rename(s, "sales", "taken"), "ARTIFACT_EXISTS")
+
+
+def test_of_two_renames_from_one_name_at_once_the_second_finds_none(s, monkeypatch):
+    do(s, "register", "orders")
+    with inline_session(modules=(BOX,)) as other:
+        act_before(
+            monkeypatch, Rename, "on_handle", lambda: ok(rename(other, "orders", "customers"))
+        )
+        message, hint = refusal(rename(s, "orders", "sales"))
+    assert message == "there is no note `orders` here" and hint.endswith("toft box list")
+    assert do(s, "every") == {"names": ["customers"]}
+
+
+def test_a_rename_finds_the_one_that_got_the_name_meanwhile(s, monkeypatch):
+    """As if it had come after both of the others."""
+    first = do(s, "register", "orders")["id"]
+    ids: list[str] = []
+    with inline_session(modules=(BOX,)) as other:
+
+        def renamed_and_made_again() -> None:
+            ok(rename(other, "orders", "customers"))
+            ids.append(do(other, "register", "orders")["id"])
+
+        act_before(monkeypatch, Rename, "on_handle", renamed_and_made_again)
+        assert ok(rename(s, "orders", "sales")).report["id"] == ids[0]
+    assert do(s, "found", "customers")["id"] == first
+    assert do(s, "found", "sales")["id"] == ids[0]
 
 
 def test_personal_s_are_found_with_the_prefix_and_named_so(s, personal):

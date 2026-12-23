@@ -102,10 +102,8 @@ class SavedQueries:
         revisions and their files are not touched, and it needs no lock of theirs: a save of
         either name at the same moment keeps its text under the query it found."""
         old, new = self.name(name), self.name(to)
-        refuse_change(old.personal or new.personal, "query.rename")
         try:
-            found = self.named.found(old)
-            self.context.dispatch("artifacts.rename", id=found.id, name=new.name)
+            return self.named.rename(old, new).id, new
         except HandlerError as exc:
             if exc.code != "ARTIFACT_EXISTS":
                 raise
@@ -115,7 +113,6 @@ class SavedQueries:
                 f"there is a query `{new.name}` here already",
                 f"Pick another name, or rename that one first: toft query rename {new.name} NAME",
             ) from None
-        return found.id, new
 
     # -- one query ---------------------------------------------------------------------------
 

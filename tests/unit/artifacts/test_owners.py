@@ -5,8 +5,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+
+from toft.artifacts.catalog import ArtifactCatalog
+from toft.core import catalog as core_catalog
+from toft.testing import act_before
 
 from .conftest import as_, err, ok, reg
 
@@ -99,6 +104,32 @@ def test_registering_an_active_name_of_the_type_is_artifact_exists(s):
     assert b != a
     e = err(as_(s, "maker", "artifacts.rename", id=reg(s, "c"), name="taken"), "ARTIFACT_EXISTS")
     assert b in e.hint
+
+
+def test_a_rename_that_expects_a_name_changes_no_artifact_that_has_another(s):
+    a = reg(s, "q3")
+    ok(as_(s, "maker", "artifacts.rename", id=a, name="q4", expected="q3"))
+    e = err(as_(s, "maker", "artifacts.rename", id=a, name="q5", expected="q3"), "ARTIFACT_RENAMED")
+    assert "'q4' now, not 'q3'" in e.message and "toft artifacts get" in e.hint
+    assert ok(s.dispatch("artifacts.get", id=a))["name"] == "q4"
+    err(as_(s, "other", "artifacts.rename", id=a, name="q5", expected="q3"), "NOT_OWNER")
+
+
+def test_a_rename_looks_at_the_name_and_changes_it_under_one_lock(s, monkeypatch):
+    """So of two renames at once from one name, the second finds the first's."""
+    monkeypatch.setattr(core_catalog, "BUSY_TIMEOUT_MS", 50)
+    a = reg(s, "q3")
+
+    def another() -> None:
+        with ThreadPoolExecutor(1) as thread:  # as another process: this one holds the lock
+            args = {"id": a, "name": "q5", "expected": "q3"}
+            busy = thread.submit(as_, s, "maker", "artifacts.rename", **args).result()
+        err(busy, "CATALOG_BUSY")
+
+    act_before(monkeypatch, ArtifactCatalog, "change", another)
+    report = ok(as_(s, "maker", "artifacts.rename", id=a, name="q4", expected="q3"))
+    assert (report["from"], report["to"]) == ("q3", "q4")
+    assert ok(s.dispatch("artifacts.get", id=a))["name"] == "q4"
 
 
 def test_only_storage_registers_under_an_id_it_gives(s):

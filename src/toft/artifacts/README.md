@@ -55,7 +55,9 @@ Every command takes `--json`, and the shell completes artifact names (Tab after
 
 Only its module **registers, renames, removes or classifies** an artifact (a child call
 from that module); anyone else is `NOT_OWNER`, with the module's commands in the hint.
-Everything else is open to anyone at the level. `remove` deletes the links an artifact makes;
+Everything else is open to anyone at the level. A module that finds its artifact by name and
+then renames it passes that name as `expected`: when another call renamed the artifact
+meanwhile, the rename is `ARTIFACT_RENAMED` and changes nothing. `remove` deletes the links an artifact makes;
 links to it stay, broken, until `toft artifacts doctor --repair` drops them.
 
 Nothing an artifact keeps may hold a secret: a name, description, tag or saved view that
@@ -356,6 +358,7 @@ archived tenant (`TENANT_ARCHIVED`) and on personal read from a tenant
 |---|---|
 | `NOT_OWNER` | `register`, `rename`, `remove` or `set_classification` from anyone but the artifact's module. |
 | `ARTIFACT_EXISTS` | An active artifact of that type has the name; the hint names it. |
+| `ARTIFACT_RENAMED` | `rename` of an artifact that has another name by now than the one `expected`. |
 | `ARTIFACT_NOT_FOUND`, `ARTIFACT_ID_AMBIGUOUS` | No artifact, or several, match; the hint has the closest name or the matches. |
 | `NO_ARTIFACTS` | `@last` with no artifact of that type touched yet. |
 | `SECRET_IN_TEXT` | A name, description, tag or view that looks like it holds a secret. |
