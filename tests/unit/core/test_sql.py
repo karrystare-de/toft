@@ -37,6 +37,7 @@ from .conftest import (
     ConversionException,
     FakeCursor,
     FakeStatement,
+    OutOfMemoryException,
     ParserException,
     PermissionException,
     statements,
@@ -304,24 +305,37 @@ def test_any_other_error_names_only_its_type(exc):
 
 
 @pytest.mark.parametrize(
-    ("text", "kind"),
+    ("text", "kind", "fix", "no_fix"),
     [
-        (f"Conversion Error: Could not convert string '{SENTINEL}' to INT32", "Conversion"),
-        (f"Invalid Input Error: {SENTINEL}", "Invalid Input"),
-        (f"Out of Range Error: {SENTINEL} is out of range", "Out of Range"),
-        (f"Out of Memory Error: failed to allocate ({SENTINEL})", "Out of Memory"),
-        (f"IO Error: could not write {SENTINEL}", "IO"),
+        (f"Conversion Error: no '{SENTINEL}' to INT32", "Conversion", "casts", "memory"),
+        (f"Invalid Input Error: {SENTINEL}", "Invalid Input", "casts", "memory"),
+        (f"Out of Range Error: {SENTINEL} is out of range", "Out of Range", "casts", "disk"),
+        (f"Out of Memory Error: no ({SENTINEL})", "Out of Memory", "fewer rows", "casts"),
+        (f"IO Error: could not write {SENTINEL}", "IO", "free disk space", "casts"),
     ],
 )
-def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind):
+def test_a_failure_while_rows_stream_names_duckdbs_kind_only(text, kind, fix, no_fix):
     """Arrow hands a failure while a result streams over as an OSError whose text starts
-    with DuckDB's kind: the kind is kept when it is on the allowlist, nothing after it."""
+    with DuckDB's kind: the kind is kept when it is on the allowlist, nothing after it. The
+    hint is for that kind: no disk space helps a value that can't be converted."""
     e = sql_error(OSError(f"{text}\n\nLINE 1: SELECT '{SENTINEL}'"), "SELECT 1")
     assert (e.code, e.category) == ("SQL_ERROR", ErrorCategory.INVALID_INPUT)
     assert f"({kind} Error)" in e.message and "OSError" not in e.message
     assert SENTINEL not in e.message and SENTINEL not in e.hint
-    for cause in ("cast", "memory", "disk"):
-        assert cause in e.hint
+    assert fix in e.hint and no_fix not in e.hint
+
+
+@pytest.mark.parametrize(
+    ("exc", "fixes"),
+    [
+        (ConversionException("x"), ("casts",)),
+        (OutOfMemoryException("x"), ("fewer rows",)),
+        (RuntimeError("x"), ("casts", "fewer rows")),  # it may be either
+    ],
+)
+def test_the_hint_of_a_failed_query_is_for_what_failed(exc, fixes):
+    hint = sql_error(exc, "SELECT 1").hint
+    assert [f for f in ("casts", "fewer rows") if f in hint] == list(fixes)
 
 
 def test_sandbox_statements_lock_duckdb_into_its_folders(tmp_path):
@@ -456,6 +470,18 @@ def test_a_stoppable_connection_answers_as_its_own_does():
     with pytest.raises(ValueError, match="closed"):  # as its own does, and at once
         stoppable.execute("SELECT 1")
     stoppable.close()  # again: nothing
+
+
+def test_a_connection_may_be_closed_by_what_runs_on_its_thread():
+    """As when Python drops there the last that held it: the thread can't wait for itself."""
+    con = Answers()
+    stoppable = Stoppable(con)
+    stoppable.run(lambda _: stoppable.close())
+    assert con.closed
+    for thread in query_threads():  # it ends once this is done
+        thread.join(10)
+    assert not query_threads()
+    stoppable.close()  # again, by whoever made it
 
 
 def test_the_thread_of_a_closed_connection_is_over():

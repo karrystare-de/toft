@@ -8,12 +8,13 @@ from __future__ import annotations
 import inspect
 import keyword
 import sys
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from toft.api.cursor import Cursor, CursorSteps
 from toft.api.errors import OperationError, raise_or_warn
 from toft.api.rows import (
+    Columns,
     Item,
     Previewed,
     Rows,
@@ -224,7 +225,16 @@ class Facade:
     def __dir__(self) -> list[str]:
         return list(self._names)
 
+    def as_rows(self, records: Sequence[Mapping[str, Any]], columns: Columns | None = None) -> Rows:
+        """Records a module's own face made with no operation, as an operation's are given."""
+        return Rows(records, columns=columns)
+
     def __getattr__(self, name: str) -> Any:
+        return self.other(name)
+
+    def other(self, name: str, more: Iterable[str] = ()) -> Any:
+        """What `name`, which is no operation here, is: a module of toft's, or an AttributeError
+        that says what it may have meant. `more` are the names a module's own face adds."""
         group = self.__dict__.get("_group")
         # `import toft.sessions.catalog as m` reaches the module through `toft.sessions`,
         # which is this facade while a session is open
@@ -238,7 +248,9 @@ class Facade:
         if f"{name}_" in names:
             raise AttributeError(f"`{name}` is a Python keyword: call {group}.{name}_()")
         what = f"{group} has no operation {name!r}."
-        raise AttributeError(with_names(what, name, names, "Operations"))
+        more = set(more)
+        every = "Names" if more else "Operations"
+        raise AttributeError(with_names(what, name, more.union(names), every))
 
     def __repr__(self) -> str:
         lines = [f"{self._group}:"]

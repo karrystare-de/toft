@@ -37,6 +37,8 @@ SPILL_FOLDER = "duckdb"  # under the caller's temp folder: DuckDB's spill files
 # kind on this list is kept, and nothing after it.
 STREAM_ERROR_KINDS = ("Conversion", "Invalid Input", "Out of Range", "Out of Memory", "IO")
 _STREAM_KIND = re.compile("(" + "|".join(map(re.escape, STREAM_ERROR_KINDS)) + ") Error:")
+_WRONG_VALUE = frozenset({"conversion", "invalidinput", "outofrange"})
+_NO_ROOM = frozenset({"outofmemory", "io"})
 
 _JSON_PATH = re.compile(r"(JSON path error)\b.*", re.DOTALL)
 # How SQL writes a text or a long number, and what is passed over to find one: a comment, a
@@ -224,10 +226,27 @@ def sql_error(exc: BaseException, sql: str, bound: Iterable[Any] = ()) -> Handle
         SQL_ERROR,
         f"the query failed ({_stream_kind(exc) or kind}); DuckDB's message is not kept, as it "
         "can hold row values",
-        "Compare the query's casts, conversions and functions with the columns' types, and "
-        "narrow it to the rows that fail. If DuckDB ran out of memory or disk, read fewer "
-        "rows or columns, or free disk space for the call's temp folder.",
+        _hint_of(_stream_kind(exc) or kind),
     )
+
+
+def _hint_of(kind: str) -> str:
+    """What to do about a failure of this kind: a value in the rows, or no room for them. One of
+    another kind may be either."""
+    values = (
+        "Compare the query's casts, conversions and functions with the columns' types, and "
+        "narrow it to the rows that fail."
+    )
+    room = (
+        "read fewer rows or columns, or free disk space for the call's temp folder, where "
+        "DuckDB puts what memory does not hold."
+    )
+    named = kind.removesuffix("Error").removesuffix("Exception").replace(" ", "").lower()
+    if named in _NO_ROOM:
+        return room[0].upper() + room[1:]
+    if named in _WRONG_VALUE:
+        return values
+    return f"{values} If DuckDB ran out of memory or disk, {room}"
 
 
 def sandboxed[C: Opened](

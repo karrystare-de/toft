@@ -211,6 +211,28 @@ def test_a_call_with_nothing_in_python_above_it_keeps_its_result(stacklevel):
     assert [str(w.message) for w in seen] == ["CAREFUL: look out (hint: Look first.)"]
 
 
+def test_a_name_that_is_nothing_is_looked_for_among_those_of_the_module_s_face_too():
+    """`other` is what a module's own face asks for a name it lacks: one list, one suggestion."""
+    kw = made()["kw"]
+    with pytest.raises(AttributeError) as e:
+        kw.other("Mkae", {"Make", "say"})
+    assert str(e.value) == (
+        "kw has no operation 'Mkae'. Did you mean `Make`? Names: Make, class_, import_, list, say."
+    )
+    with pytest.raises(AttributeError, match="Operations: class_, import_, list, say.$"):
+        _ = kw.sya
+    with pytest.raises(AttributeError, match="^none has no operation 'say'.$"):
+        _ = Facade("none", (), lambda *a: a).say
+    with pytest.raises(AttributeError, match="call kw.class_()"):
+        kw.other("class", {"Make"})
+
+
+def test_a_module_s_own_records_are_shown_as_an_operation_s_are():
+    rows = made()["kw"].as_rows([{"a": 1, "b": None}], {"a": int, "b": str})
+    assert type(rows) is Rows and list(rows) == [{"a": 1, "b": None}]
+    assert rows.to_arrow().schema.field("b").type == "string"
+
+
 def _late(params: type[Params] | HandlerError, reads: list[str]) -> Facade:
     def load() -> type[Params]:
         reads.append("read")

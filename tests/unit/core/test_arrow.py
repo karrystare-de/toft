@@ -32,6 +32,10 @@ def wide(type_: pa.DataType) -> pa.DataType:
         (pa.list_view(pa.int32()), pa.list_(pa.int64())),
         (pa.map_(pa.int32(), pa.int32()), pa.map_(pa.int64(), pa.int64())),
         (
+            pa.map_(pa.int32(), pa.int32(), keys_sorted=True),
+            pa.map_(pa.int64(), pa.int64(), keys_sorted=True),
+        ),
+        (
             pa.struct([pa.field("a", pa.int32(), nullable=False), ("b", pa.list_(pa.int32()))]),
             pa.struct([pa.field("a", pa.int64(), nullable=False), ("b", pa.list_(pa.int64()))]),
         ),

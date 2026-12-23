@@ -53,8 +53,10 @@ gives what the wrapper returns. The dataset plugin's adds `s.dataset["sales.orde
 table's rows, as `fetch_all` returns them) and takes the table first in
 `s.dataset.write("sales.orders", value=table)`. A face that does something by itself reads the
 module's config of this session from the generic one, `facade.module_config`: the pipeline
-plugin's direct functions (`toft.pipeline.filter(table, "a > 1")`) run with it. A module with a
-face has a group before it has any operation.
+plugin's direct functions (`toft.pipeline.filter(table, "a > 1")`) run with it. The generic one
+also has `facade.as_rows(records, columns)`, which shows records a face made itself as `Rows`, and
+`facade.other(name, more)`, the error for a name the face lacks, with the closest among the
+operations and the names in `more`. A module with a face has a group before it has any operation.
 
 A field marked `complete` takes `@last` (and a run field `@last-run`), as the CLI does: the
 newest name of its type at the call's own level, which the artifacts and runs modules fill
