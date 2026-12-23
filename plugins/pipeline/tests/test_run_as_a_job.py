@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from toft.contracts import Status
+from toft.dispatch.progress import write_progress
 from toft.testing import ctrl_c, plan_of
 
 from .conftest import ok, refused
@@ -126,6 +127,30 @@ def test_ctrl_c_in_the_middle_of_a_source_ends_it_as_cancelled_with_its_steps(jo
     assert kept["status"] == "cancelled" and kept["finished_at"]
     assert [line["id"] for line in kept["steps"]] == ["s1"]
     assert lake_files(jobs) == before and temp_scopes(jobs) == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"steps": 5, "writes": "sales.a"},
+        {"steps": {"a": 1}, "writes": {"b": 2}},
+        {"steps": [7, {"name": "s1"}], "writes": [None, {"at": 1}, {"step": ["s2"], "table": 3}]},
+        [],
+    ],
+    ids=str,
+)
+def test_progress_of_another_shape_counts_as_none_and_the_end_is_told(said, jobs, monkeypatch):
+    real = write_progress
+    monkeypatch.setattr(
+        "toft_pipeline.handlers.write_progress", lambda request, _: real(request, dict(said))
+    )
+    forever = {"op": "far", "args": {"n": 10**9}, "inputs": [], "id": "s9"}
+    ok(jobs.dispatch("pipeline.save", document=chain(FAR, write("sales.a"), forever)))
+    with ctrl_c(lambda: len(Numbers.given) > 3):
+        jobs.dispatch("pipeline.run", name="p")
+    (kept,) = past(jobs)
+    assert (kept["status"], kept["steps"], kept["writes"]) == ("cancelled", [], [])
+    assert kept["finished_at"]
 
 
 def test_a_dry_run_reads_its_source_writes_nothing_and_is_in_no_index(jobs, tickets):

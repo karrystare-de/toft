@@ -725,7 +725,9 @@ can do, and what changes between the plan and the run can't make it do anything 
   stays one call with one run, which run history shows in its runtime. A job of it outlives its
   kernel, and `toft runs cancel` ends it.
 - **How far such a job got** it says itself: `toft.dispatch.progress.write_progress(request, {...})`
-  keeps the whole of it in the job's temp scope, as often as it likes. `toft runs show` has it as
+  keeps the whole of it in the job's temp scope (`progress.json`, with a `schema_version`), as often
+  as it likes, also while others read it. One that can't be read, as another toft wrote it or it has
+  another shape, counts as none, and the job's end is told all the same. `toft runs show` has it as
   `progress` while the job runs. When there is no result to tell, as its worker crashed, it was
   stopped, or Ctrl-C came while main cleaned up after it, the operation it `ends_with` gets the
   progress as its value's `report`. Beside a result, the report's own keys count. Whoever ends

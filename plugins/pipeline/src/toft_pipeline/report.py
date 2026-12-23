@@ -136,15 +136,22 @@ def kept(report: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str
     them: no step's columns, as a wide table's are most of it and its lake has them, and of an
     error its code alone, as its message may quote a secret, which the Dispatcher takes out of the
     run's own. What is no record of either is left out."""
-    steps, writes = (
-        [dict(line) for line in report.get(name) or () if isinstance(line, Mapping)]
-        for name in ("steps", "writes")
-    )
+    steps = _records(report.get("steps"), "id", "op")
+    writes = _records(report.get("writes"), "step", "table")
     for line in steps:
         line.pop("columns", None)
         if isinstance(error := line.get("error"), Mapping):
             line["error"] = {"code": error.get("code")}
     return steps, writes
+
+
+def _records(found: Any, *names: str) -> list[dict[str, Any]]:
+    """The records in `found`, a list as JSON holds one: each says its `names`, in text."""
+    return [
+        dict(line)
+        for line in (found if isinstance(found, list | tuple) else ())
+        if isinstance(line, Mapping) and all(isinstance(line.get(name), str) for name in names)
+    ]
 
 
 def findings(verdicts: Sequence[Mapping[str, Any]]) -> tuple[Finding, ...]:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -134,10 +135,46 @@ def test_a_job_s_progress_is_read_while_it_goes_on_and_whole(tmp_path):
     assert [f.name for f in temp.iterdir()] == [PROGRESS_FILE]  # nothing staged stays
 
 
-@pytest.mark.parametrize("written", [b"", b"{", b"[1]", b"\xff", b"[" * 200_000], ids=len)
-def test_a_progress_file_that_holds_no_object_is_no_progress(written, tmp_path):
+@pytest.mark.parametrize(
+    "written",
+    [b"", b"{", b"[1]", b"\xff", b"[" * 200_000, b'{"at": "half"}', b'{"schema_version": 2}'],
+    ids=len,
+)
+def test_a_progress_file_that_can_t_be_read_is_no_progress(written, tmp_path):
+    """No object, or one of no schema version or another toft's."""
     (tmp_path / PROGRESS_FILE).write_bytes(written)
     assert read_progress(str(tmp_path)) is None
+
+
+def test_a_progress_file_says_its_schema_version_and_none_is_told_of_it(tmp_path):
+    write_progress(a_request(str(tmp_path)), {"at": "half"})
+    kept = json.loads((tmp_path / PROGRESS_FILE).read_bytes())
+    assert kept == {"schema_version": 1, "at": "half"}
+    assert read_progress(str(tmp_path)) == {"at": "half"}
+
+
+def test_progress_is_written_and_read_while_others_read_and_write_it(tmp_path):
+    """As `toft pipeline runs` reads that of a run that goes on. Windows refuses to replace a file
+    that is open, and to open one that is being replaced: for a moment only."""
+    request, done, read = a_request(str(tmp_path)), threading.Event(), []
+    write_progress(request, {"n": 0})
+
+    def look() -> None:
+        while not done.is_set():
+            read.append(read_progress(str(tmp_path)))
+
+    lookers = [threading.Thread(target=look) for _ in range(2)]
+    for looker in lookers:
+        looker.start()
+    try:
+        for n in range(1, 151):
+            write_progress(request, {"n": n})
+    finally:
+        done.set()
+        for looker in lookers:
+            looker.join()
+    assert None not in read and read_progress(str(tmp_path)) == {"n": 150}
+    assert [f.name for f in tmp_path.iterdir()] == [PROGRESS_FILE]
 
 
 def test_a_progress_file_that_is_a_link_elsewhere_is_not_read(tmp_path):
